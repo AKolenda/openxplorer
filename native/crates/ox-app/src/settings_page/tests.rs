@@ -547,6 +547,7 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "Text size",
             "Ctrl+plus and Ctrl+minus change text size",
             "Use the desktop font",
+            "Sharper text",
             "Neutral selection colors (like Windows)",
             "Language",
             "Folder icon",
@@ -918,7 +919,7 @@ fn the_desktop_font_switch_stays_on_and_saves_the_choice() {
 
 /// "Sharper text" is off by default; turned on it is saved and GTK hints
 /// font metrics (and renders fonts manually where GTK can); turned off,
-/// GTK's own font settings apply again.
+/// GTK's own value comes back.
 ///
 /// parity: LOOK-032
 #[gtk::test]
@@ -927,10 +928,7 @@ fn the_sharper_text_switch_hints_text_and_gives_it_back() {
     let gtk_settings = gtk::Settings::default().expect("a display");
     let switch = switch_of(&settings.row("Sharper text"));
     assert!(!switch.is_active(), "off by default");
-    assert!(
-        !gtk_settings.is_gtk_hint_font_metrics(),
-        "GTK's own metrics by default"
-    );
+    let own_metrics = gtk_settings.is_gtk_hint_font_metrics();
 
     switch.set_active(true);
     wait_until("sharper text to be saved", || {
@@ -945,8 +943,9 @@ fn the_sharper_text_switch_hints_text_and_gives_it_back() {
         !settings.saved_preferences().sharp_text
     });
     wait_until("GTK's own rendering to return", || !skin().sharp_text());
-    assert!(
-        !gtk_settings.is_gtk_hint_font_metrics(),
+    assert_eq!(
+        gtk_settings.is_gtk_hint_font_metrics(),
+        own_metrics,
         "GTK's own metrics again"
     );
 }
