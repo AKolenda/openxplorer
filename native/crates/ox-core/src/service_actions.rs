@@ -126,26 +126,40 @@ fn create_in(
     }
     let command = command.trim();
     let words = command::validate(command)?;
-    // An absolute path or a name found on PATH: a relative path would be
-    // checked here but run from the folder being browsed.
+    // An absolute path, or a name found on PATH saved as its absolute path:
+    // a relative one would be checked here but run from the folder browsed.
     let program = PathBuf::from(&words[0]);
-    let installed = if program.is_absolute() {
-        fs::metadata(&program).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    let resolved = if program.is_absolute() {
+        Some(program.clone())
+    } else if program.components().count() == 1 {
+        glib::find_program_in_path(&program)
     } else {
-        program.components().count() == 1 && glib::find_program_in_path(&program).is_some()
+        None
     };
-    if !installed {
+    let resolved = resolved.filter(|path| {
+        path.is_absolute()
+            && fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    });
+    let Some(resolved) = resolved else {
         return Err(crate::i18n::format_message(
             "The program {program} is not installed.",
             &[("program", &program.display().to_string())],
         ));
-    }
+    };
+    let exec: Option<Vec<String>> = std::iter::once(resolved.as_os_str())
+        .chain(words[1..].iter().map(std::ffi::OsString::as_os_str))
+        .map(|word| glib::shell_quote(word).into_string().ok())
+        .collect();
+    let Some(exec) = exec else {
+        return Err(crate::i18n::gettext("The action could not be saved."));
+    };
+    let exec = exec.join(" ");
     let key = glib::KeyFile::new();
     key.set_string(GROUP, "Type", "Service");
     key.set_string(GROUP, "MimeType", applies_to.mime_types());
     key.set_string(GROUP, "Actions", "run;");
     key.set_string("Desktop Action run", "Name", name);
-    key.set_string("Desktop Action run", "Exec", command);
+    key.set_string("Desktop Action run", "Exec", &exec);
     let data = key.to_data();
     if data.len() > usize::try_from(MAX_BYTES).unwrap_or(usize::MAX) {
         return Err(crate::i18n::gettext("The action could not be saved."));
@@ -451,6 +465,10 @@ mod tests {
             .unwrap()
             .argv;
         assert_eq!(argv[1..], ["-l", "/tmp/a b", "/tmp/$(c)"]);
+        assert!(
+            Path::new(&argv[0]).is_absolute(),
+            "the program is saved by its full path"
+        );
 
         let second = create_in(&folder, "Count lines", "wc -l %F", AppliesTo::Folders).unwrap();
         assert_eq!(second.path, folder.join("openxplorer-count-lines-2.desktop"));
