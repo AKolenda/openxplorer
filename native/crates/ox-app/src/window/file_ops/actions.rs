@@ -97,6 +97,9 @@ impl BrowserWindow {
             task_action(WindowAction::NewFolder, |window| async move {
                 window.create_folder().await;
             }),
+            task_action(WindowAction::NewFolderWithSelection, |window| async move {
+                window.create_folder_with_selection().await;
+            }),
             task_action(WindowAction::NewLink, |window| async move {
                 window.create_link().await;
             }),

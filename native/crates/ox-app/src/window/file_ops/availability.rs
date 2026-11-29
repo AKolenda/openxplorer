@@ -44,6 +44,8 @@ use super::ClipboardKind;
 pub(crate) enum FileCommand {
     /// Every item of the New menu, and the menu itself.
     New,
+    /// New folder with selection (Ctrl+Alt+N).
+    NewFolderWithSelection,
     /// Cut (Ctrl+X).
     Cut,
     /// Copy (Ctrl+C).
@@ -76,8 +78,9 @@ pub(crate) enum FileCommand {
 
 impl FileCommand {
     /// Every command, for enabling them all at once.
-    pub(crate) const ALL: [FileCommand; 15] = [
+    pub(crate) const ALL: [FileCommand; 16] = [
         FileCommand::New,
+        FileCommand::NewFolderWithSelection,
         FileCommand::Cut,
         FileCommand::Copy,
         FileCommand::Paste,
@@ -108,6 +111,7 @@ impl FileCommand {
                 WindowAction::NewFromUserTemplate,
                 WindowAction::ShowNewMenu,
             ],
+            FileCommand::NewFolderWithSelection => &[WindowAction::NewFolderWithSelection],
             FileCommand::Cut => &[WindowAction::Cut],
             FileCommand::Copy => &[WindowAction::Copy],
             FileCommand::Paste => &[WindowAction::Paste],
@@ -213,6 +217,17 @@ impl CommandFacts {
             FileCommand::New => {
                 !folder.is_searching && !self.is_busy && folder.is_writable && !folder.is_on_read_only_drive
             }
+            FileCommand::NewFolderWithSelection => {
+                !folder.is_searching
+                    && !self.is_busy
+                    && folder.is_writable
+                    && !folder.is_on_read_only_drive
+                    && selection.count > 0
+                    && !selection.has_inoperable
+                    && !selection.has_read_only
+                    && !selection.has_recent
+                    && !folder.is_recycle_bin
+            }
             FileCommand::Copy => {
                 can_copy || ((self.drive_selected || self.home_file_selected) && !self.is_busy)
             }
@@ -276,16 +291,28 @@ impl CommandFacts {
             _ if self.is_busy => {
                 ox_core::i18n::gettext_static("Wait for the running file operation to finish.")
             }
-            FileCommand::New | FileCommand::Paste if folder.is_searching => {
+            FileCommand::New | FileCommand::NewFolderWithSelection | FileCommand::Paste
+                if folder.is_searching =>
+            {
                 ox_core::i18n::gettext_static("Clear the search to add items to this folder.")
             }
-            FileCommand::New | FileCommand::Paste if folder.is_zip => {
+            FileCommand::New | FileCommand::NewFolderWithSelection | FileCommand::Paste if folder.is_zip => {
                 ox_core::i18n::gettext_static("An archive is read-only. Extract it to add items.")
             }
-            FileCommand::New | FileCommand::Paste if folder.is_cloud => ox_core::i18n::gettext_static(
-                "Google Drive and OneDrive are read-only for now. Copy items to this PC to change them.",
-            ),
+            FileCommand::New | FileCommand::NewFolderWithSelection | FileCommand::Paste
+                if folder.is_cloud =>
+            {
+                ox_core::i18n::gettext_static(
+                    "Google Drive and OneDrive are read-only for now. Copy items to this PC to change them.",
+                )
+            }
             FileCommand::New => ox_core::i18n::gettext_static("This folder is read-only."),
+            FileCommand::NewFolderWithSelection if folder.is_recycle_bin => {
+                ox_core::i18n::gettext_static("Items in the Recycle Bin can only be restored or deleted.")
+            }
+            FileCommand::NewFolderWithSelection if !folder.is_writable || folder.is_on_read_only_drive => {
+                ox_core::i18n::gettext_static("This folder is read-only.")
+            }
             FileCommand::Paste if !selection.has_inoperable => {
                 ox_core::i18n::gettext_static("This folder is read-only.")
             }
@@ -298,6 +325,7 @@ impl CommandFacts {
             }
             FileCommand::Cut
             | FileCommand::Duplicate
+            | FileCommand::NewFolderWithSelection
             | FileCommand::Rename
             | FileCommand::Delete
             | FileCommand::DeletePermanently
@@ -626,6 +654,7 @@ mod tests {
             enabled(&facts),
             [
                 FileCommand::New,
+                FileCommand::NewFolderWithSelection,
                 FileCommand::Cut,
                 FileCommand::Copy,
                 FileCommand::Paste,
@@ -864,5 +893,46 @@ mod tests {
         );
         assert!(!empty.allows(FileCommand::EmptyRecycleBin));
         assert!(!empty.allows(FileCommand::RestoreAll));
+    }
+
+    #[test]
+    fn new_folder_with_selection_follows_new_and_move_rules() {
+        let writable = selected(2);
+        assert!(writable.allows(FileCommand::NewFolderWithSelection));
+        assert_eq!(writable.refusal(FileCommand::NewFolderWithSelection), None);
+
+        let none = selected(0);
+        let mut searching = selected(1);
+        searching.folder.is_searching = true;
+        let mut read_only_folder = selected(1);
+        read_only_folder.folder.is_writable = false;
+        let mut read_only_drive = selected(1);
+        read_only_drive.folder.is_on_read_only_drive = true;
+        let mut recycle_bin = selected(1);
+        recycle_bin.folder.is_recycle_bin = true;
+        recycle_bin.folder.is_writable = false;
+        let mut recent = selected(1);
+        recent.selection.has_recent = true;
+        let mut read_only_item = selected(1);
+        read_only_item.selection.has_read_only = true;
+        let mut inoperable = selected(1);
+        inoperable.selection.has_inoperable = true;
+
+        for facts in [
+            none,
+            searching,
+            read_only_folder,
+            read_only_drive,
+            recycle_bin,
+            recent,
+            read_only_item,
+            inoperable,
+        ] {
+            assert!(!facts.allows(FileCommand::NewFolderWithSelection), "{facts:?}");
+            assert!(
+                facts.refusal(FileCommand::NewFolderWithSelection).is_some(),
+                "{facts:?}"
+            );
+        }
     }
 }

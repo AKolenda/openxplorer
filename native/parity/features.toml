@@ -8346,6 +8346,23 @@ native = "done"
 native_note = "native/crates/ox-core/src/ops/links.rs (shortcut_location, suggested_name, create_address_link; the_wizard_reads_an_item_an_internet_address_or_a_share, a_shortcut_to_an_address_is_a_desktop_link) and native/crates/ox-app/src/window/file_ops/links.rs (create_link, ask_shortcut_location, ask_shortcut_name). Tested in native/crates/ox-app/src/window/tests/shortcuts.rs (new_shortcut_is_the_create_shortcut_wizard, new_shortcut_to_an_internet_address_is_a_desktop_link)."
 
 [[feature]]
+id = "OPS-052"
+area = "OPS"
+title = "New folder with selection"
+behaviour = "'New folder with selection' (Ctrl+Alt+N, and a row after Duplicate in the classic item menu; the Windows 11 compact menu has none, as Windows has no such command) makes 'New folder', or the next free numbered name, in the current folder, moves the selected items into it through the transfer engine with name conflicts skipped, then selects the new folder and renames it in place. After a cancellation or a failed item the folder is selected but not renamed. When nothing moved the empty folder is removed again (only while it is still a directory); when the transfer is refused and it cannot be removed, the error says where it was left, and otherwise it stays selected with Undo. Undo New moves the items back and removes the folder only while it is empty; Redo makes it again and moves them back in. It is unavailable during a search, in the Recycle Bin, on read-only folders and drives, without a selection, and for Recent rows and other items that cannot be moved."
+origin = ["gnome"]
+priority = "could"
+openxplorer = "missing"
+sources = [
+  "https://gitlab.gnome.org/GNOME/nautilus/-/blob/main/src/nautilus-files-view.c (the new-folder-with-selection action)",
+]
+python_tests = []
+bridge = []
+gnome = "Nautilus' 'New Folder with Selection…' item command"
+native = "done"
+native_note = "native/crates/ox-core/src/ops/create.rs (create_folder_with_items) and native/crates/ox-app/src/window/file_ops/new_items.rs (create_folder_with_selection). Tested in native/crates/ox-core/src/ops/create.rs and native/crates/ox-app/src/window/tests/new_folder.rs (new_folder_with_selection_*)."
+
+[[feature]]
 id = "XFER-001"
 area = "XFER"
 title = "Copies are staged and published atomically"
