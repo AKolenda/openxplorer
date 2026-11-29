@@ -488,6 +488,8 @@ mod tests {
             Path::new(&argv[0]).is_absolute(),
             "the program is saved by its full path"
         );
+        let saved = fs::read_to_string(&action.path).unwrap();
+        assert!(saved.contains(" -l %F\n"), "field codes are not quoted: {saved}");
 
         let second = create_in(&folder, "Count lines", "wc -l %F", AppliesTo::Folders).unwrap();
         assert_eq!(second.path, folder.join("openxplorer-count-lines-2.desktop"));
