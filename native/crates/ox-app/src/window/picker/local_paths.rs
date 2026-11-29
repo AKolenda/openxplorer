@@ -11,9 +11,11 @@
 //! Until it comes, the location has no local path, and the dialog updates
 //! itself when it does. An item inside a folder whose path is known has
 //! that folder's path with its name added, so the items of a share are
-//! never asked about one by one.
+//! never asked about one by one. A mount that comes, goes or changes
+//! makes the dialog forget every answer: a share shown before `GVfs`
+//! finished mounting it had no path when it was asked about.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -99,6 +101,9 @@ pub(super) struct LocalPaths {
     known: RefCell<HashMap<String, Known>>,
     /// The locations being asked about now.
     asking: RefCell<HashSet<String>>,
+    /// How many times the answers were forgotten: an answer asked for
+    /// before the last time is dropped when it comes.
+    round: Cell<u64>,
 }
 
 impl LocalPaths {
@@ -124,13 +129,33 @@ impl LocalPaths {
         }
     }
 
-    /// Keeps `known`, the answer for `uri`; an unknown answer may be
-    /// asked again.
-    pub(super) fn remember(&self, uri: &str, known: Known) {
+    /// The round a question asked now belongs to, for [`Self::remember`].
+    pub(super) fn round(&self) -> u64 {
+        self.round.get()
+    }
+
+    /// Keeps `known`, the answer for `uri` to a question asked in round
+    /// `asked_in`; an unknown answer may be asked again. An answer asked
+    /// for before the answers were last forgotten is dropped: it may be
+    /// from before a share was mounted.
+    pub(super) fn remember(&self, uri: &str, known: Known, asked_in: u64) {
+        if asked_in != self.round.get() {
+            return;
+        }
         self.asking.borrow_mut().remove(&key(uri));
         if known != Known::Unknown {
             self.known.borrow_mut().insert(key(uri), known);
         }
+    }
+
+    /// Forgets every answer, for a mount that came, went or changed: a
+    /// share asked about while `GVfs` was still mounting it had no path
+    /// then, and one unmounted no longer has the path it had. The
+    /// questions on their way are forgotten too ([`Self::remember`]).
+    pub(super) fn forget(&self) {
+        self.round.set(self.round.get() + 1);
+        self.known.borrow_mut().clear();
+        self.asking.borrow_mut().clear();
     }
 
     /// Notes that `uri` is being asked about; false when it already is.
@@ -174,13 +199,53 @@ mod tests {
         paths.remember(
             folder,
             Known::Path(PathBuf::from("/run/user/1000/gvfs/share/Reports")),
+            paths.round(),
         );
 
         assert_eq!(
             paths.known("smb://server.invalid/share/Reports/q3.ods"),
             Known::Path(PathBuf::from("/run/user/1000/gvfs/share/Reports/q3.ods"))
         );
-        paths.remember("smb://server.invalid/other", Known::NoPath);
+        paths.remember("smb://server.invalid/other", Known::NoPath, paths.round());
         assert_eq!(paths.known("smb://server.invalid/other/a.txt"), Known::NoPath);
+    }
+
+    /// A share asked about while `GVfs` was still mounting it has no path
+    /// in that answer: a mount change forgets it, and an answer asked for
+    /// before the change is dropped when it comes.
+    ///
+    /// parity: INT-032
+    #[test]
+    fn a_mount_change_forgets_a_share_s_answer() {
+        let paths = LocalPaths::default();
+        let share = "smb://server.invalid/share";
+        let file = "smb://server.invalid/share/Results.pdf";
+        paths.remember(share, Known::NoPath, paths.round());
+        assert_eq!(paths.known(file), Known::NoPath, "no path before the mount");
+
+        let asked_before = paths.round();
+        assert!(paths.start_asking(share));
+        paths.forget();
+        assert_eq!(paths.known(file), Known::Unknown, "asked again");
+        assert!(
+            paths.start_asking(share),
+            "the question before the change is forgotten"
+        );
+        paths.remember(share, Known::NoPath, asked_before);
+        assert_eq!(
+            paths.known(share),
+            Known::Unknown,
+            "a late answer from before is dropped"
+        );
+
+        paths.remember(
+            share,
+            Known::Path(PathBuf::from("/run/user/1000/gvfs/share")),
+            paths.round(),
+        );
+        assert_eq!(
+            paths.known(file),
+            Known::Path(PathBuf::from("/run/user/1000/gvfs/share/Results.pdf"))
+        );
     }
 }
