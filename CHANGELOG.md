@@ -1,3 +1,30 @@
+# 2.0.27 — 2026-11-29
+
+Pictures and videos on network shares show thumbnails by default, as Windows File Explorer does, and videos keep their thumbnail whatever their size. A review of 2.0.26's changes makes moves across drives, icon files, grouped List, sessions, the clipboard and screen reader support safer and more reliable.
+
+## What's Changed
+* fix(previews): Show thumbnails in network folders by default, as Windows does by @AKolenda in https://github.com/AKolenda/openxplorer/pull/435
+* fix(review): Follow up the Codex review of #396 to #430 by @AKolenda in https://github.com/AKolenda/openxplorer/pull/436
+* chore(deps): bump crc32fast from 1.5.5 to 1.5.6 in /native by @dependabot[bot] in https://github.com/AKolenda/openxplorer/pull/438
+* chore(deps-dev): bump @types/react from 19.3.0 to 19.3.3 by @dependabot[bot] in https://github.com/AKolenda/openxplorer/pull/439
+* chore(deps-dev): bump @types/node from 26.6.6 to 26.6.10 by @dependabot[bot] in https://github.com/AKolenda/openxplorer/pull/440
+* chore(deps-dev): bump wrangler from 4.164.0 to 4.168.0 by @dependabot[bot] in https://github.com/AKolenda/openxplorer/pull/441
+
+## Packages
+Download them from the assets below.
+
+| Package | For |
+| --- | --- |
+| `openxplorer_2.0.27_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.0.27-1.fc*.x86_64.rpm` | Fedora |
+| `openxplorer-2.0.27-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.0.27-1-x86_64.pkg.tar.zst` | Arch Linux |
+| `io.winspace.Development.flatpak` | Any distribution with Flatpak |
+| `openxplorer-2.0.27-source.zip` | Corresponding source (AGPL-3.0-only) |
+| `SHA256SUMS` | Checksums of every file above |
+
+**Full Changelog**: https://github.com/AKolenda/openxplorer/compare/v2.0.26...v2.0.27
+
 # 2.0.26 — 2026-11-25
 
 Items can now open with a single click, "Open in Terminal" opens the desktop's own terminal, and the System theme follows dark desktops beyond GNOME. A series of 32 changes makes copying, menus, views, the address bar, errors, accessibility, shortcuts and drives behave as in Windows 11 File Explorer.
