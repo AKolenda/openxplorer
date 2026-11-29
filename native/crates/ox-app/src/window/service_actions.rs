@@ -352,6 +352,15 @@ mod tests {
     /// parity: CMD-024
     #[gtk::test]
     fn an_action_added_in_the_dialog_is_listed_checked_and_saved_enabled() {
+        // The action is written to GLib's data folder: only a private one.
+        let data_home = std::env::var_os("XDG_DATA_HOME").map(std::path::PathBuf::from);
+        assert!(
+            data_home
+                .as_ref()
+                .is_some_and(|folder| folder.starts_with(std::env::temp_dir())),
+            "runs only with a private XDG_DATA_HOME; found {data_home:?}"
+        );
+        assert_eq!(Some(gtk::glib::user_data_dir()), data_home);
         let fixture = Fixture::standard();
         let test = TestWindow::open(&fixture.uri());
         test.activate("manage-service-actions", None);

@@ -98,8 +98,8 @@ impl AppliesTo {
 }
 
 /// Saves a new action named `name` that runs `command` as a KDE service
-/// menu in the user's own `kio/servicemenus` folder, which Dolphin reads
-/// too, and returns it as discovery finds it. The command is checked as
+/// menu in the user's own `kio/servicemenus` folder, and returns it as
+/// discovery finds it. The command is checked as
 /// installed ones are; nothing is overwritten, and it still has to be
 /// enabled.
 ///
@@ -126,11 +126,13 @@ fn create_in(
     }
     let command = command.trim();
     let words = command::validate(command)?;
+    // An absolute path or a name found on PATH: a relative path would be
+    // checked here but run from the folder being browsed.
     let program = PathBuf::from(&words[0]);
-    let installed = if program.components().count() > 1 {
+    let installed = if program.is_absolute() {
         fs::metadata(&program).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
     } else {
-        glib::find_program_in_path(&program).is_some()
+        program.components().count() == 1 && glib::find_program_in_path(&program).is_some()
     };
     if !installed {
         return Err(crate::i18n::format_message(
@@ -145,6 +147,9 @@ fn create_in(
     key.set_string("Desktop Action run", "Name", name);
     key.set_string("Desktop Action run", "Exec", command);
     let data = key.to_data();
+    if data.len() > usize::try_from(MAX_BYTES).unwrap_or(usize::MAX) {
+        return Err(crate::i18n::gettext("The action could not be saved."));
+    }
     let failed = |error: std::io::Error| {
         crate::i18n::format_message(
             "The action could not be saved: {error}",
@@ -466,6 +471,7 @@ mod tests {
         assert!(create_in(&folder, "", "wc %F", AppliesTo::Everything).is_err());
         assert!(create_in(&folder, "Shell", "sh -c 'wc %f'", AppliesTo::Everything).is_err());
         assert!(create_in(&folder, "Embedded", "wc --files=%f", AppliesTo::Everything).is_err());
+        assert!(create_in(&folder, "Relative", "bin/wc %F", AppliesTo::Everything).is_err());
         assert!(create_in(
             &folder,
             "Missing",
