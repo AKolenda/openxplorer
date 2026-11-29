@@ -320,16 +320,31 @@ fn create_folder_with_items_blocking(
 
 /// Removes the empty folder New folder with selection made; true once it
 /// is gone. Anything that replaced it, such as another program's file or
-/// link, is left alone.
+/// link, is left alone and counts as the folder being gone.
 fn remove_new_folder(uri: &str) -> bool {
     let folder = gio::File::for_uri(uri);
-    // Unknown: gone, or unreadable; deleting tells which.
-    let kind = folder.query_file_type(gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, gio::Cancellable::NONE);
-    if !matches!(kind, gio::FileType::Directory | gio::FileType::Unknown) {
-        return false;
+    // On this computer, rmdir removes only an empty directory.
+    if let Some(path) = folder.path() {
+        return match std::fs::remove_dir(path) {
+            Ok(()) => true,
+            Err(error) => matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ),
+        };
     }
-    match folder.delete(gio::Cancellable::NONE) {
-        Ok(()) => true,
+    match folder.query_info(
+        gio::FILE_ATTRIBUTE_STANDARD_TYPE,
+        gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+        gio::Cancellable::NONE,
+    ) {
+        Ok(info) if info.file_type() == gio::FileType::Directory => {
+            match folder.delete(gio::Cancellable::NONE) {
+                Ok(()) => true,
+                Err(error) => error.matches(gio::IOErrorEnum::NotFound),
+            }
+        }
+        Ok(_) => true,
         Err(error) => error.matches(gio::IOErrorEnum::NotFound),
     }
 }
