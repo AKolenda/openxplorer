@@ -595,6 +595,18 @@ fn duplicate_item() -> MenuEntry {
     .into()
 }
 
+/// New folder with selection: makes a new folder here, moves the selected
+/// items into it and renames the new folder in place.
+fn new_folder_with_selection_item() -> MenuEntry {
+    item(
+        ox_core::i18n::gettext_static("New folder with selection"),
+        Icon::FolderAdd,
+        WindowAction::NewFolderWithSelection,
+    )
+    .with_shortcut("Ctrl+Alt+N")
+    .into()
+}
+
 /// Copy as path, as Windows names it, one line per selected item
 /// (CLIP-014), with Explorer's key (CLIP-013).
 fn copy_path_item() -> MenuEntry {
@@ -1078,6 +1090,7 @@ fn compact_item_menu(facts: &ItemFacts) -> ContextMenu {
     entries.extend(file_location_items(facts).into_iter().take(1));
     entries.extend(favorite_item(facts));
     entries.extend(other_open_items(facts));
+    entries.push(new_folder_with_selection_item());
     entries.push(compress_submenu());
     entries.push(copy_path_item());
     // Properties describe several items together (PROP-002).
@@ -1212,6 +1225,7 @@ fn classic_item_menu(facts: &ItemFacts) -> ContextMenu {
     // Properties: Duplicate, a file's Terminal entry and the tools.
     entries.push(MenuEntry::Divider);
     entries.push(duplicate_item());
+    entries.push(new_folder_with_selection_item());
     if facts.shape != ItemShape::Folder {
         entries.push(terminal_item(facts));
     }
@@ -2023,6 +2037,7 @@ mod tests {
                 "Rename",
                 "-",
                 "Duplicate",
+                "New folder with selection",
                 "Compress to…",
                 "Calculate folder size",
                 "Cache this folder for search",
@@ -2048,6 +2063,7 @@ mod tests {
             // CMD-019: Paste on one folder pastes into it, without a key.
             ("Delete", "Delete"),
             ("Rename", "F2"),
+            ("New folder with selection", "Ctrl+Alt+N"),
             ("Properties", "Alt+Enter"),
         ];
         let expected: Vec<(String, &str)> = expected
@@ -2089,6 +2105,7 @@ mod tests {
                 "Open folder with…",
                 "Send to",
                 "Duplicate",
+                "New folder with selection",
                 "Compress to…",
                 "Calculate folder size",
                 "Cache this folder for search",
@@ -2442,6 +2459,7 @@ mod tests {
                 "Share with",
                 "Open file location",
                 "Add to Favorites",
+                "New folder with selection",
                 "Compress to",
                 "Copy as path",
                 "Properties",
@@ -2488,6 +2506,7 @@ mod tests {
                 "Open in new tab",
                 "Open in new window",
                 "Pin to Quick access",
+                "New folder with selection",
                 "Compress to",
                 "Copy as path",
                 "Properties",
@@ -2528,6 +2547,7 @@ mod tests {
                 "Open",
                 "Open with…",
                 "Share with",
+                "New folder with selection",
                 "Compress to",
                 "Copy as path",
                 "Properties",
@@ -2597,6 +2617,7 @@ mod tests {
                 "Rename",
                 "-",
                 "Duplicate",
+                "New folder with selection",
                 "Open containing folder in Terminal",
                 "Compress to…",
                 "-",

@@ -6236,6 +6236,10 @@ msgstr ""
 msgid "Mount disk image"
 msgstr ""
 
+#: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/shortcuts_window.rs
+msgid "New folder with selection"
+msgstr ""
+
 #: crates/ox-app/src/window/context_menu/entries.rs
 msgid "Only files can be sent to a Bluetooth device."
 msgstr ""
@@ -6650,7 +6654,7 @@ msgstr ""
 msgid "Extract the archive before dragging items out of it."
 msgstr ""
 
-#: crates/ox-app/src/window/file_drag/payload.rs crates/ox-app/src/window/file_drop.rs crates/ox-core/src/clipboard.rs crates/ox-core/src/ops/conflicts.rs crates/ox-core/src/ops/duplicate.rs crates/ox-core/src/ops/links.rs crates/ox-core/src/ops/shortcuts.rs crates/ox-core/src/transfer/request.rs
+#: crates/ox-app/src/window/file_drag/payload.rs crates/ox-app/src/window/file_drop.rs crates/ox-core/src/clipboard.rs crates/ox-core/src/ops/conflicts.rs crates/ox-core/src/ops/create.rs crates/ox-core/src/ops/duplicate.rs crates/ox-core/src/ops/links.rs crates/ox-core/src/ops/shortcuts.rs crates/ox-core/src/transfer/request.rs
 msgid "Select between 1 and 100,000 items."
 msgstr ""
 
@@ -10575,6 +10579,10 @@ msgstr ""
 msgid "An item named “{name}” already exists. Nothing was overwritten."
 msgstr ""
 
+#: crates/ox-core/src/ops/create.rs crates/ox-core/src/transfer/containment.rs
+msgid "Cannot place a folder inside itself."
+msgstr ""
+
 #: crates/ox-core/src/ops/create.rs
 msgid "Open a network share before creating files or folders."
 msgstr ""
@@ -11485,10 +11493,6 @@ msgstr ""
 
 #: crates/ox-core/src/transfer/containment.rs
 msgid "Cannot place a folder inside itself (including through a symlink)."
-msgstr ""
-
-#: crates/ox-core/src/transfer/containment.rs
-msgid "Cannot place a folder inside itself."
 msgstr ""
 
 #: crates/ox-core/src/transfer/copy.rs

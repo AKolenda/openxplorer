@@ -6,9 +6,12 @@
 use gtk::glib::translate::IntoGlib;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
+use ox_core::location::TRASH_URI;
+use ox_core::settings::ContextMenu;
 
+use super::context_menus::{choose_menu_style, position_of};
 use super::file_ops_support::{
-    dialog_over, is_enabled, is_renaming_in_place, name_editor, require_private_trash,
+    dialog_over, is_enabled, is_renaming_in_place, name_editor, require_private_trash, select_names,
 };
 use crate::test_support::harness::{settle, wait_until, Fixture, TestWindow};
 
@@ -247,4 +250,164 @@ fn a_new_item_that_sorts_last_in_a_long_folder_is_shown_with_the_keyboard() {
         press_in(&field, gdk::Key::Escape);
         wait_until("the rename to end", || !is_renaming_in_place(&test));
     }
+}
+
+#[gtk::test]
+fn new_folder_with_selection_moves_items_and_renames_in_place() {
+    let fixture = Fixture::empty();
+    fixture.write("alpha.txt");
+    fixture.write("keep.txt");
+    std::fs::create_dir(fixture.path("Folder")).expect("create Folder");
+    fixture.write("Folder/inside.txt");
+    let test = TestWindow::open(&fixture.uri());
+
+    select_names(&test, &["alpha.txt", "Folder"]);
+    assert!(is_enabled(&test, "new-folder-with-selection"));
+    test.activate("new-folder-with-selection", None);
+
+    let field = name_editor(&test);
+    assert!(fixture.path("New folder/alpha.txt").is_file());
+    assert!(fixture.path("New folder/Folder/inside.txt").is_file());
+    assert!(!fixture.path("alpha.txt").exists());
+    assert!(!fixture.path("Folder").exists());
+    assert!(fixture.path("keep.txt").is_file());
+    assert_eq!(test.selected_names(), ["New folder"]);
+    assert_eq!(field.text(), "New folder");
+    assert_eq!(field.selection_bounds(), Some((0, 10)));
+
+    field.set_text("Bundle");
+    field.emit_activate();
+    wait_until("the rename", || fixture.path("Bundle").is_dir());
+    assert!(!fixture.path("New folder").exists());
+    assert!(fixture.path("Bundle/alpha.txt").is_file());
+    assert!(fixture.path("Bundle/Folder/inside.txt").is_file());
+    wait_until("the renamed folder to be selected", || {
+        test.selected_names() == ["Bundle"]
+    });
+}
+
+#[gtk::test]
+fn new_folder_with_selection_supports_undo_and_redo() {
+    let fixture = Fixture::empty();
+    fixture.write("one.txt");
+    fixture.write("two.txt");
+    let test = TestWindow::open(&fixture.uri());
+
+    select_names(&test, &["one.txt", "two.txt"]);
+    test.activate("new-folder-with-selection", None);
+    let field = name_editor(&test);
+    press_in(&field, gdk::Key::Escape);
+    wait_until("the rename to end", || !is_renaming_in_place(&test));
+
+    test.activate("undo", None);
+    wait_until("items restored and empty folder removed", || {
+        fixture.path("one.txt").is_file()
+            && fixture.path("two.txt").is_file()
+            && !fixture.path("New folder").exists()
+    });
+
+    test.activate("redo", None);
+    wait_until("items moved back into recreated folder", || {
+        fixture.path("New folder/one.txt").is_file()
+            && fixture.path("New folder/two.txt").is_file()
+            && !fixture.path("one.txt").exists()
+            && !fixture.path("two.txt").exists()
+    });
+}
+
+#[gtk::test]
+fn new_folder_with_selection_runs_from_both_context_menus() {
+    let fixture = Fixture::empty();
+    fixture.write("a.txt");
+    fixture.write("b.txt");
+    fixture.write("c.txt");
+    let test = TestWindow::open(&fixture.uri());
+
+    choose_menu_style(&test, ContextMenu::Win11);
+    select_names(&test, &["a.txt", "b.txt"]);
+    test.window.right_click(Some(position_of(&test, "a.txt")));
+    let menu = test.window.context_menu();
+    menu.row("New folder with selection").emit_activate();
+    let field = name_editor(&test);
+    assert_eq!(field.text(), "New folder");
+    press_in(&field, gdk::Key::Escape);
+    wait_until("the compact menu operation to finish", || {
+        !is_renaming_in_place(&test) && fixture.path("New folder/a.txt").is_file()
+    });
+    assert!(fixture.path("New folder/b.txt").is_file());
+
+    choose_menu_style(&test, ContextMenu::Win10);
+    select_names(&test, &["c.txt"]);
+    test.window.right_click(Some(position_of(&test, "c.txt")));
+    let menu = test.window.context_menu();
+    menu.row("New folder with selection").emit_activate();
+    let field = name_editor(&test);
+    assert_eq!(field.text(), "New folder (2)");
+    press_in(&field, gdk::Key::Escape);
+    wait_until("the classic menu operation to finish", || {
+        !is_renaming_in_place(&test) && fixture.path("New folder (2)/c.txt").is_file()
+    });
+}
+
+#[gtk::test]
+fn new_folder_with_selection_availability_guards() {
+    use std::os::unix::fs::PermissionsExt;
+
+    struct Locked(std::path::PathBuf);
+    impl Drop for Locked {
+        fn drop(&mut self) {
+            let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+
+    let fixture = Fixture::empty();
+    fixture.write("solo.txt");
+    std::fs::create_dir(fixture.path("Locked")).expect("create Locked");
+    fixture.write("Locked/read.txt");
+    let test = TestWindow::open(&fixture.uri());
+
+    assert!(!is_enabled(&test, "new-folder-with-selection"));
+    select_names(&test, &["solo.txt"]);
+    assert!(is_enabled(&test, "new-folder-with-selection"));
+
+    test.window.search_box().entry().set_text("solo");
+    wait_until("the search to start", || test.window.is_searching());
+    assert!(!is_enabled(&test, "new-folder-with-selection"));
+    test.window.search_box().entry().set_text("");
+    wait_until("the search to end", || !test.window.is_searching());
+
+    let locked = Locked(fixture.path("Locked"));
+    std::fs::set_permissions(&locked.0, std::fs::Permissions::from_mode(0o555)).expect("lock folder");
+    test.window
+        .navigate(&fixture.uri_of("Locked"))
+        .expect("navigate to locked");
+    wait_until("locked folder listed", || test.names() == ["read.txt"]);
+    select_names(&test, &["read.txt"]);
+    // As with New folder, a POSIX-unwritable folder on a writable drive runs and reports the error.
+    test.activate("new-folder-with-selection", None);
+    wait_until("the refusal", || !test.window.shown_message().is_empty());
+    assert!(!fixture.path("Locked/New folder").exists());
+    assert!(fixture.path("Locked/read.txt").is_file());
+    drop(locked);
+
+    test.window.navigate(TRASH_URI).expect("navigate to trash");
+    test.wait_for_listing("trash");
+    assert!(!is_enabled(&test, "new-folder-with-selection"));
+}
+
+#[gtk::test]
+fn new_folder_with_selection_uses_next_numbered_folder() {
+    let fixture = Fixture::empty();
+    std::fs::create_dir(fixture.path("New folder")).expect("existing folder");
+    fixture.write("New folder/stay.txt");
+    fixture.write("move.txt");
+    let test = TestWindow::open(&fixture.uri());
+
+    select_names(&test, &["move.txt"]);
+    test.activate("new-folder-with-selection", None);
+
+    let field = name_editor(&test);
+    assert_eq!(field.text(), "New folder (2)");
+    assert!(fixture.path("New folder (2)/move.txt").is_file());
+    assert!(fixture.path("New folder/stay.txt").is_file());
 }

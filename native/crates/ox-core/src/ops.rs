@@ -115,7 +115,10 @@ pub use conflicts::{scan_name_conflicts, ConflictScan, ItemFacts, NameConflict, 
 pub use context::{
     FailureAsker, MoveByCopyingAsker, OperationContext, ReplacedFiles, UnstorableAsker, WriteProtection,
 };
-pub use create::{create_folder_path, create_item, create_numbered_folder, CreatedFolderPath, CreatedItem};
+pub use create::{
+    create_folder_path, create_folder_with_items, create_item, create_numbered_folder, CreatedFolderPath,
+    CreatedFolderWithItems, CreatedItem,
+};
 pub use delete_plan::{
     permanent_delete_confirmation, plan_delete, DeleteConfirmation, DeleteItem, DeletePlan, DeleteSubject,
 };

@@ -31,7 +31,7 @@ use crate::window::BrowserWindow;
 
 /// Each file command and its keys, as GTK parses them, handled after the
 /// focused widget.
-const FILE_SHORTCUTS: [(WindowAction, &str); 11] = [
+const FILE_SHORTCUTS: [(WindowAction, &str); 12] = [
     (WindowAction::SelectNone, "Escape"),
     (WindowAction::Cut, "<Primary>x"),
     // Ctrl+Insert and Shift+Insert are Windows' other Copy and Paste keys
@@ -44,6 +44,7 @@ const FILE_SHORTCUTS: [(WindowAction, &str); 11] = [
     (WindowAction::Trash, "Delete|KP_Delete|<Primary>d"),
     (WindowAction::DeletePermanently, "<Shift>Delete|<Shift>KP_Delete"),
     (WindowAction::NewFolder, "<Primary><Shift>n"),
+    (WindowAction::NewFolderWithSelection, "<Primary><Alt>n"),
     (WindowAction::Undo, "<Primary>z"),
     (WindowAction::Redo, "<Primary><Shift>z|<Primary>y"),
 ];

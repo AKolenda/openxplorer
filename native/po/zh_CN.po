@@ -3913,6 +3913,10 @@ msgstr "旧版本中的项目是只读的。"
 msgid "Mount disk image"
 msgstr "挂载磁盘映像"
 
+#: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/shortcuts_window.rs
+msgid "New folder with selection"
+msgstr "用所选项目新建文件夹"
+
 #: crates/ox-app/src/window/context_menu/entries.rs
 msgid "New…"
 msgstr "新建…"
