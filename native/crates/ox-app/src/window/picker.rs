@@ -925,9 +925,9 @@ impl BrowserWindow {
         let round = picker.local_paths.round();
         let answer = ask_for_path(uri).await;
         picker.local_paths.remember(uri, answer.clone(), round);
-        if !matches!(answer, Known::Path(_)) && round != picker.local_paths.round() {
-            // A mount came while GVfs was asked: the answer may be from
-            // before it, so it is asked once more.
+        if round != picker.local_paths.round() {
+            // A mount came or went while GVfs was asked: the answer may be
+            // from before it, so it is asked once more.
             let round = picker.local_paths.round();
             let answer = ask_for_path(uri).await;
             picker.local_paths.remember(uri, answer.clone(), round);
