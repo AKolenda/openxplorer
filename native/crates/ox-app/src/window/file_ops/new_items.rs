@@ -173,7 +173,11 @@ impl BrowserWindow {
                     // into it; after a cancellation or failure it is only
                     // selected.
                     let finished = &created.outcome.result;
-                    if !finished.cancelled && finished.errors.is_empty() && !finished.done.is_empty() {
+                    if !finished.cancelled
+                        && finished.errors.is_empty()
+                        && finished.skipped.is_empty()
+                        && !finished.done.is_empty()
+                    {
                         if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
                             tab.renames_selection = true;
                         }

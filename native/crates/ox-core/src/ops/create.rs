@@ -319,9 +319,16 @@ fn create_folder_with_items_blocking(
 }
 
 /// Removes the empty folder New folder with selection made; true once it
-/// is gone.
+/// is gone. Anything that replaced it, such as another program's file or
+/// link, is left alone.
 fn remove_new_folder(uri: &str) -> bool {
-    match gio::File::for_uri(uri).delete(gio::Cancellable::NONE) {
+    let folder = gio::File::for_uri(uri);
+    // Unknown: gone, or unreadable; deleting tells which.
+    let kind = folder.query_file_type(gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, gio::Cancellable::NONE);
+    if !matches!(kind, gio::FileType::Directory | gio::FileType::Unknown) {
+        return false;
+    }
+    match folder.delete(gio::Cancellable::NONE) {
         Ok(()) => true,
         Err(error) => error.matches(gio::IOErrorEnum::NotFound),
     }

@@ -11,7 +11,8 @@ use ox_core::settings::ContextMenu;
 
 use super::context_menus::{choose_menu_style, position_of};
 use super::file_ops_support::{
-    dialog_over, is_enabled, is_renaming_in_place, name_editor, require_private_trash, select_names,
+    dialog_over, is_enabled, is_renaming_in_place, name_editor, press_shortcut, require_private_trash,
+    select_names,
 };
 use crate::test_support::harness::{settle, wait_until, Fixture, TestWindow};
 
@@ -336,7 +337,11 @@ fn new_folder_with_selection_runs_from_the_classic_menu_only() {
         .iter()
         .any(|label| label == "New folder with selection"));
     menu.popdown();
-    test.activate("new-folder-with-selection", None);
+    press_shortcut(
+        &test,
+        gdk::Key::n,
+        gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK,
+    );
     let field = name_editor(&test);
     assert_eq!(field.text(), "New folder");
     press_in(&field, gdk::Key::Escape);
