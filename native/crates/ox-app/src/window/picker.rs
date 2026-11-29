@@ -896,11 +896,12 @@ impl BrowserWindow {
         }
         if picker.local_paths.start_asking(uri) {
             let uri = uri.to_owned();
+            let round = picker.local_paths.round();
             glib::spawn_future_local(glib::clone!(
                 #[weak(rename_to = window)]
                 self,
                 async move {
-                    picker.local_paths.remember(&uri, ask_for_path(&uri).await);
+                    picker.local_paths.remember(&uri, ask_for_path(&uri).await, round);
                     window.update_picker();
                 }
             ));
@@ -909,16 +910,41 @@ impl BrowserWindow {
     }
 
     /// The local path of `uri`, asking `GVfs` off the main thread and
-    /// waiting for its answer when it is not known yet.
+    /// waiting for its answer unless a path is known. A location known to
+    /// have none is asked about again too, unless it never has one (a
+    /// page): it may be a share that was still being mounted when the
+    /// dialog asked.
     async fn local_path_now(&self, uri: &str) -> Option<PathBuf> {
         let picker = self.picker()?;
-        let known = picker.local_paths.known(uri);
-        if known != Known::Unknown {
-            return known.path();
+        if let Known::Path(path) = picker.local_paths.known(uri) {
+            return Some(path);
         }
+        if path_at_once(uri) == Known::NoPath {
+            return None;
+        }
+        let round = picker.local_paths.round();
         let answer = ask_for_path(uri).await;
-        picker.local_paths.remember(uri, answer.clone());
+        picker.local_paths.remember(uri, answer.clone(), round);
+        if round != picker.local_paths.round() {
+            // A mount came or went while GVfs was asked: the answer may be
+            // from before it, so it is asked once more.
+            let round = picker.local_paths.round();
+            let answer = ask_for_path(uri).await;
+            picker.local_paths.remember(uri, answer.clone(), round);
+            return answer.path();
+        }
         answer.path()
+    }
+
+    /// A mount came, went or changed: the dialog asks for the local paths
+    /// of its locations again ([`LocalPaths::forget`]), so a share it
+    /// showed while `GVfs` was still mounting it can be chosen.
+    pub(super) fn picker_mounts_changed(&self) {
+        let Some(picker) = self.picker() else {
+            return;
+        };
+        picker.local_paths.forget();
+        self.update_picker();
     }
 
     /// Enables the accept button when there is something to accept.
@@ -6552,6 +6578,39 @@ mod tests {
 
         let path = wait_for("the path", async move { window.local_path_now(&share).await });
         assert_eq!(path, None, "a share that does not answer has no path");
+    }
+
+    /// A share the dialog shows while `GVfs` is still mounting it has no
+    /// local path when the dialog first asks: once the mount comes, the
+    /// dialog asks again, rather than say the share is not on this
+    /// computer when a file on it is opened.
+    ///
+    /// parity: INT-032
+    #[gtk::test]
+    fn a_share_mounted_while_shown_is_asked_about_again() {
+        use super::local_paths::{Known, NEVER_ANSWERS};
+        let fixture = Fixture::empty();
+        let portal = Portal::new();
+        let _answer = dialog_on(&portal, &fixture, "OpenFile", Vec::new());
+        let window = portal.test.window.clone();
+        let picker = window.picker().expect("a picker");
+        let share = format!("{NEVER_ANSWERS}Reports");
+        // GIO's answer while the share was not mounted yet.
+        picker
+            .local_paths
+            .remember(&share, Known::NoPath, picker.local_paths.round());
+        assert_eq!(window.local_path(&share), None);
+        assert!(
+            picker.local_paths.start_asking(&share),
+            "not asked again on its own"
+        );
+        picker.local_paths.stop_asking(&share);
+
+        window.volumes_changed();
+
+        assert_eq!(picker.local_paths.known(&share), Known::Unknown, "forgotten");
+        assert_eq!(window.local_path(&share), None, "not known yet");
+        assert!(!picker.local_paths.start_asking(&share), "asked again");
     }
 
     /// The groups' clock pinned to noon today, so that files dated a few
