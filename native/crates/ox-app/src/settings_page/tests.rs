@@ -916,6 +916,41 @@ fn the_desktop_font_switch_stays_on_and_saves_the_choice() {
     wait_until("text to use the Windows font", || !skin().uses_desktop_font());
 }
 
+/// "Sharper text" is off by default; turned on it is saved and GTK hints
+/// font metrics (and renders fonts manually where GTK can); turned off,
+/// GTK's own font settings apply again.
+///
+/// parity: LOOK-032
+#[gtk::test]
+fn the_sharper_text_switch_hints_text_and_gives_it_back() {
+    let settings = SettingsTest::open();
+    let gtk_settings = gtk::Settings::default().expect("a display");
+    let switch = switch_of(&settings.row("Sharper text"));
+    assert!(!switch.is_active(), "off by default");
+    assert!(
+        !gtk_settings.is_gtk_hint_font_metrics(),
+        "GTK's own metrics by default"
+    );
+
+    switch.set_active(true);
+    wait_until("sharper text to be saved", || {
+        settings.saved_preferences().sharp_text
+    });
+    assert!(switch.is_active(), "the switch stays on");
+    wait_until("text to be hinted", || skin().sharp_text());
+    assert!(gtk_settings.is_gtk_hint_font_metrics(), "metrics are hinted");
+
+    switch.set_active(false);
+    wait_until("the choice to be saved", || {
+        !settings.saved_preferences().sharp_text
+    });
+    wait_until("GTK's own rendering to return", || !skin().sharp_text());
+    assert!(
+        !gtk_settings.is_gtk_hint_font_metrics(),
+        "GTK's own metrics again"
+    );
+}
+
 /// Settings > Search > "Show the search filter bar" is off by default, so
 /// searches show Windows 11's Search options; turning it on saves the
 /// choice and the window's next search shows the filter bar.

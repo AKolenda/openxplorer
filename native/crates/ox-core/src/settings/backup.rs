@@ -439,7 +439,7 @@ mod tests {
             "connectExternalShares": true, "modalDialogsOnGnome": true,
             "allowLinuxNameCharacters": true, "searchSystemDirectories": false,
             "searchCompressedFiles": true, "enabledServiceActions": ["0123abcd"],
-            "desktopFont": true, "hideSidebar": true, "hideExpandArrows": true,
+            "desktopFont": true, "sharpText": true, "hideSidebar": true, "hideExpandArrows": true,
             "moreNavigationPaneItems": false, "moreTabMenuItems": false, "sidebarIconSize": 32,
             "hiddenSidebarSections": ["network"],
             "hiddenSidebarPlaces": ["file:///media/demo/USB"], "openTabsAtEnd": true,

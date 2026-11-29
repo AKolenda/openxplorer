@@ -3305,6 +3305,10 @@ msgid "F6 moves like Windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Fits text to whole pixels with your desktop's hinting and smoothing settings, as GTK 3 apps such as Thunar draw it. Text can get slightly wider."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Fonts"
 msgstr ""
 
@@ -3402,6 +3406,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Right-click menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Sharper text"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3583,6 +3591,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "selection hover highlight color colour accent tint neutral blue grey file list windows look"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "sharp sharper crisp blurry fuzzy soft font text hinting antialiasing smoothing rendering pixels thunar gtk3"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs

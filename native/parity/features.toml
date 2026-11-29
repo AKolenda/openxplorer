@@ -15980,6 +15980,23 @@ native = "done"
 native_note = "native/crates/ox-core/src/windows_glyphs/: truetype.rs reads the table directory, head, hhea, maxp, hmtx, cmap (formats 4 and 12, Unicode subtables) and glyf (simple glyphs with implied points, composite glyphs with offsets and scales, nesting at most 8 deep, at most 64 components and 16,384 points a glyph, fonts up to 32 MiB; PostScript outlines refused) and writes each glyph as an SVG path in a square em box; cache.rs keeps one icon per bundled icon (ox-win-add-20-symbolic.svg for ox-add-20-symbolic) under hicolor/scalable/actions, because GTK recolours only themed -symbolic icons. Tests build a tiny synthetic TrueType font in the test (windows_glyphs/synthetic.rs), never a Microsoft font: glyphs_are_found_by_codepoint_in_format_4_and_12, a_glyph_becomes_a_square_svg_of_its_outline, implied_points_close_quadratic_contours, composite_glyphs_place_their_components, a_composite_that_places_itself_is_refused, files_that_are_not_truetype_fonts_are_refused, truncated_and_mutated_fonts_never_panic (every truncation, 4,000 seeded mutations, every byte at its extremes), glyphs_are_written_into_the_cache_as_symbolic_icons; settings/preferences.rs: the_symbol_font_is_unset_by_default_and_takes_only_font_paths. native/crates/ox-app/src/icons/user_glyphs.rs holds the codepoint of each bundled icon and the reason for those without (windows_source), and icons::set_icon draws drawn_name(icon): every_icon_has_its_windows_counterpart_recorded, glyphs_are_off_by_default, the_fonts_glyphs_replace_the_bundled_ones_and_go_away_again (the glyph is symbolic and from the cache, a missing glyph keeps the app's, images already shown follow, off restores them), a_damaged_font_keeps_the_bundled_glyphs, the_skins_chevrons_follow_through_an_override_stylesheet, a_glyph_is_drawn_at_its_em_with_the_fonts_own_padding (drawn through GTK, a glyph's ink is its outline's box in font units at 16 / units per em, smaller than the 16-pixel em), a_larger_square_draws_the_glyph_at_a_16_pixel_em, each_square_draws_the_glyph_at_windows_em; ox-core a_glyph_in_a_larger_square_keeps_its_em; window/tests/windows_icon_files.rs: the_windows_glyphs_come_from_the_chosen_symbol_font (New, Back and the tab's close button, Cut kept); settings_page/tests.rs: the_windows_symbol_font_row_saves_the_path_and_counts_the_glyphs. Not checked against Microsoft's font, by design; GTK's file dialog is not driven."
 
 [[feature]]
+id = "LOOK-032"
+area = "LOOK"
+title = "Sharper text"
+behaviour = "Settings > Appearance > 'Sharper text', off by default, fits text to whole pixels as GTK 3 programs such as Thunar draw it: GTK's font rendering becomes manual where GTK has the setting (4.16 and later), so the desktop's hinting and smoothing apply, and font metrics are hinted. Off, the application's values are reset and the desktop's apply again. The choice is saved as sharpText and applies in every window at once. A setting's title in Settings is regular, as Windows 11 Settings draws a setting card's header; group and page titles stay semibold."
+origin = ["openxplorer"]
+priority = "could"
+openxplorer = "missing"
+sources = [
+  "https://github.com/AKolenda/openxplorer/issues/447 (text softer than in Thunar; Settings titles look like another font)",
+  "https://docs.gtk.org/gtk4/property.Settings.gtk-font-rendering.html (automatic by default since GTK 4.16; manual follows gtk-hint-font-metrics and the gtk-xft settings)",
+]
+python_tests = []
+bridge = []
+native = "done"
+native_note = "native/crates/ox-app/src/theme/providers.rs (set_sharp_text) through Skin::set_sharp_text; native/crates/ox-app/src/settings_page/appearance.rs (sharp_text_row). Test: native/crates/ox-app/src/settings_page/tests.rs (the_sharper_text_switch_hints_text_and_gives_it_back)."
+
+[[feature]]
 id = "INT-001"
 area = "INT"
 title = "Single-instance application"

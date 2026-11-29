@@ -79,6 +79,8 @@ mod imp {
         pub(super) desktop_text: RefCell<DesktopText>,
         /// Whether text uses the desktop's font instead of the Windows one.
         pub(super) uses_desktop_font: Cell<bool>,
+        /// Whether text is hinted to whole pixels ("Sharper text").
+        pub(super) sharp_text: Cell<bool>,
         /// The user's theme choice.
         pub(super) theme: Cell<Theme>,
         /// The desktop's colour scheme, which [`Theme::System`] follows.
@@ -254,6 +256,20 @@ impl Skin {
         if self.imp().uses_desktop_font.replace(uses_desktop_font) != uses_desktop_font {
             self.draw_text();
         }
+    }
+
+    /// Hints text to whole pixels with the desktop's font settings
+    /// (`sharp`), or leaves font rendering to GTK.
+    pub(crate) fn set_sharp_text(&self, sharp: bool) {
+        if self.imp().sharp_text.replace(sharp) != sharp {
+            self.providers().draw_sharp_text(sharp);
+        }
+    }
+
+    /// Whether text is hinted to whole pixels, for tests.
+    #[cfg(test)]
+    pub(crate) fn sharp_text(&self) -> bool {
+        self.imp().sharp_text.get()
     }
 
     /// Draws text at the chosen size, the desktop's factor and the font in
