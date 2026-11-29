@@ -265,21 +265,23 @@ fn create_folder_with_items_blocking(
     let result = match engine.run(operation, uris, &context.cancel) {
         Ok(result) => result,
         Err(error) => {
-            // Avoid leaving an empty folder behind when the transfer engine refuses the request.
-            let _ = gio::File::for_uri(&new_folder_uri).delete(gio::Cancellable::NONE);
-            return Err(error.into());
+            // The engine refused before moving anything: remove the new
+            // folder, or say where it was left.
+            let error = OpsError::from(error);
+            if remove_new_folder(&new_folder_uri) {
+                return Err(error);
+            }
+            return Err(OpsError::failed(crate::i18n::format_message(
+                "{error} The new folder {uri} was left behind.",
+                &[("error", &error.to_string()), ("uri", &new_folder_uri)],
+            )));
         }
     };
 
     if result.done.is_empty() {
-        let removed = match gio::File::for_uri(&new_folder_uri).delete(gio::Cancellable::NONE) {
-            Ok(()) => true,
-            Err(error) => error.matches(gio::IOErrorEnum::NotFound),
-        };
-        let undo = (!removed).then(|| UndoRecord::Create {
-            uri: new_folder_uri.clone(),
-            kind: ItemKind::Folder,
-        });
+        let removed = remove_new_folder(&new_folder_uri);
+        // Undo removes the folder only while it is still empty.
+        let undo = (!removed).then(|| new_folder_undo(Vec::new(), &new_folder_uri));
         return Ok(CreatedFolderWithItems {
             folder_uri: new_folder_uri,
             outcome: TransferOutcome {
@@ -304,19 +306,7 @@ fn create_folder_with_items_blocking(
         .iter()
         .map(|item| item.destination.clone())
         .collect();
-    // Reverse order for Undo: move items back first, then delete the folder only if empty.
-    let undo = UndoRecord::Replace {
-        operation: UndoOperation::New,
-        steps: vec![
-            UndoRecord::Move { items: moved },
-            UndoRecord::RemadeFolders {
-                folders: vec![new_folder_uri.clone()],
-            },
-        ],
-        replaced: Vec::new(),
-        replaced_since: 0,
-        overwritten: Vec::new(),
-    };
+    let undo = new_folder_undo(moved, &new_folder_uri);
     Ok(CreatedFolderWithItems {
         folder_uri: new_folder_uri,
         outcome: TransferOutcome {
@@ -326,6 +316,34 @@ fn create_folder_with_items_blocking(
         },
         folder_removed: false,
     })
+}
+
+/// Removes the empty folder New folder with selection made; true once it
+/// is gone.
+fn remove_new_folder(uri: &str) -> bool {
+    match gio::File::for_uri(uri).delete(gio::Cancellable::NONE) {
+        Ok(()) => true,
+        Err(error) => error.matches(gio::IOErrorEnum::NotFound),
+    }
+}
+
+/// Undo New for New folder with selection: moves `moved` back first, then
+/// removes the folder at `uri` only if it is empty.
+fn new_folder_undo(moved: Vec<MovedItem>, uri: &str) -> UndoRecord {
+    let mut steps = Vec::new();
+    if !moved.is_empty() {
+        steps.push(UndoRecord::Move { items: moved });
+    }
+    steps.push(UndoRecord::RemadeFolders {
+        folders: vec![uri.to_owned()],
+    });
+    UndoRecord::Replace {
+        operation: UndoOperation::New,
+        steps,
+        replaced: Vec::new(),
+        replaced_since: 0,
+        overwritten: Vec::new(),
+    }
 }
 
 /// [`create_item`] on the calling thread.
@@ -442,6 +460,7 @@ mod tests {
         assert_eq!(taken, b"a file");
     }
 
+    /// parity: OPS-052
     #[test]
     fn create_folder_with_items_moves_selection_and_leaves_other_items() {
         let temp = tempfile::tempdir().expect("a temporary folder");
@@ -474,6 +493,7 @@ mod tests {
         assert_eq!(created.outcome.result.done.len(), 2);
     }
 
+    /// parity: OPS-052
     #[test]
     fn create_folder_with_items_uses_next_free_numbered_folder() {
         let temp = tempfile::tempdir().expect("a temporary folder");
@@ -500,6 +520,7 @@ mod tests {
         assert!(temp.path().join("New folder/keep.txt").is_file());
     }
 
+    /// parity: OPS-052
     #[test]
     fn create_folder_with_items_undo_redo_round_trip() {
         let temp = tempfile::tempdir().expect("a temporary folder");
@@ -555,6 +576,7 @@ mod tests {
         assert!(temp.path().join("sub/b.txt").is_file());
     }
 
+    /// parity: OPS-052
     #[test]
     fn create_folder_with_items_undo_keeps_folder_if_extra_file_added() {
         let temp = tempfile::tempdir().expect("a temporary folder");
@@ -582,6 +604,7 @@ mod tests {
         assert!(temp.path().join("New folder/extra.txt").is_file());
     }
 
+    /// parity: OPS-052
     #[test]
     fn create_folder_with_items_cleans_up_empty_folder_when_nothing_moves() {
         let temp = tempfile::tempdir().expect("a temporary folder");

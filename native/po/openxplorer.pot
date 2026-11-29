@@ -10597,6 +10597,11 @@ msgid "Type a name for the new folder."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/create.rs
+msgid "{error} The new folder {uri} was left behind."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/ops/delete_plan.rs
 msgid "Are you sure you want to delete these {count} items?\n\n{trash_count} item(s) go to the Recycle Bin and can be restored from there.\n{delete_count} item(s) are on a location without a Recycle Bin and are deleted permanently, without any way to recover them."
 msgstr ""

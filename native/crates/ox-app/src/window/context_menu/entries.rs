@@ -1090,7 +1090,6 @@ fn compact_item_menu(facts: &ItemFacts) -> ContextMenu {
     entries.extend(file_location_items(facts).into_iter().take(1));
     entries.extend(favorite_item(facts));
     entries.extend(other_open_items(facts));
-    entries.push(new_folder_with_selection_item());
     entries.push(compress_submenu());
     entries.push(copy_path_item());
     // Properties describe several items together (PROP-002).
@@ -2459,7 +2458,6 @@ mod tests {
                 "Share with",
                 "Open file location",
                 "Add to Favorites",
-                "New folder with selection",
                 "Compress to",
                 "Copy as path",
                 "Properties",
@@ -2506,7 +2504,6 @@ mod tests {
                 "Open in new tab",
                 "Open in new window",
                 "Pin to Quick access",
-                "New folder with selection",
                 "Compress to",
                 "Copy as path",
                 "Properties",
@@ -2547,7 +2544,6 @@ mod tests {
                 "Open",
                 "Open with…",
                 "Share with",
-                "New folder with selection",
                 "Compress to",
                 "Copy as path",
                 "Properties",

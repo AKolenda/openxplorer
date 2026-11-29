@@ -139,10 +139,12 @@ impl BrowserWindow {
             return;
         };
         let _players = crate::media_player::hold_players_within(&uris).await;
+        // The new folder has no name yet, and naming the items' own folder
+        // would read "from X to X", so the panel names no destination.
         let action = crate::window::transfer_panel::Action::of(
             crate::window::transfer_panel::Verb::Moving,
             &uris,
-            Some(&folder),
+            None,
         );
         self.describe_operation(&context.cancel, action);
         let progress = self.progress_reporter(&context.cancel);
@@ -167,8 +169,14 @@ impl BrowserWindow {
                         self.mark_changed(&folder);
                     }
                 } else if self.is_undisturbed_since(generation, origin, &folder) {
-                    if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
-                        tab.renames_selection = true;
+                    // Rename the folder in place only once every item went
+                    // into it; after a cancellation or failure it is only
+                    // selected.
+                    let finished = &created.outcome.result;
+                    if !finished.cancelled && finished.errors.is_empty() && !finished.done.is_empty() {
+                        if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
+                            tab.renames_selection = true;
+                        }
                     }
                     self.reload_selecting(vec![created.folder_uri]);
                 } else {

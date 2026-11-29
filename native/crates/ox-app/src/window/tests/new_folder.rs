@@ -252,6 +252,7 @@ fn a_new_item_that_sorts_last_in_a_long_folder_is_shown_with_the_keyboard() {
     }
 }
 
+/// parity: OPS-052
 #[gtk::test]
 fn new_folder_with_selection_moves_items_and_renames_in_place() {
     let fixture = Fixture::empty();
@@ -286,6 +287,7 @@ fn new_folder_with_selection_moves_items_and_renames_in_place() {
     });
 }
 
+/// parity: OPS-052
 #[gtk::test]
 fn new_folder_with_selection_supports_undo_and_redo() {
     let fixture = Fixture::empty();
@@ -315,6 +317,7 @@ fn new_folder_with_selection_supports_undo_and_redo() {
     });
 }
 
+/// parity: OPS-052
 #[gtk::test]
 fn new_folder_with_selection_runs_from_both_context_menus() {
     let fixture = Fixture::empty();
@@ -349,6 +352,7 @@ fn new_folder_with_selection_runs_from_both_context_menus() {
     });
 }
 
+/// parity: OPS-052
 #[gtk::test]
 fn new_folder_with_selection_availability_guards() {
     use std::os::unix::fs::PermissionsExt;
@@ -395,6 +399,7 @@ fn new_folder_with_selection_availability_guards() {
     assert!(!is_enabled(&test, "new-folder-with-selection"));
 }
 
+/// parity: OPS-052
 #[gtk::test]
 fn new_folder_with_selection_uses_next_numbered_folder() {
     let fixture = Fixture::empty();
