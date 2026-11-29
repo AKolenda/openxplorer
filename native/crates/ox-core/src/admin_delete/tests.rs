@@ -137,6 +137,24 @@ struct WhenItRan {
     folder_was_already_open: bool,
 }
 
+/// How many descriptors this process currently holds open for `path`,
+/// read from `/proc/self/fd`.
+fn open_descriptor_count(path: &Path) -> Option<usize> {
+    use std::os::unix::fs::MetadataExt;
+    let wanted = fs::metadata(path).ok()?;
+    let descriptors = fs::read_dir("/proc/self/fd").ok()?;
+    Some(
+        descriptors
+            .flatten()
+            .filter(|descriptor| {
+                fs::read_link(descriptor.path())
+                    .and_then(fs::metadata)
+                    .is_ok_and(|open| open.dev() == wanted.dev() && open.ino() == wanted.ino())
+            })
+            .count(),
+    )
+}
+
 /// Whether this process already holds `path` open as a descriptor,
 /// read from `/proc/self/fd`.
 ///
@@ -145,18 +163,7 @@ struct WhenItRan {
 /// ran use it, and they skip loudly where `/proc/self/fd` cannot be
 /// read.
 fn this_process_holds_open(path: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let Ok(wanted) = fs::metadata(path) else {
-        return false;
-    };
-    let Ok(descriptors) = fs::read_dir("/proc/self/fd") else {
-        return false;
-    };
-    descriptors.flatten().any(|descriptor| {
-        fs::read_link(descriptor.path())
-            .and_then(fs::metadata)
-            .is_ok_and(|open| open.dev() == wanted.dev() && open.ino() == wanted.ino())
-    })
+    open_descriptor_count(path).is_some_and(|count| count > 0)
 }
 
 /// Whether `/proc/self/fd` can be read, which the tests that pin when
@@ -941,6 +948,45 @@ fn a_link_inside_the_tree_onto_another_mount_is_removed_as_a_link() {
     assert!(!selected.exists(), "the folder and its shortcut are gone");
     assert!(elsewhere.is_dir(), "what the shortcut pointed at is untouched");
     assert_eq!(reported.left_behind(), Vec::<&PathBuf>::new());
+}
+
+/// parity: XFER-015
+#[test]
+fn a_folder_listing_is_closed_before_its_items_are_deleted() {
+    let root = temporary_folder();
+    let selected = root.path().join("many");
+    fs::create_dir(&selected).expect("create the folder");
+    for index in 0..100 {
+        fs::write(selected.join(format!("item-{index:03}")), b"data").expect("write item");
+    }
+    let observed = Arc::new(Mutex::new(None));
+    let recording = Arc::clone(&observed);
+    let selected_for_hook = selected.clone();
+    let options = Options {
+        at_item: Some(Box::new(move |path| {
+            if path.parent() == Some(selected_for_hook.as_path()) {
+                let mut observed = recording.lock().expect("the lock is not poisoned");
+                if observed.is_none() {
+                    *observed = open_descriptor_count(&selected_for_hook);
+                }
+            }
+        })),
+        ..Options::default()
+    };
+
+    let (result, reported) = run(&selected, &Cancellation::new(), &options);
+
+    let totals = result.expect("the walk runs");
+    assert!(totals.is_complete(), "{totals:?}");
+    assert!(!selected.exists(), "the folder is gone");
+    assert_eq!(reported.left_behind(), Vec::<&PathBuf>::new());
+    if can_see_this_process_descriptors() {
+        assert_eq!(
+            *observed.lock().expect("the lock is not poisoned"),
+            Some(1),
+            "only the pinned folder descriptor should remain open while deleting children"
+        );
+    }
 }
 
 mod others_can_change;
