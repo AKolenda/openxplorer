@@ -365,9 +365,9 @@ impl Walk<'_> {
             }
             child_names.push(child_name.to_owned());
         }
-        for child_name in &child_names {
+        for listed in child_names {
             self.cancel.check()?;
-            let child_name = OsStr::from_bytes(child_name.as_bytes());
+            let child_name = OsStr::from_bytes(listed.as_bytes());
             // Stop if the folder's name was swapped after it was opened.
             // All I/O still goes through its descriptor, so even a swap
             // after this check cannot redirect the next item's deletion.
