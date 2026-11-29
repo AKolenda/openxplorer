@@ -265,6 +265,7 @@ fn new_folder_with_selection_moves_items_and_renames_in_place() {
 
     select_names(&test, &["alpha.txt", "Folder"]);
     assert!(is_enabled(&test, "new-folder-with-selection"));
+    wait_until_active(&test);
     test.activate("new-folder-with-selection", None);
 
     let field = name_editor(&test);
@@ -297,6 +298,7 @@ fn new_folder_with_selection_supports_undo_and_redo() {
     let test = TestWindow::open(&fixture.uri());
 
     select_names(&test, &["one.txt", "two.txt"]);
+    wait_until_active(&test);
     test.activate("new-folder-with-selection", None);
     let field = name_editor(&test);
     press_in(&field, gdk::Key::Escape);
@@ -337,6 +339,7 @@ fn new_folder_with_selection_runs_from_the_classic_menu_only() {
         .iter()
         .any(|label| label == "New folder with selection"));
     menu.popdown();
+    wait_until_active(&test);
     press_shortcut(
         &test,
         gdk::Key::n,
@@ -355,12 +358,21 @@ fn new_folder_with_selection_runs_from_the_classic_menu_only() {
     test.window.right_click(Some(position_of(&test, "c.txt")));
     let menu = test.window.context_menu();
     menu.row("New folder with selection").emit_activate();
-    let field = name_editor(&test);
-    assert_eq!(field.text(), "New folder (2)");
-    press_in(&field, gdk::Key::Escape);
+    // The rename after it is the other tests' concern: on a bare X server
+    // the window can be inactive for a moment once the menu closes, and the
+    // folder is then only selected.
     wait_until("the classic menu operation to finish", || {
-        !is_renaming_in_place(&test) && fixture.path("New folder (2)/c.txt").is_file()
+        fixture.path("New folder (2)/c.txt").is_file()
     });
+    if is_renaming_in_place(&test) {
+        press_in(&name_editor(&test), gdk::Key::Escape);
+    }
+}
+
+/// Waits until `test`'s window has the keyboard: the folder is renamed in
+/// place only in an undisturbed, active window.
+fn wait_until_active(test: &TestWindow) {
+    wait_until("the window to have the keyboard", || test.window.is_active());
 }
 
 /// parity: OPS-052
@@ -399,6 +411,7 @@ fn new_folder_with_selection_availability_guards() {
     wait_until("locked folder listed", || test.names() == ["read.txt"]);
     select_names(&test, &["read.txt"]);
     // As with New folder, a POSIX-unwritable folder on a writable drive runs and reports the error.
+    wait_until_active(&test);
     test.activate("new-folder-with-selection", None);
     wait_until("the refusal", || !test.window.shown_message().is_empty());
     assert!(!fixture.path("Locked/New folder").exists());
@@ -420,6 +433,7 @@ fn new_folder_with_selection_uses_next_numbered_folder() {
     let test = TestWindow::open(&fixture.uri());
 
     select_names(&test, &["move.txt"]);
+    wait_until_active(&test);
     test.activate("new-folder-with-selection", None);
 
     let field = name_editor(&test);
