@@ -319,22 +319,28 @@ fn new_folder_with_selection_supports_undo_and_redo() {
 
 /// parity: OPS-052
 #[gtk::test]
-fn new_folder_with_selection_runs_from_both_context_menus() {
+fn new_folder_with_selection_runs_from_the_classic_menu_only() {
     let fixture = Fixture::empty();
     fixture.write("a.txt");
     fixture.write("b.txt");
     fixture.write("c.txt");
     let test = TestWindow::open(&fixture.uri());
 
+    // Windows 11's compact menu has no such command, so it shows none.
     choose_menu_style(&test, ContextMenu::Win11);
     select_names(&test, &["a.txt", "b.txt"]);
     test.window.right_click(Some(position_of(&test, "a.txt")));
     let menu = test.window.context_menu();
-    menu.row("New folder with selection").emit_activate();
+    assert!(!menu
+        .row_labels()
+        .iter()
+        .any(|label| label == "New folder with selection"));
+    menu.popdown();
+    test.activate("new-folder-with-selection", None);
     let field = name_editor(&test);
     assert_eq!(field.text(), "New folder");
     press_in(&field, gdk::Key::Escape);
-    wait_until("the compact menu operation to finish", || {
+    wait_until("the first operation to finish", || {
         !is_renaming_in_place(&test) && fixture.path("New folder/a.txt").is_file()
     });
     assert!(fixture.path("New folder/b.txt").is_file());
