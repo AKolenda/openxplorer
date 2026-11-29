@@ -12010,6 +12010,10 @@ msgid "OpenXplorer now looks and works much more like Windows 11's File Explorer
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Pictures and videos on network shares show thumbnails by default, as in Windows, and videos keep their thumbnail whatever their size. Moves across drives keep their originals more safely, icon files are checked more strictly, and grouped List, sessions, the clipboard and screen reader support get many smaller fixes."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Pictures, PDFs and other files in network folders show thumbnails by default, as in Windows. While a command bar menu is open, one click on another menu button opens that menu, and Shift+F10 or the Menu key opens the menu at the item the keyboard is on. No in the Rename question ends the rename and keeps the old name, Ctrl+A while renaming selects only the name, and Duplicate tab puts the copy next to the original with the same folder, view and history."
 msgstr ""
 

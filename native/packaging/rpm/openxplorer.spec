@@ -21,7 +21,7 @@
 %global debug_package %{nil}
 
 Name:           %{package_name}
-Version:        2.0.26
+Version:        2.0.27
 Release:        1%{?dist}
 Summary:        %{summary_text}
 # The program is AGPL-3.0-only; the Rust crates compiled into it are MIT,
@@ -145,6 +145,13 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 %endif
 
 %changelog
+* Sun Nov 29 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.0.27-1
+- OpenXplorer 2.0.27: pictures and videos on network shares show thumbnails
+  by default, as in Windows, and videos keep theirs whatever their size; moves
+  across drives keep their originals more safely, icon files are checked more
+  strictly, and grouped List, sessions, the clipboard and screen reader support
+  get many smaller fixes.
+
 * Wed Nov 25 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.0.26-1
 - OpenXplorer 2.0.26: a single click can open items, "Open in Terminal" opens
   the desktop's own terminal (Ghostty and xdg-terminal-exec included), the
