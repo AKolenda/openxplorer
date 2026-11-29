@@ -65,8 +65,8 @@ const DESKTOP_FONT: RowText = RowText {
 
 const SHARP_TEXT: RowText = RowText {
     title: "Sharper text",
-    description: "Fits text to whole pixels with your desktop's hinting and smoothing settings, as \
-                  GTK 3 apps such as Thunar draw it. Text can get slightly wider.",
+    description: "Places text on whole pixels and follows your desktop's hinting, which makes small \
+                  text crisper. Text can get slightly wider.",
     keywords: "sharp sharper crisp blurry fuzzy soft font text hinting antialiasing smoothing rendering \
                pixels thunar gtk3",
 };

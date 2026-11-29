@@ -133,9 +133,8 @@ impl Providers {
         self.text_size.load_from_string(&css);
     }
 
-    /// Hints text to whole pixels with the desktop's hinting and
-    /// smoothing, as GTK 3 programs such as Thunar draw it (`sharp`), or
-    /// gives font rendering back to GTK and the desktop.
+    /// Places text on whole pixels with the desktop's hinting (`sharp`),
+    /// or gives font rendering back to GTK and the desktop.
     pub(super) fn draw_sharp_text(&self, sharp: bool) {
         if let Some(settings) = &self.settings {
             set_sharp_text(settings, sharp);

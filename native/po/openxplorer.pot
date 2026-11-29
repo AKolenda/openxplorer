@@ -3305,10 +3305,6 @@ msgid "F6 moves like Windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "Fits text to whole pixels with your desktop's hinting and smoothing settings, as GTK 3 apps such as Thunar draw it. Text can get slightly wider."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Fonts"
 msgstr ""
 
@@ -3390,6 +3386,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "OpenXplorer shows its menus, buttons and messages in your desktop's language when a translation for it is installed, and in English otherwise. Change the language in your desktop's language or region settings, then start OpenXplorer again."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Places text on whole pixels and follows your desktop's hinting, which makes small text crisper. Text can get slightly wider."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
