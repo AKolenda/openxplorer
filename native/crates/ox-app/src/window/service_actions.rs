@@ -182,7 +182,10 @@ impl BrowserWindow {
                 .build();
             prompt.add_labelled(ox_core::i18n::gettext_static("Installed actions"), &scroll);
         }
-        let add = prompt.add_button(ox_core::i18n::gettext_static("Add action…"), ButtonStyle::Bordered);
+        let add = prompt.add_button(
+            ox_core::i18n::gettext_static("Add action…"),
+            ButtonStyle::Bordered,
+        );
         prompt.add_cancel_button();
         let save = prompt.add_button(ox_core::i18n::gettext_static("Save"), ButtonStyle::Accent);
         prompt.open();

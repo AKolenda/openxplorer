@@ -7,8 +7,8 @@ pub use command::Command;
 use gio::prelude::*;
 use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 const MAX_FILES: usize = 256;
@@ -75,7 +75,7 @@ pub async fn discover() -> Vec<ServiceAction> {
         .unwrap_or_default()
 }
 
-/// Which items an action added in OpenXplorer is offered for.
+/// Which items an action added in `OpenXplorer` is offered for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppliesTo {
     /// Files and folders.
@@ -114,7 +114,12 @@ pub async fn create(name: &str, command: &str, applies_to: AppliesTo) -> Result<
         .unwrap_or_else(|_| Err(crate::i18n::gettext("The action could not be saved.")))
 }
 
-fn create_in(folder: &Path, name: &str, command: &str, applies_to: AppliesTo) -> Result<ServiceAction, String> {
+fn create_in(
+    folder: &Path,
+    name: &str,
+    command: &str,
+    applies_to: AppliesTo,
+) -> Result<ServiceAction, String> {
     let name = name.trim();
     if name.is_empty() || name.contains(['\n', '\r']) {
         return Err(crate::i18n::gettext("Type a name for the action."));
@@ -434,7 +439,10 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id, action.id);
         let argv = found[0]
-            .command(&["file:///tmp/a%20b".into(), "file:///tmp/%24%28c%29".into()], "file:///tmp")
+            .command(
+                &["file:///tmp/a%20b".into(), "file:///tmp/%24%28c%29".into()],
+                "file:///tmp",
+            )
             .unwrap()
             .argv;
         assert_eq!(argv[1..], ["-l", "/tmp/a b", "/tmp/$(c)"]);
@@ -443,7 +451,12 @@ mod tests {
         assert_eq!(second.path, folder.join("openxplorer-count-lines-2.desktop"));
         assert!(second.accepts(&[("file:///tmp/folder".into(), "inode/directory".into())]));
         assert!(!second.accepts(&[("file:///tmp/notes".into(), "text/plain".into())]));
-        assert_eq!(action.id, discover_in(&[temp.path().into()], &temp.path().join("scripts"))[0].id);
+        let found = discover_in(&[temp.path().into()], &temp.path().join("scripts"));
+        assert!(
+            found.iter().any(|found| found.id == action.id),
+            "the first is kept"
+        );
+        assert!(found.iter().any(|found| found.id == second.id));
     }
 
     #[test]
@@ -453,7 +466,13 @@ mod tests {
         assert!(create_in(&folder, "", "wc %F", AppliesTo::Everything).is_err());
         assert!(create_in(&folder, "Shell", "sh -c 'wc %f'", AppliesTo::Everything).is_err());
         assert!(create_in(&folder, "Embedded", "wc --files=%f", AppliesTo::Everything).is_err());
-        assert!(create_in(&folder, "Missing", "no-such-program-here %F", AppliesTo::Everything).is_err());
+        assert!(create_in(
+            &folder,
+            "Missing",
+            "no-such-program-here %F",
+            AppliesTo::Everything
+        )
+        .is_err());
         assert!(!folder.exists() || fs::read_dir(&folder).unwrap().next().is_none());
     }
 
