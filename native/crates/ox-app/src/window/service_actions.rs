@@ -219,6 +219,7 @@ impl BrowserWindow {
         // Sized as the Compress dialog's drop-downs, not stretched across.
         shown_for.set_halign(gtk::Align::Start);
         shown_for.set_size_request(220, -1);
+        shown_for.add_css_class("dialog-choice");
         dialog.add_labelled(ox_core::i18n::gettext_static("Show for"), &shown_for);
         dialog.add_cancel_button();
         dialog.add_button(ox_core::i18n::gettext_static("Add"), ButtonStyle::Accent);
