@@ -273,7 +273,10 @@ fn create_folder_with_items_blocking(
             }
             return Err(OpsError::failed(crate::i18n::format_message(
                 "{error} The new folder {uri} was left behind.",
-                &[("error", &error.to_string()), ("uri", &new_folder_uri)],
+                &[
+                    ("error", &error.to_string()),
+                    ("uri", &gio::File::for_uri(&new_folder_uri).parse_name()),
+                ],
             )));
         }
     };
