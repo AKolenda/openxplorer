@@ -6,8 +6,8 @@ mod command;
 pub use command::Command;
 use gio::prelude::*;
 use std::fs;
-use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
+use std::io::{Read, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -73,6 +73,131 @@ pub async fn discover() -> Vec<ServiceAction> {
     gio::spawn_blocking(move || discover_in(&data, &home.join("nautilus/scripts")))
         .await
         .unwrap_or_default()
+}
+
+/// Which items an action added in OpenXplorer is offered for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppliesTo {
+    /// Files and folders.
+    Everything,
+    /// Files only.
+    Files,
+    /// Folders only.
+    Folders,
+}
+
+impl AppliesTo {
+    /// The service menu's `MimeType` for these items.
+    fn mime_types(self) -> &'static str {
+        match self {
+            AppliesTo::Everything => "all/all;",
+            AppliesTo::Files => "all/allfiles;",
+            AppliesTo::Folders => "inode/directory;",
+        }
+    }
+}
+
+/// Saves a new action named `name` that runs `command` as a KDE service
+/// menu in the user's own `kio/servicemenus` folder, which Dolphin reads
+/// too, and returns it as discovery finds it. The command is checked as
+/// installed ones are; nothing is overwritten, and it still has to be
+/// enabled.
+///
+/// # Errors
+/// An empty name, a command the service menus refuse, a program that is
+/// not installed, or a folder or file that cannot be written.
+pub async fn create(name: &str, command: &str, applies_to: AppliesTo) -> Result<ServiceAction, String> {
+    let folder = glib::user_data_dir().join("kio/servicemenus");
+    let (name, command) = (name.to_owned(), command.to_owned());
+    gio::spawn_blocking(move || create_in(&folder, &name, &command, applies_to))
+        .await
+        .unwrap_or_else(|_| Err(crate::i18n::gettext("The action could not be saved.")))
+}
+
+fn create_in(folder: &Path, name: &str, command: &str, applies_to: AppliesTo) -> Result<ServiceAction, String> {
+    let name = name.trim();
+    if name.is_empty() || name.contains(['\n', '\r']) {
+        return Err(crate::i18n::gettext("Type a name for the action."));
+    }
+    let command = command.trim();
+    let words = command::validate(command)?;
+    let program = PathBuf::from(&words[0]);
+    let installed = if program.components().count() > 1 {
+        fs::metadata(&program).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    } else {
+        glib::find_program_in_path(&program).is_some()
+    };
+    if !installed {
+        return Err(crate::i18n::format_message(
+            "The program {program} is not installed.",
+            &[("program", &program.display().to_string())],
+        ));
+    }
+    let key = glib::KeyFile::new();
+    key.set_string(GROUP, "Type", "Service");
+    key.set_string(GROUP, "MimeType", applies_to.mime_types());
+    key.set_string(GROUP, "Actions", "run;");
+    key.set_string("Desktop Action run", "Name", name);
+    key.set_string("Desktop Action run", "Exec", command);
+    let data = key.to_data();
+    let failed = |error: std::io::Error| {
+        crate::i18n::format_message(
+            "The action could not be saved: {error}",
+            &[("error", &error.to_string())],
+        )
+    };
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o755)
+        .create(folder)
+        .map_err(failed)?;
+    let stem = file_stem(name);
+    for number in 1..=99 {
+        let path = folder.join(if number == 1 {
+            format!("openxplorer-{stem}.desktop")
+        } else {
+            format!("openxplorer-{stem}-{number}.desktop")
+        });
+        let mut file = match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o644)
+            .open(&path)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(failed(error)),
+        };
+        if let Err(error) = file.write_all(data.as_bytes()) {
+            let _ = fs::remove_file(&path);
+            return Err(failed(error));
+        }
+        drop(file);
+        return desktop_actions(&path)
+            .into_iter()
+            .next()
+            .ok_or_else(|| crate::i18n::gettext("The action could not be saved."));
+    }
+    Err(crate::i18n::gettext("The action could not be saved."))
+}
+
+/// A file name part for `name`: its letters and digits in lower case,
+/// with dashes between words.
+fn file_stem(name: &str) -> String {
+    let mut stem = String::new();
+    for character in name.chars().flat_map(char::to_lowercase) {
+        if character.is_ascii_alphanumeric() {
+            stem.push(character);
+        } else if !stem.is_empty() && !stem.ends_with('-') {
+            stem.push('-');
+        }
+    }
+    let stem: String = stem.trim_end_matches('-').chars().take(40).collect();
+    if stem.is_empty() {
+        "action".to_owned()
+    } else {
+        stem
+    }
 }
 
 fn discover_in(data: &[PathBuf], scripts: &Path) -> Vec<ServiceAction> {
@@ -293,6 +418,45 @@ mod tests {
             discover_in(&[temp.path().into()], &temp.path().join("scripts"))[0].id
         );
     }
+    /// parity: CMD-024
+    #[test]
+    fn an_added_action_is_saved_as_a_service_menu_and_found_again() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().join("kio/servicemenus");
+        let action = create_in(&folder, " Count lines ", "wc -l %F", AppliesTo::Files).unwrap();
+        assert_eq!(action.name, "Count lines");
+        assert_eq!(action.path, folder.join("openxplorer-count-lines.desktop"));
+        let mode = fs::metadata(&action.path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o022, 0, "only the user can change it");
+        assert!(action.accepts(&[("file:///tmp/notes".into(), "text/plain".into())]));
+        assert!(!action.accepts(&[("file:///tmp/folder".into(), "inode/directory".into())]));
+        let found = discover_in(&[temp.path().into()], &temp.path().join("scripts"));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, action.id);
+        let argv = found[0]
+            .command(&["file:///tmp/a%20b".into(), "file:///tmp/%24%28c%29".into()], "file:///tmp")
+            .unwrap()
+            .argv;
+        assert_eq!(argv[1..], ["-l", "/tmp/a b", "/tmp/$(c)"]);
+
+        let second = create_in(&folder, "Count lines", "wc -l %F", AppliesTo::Folders).unwrap();
+        assert_eq!(second.path, folder.join("openxplorer-count-lines-2.desktop"));
+        assert!(second.accepts(&[("file:///tmp/folder".into(), "inode/directory".into())]));
+        assert!(!second.accepts(&[("file:///tmp/notes".into(), "text/plain".into())]));
+        assert_eq!(action.id, discover_in(&[temp.path().into()], &temp.path().join("scripts"))[0].id);
+    }
+
+    #[test]
+    fn an_added_action_refuses_what_installed_ones_refuse() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().join("kio/servicemenus");
+        assert!(create_in(&folder, "", "wc %F", AppliesTo::Everything).is_err());
+        assert!(create_in(&folder, "Shell", "sh -c 'wc %f'", AppliesTo::Everything).is_err());
+        assert!(create_in(&folder, "Embedded", "wc --files=%f", AppliesTo::Everything).is_err());
+        assert!(create_in(&folder, "Missing", "no-such-program-here %F", AppliesTo::Everything).is_err());
+        assert!(!folder.exists() || fs::read_dir(&folder).unwrap().next().is_none());
+    }
+
     #[test]
     fn nautilus_scripts_receive_separate_paths_and_expected_environment() {
         let temp = tempfile::tempdir().unwrap();

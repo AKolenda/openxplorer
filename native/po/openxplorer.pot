@@ -66,10 +66,6 @@ msgid "Drives and phones"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "Files and folders"
-msgstr ""
-
-#: crates/ox-app/resources/manual.md
 msgid "Getting help"
 msgstr ""
 
@@ -167,10 +163,6 @@ msgstr ""
 
 #: crates/ox-app/resources/ui/open-with-dialog.ui
 msgid "Always"
-msgstr ""
-
-#: crates/ox-app/resources/ui/open-with-dialog.ui
-msgid "Command"
 msgstr ""
 
 #: crates/ox-app/resources/ui/open-with-dialog.ui
@@ -987,7 +979,7 @@ msgstr ""
 msgid "Empty (0 KB)"
 msgstr ""
 
-#: crates/ox-app/src/folder_view/groups.rs crates/ox-app/src/settings_page/default_apps.rs
+#: crates/ox-app/src/folder_view/groups.rs crates/ox-app/src/settings_page/default_apps.rs crates/ox-app/src/window/service_actions.rs
 msgid "Folders"
 msgstr ""
 
@@ -1111,7 +1103,7 @@ msgstr ""
 msgid "Folder path"
 msgstr ""
 
-#: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/security_tab/advanced.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/window/file_ops/batch_rename.rs crates/ox-app/src/window/file_ops/name_dialog.rs crates/ox-app/src/window/home_page.rs crates/ox-core/src/grouping.rs
+#: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/security_tab/advanced.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/window/file_ops/batch_rename.rs crates/ox-app/src/window/file_ops/name_dialog.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/service_actions.rs crates/ox-core/src/grouping.rs
 msgid "Name"
 msgstr ""
 
@@ -8160,6 +8152,22 @@ msgstr ""
 msgid "The Bluetooth sender could not be started."
 msgstr ""
 
+#: crates/ox-app/src/window/service_actions.rs crates/ox-app/src/window/type_applications.rs
+msgid "Add"
+msgstr ""
+
+#: crates/ox-app/src/window/service_actions.rs
+msgid "Add action"
+msgstr ""
+
+#: crates/ox-app/src/window/service_actions.rs
+msgid "Add action…"
+msgstr ""
+
+#: crates/ox-app/resources/ui/open-with-dialog.ui crates/ox-app/src/window/service_actions.rs
+msgid "Command"
+msgstr ""
+
 #: crates/ox-app/src/window/service_actions.rs
 msgid "Configure service actions…"
 msgstr ""
@@ -8168,12 +8176,24 @@ msgstr ""
 msgid "Enable only actions you trust. Enabled programs run with your permissions when chosen from an item’s menu. Edited definitions must be enabled again."
 msgstr ""
 
+#: crates/ox-app/src/window/service_actions.rs crates/ox-app/src/window/shortcuts_window.rs
+msgid "Files"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md crates/ox-app/src/window/service_actions.rs
+msgid "Files and folders"
+msgstr ""
+
 #: crates/ox-app/src/window/service_actions.rs
 msgid "Installed actions"
 msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs
-msgid "No supported actions are installed. Add KDE .desktop service menus to your XDG data folder’s kio/servicemenus directory, or executable scripts to nautilus/scripts. Embedded shell substitutions and terminal actions are not supported."
+msgid "No supported actions are installed. Add one here, add KDE .desktop service menus to your XDG data folder’s kio/servicemenus directory, or add executable scripts to nautilus/scripts. Embedded shell substitutions and terminal actions are not supported."
+msgstr ""
+
+#: crates/ox-app/src/window/service_actions.rs
+msgid "Put %f where the path of one selected item goes, or %F for all of them. Each path is passed to the program as its own argument, never through a shell."
 msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs
@@ -8182,6 +8202,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs
 msgid "Service actions"
+msgstr ""
+
+#: crates/ox-app/src/window/service_actions.rs
+msgid "Show for"
 msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs
@@ -8299,10 +8323,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/shortcuts_window.rs
 msgid "Expand the selected folder in the navigation pane"
-msgstr ""
-
-#: crates/ox-app/src/window/shortcuts_window.rs
-msgid "Files"
 msgstr ""
 
 #: crates/ox-app/src/window/shortcuts_window.rs
@@ -8945,10 +8965,6 @@ msgstr ""
 
 #: crates/ox-app/resources/ui/transfer-panel.ui crates/ox-app/src/window/transfer_panel/speed_graph.rs
 msgid "Operation progress"
-msgstr ""
-
-#: crates/ox-app/src/window/type_applications.rs
-msgid "Add"
 msgstr ""
 
 #: crates/ox-app/src/window/type_applications.rs
@@ -11131,6 +11147,24 @@ msgstr ""
 
 #: crates/ox-core/src/search/watch.rs
 msgid "inotify unavailable; using incremental checks."
+msgstr ""
+
+#: crates/ox-core/src/service_actions.rs
+msgid "The action could not be saved."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/service_actions.rs
+msgid "The action could not be saved: {error}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/service_actions.rs
+msgid "The program {program} is not installed."
+msgstr ""
+
+#: crates/ox-core/src/service_actions.rs
+msgid "Type a name for the action."
 msgstr ""
 
 #: crates/ox-core/src/service_actions/command.rs
