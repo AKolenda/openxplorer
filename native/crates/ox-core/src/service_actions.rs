@@ -148,12 +148,14 @@ fn create_in(
     };
     let exec: Option<Vec<String>> = std::iter::once(resolved.as_os_str())
         .chain(words[1..].iter().map(std::ffi::OsString::as_os_str))
-        .map(|word| glib::shell_quote(word).into_string().ok())
+        .map(exec_word)
         .collect();
     let Some(exec) = exec else {
         return Err(crate::i18n::gettext("The action could not be saved."));
     };
     let exec = exec.join(" ");
+    // The full path can bring characters the check refuses, such as `%`.
+    command::validate(&exec)?;
     let key = glib::KeyFile::new();
     key.set_string(GROUP, "Type", "Service");
     key.set_string(GROUP, "MimeType", applies_to.mime_types());
@@ -197,12 +199,29 @@ fn create_in(
             return Err(failed(error));
         }
         drop(file);
-        return desktop_actions(&path)
-            .into_iter()
-            .next()
-            .ok_or_else(|| crate::i18n::gettext("The action could not be saved."));
+        let action = desktop_actions(&path).into_iter().next();
+        if action.is_none() {
+            let _ = fs::remove_file(&path);
+        }
+        return action.ok_or_else(|| crate::i18n::gettext("The action could not be saved."));
     }
     Err(crate::i18n::gettext("The action could not be saved."))
+}
+
+/// `word` as an `Exec` argument: field codes and plain words as they are,
+/// as the desktop entry specification wants field codes, anything else
+/// quoted.
+fn exec_word(word: &std::ffi::OsStr) -> Option<String> {
+    let text = word.to_str()?;
+    let plain = !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "%_-./=:,+@".contains(c));
+    if plain {
+        Some(text.to_owned())
+    } else {
+        glib::shell_quote(word).into_string().ok()
+    }
 }
 
 /// A file name part for `name`: its letters and digits in lower case,
