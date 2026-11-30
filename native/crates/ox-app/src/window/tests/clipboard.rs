@@ -668,3 +668,29 @@ fn undoing_a_move_onto_a_taken_name_asks_and_try_again_moves_it_back() {
     );
     assert!(super::file_ops_support::dialog_over(&test).is_none());
 }
+
+/// Cutting items whose names contain URI sub-delimiters such as `+` or
+/// parentheses still dims every cut item in both Details and Icons views,
+/// even though `gio::File::uri()` leaves those characters literal while
+/// [`ox_core::clipboard::ClipboardFiles`] percent-encodes them.
+///
+/// parity: CLIP-002
+#[gtk::test]
+fn cutting_items_with_uri_subdelimiters_dims_all_of_them() {
+    let fixture = Fixture::standard();
+    fixture.write("Bundle+10.29.zip");
+    fixture.write("Report (1).zip");
+    let test = TestWindow::open(&fixture.uri());
+    select_names(&test, &["Bundle+10.29.zip", "Report (1).zip"]);
+
+    press_shortcut(&test, gdk::Key::x, CONTROL);
+
+    wait_until("both cut rows to be dimmed", || {
+        is_shown_cut(&test, "Bundle+10.29.zip") && is_shown_cut(&test, "Report (1).zip")
+    });
+    assert!(!is_shown_cut(&test, "Notes 2.txt"), "only cut items are dimmed");
+    test.activate("view", Some("large"));
+    wait_until("both cut tiles to be dimmed", || {
+        is_shown_cut(&test, "Bundle+10.29.zip") && is_shown_cut(&test, "Report (1).zip")
+    });
+}
