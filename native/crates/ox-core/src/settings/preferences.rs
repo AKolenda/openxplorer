@@ -486,6 +486,11 @@ pub struct Preferences {
     /// Windows font stack. Stored only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub desktop_font: bool,
+    /// Text is hinted to whole pixels with the desktop's font settings, as
+    /// GTK 3 programs draw it, instead of GTK 4's automatic rendering.
+    /// Stored only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sharp_text: bool,
     /// Use the desktop's standard window decorations, with tabs below the
     /// title bar, in newly opened browsing windows. Stored only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -855,6 +860,7 @@ impl Default for Preferences {
             allow_linux_name_characters: false,
             enabled_service_actions: Vec::new(),
             desktop_font: false,
+            sharp_text: false,
             system_window_decorations: false,
             hide_sidebar: false,
             hide_expand_arrows: false,
@@ -1222,6 +1228,7 @@ impl Preferences {
     /// Applies the opt-in desktop look and context-menu keyboard behaviour.
     fn apply_appearance(&mut self, update: &PreferencesUpdate) {
         replace_if_some(&mut self.desktop_font, update.desktop_font);
+        replace_if_some(&mut self.sharp_text, update.sharp_text);
         replace_if_some(
             &mut self.system_window_decorations,
             update.system_window_decorations,
@@ -1428,6 +1435,8 @@ pub struct PreferencesUpdate {
     pub enabled_service_actions: Option<Vec<String>>,
     /// Use the desktop's font, or the Windows font stack.
     pub desktop_font: Option<bool>,
+    /// Hint text to whole pixels, or leave font rendering to GTK.
+    pub sharp_text: Option<bool>,
     /// Use the desktop's standard window decorations in new windows.
     pub system_window_decorations: Option<bool>,
     /// Hide or show the navigation pane.
@@ -1625,6 +1634,7 @@ impl PreferencesUpdate {
             progress_details: flag("progressDetails"),
             enabled_service_actions: values.get("enabledServiceActions").and_then(read_keys),
             desktop_font: flag("desktopFont"),
+            sharp_text: flag("sharpText"),
             system_window_decorations: flag("systemWindowDecorations"),
             hide_sidebar: flag("hideSidebar"),
             hide_expand_arrows: flag("hideExpandArrows"),

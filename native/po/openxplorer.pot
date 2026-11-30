@@ -3389,6 +3389,10 @@ msgid "OpenXplorer shows its menus, buttons and messages in your desktop's langu
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Places text on whole pixels and follows your desktop's hinting, which makes small text crisper. Text can get slightly wider."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Reading the chosen files…"
 msgstr ""
 
@@ -3402,6 +3406,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Right-click menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Sharper text"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3583,6 +3591,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "selection hover highlight color colour accent tint neutral blue grey file list windows look"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "sharp sharper crisp blurry fuzzy soft font text hinting antialiasing smoothing rendering pixels thunar gtk3"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
