@@ -23,9 +23,10 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::location::same_location;
 use ox_core::ops::{
-    create_numbered_document, create_numbered_folder, create_numbered_from_template, CreatedItem,
-    NewDocument, OpsError,
+    create_folder_with_items, create_numbered_document, create_numbered_folder,
+    create_numbered_from_template, starting_label, CreatedItem, NewDocument, OpsError,
 };
+use ox_core::transfer::TransferMode;
 
 use super::template_menu::templates_folder;
 use super::FileCommand;
@@ -114,6 +115,87 @@ impl BrowserWindow {
         };
         let name = ox_core::i18n::gettext_static(NEW_FOLDER_NAME);
         self.rename_created(create_numbered_folder(&folder, name, &context).await);
+    }
+
+    /// New folder with selection (Ctrl+Alt+N): makes a new folder here,
+    /// moves the selected items into it, then selects and renames the new
+    /// folder in place.
+    pub(crate) async fn create_folder_with_selection(&self) {
+        if !self.allows(FileCommand::NewFolderWithSelection) {
+            return;
+        }
+        let Some(origin) = self.imp().session.borrow().active_id() else {
+            return;
+        };
+        let Some(folder) = self.current_uri() else {
+            return;
+        };
+        let generation = self.imp().input_generation.get();
+        let uris = self.folder_pane().model().selected_uris();
+        if uris.is_empty() {
+            return;
+        }
+        let Some(context) = self.begin_operation(starting_label(TransferMode::Move)) else {
+            return;
+        };
+        let _players = crate::media_player::hold_players_within(&uris).await;
+        // The new folder has no name yet, and naming the items' own folder
+        // would read "from X to X", so the panel names no destination.
+        let action = crate::window::transfer_panel::Action::of(
+            crate::window::transfer_panel::Verb::Moving,
+            &uris,
+            None,
+        );
+        self.describe_operation(&context.cancel, action);
+        let progress = self.progress_reporter(&context.cancel);
+        let mark = super::unfinished::mark_unfinished(Some(&folder));
+        let base_name = ox_core::i18n::gettext_static(NEW_FOLDER_NAME);
+        let outcome = create_folder_with_items(&folder, base_name, &uris, &context, progress).await;
+        drop(mark);
+        self.end_operation();
+
+        let changed = changed_folders([folder.as_str()], uris.iter().map(String::as_str));
+        self.context().search_cache().folders_written(changed);
+
+        match outcome {
+            Ok(created) => {
+                if let Some(record) = created.outcome.undo {
+                    self.context().record_operation(record);
+                }
+                if created.folder_removed {
+                    if self.shows_in_front(origin, &folder) {
+                        self.reload_selecting(Vec::new());
+                    } else {
+                        self.mark_changed(&folder);
+                    }
+                } else if self.is_undisturbed_since(generation, origin, &folder) {
+                    // Rename the folder in place only once every item went
+                    // into it; after a cancellation or failure it is only
+                    // selected.
+                    let finished = &created.outcome.result;
+                    if !finished.cancelled
+                        && finished.errors.is_empty()
+                        && finished.skipped.is_empty()
+                        && !finished.done.is_empty()
+                    {
+                        if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
+                            tab.renames_selection = true;
+                        }
+                    }
+                    self.reload_selecting(vec![created.folder_uri]);
+                } else {
+                    self.mark_changed(&folder);
+                }
+            }
+            Err(error) => {
+                if self.shows_in_front(origin, &folder) {
+                    self.reload_selecting(Vec::new());
+                }
+                if !error.is_cancelled() {
+                    self.show_message(&error.to_string());
+                }
+            }
+        }
     }
 
     /// A New menu document or template: makes `file` (under the next

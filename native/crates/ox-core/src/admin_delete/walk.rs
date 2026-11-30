@@ -345,19 +345,29 @@ impl Walk<'_> {
                 return Ok(());
             }
         };
+        // Collect all child names and drop the directory stream before
+        // unlinking anything: removing entries mid-iteration shifts directory
+        // cursors on filesystems such as Linux `ntfs3`, skipping entries and
+        // failing `rmdir` with `ENOTEMPTY`.
+        let mut child_names = Vec::new();
         for entry in entries {
             self.cancel.check()?;
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(errno) => {
                     self.failed(path, errno);
-                    continue;
+                    break;
                 }
             };
-            let child_name = OsStr::from_bytes(entry.file_name().to_bytes());
-            if child_name == "." || child_name == ".." {
+            let child_name = entry.file_name();
+            if child_name == c"." || child_name == c".." {
                 continue;
             }
+            child_names.push(child_name.to_owned());
+        }
+        for listed in child_names {
+            self.cancel.check()?;
+            let child_name = OsStr::from_bytes(listed.as_bytes());
             // Stop if the folder's name was swapped after it was opened.
             // All I/O still goes through its descriptor, so even a swap
             // after this check cannot redirect the next item's deletion.
