@@ -11,8 +11,16 @@ use crate::icons::Icon;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
-use ox_core::service_actions::{self, ServiceAction};
+use ox_core::service_actions::{self, AppliesTo, ServiceAction};
 use ox_core::settings::PreferencesUpdate;
+
+/// How the Service actions dialog was answered: the actions checked
+/// then, or Cancel.
+enum ServiceActionsAnswer {
+    Save(Vec<String>),
+    Add(Vec<String>),
+    Cancel,
+}
 
 impl BrowserWindow {
     pub(super) fn install_service_actions(&self) {
@@ -128,9 +136,30 @@ impl BrowserWindow {
     }
 
     async fn manage_service_actions(&self) {
+        let mut enabled = self.context().settings_data().preferences.enabled_service_actions;
+        loop {
+            match self.service_actions_dialog(&enabled).await {
+                ServiceActionsAnswer::Save(chosen) => {
+                    self.save_enabled_service_actions(chosen);
+                    return;
+                }
+                // The choices so far stay until Save; a new action is
+                // enabled with them.
+                ServiceActionsAnswer::Add(chosen) => {
+                    enabled = chosen;
+                    if let Some(action) = self.add_service_action().await {
+                        enabled.push(action.id);
+                    }
+                }
+                ServiceActionsAnswer::Cancel => return,
+            }
+        }
+    }
+
+    /// The Service actions dialog, with the actions in `enabled` checked.
+    async fn service_actions_dialog(&self, enabled: &[String]) -> ServiceActionsAnswer {
         let actions = service_actions::discover().await;
         self.imp().service_actions.replace(actions.clone());
-        let enabled = self.context().settings_data().preferences.enabled_service_actions;
         let prompt = Dialog::new(self, ox_core::i18n::gettext_static("Service actions"), ox_core::i18n::gettext_static("Enable only actions you trust. Enabled programs run with your permissions when chosen from an item’s menu. Edited definitions must be enabled again."));
         let rows = gtk::Box::new(gtk::Orientation::Vertical, 8);
         let checks: Vec<(ServiceAction, gtk::CheckButton)> = actions
@@ -144,7 +173,7 @@ impl BrowserWindow {
             })
             .collect();
         if checks.is_empty() {
-            prompt.add_note(ox_core::i18n::gettext_static("No supported actions are installed. Add KDE .desktop service menus to your XDG data folder’s kio/servicemenus directory, or executable scripts to nautilus/scripts. Embedded shell substitutions and terminal actions are not supported."));
+            prompt.add_note(ox_core::i18n::gettext_static("No supported actions are installed. Add one here, add KDE .desktop service menus to your XDG data folder’s kio/servicemenus directory, or add executable scripts to nautilus/scripts. Embedded shell substitutions and terminal actions are not supported."));
         } else {
             let scroll = gtk::ScrolledWindow::builder()
                 .child(&rows)
@@ -153,32 +182,81 @@ impl BrowserWindow {
                 .build();
             prompt.add_labelled(ox_core::i18n::gettext_static("Installed actions"), &scroll);
         }
+        let add = prompt.add_button(
+            ox_core::i18n::gettext_static("Add action…"),
+            ButtonStyle::Bordered,
+        );
         prompt.add_cancel_button();
         let save = prompt.add_button(ox_core::i18n::gettext_static("Save"), ButtonStyle::Accent);
         prompt.open();
         let answer = prompt.next_response().await;
         prompt.finish();
-        if answer == Some(save) {
-            let enabled_service_actions = checks
-                .into_iter()
-                .filter_map(|(action, check)| check.is_active().then_some(action.id))
-                .collect();
-            self.context().update_preferences(
-                PreferencesUpdate {
-                    enabled_service_actions: Some(enabled_service_actions),
-                    ..PreferencesUpdate::default()
-                },
-                glib::clone!(
-                    #[weak(rename_to = window)]
-                    self,
-                    move |result| {
-                        if let Err(error) = result {
-                            window.show_message(&format!("Could not save service actions: {error}"));
-                        }
-                    }
-                ),
-            );
+        let chosen = || {
+            checks
+                .iter()
+                .filter(|(_, check)| check.is_active())
+                .map(|(action, _)| action.id.clone())
+                .collect()
+        };
+        match answer {
+            Some(answer) if answer == save => ServiceActionsAnswer::Save(chosen()),
+            Some(answer) if answer == add => ServiceActionsAnswer::Add(chosen()),
+            _ => ServiceActionsAnswer::Cancel,
         }
+    }
+
+    /// Asks for a new action's name, command and items, and saves it as a
+    /// service menu; `None` when the user cancels.
+    async fn add_service_action(&self) -> Option<ServiceAction> {
+        let dialog = Dialog::new(self, ox_core::i18n::gettext_static("Add action"), ox_core::i18n::gettext_static("Put %f where the path of one selected item goes, or %F for all of them. Each path is passed to the program as its own argument, never through a shell."));
+        let name = dialog.add_text_field(ox_core::i18n::gettext_static("Name"), "");
+        let command = dialog.add_text_field(ox_core::i18n::gettext_static("Command"), "");
+        let shown_for = gtk::DropDown::from_strings(&[
+            ox_core::i18n::gettext_static("Files and folders"),
+            ox_core::i18n::gettext_static("Files"),
+            ox_core::i18n::gettext_static("Folders"),
+        ]);
+        // Sized as the Compress dialog's drop-downs, not stretched across.
+        shown_for.set_halign(gtk::Align::Start);
+        shown_for.set_size_request(220, -1);
+        shown_for.add_css_class("dialog-choice");
+        dialog.add_labelled(ox_core::i18n::gettext_static("Show for"), &shown_for);
+        dialog.add_cancel_button();
+        dialog.add_button(ox_core::i18n::gettext_static("Add"), ButtonStyle::Accent);
+        dialog.open();
+        loop {
+            dialog.next_response().await?;
+            let applies_to = match shown_for.selected() {
+                1 => AppliesTo::Files,
+                2 => AppliesTo::Folders,
+                _ => AppliesTo::Everything,
+            };
+            match service_actions::create(&name.text(), &command.text(), applies_to).await {
+                Ok(action) => {
+                    dialog.finish();
+                    return Some(action);
+                }
+                Err(message) => dialog.show_error(&message),
+            }
+        }
+    }
+
+    fn save_enabled_service_actions(&self, enabled_service_actions: Vec<String>) {
+        self.context().update_preferences(
+            PreferencesUpdate {
+                enabled_service_actions: Some(enabled_service_actions),
+                ..PreferencesUpdate::default()
+            },
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |result| {
+                    if let Err(error) = result {
+                        window.show_message(&format!("Could not save service actions: {error}"));
+                    }
+                }
+            ),
+        );
     }
 
     async fn run_service_action(&self, id: &str, selection: &[(String, String)], folder: &str) {
@@ -239,7 +317,92 @@ impl BrowserWindow {
 
 #[cfg(test)]
 mod tests {
-    use crate::test_support::harness::{Fixture, TestWindow};
+    use gtk::prelude::*;
+
+    use crate::dialog::Dialog;
+    use crate::test_support::harness::{wait_until, Fixture, TestWindow};
+    use crate::window::tests::file_ops_support::dialog_over;
+    use crate::window::widget_tree::descendants;
+
+    /// Presses the button labelled `label` in `dialog`.
+    fn press(dialog: &Dialog, label: &str) {
+        descendants::<gtk::Button>(dialog)
+            .into_iter()
+            .find(|button| button.label().as_deref() == Some(label))
+            .unwrap_or_else(|| panic!("a {label} button"))
+            .emit_clicked();
+    }
+
+    /// The dialog over `test` once it has a check box labelled `label`.
+    fn dialog_listing(test: &TestWindow, label: &str) -> (Dialog, gtk::CheckButton) {
+        let found = || {
+            let dialog = dialog_over(test)?;
+            let check = descendants::<gtk::CheckButton>(&dialog)
+                .into_iter()
+                .find(|check| check.label().as_deref() == Some(label))?;
+            Some((dialog, check))
+        };
+        wait_until("the dialog to list the action", || found().is_some());
+        found().expect("wait_until returned once it was listed")
+    }
+
+    /// Add action… in the Service actions dialog saves the action as a
+    /// service menu the user owns, lists it checked, and Save enables it.
+    ///
+    /// parity: CMD-024
+    #[gtk::test]
+    fn an_action_added_in_the_dialog_is_listed_checked_and_saved_enabled() {
+        // The action is written to GLib's data folder: only a private one.
+        let data_home = std::env::var_os("XDG_DATA_HOME").map(std::path::PathBuf::from);
+        assert!(
+            data_home
+                .as_ref()
+                .is_some_and(|folder| folder.starts_with(std::env::temp_dir())),
+            "runs only with a private XDG_DATA_HOME; found {data_home:?}"
+        );
+        assert_eq!(Some(gtk::glib::user_data_dir()), data_home);
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        test.activate("manage-service-actions", None);
+        wait_until("the Service actions dialog", || dialog_over(&test).is_some());
+        press(&dialog_over(&test).expect("it shows"), "Add action…");
+
+        let fields = || {
+            dialog_over(&test)
+                .map(|dialog| descendants::<gtk::Entry>(&dialog))
+                .unwrap_or_default()
+        };
+        wait_until("the Add action dialog", || fields().len() == 2);
+        let adding = dialog_over(&test).expect("it shows");
+        let entries = fields();
+        entries[0].set_text("Count lines");
+        entries[1].set_text("sh -c 'wc %f'");
+        press(&adding, "Add");
+        wait_until("the refusal", || adding.error_text().is_some());
+        assert!(adding.is_visible(), "a refused command keeps the dialog open");
+        assert!(no_definition_saved());
+        entries[1].set_text("wc -l %F");
+        press(&adding, "Add");
+
+        let (listing, check) = dialog_listing(&test, "Count lines");
+        assert!(check.is_active(), "a new action is checked");
+        press(&listing, "Save");
+        wait_until("the action to be enabled", || {
+            test.window
+                .context()
+                .settings_data()
+                .preferences
+                .enabled_service_actions
+                .iter()
+                .any(|id| id.contains("openxplorer-count-lines.desktop"))
+        });
+    }
+
+    /// Whether no action was saved in the private data folder.
+    fn no_definition_saved() -> bool {
+        let folder = gtk::glib::user_data_dir().join("kio/servicemenus");
+        std::fs::read_dir(folder).map_or(true, |mut entries| entries.next().is_none())
+    }
     /// parity: CMD-024
     #[gtk::test]
     fn service_actions_never_receive_read_only_snapshot_selections() {
