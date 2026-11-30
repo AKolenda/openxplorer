@@ -63,6 +63,14 @@ const DESKTOP_FONT: RowText = RowText {
     keywords: "font typeface family desktop system interface noto segoe size accessibility",
 };
 
+const SHARP_TEXT: RowText = RowText {
+    title: "Sharper text",
+    description: "Places text on whole pixels and follows your desktop's hinting, which makes small \
+                  text crisper. Text can get slightly wider.",
+    keywords: "sharp sharper crisp blurry fuzzy soft font text hinting antialiasing smoothing rendering \
+               pixels thunar gtk3",
+};
+
 const LANGUAGE: RowText = RowText {
     title: "Language",
     description: "OpenXplorer shows its menus, buttons and messages in your desktop's language when a \
@@ -310,6 +318,7 @@ fn theme_group(page: &SettingsPage) -> SettingsGroup {
     keys.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&keys);
     group.add_row(&desktop_font_row(page));
+    group.add_row(&sharp_text_row(page));
     group.add_row(&neutral_selection_colors_row(page));
     group.add_row(&language_row());
     group
@@ -813,6 +822,23 @@ fn desktop_font_row(page: &SettingsPage) -> SettingRow {
     // saved, which turned the switch straight back off.
     let skin = page.context().skin().clone();
     page.follow_preferences(move |preferences| skin.set_uses_desktop_font(preferences.desktop_font));
+    row.add_control(&switch, ControlName::RowTitle);
+    row
+}
+
+/// "Sharper text": off by default, GTK's own font rendering. The switch
+/// saves the choice and the skin applies it in every window at once.
+fn sharp_text_row(page: &SettingsPage) -> SettingRow {
+    let row = SettingRow::new(SHARP_TEXT);
+    let switch = page.preference_switch(PreferenceBinding {
+        read: |preferences| preferences.sharp_text,
+        write: |on| PreferencesUpdate {
+            sharp_text: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    });
+    let skin = page.context().skin().clone();
+    page.follow_preferences(move |preferences| skin.set_sharp_text(preferences.sharp_text));
     row.add_control(&switch, ControlName::RowTitle);
     row
 }

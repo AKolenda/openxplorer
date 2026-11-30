@@ -167,6 +167,10 @@ fn describe(name: &str) -> Option<(Group, String)> {
         "win.trash" => (Group::Files, ox_core::i18n::gettext_static("Delete")),
         "win.delete-permanently" => (Group::Files, ox_core::i18n::gettext_static("Delete permanently")),
         "win.new-folder" => (Group::Files, ox_core::i18n::gettext_static("New folder")),
+        "win.new-folder-with-selection" => (
+            Group::Files,
+            ox_core::i18n::gettext_static("New folder with selection"),
+        ),
         "win.undo" => (Group::Files, ox_core::i18n::gettext_static("Undo")),
         "win.redo" => (Group::Files, ox_core::i18n::gettext_static("Redo")),
         "win.properties" => (Group::Files, ox_core::i18n::gettext_static("Properties")),

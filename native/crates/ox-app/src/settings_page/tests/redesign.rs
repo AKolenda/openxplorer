@@ -295,6 +295,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // Carrying the settings to another computer.
         "Export settings",
         "Import settings",
+        // Text hinted to whole pixels (LOOK-032).
+        "Sharper text",
     ];
     for title in added_since {
         settings.row(title);

@@ -237,6 +237,9 @@ pub(crate) enum WindowAction {
     ResetLayout,
     /// New ▸ Folder (Ctrl+Shift+N).
     NewFolder,
+    /// New folder with selection (Ctrl+Alt+N): creates a folder, moves
+    /// selected items into it and renames the folder in place.
+    NewFolderWithSelection,
     /// New ▸ Shortcut: the link dialog (OPS-004).
     NewLink,
     /// New ▸ Bitmap image.
@@ -675,6 +678,7 @@ impl WindowAction {
             WindowAction::TextSize(step) => step.action_name(),
             WindowAction::ResetLayout => "reset-layout",
             WindowAction::NewFolder => "new-folder",
+            WindowAction::NewFolderWithSelection => "new-folder-with-selection",
             WindowAction::NewLink => "new-link",
             WindowAction::NewBitmapImage => "new-bitmap-image",
             WindowAction::NewRichTextDocument => "new-rich-text-document",

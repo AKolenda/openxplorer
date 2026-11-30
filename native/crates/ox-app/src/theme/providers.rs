@@ -6,7 +6,8 @@
 //! skin so the desktop theme (Zorin's) cannot leak into it; only this
 //! application's GTK settings change, never GNOME's.
 
-use gtk::gdk;
+use gtk::prelude::*;
+use gtk::{gdk, glib};
 
 use super::accent::{self, Accent};
 use super::contrast::Contrast;
@@ -132,6 +133,14 @@ impl Providers {
         self.text_size.load_from_string(&css);
     }
 
+    /// Places text on whole pixels with the desktop's hinting (`sharp`),
+    /// or gives font rendering back to GTK and the desktop.
+    pub(super) fn draw_sharp_text(&self, sharp: bool) {
+        if let Some(settings) = &self.settings {
+            set_sharp_text(settings, sharp);
+        }
+    }
+
     /// Loads the high-contrast rules for [`Contrast::High`] and empties
     /// their provider for [`Contrast::Normal`].
     pub(super) fn draw_contrast(&self, contrast: Contrast) {
@@ -151,6 +160,33 @@ const BUILTIN_THEME: &str = "Default";
 fn force_builtin_theme(settings: &gtk::Settings) {
     settings.set_gtk_theme_name(Some(BUILTIN_THEME));
     settings.set_gtk_application_prefer_dark_theme(false);
+}
+
+/// Since GTK 4.16 `gtk-font-rendering` is automatic by default, which
+/// ignores the desktop's hinting and places glyphs at fractions of a
+/// pixel: small text comes out softer than in GTK 3. Manual rendering
+/// follows the desktop's hinting and smoothing, and hinted metrics keep
+/// glyphs on whole pixels. GTK 4.14 has no `gtk-font-rendering`, so only
+/// the metrics change there. Off, the application's values are reset, so
+/// the desktop's own apply again.
+fn set_sharp_text(settings: &gtk::Settings, sharp: bool) {
+    const RENDERING: &str = "gtk-font-rendering";
+    const METRICS: &str = "gtk-hint-font-metrics";
+    if !sharp {
+        if settings.find_property(RENDERING).is_some() {
+            settings.reset_property(RENDERING);
+        }
+        settings.reset_property(METRICS);
+        return;
+    }
+    let manual = settings
+        .find_property(RENDERING)
+        .and_then(|property| glib::EnumClass::with_type(property.value_type()))
+        .and_then(|rendering| rendering.to_value_by_nick("manual"));
+    if let Some(manual) = manual {
+        settings.set_property_from_value(RENDERING, &manual);
+    }
+    settings.set_gtk_hint_font_metrics(true);
 }
 
 /// The GTK theme the desktop names for `display` (in XSETTINGS on X11

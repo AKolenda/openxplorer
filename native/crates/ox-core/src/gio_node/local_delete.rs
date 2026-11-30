@@ -330,13 +330,23 @@ impl Deletion<'_> {
             let changed = fs::fchmod(&folder, Mode::from_raw_mode(PRIVATE_DIRECTORY_MODE));
             keep_without_modes(changed.map_err(std::io::Error::from), || Ok(opened.st_uid))?;
         }
+        // Collect all child names and drop the directory stream before
+        // unlinking anything: removing entries mid-iteration shifts directory
+        // cursors on filesystems such as Linux `ntfs3`, skipping entries and
+        // failing `rmdir` with `ENOTEMPTY`.
+        let mut child_names = Vec::new();
         for entry in Dir::read_from(&folder)? {
             check_cancelled(self.cancel)?;
             let entry = entry?;
-            let child_name = OsStr::from_bytes(entry.file_name().to_bytes());
-            if child_name == "." || child_name == ".." {
+            let child_name = entry.file_name();
+            if child_name == c"." || child_name == c".." {
                 continue;
             }
+            child_names.push(child_name.to_owned());
+        }
+        for listed in child_names {
+            check_cancelled(self.cancel)?;
+            let child_name = OsStr::from_bytes(listed.as_bytes());
             // Stop if the folder's name was swapped after opening. All I/O
             // still goes through its descriptor, so even a swap after this
             // check cannot redirect the next item's deletion.
@@ -510,5 +520,52 @@ mod tests {
         assert_eq!(std::fs::read(full.join("kept")).expect("read"), b"kept");
         assert_eq!(empty_deleted, Ok(()));
         assert!(!empty.exists());
+    }
+
+    /// parity: XFER-015
+    #[test]
+    fn a_folder_listing_is_closed_before_its_items_are_deleted() {
+        use std::os::unix::fs::MetadataExt;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let root = temporary_folder();
+        let folder = root.path().join("many");
+        std::fs::create_dir(&folder).expect("create the folder");
+        for index in 0..100 {
+            std::fs::write(folder.join(format!("item-{index:03}")), b"data").expect("write item");
+        }
+        let target_meta = std::fs::metadata(&folder).expect("stat the folder");
+        let target_id = (target_meta.dev(), target_meta.ino());
+        let observed_fds = Arc::new(AtomicUsize::new(0));
+        let recording = Arc::clone(&observed_fds);
+        let guard = move |uri: &str| {
+            if uri.contains("/item-") && recording.load(Ordering::Relaxed) == 0 {
+                if let Ok(descriptors) = std::fs::read_dir("/proc/self/fd") {
+                    let count = descriptors
+                        .flatten()
+                        .filter(|descriptor| {
+                            std::fs::read_link(descriptor.path())
+                                .and_then(std::fs::metadata)
+                                .is_ok_and(|open| (open.dev(), open.ino()) == target_id)
+                        })
+                        .count();
+                    recording.store(count, Ordering::Relaxed);
+                }
+            }
+            Ok(())
+        };
+
+        let result = delete_tree(&folder, None, &Cancellation::new(), Some(&guard));
+
+        assert_eq!(result, Ok(()));
+        assert!(!folder.exists());
+        if std::fs::read_dir("/proc/self/fd").is_ok() {
+            assert_eq!(
+                observed_fds.load(Ordering::Relaxed),
+                1,
+                "only the pinned folder descriptor should remain open while deleting children"
+            );
+        }
     }
 }

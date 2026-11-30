@@ -81,7 +81,9 @@ window.ox button.page-chevron image { color: @ox_muted; }
 }
 .group-rows > .setting-row { padding: 13px 16px; min-height: 34px; border-top: 1px solid @ox_border; }
 .group-rows > .setting-row:first-child { border-top-width: 0; }
-.settings .setting-title { font-weight: 600; }
+/* A setting's title is regular, as Windows 11 Settings draws a setting
+   card's header; group and page titles stay semibold. */
+.settings .setting-title { font-weight: normal; }
 .settings .setting-description { color: @ox_muted; margin-top: 2px; }
 .settings .setting-notice { color: @ox_muted; font-style: italic; margin-top: 4px; }
 .settings .setting-value { color: @ox_muted; }
