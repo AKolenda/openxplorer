@@ -121,6 +121,8 @@ pub(crate) struct FileOperations {
     /// Whether the last clipboard read looked for a picture: Settings' "Paste
     /// pictures as new files" as it was then (CLIP-015).
     pictures_read: bool,
+    /// A clipboard read is scheduled and waits for its turn to transfer.
+    clipboard_read_waiting: bool,
     /// "Don't ask again" was checked when a rename hid an item (OPS-013).
     hiding_confirmed: bool,
     /// The item to rename in place next, once the rename Tab committed
