@@ -102,10 +102,20 @@ async fn transfer_turn() -> TransferTurn {
     TransferTurn(give)
 }
 
-/// What `step`, a part of a clipboard transfer, gives, unless it fails or
-/// the owner answers nothing within [`TRANSFER_STALL`].
-async fn without_stalling<T, E>(step: impl Future<Output = Result<T, E>>) -> Option<T> {
-    glib::future_with_timeout(TRANSFER_STALL, step).await.ok()?.ok()
+/// A clipboard transfer got nothing for [`TRANSFER_STALL`]: the whole read
+/// gives up, as no data, rather than open another transfer that would
+/// stall as long.
+#[derive(Debug)]
+struct Stalled;
+
+/// What `step`, a part of a clipboard transfer, gives: `None` when it
+/// fails, and [`Stalled`] when the owner answers nothing within
+/// [`TRANSFER_STALL`].
+async fn without_stalling<T, E>(step: impl Future<Output = Result<T, E>>) -> Result<Option<T>, Stalled> {
+    match glib::future_with_timeout(TRANSFER_STALL, step).await {
+        Ok(result) => Ok(result.ok()),
+        Err(_) => Err(Stalled),
+    }
 }
 
 /// The formats a paste reads, in priority order; the URI list's KDE
@@ -185,38 +195,43 @@ enum Payload {
     /// The owner does not offer it or the conversion failed: no data, and
     /// never a crash (CLIP-016).
     Unavailable,
+    /// The transfer stalled, which ends the whole read.
+    Stalled,
 }
 
 impl Payload {
     /// The bytes, when the read gave any within the limit.
-    fn bytes(self) -> Option<Vec<u8>> {
+    fn bytes(self) -> Result<Option<Vec<u8>>, Stalled> {
         match self {
-            Self::Bytes(bytes) => Some(bytes),
-            Self::TooLarge | Self::Unavailable => None,
+            Self::Bytes(bytes) => Ok(Some(bytes)),
+            Self::TooLarge | Self::Unavailable => Ok(None),
+            Self::Stalled => Err(Stalled),
         }
     }
 }
 
 /// Reads the whole payload of `mime_type` from `clipboard`; `Unavailable`
-/// when the owner does not offer it, the conversion fails or the owner
-/// stalls, and `TooLarge` when the payload is larger than [`MAX_BYTES`].
-/// Either way the transfer is closed on return.
+/// when the owner does not offer it or the conversion fails, `Stalled` when
+/// the owner stalls, and `TooLarge` when the payload is larger than
+/// [`MAX_BYTES`]. Either way the transfer is closed on return.
 async fn read_payload(clipboard: &gdk::Clipboard, mime_type: &str) -> Payload {
     if !clipboard.formats().contain_mime_type(mime_type) {
         return Payload::Unavailable;
     }
-    let Some((stream, _)) =
-        without_stalling(clipboard.read_future(&[mime_type], glib::Priority::DEFAULT)).await
-    else {
-        return Payload::Unavailable;
+    let stream = match without_stalling(clipboard.read_future(&[mime_type], glib::Priority::DEFAULT)).await {
+        Ok(Some((stream, _))) => stream,
+        Ok(None) => return Payload::Unavailable,
+        Err(Stalled) => return Payload::Stalled,
     };
     let mut payload = Vec::new();
     loop {
-        let Some(chunk) =
-            without_stalling(stream.read_bytes_future(READ_CHUNK_BYTES, glib::Priority::DEFAULT)).await
-        else {
-            return Payload::Unavailable;
-        };
+        let chunk =
+            match without_stalling(stream.read_bytes_future(READ_CHUNK_BYTES, glib::Priority::DEFAULT)).await
+            {
+                Ok(Some(chunk)) => chunk,
+                Ok(None) => return Payload::Unavailable,
+                Err(Stalled) => return Payload::Stalled,
+            };
         if chunk.is_empty() {
             return Payload::Bytes(payload);
         }
@@ -232,14 +247,16 @@ async fn read_payload(clipboard: &gdk::Clipboard, mime_type: &str) -> Payload {
 async fn read_file_list(
     clipboard: &gdk::Clipboard,
     format: FileListFormat<'static>,
-) -> Option<ClipboardFiles> {
-    let payload = read_payload(clipboard, format.mime_type()).await.bytes()?;
+) -> Result<Option<ClipboardFiles>, Stalled> {
+    let Some(payload) = read_payload(clipboard, format.mime_type()).await.bytes()? else {
+        return Ok(None);
+    };
     let marker = if matches!(format, FileListFormat::UriList { .. }) {
-        read_payload(clipboard, KDE_CUT).await.bytes()
+        read_payload(clipboard, KDE_CUT).await.bytes()?
     } else {
         None
     };
-    decode_in_background(format, payload, marker).await
+    Ok(decode_in_background(format, payload, marker).await)
 }
 
 /// Decodes `payload`, read as `format` (a URI list with its KDE cut
@@ -270,13 +287,13 @@ async fn decode_in_background(
 /// The file list on `clipboard`, in the first format that holds one, and
 /// whether that format is another application's: not this app's own
 /// ([`CUSTOM`]), which only its windows publish.
-async fn read_files(clipboard: &gdk::Clipboard) -> Option<(ClipboardFiles, bool)> {
+async fn read_files(clipboard: &gdk::Clipboard) -> Result<Option<(ClipboardFiles, bool)>, Stalled> {
     for format in FILE_LIST_FORMATS {
-        if let Some(files) = read_file_list(clipboard, format).await {
-            return Some((files, format != FileListFormat::Custom));
+        if let Some(files) = read_file_list(clipboard, format).await? {
+            return Ok(Some((files, format != FileListFormat::Custom)));
         }
     }
-    None
+    Ok(None)
 }
 
 /// The picture on `clipboard`, as the file a paste writes (CLIP-015).
@@ -294,6 +311,7 @@ async fn read_image(clipboard: &gdk::Clipboard) -> ClipboardContent {
             Payload::Bytes(bytes) => return ClipboardContent::Image(PastedImage { extension, bytes }),
             Payload::TooLarge => too_large = true,
             Payload::Unavailable => {}
+            Payload::Stalled => return ClipboardContent::Nothing,
         }
     }
     if too_large {
@@ -302,7 +320,7 @@ async fn read_image(clipboard: &gdk::Clipboard) -> ClipboardContent {
     if !offers_a_picture(clipboard) {
         return ClipboardContent::Nothing;
     }
-    let Some(Some(texture)) = without_stalling(clipboard.read_texture_future()).await else {
+    let Ok(Some(Some(texture))) = without_stalling(clipboard.read_texture_future()).await else {
         return ClipboardContent::Nothing;
     };
     let bytes = texture.save_to_png_bytes().to_vec();
@@ -347,9 +365,9 @@ fn offers_a_picture(clipboard: &gdk::Clipboard) -> bool {
 /// ([`AppContext::is_moved_cut`](crate::app_context::AppContext::is_moved_cut)).
 async fn read_clipboard_content(clipboard: &gdk::Clipboard, pictures: bool) -> (ClipboardContent, bool) {
     match read_files(clipboard).await {
-        Some((files, from_another_app)) => (ClipboardContent::Files(files), from_another_app),
-        None if pictures => (read_image(clipboard).await, false),
-        None => (ClipboardContent::Nothing, false),
+        Ok(Some((files, from_another_app))) => (ClipboardContent::Files(files), from_another_app),
+        Ok(None) if pictures => (read_image(clipboard).await, false),
+        Ok(None) | Err(Stalled) => (ClipboardContent::Nothing, false),
     }
 }
 
