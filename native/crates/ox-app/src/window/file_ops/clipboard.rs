@@ -27,6 +27,14 @@
 //! - The window reads the clipboard again whenever it changes and when the
 //!   window becomes active (CLIP-009), which enables Paste and dims the
 //!   items a cut put on the clipboard (CLIP-002).
+//! - Each read is a transfer the compositor writes into this process, and
+//!   GNOME Shell writes it on its main thread, waiting for this process to
+//!   take the bytes: while a transfer is open and nothing reads it, the
+//!   whole desktop stops (GitHub issue #451). So the application runs one
+//!   transfer at a time, a window that already waits for its turn does not
+//!   queue a second read, and a read that gets nothing for
+//!   [`TRANSFER_STALL`] gives up, closing its end, which ends the
+//!   compositor's write.
 //! - After a move-paste the moved items leave the clipboard, but only
 //!   while it still holds the same cut (CLIP-008).
 //! - The content is local and every format is storable, so GTK hands it
@@ -40,7 +48,9 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -55,6 +65,48 @@ use crate::window::BrowserWindow;
 
 /// How much of a payload one read takes.
 const READ_CHUNK_BYTES: usize = 64 * 1024;
+
+/// How long a clipboard read waits for the owner's next answer before it
+/// gives up, as no data. A transfer left open longer would keep GNOME
+/// Shell waiting on it, with the whole desktop stopped (GitHub issue #451).
+const TRANSFER_STALL: Duration = Duration::from_secs(5);
+
+thread_local! {
+    /// The one turn to transfer from the clipboard, which the
+    /// application's reads take one after the other: GNOME Shell writes
+    /// transfers one at a time on its main thread, so with two open at once
+    /// a read can wait on one while GNOME Shell blocks writing the other.
+    static TRANSFER_TURN: (async_channel::Sender<()>, async_channel::Receiver<()>) = {
+        let (give, take) = async_channel::bounded(1);
+        give.try_send(()).expect("the new turn is free");
+        (give, take)
+    };
+}
+
+/// This thread's turn to transfer from the clipboard, given back when
+/// dropped.
+struct TransferTurn(async_channel::Sender<()>);
+
+impl Drop for TransferTurn {
+    fn drop(&mut self) {
+        // The turn was taken from this channel, so it has room for it.
+        self.0.try_send(()).ok();
+    }
+}
+
+/// Waits for the turn to transfer from the clipboard.
+async fn transfer_turn() -> TransferTurn {
+    let (give, take) = TRANSFER_TURN.with(|(give, take)| (give.clone(), take.clone()));
+    // The channel never closes: this thread keeps both of its ends.
+    take.recv().await.ok();
+    TransferTurn(give)
+}
+
+/// What `step`, a part of a clipboard transfer, gives, unless it fails or
+/// the owner answers nothing within [`TRANSFER_STALL`].
+async fn without_stalling<T, E>(step: impl Future<Output = Result<T, E>>) -> Option<T> {
+    glib::future_with_timeout(TRANSFER_STALL, step).await.ok()?.ok()
+}
 
 /// The formats a paste reads, in priority order; the URI list's KDE
 /// marker is read beside it.
@@ -146,20 +198,22 @@ impl Payload {
 }
 
 /// Reads the whole payload of `mime_type` from `clipboard`; `Unavailable`
-/// when the owner does not offer it or the conversion fails, and
-/// `TooLarge` when the payload is larger than [`MAX_BYTES`].
+/// when the owner does not offer it, the conversion fails or the owner
+/// stalls, and `TooLarge` when the payload is larger than [`MAX_BYTES`].
+/// Either way the transfer is closed on return.
 async fn read_payload(clipboard: &gdk::Clipboard, mime_type: &str) -> Payload {
     if !clipboard.formats().contain_mime_type(mime_type) {
         return Payload::Unavailable;
     }
-    let Ok((stream, _)) = clipboard.read_future(&[mime_type], glib::Priority::DEFAULT).await else {
+    let Some((stream, _)) =
+        without_stalling(clipboard.read_future(&[mime_type], glib::Priority::DEFAULT)).await
+    else {
         return Payload::Unavailable;
     };
     let mut payload = Vec::new();
     loop {
-        let Ok(chunk) = stream
-            .read_bytes_future(READ_CHUNK_BYTES, glib::Priority::DEFAULT)
-            .await
+        let Some(chunk) =
+            without_stalling(stream.read_bytes_future(READ_CHUNK_BYTES, glib::Priority::DEFAULT)).await
         else {
             return Payload::Unavailable;
         };
@@ -248,7 +302,7 @@ async fn read_image(clipboard: &gdk::Clipboard) -> ClipboardContent {
     if !offers_a_picture(clipboard) {
         return ClipboardContent::Nothing;
     }
-    let Ok(Some(texture)) = clipboard.read_texture_future().await else {
+    let Some(Some(texture)) = without_stalling(clipboard.read_texture_future()).await else {
         return ClipboardContent::Nothing;
     };
     let bytes = texture.save_to_png_bytes().to_vec();
@@ -492,9 +546,17 @@ impl BrowserWindow {
         }
     }
 
-    /// Reads the desktop's clipboard again and returns what it holds
+    /// Reads the desktop's clipboard again, once no other read of the
+    /// application transfers from it, and returns what it holds
     /// (`refreshClipboard`).
     pub(crate) async fn refresh_file_clipboard(&self) -> ClipboardContent {
+        let _turn = transfer_turn().await;
+        self.read_file_clipboard().await
+    }
+
+    /// Reads the desktop's clipboard and returns what it holds, in the
+    /// caller's turn to transfer from it.
+    async fn read_file_clipboard(&self) -> ClipboardContent {
         let clipboard = self.clipboard();
         let generation = self.clipboard_generation();
         let pictures = self.pastes_pictures_as_files();
@@ -690,14 +752,26 @@ impl BrowserWindow {
     /// starts, so a window that applies its preferences right after
     /// queueing its first read does not queue a second one
     /// ([`Self::follow_picture_paste_preference`]).
+    ///
+    /// A read that still waits for its turn reads what the clipboard holds
+    /// when it starts, so another one is not queued beside it: activating
+    /// a window on Wayland both changes its clipboard and activates it,
+    /// which would otherwise open two transfers.
     fn schedule_clipboard_read(&self) {
         let pictures = self.pastes_pictures_as_files();
-        self.imp().file_operations.borrow_mut().pictures_read = pictures;
+        let mut operations = self.imp().file_operations.borrow_mut();
+        operations.pictures_read = pictures;
+        if std::mem::replace(&mut operations.clipboard_read_waiting, true) {
+            return;
+        }
+        drop(operations);
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
             self,
             async move {
-                window.refresh_file_clipboard().await;
+                let _turn = transfer_turn().await;
+                window.imp().file_operations.borrow_mut().clipboard_read_waiting = false;
+                window.read_file_clipboard().await;
             }
         ));
     }
