@@ -181,7 +181,7 @@ impl LocationPanel {
         let report = glib::clone!(
             #[weak]
             window,
-            move |message: &str| window.show_message(message)
+            move |message: &str| window.show_info(message)
         );
         BraveDialog::present_for(window, brave, path, report);
     }

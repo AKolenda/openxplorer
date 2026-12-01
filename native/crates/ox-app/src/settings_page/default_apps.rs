@@ -90,6 +90,14 @@ const MODAL_DIALOGS_ON_GNOME: RowText = RowText {
                windows",
 };
 
+const OPEN_WITH_SEARCH_FIELD: RowText = RowText {
+    title: "Show a search field in Open with",
+    description: "Open with has a Find an application field that filters the list of apps as you \
+                  type. Off, the list has no field, as in Windows.",
+    keywords: "open with choose another app find an application search filter field type name \
+               windows",
+};
+
 const FOLDERS: RowText = RowText {
     title: "Folders",
     description: "Double-clicking a folder in other apps.",
@@ -283,6 +291,7 @@ pub(super) fn build(page: &SettingsPage) -> (SettingsSection, SettingsGroup) {
     let routes = routes_group(&controls);
     section.append_group(&routes);
     section.append_group(&requests_group(page));
+    section.append_group(&open_with_group(page));
     section.append_group(&super_e_group(&controls));
     section.append_group(&browsers_group(page));
     section.append_group(&undo_group(page, &controls));
@@ -376,6 +385,23 @@ fn requests_group(page: &SettingsPage) -> SettingsGroup {
         row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
         group.add_row(&row);
     }
+    group
+}
+
+/// The Open with dialog: its "Find an application" field, on by default,
+/// the owner's choice; off, as Windows' dialog (OPEN-011).
+fn open_with_group(page: &SettingsPage) -> SettingsGroup {
+    let group = SettingsGroup::new(&ox_core::i18n::gettext("Open with"));
+    let row = SettingRow::new(OPEN_WITH_SEARCH_FIELD);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.open_with_search_field,
+        write: |on| PreferencesUpdate {
+            open_with_search_field: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&row);
     group
 }
 

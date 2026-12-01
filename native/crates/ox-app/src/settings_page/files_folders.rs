@@ -120,6 +120,15 @@ const DELETE_REMOVABLE_PERMANENTLY: RowText = RowText {
                windows erase",
 };
 
+const DETAILS_PANE_OPTIONS_MENU: RowText = RowText {
+    title: "Details pane options menu",
+    description: "Right-click the details pane to choose its fields, make it describe the item under \
+                  the pointer, condense dates or play audio and video by themselves. Off, the pane \
+                  has no menu and shows everything, as in Windows.",
+    keywords: "details pane preview pane right-click menu options fields hover pointer condensed \
+               dates auto play audio video windows",
+};
+
 const SHOW_PREVIEWS: RowText = RowText {
     title: "Show previews",
     description: "Pictures, videos and documents show their contents instead of an icon.",
@@ -348,6 +357,17 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
         row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
         group.add_row(&row);
     }
+    // On by default, the owner's choice; off, no menu, as Windows.
+    let pane_menu = SettingRow::new(DETAILS_PANE_OPTIONS_MENU);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.details_pane_options_menu,
+        write: |on| PreferencesUpdate {
+            details_pane_options_menu: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    pane_menu.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&pane_menu);
     add_folder_size_rows(page, &group);
     group
 }

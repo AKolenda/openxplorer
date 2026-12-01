@@ -441,6 +441,8 @@ mod tests {
             "searchCompressedFiles": true, "enabledServiceActions": ["0123abcd"],
             "desktopFont": true, "sharpText": true, "hideSidebar": true, "hideExpandArrows": true,
             "moreNavigationPaneItems": false, "moreTabMenuItems": false, "sidebarIconSize": 32,
+            "moreNavigationPaneMenuItems": false, "confirmFinishedActions": false,
+            "detailsPaneOptionsMenu": false, "searchOptionsInBox": true, "openWithSearchField": false,
             "hiddenSidebarSections": ["network"],
             "hiddenSidebarPlaces": ["file:///media/demo/USB"], "openTabsAtEnd": true,
             "homeQuickAccess": true, "favorites": ["file:///home/demo/Plans/q3.txt"],

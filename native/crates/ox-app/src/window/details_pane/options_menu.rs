@@ -103,7 +103,9 @@ impl DetailsPane {
             #[weak(rename_to = pane)]
             self,
             move |_, _, x, y| {
-                pane.show_options_menu(x, y);
+                if pane.offers_options_menu() {
+                    pane.show_options_menu(x, y);
+                }
             }
         ));
         self.add_controller(click);

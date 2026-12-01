@@ -135,6 +135,15 @@ const RECENT_FILES_IN_NAVIGATION_PANE: RowText = RowText {
     keywords: "recent files navigation pane sidebar history row hide windows home",
 };
 
+const MORE_NAVIGATION_PANE_MENU_ITEMS: RowText = RowText {
+    title: "Show more items in the navigation pane menus",
+    description: "Adds Add entry…, Show all entries and the icon sizes to the menu of the navigation \
+                  pane's empty space, and Hide to its rows. Off, the menus look like Windows 11's, \
+                  and only This PC and Network can be hidden.",
+    keywords: "navigation pane sidebar menu right-click add entry show all entries hide section icon \
+               size small medium large huge extra more items windows",
+};
+
 const NEUTRAL_SELECTION_COLORS: RowText = RowText {
     title: "Neutral selection colors (like Windows)",
     description: "Hover and selection in the file list and the navigation pane keep Windows' colors \
@@ -157,6 +166,15 @@ const MORE_TAB_MENU_ITEMS: RowText = RowText {
     description: "Adds Move tab to new window, Move tab to window… and Open windows… to the menu you \
                   get when you right-click a tab. Off, the tab menu looks like Windows 11's.",
     keywords: "tab menu right-click move tab new window open windows extra more items windows",
+};
+
+const CONFIRM_FINISHED_ACTIONS: RowText = RowText {
+    title: "Confirm finished actions with a short message",
+    description: "Says that an action worked in a short message at the bottom of the window, such \
+                  as Address copied. Off, nothing is said when an action works, as in Windows. \
+                  Messages about something that could not be done always show.",
+    keywords: "toast message notification confirm done success copied opened saved feedback quiet \
+               windows",
 };
 
 const COLUMN_TITLE_LINE: RowText = RowText {
@@ -919,6 +937,36 @@ fn choose_text_size(page: &SettingsPage, size: TextSize) {
     });
 }
 
+/// "Show more items in the navigation pane menus": on by default, the
+/// owner's choice; off, Windows 11's menus.
+fn navigation_pane_menu_items_row(page: &SettingsPage) -> SettingRow {
+    let pane_menu_items = SettingRow::new(MORE_NAVIGATION_PANE_MENU_ITEMS);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.more_navigation_pane_menu_items,
+        write: |on| PreferencesUpdate {
+            more_navigation_pane_menu_items: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    pane_menu_items.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    pane_menu_items
+}
+
+/// "Confirm finished actions with a short message": on by default, the
+/// owner's choice; off, quiet on success, as Windows.
+fn confirm_finished_actions_row(page: &SettingsPage) -> SettingRow {
+    let confirm = SettingRow::new(CONFIRM_FINISHED_ACTIONS);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.confirm_finished_actions,
+        write: |on| PreferencesUpdate {
+            confirm_finished_actions: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    confirm.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    confirm
+}
+
 /// The compact view, the column header style and line, Name's width, the navigation pane's
 /// arrows, the app's extra navigation pane rows, the letters of mapped
 /// network folders, the app's extra tab menu items, the
@@ -979,6 +1027,7 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
     };
     recent_files.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&recent_files);
+    group.add_row(&navigation_pane_menu_items_row(page));
     let letters = SettingRow::new(DRIVE_LETTERS);
     let binding = PreferenceBinding {
         read: |preferences| preferences.show_drive_letters,
@@ -999,6 +1048,7 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
     };
     tab_menu_items.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&tab_menu_items);
+    group.add_row(&confirm_finished_actions_row(page));
     group.add_row(&right_click_menu_row(page));
     group.add_row(&menu_buttons_row(page));
     group.add_row(&shift_f10_row(page));

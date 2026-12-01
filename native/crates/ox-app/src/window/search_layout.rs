@@ -6,6 +6,12 @@
 //! are marked in the names. Settings > Search > "Show the search filter
 //! bar" shows the filter bar instead, as before.
 //!
+//! Settings > Search > "Search options write into the search box" makes a
+//! date, kind or size chosen there write `datemodified:`, `kind:` or
+//! `size:` into the box, as Windows 11 does (SRCH-044), in place of
+//! narrowing the results apart from it; the box's options then show as
+//! chosen, and the Any… choices are left out.
+//!
 //! Windows 11's Search options also lists System files, Zipped
 //! (compressed) folders and Change indexed locations. The app does not
 //! search inside ZIP files or keep system files apart from hidden ones,
@@ -13,7 +19,9 @@
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use ox_core::search::{DateFacet, KindFacet, NamePattern, SearchFacets, SearchIn, SizeFacet};
+use ox_core::search::{
+    DateFacet, KindFacet, NamePattern, SearchFacets, SearchIn, SizeFacet, TypedOption, TypedQuery,
+};
 
 use super::actions::{choice_action, plain_action, toggle_action};
 use super::window_action::WindowAction;
@@ -52,19 +60,19 @@ impl BrowserWindow {
         });
         let date = choice_action(WindowAction::SearchDate, &option_key(0), |window, key| {
             option_of(&DateFacet::ALL, key).is_some_and(|date| {
-                window.change_search_facets(|facets| facets.date = date);
+                window.take_search_option(TypedOption::Date(date), |facets| facets.date = date);
                 true
             })
         });
         let kind = choice_action(WindowAction::SearchKind, &option_key(0), |window, key| {
             option_of(&KindFacet::ALL, key).is_some_and(|kind| {
-                window.change_search_facets(|facets| facets.kind = kind);
+                window.take_search_option(TypedOption::Kind(kind), |facets| facets.kind = kind);
                 true
             })
         });
         let size = choice_action(WindowAction::SearchSize, &option_key(0), |window, key| {
             option_of(&SizeFacet::ALL, key).is_some_and(|size| {
-                window.change_search_facets(|facets| facets.size = size);
+                window.take_search_option(TypedOption::Size(size), |facets| facets.size = size);
                 true
             })
         });
@@ -107,6 +115,33 @@ impl BrowserWindow {
         }
     }
 
+    /// Whether Search options writes a date, kind or size into the search
+    /// box, as Settings > Search asks, rather than narrowing the results
+    /// apart from it.
+    fn writes_search_options(&self) -> bool {
+        self.context().settings_data().preferences.search_options_in_box
+    }
+
+    /// Follows Settings > Search > "Search options write into the search
+    /// box": Search options drops or brings back its Any… choices, and a
+    /// search shown shows its options as the setting reads them.
+    pub(super) fn follow_search_options_in_box(&self, on: bool) {
+        if self.imp().writes_search_options.replace(Some(on)) == Some(on) {
+            return;
+        }
+        let menu = self
+            .command_bar()
+            .search_options_button()
+            .and_then(|button| button.popover())
+            .and_downcast::<super::menu_popover::MenuPopover>();
+        if let Some(menu) = menu {
+            menu.set_entries(super::command_bar::search_options_menu(on));
+        }
+        if self.is_searching() {
+            self.show_search_layout();
+        }
+    }
+
     /// Opens Search options, as a click on it does, while it shows; for
     /// the snapshot hook's scenes.
     pub(crate) fn open_search_options(&self) -> bool {
@@ -138,6 +173,18 @@ impl BrowserWindow {
         }
     }
 
+    /// Takes the date, kind or size `option` chosen in Search options:
+    /// writes it into the search box, which runs the search again, while
+    /// Settings asks for that, else changes the options as `change` does.
+    fn take_search_option(&self, option: TypedOption, change: impl FnOnce(&mut SearchFacets)) {
+        if !self.writes_search_options() {
+            self.change_search_facets(change);
+            return;
+        }
+        let text = TypedQuery::with_option(self.imp().search.borrow().query(), option);
+        self.search_box().set_query(&text);
+    }
+
     /// Changes the date, kind or size option as `change` does.
     fn change_search_facets(&self, change: impl FnOnce(&mut SearchFacets)) {
         let (search_in, mut facets) = {
@@ -153,6 +200,7 @@ impl BrowserWindow {
     /// searched for in the names while Search options shows.
     pub(super) fn show_search_layout(&self) {
         let filter_bar = self.shows_search_filter_bar();
+        let in_box = self.writes_search_options();
         let (is_active, depth, facets, search_in, words) = {
             let search = self.imp().search.borrow();
             let depth = if search.is_current_folder_only() {
@@ -163,7 +211,11 @@ impl BrowserWindow {
             (
                 search.is_active(),
                 depth,
-                search.facets(),
+                if in_box {
+                    search.typed_facets()
+                } else {
+                    search.facets()
+                },
                 search.search_in(),
                 marked_words(search.words()),
             )

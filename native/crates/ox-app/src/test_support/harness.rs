@@ -453,6 +453,23 @@ impl TestWindow {
         settle();
     }
 
+    /// Saves `update` as another process would, and waits until the app
+    /// reads preferences of which `read` holds.
+    pub(crate) fn change_preferences(
+        &self,
+        update: &ox_core::settings::PreferencesUpdate,
+        read: impl Fn(&ox_core::settings::Preferences) -> bool,
+    ) {
+        Settings::open(self.settings_directory())
+            .update_preferences(update)
+            .expect("the settings file takes the change");
+        self.context.reload_settings();
+        wait_until("the app to read the change", || {
+            read(&self.context.settings_data().preferences)
+        });
+        settle();
+    }
+
     /// Turns Settings' "Show more items in the tab menu" on or off, as
     /// another process would, and waits until the window reads it
     /// (TAB-060).

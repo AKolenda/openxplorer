@@ -142,8 +142,11 @@ pub(in crate::window) fn sort_menu() -> Vec<MenuEntry> {
 /// Kind and Size, each a submenu of its choices; then File contents. As in
 /// Sort, no row has a glyph and a dot marks each choice. Windows' System
 /// files, Zipped (compressed) folders and Change indexed locations are
-/// left out: the app has nothing they would do.
-pub(in crate::window) fn search_options_menu() -> Vec<MenuEntry> {
+/// left out: the app has nothing they would do. Any date, Any kind and
+/// Any size, the app's own, clear a choice; they are left out while
+/// choices are written into the search box, as in Windows (`in_box`,
+/// SRCH-044), where a choice is cleared by editing the box.
+pub(in crate::window) fn search_options_menu(in_box: bool) -> Vec<MenuEntry> {
     use crate::window::search_layout::{option_key, ALL_SUBFOLDERS, CURRENT_FOLDER};
     use ox_core::search::{DateFacet, KindFacet, SizeFacet};
     let depth = |label: &str, value: &str| -> MenuEntry {
@@ -155,6 +158,7 @@ pub(in crate::window) fn search_options_menu() -> Vec<MenuEntry> {
         labels
             .into_iter()
             .enumerate()
+            .skip(usize::from(in_box))
             .map(|(position, label)| {
                 MenuItem::choice(label, Icon::Search, action, &option_key(position))
                     .without_glyph()

@@ -148,9 +148,11 @@ impl TestWindow {
 }
 
 /// Search options lists Windows 11's items in its order, with the date,
-/// kind and size choices in submenus.
+/// kind and size choices in submenus. With Settings > Search > "Search
+/// options write into the search box" on, as in Windows, the Any…
+/// choices go and a choice is written into the box.
 ///
-/// parity: SRCH-046
+/// parity: SRCH-046, SRCH-044
 #[gtk::test]
 fn the_search_options_menu_lists_windows_items_in_order() {
     let fixture = Fixture::standard();
@@ -186,6 +188,23 @@ fn the_search_options_menu_lists_windows_items_in_order() {
     assert_eq!(sizes[0], "Any size");
     assert_eq!(sizes[7], "Gigantic (> 4 GB)");
     menu.popdown();
+
+    test.change_preferences(
+        &ox_core::settings::PreferencesUpdate {
+            search_options_in_box: Some(true),
+            ..ox_core::settings::PreferencesUpdate::default()
+        },
+        |preferences| preferences.search_options_in_box,
+    );
+    menu.popup();
+    wait_until("the menu", || menu.is_visible());
+    assert_eq!(menu.open_submenu_of("Date modified").row_labels()[0], "Today");
+    let kinds = menu.open_submenu_of("Kind");
+    assert_eq!(kinds.row_labels()[0], "Document");
+    kinds.click_row("Picture");
+    wait_until("the choice written into the box", || {
+        test.search_text() == "notes kind:picture"
+    });
 }
 
 /// Each item of Search options changes the results: Current folder

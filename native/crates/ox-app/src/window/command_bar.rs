@@ -1001,7 +1001,7 @@ impl SearchCommands {
             &label,
             Icon::SearchSettings,
             "search-options-command",
-            search_options_menu(),
+            search_options_menu(false),
         );
         name_menu_button(&options, &label);
         options.set_visible(false);
