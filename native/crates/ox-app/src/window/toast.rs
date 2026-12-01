@@ -82,7 +82,7 @@ mod imp {
             motion.connect_leave(glib::clone!(
                 #[weak]
                 toast,
-                move |_| toast.resume_unless_held()
+                move |_| toast.resume_unless_held(super::Hold::Pointer)
             ));
             let focus = gtk::EventControllerFocus::new();
             focus.connect_enter(glib::clone!(
@@ -93,7 +93,7 @@ mod imp {
             focus.connect_leave(glib::clone!(
                 #[weak]
                 toast,
-                move |_| toast.resume_unless_held()
+                move |_| toast.resume_unless_held(super::Hold::Focus)
             ));
             surface.add_controller(motion.clone());
             surface.add_controller(focus.clone());
@@ -174,18 +174,25 @@ impl Toast {
         self.imp().hide_timer.replace(Some(timer));
     }
 
-    /// Starts the time again once neither the pointer nor the keyboard
-    /// focus is on the shown toast.
-    fn resume_unless_held(&self) {
+    /// Starts the time again once `left` has left the shown toast and the
+    /// other hold is not on it either.
+    ///
+    /// GTK emits a controller's `leave` before it clears its own
+    /// `contains-pointer` or `contains-focus`, so the one that just left
+    /// still reads as holding the toast here: only the other one is asked.
+    /// Asking both kept a toast the pointer had passed over up for good.
+    fn resume_unless_held(&self, left: Hold) {
         let imp = self.imp();
-        let has_pointer = imp
-            .motion
-            .get()
-            .is_some_and(gtk::EventControllerMotion::contains_pointer);
-        let has_focus = imp
-            .focus
-            .get()
-            .is_some_and(gtk::EventControllerFocus::contains_focus);
+        let has_pointer = left != Hold::Pointer
+            && imp
+                .motion
+                .get()
+                .is_some_and(gtk::EventControllerMotion::contains_pointer);
+        let has_focus = left != Hold::Focus
+            && imp
+                .focus
+                .get()
+                .is_some_and(gtk::EventControllerFocus::contains_focus);
         if self.is_visible() && !has_pointer && !has_focus {
             self.start_hide_timer();
         }
@@ -196,6 +203,15 @@ impl Toast {
             timer.remove();
         }
     }
+}
+
+/// What keeps the toast shown while it rests on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hold {
+    /// The pointer.
+    Pointer,
+    /// The keyboard focus.
+    Focus,
 }
 
 /// The message label: centred, wrapping and selectable, so a long error

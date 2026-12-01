@@ -526,6 +526,7 @@ fn folder_options_has_the_general_view_and_search_tabs_of_windows() {
         view_checks,
         [
             ICONS_ONLY,
+            "Display file icon on thumbnails",
             "Display the full path in the title bar",
             DONT_SHOW_HIDDEN,
             SHOW_HIDDEN,
@@ -1051,4 +1052,108 @@ fn a_tiny_picture_keeps_its_type_icon() {
         cell("Dot").is_some_and(|cell| !cell.shows_custom_icon()),
         "a 1×1 picture shows its type icon, not an invisible thumbnail"
     );
+}
+
+/// A document's thumbnail carries its type's badge in the bottom-right
+/// corner of the page as it is drawn, a quarter of the icon, as Windows
+/// draws a type's overlay; a picture's thumbnail carries none, and Folder
+/// Options' "Display file icon on thumbnails" off takes the badge away.
+///
+/// parity: VIEW-075
+#[gtk::test]
+fn a_documents_thumbnail_carries_its_type_badge_and_a_pictures_does_not() {
+    use crate::folder_view::cells::FileCell;
+
+    let fixture = Fixture::standard();
+    let report = fixture.path("Report.pdf");
+    fs::write(&report, b"%PDF-1.4 not really").expect("a document");
+    let uri = fixture.uri_of("Report.pdf");
+    let cache = gtk::glib::user_cache_dir().join("thumbnails").join("normal");
+    fs::create_dir_all(&cache).expect("the thumbnail cache");
+    let digest =
+        gtk::glib::compute_checksum_for_string(gtk::glib::ChecksumType::Md5, &uri).expect("a digest");
+    let modified = gtk::gio::File::for_path(&report)
+        .query_info(
+            "time::modified",
+            gtk::gio::FileQueryInfoFlags::NONE,
+            gtk::gio::Cancellable::NONE,
+        )
+        .expect("the document's time")
+        .attribute_uint64("time::modified")
+        .to_string();
+    // A page three by four.
+    let page =
+        gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, false, 8, 96, 128).expect("a page");
+    page.fill(0xf0f0_f0ff);
+    page.savev(
+        cache.join(format!("{digest}.png")),
+        "png",
+        &[
+            ("tEXt::Thumb::URI", uri.as_str()),
+            ("tEXt::Thumb::MTime", modified.as_str()),
+        ],
+    )
+    .expect("the thumbnail");
+    let photo =
+        gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, false, 8, 64, 48).expect("a photo");
+    photo.fill(0x3366_99ff);
+    photo
+        .savev(fixture.path("Harbour.png"), "png", &[])
+        .expect("the photo");
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("view", Some("medium"));
+    test.wait_for_listing("the document and the photo");
+    let cell = |name: &str| {
+        descendants::<FileCell>(&test.window).into_iter().find(|cell| {
+            cell.is_mapped() && (cell.name() == name || cell.name().starts_with(&format!("{name}.")))
+        })
+    };
+    wait_until("both thumbnails", || {
+        ["Report", "Harbour"]
+            .iter()
+            .all(|name| cell(name).is_some_and(|cell| cell.shows_custom_icon()))
+    });
+    assert_eq!(
+        cell("Harbour").and_then(|cell| cell.shown_type_badge()),
+        None,
+        "a picture's thumbnail carries no badge"
+    );
+    assert!(cell("Report").and_then(|cell| cell.shown_type_badge()).is_some());
+    // The page is drawn 36 by 48 in the middle of the 48-pixel icon; the
+    // 16-pixel badge covers its bottom-right corner.
+    wait_until("the badge on the page's corner", || {
+        cell("Report")
+            .and_then(|cell| cell.type_badge_bounds())
+            .is_some_and(|(badge, icon)| {
+                let page_right = icon.x() + icon.width() / 2.0 + 18.0;
+                (badge.width() - 16.0).abs() < 0.5
+                    && (badge.x() + badge.width() - page_right).abs() <= 1.0
+                    && (badge.y() + badge.height() - (icon.y() + icon.height())).abs() <= 1.0
+            })
+    });
+    // Content's 32-pixel thumbnails carry a 12-pixel badge; Details'
+    // rows carry none.
+    test.activate("view", Some("content"));
+    wait_until("Content's badge", || {
+        cell("Report")
+            .and_then(|cell| cell.type_badge_bounds())
+            .is_some_and(|(badge, _)| (badge.width() - 12.0).abs() < 0.5)
+    });
+    test.activate("view", Some("details"));
+    wait_until("Details' rows without a badge", || {
+        cell("Report").is_some_and(|cell| cell.shown_type_badge().is_none())
+    });
+    test.activate("view", Some("medium"));
+    wait_until("the badge again", || {
+        cell("Report").is_some_and(|cell| cell.shown_type_badge().is_some())
+    });
+    let update = PreferencesUpdate {
+        hide_type_overlay: Some(true),
+        ..PreferencesUpdate::default()
+    };
+    test.context
+        .update_preferences(update, |result| result.expect("saved"));
+    wait_until("no badge", || {
+        cell("Report").is_some_and(|cell| cell.shows_custom_icon() && cell.shown_type_badge().is_none())
+    });
 }

@@ -662,12 +662,16 @@ pub struct Preferences {
     pub underline_titles_always: bool,
     /// Items show no infotip on hover (Folder Options' "Show pop-up
     /// description for folder and desktop items" off). Stored only when
-    /// on, as are the next four.
+    /// on, as are the next five.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_infotips: bool,
     /// The status bar is hidden (Folder Options' "Show status bar" off).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_status_bar: bool,
+    /// Documents' thumbnails carry no badge of their type's app (Folder
+    /// Options' "Display file icon on thumbnails" off).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hide_type_overlay: bool,
     /// The Preview pane shows the item's icon rather than its contents
     /// (Folder Options' "Show preview handlers in preview pane" off).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -896,6 +900,7 @@ impl Default for Preferences {
             underline_titles_always: false,
             hide_infotips: false,
             hide_status_bar: false,
+            hide_type_overlay: false,
             hide_preview_handlers: false,
             type_into_search_box: false,
             show_search_filter_bar: false,
@@ -955,6 +960,7 @@ impl Preferences {
         replace_if_some(&mut self.underline_titles_always, update.underline_titles_always);
         replace_if_some(&mut self.hide_infotips, update.hide_infotips);
         replace_if_some(&mut self.hide_status_bar, update.hide_status_bar);
+        replace_if_some(&mut self.hide_type_overlay, update.hide_type_overlay);
         replace_if_some(&mut self.hide_preview_handlers, update.hide_preview_handlers);
         replace_if_some(&mut self.type_into_search_box, update.type_into_search_box);
         replace_if_some(&mut self.search_contents, update.search_contents);
@@ -1516,6 +1522,8 @@ pub struct PreferencesUpdate {
     pub hide_infotips: Option<bool>,
     /// See [`Preferences::hide_status_bar`].
     pub hide_status_bar: Option<bool>,
+    /// See [`Preferences::hide_type_overlay`].
+    pub hide_type_overlay: Option<bool>,
     /// See [`Preferences::hide_preview_handlers`].
     pub hide_preview_handlers: Option<bool>,
     /// See [`Preferences::type_into_search_box`].
@@ -1673,6 +1681,7 @@ impl PreferencesUpdate {
             underline_titles_always: flag("underlineTitlesAlways"),
             hide_infotips: flag("hideInfotips"),
             hide_status_bar: flag("hideStatusBar"),
+            hide_type_overlay: flag("hideTypeOverlay"),
             hide_preview_handlers: flag("hidePreviewHandlers"),
             type_into_search_box: flag("typeIntoSearchBox"),
             show_search_filter_bar: flag("showSearchFilterBar"),
@@ -2489,6 +2498,7 @@ mod tests {
             "underlineTitlesAlways",
             "hideInfotips",
             "hideStatusBar",
+            "hideTypeOverlay",
             "hidePreviewHandlers",
             "typeIntoSearchBox",
             "searchContents",
@@ -2506,6 +2516,7 @@ mod tests {
         assert!(preferences.open_folders_in_own_window && preferences.hide_infotips);
         assert!(preferences.single_click_open && preferences.underline_titles_always);
         assert!(preferences.hide_status_bar && preferences.hide_preview_handlers);
+        assert!(preferences.hide_type_overlay);
         assert!(preferences.type_into_search_box && preferences.search_contents);
         let stored = serde_json::to_value(&preferences).expect("serializable preferences");
         for key in keys {

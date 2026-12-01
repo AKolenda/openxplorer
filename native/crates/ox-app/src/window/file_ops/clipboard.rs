@@ -27,6 +27,14 @@
 //! - The window reads the clipboard again whenever it changes and when the
 //!   window becomes active (CLIP-009), which enables Paste and dims the
 //!   items a cut put on the clipboard (CLIP-002).
+//! - Each read is a transfer the compositor writes into this process, and
+//!   GNOME Shell writes it on its main thread, waiting for this process to
+//!   take the bytes: while a transfer is open and nothing reads it, the
+//!   whole desktop stops (GitHub issue #451). So the application runs one
+//!   transfer at a time, a window that already waits for its turn does not
+//!   queue a second read, and a read that gets nothing for
+//!   [`TRANSFER_STALL`] gives up, closing its end, which ends the
+//!   compositor's write.
 //! - After a move-paste the moved items leave the clipboard, but only
 //!   while it still holds the same cut (CLIP-008).
 //! - The content is local and every format is storable, so GTK hands it
@@ -40,7 +48,9 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -55,6 +65,64 @@ use crate::window::BrowserWindow;
 
 /// How much of a payload one read takes.
 const READ_CHUNK_BYTES: usize = 64 * 1024;
+
+/// How long a clipboard read waits for the owner's next answer before it
+/// gives up, as no data. A transfer left open longer would keep GNOME
+/// Shell waiting on it, with the whole desktop stopped (GitHub issue #451).
+const TRANSFER_STALL: Duration = Duration::from_secs(5);
+
+/// How long a stalled read waits after cancelling its transfer, so GIO
+/// finishes the cancelled operation and closes this end before the read
+/// gives its turn to the next one.
+const STALL_CLOSE_GRACE: Duration = Duration::from_millis(100);
+
+thread_local! {
+    /// The one turn to transfer from the clipboard, which the
+    /// application's reads take one after the other: GNOME Shell writes
+    /// transfers one at a time on its main thread, so with two open at once
+    /// a read can wait on one while GNOME Shell blocks writing the other.
+    static TRANSFER_TURN: (async_channel::Sender<()>, async_channel::Receiver<()>) = {
+        let (give, take) = async_channel::bounded(1);
+        give.try_send(()).expect("the new turn is free");
+        (give, take)
+    };
+}
+
+/// This thread's turn to transfer from the clipboard, given back when
+/// dropped.
+struct TransferTurn(async_channel::Sender<()>);
+
+impl Drop for TransferTurn {
+    fn drop(&mut self) {
+        // The turn was taken from this channel, so it has room for it.
+        self.0.try_send(()).ok();
+    }
+}
+
+/// Waits for the turn to transfer from the clipboard.
+async fn transfer_turn() -> TransferTurn {
+    let (give, take) = TRANSFER_TURN.with(|(give, take)| (give.clone(), take.clone()));
+    // The channel never closes: this thread keeps both of its ends.
+    take.recv().await.ok();
+    TransferTurn(give)
+}
+
+/// A clipboard transfer got nothing for [`TRANSFER_STALL`]: the whole read
+/// gives up, as no data, rather than open another transfer that would
+/// stall as long.
+#[derive(Debug)]
+struct Stalled;
+
+/// What `step`, a part of a clipboard transfer, gives: `None` when it
+/// fails, and [`Stalled`] when the owner answers nothing within
+/// [`TRANSFER_STALL`].
+async fn without_stalling<T, E>(step: impl Future<Output = Result<T, E>>) -> Result<Option<T>, Stalled> {
+    if let Ok(result) = glib::future_with_timeout(TRANSFER_STALL, step).await {
+        return Ok(result.ok());
+    }
+    glib::timeout_future(STALL_CLOSE_GRACE).await;
+    Err(Stalled)
+}
 
 /// The formats a paste reads, in priority order; the URI list's KDE
 /// marker is read beside it.
@@ -133,36 +201,43 @@ enum Payload {
     /// The owner does not offer it or the conversion failed: no data, and
     /// never a crash (CLIP-016).
     Unavailable,
+    /// The transfer stalled, which ends the whole read.
+    Stalled,
 }
 
 impl Payload {
     /// The bytes, when the read gave any within the limit.
-    fn bytes(self) -> Option<Vec<u8>> {
+    fn bytes(self) -> Result<Option<Vec<u8>>, Stalled> {
         match self {
-            Self::Bytes(bytes) => Some(bytes),
-            Self::TooLarge | Self::Unavailable => None,
+            Self::Bytes(bytes) => Ok(Some(bytes)),
+            Self::TooLarge | Self::Unavailable => Ok(None),
+            Self::Stalled => Err(Stalled),
         }
     }
 }
 
 /// Reads the whole payload of `mime_type` from `clipboard`; `Unavailable`
-/// when the owner does not offer it or the conversion fails, and
-/// `TooLarge` when the payload is larger than [`MAX_BYTES`].
+/// when the owner does not offer it or the conversion fails, `Stalled` when
+/// the owner stalls, and `TooLarge` when the payload is larger than
+/// [`MAX_BYTES`]. Either way the transfer is closed on return.
 async fn read_payload(clipboard: &gdk::Clipboard, mime_type: &str) -> Payload {
     if !clipboard.formats().contain_mime_type(mime_type) {
         return Payload::Unavailable;
     }
-    let Ok((stream, _)) = clipboard.read_future(&[mime_type], glib::Priority::DEFAULT).await else {
-        return Payload::Unavailable;
+    let stream = match without_stalling(clipboard.read_future(&[mime_type], glib::Priority::DEFAULT)).await {
+        Ok(Some((stream, _))) => stream,
+        Ok(None) => return Payload::Unavailable,
+        Err(Stalled) => return Payload::Stalled,
     };
     let mut payload = Vec::new();
     loop {
-        let Ok(chunk) = stream
-            .read_bytes_future(READ_CHUNK_BYTES, glib::Priority::DEFAULT)
-            .await
-        else {
-            return Payload::Unavailable;
-        };
+        let chunk =
+            match without_stalling(stream.read_bytes_future(READ_CHUNK_BYTES, glib::Priority::DEFAULT)).await
+            {
+                Ok(Some(chunk)) => chunk,
+                Ok(None) => return Payload::Unavailable,
+                Err(Stalled) => return Payload::Stalled,
+            };
         if chunk.is_empty() {
             return Payload::Bytes(payload);
         }
@@ -178,14 +253,16 @@ async fn read_payload(clipboard: &gdk::Clipboard, mime_type: &str) -> Payload {
 async fn read_file_list(
     clipboard: &gdk::Clipboard,
     format: FileListFormat<'static>,
-) -> Option<ClipboardFiles> {
-    let payload = read_payload(clipboard, format.mime_type()).await.bytes()?;
+) -> Result<Option<ClipboardFiles>, Stalled> {
+    let Some(payload) = read_payload(clipboard, format.mime_type()).await.bytes()? else {
+        return Ok(None);
+    };
     let marker = if matches!(format, FileListFormat::UriList { .. }) {
-        read_payload(clipboard, KDE_CUT).await.bytes()
+        read_payload(clipboard, KDE_CUT).await.bytes()?
     } else {
         None
     };
-    decode_in_background(format, payload, marker).await
+    Ok(decode_in_background(format, payload, marker).await)
 }
 
 /// Decodes `payload`, read as `format` (a URI list with its KDE cut
@@ -216,13 +293,13 @@ async fn decode_in_background(
 /// The file list on `clipboard`, in the first format that holds one, and
 /// whether that format is another application's: not this app's own
 /// ([`CUSTOM`]), which only its windows publish.
-async fn read_files(clipboard: &gdk::Clipboard) -> Option<(ClipboardFiles, bool)> {
+async fn read_files(clipboard: &gdk::Clipboard) -> Result<Option<(ClipboardFiles, bool)>, Stalled> {
     for format in FILE_LIST_FORMATS {
-        if let Some(files) = read_file_list(clipboard, format).await {
-            return Some((files, format != FileListFormat::Custom));
+        if let Some(files) = read_file_list(clipboard, format).await? {
+            return Ok(Some((files, format != FileListFormat::Custom)));
         }
     }
-    None
+    Ok(None)
 }
 
 /// The picture on `clipboard`, as the file a paste writes (CLIP-015).
@@ -232,39 +309,40 @@ async fn read_files(clipboard: &gdk::Clipboard) -> Option<(ClipboardFiles, bool)
 /// screenshot and nothing re-encodes it. An owner that offers another
 /// `image/*` format is asked for a texture instead, which GTK encodes as
 /// PNG.
-async fn read_image(clipboard: &gdk::Clipboard) -> ClipboardContent {
+async fn read_image(clipboard: &gdk::Clipboard) -> Result<ClipboardContent, Stalled> {
     let mut too_large = false;
     for (mime_type, extension) in IMAGE_MIME_TYPES {
         match read_payload(clipboard, mime_type).await {
             Payload::Bytes(bytes) if bytes.is_empty() => {}
-            Payload::Bytes(bytes) => return ClipboardContent::Image(PastedImage { extension, bytes }),
+            Payload::Bytes(bytes) => return Ok(ClipboardContent::Image(PastedImage { extension, bytes })),
             Payload::TooLarge => too_large = true,
             Payload::Unavailable => {}
+            Payload::Stalled => return Err(Stalled),
         }
     }
     if too_large {
-        return ClipboardContent::TooLarge;
+        return Ok(ClipboardContent::TooLarge);
     }
     if !offers_a_picture(clipboard) {
-        return ClipboardContent::Nothing;
+        return Ok(ClipboardContent::Nothing);
     }
-    let Ok(Some(texture)) = clipboard.read_texture_future().await else {
-        return ClipboardContent::Nothing;
+    let Some(Some(texture)) = without_stalling(clipboard.read_texture_future()).await? else {
+        return Ok(ClipboardContent::Nothing);
     };
     let bytes = texture.save_to_png_bytes().to_vec();
     if bytes.is_empty() {
-        return ClipboardContent::Nothing;
+        return Ok(ClipboardContent::Nothing);
     }
     // GTK's decoding is not bounded by the size of what the owner holds, so
     // the limit is enforced on what the paste would write: a picture of this
     // branch is as much "too large" as one whose own bytes were over it.
     if bytes.len() > MAX_BYTES {
-        return ClipboardContent::TooLarge;
+        return Ok(ClipboardContent::TooLarge);
     }
-    ClipboardContent::Image(PastedImage {
+    Ok(ClipboardContent::Image(PastedImage {
         extension: TEXTURE_EXTENSION,
         bytes,
-    })
+    }))
 }
 
 /// True when `clipboard` offers a picture at all, in any format: an owner
@@ -291,12 +369,15 @@ fn offers_a_picture(clipboard: &gdk::Clipboard) -> bool {
 /// The second value is true for a file list in another application's
 /// format, which may be a cut a clipboard manager put back
 /// ([`AppContext::is_moved_cut`](crate::app_context::AppContext::is_moved_cut)).
-async fn read_clipboard_content(clipboard: &gdk::Clipboard, pictures: bool) -> (ClipboardContent, bool) {
-    match read_files(clipboard).await {
+async fn read_clipboard_content(
+    clipboard: &gdk::Clipboard,
+    pictures: bool,
+) -> Result<(ClipboardContent, bool), Stalled> {
+    Ok(match read_files(clipboard).await? {
         Some((files, from_another_app)) => (ClipboardContent::Files(files), from_another_app),
-        None if pictures => (read_image(clipboard).await, false),
+        None if pictures => (read_image(clipboard).await?, false),
         None => (ClipboardContent::Nothing, false),
-    }
+    })
 }
 
 /// The URIs of the items a cut put on the clipboard, which the views dim;
@@ -492,14 +573,27 @@ impl BrowserWindow {
         }
     }
 
-    /// Reads the desktop's clipboard again and returns what it holds
+    /// Reads the desktop's clipboard again, once no other read of the
+    /// application transfers from it, and returns what it holds
     /// (`refreshClipboard`).
+    ///
+    /// A clipboard that changes while the read waits for its turn is not
+    /// the one the caller asked about, such as the one a Paste was pressed
+    /// for, so the read holds no data.
     pub(crate) async fn refresh_file_clipboard(&self) -> ClipboardContent {
-        let clipboard = self.clipboard();
         let generation = self.clipboard_generation();
+        let _turn = transfer_turn().await;
+        self.read_file_clipboard(generation).await
+    }
+
+    /// Reads the desktop's clipboard and returns what it holds, in the
+    /// caller's turn to transfer from it; no data when it changed since
+    /// `generation`.
+    async fn read_file_clipboard(&self, generation: u64) -> ClipboardContent {
+        let clipboard = self.clipboard();
         let pictures = self.pastes_pictures_as_files();
         self.imp().file_operations.borrow_mut().pictures_read = pictures;
-        let (content, from_another_app) = read_clipboard_content(&clipboard, pictures).await;
+        let read = read_clipboard_content(&clipboard, pictures).await;
         // Safety rule (one owner per read, CLIP-006, CLIP-016): formats
         // read before and after an owner change could mix two clipboards,
         // such as one owner's URI list with another's cut marker, so such a
@@ -513,6 +607,12 @@ impl BrowserWindow {
         if self.clipboard_generation() != generation || self.pastes_pictures_as_files() != pictures {
             return ClipboardContent::Nothing;
         }
+        // A stalled read learned nothing about the owner: Paste goes off,
+        // but the items a cut moved stay known (CLIP-008).
+        let Ok((content, from_another_app)) = read else {
+            self.remember_clipboard(&ClipboardContent::Nothing);
+            return ClipboardContent::Nothing;
+        };
         let content = self.without_a_moved_cut(content, from_another_app);
         self.remember_clipboard(&content);
         content
@@ -690,14 +790,26 @@ impl BrowserWindow {
     /// starts, so a window that applies its preferences right after
     /// queueing its first read does not queue a second one
     /// ([`Self::follow_picture_paste_preference`]).
+    ///
+    /// A read that still waits for its turn reads what the clipboard holds
+    /// when it starts, so another one is not queued beside it: activating
+    /// a window on Wayland both changes its clipboard and activates it,
+    /// which would otherwise open two transfers.
     fn schedule_clipboard_read(&self) {
         let pictures = self.pastes_pictures_as_files();
-        self.imp().file_operations.borrow_mut().pictures_read = pictures;
+        let mut operations = self.imp().file_operations.borrow_mut();
+        operations.pictures_read = pictures;
+        if std::mem::replace(&mut operations.clipboard_read_waiting, true) {
+            return;
+        }
+        drop(operations);
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
             self,
             async move {
-                window.refresh_file_clipboard().await;
+                let _turn = transfer_turn().await;
+                window.imp().file_operations.borrow_mut().clipboard_read_waiting = false;
+                window.read_file_clipboard(window.clipboard_generation()).await;
             }
         ));
     }

@@ -262,20 +262,27 @@ fn a_text_file_that_opens_in_a_word_processor_offers_edit_in_the_text_editor() {
     );
     let folder = data.join("applications");
     fs::create_dir_all(&folder).expect("the data folder is writable");
+    // The editor copies the file it opens here, so the test sees it opened.
+    let opened = folder.join("ox-test-text-editor.opened");
     let entries = [
         (
             "ox-test-writer.desktop",
-            "Name=Fictional Writer\nCategories=Office;WordProcessor;",
+            "Name=Fictional Writer\nCategories=Office;WordProcessor;\nExec=true %U".to_owned(),
         ),
         (
             "ox-test-text-editor.desktop",
-            "Name=Fictional Editor\nIcon=accessories-text-editor\nCategories=Utility;TextEditor;",
+            format!(
+                "Name=Fictional Editor\nIcon=accessories-text-editor\nCategories=Utility;TextEditor;\n\
+                 Exec=cp %f \"{}\"",
+                opened.display()
+            ),
         ),
     ];
-    let _cleanup = TestEntries(entries.iter().map(|(id, _)| folder.join(id)).collect());
-    for (id, fields) in entries {
-        let entry =
-            format!("[Desktop Entry]\nType=Application\n{fields}\nExec=true %U\nMimeType=text/plain;\n");
+    let mut added: Vec<_> = entries.iter().map(|(id, _)| folder.join(id)).collect();
+    added.push(opened.clone());
+    let _cleanup = TestEntries(added);
+    for (id, fields) in &entries {
+        let entry = format!("[Desktop Entry]\nType=Application\n{fields}\nMimeType=text/plain;\n");
         fs::write(folder.join(id), entry).expect("the data folder is writable");
     }
     wait_until("GIO to list both", || {
@@ -317,10 +324,16 @@ fn a_text_file_that_opens_in_a_word_processor_offers_edit_in_the_text_editor() {
         .find(|item| item.label == "Edit in Fictional Editor")
         .expect("the row");
     assert_eq!(edit.application_icon.as_deref(), Some("accessories-text-editor"));
+    let notes = fs::read_to_string(fixture.path("Notes 2.txt")).expect("the fixture file");
     menu.row("Edit in Fictional Editor").emit_activate();
     wait_until("the editor to get the file", || {
-        test.window.shown_message_text() == "Opened with Fictional Editor"
+        fs::read_to_string(&opened).ok().as_ref() == Some(&notes)
     });
+    assert_eq!(
+        test.window.shown_message_text(),
+        "",
+        "an editor that opened needs no message, as in Windows"
+    );
 }
 
 /// The keyboard starts on the first enabled item, Up and Down wrap
