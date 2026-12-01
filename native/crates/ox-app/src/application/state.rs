@@ -602,8 +602,10 @@ fn follow_text_size_keys(app: &gtk::Application, context: &AppContext) {
 
 /// Keeps the app's extra keys working while Settings > Appearance > "Keep
 /// … extra keyboard shortcuts" (`extraKeyboardShortcuts`) is on, now and
-/// whenever the preferences change.
+/// whenever the preferences change; the accelerators are set again only
+/// when the setting did change.
 fn follow_extra_keys(app: &gtk::Application, context: &AppContext) {
+    let applied = std::cell::Cell::new(None);
     let apply = glib::clone!(
         #[weak]
         app,
@@ -611,7 +613,9 @@ fn follow_extra_keys(app: &gtk::Application, context: &AppContext) {
         context,
         move || {
             let on = context.settings_data().preferences.extra_keyboard_shortcuts;
-            crate::window::set_extra_keys(&app, on);
+            if applied.replace(Some(on)) != Some(on) {
+                crate::window::set_extra_keys(&app, on);
+            }
         }
     );
     apply();

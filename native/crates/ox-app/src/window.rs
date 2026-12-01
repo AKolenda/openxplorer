@@ -85,7 +85,7 @@ mod expand_arrows;
 mod expanding;
 mod explorer_options;
 mod external_requests;
-mod extra_keys;
+pub(crate) mod extra_keys;
 mod extract_into;
 mod file_drag;
 mod file_drop;

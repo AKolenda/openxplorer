@@ -18,9 +18,9 @@
 //! the dialog's own fields included, and the dialog is suspended with its
 //! tab.
 //!
-//! Alt with a digit, Ctrl+[ and Ctrl+], Ctrl+Shift+T, Ctrl+H, F7 and F9
-//! are the app's own, which Settings can turn off
-//! ([`super::extra_keys`]).
+//! Alt with a digit, Ctrl+Page Down and Ctrl+Page Up, Ctrl+[ and Ctrl+],
+//! Ctrl+Shift+T, Ctrl+H, F7 and F9 are the app's own, which Settings can
+//! turn off ([`super::extra_keys`]).
 //!
 //! These are not application accelerators, which GTK runs before the
 //! focused widget sees the key. The window handles them in the capture

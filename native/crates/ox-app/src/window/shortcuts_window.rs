@@ -1337,7 +1337,8 @@ mod tests {
     /// The keys of CMD-039 are listed: Ctrl+1 beside Alt+1, Ctrl+F5 for
     /// Refresh, Ctrl+Insert and Shift+Insert, Ctrl+Shift+E and the
     /// navigation pane's keypad keys, each under its own name; and with
-    /// Settings' extra keys off, only Windows' keys of them.
+    /// Settings' extra keys off, only Windows' keys of them (Ctrl+Tab
+    /// without Ctrl+Page Down or Ctrl+], Ctrl+Y without Ctrl+Shift+Z).
     ///
     /// parity: CMD-032, CMD-039, SET-020
     #[gtk::test]
@@ -1390,7 +1391,13 @@ mod tests {
         assert_eq!(keys_of("Help"), Some(vec!["F1".to_owned()]));
         let next_tab = keys_of("Next tab").expect("Next tab is listed");
         assert!(next_tab.contains(&"Ctrl+Tab".to_owned()), "{next_tab:?}");
-        assert!(!next_tab.iter().any(|keys| keys.contains(']')), "{next_tab:?}");
+        assert!(
+            !next_tab
+                .iter()
+                .any(|keys| keys.contains(']') || keys.contains("Page")),
+            "{next_tab:?}"
+        );
+        assert_eq!(keys_of("Redo"), Some(vec!["Ctrl+Y".to_owned()]));
         assert!(keys_of("Settings").is_some_and(|keys| !keys.is_empty()));
         assert!(!app.accels_for_action("win.settings").is_empty());
         for gone in [

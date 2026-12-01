@@ -16,8 +16,10 @@
 //! [`on`].
 //!
 //! Windows' own keys stay, also where the same command has an extra one:
-//! Ctrl+1 beside Alt+1, Ctrl+Tab beside Ctrl+], Ctrl+Shift+C beside
-//! Ctrl+Alt+C, and F1, Windows' Help key. Ctrl+comma always opens
+//! Ctrl+1 beside Alt+1, Ctrl+Tab beside Ctrl+] and Ctrl+Page Down, Ctrl+Y
+//! beside Ctrl+Shift+Z, Ctrl+Shift+C beside Ctrl+Alt+C, and F1, Windows'
+//! Help key. Escape and Cancel still close an Open or Save dialog, where
+//! Ctrl+Q does too while the extra keys are on. Ctrl+comma always opens
 //! Settings, the way back to this setting and to Pure Windows mode.
 
 use std::cell::Cell;
@@ -42,9 +44,13 @@ const EXTRA_KEYS: &[&str] = &[
     "<Primary><Shift>f",
     // Reopen closed tab (TAB-016).
     "<Primary><Shift>t",
-    // Dolphin's tab keys: Ctrl+] and Ctrl+[ (TAB-006), and Alt with a
-    // digit on either keyboard (TAB-007). Explorer's are Ctrl+Tab and
-    // Ctrl+1 to Ctrl+9.
+    // The tab keys of GNOME apps, browsers and Dolphin: Ctrl+Page Down,
+    // Ctrl+Page Up, Ctrl+] and Ctrl+[ (TAB-006), in the window and in
+    // Properties, and Dolphin's Alt with a digit on either keyboard
+    // (TAB-007). Explorer's are Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+1 to
+    // Ctrl+9.
+    "<Primary>Page_Down",
+    "<Primary>Page_Up",
     "<Primary>bracketright",
     "<Primary>bracketleft",
     "<Alt>1",
@@ -69,6 +75,9 @@ const EXTRA_KEYS: &[&str] = &[
     "<Alt>KP_0",
     // Dolphin's Copy Location (CLIP-013); Explorer's Ctrl+Shift+C stays.
     "<Primary><Alt>c",
+    // GNOME's Redo key (OPS-031); Explorer's Ctrl+Y stays. A text field
+    // takes its own Ctrl+Shift+Z first either way.
+    "<Primary><Shift>z",
     // New folder with selection (OPS-052), a command Explorer lacks.
     "<Primary><Alt>n",
     // The keyboard shortcuts window (CMD-032); Settings > About still
@@ -121,7 +130,7 @@ pub(super) fn working(keys: &str) -> Option<String> {
 /// Adds each alternative of `keys` to `controller`, running `run` on the
 /// widget the controller belongs to while the key [`works`], and letting
 /// the key go on to the focused widget while it does not.
-pub(super) fn add_shortcuts(
+pub(crate) fn add_shortcuts(
     controller: &gtk::ShortcutController,
     keys: &str,
     run: impl Fn(&gtk::Widget) -> glib::Propagation + Clone + 'static,

@@ -114,7 +114,7 @@ const LICENSE_AND_SOURCE: ActionGroup = ActionGroup {
 const KEYBOARD_SHORTCUTS: ActionRow = ActionRow {
     text: RowText {
         title: "Keyboard shortcuts",
-        description: "Every key OpenXplorer has, grouped by task. Ctrl+? opens them too.",
+        description: "Every key OpenXplorer has, grouped by task.",
         keywords: "keys keyboard shortcuts hotkeys accelerators bindings list ctrl+? cheat sheet",
     },
     button: crate::i18n::message_id("Show keyboard shortcuts"),

@@ -121,9 +121,9 @@ impl BrowserWindow {
 }
 
 /// A controller that runs each of `shortcuts`' commands for its keys in
-/// `phase`, where [`BrowserWindow::run_file_shortcut`] lets it; Ctrl+Alt+C
-/// and Ctrl+Alt+N only while Settings keeps the extra keys
-/// ([`crate::window::extra_keys`]).
+/// `phase`, where [`BrowserWindow::run_file_shortcut`] lets it;
+/// Ctrl+Shift+Z, Ctrl+Alt+C and Ctrl+Alt+N only while Settings keeps the
+/// extra keys ([`crate::window::extra_keys`]).
 fn file_shortcuts(
     phase: gtk::PropagationPhase,
     shortcuts: &[(WindowAction, &str)],
