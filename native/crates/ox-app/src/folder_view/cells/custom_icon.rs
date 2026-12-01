@@ -204,9 +204,9 @@ impl FileCell {
     fn start_preview(&self, item: &FileItem, previews: PreviewPolicy) -> PreviewStart {
         let entry = item.entry();
         let uri = entry.uri.clone();
-        let badge = previews
-            .type_overlays
-            .then(|| Badged::of(entry, item.art(), self.imp().icon_size.get()))
+        let imp = self.imp();
+        let badge = (previews.type_overlays && imp.badges_previews.get())
+            .then(|| Badged::of(entry, item.art(), imp.icon_size.get()))
             .flatten();
         let pixels = self.imp().icon_size.get() * self.scale_factor().max(1);
         let preview = previews.request(entry, pixels).map(|request| {
@@ -351,7 +351,8 @@ impl FileCell {
         self.show_picture(texture);
         if let Some(badge) = badge {
             let imp = self.imp();
-            imp.type_badge.show(badge, texture, imp.icon_size.get());
+            imp.type_badge
+                .show(&imp.icon_frame, badge, texture, imp.icon_size.get());
         }
     }
 
@@ -432,7 +433,7 @@ impl FileCell {
     pub(crate) fn type_badge_bounds(&self) -> Option<(gtk::graphene::Rect, gtk::graphene::Rect)> {
         let imp = self.imp();
         Some((
-            imp.type_badge.widget().compute_bounds(self)?,
+            imp.type_badge.widget()?.compute_bounds(self)?,
             imp.custom_icon.compute_bounds(self)?,
         ))
     }

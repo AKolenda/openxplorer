@@ -437,6 +437,10 @@ mod imp {
         /// The badge of a document's app over its preview's corner
         /// (VIEW-075).
         pub(super) type_badge: super::type_badge::TypeBadge,
+        /// Whether a document's preview carries its badge: in the icon
+        /// views, Tiles and Content, not the rows of Details, List and
+        /// Small icons, where Windows shows the type's icon.
+        pub(super) badges_previews: Cell<bool>,
         /// The folder's picture on its icon (PROP-037), on a tile of
         /// Medium icons or larger.
         pub(super) folder_picture: super::FolderPicture,
@@ -531,7 +535,6 @@ mod imp {
             for art in [
                 self.image.upcast_ref::<gtk::Widget>(),
                 self.custom_icon.upcast_ref(),
-                self.type_badge.widget(),
                 self.folder_picture.upcast_ref(),
                 self.folder_contents.upcast_ref(),
             ] {
@@ -540,7 +543,6 @@ mod imp {
             self.custom_icon.set_content_fit(gtk::ContentFit::Contain);
             self.custom_icon.set_visible(false);
             self.icon_frame.add_overlay(&self.custom_icon);
-            self.icon_frame.add_overlay(self.type_badge.widget());
             self.folder_picture.set_visible(false);
             self.icon_frame.add_overlay(&self.folder_picture);
             self.folder_contents.set_visible(false);
@@ -578,6 +580,10 @@ impl FileCell {
         imp.folder_contents.set_edge(icon_size);
         // A folder until bound, so the cell has its full size from the start.
         imp.image.set_art(Art::Folder, icon_size);
+        imp.badges_previews.set(matches!(
+            layout,
+            CellLayout::IconTile | CellLayout::Tile | CellLayout::ContentRow
+        ));
         match layout {
             CellLayout::DetailsRow => cell.lay_out_as_row(),
             CellLayout::IconTile => cell.lay_out_as_tile(),

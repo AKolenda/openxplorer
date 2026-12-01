@@ -1104,9 +1104,9 @@ fn a_documents_thumbnail_carries_its_type_badge_and_a_pictures_does_not() {
     test.activate("view", Some("medium"));
     test.wait_for_listing("the document and the photo");
     let cell = |name: &str| {
-        descendants::<FileCell>(&test.window)
-            .into_iter()
-            .find(|cell| cell.name() == name || cell.name().starts_with(&format!("{name}.")))
+        descendants::<FileCell>(&test.window).into_iter().find(|cell| {
+            cell.is_mapped() && (cell.name() == name || cell.name().starts_with(&format!("{name}.")))
+        })
     };
     wait_until("both thumbnails", || {
         ["Report", "Harbour"]
@@ -1130,6 +1130,22 @@ fn a_documents_thumbnail_carries_its_type_badge_and_a_pictures_does_not() {
                     && (badge.x() + badge.width() - page_right).abs() <= 1.0
                     && (badge.y() + badge.height() - (icon.y() + icon.height())).abs() <= 1.0
             })
+    });
+    // Content's 32-pixel thumbnails carry a 12-pixel badge; Details'
+    // rows carry none.
+    test.activate("view", Some("content"));
+    wait_until("Content's badge", || {
+        cell("Report")
+            .and_then(|cell| cell.type_badge_bounds())
+            .is_some_and(|(badge, _)| (badge.width() - 12.0).abs() < 0.5)
+    });
+    test.activate("view", Some("details"));
+    wait_until("Details' rows without a badge", || {
+        cell("Report").is_some_and(|cell| cell.shown_type_badge().is_none())
+    });
+    test.activate("view", Some("medium"));
+    wait_until("the badge again", || {
+        cell("Report").is_some_and(|cell| cell.shown_type_badge().is_some())
     });
     let update = PreferencesUpdate {
         hide_type_overlay: Some(true),

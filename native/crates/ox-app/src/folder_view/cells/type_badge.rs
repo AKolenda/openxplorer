@@ -11,55 +11,66 @@
 //! overlay, so photos carry none, and Windows 11 draws none on a video's
 //! frame either. Microsoft's patent for the overlay (WO2007011578) draws
 //! it about a quarter of the thumbnail's edge (32 pixels on 128, 60 on
-//! 256); smaller icons than Medium show the type's icon, not a thumbnail,
-//! so they carry no badge. Folder Options' "Display file icon on
-//! thumbnails" turns it off, as in Windows.
+//! 256). The badge goes wherever the icon views, Tiles or Content show a
+//! document's thumbnail; the 16-pixel rows of Details, List and Small
+//! icons, where Windows shows the type's icon, carry none. Folder
+//! Options' "Display file icon on thumbnails" turns it off, as in Windows.
 //!
-//! The default app's icon is looked up once per content type and size and
-//! kept, until the desktop's apps or icon theme change, so binding a cell
-//! costs one map lookup; an app whose icon the theme cannot draw, or a
-//! type without a default app, shows the item's own art instead.
+//! The app's icon is looked up once per content type, edge and scale and
+//! kept, so binding a cell costs one map lookup. Without an app icon the
+//! theme can draw, the badge shows the type's icon from the theme, and
+//! without that the item's own art. When the desktop's apps, their
+//! defaults or the icon theme change, every badge shown looks its icon up
+//! again, as does a badge whose window moves to a screen of another
+//! scale; the thumbnails stay as they are. A cell builds its badge only
+//! when it first shows a thumbnail that carries one.
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
+use std::rc::{Rc, Weak};
 
 use gtk::prelude::*;
-use gtk::{gdk, gio};
+use gtk::{gdk, gio, glib};
 use ox_core::entry::Entry;
 
 use crate::icons::{Art, ArtImage};
 
-/// The smallest icon, in logical pixels, whose thumbnail carries the
-/// badge: Medium icons. Below it Windows shows the type's icon.
-const SMALLEST_BADGED_ICON: i32 = 48;
-/// The smallest badge's edge: an app icon's smallest design.
+/// The badge's edge from Medium icons up: an app icon's smallest design.
 const SMALLEST_BADGE: i32 = 16;
+/// The name GTK gives the picture of an icon it could not load.
+const MISSING_ICON: &str = "image-missing";
 
 thread_local! {
-    /// The default app's icon of each content type at each edge and scale,
-    /// `None` for a type without an app or an icon the theme cannot draw.
+    /// The icon of each content type at each edge and scale: its app's, or
+    /// the theme's for the type; `None` without one the theme can draw.
     /// Holding them keeps GTK 4.14's icon cache from dropping one a
     /// loading thread still uses ([`crate::icons`]).
-    static APP_ICONS: RefCell<HashMap<(String, i32, i32), Option<gdk::Paintable>>> =
+    static TYPE_ICONS: RefCell<HashMap<(String, i32, i32), Option<gdk::Paintable>>> =
         RefCell::new(HashMap::new());
-    /// The monitor of the desktop's apps the cache follows, once it does;
+    /// The monitor of the desktop's apps the badges follow, once they do;
     /// held, as GIO stops one whose last reference goes.
     static APP_MONITOR: OnceCell<gio::AppInfoMonitor> = const { OnceCell::new() };
+    /// Every badge built, to look its icon up again after a change.
+    static BADGES: RefCell<Vec<Weak<Pieces>>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The badge's edge on the thumbnail of an icon `size` logical pixels
-/// square: a quarter of it, at least [`SMALLEST_BADGE`]; `None` below
-/// Medium icons.
-const fn badge_edge(size: i32) -> Option<i32> {
-    if size < SMALLEST_BADGED_ICON {
-        return None;
-    }
+/// square: a quarter of it, at least [`SMALLEST_BADGE`], but never more
+/// than three eighths of a smaller icon, so the page still shows (12
+/// pixels on Content's 32-pixel thumbnails, 8 on the smallest tiles).
+const fn badge_edge(size: i32) -> i32 {
     let quarter = (size + 2) / 4;
-    Some(if quarter < SMALLEST_BADGE {
+    let three_eighths = (size * 3 + 4) / 8;
+    let smallest = if three_eighths < SMALLEST_BADGE {
+        three_eighths
+    } else {
         SMALLEST_BADGE
+    };
+    if quarter < smallest {
+        smallest
     } else {
         quarter
-    })
+    }
 }
 
 /// Whether the thumbnail of `entry` carries a badge: every type but
@@ -84,9 +95,9 @@ fn corner_margins(size: i32, width: i32, height: i32, edge: i32) -> (i32, i32) {
 /// What the badge of one item's thumbnail shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Badged {
-    /// The item's content type, whose default app's icon it shows.
+    /// The item's content type, whose app's icon it shows.
     content_type: String,
-    /// The item's art, shown without an app icon.
+    /// The item's art, shown without an icon from the theme.
     art: Art,
     /// Its edge in logical pixels.
     edge: i32,
@@ -96,134 +107,191 @@ impl Badged {
     /// The badge of `entry`'s thumbnail, whose icon is `art`, in an icon
     /// `size` pixels square; `None` where it carries none.
     pub(super) fn of(entry: &Entry, art: Art, size: i32) -> Option<Self> {
-        let edge = badge_edge(size).filter(|_| is_badged(entry))?;
         Some(Self {
-            content_type: entry.content_type.clone()?,
+            content_type: entry.content_type.clone().filter(|_| is_badged(entry))?,
             art,
-            edge,
+            edge: badge_edge(size),
         })
     }
 }
 
-/// The badge over a thumbnail's corner: the default app's icon, or the
-/// item's art.
+/// The badge over a thumbnail's corner, built when first shown.
+#[derive(Debug, Default)]
+pub(crate) struct TypeBadge(OnceCell<Rc<Pieces>>);
+
+/// The widgets of a built badge, and what it shows.
 #[derive(Debug)]
-pub(crate) struct TypeBadge {
-    /// The default app's icon.
-    app: gtk::Image,
-    /// The item's art, for a type without an app icon.
+struct Pieces {
+    /// The app's or the type's icon from the theme.
+    icon: gtk::Image,
+    /// The item's art, for a type the theme has no icon of.
     art: ArtImage,
-    /// Holds the one shown.
+    /// Holds the one shown, over the icon.
     frame: gtk::Box,
+    /// What it shows, while it shows.
+    shown: RefCell<Option<Badged>>,
 }
 
-impl Default for TypeBadge {
-    fn default() -> Self {
+impl TypeBadge {
+    /// Shows `badge` over its thumbnail `texture`, fitted into an icon
+    /// `size` pixels square in `icon_frame`.
+    pub(super) fn show(&self, icon_frame: &gtk::Overlay, badge: &Badged, texture: &gdk::Texture, size: i32) {
+        let pieces = self.0.get_or_init(|| Pieces::build(icon_frame));
+        let (start, top) = corner_margins(size, texture.width(), texture.height(), badge.edge);
+        pieces.frame.set_margin_start(start);
+        pieces.frame.set_margin_top(top);
+        pieces.shown.replace(Some(badge.clone()));
+        pieces.draw();
+        pieces.frame.set_visible(true);
+    }
+
+    /// Hides the badge.
+    pub(super) fn hide(&self) {
+        if let Some(pieces) = self.0.get() {
+            pieces.shown.take();
+            pieces.frame.set_visible(false);
+        }
+    }
+
+    /// Whether the badge shows, and an icon from the theme rather than
+    /// the item's art, for tests.
+    #[cfg(test)]
+    pub(super) fn shown(&self) -> Option<bool> {
+        let pieces = self.0.get()?;
+        pieces.frame.is_visible().then(|| pieces.icon.is_visible())
+    }
+
+    /// The badge's widget once built, for tests.
+    #[cfg(test)]
+    pub(super) fn widget(&self) -> Option<&gtk::Widget> {
+        self.0.get().map(|pieces| pieces.frame.upcast_ref())
+    }
+}
+
+impl Pieces {
+    /// A hidden badge laid over `icon_frame`, followed for changes.
+    fn build(icon_frame: &gtk::Overlay) -> Rc<Self> {
+        follow_changes();
         let frame = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        let (app, art) = (gtk::Image::new(), ArtImage::default());
-        app.set_accessible_role(gtk::AccessibleRole::Presentation);
-        frame.append(&app);
+        let (icon, art) = (gtk::Image::new(), ArtImage::default());
+        icon.set_accessible_role(gtk::AccessibleRole::Presentation);
+        frame.append(&icon);
         frame.append(&art);
         frame.set_halign(gtk::Align::Center);
         frame.set_valign(gtk::Align::Center);
         frame.set_can_target(false);
         frame.set_visible(false);
-        Self { app, art, frame }
+        // A cut fades it with the rest of the art (CLIP-002).
+        frame.add_css_class(super::ITEM_ART_CLASS);
+        icon_frame.add_overlay(&frame);
+        let pieces = Rc::new(Self {
+            icon,
+            art,
+            frame,
+            shown: RefCell::new(None),
+        });
+        let weak = Rc::downgrade(&pieces);
+        pieces.frame.connect_scale_factor_notify(move |_| {
+            if let Some(pieces) = weak.upgrade() {
+                pieces.draw();
+            }
+        });
+        BADGES.with_borrow_mut(|badges| {
+            badges.retain(|badge| badge.strong_count() > 0);
+            badges.push(Rc::downgrade(&pieces));
+        });
+        pieces
     }
-}
 
-impl TypeBadge {
-    /// The widget to lay over the icon.
-    pub(super) fn widget(&self) -> &gtk::Widget {
-        self.frame.upcast_ref()
-    }
-
-    /// Shows `badge` over its thumbnail `texture`, fitted into an icon
-    /// `size` pixels square.
-    pub(super) fn show(&self, badge: &Badged, texture: &gdk::Texture, size: i32) {
-        let Badged {
+    /// Draws the icon of what the badge shows, at the frame's scale.
+    fn draw(&self) {
+        let shown = self.shown.borrow();
+        let Some(Badged {
             content_type,
             art,
             edge,
-        } = badge;
-        let (art, edge) = (*art, *edge);
-        let scale = self.frame.scale_factor().max(1);
-        let icon = app_icon(content_type, edge, scale);
+        }) = shown.as_ref()
+        else {
+            return;
+        };
+        let icon = type_icon(content_type, *edge, self.frame.scale_factor().max(1));
         if let Some(icon) = &icon {
-            self.app.set_paintable(Some(icon));
-            self.app.set_pixel_size(edge);
+            self.icon.set_paintable(Some(icon));
+            self.icon.set_pixel_size(*edge);
         } else {
-            self.art.set_art(art, edge);
+            self.art.set_art(*art, *edge);
         }
-        self.app.set_visible(icon.is_some());
+        self.icon.set_visible(icon.is_some());
         self.art.set_visible(icon.is_none());
-        let (start, top) = corner_margins(size, texture.width(), texture.height(), edge);
-        self.frame.set_margin_start(start);
-        self.frame.set_margin_top(top);
-        self.frame.set_visible(true);
-    }
-
-    /// Hides the badge.
-    pub(super) fn hide(&self) {
-        self.frame.set_visible(false);
-    }
-
-    /// Whether the badge shows, and the app's icon rather than the
-    /// item's art, for tests.
-    #[cfg(test)]
-    pub(super) fn shown(&self) -> Option<bool> {
-        self.frame.is_visible().then(|| self.app.is_visible())
     }
 }
 
-/// The icon of the app that opens `content_type`, `edge` logical pixels
-/// at `scale`, kept once looked up; `None` without one the icon theme
-/// can draw.
-fn app_icon(content_type: &str, edge: i32, scale: i32) -> Option<gdk::Paintable> {
-    follow_changes();
+/// The icon a badge shows for `content_type`, `edge` logical pixels at
+/// `scale`, kept once looked up: its app's, else the theme's for the
+/// type; `None` without one the theme can draw.
+fn type_icon(content_type: &str, edge: i32, scale: i32) -> Option<gdk::Paintable> {
     let key = (content_type.to_owned(), edge, scale);
-    if let Some(known) = APP_ICONS.with_borrow(|icons| icons.get(&key).cloned()) {
+    if let Some(known) = TYPE_ICONS.with_borrow(|icons| icons.get(&key).cloned()) {
         return known;
     }
-    let icon = look_up_app_icon(content_type, edge, scale);
-    APP_ICONS.with_borrow_mut(|icons| icons.insert(key, icon.clone()));
+    let theme = gtk::IconTheme::for_display(&gdk::Display::default()?);
+    let app_icon = gio::AppInfo::default_for_type(content_type, false).and_then(|app| app.icon());
+    let icon = app_icon
+        .into_iter()
+        .chain(std::iter::once(gio::content_type_get_icon(content_type)))
+        .find_map(|icon| drawn_icon(&theme, &icon, edge, scale));
+    TYPE_ICONS.with_borrow_mut(|icons| icons.insert(key, icon.clone()));
     icon
 }
 
-/// Looks up the icon of the app that opens `content_type`.
-fn look_up_app_icon(content_type: &str, edge: i32, scale: i32) -> Option<gdk::Paintable> {
-    let icon = gio::AppInfo::default_for_type(content_type, false)?.icon()?;
-    let theme = gtk::IconTheme::for_display(&gdk::Display::default()?);
-    let drawable = match icon.downcast_ref::<gio::FileIcon>() {
+/// `icon` from `theme`, `edge` pixels at `scale`; `None` when the theme
+/// has no such icon or GTK cannot load it.
+fn drawn_icon(theme: &gtk::IconTheme, icon: &gio::Icon, edge: i32, scale: i32) -> Option<gdk::Paintable> {
+    let is_there = match icon.downcast_ref::<gio::FileIcon>() {
         Some(file) => file.file().query_exists(gio::Cancellable::NONE),
-        None => theme.has_gicon(&icon),
+        None => theme.has_gicon(icon),
     };
-    drawable.then(|| {
-        theme
-            .lookup_by_gicon(
-                &icon,
-                edge,
-                scale,
-                gtk::TextDirection::None,
-                gtk::IconLookupFlags::empty(),
-            )
-            .upcast()
-    })
+    if !is_there {
+        return None;
+    }
+    let drawn = theme.lookup_by_gicon(
+        icon,
+        edge,
+        scale,
+        gtk::TextDirection::None,
+        gtk::IconLookupFlags::empty(),
+    );
+    let is_missing = drawn
+        .icon_name()
+        .is_some_and(|name| name.as_os_str() == MISSING_ICON);
+    (!is_missing).then(|| drawn.upcast())
 }
 
-/// Forgets the kept icons whenever the desktop's apps, their defaults or
-/// the icon theme change.
+/// Looks every badge's icon up again whenever the desktop's apps, their
+/// defaults or the icon theme change, once the main loop is free: GIO
+/// asks that its app list not be read from its own signal.
 fn follow_changes() {
-    let forget = || APP_ICONS.with_borrow_mut(HashMap::clear);
     APP_MONITOR.with(|monitor| {
         monitor.get_or_init(|| {
             if let Some(display) = gdk::Display::default() {
-                gtk::IconTheme::for_display(&display).connect_changed(move |_| forget());
+                gtk::IconTheme::for_display(&display).connect_changed(|_| redraw_later());
             }
             let monitor = gio::AppInfoMonitor::get();
-            monitor.connect_changed(move |_| forget());
+            monitor.connect_changed(|_| redraw_later());
             monitor
         });
+    });
+}
+
+/// Forgets the kept icons and draws every badge shown again, soon.
+fn redraw_later() {
+    TYPE_ICONS.with_borrow_mut(HashMap::clear);
+    glib::idle_add_local_once(|| {
+        let badges: Vec<Rc<Pieces>> =
+            BADGES.with_borrow(|badges| badges.iter().filter_map(Weak::upgrade).collect());
+        for badge in badges {
+            badge.draw();
+        }
     });
 }
 
@@ -231,20 +299,21 @@ fn follow_changes() {
 mod tests {
     use super::*;
 
-    /// The badge is a quarter of the thumbnail's icon, never under 16
-    /// pixels, from Medium icons up, and sits on the bottom-right corner
-    /// of the picture as it is drawn: a portrait page's right edge, a
-    /// landscape slide's bottom edge.
+    /// The badge is a quarter of the thumbnail's icon, at least 16 pixels
+    /// from Medium icons up and three eighths of a smaller one, and sits
+    /// on the bottom-right corner of the picture as it is drawn: a
+    /// portrait page's right edge, a landscape slide's bottom edge.
     ///
     /// parity: VIEW-075
     #[test]
     fn the_badge_is_a_quarter_of_the_thumbnail_on_its_corner() {
-        assert_eq!(badge_edge(16), None, "Small icons show the type's icon");
-        assert_eq!(badge_edge(40), None);
-        assert_eq!(badge_edge(48), Some(16));
-        assert_eq!(badge_edge(96), Some(24));
-        assert_eq!(badge_edge(128), Some(32));
-        assert_eq!(badge_edge(256), Some(64));
+        assert_eq!(badge_edge(22), 8, "the smallest tiles");
+        assert_eq!(badge_edge(32), 12, "Content");
+        assert_eq!(badge_edge(40), 15);
+        assert_eq!(badge_edge(48), 16, "Medium icons and Tiles");
+        assert_eq!(badge_edge(96), 24);
+        assert_eq!(badge_edge(128), 32);
+        assert_eq!(badge_edge(256), 64);
         // A page 3 by 4, fitted into 96 pixels: 72 by 96.
         assert_eq!(corner_margins(96, 96, 128, 24), (48, 72));
         // A slide 16 by 9 into 256 pixels: 256 by 144.
@@ -264,12 +333,16 @@ mod tests {
             entry.content_type = Some(content_type.to_owned());
             entry
         };
-        assert!(is_badged(&entry("application/pdf")));
-        assert!(is_badged(&entry(
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        )));
-        assert!(is_badged(&entry("text/plain")));
-        assert!(!is_badged(&entry("image/jpeg")));
-        assert!(!is_badged(&entry("video/mp4")));
+        let art = Art::Folder;
+        assert!(Badged::of(&entry("application/pdf"), art, 48).is_some());
+        assert!(Badged::of(
+            &entry("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+            art,
+            32
+        )
+        .is_some());
+        assert!(Badged::of(&entry("text/plain"), art, 96).is_some());
+        assert!(Badged::of(&entry("image/jpeg"), art, 96).is_none());
+        assert!(Badged::of(&entry("video/mp4"), art, 96).is_none());
     }
 }
