@@ -45,10 +45,10 @@ is missing.
 - **Pure Windows mode (2026-12-01).** Every difference from Windows 11
   File Explorer must now be a setting that Behave like Windows Explorer
   turns to Windows' value (ui-spec §1.2, rule 2). Differences that predate
-  the rule and have no such setting yet are open, for example the icon
-  sizes between Windows' four that Ctrl + wheel stops at, the snapshot-tab
-  marker, the type-to-select text in the status bar, View > Split view and
-  the Select items matching… command; an audit has not listed them all.
+  the rule and have no such setting yet are open, for example the
+  snapshot-tab marker, the type-to-select text in the status bar, View >
+  Split view and the Select items matching… command; an audit has not
+  listed them all.
 - **Windows 11 differences (2026-11-14).** Changed to Windows 11's behavior,
   replacing earlier choices: a Home Quick access tile has Windows 11's menu
   with "Show more options" (HOME-013); a wildcard search word is found
