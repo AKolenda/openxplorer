@@ -184,7 +184,8 @@ mod imp {
         pub(super) is_submenu: Cell<bool>,
         /// Whether GDK just closed this menu's submenu, one with a grab of
         /// its own, for a press on this menu, which it spent on that: the
-        /// release left over chooses the row it is on (`item_list`).
+        /// release left over chooses the item it is on
+        /// (`choose_on_release_left_over`).
         pub(super) release_chooses: Cell<bool>,
         /// The least width and height this submenu takes, measured as it
         /// opens, to tell when GTK closed it for want of room.
@@ -440,33 +441,7 @@ fn item_list(popover: &MenuPopover) -> gtk::ListBox {
         popover,
         move |_, row| popover.choose_row(row.index())
     ));
-    // GDK spends a press on a menu beside its open submenu with a grab of
-    // its own (on Hyprland) on closing that submenu; the primary button's
-    // release left over then chooses the row it is on, as Windows runs the
-    // item clicked beside an open submenu. Any press the menu hears first
-    // ends that.
-    let click = gtk::GestureClick::new();
-    click.set_button(0);
-    click.connect_pressed(glib::clone!(
-        #[weak]
-        popover,
-        move |_, _, _, _| popover.imp().release_chooses.set(false)
-    ));
-    click.connect_unpaired_release(glib::clone!(
-        #[weak]
-        popover,
-        move |_, _, y, button, _| {
-            if !popover.imp().release_chooses.replace(false) || button != gdk::BUTTON_PRIMARY {
-                return;
-            }
-            #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
-            let row = popover.list().row_at_y(y as i32);
-            if let Some(row) = row {
-                popover.choose_row(row.index());
-            }
-        }
-    ));
-    list.add_controller(click);
+    choose_on_release_left_over(popover);
     follow_hover(popover, &list);
     follow_the_keyboard(popover, &list);
     follow_access_keys(popover, &list);
@@ -488,6 +463,48 @@ fn item_list(popover: &MenuPopover) -> gtk::ListBox {
         }
     });
     list
+}
+
+/// GDK spends a press on a menu beside its open submenu with a grab of its
+/// own (on Hyprland) on closing that submenu; the primary button's release
+/// left over then runs the row or strip button it is on, as Windows runs
+/// the item clicked beside an open submenu. Any press the menu hears first
+/// ends that.
+fn choose_on_release_left_over(popover: &MenuPopover) {
+    let click = gtk::GestureClick::new();
+    click.set_button(0);
+    click.connect_pressed(glib::clone!(
+        #[weak]
+        popover,
+        move |_, _, _, _| popover.imp().release_chooses.set(false)
+    ));
+    click.connect_unpaired_release(glib::clone!(
+        #[weak]
+        popover,
+        move |_, x, y, button, _| {
+            if !popover.imp().release_chooses.replace(false) || button != gdk::BUTTON_PRIMARY {
+                return;
+            }
+            // A greyed-out button or row is not picked.
+            let Some(picked) = popover.pick(x, y, gtk::PickFlags::DEFAULT) else {
+                return;
+            };
+            let button = picked
+                .ancestor(gtk::Button::static_type())
+                .and_downcast::<gtk::Button>();
+            if let Some(button) = button.filter(|button| button.is_ancestor(popover.strip())) {
+                button.emit_clicked();
+                return;
+            }
+            let row = picked
+                .ancestor(gtk::ListBoxRow::static_type())
+                .and_downcast::<gtk::ListBoxRow>();
+            if let Some(row) = row.filter(|row| row.parent().as_ref() == Some(popover.list().upcast_ref())) {
+                popover.choose_row(row.index());
+            }
+        }
+    ));
+    popover.add_controller(click);
 }
 
 /// Opens a row's submenu once the pointer rests on it, and closes an open
@@ -1198,7 +1215,8 @@ impl MenuPopover {
         let Ok(index) = usize::try_from(index) else {
             return;
         };
-        // The release left over from a press GDK spent (`item_list`)
+        // The release left over from a press GDK spent
+        // (`choose_on_release_left_over`)
         // reaches a greyed-out row too.
         if let Some(item) = self
             .items()
