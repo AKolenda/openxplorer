@@ -245,9 +245,11 @@ impl SettingRow {
 
     /// Shows the row, or hides it while the feature it sets is turned off
     /// elsewhere in Settings; the settings search passes a hidden one by.
-    pub(crate) fn set_offered(&self, offered: bool) {
-        self.imp().withdrawn.set(!offered);
+    /// Whether that changed: a search typed then needs filtering again.
+    pub(crate) fn set_offered(&self, offered: bool) -> bool {
+        let changed = self.imp().withdrawn.replace(!offered) == offered;
         self.set_visible(offered);
+        changed
     }
 
     /// Outlines the row as the one the search jumped to, and gives its

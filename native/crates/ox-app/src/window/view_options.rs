@@ -66,13 +66,14 @@ fn menu_columns(listing: DetailsListing) -> Vec<SortColumn> {
 /// titles), "Size All Columns to Fit", the columns that can be shown or
 /// hidden, checked while they show (Name checked and grayed, as it cannot
 /// be hidden), and "More...", which opens Choose Details. The rows show
-/// check marks only, no icons. Without `more_items`, the app's own
+/// check marks only, no icons. With `showing`, the columns showing now,
+/// as while Settings leaves the app's own items out, the app's own
 /// columns are listed only while they show, as Windows lists them.
 fn column_menu_entries(
     chosen: &[SortColumn],
     listing: DetailsListing,
     under: Option<SortColumn>,
-    more_items: bool,
+    showing: Option<&[SortColumn]>,
 ) -> Vec<MenuEntry> {
     let fit_one = MenuItem::with_text_target(
         &gettext("Size Column to Fit"),
@@ -95,7 +96,7 @@ fn column_menu_entries(
         MenuEntry::Item(fit_all),
         MenuEntry::Divider,
     ];
-    entries.extend(column_toggle_entries(chosen, listing, more_items));
+    entries.extend(column_toggle_entries(chosen, listing, showing));
     entries.push(MenuEntry::Divider);
     entries.push(MenuEntry::Item(more));
     entries
@@ -103,9 +104,13 @@ fn column_menu_entries(
 
 /// The titles' menu items that show and hide the columns `listing` has.
 /// Name and the listing's own columns are checked and grayed, as they
-/// cannot be hidden. Without `more_items`, the app's own columns are
-/// listed only while they show.
-fn column_toggle_entries(chosen: &[SortColumn], listing: DetailsListing, more_items: bool) -> Vec<MenuEntry> {
+/// cannot be hidden. With `showing`, the columns showing now, the app's
+/// own columns are listed only while they show.
+fn column_toggle_entries(
+    chosen: &[SortColumn],
+    listing: DetailsListing,
+    showing: Option<&[SortColumn]>,
+) -> Vec<MenuEntry> {
     let item = |column: SortColumn| {
         let always = !SortColumn::CHOOSABLE.contains(&column);
         let item = MenuItem::with_text_target(
@@ -121,8 +126,9 @@ fn column_toggle_entries(chosen: &[SortColumn], listing: DetailsListing, more_it
             ..item
         })
     };
-    let listed =
-        |column: &SortColumn| more_items || !APP_MENU_COLUMNS.contains(column) || chosen.contains(column);
+    let listed = |column: &SortColumn| {
+        !APP_MENU_COLUMNS.contains(column) || showing.is_none_or(|showing| showing.contains(column))
+    };
     menu_columns(listing)
         .into_iter()
         .filter(listed)
@@ -251,11 +257,16 @@ impl BrowserWindow {
             .settings_data()
             .preferences
             .more_sort_and_column_items;
+        // A chosen column the narrow layout hides is not showing.
+        let showing: Vec<SortColumn> = APP_MENU_COLUMNS
+            .into_iter()
+            .filter(|column| details.column(*column).is_some_and(|column| column.is_visible()))
+            .collect();
         popover.set_entries(column_menu_entries(
             &chosen,
             details.listing(),
             details.column_at(x),
-            more_items,
+            (!more_items).then_some(showing.as_slice()),
         ));
         #[expect(clippy::cast_possible_truncation, reason = "a pointer position fits in i32")]
         popover.set_pointing_to(Some(&gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1)));
@@ -371,7 +382,7 @@ mod tests {
     #[test]
     fn the_titles_menu_is_windows_11s_with_check_marks_only() {
         let chosen = chosen_from_keys(&ViewOptions::default().details_columns);
-        let entries = column_menu_entries(&chosen, DetailsListing::Folder, Some(SortColumn::Size), true);
+        let entries = column_menu_entries(&chosen, DetailsListing::Folder, Some(SortColumn::Size), None);
         let item = |label: &str, checked: bool, disabled: bool| {
             Some((label.to_owned(), ItemCheck::Fixed(checked), disabled))
         };
@@ -406,7 +417,7 @@ mod tests {
         // Without the app's own items, the menu lists Windows' columns,
         // and one of the app's only while it shows.
         let windows = |chosen: &[SortColumn]| {
-            let entries = column_toggle_entries(chosen, DetailsListing::Folder, false);
+            let entries = column_toggle_entries(chosen, DetailsListing::Folder, Some(chosen));
             shown(&entries)
                 .into_iter()
                 .flatten()
@@ -455,12 +466,12 @@ mod tests {
         let search = shown(&column_toggle_entries(
             &chosen,
             DetailsListing::SearchResults,
-            true,
+            None,
         ));
         let mut expected = vec![item("Name", true, true), item("Folder path", true, true)];
         expected.extend(rest.clone());
         assert_eq!(search, expected);
-        let bin = shown(&column_toggle_entries(&chosen, DetailsListing::RecycleBin, true));
+        let bin = shown(&column_toggle_entries(&chosen, DetailsListing::RecycleBin, None));
         let mut expected = vec![
             item("Name", true, true),
             item("Original location", true, true),

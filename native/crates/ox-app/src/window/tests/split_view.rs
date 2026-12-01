@@ -14,8 +14,8 @@ use crate::window::WindowAction;
 /// Split view opens a second pane at the same folder, in front; each
 /// pane keeps its own folder, the address follows the active one, and
 /// Split view again closes the active pane. With Settings' "Offer split
-/// view" off, as in Windows 11, a split tab keeps only its active pane and
-/// Split view no longer splits.
+/// view" off, as in Windows 11, Split view no longer splits; a tab split
+/// before keeps both panes, and View > Split view until it is unsplit.
 ///
 /// parity: VIEW-059
 #[gtk::test]
@@ -57,17 +57,25 @@ fn each_pane_keeps_its_folder_and_the_window_follows_the_active_one() {
         })
         .expect("the settings file takes the change");
     test.context.reload_settings();
-    wait_until("the split tab to keep one pane", || {
-        test.window.beside_uri().is_none()
+    wait_until("Settings to stop offering split view", || {
+        !test.window.offers_split_view()
     });
 
     assert_eq!(
-        test.window.current_uri(),
-        Some(fixture.uri()),
-        "the active pane stays"
+        test.window.beside_uri(),
+        Some(fixture.uri_of("Documents")),
+        "the split tab keeps both panes"
     );
-    assert_eq!(test.window.active_side(), PaneSide::Start);
-    assert!(!test.window.imp().end_pane_column.is_visible());
+    assert_eq!(test.window.current_uri(), Some(fixture.uri()));
+    assert!(test.window.imp().end_pane_column.is_visible());
+    assert!(
+        test.window.menu_extras().split_view,
+        "View > Split view unsplits it"
+    );
+    test.activate("split-view", None);
+    assert_eq!(test.window.beside_uri(), None);
+    assert_eq!(test.window.current_uri(), Some(fixture.uri_of("Documents")));
+    assert!(!test.window.menu_extras().split_view, "View > Split view is gone");
     test.activate("split-view", None);
     settle();
     assert_eq!(test.window.beside_uri(), None, "Split view no longer splits");

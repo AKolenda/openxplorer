@@ -103,20 +103,6 @@ impl Session {
         self.active
     }
 
-    /// Leaves every split tab with its active pane alone, in the start
-    /// pane, as Settings' "Offer split view" turned off asks. Whether any
-    /// tab was split.
-    pub(in crate::window) fn unsplit_all(&mut self) -> bool {
-        let mut unsplit = false;
-        for tab in &mut self.tabs {
-            if tab.beside.take().is_some() {
-                tab.side = PaneSide::Start;
-                unsplit = true;
-            }
-        }
-        unsplit
-    }
-
     /// The id of the pane beside the active one, while the active tab is
     /// split.
     pub(in crate::window) fn beside_active(&self) -> Option<TabId> {

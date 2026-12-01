@@ -606,7 +606,8 @@ pub struct Preferences {
     pub begin_in_split_view: bool,
     /// Tabs can be split in two panes (VIEW-059), which Windows 11 cannot.
     /// On by default; stored only when off, which hides View > Split view,
-    /// opens every window and tab with one pane and unsplits split tabs.
+    /// and opens every window and tab with one pane; a tab split before
+    /// keeps both panes.
     #[serde(skip_serializing_if = "is_true")]
     pub offer_split_view: bool,
     /// Tab in a folder view moves to the other pane of a split tab

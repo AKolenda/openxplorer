@@ -144,31 +144,11 @@ impl BrowserWindow {
 
     /// Whether Settings' "Offer split view" lets tabs split (on by
     /// default). Off, as in Windows 11, no tab splits: View > Split view
-    /// is gone, new windows and `--split` open one pane per tab, and tabs
-    /// split before are unsplit.
+    /// is gone and new windows and `--split` open one pane per tab. A tab
+    /// split before keeps both panes, and View > Split view, until it is
+    /// unsplit.
     pub(crate) fn offers_split_view(&self) -> bool {
         self.context().settings_data().preferences.offer_split_view
-    }
-
-    /// Unsplits every split tab, keeping its active pane, while Settings'
-    /// "Offer split view" is off; at start and whenever Settings changes.
-    pub(super) fn follow_split_view_preference(&self) {
-        if self.offers_split_view() {
-            return;
-        }
-        let was_split = self.imp().session.borrow().active().is_some_and(Tab::is_split);
-        if was_split {
-            self.leave_pane();
-        }
-        let side = self.active_side();
-        if !self.imp().session.borrow_mut().unsplit_all() || !was_split {
-            return;
-        }
-        let active = self.imp().session.borrow().active_id();
-        if let Some(id) = active {
-            self.copy_pane_view(side, PaneSide::Start);
-            self.show_tab(id);
-        }
     }
 
     /// View > Split view: splits the tab, or closes its active pane.
@@ -380,6 +360,9 @@ impl BrowserWindow {
     /// Shows one folder pane, or both with their captions, the active
     /// one marked, and keeps `win.split-view` in step.
     fn show_split_layout(&self, is_split: bool) {
+        // View > Split view stays listed while a tab split before
+        // Settings stopped offering it is in front, to unsplit it.
+        self.command_bar().follow_menu_extras(self.menu_extras());
         let end = self.pane_column(PaneSide::End);
         let was_split = end.is_visible();
         end.set_visible(is_split);

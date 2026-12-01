@@ -312,22 +312,8 @@ impl BrowserWindow {
     /// Adds the tab `saved` at the end, split when it was, without listing
     /// it; the id it has in the strip.
     fn restore_tab(&self, saved: &SavedTab) -> Option<TabId> {
-        let offers_split_view = self.offers_split_view();
         let mut session = self.imp().session.borrow_mut();
         let mut panes = saved.panes.iter();
-        if !offers_split_view {
-            // Without split view a split tab comes back as its active pane.
-            let active = saved
-                .panes
-                .get(saved.active_pane)
-                .or_else(|| saved.panes.first())?;
-            let history = History::restored(active.history.clone(), active.index)?;
-            let id = session.insert_moved(history, None);
-            if let Some(tab) = session.tab_mut(id) {
-                restore_view(tab, active);
-            }
-            return session.active_id();
-        }
         let left = panes.next()?;
         let history = History::restored(left.history.clone(), left.index)?;
         let id = session.insert_moved(history, None);

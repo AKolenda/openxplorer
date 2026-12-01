@@ -116,15 +116,18 @@ impl BrowserWindow {
 
     /// Lists folders before files, or among them.
     pub(super) fn show_folders_first(&self, first: bool) {
-        self.folder_pane().model().set_folders_first(first);
+        let pane = self.folder_pane();
+        pane.choose_folders_first(first);
+        pane.model().set_folders_first(self.lists_folders_first(first));
         self.set_action_state(WindowAction::FoldersFirst, &first.to_variant());
     }
 
-    /// Whether a folder in `style` lists its folders first: always while
-    /// Settings leaves the Sort menu's Folders first out, as Windows 11
-    /// File Explorer always sorts folders first (VIEW-017).
-    fn folders_first_in(&self, style: &ViewProperties) -> bool {
-        style.folders_first
+    /// Whether a folder whose style chose `chosen` for Folders first lists
+    /// its folders first: always while Settings leaves the Sort menu's
+    /// Folders first out, as Windows 11 File Explorer always sorts folders
+    /// first (VIEW-017). The style keeps its own choice.
+    fn lists_folders_first(&self, chosen: bool) -> bool {
+        chosen
             || !self
                 .context()
                 .settings_data()
@@ -153,7 +156,7 @@ impl BrowserWindow {
             descending: sort.direction == SortDirection::Descending,
             groups: false,
             group_by: None,
-            folders_first: model.folders_first(),
+            folders_first: pane.chosen_folders_first(),
             details_columns: Some(
                 pane.details()
                     .chosen_columns()
@@ -183,7 +186,8 @@ impl BrowserWindow {
             .set_icon_size(crate::folder_view::grid::IconSize::nearest(style.icon_size));
         pane.show_view(view);
         let model = pane.model();
-        model.set_folders_first(self.folders_first_in(style));
+        pane.choose_folders_first(style.folders_first);
+        model.set_folders_first(self.lists_folders_first(style.folders_first));
         let state = SortState {
             by: SortBy::from_key(&style.sort).unwrap_or(SortBy::Column(SortColumn::Name)),
             direction: if style.descending {
@@ -374,9 +378,11 @@ impl BrowserWindow {
                     .show_chosen_columns(crate::folder_view::details::chosen_from_keys(columns));
             }
             // Settings may have taken Folders first out of the Sort menu,
-            // which sorts folders first, or put it back.
+            // which sorts folders first, or put it back: the pane's own
+            // style keeps its choice.
             if !pane.shows_gallery() {
-                pane.model().set_folders_first(self.folders_first_in(&style));
+                pane.model()
+                    .set_folders_first(self.lists_folders_first(pane.chosen_folders_first()));
             }
         }
         let first = self.folder_pane().model().folders_first();

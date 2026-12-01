@@ -253,7 +253,6 @@ impl BrowserWindow {
         self.follow_column_title_line_preference();
         self.follow_name_column_preference();
         self.command_bar().follow_menu_extras(self.menu_extras());
-        self.follow_split_view_preference();
         self.render_title();
         self.render_tabs();
         self.update_details_pane();

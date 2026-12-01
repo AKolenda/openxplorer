@@ -3614,7 +3614,7 @@ msgid "shift f10 keyboard key context menu right-click classic windows 10 11 com
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "sort menu folders first more permissions user group owner file extension column titles header details columns extra items windows"
+msgid "sort menu folders first more permissions user group owner column titles header details columns extra items windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3630,7 +3630,7 @@ msgid "view menu folder tree terminal console panel items extra more windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "view menu text size larger smaller reset zoom font items windows"
+msgid "view menu text size larger smaller reset items windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -4785,7 +4785,7 @@ msgid "Type addresses instead of breadcrumbs in new windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
-msgid "View > Split view shows two folders side by side in one tab. Off: as in Windows, tabs show one folder; new windows open with one, and split tabs are unsplit."
+msgid "View > Split view shows two folders side by side in one tab. Off: as in Windows, tabs don't split and new windows open with one folder; a tab split before keeps both until you unsplit it."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs

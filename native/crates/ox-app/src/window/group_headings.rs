@@ -426,9 +426,17 @@ impl BrowserWindow {
     }
 
     /// The app's own items the View and Sort menus list, as Settings
-    /// chose them.
+    /// chose them; View > Split view also while the tab in front is split,
+    /// so a tab split before Settings stopped offering it can be unsplit.
     pub(super) fn menu_extras(&self) -> super::command_bar::MenuExtras {
-        super::command_bar::MenuExtras::of(&self.context().settings_data().preferences)
+        let mut extras = super::command_bar::MenuExtras::of(&self.context().settings_data().preferences);
+        extras.split_view |= self
+            .imp()
+            .session
+            .borrow()
+            .active()
+            .is_some_and(super::session::Tab::is_split);
+        extras
     }
 
     /// The folder menu's View: the command bar's, then Collapse all groups
