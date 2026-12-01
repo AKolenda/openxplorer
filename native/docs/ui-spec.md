@@ -65,10 +65,11 @@ and does not "improve" them away.
    whose Windows value is a line of `WINDOWS_SETTINGS`
    (`native/crates/ox-core/src/settings/windows_mode.rs`); for a feature
    Windows lacks, that value is off or hidden. Settings → General → Behave
-   like Windows Explorer, the pure Windows mode, sets them all at once, so the
-   app works as Windows does until the user changes one of them on its own
-   row (the switch then reads Custom; turned off, it puts the earlier values
-   back). §1.1's identity and each setting's default stay the app's own
+   like Windows Explorer, the pure Windows mode, sets every registered setting
+   to its Windows value at once; it reads Custom while one of them differs,
+   and turned off it puts the earlier values back. Once every difference is
+   registered (the backlog lists those that are not yet), the mode is 1:1
+   with Windows. §1.1's identity and each setting's default stay the app's own
    choice, and the switch is off by default. A difference with no Windows
    value to turn to, because Linux cannot do what Windows does or the thing is
    Windows-proprietary (rule 5), is listed here with why:
