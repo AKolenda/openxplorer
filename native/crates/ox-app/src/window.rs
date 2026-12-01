@@ -85,6 +85,7 @@ mod expand_arrows;
 mod expanding;
 mod explorer_options;
 mod external_requests;
+mod extra_keys;
 mod extract_into;
 mod file_drag;
 mod file_drop;
@@ -221,6 +222,7 @@ use tab_strip::TabStrip;
 pub(crate) use crate::dialog::Dialog;
 pub(crate) use actions::follow_text_size_keys;
 pub(crate) use actions::install_accelerators;
+pub(crate) use actions::set_extra_keys;
 pub(crate) use actions::set_text_size_keys;
 pub(crate) use button_style::ButtonStyle;
 #[cfg(feature = "fuzzing")]

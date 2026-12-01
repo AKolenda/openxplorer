@@ -81,7 +81,9 @@ impl AddressBar {
             #[weak(rename_to = bar)]
             self,
             move |_, _, _| {
-                if bar.mode() == AddressMode::Crumbs {
+                // An extra of the app's, which Settings can turn off
+                // with the extra keys; Windows does nothing.
+                if bar.mode() == AddressMode::Crumbs && super::extra_keys::on() {
                     bar.open_primary_selection();
                 }
             }

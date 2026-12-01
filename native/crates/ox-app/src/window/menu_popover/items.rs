@@ -266,6 +266,16 @@ impl MenuItem {
         }
     }
 
+    /// The same item with `shortcut`, one of the app's extra keys,
+    /// shown only while Settings keeps them ([`crate::window::extra_keys`]).
+    pub(in crate::window) fn with_extra_shortcut(self, shortcut: &'static str) -> Self {
+        if crate::window::extra_keys::on() {
+            self.with_shortcut(shortcut)
+        } else {
+            self
+        }
+    }
+
     /// The same item, left out of the compact menu's strip while its
     /// action is off ([`ItemAvailability::ShownWhileEnabled`]).
     pub(in crate::window) fn shown_while_enabled(self) -> Self {

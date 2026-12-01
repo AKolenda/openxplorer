@@ -121,7 +121,9 @@ impl BrowserWindow {
 }
 
 /// A controller that runs each of `shortcuts`' commands for its keys in
-/// `phase`, where [`BrowserWindow::run_file_shortcut`] lets it.
+/// `phase`, where [`BrowserWindow::run_file_shortcut`] lets it; Ctrl+Alt+C
+/// and Ctrl+Alt+N only while Settings keeps the extra keys
+/// ([`crate::window::extra_keys`]).
 fn file_shortcuts(
     phase: gtk::PropagationPhase,
     shortcuts: &[(WindowAction, &str)],
@@ -129,14 +131,12 @@ fn file_shortcuts(
     let controller = gtk::ShortcutController::new();
     controller.set_propagation_phase(phase);
     for &(action, keys) in shortcuts {
-        let trigger = gtk::ShortcutTrigger::parse_string(keys);
-        let run = gtk::CallbackAction::new(move |widget, _| {
+        crate::window::extra_keys::add_shortcuts(&controller, keys, move |widget| {
             let Some(window) = widget.downcast_ref::<BrowserWindow>() else {
                 return glib::Propagation::Proceed;
             };
             window.run_file_shortcut(action)
         });
-        controller.add_shortcut(gtk::Shortcut::new(trigger, Some(run)));
     }
     controller
 }

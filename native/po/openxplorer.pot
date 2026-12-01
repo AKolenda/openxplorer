@@ -3321,6 +3321,14 @@ msgid "In the details view, a thin line separates the column titles from the lis
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Keep OpenXplorer's extra keyboard shortcuts"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pane, Alt+1 to Alt+9 for tabs and Ctrl+Shift+T for the last closed tab, and a middle-click on the address bar to go to the selected text. Off: they do nothing, as in Windows. Ctrl+, always opens Settings."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Language"
 msgstr ""
 
@@ -3535,6 +3543,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "drive letter letters mapped network drive folder share smb z: navigation pane sidebar map network drive label"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "extra keyboard shortcuts keys hotkeys ctrl+q quit f7 f9 folder tree navigation pane shift+f4 terminal ctrl+shift+f search tool ctrl+shift+t closed tab alt+1 alt+0 ctrl+[ ctrl+] next previous tab ctrl+alt+c copy path ctrl+alt+n new folder ctrl+? ctrl+h hidden middle-click address bar windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs

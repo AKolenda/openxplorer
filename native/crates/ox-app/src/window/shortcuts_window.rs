@@ -10,6 +10,9 @@
 //! list cannot disagree with the keys that work; the few keys taken where
 //! the keyboard is, with no binding to read, such as Shift with the arrow
 //! keys, are written out with their names ([`keys_without_a_binding`]).
+//! The app's extra keys are listed only while Settings keeps them
+//! ([`super::extra_keys`]), so a command whose only key is one of them,
+//! such as Quit, drops out of the list with it.
 
 use std::collections::BTreeMap;
 
@@ -436,7 +439,9 @@ fn bindings(app: &gtk::Application) -> Vec<(String, String)> {
             // Microsoft lists it beside Alt+Left.
             ("win.back".to_owned(), BACK_KEY),
         ]);
-    bindings.extend(tables.map(|(name, keys)| (name, keys.to_owned())));
+    // The extra keys Settings turned off are left out, as the
+    // accelerators above already are (extra_keys.rs).
+    bindings.extend(tables.filter_map(|(name, keys)| Some((name, super::extra_keys::working(keys)?))));
     bindings
 }
 
@@ -1331,9 +1336,10 @@ mod tests {
 
     /// The keys of CMD-039 are listed: Ctrl+1 beside Alt+1, Ctrl+F5 for
     /// Refresh, Ctrl+Insert and Shift+Insert, Ctrl+Shift+E and the
-    /// navigation pane's keypad keys, each under its own name.
+    /// navigation pane's keypad keys, each under its own name; and with
+    /// Settings' extra keys off, only Windows' keys of them.
     ///
-    /// parity: CMD-032, CMD-039
+    /// parity: CMD-032, CMD-039, SET-020
     #[gtk::test]
     fn the_shortcuts_window_lists_the_navigation_pane_and_tab_keys() {
         let fixture = Fixture::standard();
@@ -1365,5 +1371,42 @@ mod tests {
             ["Num -"]
         );
         assert_eq!(keys_of("Expand every folder under the selected one"), ["Num *"]);
+
+        // Settings > Appearance > "Keep OpenXplorer's extra keyboard
+        // shortcuts" off: Windows' keys stay, the extras go, and a command
+        // with no other key drops out of the list. Ctrl+comma still opens
+        // Settings.
+        let app = test.window.application().expect("an application");
+        let off = super::super::extra_keys::ExtraKeysOff::new(&app);
+        let (rows, unknown) = test.window.shortcut_rows();
+        let keys_of = |label: &str| {
+            rows.iter()
+                .find(|row| row.label == label)
+                .map(|row| row.keys.clone())
+        };
+        assert!(unknown.is_empty(), "{unknown:?}");
+        assert_eq!(keys_of("Go to tab 1"), Some(vec!["Ctrl+1".to_owned()]));
+        assert_eq!(keys_of("Copy as path"), Some(vec!["Ctrl+Shift+C".to_owned()]));
+        assert_eq!(keys_of("Help"), Some(vec!["F1".to_owned()]));
+        let next_tab = keys_of("Next tab").expect("Next tab is listed");
+        assert!(next_tab.contains(&"Ctrl+Tab".to_owned()), "{next_tab:?}");
+        assert!(!next_tab.iter().any(|keys| keys.contains(']')), "{next_tab:?}");
+        assert!(keys_of("Settings").is_some_and(|keys| !keys.is_empty()));
+        assert!(!app.accels_for_action("win.settings").is_empty());
+        for gone in [
+            "Quit",
+            "Reopen closed tab",
+            "Go to the last tab",
+            "Open Terminal",
+            "Open Terminal here",
+            "Search tool",
+            "Keyboard shortcuts",
+            "New folder with selection",
+        ] {
+            assert_eq!(keys_of(gone), None, "{gone}");
+        }
+        assert!(app.accels_for_action("app.quit").is_empty());
+        drop(off);
+        assert!(!app.accels_for_action("app.quit").is_empty());
     }
 }
