@@ -182,6 +182,10 @@ mod imp {
         pub(super) pointer: Cell<Option<(f64, f64)>>,
         /// Whether this menu is a submenu, opened beside a row of another.
         pub(super) is_submenu: Cell<bool>,
+        /// Whether GDK just closed this menu's submenu, one with a grab of
+        /// its own, for a press on this menu, which it spent on that: the
+        /// release left over chooses the row it is on (`item_list`).
+        pub(super) release_chooses: Cell<bool>,
         /// The least width and height this submenu takes, measured as it
         /// opens, to tell when GTK closed it for want of room.
         pub(super) least_size: Cell<(i32, i32)>,
@@ -381,8 +385,7 @@ mod imp {
             // so no popup outlives its parent.
             self.obj().forget_hover();
             self.obj().close_submenu();
-            // See `show_submenu`: only while this opening lasts.
-            self.obj().list().set_property("accept-unpaired-release", false);
+            self.release_chooses.set(false);
             self.parent_unmap();
         }
     }
@@ -437,6 +440,33 @@ fn item_list(popover: &MenuPopover) -> gtk::ListBox {
         popover,
         move |_, row| popover.choose_row(row.index())
     ));
+    // GDK spends a press on a menu beside its open submenu with a grab of
+    // its own (on Hyprland) on closing that submenu; the primary button's
+    // release left over then chooses the row it is on, as Windows runs the
+    // item clicked beside an open submenu. Any press the menu hears first
+    // ends that.
+    let click = gtk::GestureClick::new();
+    click.set_button(0);
+    click.connect_pressed(glib::clone!(
+        #[weak]
+        popover,
+        move |_, _, _, _| popover.imp().release_chooses.set(false)
+    ));
+    click.connect_unpaired_release(glib::clone!(
+        #[weak]
+        popover,
+        move |_, _, y, button, _| {
+            if !popover.imp().release_chooses.replace(false) || button != gdk::BUTTON_PRIMARY {
+                return;
+            }
+            #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
+            let row = popover.list().row_at_y(y as i32);
+            if let Some(row) = row {
+                popover.choose_row(row.index());
+            }
+        }
+    ));
+    list.add_controller(click);
     follow_hover(popover, &list);
     follow_the_keyboard(popover, &list);
     follow_access_keys(popover, &list);
@@ -1168,8 +1198,8 @@ impl MenuPopover {
         let Ok(index) = usize::try_from(index) else {
             return;
         };
-        // A release GTK takes for a click (`accept-unpaired-release`, see
-        // `show_submenu`) reaches a greyed-out row too.
+        // The release left over from a press GDK spent (`item_list`)
+        // reaches a greyed-out row too.
         if let Some(item) = self
             .items()
             .into_iter()
@@ -1316,6 +1346,7 @@ impl MenuPopover {
                 }
                 if closed.grabs_as_submenu() {
                     popover.keep_the_keyboard_in_the_menus();
+                    popover.imp().release_chooses.set(true);
                 }
                 // GTK closes a popup that the monitor has no room for,
                 // once it is laid out smaller than it can be: with no room
@@ -1904,10 +1935,7 @@ fn collect_menus(widget: &gtk::Widget, menus: &mut Vec<MenuPopover>) {
 /// submenu, and without GTK moving the keyboard into it: GTK takes
 /// neither for a popover that cannot be used as it shows
 /// (`gtk_grab_add`, `gtk_popover_show`), and the compositor's grab is
-/// GDK's, which it takes all the same. GDK spends a press on the menu it
-/// opens from, while it is open, on closing it, so the menu's rows take
-/// the release left over as the click, as Windows runs the item clicked
-/// beside an open submenu.
+/// GDK's, which it takes all the same.
 fn show_submenu(submenu: &MenuPopover, row_area: &gdk::Rectangle, keyboard: bool) {
     submenu.imp().by_keyboard.set(keyboard);
     submenu.set_pointing_to(Some(&submenu_anchor(submenu, row_area)));
@@ -1918,9 +1946,6 @@ fn show_submenu(submenu: &MenuPopover, row_area: &gdk::Rectangle, keyboard: bool
     submenu.popup();
     if grabs {
         submenu.set_sensitive(true);
-        if let Some(parent) = submenu.parent_menu() {
-            parent.list().set_property("accept-unpaired-release", true);
-        }
     }
     let (least_width, _, _, _) = submenu.measure(gtk::Orientation::Horizontal, -1);
     let (least_height, _, _, _) = submenu.measure(gtk::Orientation::Vertical, -1);
