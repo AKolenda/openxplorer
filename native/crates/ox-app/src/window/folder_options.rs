@@ -202,7 +202,7 @@ fn show_place(update: &mut PreferencesUpdate, preferences: &Preferences, uri: &s
 
 /// The advanced settings, in Windows' order, under its "Files and
 /// Folders".
-fn advanced_settings() -> [Setting; 11] {
+fn advanced_settings() -> [Setting; 12] {
     [
         // The opposite of Settings' "Show previews".
         check(
@@ -213,6 +213,12 @@ fn advanced_settings() -> [Setting; 11] {
                 options.show_previews = !on;
                 update.view_options = Some(options);
             },
+        ),
+        // The badge of a document's app on its thumbnail (VIEW-075).
+        check(
+            message_id("Display file icon on thumbnails"),
+            |preferences| !preferences.hide_type_overlay,
+            |update, _, on| update.hide_type_overlay = Some(!on),
         ),
         check(
             message_id("Display the full path in the title bar"),
