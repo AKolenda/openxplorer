@@ -123,9 +123,22 @@ impl DetailsPane {
         popover
     }
 
+    /// Closes the menu, if it is open, as Settings takes it away.
+    pub(super) fn close_options_menu(&self) {
+        let open = crate::window::widget_tree::children(self)
+            .filter_map(|child| child.downcast::<MenuPopover>().ok())
+            .find(|menu| menu.widget_name() == "details-options-menu");
+        if let Some(menu) = open {
+            menu.popdown();
+        }
+    }
+
     /// Switches the menu's choice `name`, as `win.details-pane-option`
-    /// asks.
+    /// asks; nothing while Settings takes the menu away, as the pane then
+    /// uses the default options.
     pub(in crate::window) fn toggle_option(&self, name: &str) {
-        self.change_options(toggled(self.options(), name));
+        if self.offers_options_menu() {
+            self.change_options(toggled(self.options(), name));
+        }
     }
 }

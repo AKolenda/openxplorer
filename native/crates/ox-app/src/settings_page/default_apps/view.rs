@@ -22,7 +22,9 @@ use super::super::row::SettingRow;
 use super::super::status_card::StatusCard;
 use super::super::SettingsPage;
 use super::Controls;
-use crate::integration::{DesktopIntegration, IntegrationError, IntegrationStatus, MakeDefaultChoice};
+use crate::integration::{
+    ChangeOutcome, DesktopIntegration, IntegrationError, IntegrationStatus, MakeDefaultChoice,
+};
 
 /// The status card's title once the defaults are read. Folders decide
 /// whether `OpenXplorer` is the default; Open and Save dialogs that could
@@ -128,7 +130,7 @@ impl DefaultAppsView {
                 integration
                     .make_default(choice)
                     .await
-                    .map(|outcome| Some(outcome.message()))
+                    .map(|outcome| Some(Toast::from(outcome)))
             });
         });
         let view = self.clone();
@@ -137,7 +139,7 @@ impl DefaultAppsView {
                 integration
                     .restore_previous()
                     .await
-                    .map(|outcome| Some(outcome.message()))
+                    .map(|outcome| Some(Toast::from(outcome)))
             });
         });
         let view = self.clone();
@@ -146,7 +148,7 @@ impl DefaultAppsView {
                 integration
                     .make_zip_default()
                     .await
-                    .map(|outcome| Some(outcome.message()))
+                    .map(|outcome| Some(Toast::from(outcome)))
             });
         });
         let view = self.clone();
@@ -155,7 +157,7 @@ impl DefaultAppsView {
                 integration
                     .restore_zip()
                     .await
-                    .map(|outcome| Some(outcome.message()))
+                    .map(|outcome| Some(Toast::from(outcome)))
             });
         });
     }
@@ -170,7 +172,7 @@ impl DefaultAppsView {
                 integration
                     .test_show_in_folder()
                     .await
-                    .map(|outcome| Some(outcome.message()))
+                    .map(|outcome| Some(Toast::from(outcome)))
             });
         });
         let view = self.clone();
@@ -179,7 +181,7 @@ impl DefaultAppsView {
                 integration
                     .enable_show_in_folder()
                     .await
-                    .map(|reach| reach.message())
+                    .map(|reach| reach.message().map(Toast::Told))
             });
         });
         let view = self.clone();
@@ -194,15 +196,30 @@ impl DefaultAppsView {
     fn connect_file_dialogs(&self, controls: &Controls) {
         let view = self.clone();
         controls.enable_file_dialogs.connect_clicked(move |_| {
-            view.run_change(|integration| async move { integration.enable_file_dialogs().await.map(Some) });
+            view.run_change(|integration| async move {
+                integration
+                    .enable_file_dialogs()
+                    .await
+                    .map(|message| Some(Toast::Told(message)))
+            });
         });
         let view = self.clone();
         controls.apply_file_dialogs.connect_clicked(move |_| {
-            view.run_change(|integration| async move { integration.apply_file_dialogs().await.map(Some) });
+            view.run_change(|integration| async move {
+                integration
+                    .apply_file_dialogs()
+                    .await
+                    .map(|message| Some(Toast::Told(message)))
+            });
         });
         let view = self.clone();
         controls.restore_file_dialogs.connect_clicked(move |_| {
-            view.run_change(|integration| async move { integration.disable_file_dialogs().await.map(Some) });
+            view.run_change(|integration| async move {
+                integration
+                    .disable_file_dialogs()
+                    .await
+                    .map(|message| Some(Toast::Told(message)))
+            });
         });
     }
 
@@ -216,12 +233,18 @@ impl DefaultAppsView {
                 return;
             }
             if switch.is_active() {
-                view.run_change(
-                    |integration| async move { integration.enable_launch_shortcut().await.map(Some) },
-                );
+                view.run_change(|integration| async move {
+                    integration
+                        .enable_launch_shortcut()
+                        .await
+                        .map(|message| Some(Toast::Told(message)))
+                });
             } else {
                 view.run_change(|integration| async move {
-                    integration.restore_launch_shortcut().await.map(Some)
+                    integration
+                        .restore_launch_shortcut()
+                        .await
+                        .map(|message| Some(Toast::Told(message)))
                 });
             }
         });
@@ -285,7 +308,7 @@ impl DefaultAppsView {
     fn run_change<F, Change>(&self, change: F)
     where
         F: FnOnce(DesktopIntegration) -> Change + 'static,
-        Change: Future<Output = Result<Option<String>, IntegrationError>> + 'static,
+        Change: Future<Output = Result<Option<Toast>, IntegrationError>> + 'static,
     {
         let Some(integration) = self.integration() else {
             return;
@@ -296,9 +319,11 @@ impl DefaultAppsView {
         let view = self.clone();
         glib::spawn_future_local(async move {
             let outcome = change(integration).await;
-            let message = outcome.unwrap_or_else(|error| Some(error.to_string()));
-            if let (Some(message), Some(page)) = (message, view.page.upgrade()) {
-                page.report(&message);
+            let toast = outcome.unwrap_or_else(|error| Some(Toast::Told(error.to_string())));
+            match (toast, view.page.upgrade()) {
+                (Some(Toast::Done(message)), Some(page)) => page.report_finished(&message),
+                (Some(Toast::Told(message)), Some(page)) => page.report(&message),
+                _ => {}
             }
             view.is_changing.set(false);
             view.read_status();
@@ -406,6 +431,25 @@ fn set_text(label: &glib::WeakRef<gtk::Label>, text: &str) {
 fn set_sensitive(button: &glib::WeakRef<gtk::Button>, sensitive: bool) {
     if let Some(button) = button.upgrade() {
         button.set_sensitive(sensitive);
+    }
+}
+
+/// What a change says when it ends.
+enum Toast {
+    /// That it worked, which Settings may leave unsaid ("Confirm finished
+    /// actions with a short message").
+    Done(String),
+    /// A failure, a partial outcome or a step still to take, always told.
+    Told(String),
+}
+
+impl From<ChangeOutcome> for Toast {
+    fn from(outcome: ChangeOutcome) -> Self {
+        if outcome.is_done() {
+            Self::Done(outcome.message())
+        } else {
+            Self::Told(outcome.message())
+        }
     }
 }
 

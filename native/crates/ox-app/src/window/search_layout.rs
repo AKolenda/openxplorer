@@ -10,7 +10,8 @@
 //! date, kind or size chosen there write `datemodified:`, `kind:` or
 //! `size:` into the box, as Windows 11 does (SRCH-044), in place of
 //! narrowing the results apart from it; the box's options then show as
-//! chosen, and the Any… choices are left out.
+//! chosen, and the Any… choices are left out. Options chosen apart from
+//! the box before, or kept in the tab's history, wait meanwhile.
 //!
 //! Windows 11's Search options also lists System files, Zipped
 //! (compressed) folders and Change indexed locations. The app does not
@@ -110,6 +111,8 @@ impl BrowserWindow {
             return;
         }
         if self.is_searching() {
+            // The options chosen apart from the box may apply again.
+            self.show_searched_items();
             self.show_search_state();
             self.render_location();
         }
@@ -120,6 +123,15 @@ impl BrowserWindow {
     /// apart from it.
     fn writes_search_options(&self) -> bool {
         self.context().settings_data().preferences.search_options_in_box
+    }
+
+    /// Whether the date, kind and size chosen apart from the search box
+    /// narrow the results. Not while Search options writes them into the
+    /// box, which then shows every option that applies: those chosen
+    /// before, or kept in the tab's history, wait until the setting is off
+    /// or the search filter bar shows them again.
+    pub(super) fn applies_search_facets(&self) -> bool {
+        !self.writes_search_options() || self.shows_search_filter_bar()
     }
 
     /// Follows Settings > Search > "Search options write into the search
@@ -138,7 +150,8 @@ impl BrowserWindow {
             menu.set_entries(super::command_bar::search_options_menu(on));
         }
         if self.is_searching() {
-            self.show_search_layout();
+            self.show_searched_items();
+            self.show_search_state();
         }
     }
 

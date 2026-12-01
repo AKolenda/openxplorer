@@ -350,6 +350,9 @@ impl DetailsPane {
     /// Settings asks; true when that changed.
     pub(super) fn set_offers_options_menu(&self, offered: bool) -> bool {
         let changed = self.imp().without_options_menu.replace(!offered) == offered;
+        if changed && !offered {
+            self.close_options_menu();
+        }
         if changed && !self.options().follow_hover {
             self.imp().hovered.replace(None);
         }

@@ -73,20 +73,63 @@ impl TypedQuery {
     }
 
     /// `text` with `option` written into it, as Windows 11's Search
-    /// options write a choice into the box: the options of its kind typed
-    /// before are taken out, and the new one goes at the end. A choice
-    /// with no text of its own (Any date, or a range typed by hand) only
-    /// takes the earlier ones out.
+    /// options write a choice into the box: in place of the first option
+    /// of its kind typed before, with the others of that kind taken out;
+    /// with none, at the end, or at the start where the end would make it
+    /// a word (after `NOT`, or inside an unfinished quote). A choice with no
+    /// text of its own (Any date, or a range typed by hand) only takes the
+    /// earlier ones out. The words and the other options always read as
+    /// before; where no place keeps them so, `text` stays as it is.
     pub fn with_option(text: &str, option: TypedOption) -> String {
         let same_kind =
             |typed: &TypedOption| std::mem::discriminant(typed) == std::mem::discriminant(&option);
-        let mut kept: Vec<String> = read_pieces(text)
-            .into_iter()
-            .filter(|(_, typed)| !typed.as_ref().is_some_and(same_kind))
-            .map(|(tokens, _)| tokens.join(" "))
+        let written = option.text();
+        let mut expected = Self::parse(text);
+        // A choice with no text reads back as Any.
+        let facets = &mut expected.facets;
+        match (option, written.is_some()) {
+            (TypedOption::Kind(kind), true) => facets.kind = kind,
+            (TypedOption::Kind(_), false) => facets.kind = KindFacet::Any,
+            (TypedOption::Date(date), true) => facets.date = date,
+            (TypedOption::Date(_), false) => facets.date = DateFacet::Any,
+            (TypedOption::Size(size), true) => facets.size = size,
+            (TypedOption::Size(_), false) => facets.size = SizeFacet::Any,
+        }
+        let pieces = read_pieces(text);
+        let first_of_kind = pieces
+            .iter()
+            .position(|(_, typed)| typed.as_ref().is_some_and(same_kind));
+        let in_place: Vec<String> = pieces
+            .iter()
+            .enumerate()
+            .filter_map(|(at, (tokens, typed))| {
+                if Some(at) == first_of_kind {
+                    written.clone()
+                } else if typed.as_ref().is_some_and(same_kind) {
+                    None
+                } else {
+                    Some(tokens.join(" "))
+                }
+            })
             .collect();
-        kept.extend(option.text());
-        kept.join(" ")
+        let mut places = vec![in_place];
+        if let Some(written) = written {
+            let others: Vec<String> = pieces
+                .iter()
+                .filter(|(_, typed)| !typed.as_ref().is_some_and(same_kind))
+                .map(|(tokens, _)| tokens.join(" "))
+                .collect();
+            let mut at_end = others.clone();
+            at_end.push(written.clone());
+            let mut at_start = vec![written];
+            at_start.extend(others);
+            places.extend([at_end, at_start]);
+        }
+        places
+            .into_iter()
+            .map(|place| place.join(" "))
+            .find(|candidate| Self::parse(candidate) == expected)
+            .unwrap_or_else(|| text.to_owned())
     }
 }
 
@@ -435,9 +478,42 @@ mod tests {
             "notes datemodified:today kind:folder draft",
             TypedOption::Date(DateFacet::LastWeek),
         );
-        assert_eq!(written, "notes kind:folder draft datemodified:last week");
+        assert_eq!(written, "notes datemodified:last week kind:folder draft");
         let cleared = TypedQuery::with_option(&written, TypedOption::Date(DateFacet::Any));
         assert_eq!(cleared, "notes kind:folder draft");
+        // Where the end would make the option a word, it goes first, and
+        // the words stay as typed.
+        let picture = TypedOption::Kind(KindFacet::Images);
+        for (text, expected) in [
+            ("report NOT", "kind:picture report NOT"),
+            ("report OR", "kind:picture report OR"),
+            ("\"annual report", "kind:picture \"annual report"),
+            ("OR report", "OR report kind:picture"),
+        ] {
+            let written = TypedQuery::with_option(text, picture);
+            assert_eq!(written, expected);
+            assert_eq!(
+                parsed(&written),
+                (
+                    parsed(text).0,
+                    SearchFacets {
+                        kind: KindFacet::Images,
+                        ..SearchFacets::default()
+                    }
+                )
+            );
+        }
+        // An option replaced in place leaves the words around it apart,
+        // and one that cannot be taken out without joining them stays.
+        let video = TypedQuery::with_option(
+            "date:this kind:picture week",
+            TypedOption::Kind(KindFacet::Videos),
+        );
+        assert_eq!(video, "date:this kind:video week");
+        assert_eq!(parsed(&video).0, "date:this week");
+        assert_eq!(parsed(&video).1.date, DateFacet::Any);
+        let any = TypedQuery::with_option("date:this kind:picture week", TypedOption::Kind(KindFacet::Any));
+        assert_eq!(any, "date:this kind:picture week");
     }
 
     /// parity: SRCH-044
