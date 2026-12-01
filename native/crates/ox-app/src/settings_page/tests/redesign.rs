@@ -297,6 +297,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Import settings",
         // Text hinted to whole pixels (LOOK-032).
         "Sharper text",
+        // New folder with selection and Add action… (OPS-052, CMD-024).
+        "Commands from other Linux file managers",
     ];
     for title in added_since {
         settings.row(title);

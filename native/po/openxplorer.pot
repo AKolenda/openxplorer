@@ -3220,6 +3220,10 @@ msgid "Adds Move tab to new window, Move tab to window… and Open windows… to
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Adds New folder with selection (Ctrl+Alt+N), as in GNOME Files, to the classic right-click menu, and Add action…, as in Thunar, to the Service actions dialog. Off, neither is offered, as in Windows 11."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Adds Recent files, Recent locations, the Recycle Bin and a bar under each drive that shows how full it is. Off, the navigation pane looks like Windows 11's."
 msgstr ""
 
@@ -3261,6 +3265,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Column header style"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Commands from other Linux file managers"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3563,6 +3571,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "navigation pane sidebar recent files locations recycle bin trash drive space capacity usage bar extra more rows windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "new folder with selection ctrl alt n nautilus gnome files thunar custom actions add action service actions extra more commands linux"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -6834,6 +6846,10 @@ msgstr ""
 msgid "This is not the Recycle Bin."
 msgstr ""
 
+#: crates/ox-app/src/window/file_ops/availability.rs
+msgid "Turn on Commands from other Linux file managers in Settings to use this."
+msgstr ""
+
 #: crates/ox-app/src/window/file_ops/availability.rs crates/ox-app/src/window/file_ops/links.rs crates/ox-app/src/window/send_to.rs
 msgid "Wait for the running file operation to finish."
 msgstr ""
@@ -8197,6 +8213,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs
 msgid "Installed actions"
+msgstr ""
+
+#: crates/ox-app/src/window/service_actions.rs
+msgid "No supported actions are installed. Add KDE .desktop service menus to your XDG data folder’s kio/servicemenus directory, or executable scripts to nautilus/scripts. Embedded shell substitutions and terminal actions are not supported."
 msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs
