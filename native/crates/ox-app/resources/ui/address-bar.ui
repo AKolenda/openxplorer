@@ -59,7 +59,28 @@
       </object>
     </child>
     <child>
-      <!-- #address-edit: the chevron that edits the address. -->
+      <!-- The X at the right end while the address is edited, which
+           empties it and leaves the keyboard in it, as Windows 11's
+           (ref-28-address-edit); shown with the entry only. -->
+      <object class="GtkButton" id="clear_button">
+        <property name="visible">false</property>
+        <property name="valign">center</property>
+        <property name="focusable">false</property>
+        <property name="focus-on-click">false</property>
+        <style>
+          <class name="address-clear"/>
+        </style>
+        <accessibility>
+          <property name="label" translatable="yes">Clear</property>
+        </accessibility>
+      </object>
+    </child>
+    <child>
+      <!-- #address-edit: the chevron that edits the address with the
+           typed addresses listed, the owner's since 2.0.0. Settings'
+           "Show the address bar's history button" hides it, as "Behave
+           like Windows Explorer" does: Windows 11 File Explorer's address
+           bar has nothing at its right end. -->
       <object class="GtkButton" id="edit_button">
         <property name="tooltip-text" translatable="yes">Edit location (Ctrl+L)</property>
         <property name="valign">center</property>

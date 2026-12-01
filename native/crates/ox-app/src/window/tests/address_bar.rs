@@ -13,7 +13,8 @@ use gtk::{gdk, glib};
 use ox_core::settings::{PreferencesUpdate, Settings};
 
 use crate::locations::location_context;
-use crate::test_support::harness::{descendants, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::volumes::{MountControls, VolumeKind, VolumeRow, VolumeState};
 use crate::window::address_bar::AddressMode;
 use crate::window::menu_popover::MenuPopover;
@@ -207,6 +208,8 @@ fn the_keyboard_reaches_the_collapsed_crumbs_through_the_overflow_button() {
 #[gtk::test]
 fn the_chevron_after_the_icon_lists_the_top_level_places() {
     let _fixture = Fixture::standard();
+    // A folder on the Desktop, which Windows lists last.
+    fs::create_dir_all(glib::home_dir().join("Desktop/Zeta")).expect("a Desktop folder");
     let test = TestWindow::open(ox_core::location::PC_URI);
     let address = test.window.address_bar();
     let (chevron, overflow) = address.strip_buttons();
@@ -223,13 +226,86 @@ fn the_chevron_after_the_icon_lists_the_top_level_places() {
     ));
 
     chevron.emit_clicked();
-    let menu = open_menu(&test);
-    assert_eq!(menu.row_labels(), ["Home", "This PC", "Network", "Recycle Bin"]);
-    menu.row("Home").activate();
+    let list = root_list(&test);
+    let user = glib::home_dir()
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .expect("the home folder has a name");
+    let labels: Vec<String> = root_rows(&list).iter().map(|(label, _)| label.clone()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Home",
+            "Gallery",
+            "Desktop",
+            "Documents",
+            "Downloads",
+            "Music",
+            "Pictures",
+            "Videos",
+            user.as_str(),
+            "This PC",
+            "Network",
+            "Recycle Bin",
+            "Zeta"
+        ],
+        "Windows 11's list; Libraries and Control Panel left out"
+    );
+    assert!(descendants::<gtk::Image>(&list).is_empty(), "text only, no icons");
+    let rows = descendants::<gtk::ListBoxRow>(&list);
+    wait_until("the rows laid out", || rows[0].height() > 0);
+    assert_eq!(
+        list.child().expect("a list").width(),
+        ROOT_LIST_WIDTH,
+        "214 px wide"
+    );
+    assert!(
+        rows.iter().all(|row| row.height() == ROOT_ROW_HEIGHT),
+        "32 px rows"
+    );
+    let scroller = descendants::<gtk::ScrolledWindow>(&list).remove(0);
+    assert_eq!(
+        scroller.height(),
+        ROOT_ROW_HEIGHT * 10,
+        "ten rows, then it scrolls"
+    );
+    assert!(scroller.vadjustment().upper() > scroller.vadjustment().page_size());
+
+    rows[0].activate();
     let home = test.window.imp().locations.borrow().home_uri();
     wait_until("the home folder", || {
         test.window.current_uri() == Some(home.clone())
     });
+    assert!(!list.is_visible(), "choosing a row closes the list");
+}
+
+/// The width of the root chevron's list, as measured on Windows 11.
+const ROOT_LIST_WIDTH: i32 = 214;
+
+/// The height of its rows.
+const ROOT_ROW_HEIGHT: i32 = 32;
+
+/// The shown list of the chevron after the address bar's first icon.
+fn root_list(test: &TestWindow) -> gtk::Popover {
+    let address = test.window.address_bar();
+    let list = || {
+        descendants::<gtk::Popover>(address)
+            .into_iter()
+            .find(|popover| popover.is_visible() && popover.has_css_class("root-places"))
+    };
+    wait_until("the root list", || list().is_some());
+    list().expect("the root list")
+}
+
+/// Its rows' labels, top to bottom.
+fn root_rows(list: &gtk::Popover) -> Vec<(String, gtk::ListBoxRow)> {
+    descendants::<gtk::ListBoxRow>(list)
+        .into_iter()
+        .filter_map(|row| {
+            let label = descendants::<gtk::Label>(&row).into_iter().next()?;
+            Some((label.label().to_string(), row))
+        })
+        .collect()
 }
 
 #[gtk::test]
@@ -408,4 +484,347 @@ fn closing_a_crumbs_menu_gives_the_keyboard_back_to_the_crumb() {
         Some(current.clone().upcast()),
         "the keyboard is back on the crumb"
     );
+}
+
+/// Opening and laying out a window saves no search box width: the
+/// divider placing the search box at its width is not a drag. A saved
+/// width changes the settings, which draws every window's Home page again
+/// (a Quick access tile's menu then closed onto a tile drawn anew).
+///
+/// parity: LOOK-012
+#[gtk::test]
+fn laying_out_a_window_saves_no_search_box_width() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    resize(&test, 1400);
+    let paned = test.window.search_divider();
+    wait_until("the divider placed", || {
+        paned.is_position_set() && paned.width() > 0
+    });
+    resize(&test, 1200);
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(800));
+    assert_eq!(
+        test.context.settings_data().preferences.search_box_width,
+        None,
+        "no width saved without a drag"
+    );
+}
+
+/// The search box, at Windows 11's default width: 499 pixels in a window
+/// wide enough, 8 pixels after the address bar, which takes the rest of
+/// the row (ref-01, ref-24, ref-29: 1920 pixels wide). A drag of the
+/// divider between them changes it, and every window remembers it; a
+/// narrow window shrinks the search box first, down to 173 pixels.
+///
+/// parity: LOOK-012
+#[gtk::test]
+#[expect(clippy::cast_possible_truncation, reason = "widget widths are small")]
+fn the_search_box_takes_windows_width_and_its_divider_is_remembered() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    resize(&test, 1400);
+    let search = test.window.search_box().clone();
+    let address = test.window.address_bar();
+    let paned = test.window.search_divider();
+    // The drawn boxes, borders included, as the reference shots measure.
+    let drawn = |widget: &gtk::Widget| widget.compute_bounds(&paned).expect("shown");
+    let search_width = || drawn(search.upcast_ref()).width().round() as i32;
+    wait_until("Windows' default width", || search_width() == 499);
+    let gap = drawn(search.upcast_ref()).x()
+        - (drawn(address.upcast_ref()).x() + drawn(address.upcast_ref()).width());
+    assert!((gap - 8.0).abs() < 0.5, "8 pixels apart: {gap}");
+
+    let mut pointer = Pointer::connect();
+    drag_the_divider(&mut pointer, &paned, 320);
+    // GTK's drag threshold may leave the handle a few pixels short.
+    let dragged = search_width();
+    assert!((dragged - 320).abs() <= 12, "dragged to about 320: {dragged}");
+    wait_until("the width saved", || {
+        test.context.settings_data().preferences.search_box_width == u32::try_from(dragged).ok()
+    });
+    resize(&test, 1200);
+    assert_eq!(search_width(), dragged, "a wider or narrower window keeps it");
+    let second = test.open_beside(&fixture.uri());
+    resize(&second, 1400);
+    let second_paned = second.window.search_divider();
+    let second_search = second.window.search_box().clone();
+    wait_until("the other window's width", || {
+        second_search
+            .compute_bounds(&second_paned)
+            .is_some_and(|bounds| bounds.width().round() as i32 == dragged)
+    });
+
+    // The second window opened over the first.
+    second.window.set_visible(false);
+    wait_for_frames(&test.window, 3);
+    drag_the_divider(&mut pointer, &paned, 700);
+    let wide = search_width();
+    assert!((wide - 700).abs() <= 12, "dragged to about 700: {wide}");
+    resize(&test, 1000);
+    assert!(search_width() < wide, "a narrow window shrinks it");
+    assert!(search_width() >= 173, "down to 173 pixels");
+    // The pointer goes back to where Xvfb starts it.
+    pointer.move_to(720, 500);
+}
+
+/// Drags the divider's handle with the real pointer until the search box
+/// is `width` pixels wide.
+fn drag_the_divider(pointer: &mut Pointer, paned: &gtk::Paned, width: i32) {
+    let middle = f64::from(paned.height()) / 2.0;
+    let handle = f64::from(paned.position()) + 4.0;
+    let (x, y) = screen_point(pointer, paned, (handle, middle), (720, 60));
+    // Where the handle's middle goes, from where it is.
+    let by = paned.width() - 8 - width - paned.position();
+    pointer.move_to(x, y);
+    pointer.press(Button::Primary);
+    let steps = 8;
+    for step in 1..=steps {
+        pointer.move_to(x + by * step / steps, y);
+        wait_for_frames(paned, 1);
+    }
+    pointer.release(Button::Primary);
+    wait_for_frames(paned, 2);
+}
+
+/// A narrow window squeezes the search box but is no drag of the divider:
+/// the squeezed width is not saved, and the box takes its width back
+/// when the window grows again. The divider used to take its own move,
+/// made as the window narrowed, for the user's drag and saved it.
+///
+/// parity: LOOK-012
+#[gtk::test]
+#[expect(clippy::cast_possible_truncation, reason = "widget widths are small")]
+fn a_narrow_window_squeezes_the_search_box_without_saving_it() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    resize(&test, 1400);
+    let search = test.window.search_box().clone();
+    let paned = test.window.search_divider();
+    let search_width = || search.compute_bounds(&paned).expect("shown").width().round() as i32;
+    wait_until("Windows' default width", || search_width() == 499);
+
+    resize(&test, 760);
+    assert!(search_width() < 499, "a narrow window squeezes it");
+    // Longer than the divider waits before it saves a drag.
+    wait_for(std::time::Duration::from_millis(600));
+    assert_eq!(
+        test.context.settings_data().preferences.search_box_width,
+        None,
+        "the squeezed width is no choice of the user's"
+    );
+    resize(&test, 1400);
+    wait_until("the default width back", || search_width() == 499);
+}
+
+/// In a narrow window the address bar comes first, as in Windows 11: the
+/// search box gives way, down to its least width, before the address bar
+/// shrinks, so the folder's name stays readable. A window about 830
+/// pixels wide gave the search box 470 pixels and cut "Downloads" to
+/// "Downloa" in a 150 pixel address bar.
+///
+/// parity: LOOK-012
+#[gtk::test]
+#[expect(clippy::cast_possible_truncation, reason = "widget widths are small")]
+fn a_narrow_window_shrinks_the_search_box_before_the_address() {
+    use crate::window::search_divider::{ADDRESS_ROOM, SEARCH_LEAST_WIDTH};
+
+    let fixture = Fixture::standard();
+    std::fs::create_dir(fixture.path("Downloads")).expect("fixture subfolder");
+    let test = TestWindow::open(&fixture.uri_of("Downloads"));
+    resize(&test, 1400);
+    let search = test.window.search_box().clone();
+    let address = test.window.address_bar().clone();
+    let paned = test.window.search_divider();
+    let width = |widget: &gtk::Widget| widget.compute_bounds(&paned).expect("shown").width().round() as i32;
+    wait_until("Windows' default width", || width(search.upcast_ref()) == 499);
+
+    resize(&test, 830);
+    let (address_width, search_width) = (width(address.upcast_ref()), width(search.upcast_ref()));
+    assert!(
+        address_width >= ADDRESS_ROOM,
+        "the address bar keeps {ADDRESS_ROOM} pixels: {address_width} (search {search_width})"
+    );
+    assert!(
+        (SEARCH_LEAST_WIDTH..499).contains(&search_width),
+        "the search box gives way, down to {SEARCH_LEAST_WIDTH}: {search_width}"
+    );
+    let last: gtk::Button = address.crumb_buttons().last().cloned().expect("a crumb");
+    let label = descendants(last.upcast_ref::<gtk::Widget>())
+        .into_iter()
+        .find_map(|widget: gtk::Widget| widget.downcast::<gtk::Label>().ok())
+        .expect("the crumb's name");
+    assert_eq!(label.text(), "Downloads");
+    let (_, natural, _, _) = label.measure(gtk::Orientation::Horizontal, -1);
+    assert!(
+        label.width() >= natural,
+        "Downloads shown whole: {} of {natural}",
+        label.width()
+    );
+
+    resize(&test, 1400);
+    wait_until("the default width back", || width(search.upcast_ref()) == 499);
+}
+
+/// While the address is edited, Windows 11 shows no icon at its left: the
+/// text starts about 11 pixels inside the box (ref-28-address-edit: box
+/// at x 202, text at 213). The root's icon comes back with the crumbs.
+///
+/// parity: NAV-026
+#[gtk::test]
+#[expect(clippy::cast_possible_truncation, reason = "widget positions are small")]
+fn editing_the_address_hides_the_root_icon_and_starts_the_text_11_pixels_in() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    resize(&test, 1400);
+    let address = test.window.address_bar().clone();
+    let icon = address.location_icon();
+    wait_until("the root icon", || icon.is_visible() && icon.is_mapped());
+
+    address.edit(&fixture.root().to_string_lossy());
+    wait_for_frames(&test.window, 2);
+    assert!(!icon.is_visible(), "no icon while the address is edited");
+    let text = descendants(address.entry().upcast_ref::<gtk::Widget>())
+        .into_iter()
+        .find(|widget: &gtk::Widget| widget.is::<gtk::Text>())
+        .expect("the entry's text");
+    // The drawn box, border included, as the reference shot measures.
+    let paned = test.window.search_divider();
+    let inset = (text.compute_bounds(&paned).expect("shown").x()
+        - address.compute_bounds(&paned).expect("shown").x())
+    .round() as i32;
+    assert!((inset - 11).abs() <= 1, "the text starts 11 pixels in: {inset}");
+
+    assert!(super::address_input::press_key(
+        &address.entry(),
+        gdk::Key::Escape
+    ));
+    wait_until("the crumbs back", || address.mode() == AddressMode::Crumbs);
+    assert!(icon.is_visible(), "the icon comes back with the crumbs");
+}
+
+/// While the address is edited, Windows 11 shows a thin X at the box's
+/// right end, its center about 19 pixels from the right edge and halfway
+/// down (ref-28-address-edit: box ends at x 1400, X at about 1381). A click
+/// on it empties the address and leaves the keyboard in it.
+///
+/// parity: NAV-026
+#[gtk::test]
+fn editing_the_address_shows_an_x_that_clears_it() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    resize(&test, 1400);
+    let address = test.window.address_bar().clone();
+    // Windows has no history button; the X ends the bar, as there.
+    address.show_history_button(false);
+    let clear = || {
+        descendants(address.upcast_ref::<gtk::Widget>())
+            .into_iter()
+            .find(|widget: &gtk::Widget| widget.has_css_class("address-clear"))
+            .and_downcast::<gtk::Button>()
+    };
+    assert!(
+        clear().is_none_or(|button| !button.is_visible()),
+        "no X while the crumbs show"
+    );
+
+    address.edit(&fixture.root().to_string_lossy());
+    wait_for_frames(&test.window, 2);
+    let button = clear().expect("an X while the address is edited");
+    assert!(button.is_visible() && button.is_mapped(), "the X is shown");
+    // The drawn box, border included, as the reference shot measures.
+    let paned = test.window.search_divider();
+    let bar = address.compute_bounds(&paned).expect("shown");
+    let bounds = button.compute_bounds(&paned).expect("shown");
+    let from_right = bar.x() + bar.width() - (bounds.x() + bounds.width() / 2.0);
+    assert!(
+        (from_right - 19.0).abs() <= 1.5,
+        "19 pixels from the right edge: {from_right}"
+    );
+    let middle = bounds.y() + bounds.height() / 2.0;
+    let bar_middle = bar.y() + bar.height() / 2.0;
+    assert!(
+        (middle - bar_middle).abs() <= 1.0,
+        "halfway down: {middle}, not {bar_middle}"
+    );
+
+    let mut pointer = Pointer::connect();
+    let (x, y) = screen_point(
+        &mut pointer,
+        &button,
+        (f64::from(button.width()) / 2.0, f64::from(button.height()) / 2.0),
+        (720, 60),
+    );
+    pointer.move_to(x, y);
+    pointer.press(Button::Primary);
+    pointer.release(Button::Primary);
+    wait_for_frames(&test.window, 2);
+    let entry = address.entry();
+    assert_eq!(entry.text().as_str(), "", "the X empties the address");
+    assert_eq!(address.mode(), AddressMode::Entry, "still editing");
+    assert!(
+        entry.has_focus() || entry.focus_child().is_some(),
+        "the keyboard stays in the address"
+    );
+    pointer.move_to(720, 500);
+}
+
+/// While the search box holds text, its X sits to the left of the
+/// magnifier, which stays, as Windows 11 draws a search (ref-29: the X's
+/// center 35.5 pixels left of the magnifier's).
+///
+/// parity: SRCH-001
+#[gtk::test]
+fn the_search_boxs_x_sits_left_of_the_magnifier_as_in_windows() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    resize(&test, 1400);
+    let search = test.window.search_box().clone();
+    search.set_query("notes");
+    let (clear, magnifier) = search.clear_and_magnifier();
+    let center = |widget: &gtk::Widget| {
+        let bounds = widget.compute_bounds(&search).expect("shown");
+        bounds.x() + bounds.width() / 2.0
+    };
+    wait_until("the X", || clear.is_visible() && clear.width() > 0);
+    let apart = center(&magnifier) - center(&clear);
+    assert!(
+        (apart - 35.5).abs() <= 1.0,
+        "the X 35.5 pixels left of the magnifier: {apart}"
+    );
+    assert!(magnifier.is_visible(), "the magnifier stays");
+}
+
+/// However long the path, the address bar keeps 40 pixels of blank space
+/// after its last crumb, collapsing more crumbs into the « to make room,
+/// so a click there still edits the address, as in Windows 11 (a click on
+/// a crumb opens its folder instead); only the folder's own crumb, shown
+/// alone, may take the whole bar.
+///
+/// parity: NAV-023, NAV-026
+#[gtk::test]
+fn a_long_path_keeps_blank_space_after_the_last_crumb_to_click() {
+    let fixture = Fixture::standard();
+    let deep = deep_folder(&fixture);
+    let test = TestWindow::open(&ox_core::location::file_uri(&deep));
+    let address = test.window.address_bar();
+    for width in (800..=1320).rev().step_by(20) {
+        resize(&test, width);
+        wait_until("the crumbs to collapse", || !address.hidden_crumbs().is_empty());
+        let crumbs = address.crumb_buttons();
+        let strip = crumbs[0].parent().expect("the crumbs' strip");
+        let last = crumbs.last().expect("the folder's crumb");
+        let end = last.compute_bounds(&strip).expect("a shown crumb");
+        let room = f64::from(strip.width()) - f64::from(end.x() + end.width());
+        let shown = crumbs.len() - address.hidden_crumbs().len();
+        if width == 1320 {
+            assert!(shown > 1, "more than the folder's crumb fits at 1320 pixels");
+        }
+        // The folder's crumb alone may take the whole bar.
+        if shown > 1 {
+            assert!(
+                room >= 40.0,
+                "{width}: {room} pixels of blank space after the last crumb"
+            );
+        }
+    }
 }

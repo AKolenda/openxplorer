@@ -3251,7 +3251,7 @@ msgstr ""
 msgid "Choose the Windows symbol font"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/settings_page/indexed_folders/suggestions.rs
+#: crates/ox-app/resources/ui/address-bar.ui crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/settings_page/indexed_folders/suggestions.rs
 msgid "Clear"
 msgstr ""
 
@@ -4625,6 +4625,10 @@ msgid "“Notes.txt” shows as “Notes”, as in Windows. View > Show > File n
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
+msgid "A button at the right end of the address bar lists the addresses you typed. Off, the address bar has nothing there, as in Windows 11; F4 still lists them."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/general.rs
 msgid "Address bar"
 msgstr ""
 
@@ -4693,7 +4697,7 @@ msgid "New window"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
-msgid "New windows show the address as text you can type in instead of breadcrumbs. Right-click the address bar to switch one window."
+msgid "New windows show the address as text you can type in instead of breadcrumbs. While you edit an address, right-click it to switch one window."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
@@ -4737,6 +4741,10 @@ msgid "Right-click a tab → Move tab to window… lets you pick an existing win
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
+msgid "Show the address bar's history button"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/general.rs
 msgid "Show the full path"
 msgstr ""
 
@@ -4754,6 +4762,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
 msgid "Windows and tabs"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/general.rs
+msgid "address bar history button typed addresses list drop-down f4 windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
@@ -5205,7 +5217,7 @@ msgid_plural "{count} matching settings"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/ox-app/src/settings_page/startup.rs crates/ox-app/src/window/crumb_menus.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/sidebar/entries.rs crates/ox-core/src/location/virtual_place.rs
+#: crates/ox-app/src/settings_page/startup.rs crates/ox-app/src/window/crumb_menus.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/root_places.rs crates/ox-app/src/window/sidebar/entries.rs crates/ox-core/src/location/virtual_place.rs
 msgid "Home"
 msgstr ""
 
@@ -5593,11 +5605,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/address_bar.rs
 msgid "Show locations"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/address_bar.rs
-msgid "{address} · Click blank space or press Ctrl+L to edit"
 msgstr ""
 
 #: crates/ox-app/src/window/address_menu.rs
@@ -6366,11 +6373,11 @@ msgstr ""
 msgid "Open a folder first."
 msgstr ""
 
-#: crates/ox-app/src/window/crumb_menus.rs crates/ox-app/src/window/sidebar/entries.rs crates/ox-core/src/location/virtual_place.rs
+#: crates/ox-app/src/window/crumb_menus.rs crates/ox-app/src/window/root_places.rs crates/ox-app/src/window/sidebar/entries.rs crates/ox-core/src/location/virtual_place.rs
 msgid "Network"
 msgstr ""
 
-#: crates/ox-app/resources/manual.md crates/ox-app/src/window/crumb_menus.rs crates/ox-app/src/window/sidebar/entries.rs crates/ox-app/src/window/transfer_panel/action.rs crates/ox-core/src/location/virtual_place.rs
+#: crates/ox-app/resources/manual.md crates/ox-app/src/window/crumb_menus.rs crates/ox-app/src/window/root_places.rs crates/ox-app/src/window/sidebar/entries.rs crates/ox-app/src/window/transfer_panel/action.rs crates/ox-core/src/location/virtual_place.rs
 msgid "Recycle Bin"
 msgstr ""
 
@@ -6383,7 +6390,7 @@ msgstr ""
 msgid "Show subfolders"
 msgstr ""
 
-#: crates/ox-app/src/window/crumb_menus.rs crates/ox-app/src/window/sidebar/entries.rs crates/ox-core/src/location/virtual_place.rs
+#: crates/ox-app/src/window/crumb_menus.rs crates/ox-app/src/window/root_places.rs crates/ox-app/src/window/sidebar/entries.rs crates/ox-core/src/location/virtual_place.rs
 msgid "This PC"
 msgstr ""
 
@@ -8153,6 +8160,10 @@ msgstr ""
 msgid "Old location: {display}"
 msgstr ""
 
+#: crates/ox-app/src/window/root_places.rs crates/ox-app/src/window/sidebar/entries.rs crates/ox-core/src/location/virtual_place.rs
+msgid "Gallery"
+msgstr ""
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/run_on_open.rs
 msgid "“{name}” is a program or script. Run it, or open it in its application?"
@@ -8557,10 +8568,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/sidebar/entries.rs
 msgid "Empty"
-msgstr ""
-
-#: crates/ox-app/src/window/sidebar/entries.rs crates/ox-core/src/location/virtual_place.rs
-msgid "Gallery"
 msgstr ""
 
 #: crates/ox-app/src/window/sidebar/entries.rs
