@@ -3606,7 +3606,7 @@ msgid "selection hover highlight color colour accent tint neutral blue grey file
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "service actions service menus scripts nautilus kde dolphin programs commands configure enable trust add action right-click context menu"
+msgid "service actions service menus scripts nautilus kde programs commands configure enable trust add action right-click context menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs

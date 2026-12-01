@@ -926,14 +926,17 @@ pub(super) fn caching_in(menu: &PlaceMenu, widget: &impl IsA<gtk::Widget>) -> Op
 }
 
 /// The root of the network mount that serves `uri`, among those "Disconnect
-/// network drive" lists, or `None` while no mount does.
+/// network drive" lists, or `None` while no mount does: the deepest one,
+/// when mounts nest.
 fn mount_serving(window: &BrowserWindow, uri: &str) -> Option<String> {
     let share = gio::File::for_uri(uri);
-    let mut roots = window.network_drives().into_iter().map(|drive| drive.uri);
-    roots.find(|root| {
-        let root = gio::File::for_uri(root);
-        share.equal(&root) || share.has_prefix(&root)
-    })
+    let roots = window.network_drives().into_iter().map(|drive| drive.uri);
+    roots
+        .filter(|root| {
+            let root = gio::File::for_uri(root);
+            share.equal(&root) || share.has_prefix(&root)
+        })
+        .max_by_key(String::len)
 }
 
 /// What the window of `widget` knows of the place of `menu`: whether it
