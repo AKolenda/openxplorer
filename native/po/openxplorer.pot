@@ -1160,10 +1160,6 @@ msgid "Open the link target first to choose an application."
 msgstr ""
 
 #: crates/ox-app/src/integration/applications.rs
-msgid "Opened with the selected application."
-msgstr ""
-
-#: crates/ox-app/src/integration/applications.rs
 msgid "Requires a local mount"
 msgstr ""
 
@@ -7703,11 +7699,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/integration_actions.rs
 msgid "Open terminals"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/integration_actions.rs
-msgid "Opened with {name}"
 msgstr ""
 
 #: crates/ox-app/src/window/landing.rs

@@ -34,7 +34,7 @@ type StartApplication = fn(
     &integration::PreparedLaunch,
     integration::DefaultChoice,
     &gtk::gio::AppLaunchContext,
-) -> Result<&'static str, integration::OpenWithError>;
+) -> Result<Option<&'static str>, integration::OpenWithError>;
 
 /// The actions that act on one item, or on the folder when nothing is
 /// selected, and are off for several items (`entryMenu`).
@@ -432,52 +432,37 @@ impl BrowserWindow {
     }
 
     /// Open in <editor>: the item in the code editor whose desktop ID is
-    /// `editor_id`, through Open with's checks ("Opened with <name>").
+    /// `editor_id`, through Open with's checks. As in Windows 11, only a
+    /// failure is reported: the editor that opened shows itself.
     fn open_in_editor(&self, editor_id: &str) {
         let Some(subject) = self.command_subject() else {
             return;
         };
         let launcher = self.application_launcher();
         let editor_id = editor_id.to_owned();
-        let integration = self.context().desktop_integration().clone();
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
             self,
             async move {
-                let editors = integration.editor_shortcuts().await;
-                // The text editor of "Edit in" is no code editor: its name
-                // is the installed application's.
-                let name = editors
-                    .iter()
-                    .find(|editor| editor.id == editor_id)
-                    .map(|editor| editor.name.clone())
-                    .or_else(|| {
-                        integration::installed_application(&editor_id)
-                            .map(|app| app.display_name().to_string())
-                    })
-                    .unwrap_or_else(|| editor_id.clone());
                 let prepared = integration::prepare_launch(subject.uri, editor_id.clone()).await;
                 let launched = prepared
                     .and_then(|prepared| launcher(&editor_id, &prepared, integration::DefaultChoice::Keep));
-                let message = match launched {
-                    Ok(_) => ox_core::i18n::format_message("Opened with {name}", &[("name", &name)]),
-                    Err(error) => error.to_string(),
-                };
-                window.show_message(&message);
+                if let Err(error) = launched {
+                    window.show_message(&error.to_string());
+                }
             }
         ));
     }
 
     /// Open with <app>: the item in the application whose desktop ID is
-    /// `app_id`, through Open with's checks (OPEN-013).
+    /// `app_id`, through Open with's checks (OPEN-013). As in Windows 11,
+    /// only a failure is reported.
     fn open_with_app(&self, app_id: &str) {
         let Some(subject) = self.command_subject() else {
             return;
         };
         let launcher = self.application_launcher();
         let app_id = app_id.to_owned();
-        let name = integration::installed_application(&app_id)
-            .map_or_else(|| app_id.clone(), |app| app.display_name().to_string());
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -488,11 +473,9 @@ impl BrowserWindow {
                 let prepared = integration::prepare_launch(subject.uri.clone(), app_id.clone()).await;
                 let launched = prepared
                     .and_then(|prepared| launcher(&app_id, &prepared, integration::DefaultChoice::Keep));
-                let message = match launched {
-                    Ok(_) => ox_core::i18n::format_message("Opened with {name}", &[("name", &name)]),
-                    Err(error) => error.to_string(),
-                };
-                window.show_message(&message);
+                if let Err(error) = launched {
+                    window.show_message(&error.to_string());
+                }
             }
         ));
     }

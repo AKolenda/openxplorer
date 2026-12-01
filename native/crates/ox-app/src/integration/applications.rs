@@ -571,8 +571,9 @@ pub(crate) enum DefaultChoice {
 }
 
 /// Launches `app_id` on `prepared` with `launch_context`, which gives it
-/// startup notification and focus (INT-023), and returns the toast
-/// (`launch_selected`).
+/// startup notification and focus (INT-023), and returns the warning to
+/// show, if any (`launch_selected`). As in Windows 11, an application that
+/// opened needs no message: it shows itself.
 ///
 /// # Errors
 ///
@@ -582,7 +583,7 @@ pub(crate) fn launch(
     prepared: &PreparedLaunch,
     default: DefaultChoice,
     launch_context: &gio::AppLaunchContext,
-) -> Result<&'static str, OpenWithError> {
+) -> Result<Option<&'static str>, OpenWithError> {
     let app = installed_application(app_id).ok_or(OpenWithError::NotInstalled)?;
     app.launch(&[prepared.target.to_file()], Some(launch_context))
         .map_err(|_| OpenWithError::NotStarted)?;
@@ -610,30 +611,30 @@ pub(crate) fn make_default(app_id: &str, prepared: &PreparedLaunch) -> Result<St
     Ok(app.display_name().to_string())
 }
 
-/// Makes `app` the default when asked, and returns the toast.
+/// Makes `app` the default when asked, and returns the warning when the
+/// default asked for was not changed. Windows 11 says nothing when Open
+/// with opens the item or Always changes the default, so neither does
+/// this.
 fn default_after_launch(
     app: &gio::AppInfo,
     prepared: &PreparedLaunch,
     default: DefaultChoice,
-) -> &'static str {
-    const OPENED: &str = crate::i18n::message_id("Opened with the selected application.");
+) -> Option<&'static str> {
     if default == DefaultChoice::Keep {
-        return ox_core::i18n::gettext_static(OPENED);
+        return None;
     }
     // Safety rule "Open with never changes the file-manager default": a
-    // folder's handler is changed only in Settings > Default apps.
+    // folder's handler is changed only in Settings > Default apps. Always
+    // was asked for and not done, so this one says so.
     if prepared.is_folder {
-        return "Opened the folder. Its default file-manager association was not changed.";
+        return Some("Opened the folder. Its default file-manager association was not changed.");
     }
     // A file without an extension has nothing to give a default
     // (default_target); the dialog does not offer Always for it.
-    let Some(target) = &prepared.default_target else {
-        return ox_core::i18n::gettext_static(OPENED);
-    };
-    match set_default(app, target) {
-        Ok(()) => ox_core::i18n::gettext_static(OPENED),
-        Err(_) => "Opened the file, but the default application could not be changed.",
-    }
+    let target = prepared.default_target.as_ref()?;
+    set_default(app, target)
+        .err()
+        .map(|_| "Opened the file, but the default application could not be changed.")
 }
 
 #[cfg(test)]
@@ -758,17 +759,17 @@ mod tests {
         };
         assert_eq!(
             default_after_launch(&app, &prepared(false), DefaultChoice::Keep),
-            "Opened with the selected application."
+            None
         );
         assert_eq!(
             default_after_launch(&app, &prepared(true), DefaultChoice::MakeDefault),
-            "Opened the folder. Its default file-manager association was not changed."
+            Some("Opened the folder. Its default file-manager association was not changed.")
         );
         if !gtk::glib::user_config_dir().starts_with(std::env::temp_dir()) {
             return;
         }
         let message = default_after_launch(&app, &prepared(false), DefaultChoice::MakeDefault);
-        assert_eq!(message, "Opened with the selected application.");
+        assert_eq!(message, None, "a changed default needs no message");
         let default = gio::AppInfo::default_for_type("application/x-openxplorer-test", false);
         assert_eq!(default.and_then(|default| default.id()), app.id());
     }
@@ -808,7 +809,7 @@ mod tests {
 
         let message = default_after_launch(&app, &prepared(target), DefaultChoice::MakeDefault);
 
-        assert_eq!(message, "Opened with the selected application.");
+        assert_eq!(message, None, "a changed default needs no message");
         let written = std::fs::read_to_string(&package).expect("the type is registered");
         assert!(written.contains("<glob pattern=\"*.oxtestext\"/>"), "{written}");
         let own_type = "application/x-extension-oxtestext";
