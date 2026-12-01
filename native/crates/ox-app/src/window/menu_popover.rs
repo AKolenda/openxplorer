@@ -38,6 +38,19 @@
 //! Wayland session. Keys reach a submenu through the menu holding the
 //! grab, as GTK sends them to the window's focus, which moves into the
 //! submenu. A submenu closes before the menu it opens from.
+//!
+//! Hyprland is the exception: while a popup holds a grab, it sends the
+//! pointer only to the popups that took one and to their parents, so a
+//! submenu without a grab of its own never hears it, and a click on it
+//! ends the grab and closes every menu without running the item (issue
+//! #460). There a submenu of a menu that holds a grab takes one of its
+//! own, nested on that menu's, as `xdg_popup.grab` allows. GTK's own
+//! side of such a grab, which would send the pointer over the menu's rows
+//! to the submenu and move the keyboard into it, is left out
+//! ([`show_submenu`]), and the entering GDK makes up for it as the grab
+//! begins does not count ([`MenuPopover::pointer_is_on_it`]). A click on
+//! the menu while the submenu is open then only closes the submenu, as
+//! GDK spends a click outside a grabbing popup on closing it.
 
 mod height;
 #[cfg(test)]
@@ -471,6 +484,10 @@ fn follow_hover(popover: &MenuPopover, list: &gtk::ListBox) {
         #[weak]
         popover,
         move |_, x, y| {
+            if !popover.pointer_is_on_it() {
+                popover.forget_made_up_hover();
+                return;
+            }
             // The pointer reached this submenu: the menu it opens from
             // keeps it open, whatever rows the pointer crossed on its way.
             if let Some(parent) = popover.parent_menu() {
@@ -479,7 +496,30 @@ fn follow_hover(popover: &MenuPopover, list: &gtk::ListBox) {
             on_enter(x, y);
         }
     ));
-    motion.connect_motion(move |_, x, y| rest_at(x, y));
+    motion.connect_motion(glib::clone!(
+        #[weak]
+        popover,
+        move |_, x, y| {
+            if popover.grabs_as_submenu() {
+                if !popover.pointer_is_on_it() {
+                    return;
+                }
+                // GTK took the entering GDK made up for the pointer's, so
+                // the pointer really coming onto the submenu sends no
+                // enter, only motion, and the row it took for hovered
+                // shows no hover (`forget_made_up_hover`).
+                if let Some(parent) = popover.parent_menu() {
+                    parent.keep_submenu_open();
+                }
+                #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
+                let row = popover.list().row_at_y(y as i32);
+                if let Some(row) = row {
+                    row.set_state_flags(gtk::StateFlags::PRELIGHT, false);
+                }
+            }
+            rest_at(x, y);
+        }
+    ));
     motion.connect_leave(glib::clone!(
         #[weak]
         popover,
@@ -664,7 +704,9 @@ impl MenuPopover {
         let menu: Self = glib::Object::new();
         menu.imp().is_submenu.set(true);
         menu.set_legacy_look(parent.imp().legacy.get(), parent.imp().keyboard_cues.get());
-        menu.set_autohide(false);
+        // On Hyprland, a grab of its own beside the one of the menu it
+        // opens from, so the pointer reaches it (see the module's notes).
+        menu.set_autohide(parent.is_autohide() && pointer_reaches_only_grabbing_popups(&parent.display()));
         menu.set_position(gtk::PositionType::Right);
         menu.set_valign(gtk::Align::Start);
         // Up by the menu's border and padding, and a compact row's margin,
@@ -1265,6 +1307,9 @@ impl MenuPopover {
                 if popover.open_submenu_menu().as_ref() != Some(closed) {
                     return;
                 }
+                if closed.grabs_as_submenu() {
+                    popover.keep_the_keyboard_in_the_menus();
+                }
                 // GTK closes a popup that the monitor has no room for,
                 // once it is laid out smaller than it can be: with no room
                 // beside the row on either side, it opens again over the
@@ -1371,6 +1416,37 @@ impl MenuPopover {
         }
     }
 
+    /// Keeps the keyboard in the menus as GTK pops down the submenu open
+    /// beside a row, one with a grab of its own, as it does for Escape on
+    /// it or for want of room: GTK 4.18 then moves the keyboard to what
+    /// the first menu opened from (`cascade_popdown`), after the submenu
+    /// says it closed. It goes back where it was, or to the submenu's row
+    /// if it was in the submenu.
+    fn keep_the_keyboard_in_the_menus(&self) {
+        let Some(window) = self.root().and_downcast::<gtk::Window>() else {
+            return;
+        };
+        let first = self.root_menu();
+        let Some(focus) =
+            gtk::prelude::GtkWindowExt::focus(&window).filter(|focus| focus.is_ancestor(&first))
+        else {
+            return;
+        };
+        let row = self
+            .open_submenu_index()
+            .and_then(|index| self.row_at(index))
+            .map(gtk::ListBoxRow::upcast::<gtk::Widget>);
+        glib::idle_add_local_once(move || {
+            let now = gtk::prelude::GtkWindowExt::focus(&window);
+            if !first.is_visible() || now.is_some_and(|now| now.is_ancestor(&first)) {
+                return;
+            }
+            if let Some(back) = Some(focus).filter(WidgetExt::is_mapped).or(row) {
+                back.grab_focus();
+            }
+        });
+    }
+
     /// The item index of the row whose submenu is open.
     fn open_submenu_index(&self) -> Option<usize> {
         self.imp().submenu.borrow().as_ref().map(|(_, index)| *index)
@@ -1390,7 +1466,11 @@ impl MenuPopover {
         // A submenu of the submenu closes first.
         menu.close_submenu();
         menu.forget_hover();
-        menu.popdown();
+        // Hidden rather than popped down: GTK 4.18 moves the keyboard to
+        // what the first menu opened from as it pops down a popup with a
+        // grab (`cascade_popdown`), as a submenu has on Hyprland; 4.14
+        // does not.
+        menu.set_visible(false);
         menu.unparent();
         if let Some(row) = self.row_at(index) {
             row.remove_css_class(SUBMENU_OPEN);
@@ -1451,6 +1531,43 @@ impl MenuPopover {
         let list = self.list();
         self.pick(x - shadow_x, y - shadow_y, gtk::PickFlags::INSENSITIVE)
             .is_some_and(|picked| picked == *list.upcast_ref::<gtk::Widget>() || picked.is_ancestor(list))
+    }
+
+    /// Whether this submenu holds a pointer grab of its own, as on
+    /// Hyprland ([`MenuPopover::new_submenu`]).
+    fn grabs_as_submenu(&self) -> bool {
+        self.imp().is_submenu.get() && self.is_autohide()
+    }
+
+    /// Whether the pointer is really on this menu, as far as its events
+    /// go: GDK makes up the pointer entering a popup as it takes a grab,
+    /// wherever the pointer is, at its place on the surface it is really
+    /// on (`gdk_wayland_device_maybe_emit_grab_crossing`), which for a
+    /// submenu opened by resting on its row is the menu beside it. Only a
+    /// submenu with a grab of its own is asked; any other menu hears the
+    /// pointer where it is.
+    fn pointer_is_on_it(&self) -> bool {
+        if !self.grabs_as_submenu() {
+            return true;
+        }
+        let Some(device) = self.display().default_seat().and_then(|seat| seat.pointer()) else {
+            return true;
+        };
+        let (under, _, _) = device.surface_at_position();
+        under.is_some() && under == gtk::prelude::NativeExt::surface(self)
+    }
+
+    /// Takes the hover off the row GTK took for hovered on the entering
+    /// GDK made up, once GTK is done with it ([`Self::pointer_is_on_it`]).
+    fn forget_made_up_hover(&self) {
+        let list = self.list().clone();
+        glib::idle_add_local_once(move || {
+            let mut row = list.first_child();
+            while let Some(current) = row {
+                current.unset_state_flags(gtk::StateFlags::PRELIGHT);
+                row = current.next_sibling();
+            }
+        });
     }
 
     /// The pointer moved to `point` of the menu, over the row at `index`,
@@ -1739,6 +1856,27 @@ impl crate::window::BrowserWindow {
     }
 }
 
+/// Globals only Hyprland offers, the last offered to sandboxed apps too.
+const HYPRLAND_GLOBALS: [&str; 3] = [
+    "hyprland_global_shortcuts_manager_v1",
+    "hyprland_focus_grab_manager_v1",
+    "hyprland_surface_manager_v1",
+];
+
+/// Whether the compositor sends the pointer, while a popup holds a grab,
+/// only to the popups that took one and their parents, rather than to
+/// every surface of the app as `xdg_popup.grab` says: Hyprland does
+/// (`CSeatGrab::accepts`, issue #460).
+fn pointer_reaches_only_grabbing_popups(display: &gdk::Display) -> bool {
+    display
+        .downcast_ref::<gdk_wayland::WaylandDisplay>()
+        .is_some_and(|display| {
+            HYPRLAND_GLOBALS
+                .iter()
+                .any(|global| display.query_registry(global))
+        })
+}
+
 /// Adds the menus among `widget`'s descendants to `menus`.
 fn collect_menus(widget: &gtk::Widget, menus: &mut Vec<MenuPopover>) {
     let mut child = widget.first_child();
@@ -1753,10 +1891,24 @@ fn collect_menus(widget: &gtk::Widget, menus: &mut Vec<MenuPopover>) {
 
 /// Shows `submenu` beside `row_area`, its row's place in the menu it opens
 /// from, with the keyboard on its first item if `keyboard` opened it.
+///
+/// A submenu with a grab of its own (on Hyprland) shows without GTK's own
+/// grab, which would send the pointer over the menu it opens from to the
+/// submenu, and without GTK moving the keyboard into it: GTK takes
+/// neither for a popover that cannot be used as it shows
+/// (`gtk_grab_add`, `gtk_popover_show`), and the compositor's grab is
+/// GDK's, which it takes all the same.
 fn show_submenu(submenu: &MenuPopover, row_area: &gdk::Rectangle, keyboard: bool) {
     submenu.imp().by_keyboard.set(keyboard);
     submenu.set_pointing_to(Some(&submenu_anchor(submenu, row_area)));
+    let grabs = submenu.grabs_as_submenu();
+    if grabs {
+        submenu.set_sensitive(false);
+    }
     submenu.popup();
+    if grabs {
+        submenu.set_sensitive(true);
+    }
     let (least_width, _, _, _) = submenu.measure(gtk::Orientation::Horizontal, -1);
     let (least_height, _, _, _) = submenu.measure(gtk::Orientation::Vertical, -1);
     submenu.imp().least_size.set((least_width, least_height));
