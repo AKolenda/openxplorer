@@ -440,7 +440,7 @@ mod tests {
             "allowLinuxNameCharacters": true, "searchSystemDirectories": false,
             "searchCompressedFiles": true, "enabledServiceActions": ["0123abcd"],
             "desktopFont": true, "sharpText": true, "hideSidebar": true, "hideExpandArrows": true,
-            "moreNavigationPaneItems": false, "moreTabMenuItems": false, "sidebarIconSize": 32,
+            "moreNavigationPaneItems": false, "moreTabMenuItems": false, "selectMatchingInMoreMenu": false, "sidebarIconSize": 32,
             "hiddenSidebarSections": ["network"],
             "hiddenSidebarPlaces": ["file:///media/demo/USB"], "openTabsAtEnd": true,
             "homeQuickAccess": true, "favorites": ["file:///home/demo/Plans/q3.txt"],

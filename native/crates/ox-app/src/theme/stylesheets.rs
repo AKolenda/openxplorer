@@ -149,6 +149,89 @@ mod tests {
         assert_eq!(defined(Appearance::Dark).as_deref(), Some("#60cdff"));
     }
 
+    /// The compact (Windows 11) menu's edge is Windows': in the dark theme
+    /// a light 1-pixel line, #3b3b3b (luminance 59) around the #2c2c2c
+    /// fill, measured on Windows 11 at 1x (reference/ref-04 and ref-06);
+    /// in the light theme the flyouts' faint line as before. Only the
+    /// compact menus take it: Windows draws the command bar's and the
+    /// classic menu's edges otherwise (ref-05, ref-08, ref-10).
+    ///
+    /// parity: CMD-008
+    #[test]
+    fn the_compact_menus_edge_is_windows_in_each_theme() {
+        let defined = |appearance, token: &str| {
+            palette(appearance)
+                .lines()
+                .find_map(|line| {
+                    line.trim()
+                        .strip_prefix(&format!("@define-color {token} "))
+                        .map(str::to_owned)
+                })
+                .map(|value| {
+                    let value = value.split("/*").next().unwrap_or_default();
+                    value.trim().trim_end_matches(';').trim().to_lowercase()
+                })
+        };
+        assert_eq!(defined(Appearance::Dark, "ox_flyout").as_deref(), Some("#2c2c2c"));
+        assert_eq!(
+            defined(Appearance::Dark, "ox_compact_menu_stroke").as_deref(),
+            Some("#3b3b3b")
+        );
+        assert_eq!(
+            defined(Appearance::Light, "ox_compact_menu_stroke"),
+            defined(Appearance::Light, "ox_flyout_stroke")
+        );
+        let rules = without_comments(RULES);
+        assert!(
+            rules.contains("popover.ox-menu.compact > contents { border-color: @ox_compact_menu_stroke; }"),
+            "the compact menus draw it"
+        );
+    }
+
+    /// Home's Quick access tiles fill as Windows 11's do in the dark theme
+    /// (ref-39 and ref-40, measured by script): a #272727 box with a
+    /// 2-pixel #343434 edge under the pointer, and the same box with a
+    /// 2-pixel #4cc2ff edge when selected. The light theme keeps the item
+    /// colours, as no light reference was measured.
+    ///
+    /// parity: HOME-013
+    #[test]
+    fn homes_tiles_fill_as_windows_in_the_dark_theme() {
+        let defined = |appearance, token: &str| {
+            palette(appearance)
+                .lines()
+                .find_map(|line| {
+                    line.trim()
+                        .strip_prefix(&format!("@define-color {token} "))
+                        .map(str::to_owned)
+                })
+                .map(|value| {
+                    let value = value.split("/*").next().unwrap_or_default();
+                    value.trim().trim_end_matches(';').trim().to_lowercase()
+                })
+        };
+        let dark: Vec<Option<String>> = [
+            "ox_home_tile_hover",
+            "ox_home_tile_hover_stroke",
+            "ox_home_tile_selected",
+            "ox_home_tile_selected_stroke",
+        ]
+        .iter()
+        .map(|token| defined(Appearance::Dark, token))
+        .collect();
+        assert_eq!(
+            dark,
+            ["#272727", "#343434", "#272727", "#4cc2ff"].map(|value| Some(value.to_owned()))
+        );
+        let rules = without_comments(RULES);
+        for rule in [
+            "flowbox.home-tiles > flowboxchild:hover { background-color: @ox_home_tile_hover; border-color: @ox_home_tile_hover_stroke; }",
+            "flowbox.home-tiles > flowboxchild:selected { background-color: @ox_home_tile_selected; border-color: @ox_home_tile_selected_stroke; }",
+        ] {
+            assert!(rules.contains(rule), "the skin has {rule}");
+        }
+    }
+
     /// A colour written into a rule would not follow the appearance.
     #[test]
     fn the_rules_name_colours_only_by_token() {

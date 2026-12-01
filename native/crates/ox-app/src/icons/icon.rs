@@ -54,6 +54,7 @@ pub(crate) enum Icon {
     /// The command bar's Set as background: draws `image_20_regular`,
     /// with its own glyph from the Windows symbol font.
     SetAsBackground,
+    CopyAsPath,
     /// `arrow_eject_20_regular`: Eject, Safely remove, Disconnect and
     /// Sign out of server, the commands app.js drew with its eject
     /// glyph, and the eject button of a removable drive's sidebar row.
@@ -194,6 +195,9 @@ pub(crate) enum Icon {
     FolderAdd,
     /// `folder_zip_20_regular`: the badge that marks a ZIP archive, and New
     /// ▸ Compressed (zipped) Folder.
+    /// `filter_20_regular`: Home's Filter button (Windows' funnel comes from
+    /// the symbol font).
+    Filter,
     FolderZip,
     /// `grid_20_regular`: View and the icon views.
     Grid,
@@ -434,7 +438,7 @@ impl Icon {
             Icon::Info => "ox-info-20-symbolic",
             Icon::InvertSelection24 => "ox-invert-selection-24-symbolic",
             Icon::Laptop => "ox-laptop-20-symbolic",
-            Icon::Link => "ox-link-20-symbolic",
+            Icon::Link | Icon::CopyAsPath => "ox-link-20-symbolic",
             Icon::MailColor20 => "ox-mail-20-color",
             Icon::MapNetworkDrive24 => "ox-map-network-drive-24-symbolic",
             Icon::Markdown => "ox-markdown-20-symbolic",
@@ -452,6 +456,7 @@ impl Icon {
             Icon::Phone => "ox-phone-20-symbolic",
             Icon::Play16 => "ox-play-16-symbolic",
             Icon::Pin => "ox-pin-16-symbolic",
+            Icon::Filter => "ox-filter-20-symbolic",
             Icon::RectangleLandscape => "ox-rectangle-landscape-20-symbolic",
             Icon::Rename => "ox-rename-20-symbolic",
             Icon::Search => "ox-search-20-symbolic",
@@ -512,7 +517,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 3] = [Icon::RotateLeft, Icon::RotateRight
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 126] = [
+pub(crate) const ALL_ICONS: [Icon; 127] = [
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -573,6 +578,7 @@ pub(crate) const ALL_ICONS: [Icon; 126] = [
     Icon::FileFolder,
     Icon::Folder,
     Icon::FolderAdd,
+    Icon::Filter,
     Icon::FolderZip,
     Icon::Grid,
     Icon::HardDrive,
