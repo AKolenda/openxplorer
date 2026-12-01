@@ -11,7 +11,8 @@
 //! its selection grows down around the lines past the second, over the
 //! items under it ([`WHOLE_NAME_LINES`]). This frame asks the tile for at
 //! most two lines, so the rows keep Windows' pitch, and gives the name
-//! its whole height to draw in.
+//! its whole height to draw in. In the last row, where no items are under
+//! it and the view would end before the name, the row grows to hold it.
 
 use gtk::glib;
 use gtk::pango;
@@ -59,9 +60,15 @@ mod imp {
         pub(super) item: RefCell<Option<(glib::WeakRef<gtk::Widget>, glib::SignalHandlerId)>>,
         /// Whether the name shows whole.
         pub(super) whole: Cell<bool>,
-        /// The item widget's place among the grid's before it was raised
-        /// to draw over the others.
-        pub(super) raised_from: RefCell<Option<super::Place>>,
+        /// Whether the item widget was moved last among the grid's to
+        /// draw over the others.
+        pub(super) raised: Cell<bool>,
+        /// Whether the tile asks for the whole name's height: a whole name
+        /// in the last row, which the view must make room for.
+        pub(super) grows: Cell<bool>,
+        /// Whether the grid scrolls the whole name into view once it has
+        /// laid the grown row out.
+        pub(super) scroll_pending: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -112,6 +119,9 @@ mod imp {
             if orientation == gtk::Orientation::Horizontal {
                 return (minimum, natural, -1, -1);
             }
+            if self.whole.get() && self.grows.get() {
+                return (minimum, natural, -1, -1);
+            }
             let room = super::room_for(&label, for_size, natural);
             (minimum.min(room), natural.min(room), -1, -1)
         }
@@ -123,7 +133,11 @@ mod imp {
             // The name keeps its whole height, below the frame if need be.
             let (_, natural, _, _) = label.measure(gtk::Orientation::Vertical, width);
             label.allocate(width, natural.max(height), -1, None);
-            self.obj().allocate_backdrop(natural);
+            let obj = self.obj();
+            obj.allocate_backdrop(natural);
+            if self.scroll_pending.replace(false) {
+                obj.scroll_into_view_later();
+            }
         }
 
         fn map(&self) {
@@ -167,12 +181,12 @@ fn shows_whole_name(state: gtk::StateFlags) -> bool {
         && state.intersects(gtk::StateFlags::FOCUSED | gtk::StateFlags::FOCUS_WITHIN)
 }
 
-/// Where an item widget stood among the grid's before it was raised.
-enum Place {
-    /// First of them.
-    First,
-    /// Right after this one.
-    After(glib::WeakRef<gtk::Widget>),
+/// The position in the grid's model of the item `widget` shows, one of
+/// the grid's item widgets, if it shows one.
+fn position_of(widget: &gtk::Widget) -> Option<u32> {
+    let cell = widget.first_child().and_downcast::<super::FileCell>()?;
+    let position = cell.imp().list_item.upgrade()?.position();
+    (position != gtk::INVALID_LIST_POSITION).then_some(position)
 }
 
 glib::wrapper! {
@@ -234,8 +248,14 @@ impl OverflowName {
         if let Some(label) = imp.label.borrow().as_ref() {
             label.set_lines(if whole { WHOLE_NAME_LINES } else { ROOM_LINES });
         }
-        if let Some(item_box) = self.item_box() {
-            toggle_class(&item_box, WHOLE_NAME_CLASS, whole);
+        if !whole {
+            // A hidden name, renamed in place, is not laid out again.
+            if let Some(backdrop) = imp.backdrop.borrow().as_ref() {
+                self.show_backdrop(backdrop, false);
+            }
+        }
+        if imp.grows.replace(false) {
+            self.queue_resize();
         }
         self.queue_allocate();
         self.restack_later();
@@ -262,12 +282,67 @@ impl OverflowName {
         };
         if self.imp().whole.get() && self.is_mapped() {
             self.raise(&item);
+            self.grow_in_the_last_row(&item);
         } else {
             self.lower(&item);
         }
     }
 
-    /// Moves `item` last among the grid's widgets, remembering its place.
+    /// Makes the last row as tall as `item`'s whole name, as no items are
+    /// under it and the view would otherwise end before the name does,
+    /// and scrolls the name into view when the keyboard opened it.
+    fn grow_in_the_last_row(&self, item: &gtk::Widget) {
+        let Some(grid) = item.parent().and_downcast::<gtk::GridView>() else {
+            return;
+        };
+        let (Some(position), Some(items)) = (position_of(item), grid.model().map(|model| model.n_items()))
+        else {
+            return;
+        };
+        if items == 0 || !self.imp().whole.get() {
+            return;
+        }
+        // The columns: the item widgets level with the topmost, a whole row.
+        let tops: Vec<f32> = std::iter::successors(grid.first_child(), WidgetExt::next_sibling)
+            .filter(|widget| position_of(widget).is_some())
+            .filter_map(|widget| widget.compute_bounds(&grid).map(|bounds| bounds.y()))
+            .collect();
+        let top = tops.iter().copied().fold(f32::INFINITY, f32::min);
+        let columns = tops.iter().filter(|y| (**y - top).abs() < 1.0).count().max(1);
+        let columns = u32::try_from(columns).unwrap_or(u32::MAX);
+        if position / columns != (items - 1) / columns {
+            return;
+        }
+        if item.state_flags().contains(gtk::StateFlags::FOCUS_VISIBLE) {
+            // Once the grid has laid the grown row out.
+            self.imp().scroll_pending.set(true);
+            self.queue_allocate();
+        }
+        if !self.imp().grows.replace(true) {
+            self.queue_resize();
+        }
+    }
+
+    /// Scrolls the grid so the item's whole name shows, once GTK is done
+    /// laying the grid out.
+    fn scroll_into_view_later(&self) {
+        let frame = self.downgrade();
+        glib::idle_add_local_once(move || {
+            let Some(frame) = frame.upgrade() else {
+                return;
+            };
+            let Some(item) = frame.item_widget().filter(|_| frame.imp().grows.get()) else {
+                return;
+            };
+            if let (Some(grid), Some(position)) =
+                (item.parent().and_downcast::<gtk::GridView>(), position_of(&item))
+            {
+                grid.scroll_to(position, gtk::ListScrollFlags::NONE, None);
+            }
+        });
+    }
+
+    /// Moves `item` last among the grid's widgets, which GTK draws last.
     fn raise(&self, item: &gtk::Widget) {
         let Some(grid) = item.parent() else {
             return;
@@ -275,33 +350,26 @@ impl OverflowName {
         if item.next_sibling().is_none() {
             return;
         }
-        let place = item
-            .prev_sibling()
-            .map_or(Place::First, |widget| Place::After(widget.downgrade()));
-        self.imp().raised_from.replace(Some(place));
+        self.imp().raised.set(true);
         item.insert_before(&grid, None::<&gtk::Widget>);
     }
 
-    /// Puts `item` back where [`Self::raise`] took it from, so a screen
-    /// reader meets the items in their order again.
+    /// Puts `item` back among the grid's widgets in the order of their
+    /// items, before the first that shows a later one, so a screen reader
+    /// meets the items in their order again: GTK may have added or taken
+    /// away widgets around it since it was raised.
     fn lower(&self, item: &gtk::Widget) {
-        let Some(place) = self.imp().raised_from.take() else {
+        if !self.imp().raised.replace(false) {
+            return;
+        }
+        let (Some(grid), Some(position)) = (item.parent(), position_of(item)) else {
             return;
         };
-        let Some(grid) = item.parent() else {
-            return;
-        };
-        match place {
-            Place::First => item.insert_after(&grid, None::<&gtk::Widget>),
-            Place::After(widget) => {
-                // Not when the widget it followed has gone since.
-                if let Some(widget) = widget
-                    .upgrade()
-                    .filter(|widget| widget.parent().as_ref() == Some(&grid))
-                {
-                    item.insert_after(&grid, Some(&widget));
-                }
-            }
+        let next = std::iter::successors(grid.first_child(), WidgetExt::next_sibling)
+            .filter(|widget| widget != item)
+            .find(|widget| position_of(widget).is_some_and(|other| other > position));
+        if let Some(next) = next {
+            item.insert_before(&grid, Some(&next));
         }
     }
 
@@ -316,7 +384,7 @@ impl OverflowName {
         let item_box = self.imp().whole.get().then(|| self.item_box()).flatten();
         let bounds = item_box.and_then(|item_box| item_box.compute_bounds(self));
         let Some(bounds) = bounds else {
-            backdrop.set_child_visible(false);
+            self.show_backdrop(&backdrop, false);
             return;
         };
         #[expect(clippy::cast_possible_truncation, reason = "widget bounds are small")]
@@ -327,14 +395,24 @@ impl OverflowName {
         );
         let end = natural + TILE_BOX_PADDING;
         if end <= bottom {
-            backdrop.set_child_visible(false);
+            self.show_backdrop(&backdrop, false);
             return;
         }
-        backdrop.set_child_visible(true);
+        self.show_backdrop(&backdrop, true);
         let top = bottom - JOIN;
         #[expect(clippy::cast_precision_loss, reason = "widget positions are small")]
         let place = gtk::gsk::Transform::new().translate(&gtk::graphene::Point::new(left as f32, top as f32));
         backdrop.allocate(width, end - top, -1, Some(place));
+    }
+
+    /// Shows the selection under the name's lines past the item's box or
+    /// hides it, and opens the bottom of the item's focus ring only while
+    /// it shows.
+    fn show_backdrop(&self, backdrop: &gtk::Box, shows: bool) {
+        backdrop.set_child_visible(shows);
+        if let Some(item_box) = self.item_box() {
+            toggle_class(&item_box, WHOLE_NAME_CLASS, shows);
+        }
     }
 
     /// The box that draws the item's selection: the item widget, or in

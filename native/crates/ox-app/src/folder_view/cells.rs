@@ -426,6 +426,9 @@ mod imp {
         pub(super) bound: glib::WeakRef<crate::folder_view::item::FileItem>,
         /// The row or tile marked `.renaming` while the name is edited.
         pub(super) renaming_item: glib::WeakRef<gtk::Widget>,
+        /// The list item that holds the cell, whose position an icon tile's
+        /// name looks up ([`super::OverflowName`]).
+        pub(super) list_item: glib::WeakRef<gtk::ListItem>,
         /// The item's custom icon (PROP-016) or preview (VIEW-057), shown
         /// in place of the art.
         pub(super) custom_icon: gtk::Picture,
@@ -1421,6 +1424,7 @@ pub(crate) fn connect_mapped_file_cells(
         let cell = FileCell::new(layout, icon_size);
         let list_item = as_list_item(object);
         list_item.set_child(Some(&cell));
+        cell.imp().list_item.set(Some(list_item));
         setup_owners.register_mapped(&cell, list_item, positions.clone());
         show_row_tooltip(&cell, &setup_owners, |_| None, TooltipCell::Item);
         cell.follow_item_check(list_item, &setup_owners);
