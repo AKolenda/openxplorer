@@ -77,6 +77,9 @@ and does not "improve" them away.
      §7): the font stack falls back to Noto Sans where Segoe UI is not
      installed, icons are the bundled Fluent files, and folder and file art
      is the project's own.
+   - Running programs and scripts (`askToRunPrograms`) is not set: Windows
+     runs a program or script on a double-click, and OpenXplorer keeps that
+     off for safety.
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).

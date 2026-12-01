@@ -133,6 +133,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("pastePicturesAsFiles", paste_pictures_as_files, false, "Paste pictures as new files"),
     like_windows!("copyPathsAsText", copy_paths_as_text, false, "Also copy paths as text"),
     like_windows!("viewOptions.countFolderItems", view_options.count_folder_items, false, "Show the number of items in folders"),
+    like_windows!("browseArchives", browse_archives, true, "Open archives as folders"),
     like_windows!("zipOpening", zip_opening, ZipOpening::Folder, "Double-clicking a ZIP"),
     like_windows!("confirmTrash", confirm_trash, false, "Moving items to the Recycle Bin"),
     like_windows!("confirmDelete", confirm_delete, true, "Deleting permanently"),
@@ -212,11 +213,27 @@ pub fn turn_on(preferences: &Preferences) -> PreferencesUpdate {
 }
 
 /// The change that turns the switch off: the remembered values back, and
-/// nothing remembered. A setting without a remembered value keeps its own.
+/// nothing remembered. Only a setting of [`WINDOWS_SETTINGS`] is put back,
+/// and only from a value of the JSON type its Windows value has; a setting
+/// without such a value keeps its own. Unknown keys a newer build stored
+/// are not applied.
 pub fn turn_off(preferences: &Preferences) -> PreferencesUpdate {
-    let mut values = preferences.windows_mode_before.clone().unwrap_or_default();
+    let remembered = preferences.windows_mode_before.iter().flatten();
+    let mut values: Map<String, Value> = remembered
+        .filter(|(key, value)| {
+            WINDOWS_SETTINGS
+                .iter()
+                .any(|setting| setting.key == key.as_str() && same_type(value, &(setting.windows)()))
+        })
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
     values.insert(STORED_KEY.to_owned(), Value::Bool(false));
     update_from(preferences, values)
+}
+
+/// Whether `value` and `expected` are both flags, texts, numbers or lists.
+fn same_type(value: &Value, expected: &Value) -> bool {
+    std::mem::discriminant(value) == std::mem::discriminant(expected)
 }
 
 /// `values`, by key, read as any other change, so a remembered value is
@@ -462,15 +479,22 @@ mod tests {
         assert_eq!(read_before(&json!("on")), None);
 
         let on = Preferences {
-            windows_mode_before: Some(Map::from_iter([(
-                "columnHeaderStyle".to_owned(),
-                json!("nonsense"),
-            )])),
+            windows_mode_before: Some(Map::from_iter([
+                ("columnHeaderStyle".to_owned(), json!("nonsense")),
+                ("favorites".to_owned(), json!([])),
+                ("folderTree.shown".to_owned(), json!("bad")),
+            ])),
             column_header_style: ColumnHeaderStyle::Windows,
+            favorites: vec!["file:///srv/media".to_owned()],
             ..Preferences::default()
         };
         let off = after(&on, &turn_off(&on));
         assert_eq!(off.column_header_style, ColumnHeaderStyle::Windows, "kept");
+        assert_eq!(off.favorites, on.favorites, "an unregistered key is not put back");
+        assert_eq!(
+            off.folder_tree, on.folder_tree,
+            "a value of the wrong type is not put back"
+        );
         assert_eq!(windows_mode(&off), WindowsMode::Off);
     }
 }

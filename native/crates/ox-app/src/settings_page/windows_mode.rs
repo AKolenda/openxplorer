@@ -13,14 +13,13 @@
 use gtk::glib;
 use gtk::prelude::*;
 use ox_core::i18n::{gettext, ngettext};
-use ox_core::settings::{differing, turn_off, turn_on, windows_mode, Preferences, WindowsMode};
+use ox_core::settings::{differing, windows_mode, Preferences, WindowsMode};
 
 use super::group::SettingsGroup;
 use super::parts;
 use super::row::{ControlName, SettingRow};
 use super::search::RowText;
 use super::SettingsPage;
-use crate::window::WindowAction;
 
 /// The row's text. Its description is the ⓘ's; the line under the title
 /// is [`explanation`].
@@ -106,22 +105,10 @@ fn row(page: &SettingsPage) -> SettingRow {
             if !page.is_user_change() {
                 return;
             }
-            let preferences = page.context().settings_data().preferences;
-            let update = if switch.is_active() {
-                turn_on(&preferences)
-            } else {
-                turn_off(&preferences)
-            };
-            let theme = update.theme.filter(|theme| *theme != preferences.theme);
-            page.save_preferences(update);
-            // The theme is drawn as the Appearance page's cards draw it,
-            // with `win.theme`; GTK fails only for a page outside a
-            // browser window, which has no theme to draw.
-            if let Some(theme) = theme {
-                let target = theme.as_str().to_variant();
-                let action = WindowAction::Theme.detailed_name();
-                let _ = page.activate_action(&action, Some(&target));
-            }
+            // The change is worked out under the settings lock, from the
+            // file as every earlier change left it, and the theme it sets
+            // is drawn once it is saved.
+            page.save_windows_mode(switch.is_active());
         }
     ));
     row

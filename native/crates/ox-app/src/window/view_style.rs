@@ -331,6 +331,16 @@ impl BrowserWindow {
         self.context().remember_view(uri.to_owned(), style, scope, reply);
     }
 
+    /// Draws the navigation pane at the saved icon `size`, and checks it in
+    /// the pane's menu, without activating the menu's action.
+    fn follow_sidebar_icon_size(&self, size: u32) {
+        self.sidebar().set_icon_size(size);
+        let action = self.lookup_action(WindowAction::SidebarIconSize.name());
+        if let Some(action) = action.and_downcast::<gio::SimpleAction>() {
+            action.set_state(&size.to_string().to_variant());
+        }
+    }
+
     /// Follows the preferences of how items are shown: the date style
     /// (VIEW-004), redrawn if it changed, item check boxes (SEL-014), whether
     /// they wait for Ctrl, expandable folders (VIEW-035), hidden files
@@ -340,7 +350,7 @@ impl BrowserWindow {
     pub(super) fn follow_item_preferences(&self) {
         let preferences = self.context().settings_data().preferences;
         self.follow_folder_tree_preference(preferences.folder_tree);
-        self.sidebar().set_icon_size(preferences.sidebar_icon_size);
+        self.follow_sidebar_icon_size(preferences.sidebar_icon_size);
         self.show_item_check_boxes(preferences.selection_marker);
         self.wait_for_ctrl_with_item_checks(preferences.item_checks_on_ctrl);
         crate::icons::file_icons::follow(&preferences.file_icons);
