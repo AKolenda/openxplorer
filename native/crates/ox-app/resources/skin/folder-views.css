@@ -349,7 +349,7 @@ columnview.files .folder-expander:hover { background-color: @ox_hover; color: @o
   color: @ox_on_accent;
 }
 .files row:hover checkbutton.item-check,
-gridview.files.compact > child:hover checkbutton.item-check,
+gridview.files:not(.icon-groups):not(.tiles):not(.content) > child:hover checkbutton.item-check,
 gridview.files > child > .item-cell:hover checkbutton.item-check,
 .files checkbutton.item-check:checked { opacity: 1; }
 /* With "Show check boxes only while Ctrl is held" on and Ctrl not held,
@@ -357,7 +357,7 @@ gridview.files > child > .item-cell:hover checkbutton.item-check,
    transparent, and lets clicks through (src/window/item_check_boxes.rs);
    a checked one still shows. */
 .checks-on-ctrl .files row:hover checkbutton.item-check:not(:checked),
-.checks-on-ctrl gridview.files.compact > child:hover checkbutton.item-check:not(:checked),
+.checks-on-ctrl gridview.files:not(.icon-groups):not(.tiles):not(.content) > child:hover checkbutton.item-check:not(:checked),
 .checks-on-ctrl gridview.files > child > .item-cell:hover checkbutton.item-check:not(:checked) { opacity: 0; }
 /* Select all, before the Name title: shown while the pointer is on the
    titles or some item is selected (src/folder_view/details/select_all.rs). */

@@ -108,6 +108,9 @@ pub(super) struct SingleClick {
     pressed: RefCell<Option<Pressed>>,
     /// The item the pointer is on.
     pointed: RefCell<Option<Pointed>>,
+    /// Whether the last first press of a click landed on an item: after
+    /// one on blank space, a quick press on an item is a first click.
+    pressed_an_item: Cell<bool>,
     /// While the second press of a double-click is handled: the view's own
     /// activation must not open the item a second time.
     swallows_activation: Cell<bool>,
@@ -271,7 +274,13 @@ impl BrowserWindow {
             return;
         }
         self.stop_pointing_selection();
-        if clicks > 1 {
+        let here = self
+            .click_item_at(view, point)
+            .and_then(|position| Some((position, self.uri_in(view, position)?)));
+        // A press on an item after one on blank space beside it, between
+        // two icons, is the first click on the item, though the view's
+        // gesture counts it as a second.
+        if clicks > 1 && state.pressed_an_item.get() {
             // Only the view's own activation: the release of the first
             // click may open its item after this, when the second press
             // came before the window had time to.
@@ -283,13 +292,11 @@ impl BrowserWindow {
             ));
             return;
         }
+        state.pressed_an_item.set(here.is_some());
         if modifiers.intersects(selecting_modifiers()) || self.are_item_clicks_paused() {
             return;
         }
-        let Some(position) = self.click_item_at(view, point) else {
-            return;
-        };
-        let Some(uri) = self.uri_in(view, position) else {
+        let Some((position, uri)) = here else {
             return;
         };
         state.pressed.replace(Some(Pressed {

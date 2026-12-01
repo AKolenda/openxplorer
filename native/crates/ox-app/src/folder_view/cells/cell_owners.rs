@@ -588,8 +588,10 @@ impl CellOwners {
             .find_map(|cell| cell.downcast::<FileCell>().ok())
     }
 
-    /// The rows or tiles on screen inside `view`, each once, with the
-    /// position each shows, for a rubber band to test against.
+    /// The rows, or the boxes of the icon sizes, Tiles and Content, on
+    /// screen inside `view`, each once, with the position each shows, for a
+    /// rubber band to test against: a band touches an item where it lights
+    /// up ([`highlight_of`]), not in the room round its box.
     pub(crate) fn shown_items(&self, view: &impl IsA<gtk::Widget>) -> Vec<(u32, gtk::Widget)> {
         let view = view.as_ref();
         let mut shown: Vec<(u32, gtk::Widget)> = Vec::new();
@@ -597,7 +599,7 @@ impl CellOwners {
             let (Some(position), Some(cell)) = (owner.bound_position(), owner.cell.upgrade()) else {
                 continue;
             };
-            let row = item_widget(&cell).filter(|row| row.is_ancestor(view));
+            let row = highlight_of(&cell).filter(|row| row.is_ancestor(view));
             if let Some(row) = row.filter(|_| !shown.iter().any(|(seen, _)| *seen == position)) {
                 shown.push((position, row));
             }

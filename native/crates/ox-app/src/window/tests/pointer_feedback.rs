@@ -296,6 +296,33 @@ fn a_real_pointer_between_and_under_icons_is_on_blank_space() {
         model.selected_positions() == [0]
     });
 
+    // A band drawn only through the room under the boxes, past the gap to
+    // under the next box, touches no item.
+    model.select_none();
+    let from = screen_point(&mut pointer, &view, under, PROBE);
+    // A few pixels down too: a band with no height is not drawn.
+    let next_under = (between.0 + (between.0 - under.0), under.1 + 3.0);
+    let to = screen_point(&mut pointer, &view, next_under, PROBE);
+    pointer.move_to(from.0, from.1);
+    pointer.press(Button::Primary);
+    pointer.glide(from, to, 12);
+    wait_until("a band from under an icon", || {
+        test.window.folder_pane().rubber_band_shown()
+    });
+    wait_for(HOLD);
+    assert!(
+        model.selected_positions().is_empty(),
+        "a band that reaches no box selects nothing"
+    );
+    pointer.release(Button::Primary);
+    wait_until("the band to end", || {
+        !test.window.folder_pane().rubber_band_shown()
+    });
+    assert!(
+        model.selected_positions().is_empty(),
+        "nothing selected after the band"
+    );
+
     for (place, point) in [("between two icons", between), ("under an icon", under)] {
         assert_eq!(
             owners.position_at(&view, point.0, point.1),
