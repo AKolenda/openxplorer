@@ -522,10 +522,7 @@ impl BrowserWindow {
         } else {
             locations.title_for(&uri)
         };
-        self.set_title(Some(&ox_core::i18n::format_message(
-            "{place} — OpenXplorer",
-            &[("place", &place)],
-        )));
+        self.set_title(Some(&super::title_bar::window_title(&place)));
     }
 
     fn active_location(&self) -> Option<ActiveLocation> {

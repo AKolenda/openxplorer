@@ -2899,7 +2899,7 @@ python_tests = [
 bridge = ["windowMetadata"]
 dolphin = "DolphinViewContainer::captionWindowTitle"
 native = "done"
-native_note = "render_location sets the window title to '<active tab title> — OpenXplorer' on every tab switch and navigation, which the window list and the desktop show. Test: native/crates/ox-app/src/window/title_bar.rs (the_windows_menu_lists_every_window_by_its_tab_title)."
+native_note = "render_location sets the window title to '<active tab title> - OpenXplorer' (Windows' hyphen, LOOK-033, where 2.0.0 had an em dash) on every tab switch and navigation, which the window list and the desktop show. Test: native/crates/ox-app/src/window/title_bar.rs (the_windows_menu_lists_every_window_by_its_tab_title)."
 
 [[feature]]
 id = "TAB-046"
@@ -16013,6 +16013,42 @@ python_tests = []
 bridge = []
 native = "done"
 native_note = "native/crates/ox-core/src/windows_glyphs/: truetype.rs reads the table directory, head, hhea, maxp, hmtx, cmap (formats 4 and 12, Unicode subtables) and glyf (simple glyphs with implied points, composite glyphs with offsets and scales, nesting at most 8 deep, at most 64 components and 16,384 points a glyph, fonts up to 32 MiB; PostScript outlines refused) and writes each glyph as an SVG path in a square em box; cache.rs keeps one icon per bundled icon (ox-win-add-20-symbolic.svg for ox-add-20-symbolic) under hicolor/scalable/actions, because GTK recolours only themed -symbolic icons. Tests build a tiny synthetic TrueType font in the test (windows_glyphs/synthetic.rs), never a Microsoft font: glyphs_are_found_by_codepoint_in_format_4_and_12, a_glyph_becomes_a_square_svg_of_its_outline, implied_points_close_quadratic_contours, composite_glyphs_place_their_components, a_composite_that_places_itself_is_refused, files_that_are_not_truetype_fonts_are_refused, truncated_and_mutated_fonts_never_panic (every truncation, 4,000 seeded mutations, every byte at its extremes), glyphs_are_written_into_the_cache_as_symbolic_icons; settings/preferences.rs: the_symbol_font_is_unset_by_default_and_takes_only_font_paths. native/crates/ox-app/src/icons/user_glyphs.rs holds the codepoint of each bundled icon and the reason for those without (windows_source), and icons::set_icon draws drawn_name(icon): every_icon_has_its_windows_counterpart_recorded, glyphs_are_off_by_default, the_fonts_glyphs_replace_the_bundled_ones_and_go_away_again (the glyph is symbolic and from the cache, a missing glyph keeps the app's, images already shown follow, off restores them), a_damaged_font_keeps_the_bundled_glyphs, the_skins_chevrons_follow_through_an_override_stylesheet, a_glyph_is_drawn_at_its_em_with_the_fonts_own_padding (drawn through GTK, a glyph's ink is its outline's box in font units at 16 / units per em, smaller than the 16-pixel em), a_larger_square_draws_the_glyph_at_a_16_pixel_em, each_square_draws_the_glyph_at_windows_em; ox-core a_glyph_in_a_larger_square_keeps_its_em; window/tests/windows_icon_files.rs: the_windows_glyphs_come_from_the_chosen_symbol_font (New, Back and the tab's close button, Cut kept); settings_page/tests.rs: the_windows_symbol_font_row_saves_the_path_and_counts_the_glyphs. Not checked against Microsoft's font, by design; GTK's file dialog is not driven."
+
+[[feature]]
+id = "LOOK-035"
+area = "LOOK"
+title = "System title bar and borders, from Settings and the title bar's menu"
+behaviour = "Settings > Appearance > Layout > 'Use system window decorations' (off by default) puts the desktop's own title bar and borders around every window, with the tabs as the first row of the content and no app caption buttons; where the desktop draws no frames, GTK draws its standard header. Every open browsing window follows a change at once, maximized as it was, with its tabs, listings and file operations going on; a file dialog keeps the frame it opened with. A right-click on the empty part of the title bar (or of the tab row with the desktop's frame) opens Windows 11's window menu: Restore, Move, Size, Minimize, Maximize, a separator, Close (Alt+F4), then a separator and the check item 'Use system title bar and borders', which toggles the same setting, as Chrome offers it there. Restore is enabled only on a maximized window and Move, Size and Maximize only on one that is not. A right-click on a tab keeps the tab's menu."
+origin = ["openxplorer"]
+priority = "could"
+openxplorer = "missing"
+sources = [
+  "Upstream #389 (2026-11-24): opt-in system window decorations, applied to new windows only",
+  "Owner request, 2026-11-24 (deb 58 on KDE Plasma Wayland): apply it to open windows at once, as Chrome does, and offer it from a right-click on the empty title bar with Windows' window menu",
+  "Windows 11: the title bar's right-click menu (Restore, Move, Size, Minimize, Maximize, Close Alt+F4)",
+]
+python_tests = []
+bridge = []
+native = "done"
+native_note = "native/crates/ox-app/src/window/title_bar.rs (configure_window_decorations, follow_window_decorations, lay_out_window_decorations): GTK asks the desktop for a frame (KDE's server decoration protocol on KWin Wayland, the window manager's hints on X11) only as it makes a window's surface, so a shown window is hidden, unrealized, laid out again and presented, maximized or full screen as it was, keyboard focus back where it was; a window whose tabs are being dragged switches once they land; places_changed (environment.rs) runs it in every window when the settings change. native/crates/ox-app/src/window/title_bar_menu.rs: the window menu on a capture-phase secondary click of the tab row's GtkWindowHandle that is not on a tab or a button; Move and Size ask an X11 window manager for its keyboard move or size (button 0), and on Wayland, where a compositor starts them only from a button held down, the next press in the window starts them under the move or resize pointer (Escape gives up). Checked with real input on KWin 5.27 Wayland (nested, X11 windowed backend) and Mutter 46 nested Wayland, light and dark: the switch both ways on a normal and a maximized window, the menu's enabled items, Move on X11 (Openbox) and on KWin Wayland. Tests: native/crates/ox-app/src/window/tests/window_decorations.rs (an_open_window_follows_the_system_decorations_choice_at_once, a_right_click_on_the_empty_title_bar_opens_the_window_menu with a real XTEST pointer, the_window_menus_check_item_turns_system_decorations_on), native/crates/ox-app/src/window/title_bar_menu.rs (the_window_menu_is_windows_with_the_system_title_bar_choice), native/crates/ox-app/src/settings_page/tests/window_decorations.rs (system_window_decorations_are_searchable_and_apply_to_open_and_new_windows)."
+
+[[feature]]
+id = "LOOK-033"
+area = "LOOK"
+title = "Window titles with Windows' hyphen"
+behaviour = "Every window title separates its parts with a hyphen and spaces, as Windows 11 writes 'Documents - File Explorer': browsing windows '<location> - OpenXplorer' (Settings 'Settings - OpenXplorer') and an archive's window '<name> - Compressed folder'. This replaces the em dash ('Documents — OpenXplorer') the owner used since 2.0.0; there is no setting for it."
+origin = ["openxplorer"]
+priority = "could"
+openxplorer = "missing"
+sources = [
+  "Owner request, 2026-11-24 (deb 59): KDE's title bar, the taskbar and Alt+Tab show the em dash; Windows uses ' - '",
+  "User's decision, 2026-11-25: the hyphen is the default for everyone, without a setting; the owner accepts or refuses it in review",
+  "Windows 11: File Explorer's window title 'Documents - File Explorer'",
+]
+python_tests = []
+bridge = []
+native = "done"
+native_note = "native/crates/ox-app/src/window/title_bar.rs (window_title), location_view.rs (render_title), archive_view/browser.rs (compressed_folder_title). A hyphenInWindowTitles stored by test builds is ignored on load and dropped on the next save. Properties titles ('<name> Properties') and the other dialogs have no dash and are unchanged. Tests: native/crates/ox-app/src/window/title_bar.rs (window_titles_take_windows_hyphen), ox-core settings/tests/preferences.rs (the_retired_title_hyphen_setting_is_ignored)."
 
 [[feature]]
 id = "LOOK-032"

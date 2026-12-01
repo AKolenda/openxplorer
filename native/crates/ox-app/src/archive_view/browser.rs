@@ -64,7 +64,14 @@ pub(crate) struct ArchiveDialogActions {
     pub open_protected: Rc<dyn Fn(String)>,
 }
 
-/// The "<name> — Compressed folder" dialog for `archive`, showing its
+/// The archive dialog's title for the archive `name`: "Photos.zip -
+/// Compressed folder", with Windows' hyphen, as every window title
+/// (LOOK-033).
+pub(crate) fn compressed_folder_title(name: &str) -> String {
+    ox_core::i18n::format_message("{name} - Compressed folder", &[("name", name)])
+}
+
+/// The "<name> - Compressed folder" dialog for `archive`, showing its
 /// location as `shown_path`.
 pub(crate) fn archive_dialog(
     archive: &ArchiveTarget,
@@ -72,10 +79,7 @@ pub(crate) fn archive_dialog(
     shown_path: &str,
     actions: ArchiveDialogActions,
 ) -> DialogFrame {
-    let frame = DialogFrame::new(
-        &ox_core::i18n::format_message("{name} — Compressed folder", &[("name", &archive.name)]),
-        DialogWidth::Archive,
-    );
+    let frame = DialogFrame::new(&compressed_folder_title(&archive.name), DialogWidth::Archive);
     frame.set_message(ox_core::i18n::gettext_static(BROWSE_MESSAGE));
     let view = ArchiveBrowserView::new(
         archive.clone(),
