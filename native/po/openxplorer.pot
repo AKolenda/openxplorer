@@ -12000,6 +12000,10 @@ msgid "Brave's downloads, its Save page as and Save as PDF, and its upload dialo
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Clipboard reads no longer leave a transfer open while GNOME Shell waits on it: a stalled one is closed after 5 seconds, so a Wayland desktop waits at most that long instead of freezing. The room between and under icons is the folder's blank space, as in Windows, so a right-click there opens the folder's menu. Long names in the icon views stop at two lines with an ellipsis and show whole when selected and focused, and document thumbnails carry the icon of the app that opens them. Opening an item with an app shows no message, as in Windows, and other messages hide once the pointer leaves them. New folder with selection, Sharper text and custom Service actions are new."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Copies to USB sticks and FUSE drives work, and a move keeps its originals until the copy is on the drive. Right-click menus, \"Show more options\", the address bar, Network, views, Tiles, the Details pane, Open with, New, shortcuts, the clipboard, tabs, error messages and drives behave as in Windows 11. Screen readers, the keyboard and high contrast are better supported. Office and OpenDocument files show in the Preview pane. Settings can be exported and imported, and one switch, \"Behave like Windows Explorer\", sets every setting that has a Windows behavior."
 msgstr ""
 
