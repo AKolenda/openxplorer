@@ -20,6 +20,7 @@ columnview.files > listview > row:selected,
 gridview.files > child:selected,
 gridview.files.tiles > child:selected > .item-cell:not(.group-slot),
 gridview.files.content > child:selected > .item-cell:not(.group-slot) { box-shadow: inset 0 0 0 1px @ox_text; }
+gridview.files > child .icon-name > .name-backdrop { box-shadow: inset 1px -1px @ox_text, inset -1px 0 @ox_text; }
 popover.ox-menu list.address-suggestions > row:selected { outline: 1px solid @ox_accent; outline-offset: -1px; }
 .sidebar list.places > row.file-drop-active { box-shadow: inset 0 0 0 3px @ox_accent; }
 .folder-tree listview > row.file-drop-active { box-shadow: inset 0 0 0 3px @ox_accent; }
@@ -38,6 +39,8 @@ gridview.files.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-acti
 gridview.files.tiles.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) > .item-cell:not(.group-slot),
 gridview.files.content.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) > .item-cell:not(.group-slot) { outline: 2px solid @ox_text; outline-offset: -2px; }
 gridview.files.icon-groups.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) > box:not(.group-slot) { outline: 2px solid @ox_text; outline-offset: -2px; }
+gridview.files.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) .icon-name > .name-backdrop { box-shadow: inset 2px -2px @ox_text, inset -2px 0 @ox_text; }
+gridview.files.icon-groups.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) > box.whole-name:not(.group-slot) { outline: none; box-shadow: inset 2px 2px @ox_text, inset -2px 0 @ox_text; }
 gridview.files.tiles.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active),
 gridview.files.content.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active),
 gridview.files.icon-groups.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) { outline: none; }

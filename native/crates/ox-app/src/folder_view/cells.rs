@@ -87,10 +87,6 @@ const SMALL_ICONS_NAME_CHARS: i32 = 1;
 /// A tile's name while it runs onto a second line (folder-views.css).
 const WRAPPED_NAME_CLASS: &str = "wrapped-name";
 
-/// Lines of name an icon tile shows, as Windows 11's Large and Medium
-/// icons do for an unselected item (measured on its captures).
-const ICON_NAME_LINES: i32 = 4;
-
 /// Lines of name a tile of the Tiles view shows, as Windows 11's.
 const TILE_NAME_LINES: i32 = 2;
 
@@ -1011,7 +1007,8 @@ impl FileCell {
         label.set_max_width_chars(name_chars);
     }
 
-    /// The icon above a centred name wrapped to [`TILE_NAME_LINES`].
+    /// The icon above a centred name wrapped to two lines, or whole while
+    /// the item is selected and has the keyboard ([`OverflowName`]).
     fn lay_out_as_tile(&self) {
         self.set_orientation(gtk::Orientation::Vertical);
         self.set_spacing(TILE_ICON_GAP);
@@ -1034,10 +1031,10 @@ impl FileCell {
         let label = &self.imp().label;
         label.set_wrap(true);
         label.set_wrap_mode(pango::WrapMode::WordChar);
-        label.set_lines(ICON_NAME_LINES);
         label.set_ellipsize(pango::EllipsizeMode::End);
         label.set_justify(gtk::Justification::Center);
-        // A long name runs below the tile, as in Windows 11.
+        // A long name is cut short in its tile, or shows whole over the
+        // items under it while it has the keyboard, as in Windows 11.
         self.remove(label);
         let frame = OverflowName::new(label);
         frame.add_css_class("icon-name");

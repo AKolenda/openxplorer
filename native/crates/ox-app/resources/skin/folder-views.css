@@ -412,6 +412,34 @@ gridview.files > child:focus-visible:not(.renaming) {
   outline-offset: -2px;
   box-shadow: inset 0 0 0 3px @ox_item_focus_inner;
 }
+/* The item with the keyboard shows its whole name while selected, and
+   its selection and focus ring grow down around the lines past its box,
+   over the items under it, as Windows 11's (cells/overflow_name.rs). */
+gridview.files > child .icon-name > .name-backdrop {
+  margin: 0;
+  padding: 0;
+  background-color: @ox_item_selected;
+  border-radius: 0 0 4px 4px;
+}
+gridview.files > child:selected:hover .icon-name > .name-backdrop { background-color: @ox_item_selected_hover; }
+gridview.files.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) .icon-name > .name-backdrop {
+  box-shadow: inset 1px -1px @ox_item_focus_outer, inset -1px 0 @ox_item_focus_outer;
+}
+gridview.files > child:focus-visible:not(.renaming) .icon-name > .name-backdrop {
+  box-shadow: inset 2px -2px @ox_item_focus_outer, inset -2px 0 @ox_item_focus_outer,
+    inset 3px -3px @ox_item_focus_inner, inset -3px 0 @ox_item_focus_inner;
+}
+/* GTK draws an outline over the box's children, across the name's lines,
+   so the item's ring is open at the bottom while its name shows whole. */
+gridview.files.icon-groups.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) > box.whole-name:not(.group-slot) {
+  outline: none;
+  box-shadow: inset 1px 1px @ox_item_focus_outer, inset -1px 0 @ox_item_focus_outer;
+}
+gridview.files.icon-groups > child:focus-visible > box.whole-name:not(.group-slot) {
+  outline: none;
+  box-shadow: inset 2px 2px @ox_item_focus_outer, inset -2px 0 @ox_item_focus_outer,
+    inset 3px 3px @ox_item_focus_inner, inset -3px 0 @ox_item_focus_inner;
+}
 
 /* ---- Compact view (Explorer's List layout, VIEW-008) ---- */
 /* Small icons with one-line names in columns: rows as tight as Explorer's
