@@ -27,6 +27,7 @@ mod marks;
 pub(crate) use item_check::own_clicks;
 mod folder_summary;
 mod row_tooltip;
+mod type_badge;
 
 use std::rc::Rc;
 
@@ -433,6 +434,9 @@ mod imp {
         /// The item's custom icon (PROP-016) or preview (VIEW-057), shown
         /// in place of the art.
         pub(super) custom_icon: gtk::Picture,
+        /// The badge of a document's app over its preview's corner
+        /// (VIEW-075).
+        pub(super) type_badge: super::type_badge::TypeBadge,
         /// The folder's picture on its icon (PROP-037), on a tile of
         /// Medium icons or larger.
         pub(super) folder_picture: super::FolderPicture,
@@ -527,6 +531,7 @@ mod imp {
             for art in [
                 self.image.upcast_ref::<gtk::Widget>(),
                 self.custom_icon.upcast_ref(),
+                self.type_badge.widget(),
                 self.folder_picture.upcast_ref(),
                 self.folder_contents.upcast_ref(),
             ] {
@@ -535,6 +540,7 @@ mod imp {
             self.custom_icon.set_content_fit(gtk::ContentFit::Contain);
             self.custom_icon.set_visible(false);
             self.icon_frame.add_overlay(&self.custom_icon);
+            self.icon_frame.add_overlay(self.type_badge.widget());
             self.folder_picture.set_visible(false);
             self.icon_frame.add_overlay(&self.folder_picture);
             self.folder_contents.set_visible(false);

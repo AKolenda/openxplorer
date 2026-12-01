@@ -123,6 +123,9 @@ pub(crate) struct PreviewPolicy {
     /// though its files have `file:` URIs: its files' thumbnails are made
     /// on the network's own slots without asking their file system first.
     pub folder_on_network: bool,
+    /// Documents' thumbnails carry the badge of their type's app
+    /// (VIEW-075; Folder Options' "Display file icon on thumbnails").
+    pub type_overlays: bool,
 }
 
 impl PreviewPolicy {
@@ -137,6 +140,7 @@ impl PreviewPolicy {
             videos: options.preview_videos,
             documents: options.preview_documents,
             folder_on_network: is_remote,
+            type_overlays: true,
         }
     }
 

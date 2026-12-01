@@ -7389,6 +7389,10 @@ msgid "Click items as follows"
 msgstr ""
 
 #: crates/ox-app/src/window/folder_options.rs
+msgid "Display file icon on thumbnails"
+msgstr ""
+
+#: crates/ox-app/src/window/folder_options.rs
 msgid "Do you want all folders to match this folder's view settings?"
 msgstr ""
 
