@@ -75,6 +75,11 @@ impl BrowserWindow {
         if !self.file_keys_apply() {
             return glib::Propagation::Proceed;
         }
+        // Ctrl+Alt+N is no key at all while the setting leaves New folder
+        // with selection out (OPS-052).
+        if action == WindowAction::NewFolderWithSelection && !self.linux_file_manager_commands() {
+            return glib::Propagation::Proceed;
+        }
         // Any file key cancels a rename a slow click scheduled, also those
         // that run their command directly rather than as an action.
         self.cancel_slow_click_rename();
