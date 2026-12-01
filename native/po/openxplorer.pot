@@ -11980,6 +11980,10 @@ msgid "A previous version of a folder, opened read-only from its snapshots"
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "A stalled clipboard transfer can no longer freeze a GNOME Wayland desktop, and the room between and under icons is the folder's blank space, as in Windows, so a right-click there opens the folder's menu. Long names in the icon views stop at two lines with an ellipsis and show whole when selected, document thumbnails carry the icon of the app that opens them, the “Opened with” message no longer stays on screen, and New folder with selection, Sharper text and custom Service actions are new."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Adds Windows Explorer's Group by, separate from the sort, and Folder Options' Apply to all folders and Reset folders. Copies ask about one unreadable file instead of failing the folder and about names Windows cannot use, TAR archives get the ZIP safety limits, read-only and disconnected drives say so, and the Open and Save dialogs no longer freeze or get stuck."
 msgstr ""
 
