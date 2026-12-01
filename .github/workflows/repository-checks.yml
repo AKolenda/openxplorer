@@ -101,4 +101,9 @@ jobs:
         # exactly. They use RSA only for Kerberos and certificate sign-in;
         # the app signs in to list shadow copies with NTLM, which never runs
         # an RSA private-key operation.
-        run: '"$RUNNER_TEMP/cargo-audit/bin/cargo-audit" audit --file native/Cargo.lock --ignore RUSTSEC-2023-0071'
+        # RUSTSEC-2026-0620 (wrong scalar multiplication in the AVX-512 backend)
+        # is in curve25519-dalek 5.0.0-rc.1, which sspi also pins exactly. That
+        # version uses the AVX-512 backend only when built on nightly with
+        # --cfg curve25519_dalek_backend="unstable_avx512"; the app builds on
+        # stable without it, so it uses the unaffected serial or AVX2 backend.
+        run: '"$RUNNER_TEMP/cargo-audit/bin/cargo-audit" audit --file native/Cargo.lock --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0620'
