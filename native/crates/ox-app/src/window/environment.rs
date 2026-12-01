@@ -239,8 +239,18 @@ impl BrowserWindow {
                 (remembers || !is_recent) && (shows_recent_files || !is_recent_files)
             }));
         }
+        let quick_access_hidden = super::sidebar::entries::Section::QuickAccess
+            .hiding()
+            .is_some_and(|(key, _)| {
+                preferences
+                    .hidden_sidebar_sections
+                    .iter()
+                    .any(|hidden| hidden == key)
+            });
+        let pins_after_gallery = !more_items && places.quick_access.is_empty() && !quick_access_hidden;
         let (rows, anything_hidden) = self.shown_sidebar_rows(entries);
         self.sidebar().set_capacity_bars(more_items);
+        self.sidebar().set_pins_after_gallery(pins_after_gallery);
         self.sidebar().set_rows(rows, anything_hidden);
         if let Some(uri) = self.current_uri() {
             self.sidebar().select(&uri);

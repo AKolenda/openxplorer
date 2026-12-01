@@ -145,6 +145,8 @@ impl BrowserWindow {
         // Appearance's "Show more in the status bar" adds it.
         if self.context().settings_data().preferences.status_bar_notes {
             self.status_bar().show_typeahead_hint(&hint, outcome);
+        } else {
+            self.status_bar().clear_typeahead_hint();
         }
         self.restart_typeahead_timer();
     }
