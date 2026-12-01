@@ -61,20 +61,17 @@ impl BrowserWindow {
         });
         let date = choice_action(WindowAction::SearchDate, &option_key(0), |window, key| {
             option_of(&DateFacet::ALL, key).is_some_and(|date| {
-                window.take_search_option(TypedOption::Date(date), |facets| facets.date = date);
-                true
+                window.take_search_option(TypedOption::Date(date), |facets| facets.date = date)
             })
         });
         let kind = choice_action(WindowAction::SearchKind, &option_key(0), |window, key| {
             option_of(&KindFacet::ALL, key).is_some_and(|kind| {
-                window.take_search_option(TypedOption::Kind(kind), |facets| facets.kind = kind);
-                true
+                window.take_search_option(TypedOption::Kind(kind), |facets| facets.kind = kind)
             })
         });
         let size = choice_action(WindowAction::SearchSize, &option_key(0), |window, key| {
             option_of(&SizeFacet::ALL, key).is_some_and(|size| {
-                window.take_search_option(TypedOption::Size(size), |facets| facets.size = size);
-                true
+                window.take_search_option(TypedOption::Size(size), |facets| facets.size = size)
             })
         });
         let contents = toggle_action(WindowAction::SearchContents, false, |window, on| {
@@ -189,16 +186,21 @@ impl BrowserWindow {
     /// Takes the date, kind or size `option` chosen in Search options:
     /// writes it into the search box, which runs the search again, while
     /// Settings asks for that, else changes the options as `change` does.
-    fn take_search_option(&self, option: TypedOption, change: impl FnOnce(&mut SearchFacets)) {
+    /// False when the box could not take it, so the menu keeps the ticks
+    /// of what the box reads.
+    fn take_search_option(&self, option: TypedOption, change: impl FnOnce(&mut SearchFacets)) -> bool {
         if !self.writes_search_options() {
             self.change_search_facets(change);
-            return;
+            return true;
         }
-        let text = TypedQuery::with_option(self.imp().search.borrow().query(), option);
+        let query = self.imp().search.borrow().query().to_owned();
+        let text = TypedQuery::with_option(&query, option);
+        if text == query {
+            self.show_search_layout();
+            return false;
+        }
         self.search_box().set_query(&text);
-        // The ticks follow what the box reads, also when it could not take
-        // the choice.
-        self.show_search_layout();
+        true
     }
 
     /// Changes the date, kind or size option as `change` does.
