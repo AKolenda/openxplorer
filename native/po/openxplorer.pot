@@ -12000,7 +12000,7 @@ msgid "Brave's downloads, its Save page as and Save as PDF, and its upload dialo
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
-msgid "Clipboard reads no longer leave a transfer open while GNOME Shell waits on it: a stalled one is closed after 5 seconds instead of freezing a Wayland desktop. The room between and under icons is the folder's blank space, as in Windows, so a right-click there opens the folder's menu. Long names in the icon views stop at two lines with an ellipsis and show whole when selected, and document thumbnails carry the icon of the app that opens them. Opening an item with an app shows no message, as in Windows, and other messages hide once the pointer leaves them. New folder with selection, Sharper text and custom Service actions are new."
+msgid "Clipboard reads no longer leave a transfer open while GNOME Shell waits on it: a stalled one is closed after 5 seconds, so a Wayland desktop waits at most that long instead of freezing. The room between and under icons is the folder's blank space, as in Windows, so a right-click there opens the folder's menu. Long names in the icon views stop at two lines with an ellipsis and show whole when selected and focused, and document thumbnails carry the icon of the app that opens them. Opening an item with an app shows no message, as in Windows, and other messages hide once the pointer leaves them. New folder with selection, Sharper text and custom Service actions are new."
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
