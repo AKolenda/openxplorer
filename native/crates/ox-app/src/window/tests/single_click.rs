@@ -432,3 +432,78 @@ fn pointing_with_ctrl_or_shift_extends_the_selection_in_gallery() {
     );
     pointer.move_to(720, 500);
 }
+
+/// With single-click on, in Large icons, a click on the blank space beside
+/// an icon's box and then a quick click just inside the box, close enough
+/// for GTK to count it as the second click of a double-click, opens the
+/// item: the first click was on no item.
+///
+/// parity: SEL-018
+#[gtk::test]
+fn a_quick_click_on_an_icon_after_one_beside_it_opens_it() {
+    let fixture = Fixture::standard();
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    single_click(&test, PreferencesUpdate::default());
+    test.activate("view", Some("large"));
+    let view = test.window.folder_pane().input_widget();
+    let owners = test.window.folder_pane().owners();
+    wait_until("the icons to be laid out", || {
+        [0, 1].iter().all(|position| {
+            owners
+                .file_cell_at(*position, &view)
+                .is_some_and(|cell| cell.width() > 0)
+        })
+    });
+    wait_for_frames(&test.window, 3);
+    let [_, between, _] = super::pointer_feedback::points_round_an_icon(&test, &view);
+    // Large icons leave 8 pixels between boxes: a pixel into the gap, and
+    // two pixels inside the box, well within GTK's double-click distance.
+    let near_box = (between.0 - 3.0, between.1);
+    let inside = (between.0 - 6.0, between.1);
+    assert_eq!(owners.position_at(&view, near_box.0, near_box.1), None);
+    assert_eq!(owners.position_at(&view, inside.0, inside.1), Some(0));
+    let documents = fixture.uri_of("Documents");
+    assert_eq!(test.position_of("Documents"), 0);
+
+    let beside = screen_point(&mut pointer, &view, near_box, PROBE);
+    let on_box = screen_point(&mut pointer, &view, inside, PROBE);
+    pointer.move_to(beside.0, beside.1);
+    pointer.tap(Button::Primary);
+    pointer.move_to(on_box.0, on_box.1);
+    pointer.tap(Button::Primary);
+    wait_until("the click on the box to open it", || {
+        test.window.current_uri().as_deref() == Some(documents.as_str())
+    });
+}
+
+/// With single-click on, two quick Ctrl clicks past the name of an
+/// unselected Details folder select it and open nothing, not even in a
+/// tab: the view's own activation of a double-click is held back.
+///
+/// parity: SEL-018
+#[gtk::test]
+fn a_quick_ctrl_double_click_beside_a_details_name_opens_nothing() {
+    let fixture = Fixture::standard();
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    single_click(&test, PreferencesUpdate::default());
+    test.activate("view", Some("details"));
+    wait_for_frames(&test.window, 3);
+    test.window.folder_model().select_none();
+    let position = test.position_of("Documents");
+    let beside = super::pointer_feedback::beside_name_on_screen(&mut pointer, &test, position);
+    pointer.move_to(beside.0, beside.1);
+    pause();
+    test.window.folder_model().select_none();
+    pointer.hold_key(gdk::Key::Control_L);
+    pointer.double_tap(Button::Primary);
+    pointer.let_go_key(gdk::Key::Control_L);
+    pause();
+    assert_eq!(test.window.tab_count(), 1, "no tab opens");
+    assert_eq!(
+        test.window.current_uri(),
+        Some(fixture.uri()),
+        "the folder stays where it is"
+    );
+}

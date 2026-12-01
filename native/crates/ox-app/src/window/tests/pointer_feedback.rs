@@ -163,7 +163,7 @@ fn a_real_click_anywhere_on_a_details_row_selects_it() {
 
 /// The screen point of the Size column of the row at `position`, past the
 /// end of its name.
-fn beside_name_on_screen(pointer: &mut Pointer, test: &TestWindow, position: u32) -> (i32, i32) {
+pub(super) fn beside_name_on_screen(pointer: &mut Pointer, test: &TestWindow, position: u32) -> (i32, i32) {
     let view = test.window.folder_pane().input_widget();
     let cell = test
         .window
@@ -223,7 +223,7 @@ fn a_real_drag_from_beside_a_details_name_draws_a_band() {
 /// first item's box, between its box and the next one's in the same row,
 /// and under its box in the slot of its row, which reaches lower than a
 /// box with a one-line name.
-fn points_round_an_icon(test: &TestWindow, view: &gtk::Widget) -> [(f64, f64); 3] {
+pub(super) fn points_round_an_icon(test: &TestWindow, view: &gtk::Widget) -> [(f64, f64); 3] {
     let owners = test.window.folder_pane().owners();
     let bounds = |position: u32| {
         let cell = owners.file_cell_at(position, view).expect("the icon is shown");
