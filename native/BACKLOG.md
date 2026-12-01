@@ -43,7 +43,7 @@ is missing.
   2.0.26 stored as their default gives way to thumbnails once, unless it
   was turned off since (`remotePreviewsOffChosen`, VIEW-058).
 - **Pure Windows mode (2026-12-01).** Every difference from Windows 11
-  File Explorer must now be a setting that Behave like Windows Explorer
+  File Explorer must now be a setting that Pure Windows mode
   turns to Windows' value (ui-spec §1.2, rule 2). Differences that predate
   the rule and have no such setting yet are open, for example the
   snapshot-tab marker, the type-to-select text in the status bar, View >

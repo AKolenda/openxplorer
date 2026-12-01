@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! "Behave like Windows Explorer", first on the General page: one switch
+//! "Pure Windows mode", first on the General page: one switch
 //! that sets every setting of [`ox_core::settings::WINDOWS_SETTINGS`] to the value that works
 //! as Windows 11 File Explorer does, and turned off puts the user's
 //! earlier values back ([`ox_core::settings::windows_mode`]).
@@ -23,12 +23,12 @@ use super::SettingsPage;
 
 /// The row's text. Its description is the ⓘ's; the line under the title
 /// is [`explanation`].
-pub(super) const BEHAVE_LIKE_WINDOWS: RowText = RowText {
-    title: "Behave like Windows Explorer",
+pub(super) const PURE_WINDOWS_MODE: RowText = RowText {
+    title: "Pure Windows mode",
     description: "Sets every setting that has a Windows 11 File Explorer behavior to it, all at once. \
                   Each setting still has its own switch. Turning this off puts back the settings you \
                   had before you turned it on.",
-    keywords: "windows explorer mode like windows behave all settings at once master switch file \
+    keywords: "pure windows mode explorer like windows behave all settings at once master switch file \
                explorer 11 defaults compatibility",
 };
 
@@ -66,8 +66,8 @@ pub(super) fn group(page: &SettingsPage) -> SettingsGroup {
 /// The row: its switch, "Custom" before it while a setting differs, and
 /// the line under its title.
 fn row(page: &SettingsPage) -> SettingRow {
-    let row = SettingRow::new(BEHAVE_LIKE_WINDOWS);
-    let details = gettext(BEHAVE_LIKE_WINDOWS.description);
+    let row = SettingRow::new(PURE_WINDOWS_MODE);
+    let details = gettext(PURE_WINDOWS_MODE.description);
     let custom = parts::value_label(&gettext("Custom"));
     custom.set_visible(false);
     row.add_control(&custom, ControlName::OwnLabel);
@@ -128,7 +128,7 @@ mod tests {
     /// any letter case, must have its line in [`WINDOWS_SETTINGS`].
     #[rustfmt::skip]
     const NOT_SET_BY_THE_SWITCH: [(&str, &str); 9] = [
-        ("Behave like Windows Explorer", "the switch itself"),
+        ("Pure Windows mode", "the switch itself"),
         ("Show letters on mapped network folders", "deliberately not part of the switch"),
         ("Icons from Windows icon files", "needs icon files the user supplies; names Windows as a place"),
         ("Windows icon files", "names Windows only as where the icon files come from"),
@@ -174,8 +174,8 @@ mod tests {
     }
 
     /// The guard: a setting whose title names Windows, in any letter
-    /// case, must have its line in [`WINDOWS_SETTINGS`], so "Behave like
-    /// Windows Explorer" sets it too, or be one of the listed exceptions.
+    /// case, must have its line in [`WINDOWS_SETTINGS`], so "Pure Windows
+    /// mode" sets it too, or be one of the listed exceptions.
     /// Every exception and every line names a row that exists.
     ///
     /// parity: SET-020

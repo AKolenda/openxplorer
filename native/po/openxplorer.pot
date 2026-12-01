@@ -5311,10 +5311,6 @@ msgid "appearance layout frame border titlebar title bar desktop native system d
 msgstr ""
 
 #: crates/ox-app/src/settings_page/windows_mode.rs
-msgid "Behave like Windows Explorer"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/windows_mode.rs
 msgid "Custom"
 msgstr ""
 
@@ -5324,6 +5320,10 @@ msgid "Custom: {count} setting was changed since this was turned on."
 msgid_plural "Custom: {count} settings were changed since this was turned on."
 msgstr[0] ""
 msgstr[1] ""
+
+#: crates/ox-app/src/settings_page/windows_mode.rs
+msgid "Pure Windows mode"
+msgstr ""
 
 #: crates/ox-app/src/settings_page/windows_mode.rs
 msgid "Sets every setting that has a Windows 11 File Explorer behavior to it, all at once. Each setting still has its own switch. Turning this off puts back the settings you had before you turned it on."
@@ -5338,7 +5338,7 @@ msgid "Windows Explorer"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/windows_mode.rs
-msgid "windows explorer mode like windows behave all settings at once master switch file explorer 11 defaults compatibility"
+msgid "pure windows mode explorer like windows behave all settings at once master switch file explorer 11 defaults compatibility"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
