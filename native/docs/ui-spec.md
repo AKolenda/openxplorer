@@ -71,8 +71,9 @@ and does not "improve" them away.
    registered (the backlog lists those that are not yet), the mode is 1:1
    with Windows. §1.1's identity and each setting's default stay the app's own
    choice, and the switch is off by default. A difference with no Windows
-   value to turn to, because Linux cannot do what Windows does or the thing is
-   Windows-proprietary (rule 5), is listed here with why:
+   value to turn to, because Linux cannot do what Windows does, the thing is
+   Windows-proprietary (rule 5), or the owner has decided against it for
+   safety, is listed here with why:
    - No Segoe fonts, Segoe Fluent Icons or Explorer artwork ship (rule 5,
      §7): the font stack falls back to Noto Sans where Segoe UI is not
      installed, icons are the bundled Fluent files, and folder and file art
