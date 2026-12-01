@@ -282,10 +282,10 @@ mod tests {
         }
     }
 
-    /// High contrast rings a focused tile or Content row once, on its
-    /// cell: the high-contrast provider outranks the base rule that clears
-    /// the ring of the grid's slot around the cell, so it clears it too,
-    /// after the ring it gives every slot.
+    /// High contrast rings a focused tile, Content row or icon once, on
+    /// its cell or box: the high-contrast provider outranks the base rule
+    /// that clears the ring of the grid's slot around it, so it clears it
+    /// too, after the ring it gives every slot.
     ///
     /// parity: ACC-011, VIEW-071
     #[test]
@@ -295,8 +295,8 @@ mod tests {
             .find("gridview.files > child:focus-visible,")
             .expect("every slot gets the high-contrast ring");
         let cleared = code
-            .find("gridview.files.tiles > child:focus-visible,\ngridview.files.content > child:focus-visible { outline: none; box-shadow: none; }")
-            .expect("Tiles and Content clear the slot's ring");
+            .find("gridview.files.tiles > child:focus-visible,\ngridview.files.content > child:focus-visible,\ngridview.files.icon-groups > child:focus-visible { outline: none; box-shadow: none; }")
+            .expect("Tiles, Content and the icon sizes clear the slot's ring");
         assert!(cleared > generic, "the clearing rule comes after the ring");
         assert!(code.contains("gridview.files.tiles > child:focus-visible > .item-cell:not(.group-slot)"));
     }

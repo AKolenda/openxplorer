@@ -426,19 +426,21 @@ gridview.files.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-acti
   box-shadow: inset 1px -1px @ox_item_focus_outer, inset -1px 0 @ox_item_focus_outer;
 }
 gridview.files > child:focus-visible:not(.renaming) .icon-name > .name-backdrop {
-  box-shadow: inset 2px -2px @ox_item_focus_outer, inset -2px 0 @ox_item_focus_outer,
-    inset 3px -3px @ox_item_focus_inner, inset -3px 0 @ox_item_focus_inner;
+  box-shadow: inset 3px -3px @ox_item_focus_inner, inset -3px 0 @ox_item_focus_inner,
+    inset 2px -2px @ox_item_focus_outer, inset -2px 0 @ox_item_focus_outer;
 }
 /* GTK draws an outline over the box's children, across the name's lines,
-   so the item's ring is open at the bottom while its name shows whole. */
+   so the item's ring is open at the bottom while its name shows whole.
+   GTK draws the last of a box's inset shadows on top, so the ring's outer
+   line comes last. */
 gridview.files.icon-groups.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) > box.whole-name:not(.group-slot) {
   outline: none;
   box-shadow: inset 1px 1px @ox_item_focus_outer, inset -1px 0 @ox_item_focus_outer;
 }
 gridview.files.icon-groups > child:focus-visible > box.whole-name:not(.group-slot) {
   outline: none;
-  box-shadow: inset 2px 2px @ox_item_focus_outer, inset -2px 0 @ox_item_focus_outer,
-    inset 3px 3px @ox_item_focus_inner, inset -3px 0 @ox_item_focus_inner;
+  box-shadow: inset 3px 3px @ox_item_focus_inner, inset -3px 0 @ox_item_focus_inner,
+    inset 2px 2px @ox_item_focus_outer, inset -2px 0 @ox_item_focus_outer;
 }
 
 /* ---- Compact view (Explorer's List layout, VIEW-008) ---- */

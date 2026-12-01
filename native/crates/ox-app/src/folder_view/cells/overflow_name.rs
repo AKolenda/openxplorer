@@ -69,6 +69,11 @@ mod imp {
         /// Whether the grid scrolls the whole name into view once it has
         /// laid the grown row out.
         pub(super) scroll_pending: Cell<bool>,
+        /// What tells the tile its row may have changed (the grid's width,
+        /// its items, the item's position), and the handlers on each.
+        pub(super) row_signals: RefCell<Vec<(glib::WeakRef<glib::Object>, glib::SignalHandlerId)>>,
+        /// Whether the tile looks again at which row it is in, soon.
+        pub(super) row_check_pending: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -189,6 +194,26 @@ fn position_of(widget: &gtk::Widget) -> Option<u32> {
     (position != gtk::INVALID_LIST_POSITION).then_some(position)
 }
 
+/// Puts `grid`'s item widgets back in the order of their items, so a
+/// screen reader meets them in that order again after one was raised:
+/// GTK puts a widget it adds after the one showing the item before it,
+/// wherever that one is, so more than the raised one can be out of place.
+fn put_in_model_order(grid: &gtk::Widget) {
+    let mut items: Vec<(u32, gtk::Widget)> =
+        std::iter::successors(grid.first_child(), WidgetExt::next_sibling)
+            .filter_map(|widget| position_of(&widget).map(|position| (position, widget)))
+            .collect();
+    if items.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+        return;
+    }
+    items.sort_by_key(|(position, _)| *position);
+    let mut previous: Option<gtk::Widget> = None;
+    for (_, widget) in items {
+        widget.insert_after(grid, previous.as_ref());
+        previous = Some(widget);
+    }
+}
+
 glib::wrapper! {
     /// An icon tile's name, which may run below the tile.
     pub(crate) struct OverflowName(ObjectSubclass<imp::OverflowName>)
@@ -227,6 +252,61 @@ impl OverflowName {
         ));
         self.show_whole_name(shows_whole_name(item.state_flags()));
         self.imp().item.replace(Some((item.downgrade(), handler)));
+        self.follow_row(&item);
+    }
+
+    /// Looks again at whether the item is in the last row whenever that
+    /// may change: the grid reflows into other columns when its width
+    /// does, items come or go, or the item moves.
+    fn follow_row(&self, item: &gtk::Widget) {
+        let Some(grid) = item.parent().and_downcast::<gtk::GridView>() else {
+            return;
+        };
+        let mut signals = Vec::new();
+        let frame = self.downgrade();
+        let check = move || {
+            if let Some(frame) = frame.upgrade() {
+                frame.check_row_later();
+            }
+        };
+        if let Some(across) = grid.hadjustment() {
+            let check = check.clone();
+            let handler = across.connect_changed(move |_| check());
+            signals.push((across.upcast::<glib::Object>().downgrade(), handler));
+        }
+        if let Some(model) = grid.model() {
+            let check = check.clone();
+            let handler = model.connect_items_changed(move |_, _, _, _| check());
+            signals.push((model.upcast::<glib::Object>().downgrade(), handler));
+        }
+        let list_item = item
+            .first_child()
+            .and_downcast::<super::FileCell>()
+            .and_then(|cell| cell.imp().list_item.upgrade());
+        if let Some(list_item) = list_item {
+            let handler = list_item.connect_position_notify(move |_| check());
+            signals.push((list_item.upcast::<glib::Object>().downgrade(), handler));
+        }
+        self.imp().row_signals.replace(signals);
+    }
+
+    /// Looks again at which row the item is in once GTK has laid the
+    /// grid out, while its whole name shows.
+    fn check_row_later(&self) {
+        if !self.imp().whole.get() || self.imp().row_check_pending.replace(true) {
+            return;
+        }
+        let frame = self.downgrade();
+        glib::idle_add_local_once(move || {
+            let Some(frame) = frame.upgrade() else {
+                return;
+            };
+            frame.imp().row_check_pending.set(false);
+            let item = frame.item_widget().filter(WidgetExt::is_mapped);
+            if let Some(item) = item.filter(|_| frame.imp().whole.get() && frame.is_mapped()) {
+                frame.grow_in_the_last_row(&item, false);
+            }
+        });
     }
 
     /// Stops following the item, and cuts the name short again.
@@ -234,6 +314,11 @@ impl OverflowName {
         if let Some((item, handler)) = self.imp().item.take() {
             if let Some(item) = item.upgrade() {
                 item.disconnect(handler);
+            }
+        }
+        for (object, handler) in self.imp().row_signals.take() {
+            if let Some(object) = object.upgrade() {
+                object.disconnect(handler);
             }
         }
         self.show_whole_name(false);
@@ -277,21 +362,24 @@ impl OverflowName {
     /// moves last among the grid's, which GTK draws last; GTK places the
     /// items by their positions, whatever the order of the widgets.
     fn restack(&self) {
-        let Some(item) = self.item_widget().filter(WidgetExt::is_mapped) else {
+        let Some(item) = self.item_widget() else {
             return;
         };
-        if self.imp().whole.get() && self.is_mapped() {
+        if self.imp().whole.get() && self.is_mapped() && item.is_mapped() {
             self.raise(&item);
-            self.grow_in_the_last_row(&item);
-        } else {
-            self.lower(&item);
+            self.grow_in_the_last_row(&item, true);
+        } else if self.imp().raised.replace(false) {
+            if let Some(grid) = item.parent() {
+                put_in_model_order(&grid);
+            }
         }
     }
 
     /// Makes the last row as tall as `item`'s whole name, as no items are
-    /// under it and the view would otherwise end before the name does,
-    /// and scrolls the name into view when the keyboard opened it.
-    fn grow_in_the_last_row(&self, item: &gtk::Widget) {
+    /// under it and the view would otherwise end before the name does, or
+    /// any other row as tall as the others again. When the name has just
+    /// opened from the keyboard (`opened`), scrolls it into view.
+    fn grow_in_the_last_row(&self, item: &gtk::Widget, opened: bool) {
         let Some(grid) = item.parent().and_downcast::<gtk::GridView>() else {
             return;
         };
@@ -311,9 +399,12 @@ impl OverflowName {
         let columns = tops.iter().filter(|y| (**y - top).abs() < 1.0).count().max(1);
         let columns = u32::try_from(columns).unwrap_or(u32::MAX);
         if position / columns != (items - 1) / columns {
+            if self.imp().grows.replace(false) {
+                self.queue_resize();
+            }
             return;
         }
-        if item.state_flags().contains(gtk::StateFlags::FOCUS_VISIBLE) {
+        if opened && item.state_flags().contains(gtk::StateFlags::FOCUS_VISIBLE) {
             // Once the grid has laid the grown row out.
             self.imp().scroll_pending.set(true);
             self.queue_allocate();
@@ -352,25 +443,6 @@ impl OverflowName {
         }
         self.imp().raised.set(true);
         item.insert_before(&grid, None::<&gtk::Widget>);
-    }
-
-    /// Puts `item` back among the grid's widgets in the order of their
-    /// items, before the first that shows a later one, so a screen reader
-    /// meets the items in their order again: GTK may have added or taken
-    /// away widgets around it since it was raised.
-    fn lower(&self, item: &gtk::Widget) {
-        if !self.imp().raised.replace(false) {
-            return;
-        }
-        let (Some(grid), Some(position)) = (item.parent(), position_of(item)) else {
-            return;
-        };
-        let next = std::iter::successors(grid.first_child(), WidgetExt::next_sibling)
-            .filter(|widget| widget != item)
-            .find(|widget| position_of(widget).is_some_and(|other| other > position));
-        if let Some(next) = next {
-            item.insert_before(&grid, Some(&next));
-        }
     }
 
     /// Lays the selection out under the lines of a whole name, `natural`

@@ -59,19 +59,21 @@ gridview.files.icon-groups > child:focus-visible > box:not(.group-slot) {
    name shows, and goes on around the name's lines past it. */
 gridview.files.icon-groups > child:focus-visible > box.whole-name:not(.group-slot) {
   outline: none;
-  box-shadow: inset 2px 2px @ox_text, inset -2px 0 @ox_text, inset 3px 3px @ox_bg, inset -3px 0 @ox_bg;
+  box-shadow: inset 3px 3px @ox_bg, inset -3px 0 @ox_bg, inset 2px 2px @ox_text, inset -2px 0 @ox_text;
 }
 gridview.files > child:focus-visible:not(.renaming) .icon-name > .name-backdrop {
-  box-shadow: inset 2px -2px @ox_text, inset -2px 0 @ox_text, inset 3px -3px @ox_bg, inset -3px 0 @ox_bg;
+  box-shadow: inset 3px -3px @ox_bg, inset -3px 0 @ox_bg, inset 2px -2px @ox_text, inset -2px 0 @ox_text;
 }
 gridview.files .item-cell.heading-row.row-focus.row-start.row-end { box-shadow: inset 0 0 0 1px @ox_text; }
 columnview.files > listview > row.heading-row:focus-within { outline-color: @ox_text; }
 columnview.files > listview > row.heading-row:focus-within > cell > .group-slot .group-header { box-shadow: inset 0 0 0 1px @ox_text; }
-/* Tiles and Content ring the focused item's cell above, not the grid's
-   slot around it: this provider outranks the base rule that clears the
-   slot's ring, so it clears it here too, or the item had two rings. */
+/* Tiles, Content and the icon sizes ring the focused item's cell or box
+   above, not the grid's slot around it: this provider outranks the base
+   rule that clears the slot's ring, so it clears it here too, or the item
+   had two rings, the slot's across an icon's whole name. */
 gridview.files.tiles > child:focus-visible,
-gridview.files.content > child:focus-visible { outline: none; box-shadow: none; }
+gridview.files.content > child:focus-visible,
+gridview.files.icon-groups > child:focus-visible { outline: none; box-shadow: none; }
 popover.ox-menu list > row:focus-visible { box-shadow: inset 0 0 0 2px @ox_focus_outer; }
 
 /* Place glyphs drop their own colours for the text colour, whose contrast
