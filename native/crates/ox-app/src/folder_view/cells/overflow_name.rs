@@ -269,10 +269,12 @@ impl OverflowName {
                 frame.check_row_later();
             }
         };
-        if let Some(across) = grid.hadjustment() {
+        // The width reflows the columns; the height changes once GTK has
+        // laid out items it added, whose widgets may come after the item's.
+        for adjustment in [grid.hadjustment(), grid.vadjustment()].into_iter().flatten() {
             let check = check.clone();
-            let handler = across.connect_changed(move |_| check());
-            signals.push((across.upcast::<glib::Object>().downgrade(), handler));
+            let handler = adjustment.connect_changed(move |_| check());
+            signals.push((adjustment.upcast::<glib::Object>().downgrade(), handler));
         }
         if let Some(model) = grid.model() {
             let check = check.clone();
@@ -291,7 +293,8 @@ impl OverflowName {
     }
 
     /// Looks again at which row the item is in once GTK has laid the
-    /// grid out, while its whole name shows.
+    /// grid out, while its whole name shows, and raises it again over
+    /// widgets GTK has added after it since.
     fn check_row_later(&self) {
         if !self.imp().whole.get() || self.imp().row_check_pending.replace(true) {
             return;
@@ -304,6 +307,7 @@ impl OverflowName {
             frame.imp().row_check_pending.set(false);
             let item = frame.item_widget().filter(WidgetExt::is_mapped);
             if let Some(item) = item.filter(|_| frame.imp().whole.get() && frame.is_mapped()) {
+                frame.raise(&item);
                 frame.grow_in_the_last_row(&item, false);
             }
         });
