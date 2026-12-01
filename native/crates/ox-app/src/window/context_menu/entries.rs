@@ -286,7 +286,8 @@ fn favorite_item(facts: &ItemFacts) -> Option<MenuEntry> {
 /// Compare files for two files and Show target for a link (CMD-030).
 /// Without the app's own commands, a link offers Windows' "Open file
 /// location" of a shortcut, which does the same, unless it is a search
-/// result, which offers its own Open file location already.
+/// result, whose one Open file location goes to the target then
+/// ([`file_location_items`]).
 fn other_open_items(facts: &ItemFacts) -> Vec<MenuEntry> {
     let mut entries = Vec::new();
     if facts.own_commands && facts.comparison == Comparison::TwoFiles {
@@ -321,7 +322,8 @@ fn other_open_items(facts: &ItemFacts) -> Vec<MenuEntry> {
 /// Open file location for a search result or a Recent row, which stand for
 /// a file elsewhere (SRCH-015), also in a new tab or window (SRCH-016):
 /// right after Open, where Windows lists it. Without the app's own
-/// commands, Open file location alone, as Windows lists it.
+/// commands, Open file location alone, as Windows lists it, which for a
+/// link is its Show target, as a Windows shortcut's is.
 fn file_location_items(facts: &ItemFacts) -> Vec<MenuEntry> {
     let mut entries = Vec::new();
     if facts.has_file_location {
@@ -340,6 +342,11 @@ fn file_location_items(facts: &ItemFacts) -> Vec<MenuEntry> {
         ];
         let shown = if facts.own_commands { locations.len() } else { 1 };
         for (label, glyph, action) in locations.into_iter().take(shown) {
+            let action = if !facts.own_commands && facts.is_symlink {
+                WindowAction::ShowTarget
+            } else {
+                action
+            };
             entries.push(for_one_item(item(label, glyph, action), facts, false).into());
         }
     }
@@ -2757,7 +2764,8 @@ mod tests {
     /// With the Settings switch `ownMenuCommands` off, the
     /// item menus in both styles list only Windows 11's commands: Extract
     /// all… without Extract here, one Open file location, a link's "Open
-    /// file location" for Show target, and none of the app's tools; the
+    /// file location" for Show target, also when it is a search result, and
+    /// none of the app's tools; the
     /// folder's menu has no applications and no folder tools.
     ///
     /// parity: CMD-041
@@ -2817,6 +2825,18 @@ mod tests {
         assert_eq!(
             classic[..4],
             ["Open", "Open file location", "Extract all…", "Open with…"]
+        );
+        let location = item_menu(&windows, MenuStyle::Classic)
+            .entries
+            .into_iter()
+            .find_map(|entry| match entry {
+                MenuEntry::Item(item) if item.label == "Open file location" => Some(item.action),
+                _ => None,
+            });
+        assert_eq!(
+            location,
+            Some(MenuAction::Window(WindowAction::ShowTarget)),
+            "a found link's one Open file location goes to its target"
         );
         let link = ItemFacts {
             has_file_location: false,

@@ -122,6 +122,7 @@ fn network_places_open_a_terminal_and_properties_where_they_can() {
 fn a_saved_share_card_opens_removes_and_signs_out() {
     let menu = PlaceMenu::SavedShare {
         uri: "smb://nas/media".into(),
+        mount: None,
     };
     assert_eq!(
         labels(&menu),
@@ -310,8 +311,9 @@ fn a_connected_sftp_folder_can_be_kept_and_disconnected() {
 /// With the Settings switch `ownMenuCommands` off, a
 /// drive's, a share's and a Quick access pin's classic menus list only
 /// Windows 11's commands: Eject and Format… stay; the cache item, Open in
-/// Disks, Safely remove, Sign out of server…, Open folder with… and Edit…
-/// go. A drive that can only be powered off offers that as Eject.
+/// Disks, Safely remove, Sign out of server…, Keep in Network, Open folder
+/// with… and Edit… go. A drive that can only be powered off offers that as
+/// Eject, and a connected saved share's card offers Disconnect.
 ///
 /// parity: CMD-041
 #[test]
@@ -380,6 +382,30 @@ fn without_the_apps_own_commands_place_menus_list_windows_commands_only() {
         _ => None,
     });
     assert_eq!(eject, Some(MenuAction::Window(WindowAction::SafelyRemove)));
+    let browsed = PlaceMenu::Network(NetworkLocation {
+        is_saved: false,
+        ..studio_nas_mapped_drive()
+    });
+    assert!(labels(&browsed).contains(&"Keep in Network".to_owned()));
+    let browsed = labels_of(&browsed.entries(windows));
+    assert!(!browsed.contains(&"Keep in Network".to_owned()), "{browsed:?}");
+    let card = PlaceMenu::SavedShare {
+        uri: "smb://nas/media/2024".into(),
+        mount: Some("smb://nas/media/".into()),
+    };
+    let disconnect = card.entries(windows).into_iter().find_map(|entry| match entry {
+        MenuEntry::Item(item) if item.label == "Disconnect" => Some((item.action, item.target)),
+        _ => None,
+    });
+    assert_eq!(
+        disconnect,
+        Some((
+            MenuAction::Window(WindowAction::Disconnect),
+            Some("smb://nas/media/".to_variant())
+        )),
+        "a connected card ends its mount"
+    );
+    assert!(!labels(&card).contains(&"Disconnect".to_owned()));
 }
 
 /// The labels of `entries`, a divider as `-`.
@@ -408,6 +434,7 @@ fn drives_and_shares_offer_to_cache_their_folder() {
     let share = PlaceMenu::Network(studio_nas_mapped_drive());
     let saved = PlaceMenu::SavedShare {
         uri: "smb://nas/media".into(),
+        mount: None,
     };
     let cache = "Cache this folder for search";
 

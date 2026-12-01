@@ -577,6 +577,7 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "Buttons in the right-click menu",
             "Shift+F10 opens the classic menu",
             "Show OpenXplorer's own commands in menus",
+            "Service actions",
             "F6 moves like Windows",
             "Sidebar and column widths"
         ]

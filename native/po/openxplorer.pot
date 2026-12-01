@@ -3259,12 +3259,20 @@ msgstr ""
 msgid "Choose the Windows symbol font"
 msgstr ""
 
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Choose which installed programs and scripts the right-click menu offers under Service actions, or add your own. The classic menu's Configure service actions… opens the same list."
+msgstr ""
+
 #: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/settings_page/indexed_folders/suggestions.rs
 msgid "Clear"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Column header style"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Configure…"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3398,6 +3406,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Right-click menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/window/service_actions.rs
+msgid "Service actions"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3591,6 +3603,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "selection hover highlight color colour accent tint neutral blue grey file list windows look"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "service actions service menus scripts nautilus kde dolphin programs commands configure enable trust add action right-click context menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -8221,10 +8237,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs
 msgid "Service action failed"
-msgstr ""
-
-#: crates/ox-app/src/window/service_actions.rs
-msgid "Service actions"
 msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs

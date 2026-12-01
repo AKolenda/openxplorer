@@ -299,6 +299,9 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Sharper text",
         // The app's own commands in the menus, off for Windows' (CMD-041).
         "Show OpenXplorer's own commands in menus",
+        // Service actions, also offered while the menus list Windows'
+        // commands only (CMD-041).
+        "Service actions",
     ];
     for title in added_since {
         settings.row(title);

@@ -114,6 +114,15 @@ const OWN_MENU_COMMANDS: RowText = RowText {
                items matching rename items windows",
 };
 
+const SERVICE_ACTIONS: RowText = RowText {
+    title: "Service actions",
+    description: "Choose which installed programs and scripts the right-click menu offers under \
+                  Service actions, or add your own. The classic menu's Configure service actions… \
+                  opens the same list.",
+    keywords: "service actions service menus scripts nautilus kde programs commands \
+               configure enable trust add action right-click context menu",
+};
+
 const F6_LIKE_WINDOWS: RowText = RowText {
     title: "F6 moves like Windows",
     description: "When on, F6 moves only between the tabs, the navigation pane, the file list, the \
@@ -819,6 +828,17 @@ fn own_menu_commands_row(page: &SettingsPage) -> SettingRow {
     row
 }
 
+/// "Service actions": Configure… opens the window's Service actions
+/// dialog (`src/window/service_actions.rs`), which the classic menu also
+/// opens while it lists the app's own commands.
+fn service_actions_row() -> SettingRow {
+    let row = SettingRow::new(SERVICE_ACTIONS);
+    let configure = parts::button_with_glyph(&ox_core::i18n::gettext("Configure…"), Icon::Settings);
+    WindowAction::ManageServiceActions.assign_to(&configure);
+    row.add_control(&configure, ControlName::OwnLabel);
+    row
+}
+
 /// "F6 moves like Windows": the switch saves the choice, which F6 reads
 /// each time it moves the keyboard (`src/window/focus_regions.rs`).
 fn f6_like_windows_row(page: &SettingsPage) -> SettingRow {
@@ -1031,6 +1051,7 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
     group.add_row(&menu_buttons_row(page));
     group.add_row(&shift_f10_row(page));
     group.add_row(&own_menu_commands_row(page));
+    group.add_row(&service_actions_row());
     group.add_row(&f6_like_windows_row(page));
     let row = SettingRow::new(PANE_WIDTHS);
     let reset = parts::button_with_glyph(&ox_core::i18n::gettext("Reset"), Icon::ArrowClockwise);

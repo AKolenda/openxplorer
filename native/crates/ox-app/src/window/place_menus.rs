@@ -19,7 +19,7 @@
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use gtk::{gdk, glib, graphene};
+use gtk::{gdk, gio, glib, graphene};
 use ox_core::location::{
     is_device_location, is_remote_location, is_smb_location, is_smb_server, is_smb_share_root,
     RECENT_LOCATIONS_URI, RECENT_URI, TRASH_URI,
@@ -63,6 +63,10 @@ pub(super) enum PlaceMenu {
     SavedShare {
         /// The saved share.
         uri: String,
+        /// The root of the mount that serves it while it is connected,
+        /// which Disconnect ends: the window finds it as the menu opens
+        /// ([`popup_place_menu_in`]).
+        mount: Option<String>,
     },
     /// The sidebar's Recycle Bin (Dolphin's Trash place, SIDE-025).
     RecycleBin {
@@ -399,7 +403,7 @@ fn quick_access_pin_menu(
 /// keeping or removing a share, Sign out for SMB, Disconnect for a
 /// connected SFTP, FTP, WebDAV or NFS place, and Properties of a mount or
 /// a connected share. Without the app's own commands (CMD-041) it has no
-/// cache item and no Sign out of server….
+/// cache item, Keep in Network or Sign out of server….
 fn network_entries(location: &NetworkLocation, facts: PlaceFacts) -> Vec<MenuEntry> {
     let uri = location.uri.as_str();
     let mut entries = vec![
@@ -441,7 +445,9 @@ fn network_entries(location: &NetworkLocation, facts: PlaceFacts) -> Vec<MenuEnt
             WindowAction::RemoveSavedLocation,
             uri,
         ));
-    } else if is_share {
+    } else if is_share && facts.own_commands {
+        // Keeping a browsed share is the app's own (CMD-041): Windows keeps
+        // a share with Map network drive.
         entries.push(item(
             ox_core::i18n::gettext_static("Keep in Network"),
             Icon::Pin,
@@ -625,7 +631,7 @@ impl PlaceMenu {
     fn location(&self) -> Option<&str> {
         match self {
             PlaceMenu::Drive { uri, .. }
-            | PlaceMenu::SavedShare { uri }
+            | PlaceMenu::SavedShare { uri, .. }
             | PlaceMenu::QuickAccessPin { uri, .. } => Some(uri),
             PlaceMenu::Network(location) => Some(&location.uri),
             PlaceMenu::Volume { .. }
@@ -670,7 +676,7 @@ impl PlaceMenu {
                 favorite,
                 recent,
             } => super::home_page::file_menu(uri, *favorite, *recent, MenuStyle::Classic).0,
-            PlaceMenu::SavedShare { uri } => {
+            PlaceMenu::SavedShare { uri, mount } => {
                 let mut entries = vec![
                     item(
                         ox_core::i18n::gettext_static("Open"),
@@ -700,6 +706,15 @@ impl PlaceMenu {
                         Icon::ArrowEject,
                         WindowAction::SignOut,
                         uri,
+                    ));
+                } else if let Some(mount) = mount {
+                    // Without Sign out, a connected share is ended as
+                    // Windows' mapped drive menu ends it (CMD-041).
+                    entries.push(item(
+                        ox_core::i18n::gettext_static("Disconnect"),
+                        Icon::ArrowEject,
+                        WindowAction::Disconnect,
+                        mount,
                     ));
                 }
                 entries
@@ -774,6 +789,14 @@ pub(super) fn popup_place_menu_in(
             },
             Some(window),
         ) => window.home_recent_menu(uri, *favorite, style),
+        // A saved share's card ends its mount with Disconnect.
+        (PlaceMenu::SavedShare { uri, .. }, Some(window)) => {
+            let share = PlaceMenu::SavedShare {
+                uri: uri.clone(),
+                mount: mount_serving(&window, uri),
+            };
+            share.styled(facts_in(menu, owner), style)
+        }
         _ => menu.styled(facts_in(menu, owner), style),
     };
     if entries.is_empty() {
@@ -900,6 +923,17 @@ fn menu_owner(card: &gtk::Widget) -> gtk::Widget {
 pub(super) fn caching_in(menu: &PlaceMenu, widget: &impl IsA<gtk::Widget>) -> Option<Caching> {
     let window = widget.root().and_downcast::<BrowserWindow>()?;
     window.caching_of(menu.location()?)
+}
+
+/// The root of the network mount that serves `uri`, among those "Disconnect
+/// network drive" lists, or `None` while no mount does.
+fn mount_serving(window: &BrowserWindow, uri: &str) -> Option<String> {
+    let share = gio::File::for_uri(uri);
+    let mut roots = window.network_drives().into_iter().map(|drive| drive.uri);
+    roots.find(|root| {
+        let root = gio::File::for_uri(root);
+        share.equal(&root) || share.has_prefix(&root)
+    })
 }
 
 /// What the window of `widget` knows of the place of `menu`: whether it
