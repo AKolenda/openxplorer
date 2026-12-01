@@ -437,8 +437,12 @@ pub(in crate::window) struct NetworkDrive {
 
 /// What the "…" menu depends on: where the window is, whether the folder
 /// shown is pinned, what Undo and Redo would do, and the connected
-/// shares.
+/// shares, and whether Settings is listed.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one independent fact the menu reads, not a state"
+)]
 pub(in crate::window) struct MoreMenuState {
     /// Where the window is.
     pub place: MorePlace,
@@ -453,6 +457,9 @@ pub(in crate::window) struct MoreMenuState {
     /// Whether the desktop has a system information app for This PC's
     /// Properties to open.
     pub system_information: bool,
+    /// Whether Settings is listed after Options, while Settings hides the
+    /// command bar's gear, so Settings stays a click away.
+    pub settings_item: bool,
 }
 
 impl Default for MoreMenuState {
@@ -465,6 +472,7 @@ impl Default for MoreMenuState {
             can_redo: false,
             network_drives: Vec::new(),
             system_information: false,
+            settings_item: false,
         }
     }
 }
@@ -547,6 +555,15 @@ pub(super) fn more_menu(state: &MoreMenuState) -> Vec<MenuEntry> {
         Icon::Options24,
         WindowAction::FolderOptions,
     ));
+    // Windows 11's command bar has no gear; without it, Settings (and
+    // Pure Windows mode in it) stays a click away here.
+    if state.settings_item {
+        entries.push(item(
+            &gettext("OpenXplorer settings"),
+            Icon::Settings,
+            WindowAction::Settings,
+        ));
+    }
     entries
 }
 
@@ -661,14 +678,29 @@ mod tests {
     }
 
     /// Folder Options is "…" > Options, as in Windows 11, and the View
-    /// menu no longer opens Dolphin's display style dialog.
+    /// menu no longer opens Dolphin's display style dialog. Settings
+    /// follows Options only while the command bar has no gear.
     ///
-    /// parity: VIEW-020
+    /// parity: VIEW-020, CMD-007
     #[test]
     fn options_in_the_more_menu_opens_folder_options() {
         assert_eq!(
             labels_running(&more_menu(&MoreMenuState::default()), WindowAction::FolderOptions),
             ["Options"]
+        );
+        assert!(labels_running(&more_menu(&MoreMenuState::default()), WindowAction::Settings).is_empty());
+        let without_gear = MoreMenuState {
+            settings_item: true,
+            ..MoreMenuState::default()
+        };
+        let entries = more_menu(&without_gear);
+        assert_eq!(
+            labels_running(&entries, WindowAction::Settings),
+            ["OpenXplorer settings"]
+        );
+        assert!(
+            matches!(entries.last(), Some(MenuEntry::Item(item)) if item.action == MenuAction::Window(WindowAction::Settings)),
+            "after Options"
         );
         assert!(labels_running(&view_menu(), WindowAction::FolderOptions).is_empty());
         let view_labels: Vec<String> = view_menu()

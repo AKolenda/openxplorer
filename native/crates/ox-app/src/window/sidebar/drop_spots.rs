@@ -113,6 +113,16 @@ impl Sidebar {
         if uri == RECENT_URI {
             return None;
         }
+        // Windows 11's pane keeps no row to drop on while Quick access has
+        // no pins (SIDE-034): the bottom quarter of the row above, Gallery,
+        // pins, with the accent line under it.
+        if pin && entry.section == Section::Home && self.pins_go_after(index) {
+            let bounds = row.compute_bounds(self.list())?;
+            let bottom = f64::from(bounds.y() + bounds.height());
+            if y >= bottom - f64::from(bounds.height()) * PIN_EDGE {
+                return Some(SidebarDropSpot::Pin { index, before: None });
+            }
+        }
         if entry.section != Section::QuickAccess || !pin {
             return Some(SidebarDropSpot::Folder {
                 index,
@@ -145,6 +155,20 @@ impl Sidebar {
             },
             None => SidebarDropSpot::Pin { index, before: None },
         })
+    }
+
+    /// Whether new pins would go right after the row at `index`: it is the
+    /// last row before Quick access, which has no pins and no "Pin to
+    /// Quick access" row to drop on.
+    fn pins_go_after(&self, index: i32) -> bool {
+        let entries = self.imp().entries.borrow();
+        let next = usize::try_from(index + 1).ok().and_then(|next| entries.get(next));
+        let is_last_before = next.is_some_and(|next| next.section != Section::Home);
+        let has_drop_row = entries.iter().any(|entry| {
+            entry.section == Section::QuickAccess
+                && matches!(entry.target, RowTarget::Location(_) | RowTarget::PinDropTail)
+        });
+        is_last_before && !has_drop_row
     }
 
     /// The location of the Quick access row at `index`, if it is one.

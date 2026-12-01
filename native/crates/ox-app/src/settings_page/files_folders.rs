@@ -53,6 +53,13 @@ const HIDE_EXTENSIONS: RowText = RowText {
     keywords: "show file name extensions file extensions suffix type known types folder options",
 };
 
+const LOCK_EMBLEMS: RowText = RowText {
+    title: "Mark items you can't change with a lock",
+    description: "Files and folders you can't change show a small lock on their icon. Off, they look \
+                  like any other item, as in Windows 11.",
+    keywords: "lock emblem overlay read-only readonly permissions write protected icon badge windows",
+};
+
 const FOLDER_OPTIONS: RowText = RowText {
     title: "Folder Options",
     description: "The rest of File Explorer's folder options: browsing folders in one window or \
@@ -241,9 +248,10 @@ pub(super) fn compact_view_row(page: &SettingsPage) -> SettingRow {
     row
 }
 
-/// "Remember each folder's view settings", the hidden files and the file
-/// name extensions, which Folder Options, View > Show and Ctrl+H change
-/// too, and the row that opens Folder Options for the rest of its options.
+/// "Remember each folder's view settings", the hidden files, the file
+/// name extensions, which Folder Options, View > Show and Ctrl+H change,
+/// the lock on items the user cannot change, and the row that opens
+/// Folder Options for the rest of its options.
 fn folder_views_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Folder views"));
     let rows = [
@@ -273,6 +281,16 @@ fn folder_views_group(page: &SettingsPage) -> SettingsGroup {
                 read: |preferences| !preferences.show_extensions,
                 write: |hidden| PreferencesUpdate {
                     show_extensions: Some(!hidden),
+                    ..PreferencesUpdate::default()
+                },
+            },
+        ),
+        (
+            LOCK_EMBLEMS,
+            PreferenceBinding {
+                read: |preferences| preferences.lock_emblems,
+                write: |on| PreferencesUpdate {
+                    lock_emblems: Some(on),
                     ..PreferencesUpdate::default()
                 },
             },

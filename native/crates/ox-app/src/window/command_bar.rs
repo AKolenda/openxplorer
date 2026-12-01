@@ -652,6 +652,17 @@ impl CommandBar {
         WindowAction::Settings.assign_to(settings);
     }
 
+    /// Shows the gear, or hides it as Windows 11's command bar has none.
+    pub(super) fn show_settings_button(&self, shown: bool) {
+        self.imp().settings_button.set_visible(shown);
+    }
+
+    /// Whether the gear shows, for tests.
+    #[cfg(test)]
+    pub(super) fn shows_settings_button(&self) -> bool {
+        self.imp().settings_button.is_visible()
+    }
+
     /// The pane glyph and the `win.details-pane` toggle; a compact window
     /// hides the button.
     fn finish_details_toggle(&self) {

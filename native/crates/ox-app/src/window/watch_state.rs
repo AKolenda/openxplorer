@@ -3,7 +3,9 @@
 //! (VIEW-056). A folder GIO cannot monitor, such as an SMB share through
 //! `GVfs`, is listed again every network refresh interval of Settings
 //! (30 seconds, 1 minute or 5 minutes) instead, and the status bar says
-//! "Not updated live", its tooltip how often the folder is checked.
+//! "Not updated live", its tooltip how often the folder is checked, while
+//! Settings › Appearance's "Show more in the status bar" is on, as it is
+//! by default; Windows 11's status bar says nothing.
 //! Background tabs keep their changes for when they are shown, as before
 //! (TAB-056).
 
@@ -53,6 +55,7 @@ impl BrowserWindow {
             let watch = session.active().and_then(|tab| tab.watch.as_ref());
             watch.is_some_and(|watch| !watch.is_live())
         };
+        let unwatched = unwatched && self.context().settings_data().preferences.status_bar_notes;
         let interval = unwatched.then(|| interval_text(self.fallback_seconds()));
         self.status_bar().show_unwatched(interval.as_deref());
     }

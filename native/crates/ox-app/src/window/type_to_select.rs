@@ -141,7 +141,11 @@ impl BrowserWindow {
         } else {
             TypeaheadMatch::Missed
         };
-        self.status_bar().show_typeahead_hint(&hint, outcome);
+        // Windows 11's status bar shows nothing of what is typed; Settings ›
+        // Appearance's "Show more in the status bar" adds it.
+        if self.context().settings_data().preferences.status_bar_notes {
+            self.status_bar().show_typeahead_hint(&hint, outcome);
+        }
         self.restart_typeahead_timer();
     }
 

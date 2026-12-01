@@ -3216,11 +3216,15 @@ msgid "update version release upgrade software updates install restart flatpak"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "A tab inside a snapshot gets an amber edge and a Previous version badge, and a banner under the command bar gives its date. Off, the snapshot looks like any folder, as in Windows 11. It stays read-only either way."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Adds Move tab to new window, Move tab to window… and Open windows… to the menu you get when you right-click a tab. Off, the tab menu looks like Windows 11's."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "Adds Recent files, Recent locations, the Recycle Bin and a bar under each drive that shows how full it is. Off, the navigation pane looks like Windows 11's."
+msgid "Adds Recent files, Recent locations, the Recycle Bin, saved searches, a Pin to Quick access row while Quick access is empty, and a bar under each drive that shows how full it is. Off, the navigation pane looks like Windows 11's: saved searches are listed with the pinned folders."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3337,6 +3341,10 @@ msgid "Lists Recent files in the navigation pane while it shows more items. Off,
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Mark tabs that show a previous version"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Name column starts at Windows' width (256 px)"
 msgstr ""
 
@@ -3409,6 +3417,10 @@ msgid "Show Recent files in the navigation pane"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Show a Places button while the navigation pane is hidden"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Show a line under column titles"
 msgstr ""
 
@@ -3417,11 +3429,19 @@ msgid "Show letters on mapped network folders"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Show more in the status bar"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Show more items in the navigation pane"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Show more items in the tab menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Show the Settings button in the command bar"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3458,6 +3478,14 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "The chosen files have none of these icons, so OpenXplorer's own are shown"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "The gear at the right of the command bar opens Settings. Off, the command bar looks like Windows 11's, and See more (…) lists OpenXplorer settings after Options. Ctrl+, opens Settings either way."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "The status bar shows the letters you type to pick an item, and says Not updated live in a folder that doesn't show changes as they happen, such as some network shares. Off, it shows only what Windows 11's does."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3502,6 +3530,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Windows symbol font"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "With the navigation pane off, a Places button after Up and Refresh lists the same places. Off, nothing takes the pane's place, as in Windows 11; View > Show > Navigation pane brings it back."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -3562,7 +3594,15 @@ msgid "name column width wide fill details view selection row windows 256"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "navigation pane sidebar recent files locations recycle bin trash drive space capacity usage bar extra more rows windows"
+msgid "navigation pane sidebar recent files locations recycle bin trash drive space capacity usage bar extra more rows saved searches pin quick access drop windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "places button navigation pane sidebar hidden off f9 folder list menu toolbar windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "previous version versions snapshot snapshots tab badge banner amber read-only restore backup windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3582,11 +3622,19 @@ msgid "selection hover highlight color colour accent tint neutral blue grey file
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "settings button gear cog command bar toolbar see more options preferences ctrl comma windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "sharp sharper crisp blurry fuzzy soft font text hinting antialiasing smoothing rendering pixels thunar gtk3"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "shift f10 keyboard key context menu right-click classic windows 10 11 compact show more options"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "status bar type to select typed letters typing find item not updated live notes hint windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -4380,6 +4428,10 @@ msgstr ""
 msgid "Expandable folders in Details"
 msgstr ""
 
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Files and folders you can't change show a small lock on their icon. Off, they look like any other item, as in Windows 11."
+msgstr ""
+
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Folder Options"
 msgstr ""
@@ -4414,6 +4466,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Items whose names start with a dot show in every folder. Ctrl+H, View > Show > Hidden items and Folder Options change it too."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Mark items you can't change with a lock"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4561,6 +4617,10 @@ msgid "folder options file explorer options folder and search options open each 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "lock emblem overlay read-only readonly permissions write protected icon badge windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "paste picture image screenshot clipboard png new file ctrl+v save"
 msgstr ""
 
@@ -4621,6 +4681,10 @@ msgid "“Notes.txt” shows as “Notes”, as in Windows. View > Show > File n
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
+msgid "A double-click on a tab opens a copy of it right after it, as Duplicate tab does. Off, a double-click on a tab does nothing, as in Windows 11."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/general.rs
 msgid "Address bar"
 msgstr ""
 
@@ -4634,6 +4698,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs crates/ox-app/src/window/folder_options.rs
 msgid "Display the full path in the title bar"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/general.rs
+msgid "Double-click a tab to duplicate it"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
@@ -4754,6 +4822,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
 msgid "detach drag separate window merge move tab to window"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/general.rs
+msgid "double click tab duplicate copy clone tab bar mouse windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
@@ -5983,6 +6055,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/command_bar/menus.rs
 msgid "No network drive is connected."
+msgstr ""
+
+#: crates/ox-app/src/window/command_bar/menus.rs
+msgid "OpenXplorer settings"
 msgstr ""
 
 #: crates/ox-app/src/window/command_bar/menus.rs

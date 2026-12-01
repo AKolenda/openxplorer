@@ -297,6 +297,13 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Import settings",
         // Text hinted to whole pixels (LOOK-032).
         "Sharper text",
+        // The app's own extras, each off in Pure Windows mode (SET-020).
+        "Double-click a tab to duplicate it",
+        "Show a Places button while the navigation pane is hidden",
+        "Mark tabs that show a previous version",
+        "Show the Settings button in the command bar",
+        "Show more in the status bar",
+        "Mark items you can't change with a lock",
     ];
     for title in added_since {
         settings.row(title);

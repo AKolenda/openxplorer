@@ -211,18 +211,20 @@ impl BrowserWindow {
         let places = self.places();
         let searches = self.context().saved_searches();
         let computers = self.network_computers(&places);
+        // Windows 11's navigation pane has neither capacity bars nor
+        // Recent files, Recent locations and the Recycle Bin, saved
+        // searches of their own or a "Pin to Quick access" row; Settings'
+        // "Show more items in the navigation pane" adds them (SIDE-034).
+        let preferences = self.context().settings_data().preferences;
+        let more_items = preferences.more_navigation_pane_items;
         let mut entries = sidebar::sidebar_entries(
             &places,
             &computers,
             &searches,
             &self.imp().locations.borrow(),
-            self.context().settings_data().preferences.home_quick_access,
+            preferences.home_quick_access,
+            more_items,
         );
-        // Windows 11's navigation pane has neither capacity bars nor
-        // Recent files, Recent locations and the Recycle Bin; Settings'
-        // "Show more items in the navigation pane" adds them (SIDE-034).
-        let preferences = self.context().settings_data().preferences;
-        let more_items = preferences.more_navigation_pane_items;
         if more_items {
             // Recent files hides while the desktop remembers no history
             // (SAFE-022), as in Nautilus, and while Settings' "Show Recent
@@ -252,8 +254,12 @@ impl BrowserWindow {
         self.follow_column_header_style_preference();
         self.follow_column_title_line_preference();
         self.follow_name_column_preference();
+        self.follow_places_button_preference();
+        self.follow_settings_button_preference();
         self.render_title();
         self.render_tabs();
+        self.show_snapshot_banner();
+        self.show_watch_state();
         self.update_details_pane();
         self.update_index_candidates(&places.quick_access);
         self.remember_more_menu_places(&places);

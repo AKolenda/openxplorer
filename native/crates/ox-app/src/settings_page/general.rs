@@ -45,6 +45,13 @@ const NEW_TAB_POSITIONS: [Choice<bool>; 2] = [
     },
 ];
 
+const DUPLICATE_ON_DOUBLE_CLICK: RowText = RowText {
+    title: "Double-click a tab to duplicate it",
+    description: "A double-click on a tab opens a copy of it right after it, as Duplicate tab does. \
+                  Off, a double-click on a tab does nothing, as in Windows 11.",
+    keywords: "double click tab duplicate copy clone tab bar mouse windows",
+};
+
 const BEGIN_SPLIT: RowText = RowText {
     title: "Open new windows in split view",
     description: "New windows show two folders side by side. View > Split view splits or unsplits a tab.",
@@ -172,6 +179,16 @@ fn windows_group(page: &SettingsPage) -> SettingsGroup {
         ControlName::RowTitle,
     );
     group.add_row(&new_tabs);
+    let duplicate = SettingRow::new(DUPLICATE_ON_DOUBLE_CLICK);
+    let on_double_click = PreferenceBinding {
+        read: |preferences| preferences.double_click_duplicates_tab,
+        write: |on| PreferencesUpdate {
+            double_click_duplicates_tab: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    duplicate.add_control(&page.preference_switch(on_double_click), ControlName::RowTitle);
+    group.add_row(&duplicate);
     let external = SettingRow::new(EXTERNAL_FOLDERS);
     let in_new_window = PreferenceBinding {
         read: |preferences| preferences.external_folders_in_new_window,
