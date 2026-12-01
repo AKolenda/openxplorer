@@ -322,7 +322,7 @@ pub struct Preferences {
     /// they show as "Projects" wherever they are named, and Map network
     /// drive asks for no letter. The letter stays in the saved label, so
     /// typing `Z:` in the address bar keeps working. Not one of the
-    /// settings "Behave like Windows Explorer" sets: on Linux the letter
+    /// settings "Pure Windows mode" sets: on Linux the letter
     /// is only a label. Stored as `showDriveLetters`, only when off.
     #[serde(rename = "showDriveLetters", skip_serializing_if = "is_true")]
     pub show_drive_letters: bool,
@@ -734,7 +734,7 @@ pub struct Preferences {
     /// fit, VIEW-072). Stored as `ctrlPlusMinusTextSize`, only when off.
     #[serde(rename = "ctrlPlusMinusTextSize", skip_serializing_if = "is_true")]
     pub ctrl_plus_minus_text_size: bool,
-    /// Settings > General > "Behave like Windows Explorer" is on
+    /// Settings > General > "Pure Windows mode" is on
     /// ([`windows_mode`]): what each of its settings was before it was
     /// turned on, by key, which turning it off puts back. Off by default,
     /// so stored as `behaveLikeWindows` only when on.
@@ -976,7 +976,7 @@ impl Preferences {
     /// picture pasted as a file (CLIP-015) and the paths copied as text
     /// (CLIP-004).
     /// Also whether Ctrl+plus and Ctrl+minus change the text size, and
-    /// "Behave like Windows Explorer"'s earlier values, which set these
+    /// "Pure Windows mode"'s earlier values, which set these
     /// among others.
     fn apply_clipboard_options(&mut self, update: &PreferencesUpdate) {
         replace_if_some(&mut self.paste_pictures_as_files, update.paste_pictures_as_files);
@@ -1546,7 +1546,7 @@ pub struct PreferencesUpdate {
     pub ask_for_star: Option<bool>,
     /// See [`Preferences::ctrl_plus_minus_text_size`].
     pub ctrl_plus_minus_text_size: Option<bool>,
-    /// Turns "Behave like Windows Explorer" on with the earlier values, or
+    /// Turns "Pure Windows mode" on with the earlier values, or
     /// off; see [`Preferences::windows_mode_before`].
     pub windows_mode: Option<windows_mode::WindowsModeChange>,
     /// Replaces the shared display style.

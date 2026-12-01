@@ -64,8 +64,8 @@ and does not "improve" them away.
    File Explorer, a gain or a feature Windows lacks included, is a setting
    whose Windows value is a line of `WINDOWS_SETTINGS`
    (`native/crates/ox-core/src/settings/windows_mode.rs`); for a feature
-   Windows lacks, that value is off or hidden. Settings → General → Behave
-   like Windows Explorer, the pure Windows mode, sets every registered setting
+   Windows lacks, that value is off or hidden. Settings → General → Pure
+   Windows mode sets every registered setting
    to its Windows value at once; it reads Custom while one of them differs,
    and turned off it puts the earlier values back. Once every difference is
    registered (the backlog lists those that are not yet), the mode is 1:1

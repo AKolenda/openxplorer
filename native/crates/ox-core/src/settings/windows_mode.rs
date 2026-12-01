@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! "Behave like Windows Explorer": one switch that sets every setting
+//! "Pure Windows mode": one switch that sets every setting
 //! whose default is the app's own choice to the value that makes it work
 //! as Windows 11 File Explorer does.
 //!

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! "Behave like Windows Explorer": the switch first on the General page
+//! "Pure Windows mode": the switch first on the General page
 //! sets every setting of the registry at once, each setting's own row
 //! shows the change, a row changed on its own marks the switch Custom,
 //! and turning it off puts the earlier settings back.
@@ -10,7 +10,7 @@ use ox_core::settings::{windows_mode, Preferences, WindowsMode, WINDOWS_SETTINGS
 use super::{switch_of, SettingsTest};
 use crate::settings_page::choice_list::ChoiceList;
 use crate::settings_page::row::SettingRow;
-use crate::settings_page::windows_mode::BEHAVE_LIKE_WINDOWS;
+use crate::settings_page::windows_mode::PURE_WINDOWS_MODE;
 use crate::test_support::harness::wait_until;
 
 /// What a row's control shows: a switch's state, or a drop-down's choice.
@@ -55,7 +55,7 @@ fn shows_custom(row: &SettingRow) -> bool {
 #[gtk::test]
 fn on_sets_every_row_custom_follows_a_change_and_off_restores() {
     let settings = SettingsTest::open();
-    let master = settings.row(BEHAVE_LIKE_WINDOWS.title);
+    let master = settings.row(PURE_WINDOWS_MODE.title);
     let switch = switch_of(&master);
     let before: Preferences = settings.saved_preferences();
     let shown_before = shown_values(&settings);
