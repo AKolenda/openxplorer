@@ -242,6 +242,24 @@ impl Dialog {
         Self::message_box_with(parent, title, message, crate::icons::Icon::WarningColor32)
     }
 
+    /// [`Self::message_box`] whose icon is `role`'s picture from the
+    /// Windows icon files the user chose, while they give it, else the
+    /// warning: Windows' delete confirmation shows shell32's page with a
+    /// red cross.
+    pub(crate) fn message_box_showing(
+        parent: &impl IsA<gtk::Window>,
+        title: &str,
+        message: &str,
+        role: ox_core::windows_icons::IconRole,
+    ) -> Self {
+        let dialog = Self::message_box(parent, title, message);
+        dialog
+            .imp()
+            .frame
+            .show_message_role(role, crate::icons::Icon::WarningColor32);
+        dialog
+    }
+
     /// [`Self::message_box`] with the error icon, Windows' red circle, as
     /// File Explorer's box that says a typed address was not found.
     pub(crate) fn error_box(parent: &impl IsA<gtk::Window>, title: &str, message: &str) -> Self {

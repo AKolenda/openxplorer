@@ -127,6 +127,8 @@ pub(crate) fn role_of(art: Art) -> Option<IconRole> {
         Art::Glyph(Icon::Laptop) | Art::TintedGlyph(Icon::Laptop, Tint::ThisPc) => IconRole::ThisPc,
         Art::Glyph(Icon::Organization) | Art::TintedGlyph(Icon::Organization, _) => IconRole::Network,
         Art::Glyph(Icon::Settings) => IconRole::Settings,
+        // A phone or other portable device This PC lists.
+        Art::Glyph(Icon::Phone) => IconRole::PortableDevice,
         Art::TintedGlyph(_, Tint::KnownFolder(folder)) => known_folder_role(folder)?,
         Art::Network(network) => network_role(network)?,
         // File icons' document with a zipper has no Windows picture.
@@ -371,12 +373,27 @@ fn redraw_role_image(image: &gtk::Image) {
 
 /// Shows `role` in `image`, or `fallback` when there is no texture for it.
 fn show_role(image: &gtk::Image, role: Option<IconRole>, fallback: Icon, size: i32) {
-    match role.and_then(|role| texture_of(role, size, image.scale_factor())) {
-        Some(texture) => {
+    let picture = |role: IconRole| {
+        let pixels = picture_size(role, size);
+        texture_of(role, pixels, image.scale_factor()).map(|texture| (texture, pixels))
+    };
+    match role.and_then(picture) {
+        Some((texture, pixels)) => {
+            image.remove_css_class(super::EXPLORER_CLASS);
             image.set_paintable(Some(&texture));
-            image.set_pixel_size(size);
+            image.set_pixel_size(pixels);
         }
         None => super::set_icon(image, fallback, size),
+    }
+}
+
+/// The size `role`'s picture is drawn at in an image of `size` pixels:
+/// the status bar's view toggles at Windows' 16 pixels (ref-01) in the
+/// app's 18-pixel glyph square, every other role at `size`.
+const fn picture_size(role: IconRole, size: i32) -> i32 {
+    match role {
+        IconRole::StatusBarDetails | IconRole::StatusBarLargeIcons => 16,
+        _ => size,
     }
 }
 
@@ -406,7 +423,23 @@ fn redraw_all() {
     // The same icons' other source, File icons (LOOK-029), counts the
     // change too, so folder views that follow its generation draw again.
     super::file_icons::count_new_generation();
-    let (art_images, role_images, status) = STATE.with_borrow(|state| {
+    redraw_art_images();
+    let status = STATE.with_borrow(|state| state.status);
+    let followers = STATE.with_borrow_mut(|state| std::mem::take(&mut state.status_followers));
+    let kept: Vec<StatusFollower> = followers
+        .into_iter()
+        .filter(|follower| follower(status))
+        .collect();
+    STATE.with_borrow_mut(|state| {
+        let added = std::mem::replace(&mut state.status_followers, kept);
+        state.status_followers.extend(added);
+    });
+}
+
+/// Draws every art image and role image again, for a change of the
+/// Windows icon files, the symbol font or Windows Explorer's icons folder.
+pub(crate) fn redraw_art_images() {
+    let (art_images, role_images) = STATE.with_borrow(|state| {
         let art_images: Vec<ArtImage> = state
             .art_images
             .iter()
@@ -417,7 +450,7 @@ fn redraw_all() {
             .iter()
             .filter_map(|kept| Some((kept.image.upgrade()?, kept.role, kept.fallback, kept.size)))
             .collect();
-        (art_images, role_images, state.status)
+        (art_images, role_images)
     });
     for image in art_images {
         image.redraw();
@@ -425,15 +458,6 @@ fn redraw_all() {
     for (image, role, fallback, size) in role_images {
         show_role(&image, role, fallback, size);
     }
-    let followers = STATE.with_borrow_mut(|state| std::mem::take(&mut state.status_followers));
-    let kept: Vec<StatusFollower> = followers
-        .into_iter()
-        .filter(|follower| follower(status))
-        .collect();
-    STATE.with_borrow_mut(|state| {
-        let added = std::mem::replace(&mut state.status_followers, kept);
-        state.status_followers.extend(added);
-    });
 }
 
 /// Waits until the chosen files were read, for tests.

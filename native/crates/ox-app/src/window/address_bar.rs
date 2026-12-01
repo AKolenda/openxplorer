@@ -187,7 +187,14 @@ impl AddressBar {
     /// actions, and the crumbs' click handling.
     fn finish_template(&self) {
         let imp = self.imp();
-        icons::set_icon(&imp.icon, Icon::FileFolder, ICON_SIZE);
+        // Windows Explorer's own picture of the root, from the folder the
+        // user chose, when there is one (LOOK-034).
+        icons::set_icon_at(
+            &imp.icon,
+            Icon::FileFolder,
+            ICON_SIZE,
+            icons::explorer_icons::Spot::AddressRoot,
+        );
         let chevron = icons::image(Icon::ChevronDown16, CHEVRON_GLYPH);
         imp.edit_button.set_child(Some(&chevron));
         WindowAction::AddressHistory.assign_to(&*imp.edit_button);
@@ -261,12 +268,19 @@ impl AddressBar {
         self.add_controller(click);
     }
 
-    /// The X that empties the address while it is edited. The keyboard
-    /// stays in the address.
+    /// The X that empties the address while it is edited: Windows
+    /// Explorer's own close picture from the folder the user chose, when
+    /// there is one, else the bundled dismiss glyph. The keyboard stays in
+    /// the address.
     fn add_clear_button(&self) {
         let imp = self.imp();
         let image = gtk::Image::new();
-        icons::set_icon(&image, Icon::Dismiss, CLEAR_GLYPH);
+        icons::set_icon_at(
+            &image,
+            Icon::Dismiss,
+            CLEAR_GLYPH,
+            icons::explorer_icons::Spot::Command,
+        );
         imp.clear_button.set_child(Some(&image));
         imp.clear_button.connect_clicked(glib::clone!(
             #[weak(rename_to = bar)]

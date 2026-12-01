@@ -593,6 +593,147 @@ fn send_to_and_share_with_act_on_a_recent_row() {
     assert!(fixture.path("Documents/plan.txt").is_file(), "the file stays");
 }
 
+/// The icon names the images of `menu` draw, strip and rows, leaving out
+/// application icons (which are the applications' own).
+fn menu_icon_names(menu: &MenuPopover) -> Vec<String> {
+    descendants::<gtk::Image>(menu)
+        .into_iter()
+        .filter(gtk::prelude::WidgetExt::is_drawable)
+        .filter_map(|image| image.icon_name().map(|name| name.to_string()))
+        .collect()
+}
+
+/// Each strip button's label and the icon it draws.
+fn menu_strip_icons(menu: &MenuPopover) -> Vec<(String, String)> {
+    descendants::<gtk::Button>(menu)
+        .into_iter()
+        .filter(|button| button.ancestor(gtk::ListBox::static_type()).is_none())
+        .filter_map(|button| {
+            let label = descendants::<gtk::Label>(&button).first()?.text().to_string();
+            let icon = descendants::<gtk::Image>(&button)
+                .first()?
+                .icon_name()?
+                .to_string();
+            Some((label, icon))
+        })
+        .collect()
+}
+
+/// Each row's label and the icon it draws.
+fn menu_row_icons(menu: &MenuPopover) -> Vec<(String, String)> {
+    menu.rows()
+        .iter()
+        .filter_map(|row| {
+            let label = crate::window::menu_popover::row_label(row)?;
+            let icon = descendants::<gtk::Image>(row)
+                .first()
+                .and_then(gtk::Image::icon_name)
+                .map_or_else(|| "(app or none)".to_owned(), |name| name.to_string());
+            Some((label, icon))
+        })
+        .collect()
+}
+
+/// With Windows icon files on and a symbol font chosen, a Recent row's
+/// menu draws its strip's and rows' glyphs from the font, as the file
+/// list's menu does. The font is synthetic, built in the test from the
+/// codepoints Microsoft's table gives those glyphs: since the icons job's
+/// round on the menus' glyphs (icons-command-bar), Open with and Show
+/// more options draw their own, `OpenWith` (E7AC) and `ShowMoreOptions`
+/// (E93A), and Copy as path the file menu's `CopyAsPath` (E62F), as
+/// Windows 11's menus do.
+///
+/// parity: HOME-036, LOOK-031
+#[gtk::test]
+fn a_recent_rows_menu_draws_the_chosen_fonts_glyphs() {
+    use ox_core::settings::PreferencesUpdate;
+    use ox_core::windows_glyphs::synthetic::SyntheticFont;
+
+    use crate::icons::{user_glyphs, Icon};
+
+    let (fixture, test) = recent_home(&["extra_2.txt"]);
+    let icons = [
+        Icon::Copy,
+        Icon::Share,
+        Icon::Open,
+        Icon::Apps,
+        Icon::OpenWith,
+        Icon::ShowMoreOptions,
+        Icon::CopyAsPath,
+        Icon::Folder,
+        Icon::FolderZip,
+        Icon::Dismiss,
+        Icon::Star,
+        Icon::StarFilled,
+        Icon::Info,
+        Icon::Link,
+        Icon::Wrench,
+        Icon::Document,
+        Icon::MoreHorizontal,
+        Icon::ChevronRight16,
+        Icon::Cut,
+        Icon::Rename,
+        Icon::Delete,
+    ];
+    let codepoints: Vec<u32> = icons
+        .iter()
+        .filter_map(|icon| user_glyphs::glyph_of(*icon))
+        .map(|glyph| glyph.codepoint)
+        .collect();
+    let font = fixture.path("SegoeIcons.ttf");
+    std::fs::write(&font, SyntheticFont::with_codepoints(&codepoints).build()).expect("written");
+    test.context.update_preferences(
+        PreferencesUpdate {
+            use_icon_files: Some(true),
+            symbol_font: Some(font.display().to_string()),
+            ..PreferencesUpdate::default()
+        },
+        |result| result.expect("saved"),
+    );
+    wait_until("the font to be read", || {
+        matches!(user_glyphs::status(), user_glyphs::Status::Ready { .. })
+    });
+
+    let mut pointer = Pointer::connect();
+    let menu = recent_row_menu(&mut pointer, &test, "extra_2");
+    let names = menu_icon_names(&menu);
+    let bundled: Vec<&String> = names.iter().filter(|name| !name.starts_with("ox-win-")).collect();
+    let recent_rows = menu_row_icons(&menu);
+    let recent_strip = menu_strip_icons(&menu);
+    menu.popdown();
+    // The file list's menu of the same file, for comparison.
+    test.window
+        .navigate(&fixture.uri_of("Documents"))
+        .expect("Documents");
+    test.wait_for_listing("Documents");
+    super::file_ops_support::select_names(&test, &["extra_2.txt"]);
+    test.window
+        .right_click(test.window.folder_model().selected_positions().first().copied());
+    let file_menu = open_menu(&test);
+    let file_rows = menu_row_icons(&file_menu);
+    let file_strip = menu_strip_icons(&file_menu);
+    file_menu.popdown();
+    assert!(
+        bundled.is_empty(),
+        "Recent's menu keeps bundled icons {bundled:?}"
+    );
+    // A command both menus have draws the same glyph in both; Recent's
+    // Open shows the default application's icon, as Windows' does.
+    for (label, icon) in recent_rows
+        .iter()
+        .chain(&recent_strip)
+        .filter(|(label, _)| label != "Open")
+    {
+        if let Some((_, theirs)) = file_rows
+            .iter()
+            .chain(&file_strip)
+            .find(|(their, _)| their == label)
+        {
+            assert_eq!(icon, theirs, "{label} draws the file menu's glyph");
+        }
+    }
+}
+
 /// The strip's buttons of `menu`, left to right, with their bounds in the
 /// strip, and the strip's width.
 fn strip_layout(menu: &MenuPopover) -> (Vec<gtk::graphene::Rect>, f32) {
