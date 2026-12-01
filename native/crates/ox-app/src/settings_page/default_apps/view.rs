@@ -206,10 +206,13 @@ impl DefaultAppsView {
         let view = self.clone();
         controls.apply_file_dialogs.connect_clicked(move |_| {
             view.run_change(|integration| async move {
-                integration
-                    .apply_file_dialogs()
-                    .await
-                    .map(|message| Some(Toast::Told(message)))
+                integration.apply_file_dialogs().await.map(|(message, done)| {
+                    Some(if done {
+                        Toast::Done(message)
+                    } else {
+                        Toast::Told(message)
+                    })
+                })
             });
         });
         let view = self.clone();

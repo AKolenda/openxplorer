@@ -73,8 +73,9 @@ impl TypedQuery {
     }
 
     /// `text` with `option` written into it, as Windows 11's Search
-    /// options write a choice into the box: in place of the first option
-    /// of its kind typed before, with the others of that kind taken out;
+    /// options write a choice into the box: in place of an option of its
+    /// kind typed before (the first where that reads right), with the
+    /// others of that kind taken out;
     /// with none, at the end, or at the start where the end would make it
     /// a word (after `NOT`, or inside an unfinished quote). A choice with no
     /// text of its own (Any date, or a range typed by hand) only takes the
@@ -96,23 +97,28 @@ impl TypedQuery {
             (TypedOption::Size(_), false) => facets.size = SizeFacet::Any,
         }
         let pieces = read_pieces(text);
-        let first_of_kind = pieces
-            .iter()
-            .position(|(_, typed)| typed.as_ref().is_some_and(same_kind));
-        let in_place: Vec<String> = pieces
+        let of_kind: Vec<usize> = pieces
             .iter()
             .enumerate()
-            .filter_map(|(at, (tokens, typed))| {
-                if Some(at) == first_of_kind {
-                    written.clone()
-                } else if typed.as_ref().is_some_and(same_kind) {
-                    None
-                } else {
-                    Some(tokens.join(" "))
-                }
-            })
+            .filter(|(_, (_, typed))| typed.as_ref().is_some_and(same_kind))
+            .map(|(at, _)| at)
             .collect();
-        let mut places = vec![in_place];
+        let in_place_at = |place: usize| -> Vec<String> {
+            pieces
+                .iter()
+                .enumerate()
+                .filter_map(|(at, (tokens, typed))| {
+                    if at == place {
+                        written.clone()
+                    } else if typed.as_ref().is_some_and(same_kind) {
+                        None
+                    } else {
+                        Some(tokens.join(" "))
+                    }
+                })
+                .collect()
+        };
+        let mut places: Vec<Vec<String>> = of_kind.iter().map(|&at| in_place_at(at)).collect();
         if let Some(written) = written {
             let others: Vec<String> = pieces
                 .iter()
@@ -512,6 +518,13 @@ mod tests {
         assert_eq!(video, "date:this kind:video week");
         assert_eq!(parsed(&video).0, "date:this week");
         assert_eq!(parsed(&video).1.date, DateFacet::Any);
+        // With two of a kind, the one that keeps the words apart is replaced.
+        let second = TypedQuery::with_option(
+            "kind:docs date:this kind:picture week",
+            TypedOption::Kind(KindFacet::Videos),
+        );
+        assert_eq!(parsed(&second).1.kind, KindFacet::Videos, "{second}");
+        assert_eq!(parsed(&second).0, "date:this week", "{second}");
         let any = TypedQuery::with_option("date:this kind:picture week", TypedOption::Kind(KindFacet::Any));
         assert_eq!(any, "date:this kind:picture week");
     }

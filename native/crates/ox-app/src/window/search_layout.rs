@@ -196,6 +196,9 @@ impl BrowserWindow {
         }
         let text = TypedQuery::with_option(self.imp().search.borrow().query(), option);
         self.search_box().set_query(&text);
+        // The ticks follow what the box reads, also when it could not take
+        // the choice.
+        self.show_search_layout();
     }
 
     /// Changes the date, kind or size option as `change` does.
