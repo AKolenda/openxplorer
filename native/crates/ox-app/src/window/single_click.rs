@@ -391,7 +391,7 @@ impl BrowserWindow {
         if own_clicks {
             return None;
         }
-        let position = pane.owners().position_holding(view, picked)?;
+        let position = pane.owners().position_under(view, picked)?;
         let beside_name = view.is::<gtk::ColumnView>()
             && !pane.model().selection().is_selected(position)
             && pane.owners().file_cell_at(position, view).is_some_and(|cell| {

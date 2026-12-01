@@ -58,10 +58,10 @@ const GRID_RIGHT_PADDING: i32 = 12;
 const COMPACT_CLASS: &str = "compact";
 
 /// The CSS class of the Tiles layout.
-const TILES_CLASS: &str = "tiles";
+pub(crate) const TILES_CLASS: &str = "tiles";
 
 /// The CSS class of the Content layout.
-const CONTENT_CLASS: &str = "content";
+pub(crate) const CONTENT_CLASS: &str = "content";
 
 /// The CSS class of grouped icon sizes: a tile draws its padding, hover,
 /// selection and focus on its own box, as Tiles does, so a heading row's

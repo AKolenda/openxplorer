@@ -692,15 +692,24 @@ impl BrowserWindow {
     }
 
     /// Whether (`x`, `y`) in `view` is its blank space: inside the list,
-    /// not on an item or a group's heading, and not on the column titles. The empty part of an
-    /// unselected details row is blank space too ([`Self::is_beside_item`]).
+    /// not on an item or a group's heading, and not on the column titles.
+    /// The empty part of an unselected details row is blank space too
+    /// ([`Self::is_beside_item`]), and so is the room around an item's box
+    /// in the icon sizes, Tiles and Content, where nothing lights up.
     pub(super) fn is_blank_space(&self, view: &gtk::Widget, x: f64, y: f64) -> bool {
         // A group's heading collapses its group on a click (VIEW-022).
         if super::group_headings::heading_at(view, x, y).is_some() {
             return false;
         }
-        if self.folder_pane().owners().position_at(view, x, y).is_some() {
+        let owners = self.folder_pane().owners();
+        if owners.position_at(view, x, y).is_some() {
             return self.is_beside_item(view, x, y);
+        }
+        // Between two icons' boxes, or under a box shorter than its row,
+        // GTK's slot for the item reaches; Windows 11 takes it for empty
+        // space, as nothing lights up there.
+        if owners.is_beside_item_box(view, x, y) {
+            return true;
         }
         // The details view's rows are an inner list view; its titles are
         // not inside it. The icon grid is the list itself, and a group's

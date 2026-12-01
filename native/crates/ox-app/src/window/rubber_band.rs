@@ -141,6 +141,13 @@ impl BrowserWindow {
                 // pointer moves BAND_THRESHOLD, less than GTK's drag
                 // threshold, the band claims the press below, so the row
                 // neither selects nor drags its item.
+                // Beside an item's box in the icon sizes, Tiles and Content,
+                // the press is the band's at once: left to GTK's slot round
+                // the box, it would focus and select the item and open it
+                // on a double-click, where Windows 11 has empty space.
+                if window.folder_pane().owners().is_beside_item_box(&view, x, y) {
+                    drag.set_state(gtk::EventSequenceState::Claimed);
+                }
                 let mode = BandMode::from_modifiers(drag.current_event_state());
                 window.begin_band(&view, (x, y), mode);
             }

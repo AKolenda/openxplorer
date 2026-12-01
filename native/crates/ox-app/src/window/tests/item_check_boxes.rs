@@ -173,9 +173,14 @@ fn an_item_check_box_shows_on_hover_and_while_selected() {
             "{view}: hidden while not hovered or selected"
         );
 
+        // The pointer on the item lights its row or tile and the cell in
+        // it; the icon sizes, Tiles and Content follow the cell, which is
+        // the item there (cell_owners.rs, highlight_of).
         row.set_state_flags(gtk::StateFlags::PRELIGHT, false);
+        cell.set_state_flags(gtk::StateFlags::PRELIGHT, false);
         assert!(check_ink(&cell) > 0, "{view}: shown while its row is hovered");
         row.unset_state_flags(gtk::StateFlags::PRELIGHT);
+        cell.unset_state_flags(gtk::StateFlags::PRELIGHT);
         assert_eq!(check_ink(&cell), 0, "{view}: hidden again");
 
         test.window.folder_pane().model().select_only(2);
