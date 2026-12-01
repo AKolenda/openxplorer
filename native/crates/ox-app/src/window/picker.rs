@@ -546,11 +546,18 @@ impl BrowserWindow {
         // The caller's title takes the tabs' place, as a dialog's caption.
         // The desktop's own title bar already shows it (`render_title`),
         // so with system decorations the emptied tab row goes instead.
+        // A long caption ends in "…" as a Windows title bar's does, or it
+        // would hold the dialog at least as wide as its text: a browser's
+        // download can be titled with its whole address.
         if self.uses_system_decorations() {
             imp.tab_bar.set_visible(false);
         } else if let Some(bar) = imp.tab_strip.parent().and_downcast::<gtk::Box>() {
+            let caption = picker.request.window_title();
             let title = gtk::Label::builder()
-                .label(picker.request.window_title())
+                .label(&caption)
+                .tooltip_text(&caption)
+                .ellipsize(gtk::pango::EllipsizeMode::End)
+                .single_line_mode(true)
                 .valign(gtk::Align::Center)
                 .css_classes(["picker-title"])
                 .build();
@@ -2193,6 +2200,19 @@ mod tests {
             method: &str,
             entries: &[(&str, glib::Variant)],
         ) -> Rc<RefCell<Option<(u32, glib::VariantDict)>>> {
+            self.call_titled(app_id, parent, "", method, entries)
+        }
+
+        /// Starts `method` with `entries` and the caller's `title` for
+        /// `app_id`'s window `parent`.
+        fn call_titled(
+            &self,
+            app_id: &str,
+            parent: &str,
+            title: &str,
+            method: &str,
+            entries: &[(&str, glib::Variant)],
+        ) -> Rc<RefCell<Option<(u32, glib::VariantDict)>>> {
             let handle =
                 glib::variant::ObjectPath::try_from("/org/freedesktop/portal/desktop/request/1_1/picker")
                     .expect("a path");
@@ -2200,7 +2220,7 @@ mod tests {
                 handle.to_variant(),
                 app_id.to_variant(),
                 parent.to_variant(),
-                "".to_variant(),
+                title.to_variant(),
                 options_from_entries(entries).end(),
             ]);
             let call = self.frontend.call_future(
@@ -2248,6 +2268,50 @@ mod tests {
         wait_until("the name to be checked", || {
             window.picker().is_none_or(|picker| !picker.checking.get())
         });
+    }
+
+    /// A caller's long title, such as the whole address a browser gives
+    /// a download's Save dialog, ends in "…" in the title bar instead of
+    /// holding the dialog at least as wide as the text.
+    #[gtk::test]
+    fn a_long_title_does_not_hold_the_dialog_wide() {
+        let fixture = Fixture::empty();
+        let portal = Portal::new();
+        let address = format!(
+            "http://example.test/api/assets/{}/clip.mp4",
+            "a1b2c3d4".repeat(40)
+        );
+        let answer = portal.call_titled(
+            "org.example.Browser",
+            "",
+            &address,
+            "SaveFile",
+            &[
+                (
+                    "current_folder",
+                    path_variant(&fixture.root().display().to_string()),
+                ),
+                ("current_name", "clip.mp4".to_variant()),
+            ],
+        );
+        let window = &portal.test.window;
+        assert_eq!(window.title().as_deref(), Some(address.as_str()));
+        assert!(!window.uses_system_decorations(), "the app draws the caption");
+        let caption = crate::window::widget_tree::descendants::<gtk::Label>(window)
+            .into_iter()
+            .find(|label| label.has_css_class("picker-title"))
+            .expect("the caption");
+        assert_eq!(caption.label(), address);
+        assert_eq!(caption.tooltip_text().as_deref(), Some(address.as_str()));
+        let (_, text_width, _, _) = caption.measure(gtk::Orientation::Horizontal, -1);
+        assert!(text_width > 2000, "the caption's text is {text_width} px wide");
+        window.set_default_size(900, 620);
+        crate::test_support::harness::wait_for_frames(window, 3);
+        capture(window, "picker-long-title.png");
+        wait_until("the dialog to narrow", || window.width() <= 900);
+        assert!(caption.width() < text_width, "the caption ends in \"…\"");
+        window.cancel_picking();
+        assert_eq!(Portal::finish(&answer).0, RESPONSE_CANCELLED);
     }
 
     /// Save: the caller's folder and name, the type list narrows the
