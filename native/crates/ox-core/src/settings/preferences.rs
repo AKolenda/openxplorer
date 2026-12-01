@@ -517,6 +517,22 @@ pub struct Preferences {
     /// only when off, which gives Windows 11's tab menu (TAB-060).
     #[serde(skip_serializing_if = "is_true")]
     pub more_tab_menu_items: bool,
+    /// The View menu lists Folder tree and Terminal (SIDE-028, OPEN-022),
+    /// which Windows 11's has not. On by default; stored only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub folder_tree_and_terminal_in_view_menu: bool,
+    /// The View menu ends with Larger text, Smaller text and Reset text
+    /// size, which Windows 11's has not. On by default; stored only when
+    /// off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub text_size_in_view_menu: bool,
+    /// The Sort menu has the app's Folders first toggle (VIEW-017) and
+    /// sorts by Permissions and User group (VIEW-019), and the column
+    /// titles' menu lists File extension, Owner and Permissions (VIEW-033).
+    /// On by default; stored only when off, which gives Windows 11's
+    /// menus, with folders always first.
+    #[serde(skip_serializing_if = "is_true")]
+    pub more_sort_and_column_items: bool,
     /// The sidebar's icon size in pixels (16, 22, 32 or 48), or 0 for the
     /// automatic size (Dolphin's Places panel Icon Size). Stored only when
     /// chosen.
@@ -588,6 +604,11 @@ pub struct Preferences {
     /// New windows open split in two panes (Dolphin's `SplitView`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub begin_in_split_view: bool,
+    /// Tabs can be split in two panes (VIEW-059), which Windows 11 cannot.
+    /// On by default; stored only when off, which hides View > Split view,
+    /// opens every window and tab with one pane and unsplits split tabs.
+    #[serde(skip_serializing_if = "is_true")]
+    pub offer_split_view: bool,
     /// Tab in a folder view moves to the other pane of a split tab
     /// (Dolphin's `SwitchBetweenSplitViewsWithTabKey`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -870,6 +891,9 @@ impl Default for Preferences {
             hide_expand_arrows: false,
             more_navigation_pane_items: true,
             more_tab_menu_items: true,
+            folder_tree_and_terminal_in_view_menu: true,
+            text_size_in_view_menu: true,
+            more_sort_and_column_items: true,
             sidebar_icon_size: 0,
             hidden_sidebar_sections: Vec::new(),
             hidden_sidebar_places: Vec::new(),
@@ -885,6 +909,7 @@ impl Default for Preferences {
             restore_session: false,
             startup_folder: None,
             begin_in_split_view: false,
+            offer_split_view: true,
             tab_switches_split_panes: false,
             folder_tree: FolderTreeOptions::default(),
             absolute_dates: true,
@@ -1162,6 +1187,15 @@ impl Preferences {
             update.more_navigation_pane_items,
         );
         replace_if_some(&mut self.more_tab_menu_items, update.more_tab_menu_items);
+        replace_if_some(
+            &mut self.folder_tree_and_terminal_in_view_menu,
+            update.folder_tree_and_terminal_in_view_menu,
+        );
+        replace_if_some(&mut self.text_size_in_view_menu, update.text_size_in_view_menu);
+        replace_if_some(
+            &mut self.more_sort_and_column_items,
+            update.more_sort_and_column_items,
+        );
         let icon_size = update
             .sidebar_icon_size
             .filter(|size| SIDEBAR_ICON_SIZES.contains(size));
@@ -1199,6 +1233,7 @@ impl Preferences {
         replace_if_some(&mut self.home_quick_access, update.home_quick_access);
         replace_if_some(&mut self.restore_session, update.restore_session);
         replace_if_some(&mut self.begin_in_split_view, update.begin_in_split_view);
+        replace_if_some(&mut self.offer_split_view, update.offer_split_view);
         replace_if_some(
             &mut self.tab_switches_split_panes,
             update.tab_switches_split_panes,
@@ -1454,6 +1489,12 @@ pub struct PreferencesUpdate {
     pub more_navigation_pane_items: Option<bool>,
     /// Keep the app's own tab menu, or show Windows'.
     pub more_tab_menu_items: Option<bool>,
+    /// List Folder tree and Terminal in the View menu, or not.
+    pub folder_tree_and_terminal_in_view_menu: Option<bool>,
+    /// List the text size in the View menu, or not.
+    pub text_size_in_view_menu: Option<bool>,
+    /// Keep the app's own Sort and column titles' items, or show Windows'.
+    pub more_sort_and_column_items: Option<bool>,
     /// New sidebar icon size; one of [`SIDEBAR_ICON_SIZES`] or ignored.
     pub sidebar_icon_size: Option<u32>,
     /// Replaces the hidden sidebar sections; up to 16 short ASCII keys,
@@ -1492,6 +1533,8 @@ pub struct PreferencesUpdate {
     pub startup_folder: Option<String>,
     /// Open new windows split.
     pub begin_in_split_view: Option<bool>,
+    /// Let tabs be split, or not.
+    pub offer_split_view: Option<bool>,
     /// Let Tab move between the panes of a split tab.
     pub tab_switches_split_panes: Option<bool>,
     /// Replaces the folder tree's options.
@@ -1648,6 +1691,9 @@ impl PreferencesUpdate {
             hide_expand_arrows: flag("hideExpandArrows"),
             more_navigation_pane_items: flag("moreNavigationPaneItems"),
             more_tab_menu_items: flag("moreTabMenuItems"),
+            folder_tree_and_terminal_in_view_menu: flag("folderTreeAndTerminalInViewMenu"),
+            text_size_in_view_menu: flag("textSizeInViewMenu"),
+            more_sort_and_column_items: flag("moreSortAndColumnItems"),
             sidebar_icon_size: values
                 .get("sidebarIconSize")
                 .and_then(Value::as_u64)
@@ -1666,6 +1712,7 @@ impl PreferencesUpdate {
             restore_session: flag("restoreSession"),
             startup_folder: text("startupFolder").map(str::to_owned),
             begin_in_split_view: flag("beginInSplitView"),
+            offer_split_view: flag("offerSplitView"),
             tab_switches_split_panes: flag("tabSwitchesSplitPanes"),
             folder_tree: values.get("folderTree").and_then(FolderTreeOptions::from_json),
             absolute_dates: flag("absoluteDates"),

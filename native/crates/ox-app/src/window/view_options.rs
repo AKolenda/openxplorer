@@ -27,8 +27,8 @@ use crate::thumbnails::PreviewPolicy;
 
 /// The columns the titles' menu shows and hides, in its order: Windows
 /// 11 File Explorer's Name, Date modified, Type, Size and Date created,
-/// then the app's own columns. Windows' Authors, Tags and Title are left
-/// out, as the listing does not read them.
+/// then the app's own columns ([`APP_MENU_COLUMNS`]). Windows' Authors,
+/// Tags and Title are left out, as the listing does not read them.
 const MENU_COLUMNS: [SortColumn; 8] = [
     SortColumn::Name,
     SortColumn::Modified,
@@ -39,6 +39,11 @@ const MENU_COLUMNS: [SortColumn; 8] = [
     SortColumn::Owner,
     SortColumn::Permissions,
 ];
+
+/// The columns of [`MENU_COLUMNS`] Windows 11's titles' menu does not
+/// list: Settings' "Show more items in the Sort and column menus" adds
+/// them. Windows offers File extension and Owner under More... only.
+const APP_MENU_COLUMNS: [SortColumn; 3] = [SortColumn::Extension, SortColumn::Owner, SortColumn::Permissions];
 
 /// The columns the titles' menu lists for `listing`, in its order: those
 /// of [`MENU_COLUMNS`] the listing has, with its own columns (Folder path
@@ -61,11 +66,13 @@ fn menu_columns(listing: DetailsListing) -> Vec<SortColumn> {
 /// titles), "Size All Columns to Fit", the columns that can be shown or
 /// hidden, checked while they show (Name checked and grayed, as it cannot
 /// be hidden), and "More...", which opens Choose Details. The rows show
-/// check marks only, no icons.
+/// check marks only, no icons. Without `more_items`, the app's own
+/// columns are listed only while they show, as Windows lists them.
 fn column_menu_entries(
     chosen: &[SortColumn],
     listing: DetailsListing,
     under: Option<SortColumn>,
+    more_items: bool,
 ) -> Vec<MenuEntry> {
     let fit_one = MenuItem::with_text_target(
         &gettext("Size Column to Fit"),
@@ -88,7 +95,7 @@ fn column_menu_entries(
         MenuEntry::Item(fit_all),
         MenuEntry::Divider,
     ];
-    entries.extend(column_toggle_entries(chosen, listing));
+    entries.extend(column_toggle_entries(chosen, listing, more_items));
     entries.push(MenuEntry::Divider);
     entries.push(MenuEntry::Item(more));
     entries
@@ -96,8 +103,9 @@ fn column_menu_entries(
 
 /// The titles' menu items that show and hide the columns `listing` has.
 /// Name and the listing's own columns are checked and grayed, as they
-/// cannot be hidden.
-fn column_toggle_entries(chosen: &[SortColumn], listing: DetailsListing) -> Vec<MenuEntry> {
+/// cannot be hidden. Without `more_items`, the app's own columns are
+/// listed only while they show.
+fn column_toggle_entries(chosen: &[SortColumn], listing: DetailsListing, more_items: bool) -> Vec<MenuEntry> {
     let item = |column: SortColumn| {
         let always = !SortColumn::CHOOSABLE.contains(&column);
         let item = MenuItem::with_text_target(
@@ -113,7 +121,13 @@ fn column_toggle_entries(chosen: &[SortColumn], listing: DetailsListing) -> Vec<
             ..item
         })
     };
-    menu_columns(listing).into_iter().map(item).collect()
+    let listed =
+        |column: &SortColumn| more_items || !APP_MENU_COLUMNS.contains(column) || chosen.contains(column);
+    menu_columns(listing)
+        .into_iter()
+        .filter(listed)
+        .map(item)
+        .collect()
 }
 
 /// `chosen` with `column` shown at the end, or hidden. Name always shows.
@@ -232,10 +246,16 @@ impl BrowserWindow {
         });
         // The rows are drawn once the menu is in the window, which enables
         // them: the keyboard starts on the first one as the menu maps.
+        let more_items = self
+            .context()
+            .settings_data()
+            .preferences
+            .more_sort_and_column_items;
         popover.set_entries(column_menu_entries(
             &chosen,
             details.listing(),
             details.column_at(x),
+            more_items,
         ));
         #[expect(clippy::cast_possible_truncation, reason = "a pointer position fits in i32")]
         popover.set_pointing_to(Some(&gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1)));
@@ -342,14 +362,16 @@ mod tests {
     /// items (Name first, checked and grayed, as it cannot be hidden;
     /// Windows' Date modified, Type, Size and Date created in its order,
     /// then the app's own File extension, Owner and Permissions), a
-    /// divider and "More...". No row shows an icon. Choosing a column
+    /// divider and "More...". No row shows an icon. Without the app's own
+    /// items, as in Pure Windows mode, File extension, Owner and
+    /// Permissions are listed only while they show. Choosing a column
     /// adds it at the end or hides it.
     ///
     /// parity: VIEW-033, VIEW-072
     #[test]
     fn the_titles_menu_is_windows_11s_with_check_marks_only() {
         let chosen = chosen_from_keys(&ViewOptions::default().details_columns);
-        let entries = column_menu_entries(&chosen, DetailsListing::Folder, Some(SortColumn::Size));
+        let entries = column_menu_entries(&chosen, DetailsListing::Folder, Some(SortColumn::Size), true);
         let item = |label: &str, checked: bool, disabled: bool| {
             Some((label.to_owned(), ItemCheck::Fixed(checked), disabled))
         };
@@ -381,7 +403,21 @@ mod tests {
             assert!(item.application_icon.is_none(), "{} shows no icon", item.label);
         }
 
+        // Without the app's own items, the menu lists Windows' columns,
+        // and one of the app's only while it shows.
+        let windows = |chosen: &[SortColumn]| {
+            let entries = column_toggle_entries(chosen, DetailsListing::Folder, false);
+            shown(&entries)
+                .into_iter()
+                .flatten()
+                .map(|(label, ..)| label)
+                .collect::<Vec<_>>()
+        };
+        let windows_columns = ["Name", "Date modified", "Type", "Size", "Date created"];
+        assert_eq!(windows(&chosen), windows_columns);
         let with_owner = toggled(chosen.clone(), SortColumn::Owner);
+        assert_eq!(windows(&with_owner), [&windows_columns[..], &["Owner"]].concat());
+
         assert_eq!(with_owner.last(), Some(&SortColumn::Owner));
         assert!(!toggled(chosen.clone(), SortColumn::Type).contains(&SortColumn::Type));
         assert_eq!(
@@ -416,11 +452,15 @@ mod tests {
             item("Owner", false, false),
             item("Permissions", false, false),
         ];
-        let search = shown(&column_toggle_entries(&chosen, DetailsListing::SearchResults));
+        let search = shown(&column_toggle_entries(
+            &chosen,
+            DetailsListing::SearchResults,
+            true,
+        ));
         let mut expected = vec![item("Name", true, true), item("Folder path", true, true)];
         expected.extend(rest.clone());
         assert_eq!(search, expected);
-        let bin = shown(&column_toggle_entries(&chosen, DetailsListing::RecycleBin));
+        let bin = shown(&column_toggle_entries(&chosen, DetailsListing::RecycleBin, true));
         let mut expected = vec![
             item("Name", true, true),
             item("Original location", true, true),

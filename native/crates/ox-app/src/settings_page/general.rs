@@ -11,6 +11,7 @@
 //! section's paragraph about dragging tabs and files becomes three rows,
 //! folded away, with the rest in the first row's ⓘ.
 
+use gtk::glib;
 use gtk::prelude::*;
 use ox_core::settings::PreferencesUpdate;
 
@@ -44,6 +45,13 @@ const NEW_TAB_POSITIONS: [Choice<bool>; 2] = [
         label: crate::i18n::message_id("At the end of the tab bar"),
     },
 ];
+
+const OFFER_SPLIT_VIEW: RowText = RowText {
+    title: "Offer split view",
+    description: "View > Split view shows two folders side by side in one tab. Off: as in Windows, \
+                  tabs show one folder; new windows open with one, and split tabs are unsplit.",
+    keywords: "split view dual pane two panes side by side commander offer turn off hide windows",
+};
 
 const BEGIN_SPLIT: RowText = RowText {
     title: "Open new windows in split view",
@@ -204,9 +212,20 @@ fn windows_group(page: &SettingsPage) -> SettingsGroup {
     group
 }
 
-/// Split view's options (VIEW-059, Dolphin's "Begin in split view mode"
-/// and "Switch between split views with tab key").
+/// Split view's options (VIEW-059): "Offer split view", then Dolphin's
+/// "Begin in split view mode" and "Switch between split views with tab
+/// key", which hide while split view is not offered.
 fn add_split_view_rows(page: &SettingsPage, group: &SettingsGroup) {
+    let offer = SettingRow::new(OFFER_SPLIT_VIEW);
+    let offered = PreferenceBinding {
+        read: |preferences| preferences.offer_split_view,
+        write: |on| PreferencesUpdate {
+            offer_split_view: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    offer.add_control(&page.preference_switch(offered), ControlName::RowTitle);
+    group.add_row(&offer);
     let bindings = [
         (
             BEGIN_SPLIT,
@@ -233,6 +252,11 @@ fn add_split_view_rows(page: &SettingsPage, group: &SettingsGroup) {
         let row = SettingRow::new(text);
         row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
         group.add_row(&row);
+        page.follow_preferences(glib::clone!(
+            #[weak]
+            row,
+            move |preferences| row.set_offered(preferences.offer_split_view)
+        ));
     }
 }
 

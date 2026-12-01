@@ -120,6 +120,18 @@ impl BrowserWindow {
         self.set_action_state(WindowAction::FoldersFirst, &first.to_variant());
     }
 
+    /// Whether a folder in `style` lists its folders first: always while
+    /// Settings leaves the Sort menu's Folders first out, as Windows 11
+    /// File Explorer always sorts folders first (VIEW-017).
+    fn folders_first_in(&self, style: &ViewProperties) -> bool {
+        style.folders_first
+            || !self
+                .context()
+                .settings_data()
+                .preferences
+                .more_sort_and_column_items
+    }
+
     /// The style the folder is shown in now.
     pub(super) fn current_style(&self) -> ViewProperties {
         Self::style_of_pane(self.folder_pane())
@@ -171,7 +183,7 @@ impl BrowserWindow {
             .set_icon_size(crate::folder_view::grid::IconSize::nearest(style.icon_size));
         pane.show_view(view);
         let model = pane.model();
-        model.set_folders_first(style.folders_first);
+        model.set_folders_first(self.folders_first_in(style));
         let state = SortState {
             by: SortBy::from_key(&style.sort).unwrap_or(SortBy::Column(SortColumn::Name)),
             direction: if style.descending {
@@ -361,7 +373,14 @@ impl BrowserWindow {
                 pane.details()
                     .show_chosen_columns(crate::folder_view::details::chosen_from_keys(columns));
             }
+            // Settings may have taken Folders first out of the Sort menu,
+            // which sorts folders first, or put it back.
+            if !pane.shows_gallery() {
+                pane.model().set_folders_first(self.folders_first_in(&style));
+            }
         }
+        let first = self.folder_pane().model().folders_first();
+        self.set_action_state(WindowAction::FoldersFirst, &first.to_variant());
         self.apply_view_options();
     }
 }

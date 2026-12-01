@@ -745,7 +745,7 @@ fn a_menu_closed_with_a_submenu_open_reopens_without_it() {
 #[gtk::test]
 fn the_sort_menu_s_submenus_hold_explorer_s_choices() {
     let submenu = |label: &str| -> Vec<String> {
-        sort_menu()
+        sort_menu(crate::window::command_bar::menus::MenuExtras::default())
             .into_iter()
             .find_map(|entry| match entry {
                 MenuEntry::Item(item) if item.label == label => Some(item.submenu),
