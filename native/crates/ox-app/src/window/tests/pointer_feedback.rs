@@ -163,7 +163,7 @@ fn a_real_click_anywhere_on_a_details_row_selects_it() {
 
 /// The screen point of the Size column of the row at `position`, past the
 /// end of its name.
-fn beside_name_on_screen(pointer: &mut Pointer, test: &TestWindow, position: u32) -> (i32, i32) {
+pub(super) fn beside_name_on_screen(pointer: &mut Pointer, test: &TestWindow, position: u32) -> (i32, i32) {
     let view = test.window.folder_pane().input_widget();
     let cell = test
         .window
@@ -217,4 +217,169 @@ fn a_real_drag_from_beside_a_details_name_draws_a_band() {
         [2, 3, 4, 5],
         "the release leaves the band's rows selected"
     );
+}
+
+/// Points in Large icons, in `view`'s coordinates: on the middle of the
+/// first item's box, between its box and the next one's in the same row,
+/// and under its box in the slot of its row, which reaches lower than a
+/// box with a one-line name.
+pub(super) fn points_round_an_icon(test: &TestWindow, view: &gtk::Widget) -> [(f64, f64); 3] {
+    let owners = test.window.folder_pane().owners();
+    let bounds = |position: u32| {
+        let cell = owners.file_cell_at(position, view).expect("the icon is shown");
+        let slot = cell.parent().expect("GTK holds the box in a slot");
+        let cell = cell.compute_bounds(view).expect("the icon is laid out");
+        let slot = slot.compute_bounds(view).expect("the slot is laid out");
+        (cell, slot)
+    };
+    let (first, slot) = bounds(0);
+    let (next, _) = bounds(1);
+    assert!(
+        (first.y() - next.y()).abs() < 1.0,
+        "the first two icons share a row"
+    );
+    let gap = next.x() - (first.x() + first.width());
+    assert!(gap >= 4.0, "Windows' gap is left between two boxes: {gap}");
+    let room_below = slot.y() + slot.height() - (first.y() + first.height());
+    assert!(
+        room_below >= 4.0,
+        "the row is taller than a one-line box: {room_below}"
+    );
+    let middle_y = f64::from(first.y() + first.height() / 2.0);
+    [
+        (f64::from(first.x() + first.width() / 2.0), middle_y),
+        (f64::from(first.x() + first.width() + gap / 2.0), middle_y),
+        (
+            f64::from(first.x() + first.width() / 2.0),
+            f64::from(first.y() + first.height() + room_below / 2.0),
+        ),
+    ]
+}
+
+/// In Large icons, a real pointer between two icons' boxes or under a box
+/// shorter than its row is on the folder's empty space, as in Windows 11,
+/// though GTK's slot for the item reaches there: nothing lights up, a
+/// click clears the selection and moves the keyboard into the list, a
+/// double-click opens nothing, and a right-click opens the folder's own
+/// menu with nothing selected. On the box itself the item lights up and a
+/// click selects it.
+///
+/// parity: SEL-002
+#[gtk::test]
+fn a_real_pointer_between_and_under_icons_is_on_blank_space() {
+    let fixture = Fixture::standard();
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("view", Some("large"));
+    let view = test.window.folder_pane().input_widget();
+    let owners = test.window.folder_pane().owners();
+    wait_until("the icons to be laid out", || {
+        [0, 1].iter().all(|position| {
+            owners
+                .file_cell_at(*position, &view)
+                .is_some_and(|cell| cell.width() > 0)
+        })
+    });
+    wait_for_frames(&test.window, 3);
+    let model = test.window.folder_model();
+    let folder = test.window.current_uri();
+    let [on_box, between, under] = points_round_an_icon(&test, &view);
+    let first_box = owners.file_cell_at(0, &view).expect("the icon is shown");
+    let lit = || first_box.state_flags().contains(gtk::StateFlags::PRELIGHT);
+
+    let (x, y) = screen_point(&mut pointer, &view, on_box, PROBE);
+    pointer.move_to(x, y);
+    wait_until("the box under the pointer to light up", lit);
+    pointer.press(Button::Primary);
+    pointer.release(Button::Primary);
+    wait_until("a click on the box to select its item", || {
+        model.selected_positions() == [0]
+    });
+
+    // A band drawn only through the room under the boxes, past the gap to
+    // under the next box, touches no item.
+    model.select_none();
+    let from = screen_point(&mut pointer, &view, under, PROBE);
+    // A few pixels down too: a band with no height is not drawn.
+    let next_under = (between.0 + (between.0 - under.0), under.1 + 3.0);
+    let to = screen_point(&mut pointer, &view, next_under, PROBE);
+    pointer.move_to(from.0, from.1);
+    pointer.press(Button::Primary);
+    pointer.glide(from, to, 12);
+    wait_until("a band from under an icon", || {
+        test.window.folder_pane().rubber_band_shown()
+    });
+    wait_for(HOLD);
+    assert!(
+        model.selected_positions().is_empty(),
+        "a band that reaches no box selects nothing"
+    );
+    pointer.release(Button::Primary);
+    wait_until("the band to end", || {
+        !test.window.folder_pane().rubber_band_shown()
+    });
+    assert!(
+        model.selected_positions().is_empty(),
+        "nothing selected after the band"
+    );
+
+    for (place, point) in [("between two icons", between), ("under an icon", under)] {
+        assert_eq!(
+            owners.position_at(&view, point.0, point.1),
+            None,
+            "{place} is no item"
+        );
+        let (x, y) = screen_point(&mut pointer, &view, point, PROBE);
+
+        model.select_only(0);
+        test.activate("location", None);
+        wait_until("the keyboard to leave the list", || {
+            !test.window.folder_pane().view_has_focus()
+        });
+        pointer.move_to(x, y);
+        wait_until(&format!("nothing to light up {place}"), || !lit());
+        pointer.press(Button::Primary);
+        pointer.release(Button::Primary);
+        wait_until(&format!("a click {place} to clear the selection"), || {
+            model.selected_positions().is_empty()
+        });
+        wait_for(HOLD);
+        assert!(
+            model.selected_positions().is_empty(),
+            "a click {place} selects nothing"
+        );
+        assert!(
+            test.window.folder_pane().view_has_focus(),
+            "a click {place} moves the keyboard into the list"
+        );
+
+        pointer.press(Button::Primary);
+        pointer.release(Button::Primary);
+        pointer.press(Button::Primary);
+        pointer.release(Button::Primary);
+        wait_for(HOLD);
+        assert_eq!(
+            test.window.current_uri(),
+            folder,
+            "a double-click {place} opens nothing"
+        );
+        assert!(
+            model.selected_positions().is_empty(),
+            "a double-click {place} selects nothing"
+        );
+
+        model.select_only(0);
+        pointer.press(Button::Secondary);
+        pointer.release(Button::Secondary);
+        let menu = test.window.context_menu();
+        wait_until(&format!("a right-click {place} to open a menu"), || {
+            menu.is_visible()
+        });
+        assert!(
+            model.selected_positions().is_empty(),
+            "a right-click {place} opens the folder's menu, with nothing selected"
+        );
+        menu.popdown();
+        wait_until("the menu to close", || !menu.is_visible());
+    }
 }

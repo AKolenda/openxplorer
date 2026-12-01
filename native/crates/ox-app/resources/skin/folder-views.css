@@ -349,14 +349,16 @@ columnview.files .folder-expander:hover { background-color: @ox_hover; color: @o
   color: @ox_on_accent;
 }
 .files row:hover checkbutton.item-check,
-.files > child:hover checkbutton.item-check,
+gridview.files:not(.icon-groups):not(.tiles):not(.content) > child:hover checkbutton.item-check,
+gridview.files > child > .item-cell:hover checkbutton.item-check,
 .files checkbutton.item-check:checked { opacity: 1; }
 /* With "Show check boxes only while Ctrl is held" on and Ctrl not held,
    the window carries .checks-on-ctrl: a hovered item's box stays
    transparent, and lets clicks through (src/window/item_check_boxes.rs);
    a checked one still shows. */
 .checks-on-ctrl .files row:hover checkbutton.item-check:not(:checked),
-.checks-on-ctrl .files > child:hover checkbutton.item-check:not(:checked) { opacity: 0; }
+.checks-on-ctrl gridview.files:not(.icon-groups):not(.tiles):not(.content) > child:hover checkbutton.item-check:not(:checked),
+.checks-on-ctrl gridview.files > child > .item-cell:hover checkbutton.item-check:not(:checked) { opacity: 0; }
 /* Select all, before the Name title: shown while the pointer is on the
    titles or some item is selected (src/folder_view/details/select_all.rs). */
 columnview.files checkbutton.select-all { margin-right: 2px; }
@@ -509,17 +511,21 @@ gridview.files.content > child > .item-cell:not(.group-slot) {
   border-bottom: 1px solid @ox_border;
   transition: background-color 83ms linear;
 }
-gridview.files.tiles > child:hover > .item-cell:not(.group-slot),
-gridview.files.content > child:hover > .item-cell:not(.group-slot) { background-color: @ox_item_hover; }
-gridview.files.tiles > child:active > .item-cell:not(.group-slot),
-gridview.files.content > child:active > .item-cell:not(.group-slot),
+/* The cell lights up under the pointer and under a press on itself, not
+   on the room the grid's slot leaves round it: as in Windows 11, the
+   pointer there is over the folder's empty space, which every click takes
+   for it too (folder_view/cells/cell_owners.rs, highlight_of). */
+gridview.files.tiles > child > .item-cell:not(.group-slot):hover,
+gridview.files.content > child > .item-cell:not(.group-slot):hover { background-color: @ox_item_hover; }
+gridview.files.tiles > child > .item-cell:not(.group-slot):active,
+gridview.files.content > child > .item-cell:not(.group-slot):active,
 gridview.files.tiles > child:selected > .item-cell:not(.group-slot),
 gridview.files.content > child:selected > .item-cell:not(.group-slot) {
   background-color: @ox_item_selected;
   color: @ox_text;
 }
-gridview.files.tiles > child:selected:hover > .item-cell:not(.group-slot),
-gridview.files.content > child:selected:hover > .item-cell:not(.group-slot) {
+gridview.files.tiles > child:selected > .item-cell:not(.group-slot):hover,
+gridview.files.content > child:selected > .item-cell:not(.group-slot):hover {
   background-color: @ox_item_selected_hover;
 }
 gridview.files.tiles > child:focus-visible > .item-cell:not(.group-slot),
@@ -593,10 +599,12 @@ gridview.files.icon-groups > child > box:not(.group-slot) {
   border-radius: 4px;
   transition: background-color 83ms linear;
 }
-gridview.files.icon-groups > child:hover > box:not(.group-slot) { background-color: @ox_item_hover; }
-gridview.files.icon-groups > child:active > box:not(.group-slot),
+/* The box, not the slot round it, lights up under the pointer, as in
+   Tiles: between two boxes and under a short one is empty space. */
+gridview.files.icon-groups > child > box:not(.group-slot):hover { background-color: @ox_item_hover; }
+gridview.files.icon-groups > child > box:not(.group-slot):active,
 gridview.files.icon-groups > child:selected > box:not(.group-slot) { background-color: @ox_item_selected; }
-gridview.files.icon-groups > child:selected:hover > box:not(.group-slot) { background-color: @ox_item_selected_hover; }
+gridview.files.icon-groups > child:selected > box:not(.group-slot):hover { background-color: @ox_item_selected_hover; }
 gridview.files.icon-groups.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) > box:not(.group-slot) {
   outline: 1px solid @ox_item_focus_outer;
   outline-offset: -1px;

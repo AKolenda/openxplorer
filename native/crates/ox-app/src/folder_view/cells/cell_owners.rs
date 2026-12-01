@@ -32,6 +32,7 @@ use super::row_tooltip::RowTooltip;
 /// forgotten.
 const MIN_OWNERS_BEFORE_PRUNING: usize = 256;
 use super::FileCell;
+use crate::folder_view::grid::{CONTENT_CLASS, ICON_GROUPS_CLASS, TILES_CLASS};
 use crate::folder_view::item::FileItem;
 use crate::folder_view::shown_name::{shown_name, shows_whole, Extensions};
 use crate::thumbnails::PreviewPolicy;
@@ -191,6 +192,26 @@ fn bound_position(list_item: &gtk::ListItem) -> Option<u32> {
 fn item_widget(cell: &gtk::Widget) -> Option<gtk::Widget> {
     std::iter::successors(cell.parent(), WidgetExt::parent)
         .find(|widget| ITEM_WIDGET_NAMES.contains(&widget.css_name().as_str()))
+}
+
+/// The layouts of the icon grid whose items draw their hover, selection
+/// and focus on their own box, the registered cell, inside the slot GTK
+/// gives them: the icon sizes, Tiles and Content (`skin/folder-views.css`).
+const BOXED_GRID_CLASSES: [&str; 3] = [ICON_GROUPS_CLASS, TILES_CLASS, CONTENT_CLASS];
+
+/// The widget that lights up for `cell`'s item under the pointer, and so
+/// is the item for every click: the cell itself in an icon grid that draws
+/// on its items' boxes, where the slot around the box is wider (the gap to
+/// the next box) and as tall as the tallest box of its row; else the row
+/// or tile GTK wraps it in, which Details and List draw on. `None` for a
+/// cell no list shows (Gallery's tiles).
+fn highlight_of(cell: &gtk::Widget) -> Option<gtk::Widget> {
+    let slot = item_widget(cell)?;
+    let boxed = cell.parent().as_ref() == Some(&slot)
+        && slot.parent().is_some_and(|grid| {
+            grid.is::<gtk::GridView>() && BOXED_GRID_CLASSES.iter().any(|class| grid.has_css_class(class))
+        });
+    Some(if boxed { cell.clone() } else { slot })
 }
 
 /// Maps cell widgets back to their list items, so a click position can be
@@ -507,17 +528,46 @@ impl CellOwners {
     }
 
     /// The position of the item under (`x`, `y`) in `view`'s coordinates,
-    /// or `None` over empty space. Clicks in a row's padding count too.
+    /// or `None` over empty space: the part of the item that lights up
+    /// under the pointer, its whole row in Details (padding included) and
+    /// its box in the icon sizes, Tiles and Content, as in Windows 11.
+    /// Beside a box, in the rest of the grid's slot, is empty space
+    /// ([`Self::is_beside_item_box`]).
     pub(crate) fn position_at(&self, view: &impl IsA<gtk::Widget>, x: f64, y: f64) -> Option<u32> {
         let view = view.as_ref();
         let picked = view.pick(x, y, gtk::PickFlags::DEFAULT)?;
-        self.position_near(view, picked)
+        self.position_under(view, picked)
+    }
+
+    /// The position of the item whose lit part holds `picked`, a widget
+    /// the pointer picked inside `view`, as [`Self::position_at`] finds it.
+    pub(crate) fn position_under(&self, view: &impl IsA<gtk::Widget>, picked: gtk::Widget) -> Option<u32> {
+        let (index, on_box) = self.owner_near(view.as_ref(), picked)?;
+        if !on_box {
+            return None;
+        }
+        self.position_at_owner(index)
+    }
+
+    /// Whether (`x`, `y`) in `view` is in an item's slot of an icon grid
+    /// but beside the box that lights up: between two boxes, or under a
+    /// box shorter than its row. Windows 11 takes that for the folder's
+    /// empty space, and so does every gesture of the views.
+    pub(crate) fn is_beside_item_box(&self, view: &impl IsA<gtk::Widget>, x: f64, y: f64) -> bool {
+        let view = view.as_ref();
+        let Some(picked) = view.pick(x, y, gtk::PickFlags::DEFAULT) else {
+            return false;
+        };
+        self.owner_near(view, picked)
+            .is_some_and(|(index, on_box)| !on_box && self.position_at_owner(index).is_some())
     }
 
     /// The position of the item whose row or tile holds `widget`, inside
-    /// `view`.
+    /// `view`, wherever in it `widget` is: the row or tile itself, as the
+    /// one with keyboard focus.
     pub(crate) fn position_holding(&self, view: &impl IsA<gtk::Widget>, widget: gtk::Widget) -> Option<u32> {
-        self.position_near(view.as_ref(), widget)
+        let (index, _) = self.owner_near(view.as_ref(), widget)?;
+        self.position_at_owner(index)
     }
 
     /// The position of the item whose row or tile is, or contains,
@@ -548,8 +598,10 @@ impl CellOwners {
             .find_map(|cell| cell.downcast::<FileCell>().ok())
     }
 
-    /// The rows or tiles on screen inside `view`, each once, with the
-    /// position each shows, for a rubber band to test against.
+    /// The rows, or the boxes of the icon sizes, Tiles and Content, on
+    /// screen inside `view`, each once, with the position each shows, for a
+    /// rubber band to test against: a band touches an item where it lights
+    /// up ([`highlight_of`]), not in the room round its box.
     pub(crate) fn shown_items(&self, view: &impl IsA<gtk::Widget>) -> Vec<(u32, gtk::Widget)> {
         let view = view.as_ref();
         let mut shown: Vec<(u32, gtk::Widget)> = Vec::new();
@@ -557,7 +609,7 @@ impl CellOwners {
             let (Some(position), Some(cell)) = (owner.bound_position(), owner.cell.upgrade()) else {
                 continue;
             };
-            let row = item_widget(&cell).filter(|row| row.is_ancestor(view));
+            let row = highlight_of(&cell).filter(|row| row.is_ancestor(view));
             if let Some(row) = row.filter(|_| !shown.iter().any(|(seen, _)| *seen == position)) {
                 shown.push((position, row));
             }
@@ -727,15 +779,17 @@ impl CellOwners {
         self.owners.borrow().get(index)?.bound_position()
     }
 
-    /// The position of the item of the nearest widget from `picked` up
-    /// to, but not including, `view` that holds a registered cell.
+    /// The index of the owner of the nearest widget from `picked` up to,
+    /// but not including, `view` that holds a registered cell, and whether
+    /// `picked` is on the part of its item that lights up
+    /// ([`highlight_of`]).
     ///
     /// When none of them does, the row that holds `picked` (the child of a
     /// list) is searched for a registered cell among all its cells and
     /// their children: how GTK nests a column view's row, its cells and
     /// their content differs between GTK releases, and a press anywhere in
     /// a row is on its item.
-    fn position_near(&self, view: &gtk::Widget, picked: gtk::Widget) -> Option<u32> {
+    fn owner_near(&self, view: &gtk::Widget, picked: gtk::Widget) -> Option<(usize, bool)> {
         let ancestors: Vec<gtk::Widget> = std::iter::successors(Some(picked), WidgetExt::parent)
             .take_while(|widget| widget != view)
             .collect();
@@ -748,7 +802,17 @@ impl CellOwners {
                     .find(|widget| widget.parent().is_some_and(|parent| parent.is::<gtk::ListBase>()))?;
                 self.owner_index_in_row(row)
             })?;
-        self.position_at_owner(index)
+        let highlight = self
+            .owners
+            .borrow()
+            .get(index)
+            .and_then(|owner| owner.cell.upgrade())
+            .and_then(|cell| highlight_of(&cell));
+        // A name running below its box, or a check box over its edge, is
+        // inside the box's widget, so it counts as the item, as it lights
+        // the box up.
+        let on_box = highlight.is_none_or(|highlight| ancestors.contains(&highlight));
+        Some((index, on_box))
     }
 
     /// The index of the owner of the first registered cell inside `row`,
