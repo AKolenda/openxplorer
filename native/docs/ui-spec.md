@@ -60,9 +60,26 @@ and does not "improve" them away.
    has, converge on it when the change is *safe*. Queue *visible* changes for
    sign-off in the order given in §5.
 2. Never remove an element or behaviour to match Windows. Rule 1 ("only gain
-   functionality") outranks rule 3.
+   functionality") outranks rule 3. Instead, every difference from Windows 11
+   File Explorer, a gain or a feature Windows lacks included, is a setting
+   whose Windows value is a line of `WINDOWS_SETTINGS`
+   (`native/crates/ox-core/src/settings/windows_mode.rs`); for a feature
+   Windows lacks, that value is off or hidden. Settings → General → Behave
+   like Windows Explorer, the pure Windows mode, sets every registered setting
+   to its Windows value at once; it reads Custom while one of them differs,
+   and turned off it puts the earlier values back. Once every difference is
+   registered (the backlog lists those that are not yet), the mode is 1:1
+   with Windows. §1.1's identity and each setting's default stay the app's own
+   choice, and the switch is off by default. A difference with no Windows
+   value to turn to, because Linux cannot do what Windows does or the thing is
+   Windows-proprietary (rule 5), is listed here with why:
+   - No Segoe fonts, Segoe Fluent Icons or Explorer artwork ship (rule 5,
+     §7): the font stack falls back to Noto Sans where Segoe UI is not
+     installed, icons are the bundled Fluent files, and folder and file art
+     is the project's own.
 3. Where Windows gives no value, keep the current one. Do not invent a
-   Windows-looking number.
+   Windows-looking number. This is about values such as sizes and colours,
+   not about features Windows lacks (rule 2).
 4. New UI such as Dolphin-parity features uses the 4 px grid (§3.5), the
    WinUI state colours (§3.1) and the type ramp (§3.2).
 5. Nothing Windows-proprietary is shipped: no Segoe fonts, no Segoe Fluent
