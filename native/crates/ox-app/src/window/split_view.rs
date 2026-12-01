@@ -260,6 +260,7 @@ impl BrowserWindow {
             return;
         }
         let (from, to) = (self.pane_on(from), self.pane_on(to));
+        to.set_gallery(from.shows_gallery());
         self.apply_style_to(to, &Self::style_of_pane(from));
         to.copy_styled_for(from);
     }
