@@ -146,11 +146,12 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 
 %changelog
 * Tue Dec 01 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.0.28-1
-- OpenXplorer 2.0.28: a stalled clipboard transfer can no longer freeze a
-  GNOME Wayland desktop; the room between and under icons is the folder's
-  blank space, as in Windows; long names in the icon views stop at two lines;
-  document thumbnails carry the icon of the app that opens them; and New
-  folder with selection, Sharper text and custom Service actions are new.
+- OpenXplorer 2.0.28: a stalled clipboard transfer is closed after 5 seconds
+  instead of freezing a GNOME Wayland desktop; the room between and under
+  icons is the folder's blank space, as in Windows; long names in the icon
+  views stop at two lines; document thumbnails carry the icon of the app that
+  opens them; opening an item with an app shows no message; and New folder
+  with selection, Sharper text and custom Service actions are new.
 
 * Sun Nov 29 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.0.27-1
 - OpenXplorer 2.0.27: pictures and videos on network shares show thumbnails

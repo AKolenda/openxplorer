@@ -1,6 +1,6 @@
 # 2.0.28 — 2026-12-01
 
-A stalled clipboard transfer can no longer freeze a GNOME Wayland desktop, and the room between and under icons is the folder's blank space, as in Windows File Explorer. Long names in the icon views stop at two lines, document thumbnails carry the icon of the app that opens them, the "Opened with" message no longer stays on screen, and New folder with selection, Sharper text and custom Service actions are new.
+Clipboard reads no longer leave a transfer open while GNOME Shell waits on it: a stalled one is closed after 5 seconds instead of freezing a Wayland desktop. The room between and under icons is the folder's blank space, as in Windows File Explorer; long names in the icon views stop at two lines; document thumbnails carry the icon of the app that opens them; opening an item with an app shows no message, and other messages hide once the pointer leaves them; and New folder with selection, Sharper text and custom Service actions are new.
 
 ## What's Changed
 * fix(dialogs): Open a file on a share the dialog showed while it was being mounted by @AKolenda in https://github.com/AKolenda/openxplorer/pull/443
