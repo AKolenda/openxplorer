@@ -313,9 +313,19 @@ impl CellOwners {
     /// the clipboard or a drag carries it. The views call this whenever
     /// they bind a cell, since GTK reuses cells for other items.
     pub(crate) fn style_cell(&self, cell: &impl IsA<gtk::Widget>, item: &FileItem) {
-        let uri = &item.entry().uri;
-        toggle_class(cell, CUT_CSS_CLASS, self.cut_uris.borrow().contains(uri));
-        toggle_class(cell, DRAGGED_CSS_CLASS, self.dragged_uris.borrow().contains(uri));
+        // ClipboardFiles canonicalises URIs (escaping sub-delimiters like `+`
+        // that gio::File::uri() leaves literal), so match cut_uris against
+        // item.canonical_uri() rather than raw entry.uri.
+        let is_cut = {
+            let cut_uris = self.cut_uris.borrow();
+            !cut_uris.is_empty() && cut_uris.contains(item.canonical_uri())
+        };
+        let is_dragged = {
+            let dragged_uris = self.dragged_uris.borrow();
+            !dragged_uris.is_empty() && dragged_uris.contains(&item.entry().uri)
+        };
+        toggle_class(cell, CUT_CSS_CLASS, is_cut);
+        toggle_class(cell, DRAGGED_CSS_CLASS, is_dragged);
         toggle_class(cell, HIDDEN_CSS_CLASS, item.entry().is_hidden);
     }
 

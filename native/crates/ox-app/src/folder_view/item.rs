@@ -17,7 +17,8 @@ use gtk::glib;
 use gtk::subclass::prelude::*;
 use ox_core::entry::Entry;
 use ox_core::location::{
-    is_archive_location, is_cloud_location, is_smb_share_root, parent_location, scheme, LocationContext,
+    is_archive_location, is_cloud_location, is_smb_share_root, normalise_item, parent_location, scheme,
+    LocationContext,
 };
 use ox_core::search::display_path;
 
@@ -45,6 +46,10 @@ struct PreparedEntry {
     original_location: OnceCell<FolderPath>,
     /// Worked out the first time the file commands ask.
     address_facts: OnceCell<AddressFacts>,
+    /// Canonicalised URI matching [`ox_core::clipboard::ClipboardFiles`],
+    /// worked out once when first needed; `None` when [`Entry::uri`]
+    /// already matches or has no canonical form.
+    canonical_uri: OnceCell<Option<String>>,
 }
 
 /// What the file commands read from an item's address (`canOperate` and
@@ -133,6 +138,7 @@ impl PreparedEntry {
             folder_path: OnceCell::new(),
             original_location: OnceCell::new(),
             address_facts: OnceCell::new(),
+            canonical_uri: OnceCell::new(),
         }
     }
 }
@@ -200,6 +206,20 @@ impl FileItem {
     /// The listed entry.
     pub(crate) fn entry(&self) -> &Entry {
         &self.prepared().entry
+    }
+
+    /// The item's address in the canonical form
+    /// [`ox_core::clipboard::ClipboardFiles`] stores (escaping path
+    /// sub-delimiters such as `+` that `gio::File::uri()` leaves literal),
+    /// worked out once when first needed.
+    pub(crate) fn canonical_uri(&self) -> &str {
+        let prepared = self.prepared();
+        let entry_uri = &prepared.entry.uri;
+        prepared
+            .canonical_uri
+            .get_or_init(|| normalise_item(entry_uri).ok().filter(|uri| uri != entry_uri))
+            .as_deref()
+            .unwrap_or(entry_uri)
     }
 
     /// The name with its natural-order key, as the Name column sorts it.
