@@ -27,6 +27,7 @@ mod marks;
 pub(crate) use item_check::own_clicks;
 mod folder_summary;
 mod row_tooltip;
+mod type_badge;
 
 use std::rc::Rc;
 
@@ -433,6 +434,13 @@ mod imp {
         /// The item's custom icon (PROP-016) or preview (VIEW-057), shown
         /// in place of the art.
         pub(super) custom_icon: gtk::Picture,
+        /// The badge of a document's app over its preview's corner
+        /// (VIEW-075).
+        pub(super) type_badge: super::type_badge::TypeBadge,
+        /// Whether a document's preview carries its badge: in the icon
+        /// views, Tiles and Content, not the rows of Details, List and
+        /// Small icons, where Windows shows the type's icon.
+        pub(super) badges_previews: Cell<bool>,
         /// The folder's picture on its icon (PROP-037), on a tile of
         /// Medium icons or larger.
         pub(super) folder_picture: super::FolderPicture,
@@ -572,6 +580,10 @@ impl FileCell {
         imp.folder_contents.set_edge(icon_size);
         // A folder until bound, so the cell has its full size from the start.
         imp.image.set_art(Art::Folder, icon_size);
+        imp.badges_previews.set(matches!(
+            layout,
+            CellLayout::IconTile | CellLayout::Tile | CellLayout::ContentRow
+        ));
         match layout {
             CellLayout::DetailsRow => cell.lay_out_as_row(),
             CellLayout::IconTile => cell.lay_out_as_tile(),

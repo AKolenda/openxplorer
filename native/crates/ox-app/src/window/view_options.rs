@@ -286,10 +286,14 @@ impl BrowserWindow {
     /// columns.
     pub(super) fn apply_view_options(&self) {
         for (side, uri) in self.shown_panes() {
-            let options = self.context().settings_data().preferences.view_options;
+            let preferences = self.context().settings_data().preferences;
+            let options = preferences.view_options;
             let pane = self.pane_on(side);
             let is_remote = self.is_remote_folder(&uri);
-            let previews = PreviewPolicy::for_folder(&options, is_remote);
+            let previews = PreviewPolicy {
+                type_overlays: !preferences.hide_type_overlay,
+                ..PreviewPolicy::for_folder(&options, is_remote)
+            };
             if previews.shown {
                 crate::thumbnails::prepare();
             }
