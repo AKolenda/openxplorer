@@ -49,8 +49,8 @@ const NEW_TAB_POSITIONS: [Choice<bool>; 2] = [
 const OFFER_SPLIT_VIEW: RowText = RowText {
     title: "Offer split view",
     description: "View > Split view shows two folders side by side in one tab. Off: as in Windows, \
-                  tabs don't split and new windows open with one folder; a tab split before \
-                  keeps both until you unsplit it.",
+                  tabs show one folder, new windows open with one, and each split tab becomes two \
+                  tabs.",
     keywords: "split view dual pane two panes side by side commander offer turn off hide windows",
 };
 

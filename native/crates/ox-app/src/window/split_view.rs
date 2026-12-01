@@ -144,11 +144,35 @@ impl BrowserWindow {
 
     /// Whether Settings' "Offer split view" lets tabs split (on by
     /// default). Off, as in Windows 11, no tab splits: View > Split view
-    /// is gone and new windows and `--split` open one pane per tab. A tab
-    /// split before keeps both panes, and View > Split view, until it is
-    /// unsplit.
+    /// is gone, new windows and `--split` open one pane per tab, and each
+    /// tab split before becomes two tabs.
     pub(crate) fn offers_split_view(&self) -> bool {
         self.context().settings_data().preferences.offer_split_view
+    }
+
+    /// Turns each split tab into two tabs next to each other, the left
+    /// pane's then the right pane's, each with its own location, view and
+    /// history, while Settings' "Offer split view" is off; whenever
+    /// Settings changes and when a session is restored.
+    pub(super) fn follow_split_view_preference(&self) {
+        if self.offers_split_view() {
+            return;
+        }
+        let front_was_split = self.imp().session.borrow().active().is_some_and(Tab::is_split);
+        if front_was_split {
+            self.leave_pane();
+            self.save_beside_view();
+        }
+        let side = self.active_side();
+        if !self.imp().session.borrow_mut().split_tabs_apart() {
+            return;
+        }
+        let active = self.imp().session.borrow().active_id();
+        if let Some(id) = active.filter(|_| front_was_split) {
+            self.copy_pane_view(side, PaneSide::Start);
+            self.show_tab(id);
+        }
+        self.render_tabs();
     }
 
     /// View > Split view: splits the tab, or closes its active pane.
@@ -360,9 +384,6 @@ impl BrowserWindow {
     /// Shows one folder pane, or both with their captions, the active
     /// one marked, and keeps `win.split-view` in step.
     fn show_split_layout(&self, is_split: bool) {
-        // View > Split view stays listed while a tab split before
-        // Settings stopped offering it is in front, to unsplit it.
-        self.command_bar().follow_menu_extras(self.menu_extras());
         let end = self.pane_column(PaneSide::End);
         let was_split = end.is_visible();
         end.set_visible(is_split);

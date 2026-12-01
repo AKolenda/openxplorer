@@ -325,18 +325,21 @@ impl SettingsPage {
     }
 
     /// Filters the rows again by the search typed, as a setting brought a
-    /// row or took one away: the results keep their place, unless none is
-    /// left.
+    /// row or took one away: the results keep their place, unless the
+    /// last match went or the first came back.
     pub(super) fn search_again(&self) {
         if !self.is_searching() {
             return;
         }
+        let any_match = || {
+            Category::ALL
+                .into_iter()
+                .any(|category| self.matches_in(category) > 0)
+        };
+        let matched = any_match();
         let typed = self.imp().search_entry.text();
         self.filter_by(&typed);
-        let any_match = Category::ALL
-            .into_iter()
-            .any(|category| self.matches_in(category) > 0);
-        if !any_match {
+        if any_match() != matched {
             self.show_search_results();
         }
     }

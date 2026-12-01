@@ -377,9 +377,12 @@ impl BrowserWindow {
                 pane.details()
                     .show_chosen_columns(crate::folder_view::details::chosen_from_keys(columns));
             }
-            // Settings may have taken Folders first out of the Sort menu,
-            // which sorts folders first, or put it back: the pane's own
-            // style keeps its choice.
+        }
+        // Settings may have taken Folders first out of the Sort menu, which
+        // sorts folders first, or put it back: each pane's own style keeps
+        // its choice. Both panes, as a split tab in the background comes
+        // back with its other pane as it left it.
+        for pane in self.folder_panes() {
             if !pane.shows_gallery() {
                 pane.model()
                     .set_folders_first(self.lists_folders_first(pane.chosen_folders_first()));
