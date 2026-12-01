@@ -12,7 +12,10 @@ fn labels(menu: &PlaceMenu) -> Vec<String> {
         .location()
         .filter(|uri| !is_smb_server(uri))
         .map(|_| Caching::Disabled);
-    let entries = menu.entries(caching);
+    let entries = menu.entries(PlaceFacts {
+        caching,
+        ..PlaceFacts::default()
+    });
     let label = |entry: &MenuEntry| match entry {
         MenuEntry::Item(item) => item.label.clone(),
         MenuEntry::Divider => "-".to_owned(),
@@ -22,7 +25,7 @@ fn labels(menu: &PlaceMenu) -> Vec<String> {
 
 /// Whether the item labelled `label` of `menu` is disabled in it.
 fn is_disabled(menu: &PlaceMenu, label: &str) -> bool {
-    let entries = menu.entries(None);
+    let entries = menu.entries(PlaceFacts::default());
     let item = entries.iter().find_map(|entry| match entry {
         MenuEntry::Item(item) if item.label == label => Some(item),
         _ => None,
@@ -235,7 +238,10 @@ fn a_phone_is_not_cached_or_opened_in_a_terminal_and_drive_items_target_the_driv
         controls: MountControls::UNMOUNTABLE,
     };
 
-    let entries = phone.entries(Some(Caching::Disabled));
+    let entries = phone.entries(PlaceFacts {
+        caching: Some(Caching::Disabled),
+        ..PlaceFacts::default()
+    });
 
     assert!(!labels(&phone).contains(&"Cache this folder for search".to_owned()));
     assert!(is_disabled(&phone, "Open in Terminal"));
@@ -301,6 +307,92 @@ fn a_connected_sftp_folder_can_be_kept_and_disconnected() {
     assert!(!is_disabled(&menu, "Open in Terminal"));
 }
 
+/// With the Settings switch `ownMenuCommands` off, a
+/// drive's, a share's and a Quick access pin's classic menus list only
+/// Windows 11's commands: Eject and Format… stay; the cache item, Open in
+/// Disks, Safely remove, Sign out of server…, Open folder with… and Edit…
+/// go. A drive that can only be powered off offers that as Eject.
+///
+/// parity: CMD-041
+#[test]
+fn without_the_apps_own_commands_place_menus_list_windows_commands_only() {
+    let controls = MountControls {
+        can_unmount: true,
+        can_eject: true,
+        can_stop: true,
+        can_open_in_disks: true,
+        can_format: true,
+        is_optical: false,
+    };
+    let usb = PlaceMenu::Drive {
+        uri: "file:///media/demo/USB".into(),
+        kind: VolumeKind::Drive,
+        controls,
+    };
+    let disk = PlaceMenu::Drive {
+        uri: "file:///media/demo/Disk".into(),
+        kind: VolumeKind::Drive,
+        controls: MountControls {
+            can_eject: false,
+            ..controls
+        },
+    };
+    let share = PlaceMenu::Network(studio_nas_mapped_drive());
+    let pin = PlaceMenu::QuickAccessPin {
+        uri: "smb://nas/media".into(),
+        editable: true,
+    };
+    let windows = PlaceFacts {
+        caching: Some(Caching::Disabled),
+        own_commands: false,
+        ..PlaceFacts::default()
+    };
+    let own = [
+        "Cache this folder for search",
+        "Open in Disks",
+        "Safely remove",
+        "Sign out of server…",
+        "Open folder with…",
+        "Edit…",
+    ];
+    for menu in [&usb, &share, &pin] {
+        let with = labels(menu);
+        assert!(
+            own.iter().any(|label| with.contains(&(*label).to_owned())),
+            "{with:?}"
+        );
+        let without = labels_of(&menu.entries(windows));
+        for label in own {
+            assert!(
+                !without.contains(&label.to_owned()),
+                "{label} left out: {without:?}"
+            );
+        }
+    }
+    let usb = labels_of(&usb.entries(windows));
+    assert!(
+        usb.contains(&"Eject".to_owned()) && usb.contains(&"Format…".to_owned()),
+        "{usb:?}"
+    );
+    let disk = disk.entries(windows);
+    let eject = disk.iter().find_map(|entry| match entry {
+        MenuEntry::Item(item) if item.label == "Eject" => Some(item.action),
+        _ => None,
+    });
+    assert_eq!(eject, Some(MenuAction::Window(WindowAction::SafelyRemove)));
+}
+
+/// The labels of `entries`, a divider as `-`.
+fn labels_of(entries: &[MenuEntry]) -> Vec<String> {
+    entries
+        .iter()
+        .map(|entry| match entry {
+            MenuEntry::Item(item) => item.label.clone(),
+            MenuEntry::Divider => "-".to_owned(),
+        })
+        .collect()
+}
+
 /// A drive and a share offer to cache their folder after the Open
 /// items and Open in Terminal, checked while it is cached; a server gets
 /// no offer.
@@ -323,7 +415,10 @@ fn drives_and_shares_offer_to_cache_their_folder() {
     assert_eq!(labels(&share)[4], cache);
     assert_eq!(labels(&saved)[2], cache);
     let checked = share
-        .entries(Some(Caching::Enabled))
+        .entries(PlaceFacts {
+            caching: Some(Caching::Enabled),
+            ..PlaceFacts::default()
+        })
         .into_iter()
         .any(|entry| matches!(entry, MenuEntry::Item(item) if item.check == ItemCheck::Fixed(true)));
     assert!(checked, "a cached share's item is checked");
@@ -367,7 +462,7 @@ fn a_drive_menu_follows_windows_11_in_the_compact_style() {
     };
     let facts = PlaceFacts {
         caching: Some(Caching::Disabled),
-        pinned: false,
+        ..PlaceFacts::default()
     };
 
     let (entries, strip) = usb.styled(facts, MenuStyle::Compact);
@@ -439,7 +534,7 @@ fn rename_changes_a_removable_drives_label() {
     };
     let facts = PlaceFacts {
         caching: Some(Caching::Disabled),
-        pinned: false,
+        ..PlaceFacts::default()
     };
     let rename_of = |items: Vec<MenuItem>| {
         items

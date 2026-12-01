@@ -7272,6 +7272,20 @@ native = "done"
 native_note = "native/crates/ox-app/src/window/context_menu/entries.rs (create_shortcut_item, classic_item_menu) and native/crates/ox-app/src/window/send_to.rs (create_shortcuts_here). Tested in native/crates/ox-app/src/window/tests/send_to.rs (create_shortcut_makes_one_beside_the_item_and_selects_it, create_shortcut_in_a_read_only_folder_offers_the_desktop) and the classic menu order tests in entries.rs and tests/context_menus.rs."
 
 [[feature]]
+id = "CMD-041"
+area = "CMD"
+title = "OpenXplorer's own commands in menus"
+behaviour = "Settings > Appearance > Layout > 'Show OpenXplorer's own commands in menus', on by default, keeps the app's own commands in the right-click menus and See more ('…'), in both the compact and classic styles. Turned off, as Pure Windows mode turns it, the menus list only Windows 11 File Explorer's commands: an item's menu has no Extract here (Extract all… stays), Compare files, Duplicate, New folder with selection, 'Open containing folder in Terminal', Compress to…, Calculate folder size, Analyse disk usage, 'Cache this folder for search', 'Sign out of server…', 'Rename items…', 'Open as administrator…' or 'Configure service actions…', and no Open with on a folder; a search result has one 'Open file location'; a link's Show target reads 'Open file location', as Windows' shortcut does. The folder's classic menu has no applications, 'Open folder with…', 'Pin this folder', cache item, 'Calculate folder sizes' or 'Previous versions'. A drive's menu has no cache item, 'Open in Disks' or 'Safely remove' (Eject, Format… and Disconnect stay; a drive that can only be powered off offers that as Eject), a network location's and a saved share's no cache item or Sign out, and a Quick access pin's classic menu, in the navigation pane and on Home, no 'Open folder with…', cache item, Sign out or 'Edit…'. '…' leaves out 'Select items matching…'. The commands' keys still work. The choice is saved as ownMenuCommands only when off, and every menu follows it the next time it opens."
+origin = ["openxplorer"]
+priority = "should"
+openxplorer = "missing"
+sources = ["Windows 11 File Explorer: the compact and classic right-click menus of files, folders, the folder background, drives and Quick access pins, and See more (build 26200)"]
+python_tests = []
+bridge = []
+native = "done"
+native_note = "Preferences::own_menu_commands (native/crates/ox-core/src/settings/preferences.rs), a line of WINDOWS_SETTINGS (windows_mode.rs). It is one fact of the menus' inputs: ItemFacts::own_commands and background_menu's own_commands (native/crates/ox-app/src/window/context_menu/entries.rs), PlaceFacts::own_commands (place_menus.rs, read by sidebar/menu.rs pin_menu) and MoreMenuState::own_commands (command_bar/menus.rs). Tests: entries.rs (without_the_apps_own_commands_the_menus_list_windows_commands_only), place_menus/tests.rs (without_the_apps_own_commands_place_menus_list_windows_commands_only), command_bar/menus.rs (select_items_matching_goes_with_the_apps_own_commands)."
+
+[[feature]]
 id = "OPS-001"
 area = "OPS"
 title = "New folder and Ctrl+Shift+N"

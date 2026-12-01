@@ -103,6 +103,17 @@ const SHIFT_F10_CLASSIC: RowText = RowText {
                show more options",
 };
 
+const OWN_MENU_COMMANDS: RowText = RowText {
+    title: "Show OpenXplorer's own commands in menus",
+    description: "Adds commands Windows doesn't have to the right-click menus and See more (…), such as \
+                  Duplicate, Extract here, Calculate folder size, Cache this folder for search, Safely \
+                  remove and Select items matching…. Off, the menus list only Windows 11's commands. \
+                  Their keyboard shortcuts still work.",
+    keywords: "context menu right-click see more extra own commands duplicate extract here compare \
+               show target calculate folder size cache search sign out safely remove disks select \
+               items matching rename items windows",
+};
+
 const F6_LIKE_WINDOWS: RowText = RowText {
     title: "F6 moves like Windows",
     description: "When on, F6 moves only between the tabs, the navigation pane, the file list, the \
@@ -791,6 +802,23 @@ fn shift_f10_row(page: &SettingsPage) -> SettingRow {
     row
 }
 
+/// The own-commands switch (`ownMenuCommands`): it saves the
+/// choice, which every right-click menu reads when it opens and "…" reads
+/// when it is drawn again (`src/window/context_menu.rs`,
+/// `src/window/place_menus.rs`).
+fn own_menu_commands_row(page: &SettingsPage) -> SettingRow {
+    let row = SettingRow::new(OWN_MENU_COMMANDS);
+    let switch = page.preference_switch(PreferenceBinding {
+        read: |preferences| preferences.own_menu_commands,
+        write: |on| PreferencesUpdate {
+            own_menu_commands: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    });
+    row.add_control(&switch, ControlName::RowTitle);
+    row
+}
+
 /// "F6 moves like Windows": the switch saves the choice, which F6 reads
 /// each time it moves the keyboard (`src/window/focus_regions.rs`).
 fn f6_like_windows_row(page: &SettingsPage) -> SettingRow {
@@ -1002,6 +1030,7 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
     group.add_row(&right_click_menu_row(page));
     group.add_row(&menu_buttons_row(page));
     group.add_row(&shift_f10_row(page));
+    group.add_row(&own_menu_commands_row(page));
     group.add_row(&f6_like_windows_row(page));
     let row = SettingRow::new(PANE_WIDTHS);
     let reset = parts::button_with_glyph(&ox_core::i18n::gettext("Reset"), Icon::ArrowClockwise);

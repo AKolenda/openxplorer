@@ -297,6 +297,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Import settings",
         // Text hinted to whole pixels (LOOK-032).
         "Sharper text",
+        // The app's own commands in the menus, off for Windows' (CMD-041).
+        "Show OpenXplorer's own commands in menus",
     ];
     for title in added_since {
         settings.row(title);

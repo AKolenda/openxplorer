@@ -491,6 +491,7 @@ impl BrowserWindow {
             can_redo: context.journal_label(JournalDirection::Redo).is_some(),
             network_drives: sources.network_drives.clone(),
             system_information,
+            own_commands: self.own_menu_commands(),
         };
         self.command_bar().show_more_menu(state);
     }

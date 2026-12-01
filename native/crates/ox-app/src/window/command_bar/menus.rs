@@ -439,6 +439,10 @@ pub(in crate::window) struct NetworkDrive {
 /// shown is pinned, what Undo and Redo would do, and the connected
 /// shares.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent fact the menu's items depend on"
+)]
 pub(in crate::window) struct MoreMenuState {
     /// Where the window is.
     pub place: MorePlace,
@@ -453,6 +457,9 @@ pub(in crate::window) struct MoreMenuState {
     /// Whether the desktop has a system information app for This PC's
     /// Properties to open.
     pub system_information: bool,
+    /// Whether the app's own Select items matching… is listed (the
+    /// Settings switch `ownMenuCommands`, CMD-041).
+    pub own_commands: bool,
 }
 
 impl Default for MoreMenuState {
@@ -465,6 +472,7 @@ impl Default for MoreMenuState {
             can_redo: false,
             network_drives: Vec::new(),
             system_information: false,
+            own_commands: true,
         }
     }
 }
@@ -477,8 +485,8 @@ const NO_NETWORK_DRIVE: &str = crate::i18n::message_id("No network drive is conn
 /// In a folder: Undo and Redo while each can run, named plainly as
 /// Windows names them (the folder's own menu names the step); Pin to Quick access or Unpin from
 /// Quick access; Select all, Select none, Invert selection and the app's
-/// Select items matching…; then Properties, of the selection or the
-/// folder, and Options. In This PC and Network, in Windows' order: Add a
+/// Select items matching… (unless the menus list Windows' commands only);
+/// then Properties, of the selection or the folder, and Options. In This PC and Network, in Windows' order: Add a
 /// network location (the connect dialog with a Type list, at a web
 /// address, as Windows' wizard adds websites and FTP sites), Map network
 /// drive (Windows' dialog) and Disconnect network drive, in place of Pin. Windows' Connect to a media
@@ -516,13 +524,15 @@ pub(super) fn more_menu(state: &MoreMenuState) -> Vec<MenuEntry> {
             Icon::InvertSelection24,
             WindowAction::InvertSelection,
         ),
-        item(
+    ]);
+    if state.own_commands {
+        entries.push(item(
             &gettext("Select items matching…"),
             Icon::Search,
             WindowAction::SelectMatching,
-        ),
-        MenuEntry::Divider,
-    ]);
+        ));
+    }
+    entries.push(MenuEntry::Divider);
     // This PC's Properties opens the system information app, as Windows'
     // opens the system's properties; without one it is left out, not
     // greyed (the user's decision, 2026-11-04).
@@ -658,6 +668,24 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// "…" lists the app's Select items matching… after Invert selection
+    /// only while the menus list the app's own commands, as Windows 11's
+    /// "…" has Select all, Select none and Invert selection alone.
+    ///
+    /// parity: CMD-041, SEL-037
+    #[test]
+    fn select_items_matching_goes_with_the_apps_own_commands() {
+        let matching = |own_commands: bool| {
+            let state = MoreMenuState {
+                own_commands,
+                ..MoreMenuState::default()
+            };
+            labels_running(&more_menu(&state), WindowAction::SelectMatching)
+        };
+        assert_eq!(matching(true), ["Select items matching…"]);
+        assert!(matching(false).is_empty());
     }
 
     /// Folder Options is "…" > Options, as in Windows 11, and the View
