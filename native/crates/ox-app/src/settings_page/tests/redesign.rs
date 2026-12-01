@@ -154,7 +154,7 @@ const MOVED_ROWS: [(&str, &str); 77] = [
     ),
     (
         "Show the Update button in the command bar",
-        "Show the Update button in the command bar",
+        "Show update notices in the window",
     ),
     ("OpenXplorer · License & source", "OpenXplorer · License & source"),
     ("Cache this folder for search", "Cache this folder for search"),

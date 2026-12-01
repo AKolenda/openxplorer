@@ -1405,7 +1405,7 @@ fn several_words_find_the_settings_they_all_name() {
         (
             "status bar",
             "Folder Options",
-            "Show the Update button in the command bar",
+            "Show update notices in the window",
         ),
     ];
     for (typed, found, left_out) in cases {
