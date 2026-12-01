@@ -101,7 +101,7 @@ impl BrowserWindow {
     /// desktop's dialog if needed), then opens it; a failure shows "Could
     /// not mount device" (`mountVolume` in app.js).
     pub(super) fn mount_volume(&self, id: &str) {
-        let volumes = self.volume_monitor().volumes();
+        let volumes = crate::volume_monitor::volumes();
         let operation = gtk::MountOperation::new(Some(self));
         let id = id.to_owned();
         let window = self.downgrade();
@@ -134,7 +134,7 @@ impl BrowserWindow {
         {
             return Some(root.clone());
         }
-        let volumes = self.volume_monitor().volumes();
+        let volumes = crate::volume_monitor::volumes();
         let operation = gtk::MountOperation::new(Some(self));
         match mount_volume(&volumes, id, Some(operation.upcast_ref())).await {
             Ok(root) => Some(root),
@@ -262,7 +262,7 @@ impl BrowserWindow {
     fn run_removal(&self, uri: &str, removal: Removal) {
         let label = self.drive_label(uri);
         let moved = self.move_tabs_home_from(uri);
-        let mounts = self.volume_monitor().mounts();
+        let mounts = crate::volume_monitor::mounts();
         let retry = Rc::new(Cell::new(false));
         let operation = self.removal_operation(&label, Rc::clone(&retry));
         let activity = self.write_activity();

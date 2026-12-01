@@ -78,7 +78,7 @@ impl BrowserWindow {
     fn sign_out(&self, uri: &str, choice: SignOutChoice) {
         let prompts = self.network().prompts().clone();
         let signing_out = self.context().network().sign_out_registry();
-        let mounts = self.volume_monitor().mounts();
+        let mounts = crate::volume_monitor::mounts();
         let request_uri = uri.to_owned();
         let writes = self.writes_in_any_window();
         let window = self.downgrade();

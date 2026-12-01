@@ -302,13 +302,6 @@ impl BrowserWindow {
         self.context().skin()
     }
 
-    fn volume_monitor(&self) -> &gio::VolumeMonitor {
-        self.imp()
-            .volume_monitor
-            .get()
-            .expect("constructed gets the volume monitor")
-    }
-
     /// The tabs in the title bar.
     fn tab_strip(&self) -> &TabStrip {
         &self.imp().tab_strip
