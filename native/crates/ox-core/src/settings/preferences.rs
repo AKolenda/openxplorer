@@ -756,8 +756,11 @@ pub struct Preferences {
     /// On by default; stored only when off.
     #[serde(skip_serializing_if = "is_true")]
     pub update_checks: bool,
-    /// Show the command bar's Update button while a release waits
-    /// (UPD-001). On by default, as the owner chose; stored only when off.
+    /// Show the update notices while a release waits: the command bar's
+    /// Update button, the status bar's Update available and the notice
+    /// the daily check pops up (UPD-001). Stored as `showUpdateButton`,
+    /// its name from when it hid only the button. On by default, as the
+    /// owner chose; stored only when off.
     #[serde(skip_serializing_if = "is_true")]
     pub show_update_button: bool,
     /// When the app last looked for a release by itself, in seconds since
@@ -1559,7 +1562,7 @@ pub struct PreferencesUpdate {
     pub downloads_group_by: Option<GroupBy>,
     /// Look for a newer release once a day when the app starts.
     pub update_checks: Option<bool>,
-    /// Show the command bar's Update button while a release waits.
+    /// Show the update notices while a release waits.
     pub show_update_button: Option<bool>,
     /// When the app last looked for a release by itself.
     pub update_checked_at: Option<u64>,

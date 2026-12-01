@@ -20,14 +20,15 @@ use super::parts;
 use super::row::{ControlName, SettingRow};
 use super::search::RowText;
 use super::SettingsPage;
+use crate::window::WindowAction;
 
 /// The row's text. Its description is the ⓘ's; the line under the title
 /// is [`explanation`].
 pub(super) const PURE_WINDOWS_MODE: RowText = RowText {
     title: "Pure Windows mode",
     description: "Sets every setting that has a Windows 11 File Explorer behavior to it, all at once. \
-                  Each setting still has its own switch. Turning this off puts back the settings you \
-                  had before you turned it on.",
+                  Each setting can still be changed on its own. Turning this off puts back the settings \
+                  you had before you turned it on.",
     keywords: "pure windows mode explorer like windows behave all settings at once master switch file \
                explorer 11 defaults compatibility",
 };
@@ -111,7 +112,16 @@ fn row(page: &SettingsPage) -> SettingRow {
             } else {
                 turn_off(&preferences)
             };
+            let theme = update.theme.filter(|theme| *theme != preferences.theme);
             page.save_preferences(update);
+            // The theme is drawn as the Appearance page's cards draw it,
+            // with `win.theme`; GTK fails only for a page outside a
+            // browser window, which has no theme to draw.
+            if let Some(theme) = theme {
+                let target = theme.as_str().to_variant();
+                let action = WindowAction::Theme.detailed_name();
+                let _ = page.activate_action(&action, Some(&target));
+            }
         }
     ));
     row
@@ -127,15 +137,13 @@ mod tests {
     /// alone, each with why. Any other title with the word "Windows", in
     /// any letter case, must have its line in [`WINDOWS_SETTINGS`].
     #[rustfmt::skip]
-    const NOT_SET_BY_THE_SWITCH: [(&str, &str); 9] = [
+    const NOT_SET_BY_THE_SWITCH: [(&str, &str); 7] = [
         ("Pure Windows mode", "the switch itself"),
         ("Show letters on mapped network folders", "deliberately not part of the switch"),
         ("Icons from Windows icon files", "needs icon files the user supplies; names Windows as a place"),
         ("Windows icon files", "names Windows only as where the icon files come from"),
         ("Windows symbol font", "names Windows only as where the font comes from"),
-        ("Open new windows in split view", "the app's own windows, not Microsoft Windows"),
         ("Open windows", "the app's own windows, not Microsoft Windows"),
-        ("Type addresses instead of breadcrumbs in new windows", "the app's own windows, not Microsoft Windows"),
         ("Move tabs between windows", "the app's own windows, not Microsoft Windows"),
     ];
 
@@ -176,7 +184,7 @@ mod tests {
     /// The guard: a setting whose title names Windows, in any letter
     /// case, must have its line in [`WINDOWS_SETTINGS`], so "Pure Windows
     /// mode" sets it too, or be one of the listed exceptions.
-    /// Every exception and every line names a row that exists.
+    /// Every exception and every line with a row names a row that exists.
     ///
     /// parity: SET-020
     #[test]
@@ -204,7 +212,12 @@ mod tests {
         let stale: Vec<&str> = NOT_SET_BY_THE_SWITCH
             .iter()
             .map(|(name, _)| *name)
-            .chain(WINDOWS_SETTINGS.iter().map(|setting| setting.title))
+            .chain(
+                WINDOWS_SETTINGS
+                    .iter()
+                    .filter(|setting| setting.has_row)
+                    .map(|setting| setting.title),
+            )
             .filter(|name| !titles.contains(name))
             .collect();
         assert!(stale.is_empty(), "no row is titled: {stale:?}");
