@@ -63,9 +63,10 @@ pub(crate) struct OpenWithSubject {
 }
 
 /// Starts the chosen application: the desktop in the app, a recorder in
-/// tests, which must never start a real application.
+/// tests, which must never start a real application. It returns the
+/// warning to show, if any.
 pub(crate) type Launcher =
-    Box<dyn Fn(&str, &PreparedLaunch, DefaultChoice) -> Result<&'static str, OpenWithError>>;
+    Box<dyn Fn(&str, &PreparedLaunch, DefaultChoice) -> Result<Option<&'static str>, OpenWithError>>;
 
 /// Shows a message in the window that opened the dialog.
 type Report = Box<dyn Fn(&str)>;
@@ -923,9 +924,11 @@ impl OpenWithDialog {
         let launcher = imp.launcher.get().expect("present_for sets the launcher");
         let launched = prepared.and_then(|prepared| launcher(app_id, &prepared, default));
         match launched {
-            Ok(message) => {
-                if let Some(report) = imp.report.get() {
-                    report(message);
+            Ok(warning) => {
+                // The application that opened shows itself, as in Windows
+                // 11; only a default that was not changed is reported.
+                if let (Some(warning), Some(report)) = (warning, imp.report.get()) {
+                    report(warning);
                 }
                 self.close();
             }

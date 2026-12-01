@@ -230,7 +230,7 @@ fn recording_launcher(launches: &Launches) -> super::Launcher {
     let launches = Rc::clone(launches);
     Box::new(move |app_id, _prepared, _default| {
         launches.borrow_mut().push(app_id.to_owned());
-        Ok("Opened with the selected application.")
+        Ok(None)
     })
 }
 
@@ -241,7 +241,7 @@ fn choice_recording_launcher(launches: &LaunchChoices) -> super::Launcher {
     let launches = Rc::clone(launches);
     Box::new(move |app_id, _prepared, default| {
         launches.borrow_mut().push((app_id.to_owned(), default));
-        Ok("Opened with the selected application.")
+        Ok(None)
     })
 }
 
@@ -289,7 +289,10 @@ fn open_with_lists_filters_and_launches_the_chosen_application() {
         dialog.click_just_once();
         wait_until("the launch", || !launches.borrow().is_empty());
         assert_eq!(*launches.borrow(), [chosen]);
-        assert_eq!(*reports.borrow(), ["Opened with the selected application."]);
+        assert!(
+            reports.borrow().is_empty(),
+            "an app that opened needs no message, as in Windows"
+        );
     } else {
         assert!(names.is_empty(), "every listed app can be picked");
         dialog.type_filter("no such application");
@@ -506,9 +509,9 @@ fn applications_start_with_the_windows_display() {
     };
 
     let launcher = test.window.launcher_with(record_start);
-    let toast = launcher("demo-editor.desktop", &prepared, DefaultChoice::Keep);
+    let warning = launcher("demo-editor.desktop", &prepared, DefaultChoice::Keep);
 
-    assert_eq!(toast.ok(), Some("Opened with the selected application."));
+    assert_eq!(warning.ok(), Some(None), "an app that opened needs no message");
     let started = STARTED.with(RefCell::take);
     assert_eq!(started.len(), 1);
     assert_eq!(started[0].0, "demo-editor.desktop");
@@ -568,13 +571,13 @@ fn record_start(
     _prepared: &PreparedLaunch,
     _default: DefaultChoice,
     launch_context: &gio::AppLaunchContext,
-) -> Result<&'static str, OpenWithError> {
+) -> Result<Option<&'static str>, OpenWithError> {
     STARTED.with(|started| {
         started
             .borrow_mut()
             .push((app_id.to_owned(), launch_context.clone()));
     });
-    Ok("Opened with the selected application.")
+    Ok(None)
 }
 
 /// For a folder every installed application is listed, and the

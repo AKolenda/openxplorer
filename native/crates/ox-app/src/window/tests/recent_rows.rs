@@ -69,17 +69,34 @@ impl TextTool {
         let folder = data.join("applications");
         fs::create_dir_all(&folder).expect("the data folder is writable");
         let path = folder.join(Self::ID);
-        let entry = "[Desktop Entry]\nType=Application\nName=Text tool\nExec=true %U\nMimeType=text/plain;\n";
+        // It copies the file it opens beside its launcher, so a test sees
+        // which file it got.
+        let entry = format!(
+            "[Desktop Entry]\nType=Application\nName=Text tool\nExec=cp %f \"{}\"\nMimeType=text/plain;\n",
+            Self::copy_path(&path).display()
+        );
         fs::write(&path, entry).expect("the data folder is writable");
         wait_until("GIO to list the application", || {
             crate::integration::installed_application(Self::ID).is_some()
         });
         Self(path)
     }
+
+    /// Where the tool copies the file it opened, beside its launcher at
+    /// `launcher`.
+    fn copy_path(launcher: &std::path::Path) -> std::path::PathBuf {
+        launcher.with_extension("opened")
+    }
+
+    /// What the tool opened last, once it has.
+    fn opened(&self) -> Option<String> {
+        fs::read_to_string(Self::copy_path(&self.0)).ok()
+    }
 }
 
 impl Drop for TextTool {
     fn drop(&mut self) {
+        let _ = fs::remove_file(Self::copy_path(&self.0));
         if fs::remove_file(&self.0).is_ok() {
             wait_until("GIO to forget the application", || {
                 crate::integration::installed_application(Self::ID).is_none()
@@ -237,15 +254,20 @@ fn properties_of_a_recent_row_are_the_file_properties() {
 /// parity: SIDE-026
 #[gtk::test]
 fn open_with_on_a_recent_row_opens_the_file() {
-    let (_fixture, test, _) = selected_recent_file();
-    let _tool = TextTool::install();
+    let (fixture, test, _) = selected_recent_file();
+    let tool = TextTool::install();
+    let budget = fs::read_to_string(fixture.path("Documents/Budget.txt")).expect("the fixture file");
 
     test.activate("open-with-app", Some(TextTool::ID));
 
-    wait_until("Open with to answer", || {
-        !test.window.shown_message_text().is_empty()
+    wait_until("the application to open the file the row stands for", || {
+        tool.opened().as_ref() == Some(&budget)
     });
-    assert_eq!(test.window.shown_message_text(), "Opened with Text tool");
+    assert_eq!(
+        test.window.shown_message_text(),
+        "",
+        "an application that opened needs no message, as in Windows"
+    );
 }
 
 /// A Recent locations row is the folder itself: it opens in place, and
