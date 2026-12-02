@@ -558,8 +558,8 @@
         "id": "window-decorations",
         "title": "Use your desktop's window frame",
         "paragraphs": [
-          "Settings → Appearance → Layout → Use system window decorations uses your desktop's title bar and window buttons, with the tabs in a separate row below. It is off by default, preserving the integrated Explorer-style title bar. On desktops without system decorations, GTK provides a standard title bar instead.",
-          "The choice is saved across restarts and applies to windows opened after the change. Windows already open keep their frame until you close them, so changing it never interrupts a file operation."
+          "Settings → Appearance → Layout → Use system window decorations uses your desktop's title bar and window buttons, with the tabs in a separate row below. It is off by default, preserving the integrated Explorer-style title bar. On desktops without system decorations, GTK provides a standard title bar instead. Open windows change at once. A right-click on the empty part of the title bar, or Alt+Space, opens the window menu (Restore, Move, Size, Minimize, Maximize, Close), drawn as Windows draws it, with Use system title bar and borders under it, which turns the same setting on or off. Window titles read \"Documents - OpenXplorer\", with a hyphen, as Windows writes \"Documents - File Explorer\".",
+          "The choice is saved across restarts and applies to every open window at once, as Chrome's does: each window is shown again in the new frame, maximized if it was, and its tabs and any file operation go on. A file dialog keeps the frame it opened with."
         ]
       },
       {

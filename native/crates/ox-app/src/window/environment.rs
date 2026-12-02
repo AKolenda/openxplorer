@@ -156,6 +156,8 @@ impl BrowserWindow {
             super::WindowAction::NewFolderWithSelection,
             self.allows(super::file_ops::FileCommand::NewFolderWithSelection),
         );
+        // And the window's frame (LOOK-035).
+        self.follow_window_decorations();
         if self.current_uri().as_deref() == Some(ox_core::location::RECENT_LOCATIONS_URI) {
             self.refresh();
         }

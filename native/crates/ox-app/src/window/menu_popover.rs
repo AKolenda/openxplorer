@@ -55,6 +55,8 @@ mod height;
 mod inspection;
 #[cfg(test)]
 pub(crate) use inspection::row_label;
+#[cfg(test)]
+pub(super) use inspection::CheckLook;
 mod items;
 mod motion;
 
@@ -88,6 +90,11 @@ const ROW_BATCH: usize = 100;
 
 /// The class of a row whose submenu is open, which stays highlighted.
 const SUBMENU_OPEN: &str = "submenu-open";
+
+/// The class of a system menu's grayed first row, highlighted while the
+/// keyboard is on none of the rows, as Windows highlights Restore on a
+/// window that is not maximized when Alt+Space opens its menu.
+pub(super) const FIRST_ROW_HIGHLIGHT: &str = "first-row-highlight";
 
 /// A menu row's mark and submenu chevron: 16 pixels, as Windows 11 draws
 /// menu icons (ui-spec.md I05; the web app's classic menus drew 15).
@@ -161,6 +168,14 @@ mod imp {
         /// Whether a legacy menu underlines its access keys: it was
         /// opened from the keyboard.
         pub(super) keyboard_cues: Cell<bool>,
+        /// Whether the menu is the window menu, drawn as Windows' system
+        /// menu: 22-pixel rows, and its first item highlighted when the
+        /// keyboard opens it, even while grayed.
+        pub(super) system_menu: Cell<bool>,
+        /// Whether the system menu highlights its grayed first row, as
+        /// it does from when the keyboard opens it until the keyboard or
+        /// the pointer moves to a row.
+        pub(super) first_row_highlighted: Cell<bool>,
         /// Whether the keyboard was used in the menu since it opened,
         /// rather than the pointer, so a menu it opens in its place
         /// underlines its access keys too.
@@ -316,7 +331,8 @@ mod imp {
                     let menu = popover.downgrade();
                     glib::idle_add_local_once(move || {
                         if let Some(menu) = menu.upgrade() {
-                            if menu.is_mapped() && !menu.a_row_has_the_keyboard() {
+                            if menu.is_mapped() && !menu.a_row_has_the_keyboard() && !menu.list().has_focus()
+                            {
                                 menu.focus_first_item();
                             }
                         }
@@ -324,6 +340,7 @@ mod imp {
                 }
             });
             popover.connect_closed(super::MenuPopover::forget_hover);
+            popover.connect_closed(super::MenuPopover::clear_first_row_highlight);
             // Run last of the handlers above, once the menu has let go of
             // the pointer.
             crate::tooltip_guard::release_tooltip_on_close(&*popover);
@@ -451,20 +468,27 @@ fn item_list(popover: &MenuPopover) -> gtk::ListBox {
     open_submenus_by_keyboard(popover, &list);
     // Up on the first item and Down on the last wrap around, as `openMenu`
     // moves between enabled items.
-    list.connect_keynav_failed(|list, direction| {
-        let wrapped_to = match direction {
-            gtk::DirectionType::Down => first_enabled_row(list),
-            gtk::DirectionType::Up => last_enabled_row(list),
-            _ => None,
-        };
-        match wrapped_to {
-            Some(row) => {
-                row.grab_focus();
-                glib::Propagation::Stop
+    list.connect_keynav_failed(glib::clone!(
+        #[weak]
+        popover,
+        #[upgrade_or]
+        glib::Propagation::Proceed,
+        move |list, direction| {
+            popover.clear_first_row_highlight();
+            let wrapped_to = match direction {
+                gtk::DirectionType::Down => first_enabled_row(list),
+                gtk::DirectionType::Up => last_enabled_row(list),
+                _ => None,
+            };
+            match wrapped_to {
+                Some(row) => {
+                    row.grab_focus();
+                    glib::Propagation::Stop
+                }
+                None => glib::Propagation::Proceed,
             }
-            None => glib::Propagation::Proceed,
         }
-    });
+    ));
     list
 }
 
@@ -801,6 +825,28 @@ impl MenuPopover {
         self.imp().keyboard_last.get()
     }
 
+    /// Draws the menu as Windows' system menu, the window menu of a
+    /// title bar: 22-pixel rows (src/theme/fonts.rs), and, opened from the
+    /// keyboard, its first item highlighted even while it is grayed, the
+    /// keyboard going to the next item on Down. Set before the entries.
+    pub(super) fn set_system_menu(&self, system_menu: bool) {
+        self.imp().system_menu.set(system_menu);
+        if system_menu {
+            self.add_css_class("system-menu");
+        } else {
+            self.remove_css_class("system-menu");
+        }
+    }
+
+    /// Stops highlighting a grayed first row, once the keyboard or the
+    /// pointer is on a row.
+    fn clear_first_row_highlight(&self) {
+        self.imp().first_row_highlighted.set(false);
+        if let Some(first) = self.list().row_at_index(0) {
+            first.remove_css_class(FIRST_ROW_HIGHLIGHT);
+        }
+    }
+
     /// Replaces the menu's entries.
     pub(super) fn set_entries(&self, entries: Vec<MenuEntry>) {
         self.imp().entries.replace(entries);
@@ -972,7 +1018,21 @@ impl MenuPopover {
     }
 
     fn focus_first_item(&self) {
-        if let Some(row) = first_enabled_row(self.list()) {
+        let list = self.list();
+        // A system menu opened from the keyboard highlights its first item
+        // even while it is grayed, with the keyboard on the list, so Down
+        // goes to the first item that can be chosen (`keynav-failed`).
+        let grayed_first = list
+            .row_at_index(0)
+            .filter(|row| !row.is_sensitive())
+            .filter(|_| self.imp().system_menu.get() && self.imp().keyboard_cues.get());
+        if let Some(first) = grayed_first {
+            self.imp().first_row_highlighted.set(true);
+            first.add_css_class(FIRST_ROW_HIGHLIGHT);
+            list.grab_focus();
+            return;
+        }
+        if let Some(row) = first_enabled_row(list) {
             row.grab_focus();
         }
     }
@@ -1005,7 +1065,7 @@ impl MenuPopover {
         let more_options_key = self.shift_f10_opens_classic_menu().then_some(SHIFT_F10_TEXT);
         let legacy = self.imp().legacy.get();
         let keys = if legacy {
-            access_keys(items_of(&entries).map(|item| item.label.as_str()))
+            access_keys(items_of(&entries).map(|item| (item.label.as_str(), item.access_key_at)))
         } else {
             Vec::new()
         };
@@ -1035,6 +1095,14 @@ impl MenuPopover {
         self.append_rows(rows.by_ref().take(ROW_BATCH), marks, glyphs);
         if rows.len() > 0 {
             self.fill_rows_later(rows, marks, glyphs);
+        }
+        // The rows were drawn again, as when an action's state changed:
+        // the grayed first row stays highlighted.
+        if self.imp().first_row_highlighted.get() {
+            match self.list().row_at_index(0).filter(|row| !row.is_sensitive()) {
+                Some(first) => first.add_css_class(FIRST_ROW_HIGHLIGHT),
+                None => self.imp().first_row_highlighted.set(false),
+            }
         }
         self.refit_if_shown();
     }
@@ -1740,6 +1808,7 @@ impl MenuPopover {
     /// known, so only the pointer coming onto another row starts a timer
     /// again.
     fn keyboard_moved(&self) {
+        self.clear_first_row_highlight();
         self.cancel_hover();
         let focused = self
             .list()
@@ -2211,6 +2280,16 @@ fn item_content(item: &MenuItem, check: CheckMark, marks: MarkColumn, glyphs: Gl
     content
 }
 
+/// The edge of the small glyphs of Windows' window menu (Marlett's).
+const SYSTEM_MENU_GLYPH: i32 = 10;
+
+/// The edge of a classic (Win32) menu's check mark: Windows draws a small
+/// font glyph beside a checked item, its ink 8 by 6 pixels at 100 %
+/// (measured on its desktop menu's View submenu, 1x dark, 2026-11-25),
+/// which the checkmark glyph's ink (15 by 11 of its 20 units) covers at
+/// 10 (measured live: 11 covered 9 by 7).
+pub(super) const LEGACY_CHECK: i32 = 10;
+
 /// How a row of a legacy menu is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 struct RowLook {
@@ -2235,6 +2314,26 @@ fn legacy_row_shows_glyph(item: &MenuItem) -> bool {
     item.action == MenuAction::Window(super::window_action::WindowAction::Share)
 }
 
+/// `icon` drawn `size` pixels square with `class`, centered over an empty
+/// column `edge` pixels square, as wide as the text-only rows' own, so the
+/// labels line up: a classic menu's small glyphs and marks, drawn in the
+/// row's text color.
+fn small_glyph_slot(icon: Icon, size: i32, class: &str, edge: i32) -> gtk::Widget {
+    let image = icons::image(icon, size);
+    image.add_css_class(class);
+    image.set_halign(gtk::Align::Center);
+    image.set_valign(gtk::Align::Center);
+    let slot = gtk::Overlay::new();
+    slot.set_child(Some(
+        &gtk::Box::builder()
+            .width_request(edge)
+            .height_request(edge)
+            .build(),
+    ));
+    slot.add_overlay(&image);
+    slot.upcast()
+}
+
 /// A legacy menu's row, as Windows 11 lays out its Win32 menu: one 16px
 /// column for the check mark or the icon (empty for a text-only row), the
 /// label with its access key underlined when `access_key` says where, and
@@ -2245,13 +2344,25 @@ fn legacy_item_content(item: &MenuItem, check: CheckMark, look: RowLook) -> gtk:
     let content = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     let edge = ROW_GLYPH;
     let glyph: gtk::Widget = if check == CheckMark::Checked {
-        mark_slot(item, check)
+        // Windows' Win32 menu marks a checked item with a small check, and
+        // a chosen one of a group with a small round bullet, in the
+        // glyph column, centered, in the text's color: no accent, no box.
+        let (mark, size, class) = if item.dot_mark {
+            (Icon::CircleSmallFilled, ROW_GLYPH, "legacy-dot")
+        } else {
+            (Icon::Checkmark, LEGACY_CHECK, "legacy-check")
+        };
+        small_glyph_slot(mark, size, class, edge)
     } else if let Some(image) = item
         .application_icon
         .as_deref()
         .and_then(|icon| integration::application_image(Some(icon), edge))
     {
         image.upcast()
+    } else if item.shows_glyph && item.legacy_glyph {
+        // Windows' window menu draws Restore, Minimize, Maximize and Close
+        // with small Marlett glyphs.
+        small_glyph_slot(item.glyph, SYSTEM_MENU_GLYPH, "system-menu-glyph", edge)
     } else if item.shows_glyph && (look.submenu || legacy_row_shows_glyph(item)) {
         let image = icons::image(item.glyph, ROW_GLYPH);
         if item.glyph_look.mirrored {
@@ -2300,6 +2411,13 @@ fn legacy_item_content(item: &MenuItem, check: CheckMark, look: RowLook) -> gtk:
             .label(shortcut)
             .css_classes(["shortcut"])
             .build();
+        // The default item's shortcut is bold too, as Close's "Alt+F4" in
+        // Windows' window menu.
+        if item.emphasised {
+            let bold = gtk::pango::AttrList::new();
+            bold.insert(gtk::pango::AttrInt::new_weight(gtk::pango::Weight::Bold));
+            shortcut.set_attributes(Some(&bold));
+        }
         content.append(&shortcut);
     }
     let arrow_slot = gtk::Box::builder()
@@ -2368,8 +2486,8 @@ const WINDOWS_ACCESS_KEYS: [(&str, usize); 40] = [
 /// Rename"; any other label the first letter of its words not taken yet,
 /// then any letter not taken yet. Two labels may share one, as Windows
 /// lets them; the key then moves between them.
-fn access_keys<'a>(labels: impl Iterator<Item = &'a str>) -> Vec<Option<(usize, char)>> {
-    let labels: Vec<&str> = labels.collect();
+fn access_keys<'a>(labels: impl Iterator<Item = (&'a str, Option<usize>)>) -> Vec<Option<(usize, char)>> {
+    let (labels, own_keys): (Vec<&str>, Vec<Option<usize>>) = labels.unzip();
     let at_char = |label: &str, nth: usize| {
         label
             .char_indices()
@@ -2379,11 +2497,15 @@ fn access_keys<'a>(labels: impl Iterator<Item = &'a str>) -> Vec<Option<(usize, 
     };
     let mut keys: Vec<Option<(usize, char)>> = labels
         .iter()
-        .map(|label| {
-            WINDOWS_ACCESS_KEYS
-                .iter()
-                .find(|(known, _)| known == label)
-                .and_then(|(_, nth)| at_char(label, *nth))
+        .zip(&own_keys)
+        .map(|(label, own)| {
+            own.and_then(|nth| at_char(label, nth))
+                .or_else(|| {
+                    WINDOWS_ACCESS_KEYS
+                        .iter()
+                        .find(|(known, _)| known == label)
+                        .and_then(|(_, nth)| at_char(label, *nth))
+                })
                 .or_else(|| {
                     (label.starts_with("Undo ") || label.starts_with("Redo "))
                         .then(|| at_char(label, 0))
