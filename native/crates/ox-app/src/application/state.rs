@@ -141,6 +141,7 @@ impl AppState {
         crate::window::install_accelerators(app);
         let context = AppContext::new(skin, settings);
         follow_text_size_keys(app, &context);
+        follow_extra_keys(app, &context);
         context.start_search_cache(CacheLocation::UserCache);
         // Tests mirror pins into temporary lists only, never the user's.
         #[cfg(not(test))]
@@ -593,6 +594,28 @@ fn follow_text_size_keys(app: &gtk::Application, context: &AppContext) {
         move || {
             let on = context.settings_data().preferences.ctrl_plus_minus_text_size;
             crate::window::set_text_size_keys(&app, on);
+        }
+    );
+    apply();
+    context.connect_places_changed(apply);
+}
+
+/// Keeps the app's extra keys working while Settings > Appearance > "Keep
+/// … extra keyboard shortcuts" (`extraKeyboardShortcuts`) is on, now and
+/// whenever the preferences change; the accelerators are set again only
+/// when the setting did change.
+fn follow_extra_keys(app: &gtk::Application, context: &AppContext) {
+    let applied = std::cell::Cell::new(None);
+    let apply = glib::clone!(
+        #[weak]
+        app,
+        #[weak]
+        context,
+        move || {
+            let on = context.settings_data().preferences.extra_keyboard_shortcuts;
+            if applied.replace(Some(on)) != Some(on) {
+                crate::window::set_extra_keys(&app, on);
+            }
         }
     );
     apply();

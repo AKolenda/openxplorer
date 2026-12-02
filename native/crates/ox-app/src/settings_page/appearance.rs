@@ -119,6 +119,18 @@ const F6_LIKE_WINDOWS: RowText = RowText {
                command bar tab",
 };
 
+const EXTRA_KEYBOARD_SHORTCUTS: RowText = RowText {
+    title: "Keep OpenXplorer's extra keyboard shortcuts",
+    description: "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pane, Alt+1 to \
+                  Alt+9 for tabs and Ctrl+Shift+T for the last closed tab, and a middle-click on the \
+                  address bar to go to the selected text. Off: they do nothing, as in Windows. Ctrl+, \
+                  always opens Settings.",
+    keywords: "extra keyboard shortcuts keys hotkeys ctrl+q quit f7 f9 folder tree navigation pane \
+               shift+f4 terminal ctrl+shift+f search tool ctrl+shift+t closed tab alt+1 alt+0 ctrl+[ \
+               ctrl+] next previous tab ctrl+alt+c copy path ctrl+alt+n new folder ctrl+? ctrl+h \
+               hidden middle-click address bar windows",
+};
+
 const HIDE_EXPAND_ARROWS: RowText = RowText {
     title: "Hide expand arrows in the sidebar",
     description: "As in Windows, the navigation pane's arrows (This PC, Network and the folder tree) \
@@ -868,6 +880,22 @@ fn shift_f10_row(page: &SettingsPage) -> SettingRow {
     row
 }
 
+/// "Keep … extra keyboard shortcuts" (`extraKeyboardShortcuts`): the
+/// switch saves the choice, which the application gives to its keys
+/// (`src/window/extra_keys.rs`).
+fn extra_keyboard_shortcuts_row(page: &SettingsPage) -> SettingRow {
+    let row = SettingRow::new(EXTRA_KEYBOARD_SHORTCUTS);
+    let switch = page.preference_switch(PreferenceBinding {
+        read: |preferences| preferences.extra_keyboard_shortcuts,
+        write: |on| PreferencesUpdate {
+            extra_keyboard_shortcuts: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    });
+    row.add_control(&switch, ControlName::RowTitle);
+    row
+}
+
 /// "F6 moves like Windows": the switch saves the choice, which F6 reads
 /// each time it moves the keyboard (`src/window/focus_regions.rs`).
 fn f6_like_windows_row(page: &SettingsPage) -> SettingRow {
@@ -1095,6 +1123,7 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
     group.add_row(&menu_buttons_row(page));
     group.add_row(&shift_f10_row(page));
     group.add_row(&f6_like_windows_row(page));
+    group.add_row(&extra_keyboard_shortcuts_row(page));
     let row = SettingRow::new(PANE_WIDTHS);
     let reset = parts::button_with_glyph(&ox_core::i18n::gettext("Reset"), Icon::ArrowClockwise);
     WindowAction::ResetLayout.assign_to(&reset);
