@@ -517,6 +517,14 @@ pub struct Preferences {
     /// only when off, which gives Windows 11's tab menu (TAB-060).
     #[serde(skip_serializing_if = "is_true")]
     pub more_tab_menu_items: bool,
+    /// The right-click menus and "…" add the app's own commands to
+    /// Windows 11's, such as Duplicate, Extract here, Calculate folder
+    /// size, "Cache this folder for search", Safely remove and Select
+    /// items matching… (CMD-009). On by default; stored only when
+    /// off, which lists only the commands Windows 11 has. Their keys still
+    /// work.
+    #[serde(skip_serializing_if = "is_true")]
+    pub own_menu_commands: bool,
     /// The navigation pane's menus add the app's own items to Windows
     /// 11's: Add entry…, Show all entries and the icon sizes on its empty
     /// space (SIDE-031, SIDE-010, SIDE-012), and Hide or Hide section on
@@ -973,6 +981,7 @@ impl Default for Preferences {
             hide_expand_arrows: false,
             more_navigation_pane_items: true,
             more_tab_menu_items: true,
+            own_menu_commands: true,
             more_navigation_pane_menu_items: true,
             confirm_finished_actions: true,
             details_pane_options_menu: true,
@@ -1286,6 +1295,7 @@ impl Preferences {
             update.more_navigation_pane_items,
         );
         replace_if_some(&mut self.more_tab_menu_items, update.more_tab_menu_items);
+        replace_if_some(&mut self.own_menu_commands, update.own_menu_commands);
         replace_if_some(
             &mut self.more_navigation_pane_menu_items,
             update.more_navigation_pane_menu_items,
@@ -1615,6 +1625,8 @@ pub struct PreferencesUpdate {
     pub more_navigation_pane_items: Option<bool>,
     /// Keep the app's own tab menu, or show Windows'.
     pub more_tab_menu_items: Option<bool>,
+    /// Keep the app's own commands in the menus, or list Windows' only.
+    pub own_menu_commands: Option<bool>,
     /// Keep the app's own items in the navigation pane's menus, or show
     /// Windows'.
     pub more_navigation_pane_menu_items: Option<bool>,
@@ -1845,6 +1857,7 @@ impl PreferencesUpdate {
             hide_expand_arrows: flag("hideExpandArrows"),
             more_navigation_pane_items: flag("moreNavigationPaneItems"),
             more_tab_menu_items: flag("moreTabMenuItems"),
+            own_menu_commands: flag("ownMenuCommands"),
             more_navigation_pane_menu_items: flag("moreNavigationPaneMenuItems"),
             confirm_finished_actions: flag("confirmFinishedActions"),
             details_pane_options_menu: flag("detailsPaneOptionsMenu"),

@@ -440,7 +440,7 @@ mod tests {
             "allowLinuxNameCharacters": true, "searchSystemDirectories": false,
             "searchCompressedFiles": true, "enabledServiceActions": ["0123abcd"],
             "desktopFont": true, "sharpText": true, "hideSidebar": true, "hideExpandArrows": true,
-            "moreNavigationPaneItems": false, "moreTabMenuItems": false,
+            "moreNavigationPaneItems": false, "moreTabMenuItems": false, "ownMenuCommands": false,
             "linuxFileManagerCommands": true, "sidebarIconSize": 32,
             "folderTreeAndTerminalInViewMenu": false, "textSizeInViewMenu": false,
             "moreSortAndColumnItems": false,

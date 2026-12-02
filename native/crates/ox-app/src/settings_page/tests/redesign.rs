@@ -299,6 +299,11 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Import settings",
         // Text hinted to whole pixels (LOOK-032).
         "Sharper text",
+        // The app's own commands in the menus, off for Windows' (CMD-041).
+        "Show OpenXplorer's own commands in menus",
+        // Service actions, also offered while the menus list Windows'
+        // commands only (CMD-041).
+        "Service actions",
         // Differences from Windows that Pure Windows mode turns off.
         "Show more items in the navigation pane menus",
         "Confirm finished actions with a short message",

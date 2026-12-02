@@ -104,6 +104,13 @@ pub(crate) struct ItemFacts {
     /// It is a row of Recent files, which may be copied and shared, not
     /// cut, renamed or deleted.
     pub(crate) is_recent: bool,
+    /// The menus list the app's own commands beside Windows 11's (the
+    /// Settings switch `ownMenuCommands`, CMD-041). Off, they list only
+    /// what Windows 11's do: no Extract here, Compare files, Duplicate,
+    /// New folder with selection, tools or Rename items…, one Open file
+    /// location, a link's "Open file location" for Show target, and no
+    /// Open with on a folder. The keys still work.
+    pub(crate) own_commands: bool,
     /// Settings' "Commands from other Linux file managers" is on, so the
     /// classic menu offers New folder with selection (OPS-052).
     pub(crate) linux_file_manager_commands: bool,
@@ -280,9 +287,13 @@ fn favorite_item(facts: &ItemFacts) -> Option<MenuEntry> {
 
 /// The app's own commands beside Open, which Windows does not have:
 /// Compare files for two files and Show target for a link (CMD-030).
+/// Without the app's own commands, a link offers Windows' "Open file
+/// location" of a shortcut, which does the same, unless it is a search
+/// result, whose one Open file location goes to the target then
+/// ([`file_location_items`]).
 fn other_open_items(facts: &ItemFacts) -> Vec<MenuEntry> {
     let mut entries = Vec::new();
-    if facts.comparison == Comparison::TwoFiles {
+    if facts.own_commands && facts.comparison == Comparison::TwoFiles {
         entries.push(
             item(
                 ox_core::i18n::gettext_static("Compare files"),
@@ -292,12 +303,20 @@ fn other_open_items(facts: &ItemFacts) -> Vec<MenuEntry> {
             .into(),
         );
     }
-    if facts.is_symlink {
-        let show_target = item(
-            ox_core::i18n::gettext_static("Show target"),
-            Icon::Open,
-            WindowAction::ShowTarget,
-        );
+    if facts.is_symlink && (facts.own_commands || !facts.has_file_location) {
+        let show_target = if facts.own_commands {
+            item(
+                ox_core::i18n::gettext_static("Show target"),
+                Icon::Open,
+                WindowAction::ShowTarget,
+            )
+        } else {
+            item(
+                ox_core::i18n::gettext_static("Open file location"),
+                Icon::Folder,
+                WindowAction::ShowTarget,
+            )
+        };
         entries.push(for_one_item(show_target, facts, false).into());
     }
     entries
@@ -305,7 +324,9 @@ fn other_open_items(facts: &ItemFacts) -> Vec<MenuEntry> {
 
 /// Open file location for a search result or a Recent row, which stand for
 /// a file elsewhere (SRCH-015), also in a new tab or window (SRCH-016):
-/// right after Open, where Windows lists it.
+/// right after Open, where Windows lists it. Without the app's own
+/// commands, Open file location alone, as Windows lists it, which for a
+/// link is its Show target, as a Windows shortcut's is.
 fn file_location_items(facts: &ItemFacts) -> Vec<MenuEntry> {
     let mut entries = Vec::new();
     if facts.has_file_location {
@@ -322,14 +343,21 @@ fn file_location_items(facts: &ItemFacts) -> Vec<MenuEntry> {
                 WindowAction::OpenFileLocationInWindow,
             ),
         ];
-        for (label, glyph, action) in locations {
+        let shown = if facts.own_commands { locations.len() } else { 1 };
+        for (label, glyph, action) in locations.into_iter().take(shown) {
+            let action = if !facts.own_commands && facts.is_symlink {
+                WindowAction::ShowTarget
+            } else {
+                action
+            };
             entries.push(for_one_item(item(label, glyph, action), facts, false).into());
         }
     }
     entries
 }
 
-/// Extract all… and, beyond the Python app, Dolphin's Extract here.
+/// Extract all… and, beyond the Python app, Dolphin's Extract here,
+/// which Windows does not have.
 fn extraction_items(facts: &ItemFacts) -> Vec<MenuEntry> {
     if facts.shape != ItemShape::ZipArchive {
         return Vec::new();
@@ -344,10 +372,11 @@ fn extraction_items(facts: &ItemFacts) -> Vec<MenuEntry> {
         Icon::FolderZip,
         WindowAction::ExtractHere,
     );
-    vec![
-        for_one_item(extract_all, facts, false).into(),
-        for_one_item(extract_here, facts, false).into(),
-    ]
+    let mut entries = vec![for_one_item(extract_all, facts, false).into()];
+    if facts.own_commands {
+        entries.push(for_one_item(extract_here, facts, false).into());
+    }
+    entries
 }
 
 /// "Edit in <editor>" for a text file's default text editor, as Windows
@@ -407,7 +436,8 @@ fn open_with_chooser(facts: &ItemFacts) -> MenuItem {
 /// several applications the "Open with" submenu, as the compact menu has
 /// it; for a
 /// folder, which Windows offers no apps for, one "Open with <app>" each,
-/// then Open folder with… (OPEN-013).
+/// then Open folder with… (OPEN-013); nothing without the app's own
+/// commands, as in Windows.
 fn classic_application_items(facts: &ItemFacts) -> Vec<MenuEntry> {
     if facts.shape != ItemShape::Folder {
         // Windows' classic menu shows "Open with..." (the chooser) for a
@@ -417,6 +447,9 @@ fn classic_application_items(facts: &ItemFacts) -> Vec<MenuEntry> {
             return vec![open_with_chooser(facts).into()];
         }
         return vec![open_with_submenu(facts)];
+    }
+    if !facts.own_commands {
+        return Vec::new();
     }
     let mut entries: Vec<MenuEntry> = facts
         .applications
@@ -1165,7 +1198,7 @@ pub(crate) fn gallery_photo_menu(facts: &ItemFacts) -> ContextMenu {
 /// "Rename items" dialog with its `#` template (OPS-014). Disabled, saying
 /// why, in a previous version; its action is off wherever Rename is.
 fn rename_items_item(facts: &ItemFacts) -> Option<MenuEntry> {
-    if facts.is_single {
+    if facts.is_single || !facts.own_commands {
         return None;
     }
     let rename_items = item(
@@ -1187,7 +1220,8 @@ fn rename_items_item(facts: &ItemFacts) -> Option<MenuEntry> {
 /// to (CMD-038); Cut, Copy and Paste; Create shortcut (CMD-040), Delete,
 /// Rename and Rename items… for several (OPS-014); the app's own
 /// commands (Duplicate, a file's "Open containing folder in Terminal" and
-/// the tools); and Properties.
+/// the tools), unless the menus list Windows' commands only; and
+/// Properties.
 fn classic_item_menu(facts: &ItemFacts) -> ContextMenu {
     let [cut, copy, paste, rename, delete] = edit_items(facts);
     let mut entries = vec![open_item(facts)];
@@ -1225,15 +1259,17 @@ fn classic_item_menu(facts: &ItemFacts) -> ContextMenu {
     entries.extend(rename_items_item(facts));
     // The app's own commands, which Windows does not have, above
     // Properties: Duplicate, a file's Terminal entry and the tools.
-    entries.push(MenuEntry::Divider);
-    entries.push(duplicate_item());
-    if facts.linux_file_manager_commands {
-        entries.push(new_folder_with_selection_item());
+    if facts.own_commands {
+        entries.push(MenuEntry::Divider);
+        entries.push(duplicate_item());
+        if facts.linux_file_manager_commands {
+            entries.push(new_folder_with_selection_item());
+        }
+        if facts.shape != ItemShape::Folder {
+            entries.push(terminal_item(facts));
+        }
+        entries.extend(tool_items(facts));
     }
-    if facts.shape != ItemShape::Folder {
-        entries.push(terminal_item(facts));
-    }
-    entries.extend(tool_items(facts));
     entries.push(MenuEntry::Divider);
     // Properties describe several items together (PROP-002).
     entries.push(properties_item());
@@ -1251,11 +1287,15 @@ fn classic_item_menu(facts: &ItemFacts) -> ContextMenu {
 /// have no counterpart here); Properties. `undo_label` and `redo_label`
 /// name what Undo and Redo would do, such as "Undo Rename". View, Sort
 /// by, Group by and New open `submenus` beside the menu, as in Windows'.
+/// Without the app's own commands (`own_commands`, CMD-041) it leaves out
+/// the folder's applications, Open folder with… and the folder tools, as
+/// Windows' menu has none of them.
 pub(crate) fn background_menu(
     undo_label: &str,
     redo_label: &str,
     applications: &[ApplicationChoice],
     submenus: BackgroundSubmenus,
+    own_commands: bool,
 ) -> Vec<MenuEntry> {
     // Explorer's and Dolphin's View and Sort by (CMD-012), as the command
     // bar's menus.
@@ -1270,38 +1310,22 @@ pub(crate) fn background_menu(
     )
     .into()];
     // The folder's applications and Open folder with… (OPEN-013).
-    open_group.extend(
-        applications
-            .iter()
-            .map(|application| open_with_application(application).into()),
-    );
-    open_group.push(
-        item(
-            ox_core::i18n::gettext_static("Open folder with…"),
-            Icon::Apps,
-            WindowAction::OpenWith,
-        )
-        .into(),
-    );
-    grouped(vec![
-        vec![view, sort, group, refresh_item()],
-        vec![
+    if own_commands {
+        open_group.extend(
+            applications
+                .iter()
+                .map(|application| open_with_application(application).into()),
+        );
+        open_group.push(
             item(
-                ox_core::i18n::gettext_static("Paste"),
-                Icon::ClipboardPaste,
-                WindowAction::Paste,
+                ox_core::i18n::gettext_static("Open folder with…"),
+                Icon::Apps,
+                WindowAction::OpenWith,
             )
-            .with_shortcut("Ctrl+V")
             .into(),
-            item(undo_label, Icon::ArrowUndo, WindowAction::Undo)
-                .with_shortcut("Ctrl+Z")
-                .into(),
-            item(redo_label, Icon::ArrowRedo, WindowAction::Redo)
-                .with_shortcut("Ctrl+Y")
-                .into(),
-        ],
-        open_group,
-        vec![new],
+        );
+    }
+    let folder_tools: Vec<MenuEntry> = if own_commands {
         vec![
             item(
                 ox_core::i18n::gettext_static("Pin this folder"),
@@ -1327,7 +1351,30 @@ pub(crate) fn background_menu(
                 WindowAction::PreviousVersions,
             )
             .into(),
+        ]
+    } else {
+        Vec::new()
+    };
+    grouped(vec![
+        vec![view, sort, group, refresh_item()],
+        vec![
+            item(
+                ox_core::i18n::gettext_static("Paste"),
+                Icon::ClipboardPaste,
+                WindowAction::Paste,
+            )
+            .with_shortcut("Ctrl+V")
+            .into(),
+            item(undo_label, Icon::ArrowUndo, WindowAction::Undo)
+                .with_shortcut("Ctrl+Z")
+                .into(),
+            item(redo_label, Icon::ArrowRedo, WindowAction::Redo)
+                .with_shortcut("Ctrl+Y")
+                .into(),
         ],
+        open_group,
+        vec![new],
+        folder_tools,
         vec![item(
             ox_core::i18n::gettext_static("Properties"),
             Icon::Info,
@@ -1709,6 +1756,7 @@ mod tests {
             can_share: false,
             favorite: None,
             is_recent: false,
+            own_commands: true,
             linux_file_manager_commands: true,
         }
     }
@@ -2129,7 +2177,7 @@ mod tests {
             new: vec![new_folder.into()],
             ..submenus()
         };
-        let background = classic_look(background_menu("Undo", "Redo", &[], submenus));
+        let background = classic_look(background_menu("Undo", "Redo", &[], submenus, true));
         let new = items_of(&background)
             .find(|item| item.label == "New")
             .expect("New");
@@ -2686,7 +2734,13 @@ mod tests {
             icon: None,
         };
         assert_eq!(
-            labels(&background_menu("Undo Rename", "Redo", &[files], submenus())),
+            labels(&background_menu(
+                "Undo Rename",
+                "Redo",
+                &[files],
+                submenus(),
+                true
+            )),
             [
                 "View",
                 "Sort by",
@@ -2711,6 +2765,123 @@ mod tests {
                 "Properties",
             ]
         );
+    }
+
+    /// With the Settings switch `ownMenuCommands` off, the
+    /// item menus in both styles list only Windows 11's commands: Extract
+    /// all… without Extract here, one Open file location, a link's "Open
+    /// file location" for Show target, also when it is a search result, and
+    /// none of the app's tools; the
+    /// folder's menu has no applications and no folder tools.
+    ///
+    /// parity: CMD-041
+    #[test]
+    fn without_the_apps_own_commands_the_menus_list_windows_commands_only() {
+        let own = [
+            "Extract here",
+            "Compare files",
+            "Show target",
+            "Open file location in new tab",
+            "Open file location in new window",
+            "Duplicate",
+            "New folder with selection",
+            "Open containing folder in Terminal",
+            "Compress to…",
+            "Calculate folder size",
+            "Cache this folder for search",
+            "Sign out of server…",
+            "Rename items…",
+            "Open folder with…",
+        ];
+        let archive = ItemFacts {
+            shape: ItemShape::ZipArchive,
+            location: ItemLocation::SmbShare,
+            has_file_location: true,
+            is_symlink: true,
+            comparison: Comparison::TwoFiles,
+            ..file()
+        };
+        let folders = ItemFacts {
+            location: ItemLocation::SmbShare,
+            is_single: false,
+            ..folder()
+        };
+        for facts in [archive, folders] {
+            let classic = labels(&item_menu(&facts, MenuStyle::Classic).entries);
+            assert!(classic.contains(&"Duplicate".to_owned()), "on by default");
+            let windows = ItemFacts {
+                own_commands: false,
+                ..facts.clone()
+            };
+            for style in [MenuStyle::Compact, MenuStyle::Classic] {
+                let menu = labels(&item_menu(&windows, style).entries);
+                for label in own {
+                    assert!(
+                        !menu.contains(&label.to_owned()),
+                        "{style:?} leaves out {label}: {menu:?}"
+                    );
+                }
+            }
+        }
+        let windows = ItemFacts {
+            own_commands: false,
+            ..archive_facts()
+        };
+        let classic = labels(&item_menu(&windows, MenuStyle::Classic).entries);
+        assert_eq!(
+            classic[..4],
+            ["Open", "Open file location", "Extract all…", "Open with…"]
+        );
+        let location = item_menu(&windows, MenuStyle::Classic)
+            .entries
+            .into_iter()
+            .find_map(|entry| match entry {
+                MenuEntry::Item(item) if item.label == "Open file location" => Some(item.action),
+                _ => None,
+            });
+        assert_eq!(
+            location,
+            Some(MenuAction::Window(WindowAction::ShowTarget)),
+            "a found link's one Open file location goes to its target"
+        );
+        let link = ItemFacts {
+            has_file_location: false,
+            ..windows
+        };
+        let compact = labels(&item_menu(&link, MenuStyle::Compact).entries);
+        assert!(
+            compact.contains(&"Open file location".to_owned()),
+            "a link's Show target: {compact:?}"
+        );
+        assert_eq!(
+            labels(&background_menu("Undo Rename", "Redo", &[], submenus(), false)),
+            [
+                "View",
+                "Sort by",
+                "Group by",
+                "Refresh",
+                "-",
+                "Paste",
+                "Undo Rename",
+                "Redo",
+                "-",
+                "Open in Terminal",
+                "-",
+                "New",
+                "-",
+                "Properties",
+            ]
+        );
+    }
+
+    /// A ZIP search result that is a link.
+    fn archive_facts() -> ItemFacts {
+        ItemFacts {
+            shape: ItemShape::ZipArchive,
+            has_file_location: true,
+            is_symlink: true,
+            ..file()
+        }
     }
 
     /// parity: OPS-040

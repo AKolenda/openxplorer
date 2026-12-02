@@ -6,9 +6,11 @@
 //! Terminal, Open folder with…, the cache entry, Sign out of server… for
 //! SMB, Edit… for a pin of the user's own (SIDE-011), Unpin from Quick
 //! access, Previous versions and Properties; every item acts on the pin's
-//! location, not on the folder shown. Drives and network locations have
-//! their [`PlaceMenu`](crate::window::place_menus::PlaceMenu), saved
-//! searches theirs. Home's and Gallery's offer Open in new tab and Open in
+//! location, not on the folder shown. Without the app's own commands
+//! (CMD-041) it has no Open folder with…, cache entry, Sign out or
+//! Edit…. Drives and network locations have their
+//! [`PlaceMenu`](crate::window::place_menus::PlaceMenu), saved searches
+//! theirs. Home's and Gallery's offer Open in new tab and Open in
 //! new window. This PC's and Network's ([`head_menu`]) list Windows
 //! 11's items in its order, where the app has them: Expand or Collapse,
 //! Open in new tab, Open in new window, Add a network location (This PC
@@ -21,7 +23,6 @@
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::location::{is_smb_location, is_smb_share_root, is_virtual_location, same_location};
-use ox_core::search::Caching;
 use ox_core::settings::FolderTreeOptions;
 
 use crate::icons::{Art, Icon};
@@ -29,7 +30,7 @@ use crate::locations::Page;
 use crate::window::cache_folder::cache_item;
 use crate::window::command_bar::{disconnect_network_drive, NetworkDrive};
 use crate::window::menu_popover::{ItemCheck, MenuEntry, MenuItem, MenuStyle};
-use crate::window::place_menus::{facts_in, finish_menu, PlaceMenu};
+use crate::window::place_menus::{facts_in, finish_menu, PlaceFacts, PlaceMenu};
 use crate::window::saved_search::saved_search_menu;
 use crate::window::window_action::WindowAction;
 use crate::window::BrowserWindow;
@@ -37,10 +38,12 @@ use crate::window::BrowserWindow;
 use super::entries::{drive_menu, local_disk_menu, RowLevel, RowTarget, Section, SidebarEntry};
 use super::{HiddenRow, Sidebar};
 
-/// The menu of the pin that opens `uri`; `caching` says whether it is
-/// cached for search, `None` where it cannot be. A pin of the user's own
-/// is `editable` (SIDE-011); a standard folder is not.
-pub(in crate::window) fn pin_menu(uri: &str, caching: Option<Caching>, editable: bool) -> Vec<MenuEntry> {
+/// The menu of the pin that opens `uri`; `facts.caching` says whether it
+/// is cached for search, `None` where it cannot be, and
+/// `facts.own_commands` whether the app's own commands are listed. A pin
+/// of the user's own is `editable` (SIDE-011); a standard folder is not.
+pub(in crate::window) fn pin_menu(uri: &str, facts: PlaceFacts, editable: bool) -> Vec<MenuEntry> {
+    let own = facts.own_commands;
     let mut entries: Vec<MenuEntry> = vec![
         MenuItem::with_text_target(
             &ox_core::i18n::gettext("Open"),
@@ -70,18 +73,22 @@ pub(in crate::window) fn pin_menu(uri: &str, caching: Option<Caching>, editable:
             uri,
         )
         .into(),
-        MenuItem::with_text_target(
-            &ox_core::i18n::gettext("Open folder with…"),
-            Icon::Apps,
-            WindowAction::OpenWithOf,
-            uri,
-        )
-        .into(),
     ];
-    if let Some(caching) = caching {
+    if own {
+        entries.push(
+            MenuItem::with_text_target(
+                &ox_core::i18n::gettext("Open folder with…"),
+                Icon::Apps,
+                WindowAction::OpenWithOf,
+                uri,
+            )
+            .into(),
+        );
+    }
+    if let Some(caching) = facts.caching.filter(|_| own) {
         entries.push(cache_item(uri, caching).into());
     }
-    if is_smb_location(uri) {
+    if own && is_smb_location(uri) {
         let sign_out = MenuItem::with_text_target(
             &ox_core::i18n::gettext("Sign out of server…"),
             Icon::ArrowEject,
@@ -91,7 +98,7 @@ pub(in crate::window) fn pin_menu(uri: &str, caching: Option<Caching>, editable:
         entries.push(sign_out.into());
     }
     entries.push(MenuEntry::Divider);
-    if editable {
+    if editable && own {
         entries.push(
             MenuItem::with_text_target(
                 &ox_core::i18n::gettext("Edit…"),
@@ -469,9 +476,13 @@ impl Sidebar {
             let RowTarget::Location(uri) = &entry.target else {
                 return None;
             };
-            let caching = window.as_ref().and_then(|window| window.caching_of(uri));
+            let facts = PlaceFacts {
+                caching: window.as_ref().and_then(|window| window.caching_of(uri)),
+                pinned: true,
+                own_commands: window.as_ref().is_none_or(BrowserWindow::own_menu_commands),
+            };
             let editable = window.is_some_and(|window| is_own_pin(&window, uri));
-            return Some(pin_menu(uri, caching, editable));
+            return Some(pin_menu(uri, facts, editable));
         }
         if entry.level == RowLevel::Group {
             if let RowTarget::Location(uri) = &entry.target {
@@ -719,8 +730,17 @@ fn section_item(key: &str, name: &str, hidden: bool) -> MenuEntry {
 #[cfg(test)]
 mod tests {
     use gtk::prelude::ToVariant;
+    use ox_core::search::Caching;
 
     use super::*;
+
+    /// A pin's facts with `caching`, with the app's own commands.
+    fn cached(caching: Option<Caching>) -> PlaceFacts {
+        PlaceFacts {
+            caching,
+            ..PlaceFacts::default()
+        }
+    }
 
     fn labels(entries: &[MenuEntry]) -> Vec<String> {
         entries
@@ -737,10 +757,14 @@ mod tests {
     fn a_pin_menu_lists_the_python_items_and_sign_out_only_for_smb() {
         let local = labels(&pin_menu(
             "file:///home/user/Projects",
-            Some(Caching::Disabled),
+            cached(Some(Caching::Disabled)),
             false,
         ));
-        let share = labels(&pin_menu("smb://nas/share", Some(Caching::Disabled), false));
+        let share = labels(&pin_menu(
+            "smb://nas/share",
+            cached(Some(Caching::Disabled)),
+            false,
+        ));
 
         assert_eq!(
             local,
@@ -767,7 +791,7 @@ mod tests {
     fn every_pin_menu_item_acts_on_the_pin() {
         let uri = "smb://nas/share";
 
-        let entries = pin_menu(uri, Some(Caching::Enabled), true);
+        let entries = pin_menu(uri, cached(Some(Caching::Enabled)), true);
 
         let items: Vec<&MenuItem> = entries
             .iter()
@@ -860,7 +884,7 @@ mod tests {
 
     #[test]
     fn a_pin_that_cannot_be_indexed_has_no_cache_entry() {
-        let entries = labels(&pin_menu("mtp://phone/", None, false));
+        let entries = labels(&pin_menu("mtp://phone/", cached(None), false));
 
         assert!(!entries.contains(&"Cache this folder for search".to_owned()));
     }

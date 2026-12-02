@@ -125,6 +125,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("moreNavigationPaneMenuItems", more_navigation_pane_menu_items, false, "Show more items in the navigation pane menus"),
     like_windows!("showPlacesButton", show_places_button, false, "Show a Places button while the navigation pane is hidden"),
     like_windows!("moreTabMenuItems", more_tab_menu_items, false, "Show more items in the tab menu"),
+    like_windows!("ownMenuCommands", own_menu_commands, false, "Show OpenXplorer's own commands in menus"),
     like_windows!("confirmFinishedActions", confirm_finished_actions, false, "Confirm finished actions with a short message"),
     like_windows!("markPreviousVersions", mark_previous_versions, false, "Mark tabs that show a previous version"),
     like_windows!("showSettingsButton", show_settings_button, false, "Show the Settings button in the command bar"),

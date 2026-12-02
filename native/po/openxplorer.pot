@@ -3236,6 +3236,10 @@ msgid "Adds Recent files, Recent locations, the Recycle Bin, saved searches, a P
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Adds commands Windows doesn't have to the right-click menus and See more (…), such as Duplicate, Extract here, Calculate folder size, Cache this folder for search, Safely remove and Select items matching…. Off, the menus list only Windows 11's commands. Their keyboard shortcuts still work."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Always at the bottom"
 msgstr ""
 
@@ -3267,6 +3271,10 @@ msgstr ""
 msgid "Choose the Windows symbol font"
 msgstr ""
 
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Choose which installed programs and scripts the right-click menu offers under Service actions, or add your own. The classic menu's Configure service actions… opens the same list."
+msgstr ""
+
 #: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/settings_page/indexed_folders/suggestions.rs
 msgid "Clear"
 msgstr ""
@@ -3277,6 +3285,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Commands from other Linux file managers"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Configure…"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3432,6 +3444,10 @@ msgstr ""
 msgid "Says that an action worked in a short message at the bottom of the window, such as Address copied. Off, nothing is said when an action works, as in Windows. Messages about something that could not be done always show."
 msgstr ""
 
+#: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/window/service_actions.rs
+msgid "Service actions"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Sharper text"
 msgstr ""
@@ -3442,6 +3458,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Show Folder tree and Terminal in the View menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Show OpenXplorer's own commands in menus"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3610,6 +3630,10 @@ msgid "column header title sort sorted arrow chevron caret accent underline deta
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "context menu right-click see more extra own commands duplicate extract here compare show target calculate folder size cache search sign out safely remove disks select items matching rename items windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "context menu right-click strip buttons icons cut copy rename share delete paste top bottom pointer position windows 11 compact"
 msgstr ""
 
@@ -3687,6 +3711,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "selection hover highlight color colour accent tint neutral blue grey file list windows look"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "service actions service menus scripts nautilus kde programs commands configure enable trust add action right-click context menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -6460,6 +6488,10 @@ msgstr ""
 msgid "Open containing folder in Terminal"
 msgstr ""
 
+#: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs
+msgid "Open file location"
+msgstr ""
+
 #: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/sidebar/menu.rs
 msgid "Open folder with…"
 msgstr ""
@@ -7880,10 +7912,6 @@ msgstr ""
 msgid "Folders you pin to Quick access show here."
 msgstr ""
 
-#: crates/ox-app/src/window/home_page.rs
-msgid "Open file location"
-msgstr ""
-
 #: crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/sidebar/entries.rs
 msgid "Quick access"
 msgstr ""
@@ -8425,10 +8453,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs
 msgid "Service action failed"
-msgstr ""
-
-#: crates/ox-app/src/window/service_actions.rs
-msgid "Service actions"
 msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs

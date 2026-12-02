@@ -110,6 +110,26 @@ const SHIFT_F10_CLASSIC: RowText = RowText {
                show more options",
 };
 
+const OWN_MENU_COMMANDS: RowText = RowText {
+    title: "Show OpenXplorer's own commands in menus",
+    description: "Adds commands Windows doesn't have to the right-click menus and See more (…), such as \
+                  Duplicate, Extract here, Calculate folder size, Cache this folder for search, Safely \
+                  remove and Select items matching…. Off, the menus list only Windows 11's commands. \
+                  Their keyboard shortcuts still work.",
+    keywords: "context menu right-click see more extra own commands duplicate extract here compare \
+               show target calculate folder size cache search sign out safely remove disks select \
+               items matching rename items windows",
+};
+
+const SERVICE_ACTIONS: RowText = RowText {
+    title: "Service actions",
+    description: "Choose which installed programs and scripts the right-click menu offers under \
+                  Service actions, or add your own. The classic menu's Configure service actions… \
+                  opens the same list.",
+    keywords: "service actions service menus scripts nautilus kde programs commands \
+               configure enable trust add action right-click context menu",
+};
+
 const F6_LIKE_WINDOWS: RowText = RowText {
     title: "F6 moves like Windows",
     description: "When on, F6 moves only between the tabs, the navigation pane, the file list, the \
@@ -959,6 +979,23 @@ fn shift_f10_row(page: &SettingsPage) -> SettingRow {
     row
 }
 
+/// The own-commands switch (`ownMenuCommands`): it saves the
+/// choice, which every right-click menu reads when it opens and "…" reads
+/// when it is drawn again (`src/window/context_menu.rs`,
+/// `src/window/place_menus.rs`).
+fn own_menu_commands_row(page: &SettingsPage) -> SettingRow {
+    let row = SettingRow::new(OWN_MENU_COMMANDS);
+    let switch = page.preference_switch(PreferenceBinding {
+        read: |preferences| preferences.own_menu_commands,
+        write: |on| PreferencesUpdate {
+            own_menu_commands: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    });
+    row.add_control(&switch, ControlName::RowTitle);
+    row
+}
+
 /// "Keep … extra keyboard shortcuts" (`extraKeyboardShortcuts`): the
 /// switch saves the choice, which the application gives to its keys
 /// (`src/window/extra_keys.rs`).
@@ -972,6 +1009,17 @@ fn extra_keyboard_shortcuts_row(page: &SettingsPage) -> SettingRow {
         },
     });
     row.add_control(&switch, ControlName::RowTitle);
+    row
+}
+
+/// "Service actions": Configure… opens the window's Service actions
+/// dialog (`src/window/service_actions.rs`), which the classic menu also
+/// opens while it lists the app's own commands.
+fn service_actions_row() -> SettingRow {
+    let row = SettingRow::new(SERVICE_ACTIONS);
+    let configure = parts::button_with_glyph(&ox_core::i18n::gettext("Configure…"), Icon::Settings);
+    WindowAction::ManageServiceActions.assign_to(&configure);
+    row.add_control(&configure, ControlName::OwnLabel);
     row
 }
 
@@ -1273,6 +1321,8 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
     group.add_row(&right_click_menu_row(page));
     group.add_row(&menu_buttons_row(page));
     group.add_row(&shift_f10_row(page));
+    group.add_row(&own_menu_commands_row(page));
+    group.add_row(&service_actions_row());
     group.add_row(&f6_like_windows_row(page));
     group.add_row(&extra_keyboard_shortcuts_row(page));
     let row = SettingRow::new(PANE_WIDTHS);
