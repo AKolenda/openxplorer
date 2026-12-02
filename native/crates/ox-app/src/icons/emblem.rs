@@ -9,15 +9,38 @@
 //! instead ([`super::Art::Network`]). Search results carry no emblems:
 //! the search index does not record links or write access.
 //!
+//! Settings › Files and folders can leave the lock out
+//! (`lockEmblems`), as Windows 11 marks no read-only item.
+//!
 //! An emblem is a real bundled glyph on a small plate in the window's
 //! background colour, so it reads on any artwork. The link sits in the
 //! bottom-left corner, where Windows draws the shortcut arrow; the lock
 //! in the top-right corner, clear of the zip badge in the bottom-right.
 
+use std::cell::Cell;
+
 use gtk::prelude::*;
 use ox_core::entry::Entry;
 
 use super::Icon;
+
+thread_local! {
+    /// Whether Settings shows the lock on items the user cannot change.
+    static LOCKS_SHOWN: Cell<bool> = const { Cell::new(true) };
+}
+
+/// Follows Settings' "Mark items you can't change with a lock": when it
+/// changed, the views draw their items again, as for new file icons.
+pub(crate) fn follow_lock_emblems(shown: bool) {
+    if LOCKS_SHOWN.replace(shown) != shown {
+        super::file_icons::count_new_generation();
+    }
+}
+
+/// Whether locks are drawn.
+pub(super) fn locks_shown() -> bool {
+    LOCKS_SHOWN.get()
+}
 
 /// The CSS class of every emblem, for the skin's plate.
 const EMBLEM_CLASS: &str = "emblem";
@@ -190,5 +213,12 @@ mod tests {
         image.set_emblems(Emblems::default(), 48);
         assert!(!pieces.link.is_visible() && !pieces.lock.is_visible());
         assert_eq!(emblem_size(48), 24);
+
+        // Settings can leave the lock out, as Windows 11 draws none; the
+        // link stays, as Windows' shortcut arrow does.
+        follow_lock_emblems(false);
+        image.set_emblems(both, 16);
+        assert!(pieces.link.is_visible() && !pieces.lock.is_visible());
+        follow_lock_emblems(true);
     }
 }

@@ -320,6 +320,33 @@ impl SettingsPage {
     /// Filters every category's rows by `typed`, and shows the categories
     /// with matches, their counts and the first page that has any.
     fn apply_search(&self, typed: &str) {
+        self.filter_by(typed);
+        self.show_search_results();
+    }
+
+    /// Filters the rows again by the search typed, as a setting brought a
+    /// row or took one away: the results keep their place, unless the
+    /// last match went or the first came back.
+    pub(super) fn search_again(&self) {
+        if !self.is_searching() {
+            return;
+        }
+        let any_match = || {
+            Category::ALL
+                .into_iter()
+                .any(|category| self.matches_in(category) > 0)
+        };
+        let matched = any_match();
+        let typed = self.imp().search_entry.text();
+        self.filter_by(&typed);
+        if any_match() != matched {
+            self.show_search_results();
+        }
+    }
+
+    /// Filters every category's rows by `typed`, and marks the categories
+    /// with matches and their counts.
+    fn filter_by(&self, typed: &str) {
         let imp = self.imp();
         let mut query = SearchQuery::parse(typed);
         self.gather_results(!query.is_empty());
@@ -339,7 +366,6 @@ impl SettingsPage {
         imp.match_count().set_visible(!query.is_empty());
         imp.query.replace(query);
         self.mark_chosen_category();
-        self.show_search_results();
     }
 
     /// Shows the settings of every category that match `query`, with

@@ -137,12 +137,15 @@ impl BrowserWindow {
             let Some(window) = window.upgrade() else {
                 return;
             };
-            let message = match (outcome, caching) {
-                (Ok(()), Caching::Enabled) => ox_core::i18n::gettext_static(CACHING_STARTED).to_owned(),
-                (Ok(()), Caching::Disabled) => ox_core::i18n::gettext_static(CACHING_STOPPED).to_owned(),
-                (Err(error), _) => error.to_string(),
-            };
-            window.show_message(&message);
+            match (outcome, caching) {
+                (Ok(()), Caching::Enabled) => {
+                    window.show_info(ox_core::i18n::gettext_static(CACHING_STARTED));
+                }
+                (Ok(()), Caching::Disabled) => {
+                    window.show_info(ox_core::i18n::gettext_static(CACHING_STOPPED));
+                }
+                (Err(error), _) => window.show_message(&error.to_string()),
+            }
         });
     }
 }

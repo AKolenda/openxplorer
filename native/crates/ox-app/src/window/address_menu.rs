@@ -81,7 +81,9 @@ impl AddressBar {
             #[weak(rename_to = bar)]
             self,
             move |_, _, _| {
-                if bar.mode() == AddressMode::Crumbs {
+                // An extra of the app's, which Settings can turn off
+                // with the extra keys; Windows does nothing.
+                if bar.mode() == AddressMode::Crumbs && super::extra_keys::on() {
                     bar.open_primary_selection();
                 }
             }
@@ -133,7 +135,7 @@ impl BrowserWindow {
         let Some(uri) = self.current_uri() else { return };
         let address = self.imp().locations.borrow().copied_location(&uri);
         self.clipboard().set_text(&address);
-        self.show_message(&ox_core::i18n::gettext("Address copied."));
+        self.show_info(&ox_core::i18n::gettext("Address copied."));
     }
 
     /// Copy Address: puts the folder at `uri` on the clipboard as Copy
@@ -152,7 +154,7 @@ impl BrowserWindow {
     pub(super) fn copy_address_as_text(&self, uri: &str) {
         let address = self.imp().locations.borrow().copied_location(uri);
         self.clipboard().set_text(&address);
-        self.show_message(&ox_core::i18n::gettext("Address copied."));
+        self.show_info(&ox_core::i18n::gettext("Address copied."));
     }
 
     /// Delete History: forgets the typed addresses of every window, as

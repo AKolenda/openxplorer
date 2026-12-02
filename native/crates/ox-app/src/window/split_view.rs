@@ -142,10 +142,43 @@ impl BrowserWindow {
         column.add_controller(focus);
     }
 
+    /// Whether Settings' "Offer split view" lets tabs split (on by
+    /// default). Off, as in Windows 11, no tab splits: View > Split view
+    /// is gone, new windows and `--split` open one pane per tab, and each
+    /// tab split before becomes two tabs.
+    pub(crate) fn offers_split_view(&self) -> bool {
+        self.context().settings_data().preferences.offer_split_view
+    }
+
+    /// Turns each split tab into two tabs next to each other, the left
+    /// pane's then the right pane's, each with its own location, view and
+    /// history, while Settings' "Offer split view" is off; whenever
+    /// Settings changes and when a session is restored.
+    pub(super) fn follow_split_view_preference(&self) {
+        if self.offers_split_view() {
+            return;
+        }
+        let front_was_split = self.imp().session.borrow().active().is_some_and(Tab::is_split);
+        if front_was_split {
+            self.leave_pane();
+            self.save_beside_view();
+        }
+        let side = self.active_side();
+        if !self.imp().session.borrow_mut().split_tabs_apart() {
+            return;
+        }
+        let active = self.imp().session.borrow().active_id();
+        if let Some(id) = active.filter(|_| front_was_split) {
+            self.copy_pane_view(side, PaneSide::Start);
+            self.show_tab(id);
+        }
+        self.render_tabs();
+    }
+
     /// View > Split view: splits the tab, or closes its active pane.
     pub(super) fn toggle_split_view(&self) {
         let is_split = self.imp().session.borrow().active().is_some_and(Tab::is_split);
-        if self.refuse_while_tabs_move() {
+        if self.refuse_while_tabs_move() || !(is_split || self.offers_split_view()) {
             self.show_split_state();
         } else if is_split {
             self.close_active_pane();
@@ -161,6 +194,11 @@ impl BrowserWindow {
     ///
     /// The address is not a location the app can open; nothing changes.
     pub(crate) fn split_tab(&self, address: Option<&str>) -> Result<(), LocationError> {
+        // Without split view, as in Windows 11, the tab stays as it is
+        // (and a window that begins split opens with one pane).
+        if !self.offers_split_view() {
+            return Ok(());
+        }
         let uri = match address {
             Some(address) => Some(self.resolve_address(address)?),
             None => self.current_uri(),
@@ -222,6 +260,7 @@ impl BrowserWindow {
             return;
         }
         let (from, to) = (self.pane_on(from), self.pane_on(to));
+        to.set_gallery(from.shows_gallery());
         self.apply_style_to(to, &Self::style_of_pane(from));
         to.copy_styled_for(from);
     }
@@ -467,8 +506,20 @@ impl BrowserWindow {
     /// Opens `uris` paired into split tabs (`--split`, INT-005): the first
     /// pair in the active tab when `first_is_shown` says it shows the
     /// first location already, every other pair in a new tab. A location
-    /// left without a partner is split with itself.
+    /// left without a partner is split with itself. Without split view,
+    /// each location opens in a tab of its own instead.
     pub(crate) fn open_split_tabs(&self, uris: &[String], first_is_shown: bool) {
+        if !self.offers_split_view() {
+            for (index, uri) in uris.iter().enumerate() {
+                if index == 0 && first_is_shown {
+                    continue;
+                }
+                if let Err(error) = self.add_tab(uri) {
+                    self.show_message(&error.to_string());
+                }
+            }
+            return;
+        }
         for (index, pair) in uris.chunks(2).enumerate() {
             let (left, right) = match pair {
                 [left, right] => (left, right),

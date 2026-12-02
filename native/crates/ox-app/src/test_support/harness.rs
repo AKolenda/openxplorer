@@ -453,6 +453,21 @@ impl TestWindow {
         settle();
     }
 
+    /// Saves `update` to the settings file, as another process would, and
+    /// waits until the window follows it.
+    pub(crate) fn change_preferences(&self, update: &ox_core::settings::PreferencesUpdate) {
+        let mut wanted = self.context.settings_data().preferences;
+        wanted.apply(update);
+        Settings::open(self.settings_directory())
+            .update_preferences(update)
+            .expect("the settings file takes the change");
+        self.context.reload_settings();
+        wait_until("the window to follow the settings", || {
+            self.context.settings_data().preferences == wanted
+        });
+        settle();
+    }
+
     /// Turns Settings' "Show more items in the tab menu" on or off, as
     /// another process would, and waits until the window reads it
     /// (TAB-060).
@@ -466,6 +481,26 @@ impl TestWindow {
         self.context.reload_settings();
         wait_until("the tab menu to follow the setting", || {
             self.context.settings_data().preferences.more_tab_menu_items == on
+        });
+    }
+
+    /// Turns Settings' "Commands from other Linux file managers" on or
+    /// off, as another process would, and waits until the window reads it
+    /// (OPS-052, CMD-024).
+    pub(crate) fn set_linux_file_manager_commands(&self, on: bool) {
+        Settings::open(self.settings_directory())
+            .update_preferences(&ox_core::settings::PreferencesUpdate {
+                linux_file_manager_commands: Some(on),
+                ..ox_core::settings::PreferencesUpdate::default()
+            })
+            .expect("the settings file takes the change");
+        self.context.reload_settings();
+        wait_until("the window to follow the setting", || {
+            self.context
+                .settings_data()
+                .preferences
+                .linux_file_manager_commands
+                == on
         });
     }
 

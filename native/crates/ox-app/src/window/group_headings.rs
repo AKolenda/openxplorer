@@ -425,12 +425,18 @@ impl BrowserWindow {
         ));
     }
 
+    /// The app's own items the View and Sort menus list, as Settings
+    /// chose them.
+    pub(super) fn menu_extras(&self) -> super::command_bar::MenuExtras {
+        super::command_bar::MenuExtras::of(&self.context().settings_data().preferences)
+    }
+
     /// The folder menu's View: the command bar's, then Collapse all groups
     /// and Expand all groups while the view heads the folder's groups, as
     /// Windows 11's folder menu has them. Grouped List has neither: its
     /// groups stand side by side as columns, which do not collapse.
     pub(super) fn background_view_menu(&self) -> Vec<MenuEntry> {
-        let mut entries = super::command_bar::view_menu();
+        let mut entries = super::command_bar::view_menu(self.menu_extras());
         if self
             .folder_pane()
             .grouped()
