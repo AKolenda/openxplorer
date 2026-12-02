@@ -634,13 +634,31 @@ pub(crate) fn set_text_size_keys(app: &gtk::Application, main_plus_minus: bool) 
     }
 }
 
+/// Turns the app's extra keys on or off, as Settings > Appearance > "Keep
+/// … extra keyboard shortcuts" (`extraKeyboardShortcuts`) says: the
+/// window's key tables read the choice when a key is pressed, and the accelerators
+/// that work from any focus are given only the keys that work
+/// ([`super::extra_keys`]).
+pub(crate) fn set_extra_keys(app: &gtk::Application, on: bool) {
+    super::extra_keys::set_on(on);
+    let accelerators = WINDOW_ACCELERATORS
+        .iter()
+        .map(|(action, keys)| (action.detailed_name(), *keys))
+        .chain([(AppAction::Quit.detailed_name(), QUIT_ACCELERATORS)]);
+    for (action, keys) in accelerators {
+        let working: Vec<&str> = keys
+            .iter()
+            .copied()
+            .filter(|key| super::extra_keys::works(key))
+            .collect();
+        app.set_accels_for_action(&action, &working);
+    }
+}
+
 /// Installs the keyboard shortcuts of the window actions that work from
 /// any focus.
 pub(crate) fn install_accelerators(app: &gtk::Application) {
-    for (action, keys) in WINDOW_ACCELERATORS {
-        app.set_accels_for_action(&action.detailed_name(), keys);
-    }
-    app.set_accels_for_action(&AppAction::Quit.detailed_name(), QUIT_ACCELERATORS);
+    set_extra_keys(app, super::extra_keys::on());
     app.set_accels_for_action(&WindowAction::Properties.detailed_name(), PROPERTIES_ACCELERATORS);
     set_text_size_keys(app, true);
     let action = WindowAction::View.detailed_name();

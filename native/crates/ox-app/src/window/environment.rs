@@ -132,6 +132,11 @@ impl BrowserWindow {
         self.apply_view_options();
         // Settings may have changed how items are shown.
         self.follow_item_preferences();
+        // ... and whether New folder with selection is offered (OPS-052).
+        self.set_action_enabled(
+            super::WindowAction::NewFolderWithSelection,
+            self.allows(super::file_ops::FileCommand::NewFolderWithSelection),
+        );
         if self.current_uri().as_deref() == Some(ox_core::location::RECENT_LOCATIONS_URI) {
             self.refresh();
         }
@@ -211,18 +216,20 @@ impl BrowserWindow {
         let places = self.places();
         let searches = self.context().saved_searches();
         let computers = self.network_computers(&places);
+        // Windows 11's navigation pane has neither capacity bars nor
+        // Recent files, Recent locations and the Recycle Bin, saved
+        // searches of their own or a "Pin to Quick access" row; Settings'
+        // "Show more items in the navigation pane" adds them (SIDE-034).
+        let preferences = self.context().settings_data().preferences;
+        let more_items = preferences.more_navigation_pane_items;
         let mut entries = sidebar::sidebar_entries(
             &places,
             &computers,
             &searches,
             &self.imp().locations.borrow(),
-            self.context().settings_data().preferences.home_quick_access,
+            preferences.home_quick_access,
+            more_items,
         );
-        // Windows 11's navigation pane has neither capacity bars nor
-        // Recent files, Recent locations and the Recycle Bin; Settings'
-        // "Show more items in the navigation pane" adds them (SIDE-034).
-        let preferences = self.context().settings_data().preferences;
-        let more_items = preferences.more_navigation_pane_items;
         if more_items {
             // Recent files hides while the desktop remembers no history
             // (SAFE-022), as in Nautilus, and while Settings' "Show Recent
@@ -237,8 +244,18 @@ impl BrowserWindow {
                 (remembers || !is_recent) && (shows_recent_files || !is_recent_files)
             }));
         }
+        let quick_access_hidden = super::sidebar::entries::Section::QuickAccess
+            .hiding()
+            .is_some_and(|(key, _)| {
+                preferences
+                    .hidden_sidebar_sections
+                    .iter()
+                    .any(|hidden| hidden == key)
+            });
+        let pins_after_gallery = !more_items && places.quick_access.is_empty() && !quick_access_hidden;
         let (rows, anything_hidden) = self.shown_sidebar_rows(entries);
         self.sidebar().set_capacity_bars(more_items);
+        self.sidebar().set_pins_after_gallery(pins_after_gallery);
         self.sidebar().set_rows(rows, anything_hidden);
         if let Some(uri) = self.current_uri() {
             self.sidebar().select(&uri);
@@ -252,8 +269,14 @@ impl BrowserWindow {
         self.follow_column_header_style_preference();
         self.follow_column_title_line_preference();
         self.follow_name_column_preference();
+        self.follow_places_button_preference();
+        self.follow_settings_button_preference();
+        self.command_bar().follow_menu_extras(self.menu_extras());
+        self.follow_split_view_preference();
         self.render_title();
         self.render_tabs();
+        self.show_snapshot_banner();
+        self.show_watch_state();
         self.update_details_pane();
         self.update_index_candidates(&places.quick_access);
         self.remember_more_menu_places(&places);

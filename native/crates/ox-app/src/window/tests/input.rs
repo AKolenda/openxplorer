@@ -134,6 +134,16 @@ fn typing_selects_the_next_matching_name_and_names_it_in_the_hint() {
         ["Notes 10.txt"],
         "the match stays selected"
     );
+
+    // Windows 11's status bar shows nothing of what is typed.
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        status_bar_notes: Some(false),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
+    test.window.folder_pane().focus_view();
+    test.window.type_text("r");
+    assert_eq!(test.selected_names(), ["Résumé.txt"]);
+    assert!(hint(&test).is_empty(), "no hint");
 }
 
 /// parity: SEL-034

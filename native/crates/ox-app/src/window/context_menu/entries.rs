@@ -111,6 +111,9 @@ pub(crate) struct ItemFacts {
     /// location, a link's "Open file location" for Show target, and no
     /// Open with on a folder. The keys still work.
     pub(crate) own_commands: bool,
+    /// Settings' "Commands from other Linux file managers" is on, so the
+    /// classic menu offers New folder with selection (OPS-052).
+    pub(crate) linux_file_manager_commands: bool,
 }
 
 /// A drive or network location Send to copies to, named as This PC
@@ -636,7 +639,7 @@ fn new_folder_with_selection_item() -> MenuEntry {
         Icon::FolderAdd,
         WindowAction::NewFolderWithSelection,
     )
-    .with_shortcut("Ctrl+Alt+N")
+    .with_extra_shortcut("Ctrl+Alt+N")
     .into()
 }
 
@@ -1259,7 +1262,9 @@ fn classic_item_menu(facts: &ItemFacts) -> ContextMenu {
     if facts.own_commands {
         entries.push(MenuEntry::Divider);
         entries.push(duplicate_item());
-        entries.push(new_folder_with_selection_item());
+        if facts.linux_file_manager_commands {
+            entries.push(new_folder_with_selection_item());
+        }
         if facts.shape != ItemShape::Folder {
             entries.push(terminal_item(facts));
         }
@@ -1752,6 +1757,7 @@ mod tests {
             favorite: None,
             is_recent: false,
             own_commands: true,
+            linux_file_manager_commands: true,
         }
     }
 

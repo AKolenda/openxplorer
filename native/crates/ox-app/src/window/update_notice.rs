@@ -6,9 +6,10 @@
 //! update…" (or "Details…" for a build that updates through its package
 //! manager), which opens Software updates, and Later, which dismisses the
 //! release's notice for good. The close button dismisses it too. The
-//! command bar's Update (unless Settings › About turns it off) and the
-//! status bar's "Update available" stay until the update is installed, so
-//! dismissing loses nothing.
+//! command bar's Update and the status bar's "Update available" stay
+//! until the update is installed, so dismissing loses nothing. Settings ›
+//! About › "Show update notices in the window" turned off hides all
+//! three.
 //!
 //! [`UpdateNotice`] is a widget subclass the window's overlay holds; the
 //! window decides when it shows ([`super::BrowserWindow`]'s updates).

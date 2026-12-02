@@ -96,6 +96,17 @@ fn double_clicking_a_tab_opens_a_copy_in_front() {
         tab_ids(&test).get(1).copied(),
         "the copy is in front, right after its tab (TAB-013)"
     );
+
+    // Settings can leave a double-click on a tab doing nothing, as in
+    // Windows 11.
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        double_click_duplicates_tab: Some(false),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
+    let point = middle_of(&first_tab(), strip);
+    click_gesture(strip, gtk::gdk::BUTTON_PRIMARY)
+        .emit_by_name::<()>("pressed", &[&2_i32, &point.0, &point.1]);
+    assert_eq!(test.window.tab_count(), 3, "no copy");
 }
 
 /// parity: TAB-015

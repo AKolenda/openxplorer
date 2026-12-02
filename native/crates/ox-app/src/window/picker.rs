@@ -1602,18 +1602,19 @@ impl BrowserWindow {
 
     /// Ctrl+Q cancels the dialog alone, never the other windows. The
     /// window's own key runs before the application's Quit accelerator,
-    /// which still quits everything when `openxplorer --quit` asks.
+    /// which still quits everything when `openxplorer --quit` asks. Ctrl+Q
+    /// is one of the app's extra keys: with Settings' extra keys off it
+    /// goes on to the focused widget, as Windows' dialog has no Ctrl+Q
+    /// ([`super::extra_keys`]).
     fn cancel_on_quit_key(&self) {
         let shortcuts = gtk::ShortcutController::new();
         shortcuts.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let trigger = gtk::ShortcutTrigger::parse_string(&QUIT_ACCELERATORS.join("|"));
-        let cancel = gtk::CallbackAction::new(|widget, _| {
+        super::extra_keys::add_shortcuts(&shortcuts, &QUIT_ACCELERATORS.join("|"), |widget| {
             if let Some(window) = widget.downcast_ref::<BrowserWindow>() {
                 window.cancel_picking();
             }
             glib::Propagation::Stop
         });
-        shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(cancel)));
         self.add_controller(shortcuts);
     }
 

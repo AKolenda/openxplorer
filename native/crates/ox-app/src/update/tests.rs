@@ -628,8 +628,8 @@ fn browsing_never_checks_and_untrusted_text_stays_text() {
     dialog.close();
 }
 
-/// The switch of Settings › About › "Show the Update button in the
-/// command bar" in `test`'s window, opening Settings there.
+/// The switch of Settings › About › "Show update notices in the window"
+/// in `test`'s window, opening Settings there.
 fn update_button_switch(test: &TestWindow) -> gtk::Switch {
     test.window
         .open_settings(Some(crate::settings_page::SettingsView::Category(
@@ -637,7 +637,7 @@ fn update_button_switch(test: &TestWindow) -> gtk::Switch {
         )));
     let title = descendants::<gtk::Label>(&test.window)
         .into_iter()
-        .find(|label| label.text() == "Show the Update button in the command bar")
+        .find(|label| label.text() == "Show update notices in the window")
         .expect("About has the setting");
     let mut widget = title.parent();
     while let Some(row) = widget {
@@ -649,20 +649,31 @@ fn update_button_switch(test: &TestWindow) -> gtk::Switch {
     panic!("the setting has a switch")
 }
 
-/// Settings › About › "Show the Update button in the command bar", on by
-/// default, hides the command bar's Update when turned off, while the
-/// status bar's Update available stays, and shows it again when turned
-/// back on.
+/// Whether the window shows any of the update notices: the command bar's
+/// Update, the status bar's Update available or the popped-up notice.
+fn shows_update_notices(test: &TestWindow) -> bool {
+    test.window.shown_update_button().is_some()
+        || test.window.shows_status_bar_update()
+        || test.window.update_notice().shown_update().is_some()
+}
+
+/// Settings › About › "Show update notices in the window", on by
+/// default, hides the command bar's Update, the status bar's Update
+/// available and the notice the daily check popped up when turned off,
+/// as Windows 11 File Explorer has none, also while Folder Options hides
+/// the status bar; the check's result stays in Settings › About. Turned
+/// back on, they show again.
 ///
 /// parity: UPD-001
 #[gtk::test]
-fn turning_off_the_update_button_keeps_only_the_status_bar() {
+fn turning_off_update_notices_hides_them_all() {
     let fixture = Fixture::standard();
     let simulated = SimulatedUpdates::new(Installation::DebianPackage);
     let test = simulated.window(&fixture);
     simulated.updates.check_automatically(None);
     wait_until("the check", || !simulated.updates.state().is_busy());
     assert!(test.window.shows_status_bar_update());
+    assert!(test.window.update_notice().shown_update().is_some());
     assert_eq!(
         test.window.shown_update_button().as_deref(),
         Some("Update"),
@@ -678,10 +689,30 @@ fn turning_off_the_update_button_keeps_only_the_status_bar() {
     // Back in a folder, as the user goes after changing the setting.
     test.activate("new-tab", None);
     test.wait_for_listing("a folder tab");
-    wait_until("the command bar's Update to hide", || {
-        test.window.shown_update_button().is_none()
-    });
-    assert!(test.window.shows_status_bar_update(), "the status bar keeps it");
+    wait_until("every update notice to hide", || !shows_update_notices(&test));
+    assert!(
+        simulated.updates.state().status_bar_notice().is_some(),
+        "still found"
+    );
+
+    save_preferences(
+        &test,
+        ox_core::settings::PreferencesUpdate {
+            hide_status_bar: Some(true),
+            ..ox_core::settings::PreferencesUpdate::default()
+        },
+    );
+    assert!(
+        !shows_update_notices(&test),
+        "a hidden status bar changes nothing"
+    );
+    save_preferences(
+        &test,
+        ox_core::settings::PreferencesUpdate {
+            hide_status_bar: Some(false),
+            ..ox_core::settings::PreferencesUpdate::default()
+        },
+    );
 
     let switch = update_button_switch(&test);
     switch.set_active(true);
@@ -693,6 +724,7 @@ fn turning_off_the_update_button_keeps_only_the_status_bar() {
     wait_until("the command bar's Update", || {
         test.window.shown_update_button().as_deref() == Some("Update")
     });
+    assert!(test.window.shows_status_bar_update());
 }
 
 /// Saves `update` and waits until the windows have it.
@@ -704,52 +736,4 @@ fn save_preferences(test: &TestWindow, update: ox_core::settings::PreferencesUpd
         done.set(true);
     });
     wait_until("the preferences to be saved", || saved.get());
-}
-
-/// With Folder Options' status bar hidden, the command bar's Update shows
-/// while a release waits even though "Show the Update button in the
-/// command bar" was turned off, so a window always has a way to the
-/// update; with the status bar shown again, it hides.
-///
-/// parity: UPD-001
-#[gtk::test]
-fn a_hidden_status_bar_brings_the_command_bar_update_back() {
-    let fixture = Fixture::standard();
-    let simulated = SimulatedUpdates::new(Installation::DebianPackage);
-    let test = simulated.window(&fixture);
-    simulated.updates.check_automatically(None);
-    wait_until("the check", || !simulated.updates.state().is_busy());
-    save_preferences(
-        &test,
-        ox_core::settings::PreferencesUpdate {
-            show_update_button: Some(false),
-            ..ox_core::settings::PreferencesUpdate::default()
-        },
-    );
-    wait_until("the command bar's Update to hide", || {
-        test.window.shown_update_button().is_none()
-    });
-
-    save_preferences(
-        &test,
-        ox_core::settings::PreferencesUpdate {
-            hide_status_bar: Some(true),
-            ..ox_core::settings::PreferencesUpdate::default()
-        },
-    );
-    assert!(!test.context.settings_data().preferences.show_update_button);
-    wait_until("the command bar's Update", || {
-        test.window.shown_update_button().as_deref() == Some("Update")
-    });
-
-    save_preferences(
-        &test,
-        ox_core::settings::PreferencesUpdate {
-            hide_status_bar: Some(false),
-            ..ox_core::settings::PreferencesUpdate::default()
-        },
-    );
-    wait_until("the command bar's Update to hide", || {
-        test.window.shown_update_button().is_none()
-    });
 }

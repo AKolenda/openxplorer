@@ -357,6 +357,10 @@ impl ArtImage {
     /// hides them.
     pub(crate) fn set_emblems(&self, emblems: Emblems, size: i32) {
         let imp = self.imp();
+        let emblems = Emblems {
+            read_only: emblems.read_only && super::emblem::locks_shown(),
+            ..emblems
+        };
         if emblems.is_empty() && imp.emblems.get().is_none() {
             // Nothing to hide if no emblem was ever shown.
             return;
