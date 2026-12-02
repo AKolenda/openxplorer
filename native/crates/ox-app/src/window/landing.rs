@@ -379,7 +379,10 @@ fn share_tile(share: &SavedShare, places: &Places, locations: &LocationContext, 
             action: WindowAction::GoTo,
             target: uri.clone(),
         },
-        menu: PlaceMenu::SavedShare { uri: uri.clone() },
+        menu: PlaceMenu::SavedShare {
+            uri: uri.clone(),
+            mount: None,
+        },
         properties: share.is_connected.then(|| uri.clone()),
     }
 }

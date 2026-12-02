@@ -318,6 +318,9 @@ pub(crate) struct BrowserWindow {
     /// Settings > Search > "Show the search filter bar" as the window
     /// last followed it (SRCH-046); `None` before it first did.
     pub(super) shows_search_filter_bar: Cell<Option<bool>>,
+    /// Settings > Search > "Search options write into the search box" as
+    /// the window last followed it (SRCH-044); `None` before it first did.
+    pub(super) writes_search_options: Cell<Option<bool>>,
     /// Set while a pin request is being checked and saved; another waits
     /// its turn by being ignored, as `state.pinBusy` in app.js.
     pub(super) pinning: Cell<bool>,

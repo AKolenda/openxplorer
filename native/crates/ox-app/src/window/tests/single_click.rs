@@ -475,6 +475,10 @@ fn a_quick_click_on_an_icon_after_one_beside_it_opens_it() {
     wait_until("the click on the box to open it", || {
         test.window.current_uri().as_deref() == Some(documents.as_str())
     });
+    // Back to the screen's middle, as the other real-pointer tests end:
+    // GTK 4.14 can crash a later test that opens a window under a pointer
+    // left over this one.
+    pointer.move_to(720, 500);
 }
 
 /// With single-click on, two quick Ctrl clicks past the name of an
@@ -506,4 +510,5 @@ fn a_quick_ctrl_double_click_beside_a_details_name_opens_nothing() {
         Some(fixture.uri()),
         "the folder stays where it is"
     );
+    pointer.move_to(720, 500);
 }

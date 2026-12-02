@@ -2393,6 +2393,7 @@ fn browse_opens_the_snapshot_in_a_marked_tab_with_its_banner() {
     WidgetExt::activate_action(&test.window, "win.browse-snapshot", Some(&target.to_variant()))
         .expect("the window browses snapshots");
     test.wait_for_listing("the snapshot");
+    let snapshot_tab = test.active_tab().expect("the snapshot's tab");
 
     assert_eq!(test.window.current_uri(), Some(root));
     assert_eq!(test.names(), ["plan.txt"]);
@@ -2408,6 +2409,19 @@ fn browse_opens_the_snapshot_in_a_marked_tab_with_its_banner() {
     assert_amber_marking(&test, banner);
     test.activate_tab(first_tab);
     assert!(!banner.is_visible(), "a live folder has no banner");
+
+    // Settings can show a previous version as a plain folder, as Windows
+    // 11 does.
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        mark_previous_versions: Some(false),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
+    test.activate_tab(snapshot_tab);
+    assert!(!banner.is_visible(), "no banner");
+    let tooltips = tab_tooltips(&test);
+    assert!(!tooltips[1].contains("Previous version"), "{tooltips:?}");
+    let mut tabs = children(&test.window.tab_strip().tab_list());
+    assert!(!tabs.any(|tab| tab.has_css_class("snapshot-tab")), "no amber tab");
 }
 
 /// A file inside a snapshot is never handed to an application that could

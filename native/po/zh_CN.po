@@ -8034,8 +8034,8 @@ msgstr "此计算机上的管理员安装 OpenXplorer 更新时无需输入密�
 msgid "Check for updates automatically"
 msgstr "自动检查更新"
 
-msgid "Every key OpenXplorer has, grouped by task. Ctrl+? opens them too."
-msgstr "OpenXplorer 的所有快捷键，按任务分组。按 Ctrl+? 也可打开。"
+msgid "Every key OpenXplorer has, grouped by task."
+msgstr "OpenXplorer 的所有快捷键，按任务分组。"
 
 msgid "Install updates without asking for a password"
 msgstr "安装更新时不询问密码"

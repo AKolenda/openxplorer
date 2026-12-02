@@ -262,6 +262,7 @@ fn new_folder_with_selection_moves_items_and_renames_in_place() {
     std::fs::create_dir(fixture.path("Folder")).expect("create Folder");
     fixture.write("Folder/inside.txt");
     let test = TestWindow::open(&fixture.uri());
+    test.set_linux_file_manager_commands(true);
 
     select_names(&test, &["alpha.txt", "Folder"]);
     assert!(is_enabled(&test, "new-folder-with-selection"));
@@ -296,6 +297,7 @@ fn new_folder_with_selection_supports_undo_and_redo() {
     fixture.write("one.txt");
     fixture.write("two.txt");
     let test = TestWindow::open(&fixture.uri());
+    test.set_linux_file_manager_commands(true);
 
     select_names(&test, &["one.txt", "two.txt"]);
     wait_until_active(&test);
@@ -328,6 +330,7 @@ fn new_folder_with_selection_runs_from_the_classic_menu_only() {
     fixture.write("b.txt");
     fixture.write("c.txt");
     let test = TestWindow::open(&fixture.uri());
+    test.set_linux_file_manager_commands(true);
 
     // Windows 11's compact menu has no such command, so it shows none.
     choose_menu_style(&test, ContextMenu::Win11);
@@ -392,6 +395,7 @@ fn new_folder_with_selection_availability_guards() {
     std::fs::create_dir(fixture.path("Locked")).expect("create Locked");
     fixture.write("Locked/read.txt");
     let test = TestWindow::open(&fixture.uri());
+    test.set_linux_file_manager_commands(true);
 
     assert!(!is_enabled(&test, "new-folder-with-selection"));
     select_names(&test, &["solo.txt"]);
@@ -431,6 +435,7 @@ fn new_folder_with_selection_uses_next_numbered_folder() {
     fixture.write("New folder/stay.txt");
     fixture.write("move.txt");
     let test = TestWindow::open(&fixture.uri());
+    test.set_linux_file_manager_commands(true);
 
     select_names(&test, &["move.txt"]);
     wait_until_active(&test);
