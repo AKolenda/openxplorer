@@ -606,7 +606,7 @@ fn new_folder_with_selection_item() -> MenuEntry {
         Icon::FolderAdd,
         WindowAction::NewFolderWithSelection,
     )
-    .with_shortcut("Ctrl+Alt+N")
+    .with_extra_shortcut("Ctrl+Alt+N")
     .into()
 }
 

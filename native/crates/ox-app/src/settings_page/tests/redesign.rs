@@ -281,6 +281,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Run installed apps' launchers on double-click",
         // The choice of Windows 11's F6 order (ACC-015).
         "F6 moves like Windows",
+        // The app's own keys, which Windows lacks (CMD-032, SET-020).
+        "Keep OpenXplorer's extra keyboard shortcuts",
         // One switch for every setting with a Windows value (SET-020).
         "Pure Windows mode",
         // Whether the main keyboard's Ctrl+plus and Ctrl+minus change the

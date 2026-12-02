@@ -142,6 +142,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("restoreOverOriginal", restore_over_original, true, "Restore over the original (Windows)"),
     like_windows!("pastePicturesAsFiles", paste_pictures_as_files, false, "Paste pictures as new files"),
     like_windows!("copyPathsAsText", copy_paths_as_text, false, "Also copy paths as text"),
+    like_windows!("extraKeyboardShortcuts", extra_keyboard_shortcuts, false, "Keep OpenXplorer's extra keyboard shortcuts"),
     like_windows!("viewOptions.countFolderItems", view_options.count_folder_items, false, "Show the number of items in folders"),
     like_windows!("browseArchives", browse_archives, true, "Open archives as folders"),
     like_windows!("zipOpening", zip_opening, ZipOpening::Folder, "Double-clicking a ZIP"),

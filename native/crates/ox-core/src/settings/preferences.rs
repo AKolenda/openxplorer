@@ -794,6 +794,15 @@ pub struct Preferences {
     /// fit, VIEW-072). Stored as `ctrlPlusMinusTextSize`, only when off.
     #[serde(rename = "ctrlPlusMinusTextSize", skip_serializing_if = "is_true")]
     pub ctrl_plus_minus_text_size: bool,
+    /// The app's own keyboard and mouse shortcuts, which Windows 11
+    /// File Explorer lacks, work: Ctrl+Q, F7, F9, the terminal keys, the
+    /// search tool's, Alt with a digit and the others of
+    /// `ox-app`'s `window::extra_keys`. On by default, the owner's
+    /// choice; off, they do nothing, as in Windows. Ctrl+comma, the way
+    /// back to Settings, works either way. Stored as
+    /// `extraKeyboardShortcuts`, only when off.
+    #[serde(rename = "extraKeyboardShortcuts", skip_serializing_if = "is_true")]
+    pub extra_keyboard_shortcuts: bool,
     /// Settings > General > "Pure Windows mode" is on
     /// ([`windows_mode`]): what each of its settings was before it was
     /// turned on, by key, which turning it off puts back. Off by default,
@@ -986,6 +995,7 @@ impl Default for Preferences {
             fixed_properties_size: false,
             ask_for_star: true,
             ctrl_plus_minus_text_size: true,
+            extra_keyboard_shortcuts: true,
             windows_mode_before: None,
             view_defaults: None,
             folder_views: Vec::new(),
@@ -1049,15 +1059,19 @@ impl Preferences {
     /// The clipboard's extras beyond Windows, which can be turned off: a
     /// picture pasted as a file (CLIP-015) and the paths copied as text
     /// (CLIP-004).
-    /// Also whether Ctrl+plus and Ctrl+minus change the text size, and
-    /// "Pure Windows mode"'s earlier values, which set these
-    /// among others.
+    /// Also whether Ctrl+plus and Ctrl+minus change the text size, whether
+    /// the extra keyboard shortcuts work, and "Pure Windows mode"'s
+    /// earlier values, which set these among others.
     fn apply_clipboard_options(&mut self, update: &PreferencesUpdate) {
         replace_if_some(&mut self.paste_pictures_as_files, update.paste_pictures_as_files);
         replace_if_some(&mut self.copy_paths_as_text, update.copy_paths_as_text);
         replace_if_some(
             &mut self.ctrl_plus_minus_text_size,
             update.ctrl_plus_minus_text_size,
+        );
+        replace_if_some(
+            &mut self.extra_keyboard_shortcuts,
+            update.extra_keyboard_shortcuts,
         );
         match &update.windows_mode {
             Some(windows_mode::WindowsModeChange::On(before)) => {
@@ -1666,6 +1680,8 @@ pub struct PreferencesUpdate {
     pub ask_for_star: Option<bool>,
     /// See [`Preferences::ctrl_plus_minus_text_size`].
     pub ctrl_plus_minus_text_size: Option<bool>,
+    /// See [`Preferences::extra_keyboard_shortcuts`].
+    pub extra_keyboard_shortcuts: Option<bool>,
     /// Turns "Pure Windows mode" on with the earlier values, or
     /// off; see [`Preferences::windows_mode_before`].
     pub windows_mode: Option<windows_mode::WindowsModeChange>,
@@ -1824,6 +1840,7 @@ impl PreferencesUpdate {
             fixed_properties_size: flag("fixedPropertiesSize"),
             ask_for_star: flag("askForStar"),
             ctrl_plus_minus_text_size: flag("ctrlPlusMinusTextSize"),
+            extra_keyboard_shortcuts: flag("extraKeyboardShortcuts"),
             windows_mode: values.get(WINDOWS_MODE_KEY).and_then(read_windows_mode),
             view_defaults: values.get("viewDefaults").and_then(ViewProperties::from_json),
             folder_views: values.get("folderViews").and_then(read_folder_views),
