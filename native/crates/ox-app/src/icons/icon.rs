@@ -54,7 +54,44 @@ pub(crate) enum Icon {
     /// The command bar's Set as background: draws `image_20_regular`,
     /// with its own glyph from the Windows symbol font.
     SetAsBackground,
+    /// The menus' Copy as path: draws `link_20_regular`, with its own
+    /// glyph from the Windows symbol font.
     CopyAsPath,
+    /// The menus' Open with: draws `apps_20_regular`, with its own glyph
+    /// from the Windows symbol font.
+    OpenWith,
+    /// The menus' Open in new window: draws `window_new_20_regular`, with
+    /// its own glyph from the Windows symbol font.
+    OpenInNewWindow,
+    /// The menus' Unpin from Quick access: draws `pin_16_regular`, with
+    /// Windows' crossed-out pin from the Windows symbol font.
+    Unpin,
+    /// The menus' Show more options: draws `more_horizontal_20_regular`,
+    /// with its own glyph from the Windows symbol font.
+    ShowMoreOptions,
+    /// Large icons on the View button and in the View menu:
+    /// `desktop_16_regular`, Windows' own (matched against its capture),
+    /// with or without the Windows symbol font.
+    ViewLarge,
+    /// Extra large icons on the View button and in the View menu: draws
+    /// `desktop_20_regular`, Windows' own, with or without the font.
+    ViewExtraLarge,
+    /// Medium icons on the View button and in the View menu: draws
+    /// `desktop_20_regular` with the font's monitor, as Desktop does; a
+    /// role of its own so Windows Explorer's icons folder can draw it.
+    ViewMedium,
+    /// Small icons on the View button and in the View menu: draws the
+    /// grid with the font's `ViewAll`, as Grid does; a role of its own so
+    /// Windows Explorer's icons folder can draw it.
+    ViewSmall,
+    /// Extract all, in the command bar and the menus: draws the zipped
+    /// folder with the font's compressed-folder glyph, as Compress to
+    /// does; a role of its own so Windows Explorer's icons folder can draw
+    /// its own picture.
+    ExtractAll,
+    /// The menus' Open in new tab: draws `window_new_20_regular`, Windows'
+    /// own, with or without the font.
+    OpenInNewTab,
     /// `arrow_eject_20_regular`: Eject, Safely remove, Disconnect and
     /// Sign out of server, the commands app.js drew with its eject
     /// glyph, and the eject button of a removable drive's sidebar row.
@@ -272,6 +309,9 @@ pub(crate) enum Icon {
     PanelLeft,
     /// `panel_right_20_regular`: the details pane toggle.
     PanelRight,
+    /// `panel_right_20_filled`: the open Details pane's filled pane, drawn
+    /// in the accent over [`Icon::PanelRight`] on the Details button.
+    PanelRightFilled,
     /// `panel_right_gallery_20_regular`: View > Preview pane.
     PanelRightGallery,
     /// `pause_16_regular`: pausing an action in the progress window.
@@ -283,6 +323,9 @@ pub(crate) enum Icon {
     Play16,
     /// `pin_16_regular`: pins and the Quick access headings.
     Pin,
+    /// `pin_16_filled`: the pin beside a pinned folder in the navigation pane
+    /// and on Home's Quick access tiles, filled as Windows 11 draws it.
+    PinFilled,
     /// `rectangle_landscape_20_regular`: View > Extra large icons and Large icons.
     RectangleLandscape,
     /// `rename_20_regular`: Rename.
@@ -337,6 +380,15 @@ pub(crate) enum Icon {
     TableColor48,
     /// `text_bullet_list_ltr_20_regular`: the details view.
     TextBulletList,
+    /// `text_description_ltr_20_regular`: the View button in Details, four
+    /// plain lines as Windows 11 draws it.
+    TextDescription,
+    /// `desktop_16_regular`: Large icons' monitor on the View button.
+    Desktop16,
+    /// `expand_up_right_20_regular`: Show more options, as Windows 11's menus.
+    ExpandUpRight,
+    /// `pin_off_20_regular`: Unpin from Quick access, as Windows 11's menus.
+    PinOff,
     /// `text_column_two_20_regular`: View > List.
     TextColumnTwo,
     /// `video_20_regular`: the Videos folder.
@@ -374,7 +426,7 @@ impl Icon {
         match self {
             Icon::Add => "ox-add-20-symbolic",
             Icon::AddNetworkLocation24 => "ox-add-network-location-24-symbolic",
-            Icon::Apps => "ox-apps-20-symbolic",
+            Icon::Apps | Icon::OpenWith => "ox-apps-20-symbolic",
             Icon::AppsListDetail => "ox-apps-list-detail-20-symbolic",
             Icon::ArrowAutofitHeight => "ox-arrow-autofit-height-20-symbolic",
             Icon::ArrowClockwise | Icon::RotateRight => "ox-arrow-clockwise-20-symbolic",
@@ -414,7 +466,9 @@ impl Icon {
             Icon::Cut => "ox-cut-20-symbolic",
             Icon::Delete => "ox-delete-20-symbolic",
             Icon::DeleteDismiss => "ox-delete-dismiss-20-symbolic",
-            Icon::Desktop => "ox-desktop-20-symbolic",
+            Icon::Desktop | Icon::ViewExtraLarge | Icon::ViewMedium => "ox-desktop-20-symbolic",
+            Icon::ViewLarge | Icon::Desktop16 => "ox-desktop-16-symbolic",
+            Icon::TextDescription => "ox-text-description-ltr-20-symbolic",
             Icon::DisconnectNetworkDrive24 => "ox-disconnect-network-drive-24-symbolic",
             Icon::Dismiss => "ox-dismiss-20-symbolic",
             Icon::Dismiss16 => "ox-dismiss-16-symbolic",
@@ -434,8 +488,8 @@ impl Icon {
             Icon::FileFolder => "ox-file-folder-flat",
             Icon::Folder => "ox-folder-20-symbolic",
             Icon::FolderAdd => "ox-folder-add-20-symbolic",
-            Icon::FolderZip => "ox-folder-zip-20-symbolic",
-            Icon::Grid => "ox-grid-20-symbolic",
+            Icon::FolderZip | Icon::ExtractAll => "ox-folder-zip-20-symbolic",
+            Icon::Grid | Icon::ViewSmall => "ox-grid-20-symbolic",
             Icon::HardDrive => "ox-hard-drive-20-symbolic",
             Icon::HeadphonesColor20 => "ox-headphones-20-color",
             Icon::HeadphonesColor32 => "ox-headphones-32-color",
@@ -455,6 +509,7 @@ impl Icon {
             Icon::MapNetworkDrive24 => "ox-map-network-drive-24-symbolic",
             Icon::Markdown => "ox-markdown-20-symbolic",
             Icon::Maximize => "ox-maximize-20-symbolic",
+            Icon::ShowMoreOptions | Icon::ExpandUpRight => "ox-expand-up-right-20-symbolic",
             Icon::MoreHorizontal => "ox-more-horizontal-20-symbolic",
             Icon::MusicNote => "ox-music-note-2-20-symbolic",
             Icon::Open => "ox-open-20-symbolic",
@@ -463,11 +518,14 @@ impl Icon {
             Icon::PaintBrush => "ox-paint-brush-20-symbolic",
             Icon::PanelLeft => "ox-panel-left-20-symbolic",
             Icon::PanelRight => "ox-panel-right-20-symbolic",
+            Icon::PanelRightFilled => "ox-panel-right-20-filled-symbolic",
             Icon::PanelRightGallery => "ox-panel-right-gallery-20-symbolic",
             Icon::Pause16 => "ox-pause-16-symbolic",
             Icon::Phone => "ox-phone-20-symbolic",
             Icon::Play16 => "ox-play-16-symbolic",
             Icon::Pin => "ox-pin-16-symbolic",
+            Icon::Unpin | Icon::PinOff => "ox-pin-off-20-symbolic",
+            Icon::PinFilled => "ox-pin-16-filled-symbolic",
             Icon::Filter => "ox-filter-20-symbolic",
             Icon::RectangleLandscape => "ox-rectangle-landscape-20-symbolic",
             Icon::Rename => "ox-rename-20-symbolic",
@@ -500,7 +558,7 @@ impl Icon {
             Icon::WeatherSunny => "ox-weather-sunny-20-symbolic",
             Icon::WindowConsole => "ox-window-console-20-symbolic",
             Icon::WindowMultiple => "ox-window-multiple-20-symbolic",
-            Icon::WindowNew => "ox-window-new-20-symbolic",
+            Icon::WindowNew | Icon::OpenInNewWindow | Icon::OpenInNewTab => "ox-window-new-20-symbolic",
             Icon::Wrench => "ox-wrench-20-symbolic",
         }
     }
@@ -524,12 +582,27 @@ impl Icon {
 /// The roles that draw another icon's bundled file but take a glyph of
 /// their own from the Windows symbol font (LOOK-031): they are not in
 /// [`ALL_ICONS`], whose names match the vendored files one to one.
-pub(crate) const COMMAND_ROLES: [Icon; 3] = [Icon::RotateLeft, Icon::RotateRight, Icon::SetAsBackground];
+pub(crate) const COMMAND_ROLES: [Icon; 14] = [
+    Icon::RotateLeft,
+    Icon::RotateRight,
+    Icon::SetAsBackground,
+    Icon::CopyAsPath,
+    Icon::OpenWith,
+    Icon::OpenInNewWindow,
+    Icon::Unpin,
+    Icon::ShowMoreOptions,
+    Icon::ViewLarge,
+    Icon::ViewExtraLarge,
+    Icon::OpenInNewTab,
+    Icon::ViewMedium,
+    Icon::ViewSmall,
+    Icon::ExtractAll,
+];
 
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 130] = [
+pub(crate) const ALL_ICONS: [Icon; 136] = [
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -622,11 +695,13 @@ pub(crate) const ALL_ICONS: [Icon; 130] = [
     Icon::PaintBrush,
     Icon::PanelLeft,
     Icon::PanelRight,
+    Icon::PanelRightFilled,
     Icon::PanelRightGallery,
     Icon::Pause16,
     Icon::Phone,
     Icon::Play16,
     Icon::Pin,
+    Icon::PinFilled,
     Icon::RectangleLandscape,
     Icon::Rename,
     Icon::Search,
@@ -648,6 +723,10 @@ pub(crate) const ALL_ICONS: [Icon; 130] = [
     Icon::TableColor32,
     Icon::TableColor48,
     Icon::TextBulletList,
+    Icon::TextDescription,
+    Icon::Desktop16,
+    Icon::ExpandUpRight,
+    Icon::PinOff,
     Icon::TextColumnTwo,
     Icon::Video,
     Icon::VideoColor20,

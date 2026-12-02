@@ -202,6 +202,17 @@ impl DialogFrame {
         }
     }
 
+    /// Shows `role`'s picture from the Windows icon files the user chose
+    /// beside the message box's text, while they give it (LOOK-030), else
+    /// `fallback`.
+    pub(crate) fn show_message_role(
+        &self,
+        role: ox_core::windows_icons::IconRole,
+        fallback: crate::icons::Icon,
+    ) {
+        crate::icons::user_icons::show_icon(&self.imp().message_icon, Some(role), fallback, MESSAGE_ICON);
+    }
+
     /// Lays the dialog out as a Windows message box, as Windows 11 asks
     /// "Rename" before an extension changes and "Confirm Save As" before
     /// a file is replaced: a caption with the title and a close button,

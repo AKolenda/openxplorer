@@ -378,7 +378,12 @@ impl BrowserWindow {
         // is focused, so Enter answers it; No, Escape and the close
         // button keep the items. Alt+Y and Alt+N, and Y and N alone,
         // press the buttons, as in Windows' message box.
-        let dialog = Dialog::message_box(self, confirmation.title, &confirmation.body);
+        let dialog = Dialog::message_box_showing(
+            self,
+            confirmation.title,
+            &confirmation.body,
+            ox_core::windows_icons::IconRole::DeleteConfirmation,
+        );
         if let [item] = items {
             dialog.add_field(&item_details(item, entry.as_ref()));
         }

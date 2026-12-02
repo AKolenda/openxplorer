@@ -42,6 +42,19 @@ pub enum FontError {
     OverLimit,
 }
 
+impl FontError {
+    /// What went wrong, in words a settings row can show once it has
+    /// translated them.
+    pub const fn message(self) -> &'static str {
+        match self {
+            FontError::TooLarge => crate::i18n::message_id("the font is too large"),
+            FontError::NotTrueType => crate::i18n::message_id("the file is not a TrueType font"),
+            FontError::Damaged => crate::i18n::message_id("the font is damaged"),
+            FontError::OverLimit => crate::i18n::message_id("the font holds more than OpenXplorer reads"),
+        }
+    }
+}
+
 /// A big-endian `u16` at `at`.
 fn u16_at(bytes: &[u8], at: usize) -> Result<u16, FontError> {
     let field = bytes

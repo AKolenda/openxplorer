@@ -3268,11 +3268,19 @@ msgid "Buttons in the right-click menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Choose Windows Explorer's icons folder"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Choose Windows icon files"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Choose files…"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Choose folder…"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3413,6 +3421,10 @@ msgid "No files chosen"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "No folder chosen"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "No font chosen"
 msgstr ""
 
@@ -3426,6 +3438,11 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "OpenXplorer (default)"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "OpenXplorer cannot read it ({reason}), so its own glyphs are shown"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3573,6 +3590,10 @@ msgid "The chosen files have none of these icons, so OpenXplorer's own are shown
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "The folder of Windows 11 File Explorer's own command pictures (the Assets\\images folder beside File Explorer in Windows, or a copy of it), which then draw the command bar, the View menu, menu rows, pane buttons and the address bar, in their own colors, light, dark or high contrast as the app is. Only where the folder is is saved; nothing is copied. Commands it has no picture for keep their icon."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "The gear at the right of the command bar opens Settings. Off, the command bar looks like Windows 11's, and See more (…) lists OpenXplorer settings after Options. Ctrl+, opens Settings either way."
 msgstr ""
 
@@ -3614,6 +3635,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Windows 11 · Compact actions (default)"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Windows Explorer icons folder"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3679,6 +3704,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "hide expand arrows chevron expander triangle sidebar navigation pane tree folders windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "it has no contrast-standard, contrast-black or contrast-white folder, so OpenXplorer's own icons are shown"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3778,6 +3807,10 @@ msgid "view menu text size larger smaller reset items windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "windows explorer icons folder assets images svg command bar menu view details pane address bar pictures"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "windows icons icon files choose browse imageres shell32 dll mun exe clear remove"
 msgstr ""
 
@@ -3801,6 +3834,11 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "{found} of {wanted} glyphs"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "{found} of {wanted} pictures"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -12282,6 +12320,34 @@ msgstr ""
 
 #: crates/ox-core/src/versions/snapshot_date.rs
 msgid "This snapshot has no recognized date in its name. Folder modification times do not establish snapshot creation time."
+msgstr ""
+
+#: crates/ox-core/src/windows_glyphs/cache.rs
+msgid "the file cannot be found or opened"
+msgstr ""
+
+#: crates/ox-core/src/windows_glyphs/cache.rs
+msgid "the file cannot be read"
+msgstr ""
+
+#: crates/ox-core/src/windows_glyphs/cache.rs
+msgid "the path is not a file"
+msgstr ""
+
+#: crates/ox-core/src/windows_glyphs/truetype.rs
+msgid "the file is not a TrueType font"
+msgstr ""
+
+#: crates/ox-core/src/windows_glyphs/truetype.rs
+msgid "the font holds more than OpenXplorer reads"
+msgstr ""
+
+#: crates/ox-core/src/windows_glyphs/truetype.rs
+msgid "the font is damaged"
+msgstr ""
+
+#: crates/ox-core/src/windows_glyphs/truetype.rs
+msgid "the font is too large"
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.desktop packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.desktop packaging/data/io.winspace.Development.metainfo.xml

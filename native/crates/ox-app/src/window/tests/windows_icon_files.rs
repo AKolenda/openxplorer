@@ -37,6 +37,7 @@ impl TestHome {
         let files = [
             ("imageres.dll.mun", IconLibrary::Imageres),
             ("shell32.dll.mun", IconLibrary::Shell32),
+            ("wpdshext.dll.mun", IconLibrary::Wpdshext),
         ]
         .into_iter()
         .map(|(name, library)| write_library(root.path(), name, library))
@@ -54,9 +55,9 @@ impl TestHome {
 fn write_library(folder: &Path, name: &str, library: IconLibrary) -> String {
     let mut groups: Vec<u16> = IconRole::ALL
         .into_iter()
-        .map(IconRole::source)
+        .flat_map(IconRole::sources)
         .filter(|(source, _, _)| *source == library)
-        .map(|(_, group, _)| group)
+        .map(|(_, group, _)| *group)
         .collect();
     groups.sort_unstable();
     groups.dedup();
@@ -162,6 +163,41 @@ fn every_place_of_a_window_takes_the_files_pictures() {
             .any(|image| image.is_visible())
     };
     assert!(!glyph_shows(), "the folder's glyph steps aside for the tile");
+    // The status bar's view toggles: shell32's old-style pictures at
+    // Windows' 16 pixels.
+    let toggle_image = |tooltip: &str| {
+        descendants::<gtk::Button>(&test.window)
+            .into_iter()
+            .find(|button| button.tooltip_text().as_deref() == Some(tooltip))
+            .and_then(|button| button.child())
+            .and_downcast::<gtk::Image>()
+            .unwrap_or_else(|| panic!("the status bar's {tooltip} toggle"))
+    };
+    for tooltip in ["Details view", "Large icons"] {
+        let image = toggle_image(tooltip);
+        assert_eq!(image.icon_name(), None, "{tooltip}: the file's picture");
+        assert!(image.paintable().is_some(), "{tooltip}");
+        assert_eq!(image.pixel_size(), 16, "{tooltip}");
+    }
+    // The delete confirmation's message box: shell32's page with a red
+    // cross in place of the warning.
+    let confirmation = crate::dialog::Dialog::message_box_showing(
+        &test.window,
+        "Delete File",
+        "Are you sure you want to permanently delete this file?",
+        IconRole::DeleteConfirmation,
+    );
+    let shows_picture = descendants::<gtk::Image>(&confirmation)
+        .iter()
+        .any(|image| image.icon_name().is_none() && image.paintable().is_some());
+    let shows_warning = descendants::<gtk::Image>(&confirmation)
+        .iter()
+        .any(|image| image.icon_name().as_deref() == Some(Icon::WarningColor32.name()));
+    assert!(
+        shows_picture && !shows_warning,
+        "the file's picture, not the warning"
+    );
+    confirmation.destroy();
 
     test.context.update_preferences(
         PreferencesUpdate {
@@ -173,13 +209,27 @@ fn every_place_of_a_window_takes_the_files_pictures() {
     wait_until("the app's own icons to return", || {
         !network.shows_user_icon() && !tile.shows_user_icon() && glyph_shows()
     });
+    assert_eq!(
+        toggle_image("Details view").icon_name().as_deref(),
+        Some(Icon::TextBulletList.name())
+    );
+    assert_eq!(
+        toggle_image("Large icons").icon_name().as_deref(),
+        Some(Icon::Grid.name())
+    );
+    assert_eq!(
+        toggle_image("Large icons").pixel_size(),
+        18,
+        "the app's own square"
+    );
 }
 
-/// With Windows icon files on and a symbol font chosen, the window's
-/// glyphs come from the font: the command bar's New, the Back button and
-/// a tab's close button; a glyph the font lacks keeps the app's own; and
-/// turning it off brings every bundled glyph back. The font is synthetic,
-/// built in the test.
+/// With Windows icon files on and a symbol font chosen from a path in the
+/// user's home, the window's glyphs come from the font: the command bar's
+/// New, the Back button, a tab's close button, and a folder's right-click
+/// menu, its strip's Copy and its Properties row; a glyph the font lacks
+/// keeps the app's own; and turning it off brings every bundled glyph
+/// back. The font is synthetic, built in the test.
 ///
 /// parity: LOOK-031
 #[gtk::test]
@@ -189,10 +239,14 @@ fn the_windows_glyphs_come_from_the_chosen_symbol_font() {
     use crate::icons::user_glyphs;
 
     let home = TestHome::new();
-    let font = home.home.parent().expect("the root").join("SegoeIcons.ttf");
-    // Add, AddTo (New's circled plus), Back and Cancel (the tab's close
-    // button); Cut is left out.
-    let codepoints = [0xE710, 0xECC8, 0xE72B, 0xE711];
+    // In the user's own folders, as a font the user copied from Windows.
+    let fonts = home.home.join(".local/share/fonts");
+    std::fs::create_dir_all(&fonts).expect("a fonts folder");
+    let font = fonts.join("SegoeIcons.ttf");
+    // Add, AddTo (New's circled plus), Back, Cancel (the tab's close
+    // button), Copy (the menu strip) and Repair (Properties' wrench); Cut
+    // is left out.
+    let codepoints = [0xE710, 0xECC8, 0xE72B, 0xE711, 0xE8C8, 0xE90F];
     std::fs::write(&font, SyntheticFont::with_codepoints(&codepoints).build()).expect("written");
     let folders = FolderLocations::new(home.home.clone(), &home.config);
     let test = TestWindow::open_with_standard_folders(&file_uri(&home.home), folders, |_| {});
@@ -206,7 +260,7 @@ fn the_windows_glyphs_come_from_the_chosen_symbol_font() {
     );
     wait_until("the font to be read", || {
         // Cancel (E711) draws both X glyphs.
-        matches!(user_glyphs::status(), user_glyphs::Status::Ready { found: 4, .. })
+        matches!(user_glyphs::status(), user_glyphs::Status::Ready { found: 6, .. })
     });
     let shown = |name: &str| {
         descendants::<gtk::Image>(&test.window)
@@ -224,6 +278,32 @@ fn the_windows_glyphs_come_from_the_chosen_symbol_font() {
     }
     assert!(shown(Icon::Cut.name()), "Cut keeps the app's glyph");
     assert!(!shown(Icon::Add.name()), "New uses the font's");
+
+    // A folder's right-click menu, built after the font was read.
+    assert!(test.window.select_named("Documents"), "Documents is listed");
+    test.activate("context-menu", None);
+    let menu = super::menu_sweep::open_menu(&test.window).expect("the menu opens");
+    let menu_glyphs: Vec<String> = descendants::<gtk::Image>(&menu)
+        .iter()
+        .filter_map(|image| image.icon_name().map(String::from))
+        .collect();
+    for glyph in ["ox-win-copy-20-box18-symbolic", "ox-win-wrench-20-box18-symbolic"] {
+        assert!(
+            menu_glyphs.iter().any(|name| name == glyph),
+            "{glyph} in the menu: {menu_glyphs:?}"
+        );
+    }
+    // The strip's Copy shows Windows' accent part, its front sheet, over
+    // the glyph.
+    assert!(
+        descendants::<gtk::Image>(&menu)
+            .iter()
+            .any(|image| image.has_css_class("glyph-accent")
+                && image.is_mapped()
+                && image.icon_name().as_deref() == Some("ox-win-copy-20-box18-symbolic")),
+        "Copy's accent part shows"
+    );
+    menu.popdown();
 
     test.context.update_preferences(
         PreferencesUpdate {
