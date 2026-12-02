@@ -108,11 +108,13 @@ macro_rules! like_windows {
 #[rustfmt::skip]
 pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("homeQuickAccess", home_quick_access, true, "Open Quick access on Home"),
+    like_windows!("offerSplitView", offer_split_view, false, "Offer split view"),
     like_windows!("beginInSplitView", begin_in_split_view, false, "Open new windows in split view"),
     like_windows!("fixedPropertiesSize", fixed_properties_size, true, "Keep Properties windows a fixed size (like Windows)"),
     like_windows!("editableLocation", editable_location, false, "Type addresses instead of breadcrumbs in new windows"),
     like_windows!("theme", theme, Theme::System, "Theme"),
     like_windows!("ctrlPlusMinusTextSize", ctrl_plus_minus_text_size, false, "Ctrl+plus and Ctrl+minus change text size"),
+    like_windows!("textSizeInViewMenu", text_size_in_view_menu, false, "Show text size in the View menu"),
     like_windows!("contextMenu", context_menu, ContextMenu::Win11, "Right-click menu"),
     like_windows!("menuStripPosition", strip_position, StripPosition::Pointer, "Buttons in the right-click menu"),
     like_windows!("shiftF10Classic", shift_f10_classic, true, "Shift+F10 opens the classic menu"),
@@ -120,6 +122,8 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("hideExpandArrows", hide_expand_arrows, true, "Hide expand arrows in the sidebar"),
     like_windows!("moreNavigationPaneItems", more_navigation_pane_items, false, "Show more items in the navigation pane"),
     like_windows!("moreTabMenuItems", more_tab_menu_items, false, "Show more items in the tab menu"),
+    like_windows!("folderTreeAndTerminalInViewMenu", folder_tree_and_terminal_in_view_menu, false, "Show Folder tree and Terminal in the View menu"),
+    like_windows!("moreSortAndColumnItems", more_sort_and_column_items, false, "Show more items in the Sort and column menus"),
     like_windows!("columnHeaderStyle", column_header_style, ColumnHeaderStyle::Windows, "Column header style"),
     like_windows!("columnTitleLine", column_title_line, false, "Show a line under column titles"),
     like_windows!("nameColumnWindowsWidth", name_column_windows_width, true, "Name column starts at Windows' width (256 px)"),

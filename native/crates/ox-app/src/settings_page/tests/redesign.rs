@@ -297,6 +297,12 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Import settings",
         // Text hinted to whole pixels (LOOK-032).
         "Sharper text",
+        // The app's own View, Sort and column titles' items, which Pure
+        // Windows mode leaves out, and split view itself (SET-020).
+        "Offer split view",
+        "Show text size in the View menu",
+        "Show Folder tree and Terminal in the View menu",
+        "Show more items in the Sort and column menus",
         // New folder with selection and Add action… (OPS-052, CMD-024).
         "Commands from other Linux file managers",
     ];
@@ -706,6 +712,7 @@ fn the_search_finds_settings_by_the_words_people_use() {
         (
             "dual pane",
             &[
+                "Offer split view",
                 "Open new windows in split view",
                 "Tab key switches between split panes",
             ],
