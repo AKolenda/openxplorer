@@ -1589,7 +1589,7 @@ native_note = "native/crates/ox-app/src/folder_view/gallery_view.rs (range_text,
 id = "HOME-028"
 area = "HOME"
 title = "Gallery's date scrubber"
-behaviour = "At Gallery's right edge, in place of the scroll bar, a date scrubber: an up arrow, a track marking where each year starts ('2025'), and a down arrow. Hovering the track shows the month there in a tooltip ('November 2026'); a click or a drag on it scrolls Gallery there; the arrows scroll a row up or down. The track maps its height to the whole scroll, and a thin bar marks the view's place. It takes no keyboard focus, as a scroll bar does; the keys scroll the photos. Checked in Windows 11 build 26200."
+behaviour = "At Gallery's right edge, in place of the scroll bar, a date scrubber: a solid up arrow (▲), a track marking where each year starts ('2025'), and a solid down arrow (▼). Hovering the track shows the month there in a tooltip ('November 2026'); a click or a drag on it scrolls Gallery there; the arrows scroll a row up or down. The track maps its height to the whole scroll, and a blue bar marks the view's place: three pixels tall, as wide as a year's digits and a pixel beyond each side, its foot right over the digits of the year that starts at the view's place, and moving down the track with the scroll. While the pointer is on the track a short gray bar of the same width marks it beside the month's tooltip. It takes no keyboard focus, as a scroll bar does; the keys scroll the photos. Checked in Windows 11 build 26200."
 origin = ["openxplorer"]
 priority = "could"
 openxplorer = "missing"
@@ -1697,6 +1697,38 @@ bridge = []
 native = "done"
 native_note = "native/crates/ox-app/src/window/slow_location.rs (show_busy_state, INDETERMINATE_CLASS); native/crates/ox-app/src/window/selection.rs (update_status); resources/skin/navigation.css (.address.loading.indeterminate). Test: native/crates/ox-app/src/window/tests/gallery_view.rs (listing_gallery_shows_honest_progress)."
 
+[[feature]]
+id = "HOME-039"
+area = "HOME"
+title = "Gallery opens without flashing"
+behaviour = "Opening Gallery shows the photos it read within about 300 ms, without waiting for every folder, and never moves or blanks a tile on screen as it reads on: until then the status bar counts the photos found and the page keeps the heading's row with no photos yet; then the photos read so far are laid out newest first. Photos found later go below the rows on screen, and, once the view left the top, above them, with the view following them down so nothing on screen moves; photos dated among those on screen, or newer ones while the view shows the top, wait and join in one change when the reading ends. Each folder's subfolders are read newest first, by date modified, so the top rows are usually final at once. Thumbnails fill in place, nothing moves down when the heading's dates arrive, and no empty page shows until the reading has really found nothing. Listing Gallery again (a folder added, hidden items shown) keeps the photos shown and changes them once at the end."
+origin = ["openxplorer"]
+priority = "could"
+openxplorer = "missing"
+sources = [
+  "comparison with Windows 11 File Explorer, build 26200 (2026-11-25): Gallery opens without flashing",
+]
+python_tests = []
+bridge = []
+native = "done"
+native_note = "native/crates/ox-app/src/folder_view/gallery_view.rs (GalleryCanvas::hold_layout, GalleryView heading row); native/crates/ox-app/src/window/loading.rs (Gallery's first listing holds the layout until it ends). Test: native/crates/ox-app/src/window/tests/gallery_view.rs (gallery_lays_its_photos_out_once_as_it_opens)."
+
+
+[[feature]]
+id = "HOME-040"
+area = "HOME"
+title = "Gallery's photos show quickly"
+behaviour = "Opening Gallery shows the first screen's thumbnails quickly: the photos read so far show as soon as they fill the screen (from 100 ms after opening), the tiles on screen are drawn first, newest first, and a JPEG's tile picture is cut from the shared cache's thumbnail when that covers the tile, so a library opened before draws from the cache without decoding a photo. A photo's thumbnail and its tile picture are read or made once for both. Thumbnails are made on several workers, one fewer than the computer's processors, and decoded in the picture decoder processes within their memory limits; nothing is decoded on the main loop. Reading the photos' dates reads a JPEG's first 68 KiB, and further only when its size comes later."
+origin = ["openxplorer"]
+priority = "could"
+openxplorer = "missing"
+sources = [
+  "user report on a test build (2026-11-25): Gallery takes long to load its pictures",
+]
+python_tests = []
+bridge = []
+native = "done"
+native_note = "native/crates/ox-app/src/thumbnails.rs (sharp_picture from a covering cached thumbnail, one reading per preview); native/crates/ox-app/src/folder_view/gallery_view.rs (on-screen requests first, no scaled draw before the sharp picture); native/crates/ox-app/src/window/loading.rs (shows the photos read once they fill the screen); native/crates/ox-app/src/folder_view/gallery.rs (shorter JPEG head). Tests: thumbnails.rs (a_sharp_picture_is_cut_from_a_cached_thumbnail_that_covers_the_tile, callers_of_one_preview_at_once_share_one_reading), folder_view/gallery.rs (a_jpeg_with_long_segments_before_its_size_is_read_on)."
 [[feature]]
 id = "TAB-001"
 area = "TAB"
@@ -4792,7 +4824,7 @@ sources = [
 python_tests = []
 bridge = []
 native = "done"
-native_note = "native/crates/ox-app/src/window/quiet_tooltips.rs (install_tooltip_hiding, hide_tooltip, pointer_moved, follow_focus_for_tooltips, watch_tooltip_window and the Pressed, Menu and Rename reasons of TooltipsOff); native/crates/ox-app/src/window/location_view.rs (render_location hides the tooltip). GTK 4 has no call that hides a tooltip: the window turns its widgets' tooltips off and has GTK look under the pointer again, which hides it; they stay off until the pointer moves 3 pixels, as GTK would otherwise show at once the tooltip of whatever comes under a resting pointer, such as the first row of the folder a double-click opened, and a tooltip a widget made since then shows is hidden again. The keyboard in a menu, another popover or a rename box keeps them off until it leaves, or the popover closes. Tested with a real pointer and keys in native/crates/ox-app/src/window/tests/tooltips.rs (no_tooltip_stays_over_a_menu_the_rename_box_or_the_next_folder)."
+native_note = "native/crates/ox-app/src/window/quiet_tooltips.rs (install_tooltip_hiding, hide_tooltip, pointer_moved, follow_focus_for_tooltips, watch_tooltip_window and the Pressed, Menu and Rename reasons of TooltipsOff); native/crates/ox-app/src/window/location_view.rs (render_location hides the tooltip). GTK 4 has no call that hides a tooltip: the window turns its widgets' tooltips off and has GTK look under the pointer again, which hides it; they stay off until the pointer moves 3 pixels, as GTK would otherwise show at once the tooltip of whatever comes under a resting pointer, such as the first row of the folder a double-click opened, and a tooltip a widget made since then shows is hidden again. The keyboard in a menu, another popover or a rename box keeps them off until it leaves, or the popover closes. Tested with a real pointer and keys in native/crates/ox-app/src/window/tests/tooltip_hiding.rs (no_tooltip_stays_over_a_menu_the_rename_box_or_the_next_folder)."
 
 [[feature]]
 id = "VIEW-074"

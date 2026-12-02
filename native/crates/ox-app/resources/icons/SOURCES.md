@@ -17,7 +17,7 @@ also awaiting the owner's review: `apps_list_detail_20_regular` (Tiles) and
 `content_view_20_regular` (Content). Added on 2026-11-08, also awaiting the
 owner's review: `search_settings_20_regular` (Search options while searching). Added on 2026-11-09, also awaiting the owner's review: `warning_32_color`
 (the warning icon of the Rename and Confirm Save As message boxes, which Windows 11
-draws in colour). Added on 2026-11-17, also awaiting the owner's review: `dismiss_circle_32_color` (the error icon of the message box that says a typed address was not found, the red circle Windows 11's File Explorer error box shows). Added on 2026-11-23, also awaiting the owner's review: `cloud_20_regular` (Google Drive and OneDrive drives, as Windows 11 draws OneDrive). Added on 2026-12-02, also awaiting the owner's review: `globe_desktop_20_regular` (Network and servers in the address bar). Added on 2026-12-02, also awaiting the owner's review: `filter_20_regular` (Home's Filter). Undo, Redo and Pin
+draws in colour). Added on 2026-11-17, also awaiting the owner's review: `dismiss_circle_32_color` (the error icon of the message box that says a typed address was not found, the red circle Windows 11's File Explorer error box shows). Added on 2026-11-23, also awaiting the owner's review: `cloud_20_regular` (Google Drive and OneDrive drives, as Windows 11 draws OneDrive). Added on 2026-12-02, also awaiting the owner's review: `caret_up_12_filled` and `caret_down_12_filled` (Gallery's date scrubber). Added on 2026-12-02, also awaiting the owner's review: `globe_desktop_20_regular` (Network and servers in the address bar). Added on 2026-12-02, also awaiting the owner's review: `filter_20_regular` (Home's Filter). Undo, Redo and Pin
 are drawn in Windows' blue (#0078d4, or #60cdff in the dark theme) by the menu's CSS, and Redo shows
 `arrow_undo_20_regular` mirrored by it (`-gtk-icon-transform`), as Windows
 11 draws them; the files are not changed. Microsoft publishes no colour
@@ -86,6 +86,8 @@ it.
 | `actions/ox-arrow-up-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/arrow_up_20_regular.svg` | 895cf1471c758a2e3ed183ac90f3f58566ae6c792228b742c2303eac34cfdf6e |
 | `actions/ox-bluetooth-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/bluetooth_20_regular.svg` | 8aca45dde436287bce2568ab6ecc281250606502a33565872e7098af3efef2d7 |
 | `actions/ox-braces-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/braces_20_regular.svg` | 831e9dbe8a711887b0212ccaedca58056f72121d16a8c0fc2b7061dac770d29b |
+| `actions/ox-caret-down-12-filled-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/caret_down_12_filled.svg` | 26774cdc489e3ab64ae72701ecaa7de73640965a38dc23e97cf78370dc9c7512 |
+| `actions/ox-caret-up-12-filled-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/caret_up_12_filled.svg` | d24095127826b731be88cdfb190de14998d6c8447b516c46b2b9ecb198ffccb6 |
 | `actions/ox-checkbox-checked-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/checkbox_checked_20_regular.svg` | e283886c405bba6ffc78d236a38e211360e7d02b16e446d2eba71e9f8697bcc3 |
 | `actions/ox-checkmark-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/checkmark_20_regular.svg` | 9ad90a13e5d3dd6309544d09a14817b7e609015db6e6c60ecd44ef120d2b3470 |
 | `actions/ox-chevron-double-left-16-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/chevron_double_left_16_regular.svg` | 9bb0f038fd84313dce771fdcd12500fb54bed2dc4e94916b5101a8e0d7a3b10c |

@@ -675,7 +675,8 @@ fn frame_driven_motion() -> Vec<String> {
         for entry in std::fs::read_dir(&folder).expect("the source folder").flatten() {
             let path = entry.path();
             if path.is_dir() {
-                if !path.ends_with("test_support") {
+                // Tests may watch frames: they draw nothing.
+                if !path.ends_with("test_support") && !path.ends_with("tests") {
                     folders.push(path);
                 }
                 continue;
