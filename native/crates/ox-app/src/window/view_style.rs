@@ -370,6 +370,7 @@ impl BrowserWindow {
         self.show_item_check_boxes(preferences.selection_marker);
         self.wait_for_ctrl_with_item_checks(preferences.item_checks_on_ctrl);
         crate::icons::file_icons::follow(&preferences.file_icons);
+        crate::icons::follow_lock_emblems(preferences.lock_emblems);
         for pane in self.folder_panes() {
             pane.details().set_date_style(date_style(&preferences));
             self.update_expandability_for(pane);
