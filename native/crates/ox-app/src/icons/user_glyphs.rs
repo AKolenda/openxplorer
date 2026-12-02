@@ -81,6 +81,7 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         // glyphs; these are the nearest glyphs of Microsoft's table, drawn
         // in the bar's colour as Cut's is.
         Icon::RotateLeft => glyph(0xE80D, "RotateMapLeft"),
+        Icon::CopyAsPath => glyph(0xE62F, "CopyTo"),
         Icon::RotateRight => glyph(0xE80C, "RotateMapRight"),
         Icon::ArrowUndo => glyph(0xE7A7, "Undo"),
         Icon::ArrowUp => glyph(0xE74A, "Up"),
@@ -133,6 +134,7 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         Icon::Phone => glyph(0xE8EA, "CellPhone"),
         Icon::Play16 => glyph(0xE768, "Play"),
         Icon::Pin => glyph(0xE718, "Pin"),
+        Icon::Filter => glyph(0xE71C, "Filter"),
         Icon::Rename => glyph(0xE8AC, "Rename"),
         Icon::Search => glyph(0xE721, "Search"),
         Icon::SelectAll24 => glyph(0xE8B3, "SelectAll"),

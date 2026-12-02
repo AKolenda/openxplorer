@@ -576,6 +576,7 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "Show letters on mapped network folders",
             "Show a Places button while the navigation pane is hidden",
             "Show more items in the tab menu",
+            "Show Select items matching… in the … menu",
             "Confirm finished actions with a short message",
             "Mark tabs that show a previous version",
             "Show the Settings button in the command bar",

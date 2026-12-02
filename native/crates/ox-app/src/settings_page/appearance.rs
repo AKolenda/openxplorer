@@ -280,6 +280,13 @@ const LINUX_FILE_MANAGER_COMMANDS: RowText = RowText {
                action service actions extra more commands linux",
 };
 
+const SELECT_MATCHING_IN_MORE_MENU: RowText = RowText {
+    title: "Show Select items matching… in the … menu",
+    description: "Adds Select items matching…, which selects the items whose names match a pattern, \
+                  to the command bar's … menu. Off, the … menu looks like Windows 11's.",
+    keywords: "select items matching pattern wildcard more options menu command bar windows",
+};
+
 const COLUMN_TITLE_LINE: RowText = RowText {
     title: "Show a line under column titles",
     description: "In the details view, a thin line separates the column titles from the list. \
@@ -453,6 +460,18 @@ fn theme_group(page: &SettingsPage) -> SettingsGroup {
     group.add_row(&neutral_selection_colors_row(page));
     group.add_row(&language_row());
     group
+}
+
+/// Settings' "Show Select items matching… in the … menu" switch.
+fn select_matching_row(page: &SettingsPage) -> SettingRow {
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.select_matching_in_more_menu,
+        write: |on| PreferencesUpdate {
+            select_matching_in_more_menu: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    switch_row(page, SELECT_MATCHING_IN_MORE_MENU, binding)
 }
 
 /// A row of `text` with a switch for the preference `binding` reads and
@@ -1234,16 +1253,14 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
     group.add_row(&super::window_decorations::row(page));
     group.add_row(&super::files_folders::compact_view_row(page));
     group.add_row(&column_header_style_row(page));
-    let title_line = SettingRow::new(COLUMN_TITLE_LINE);
-    let switch = page.preference_switch(PreferenceBinding {
+    let binding = PreferenceBinding {
         read: |preferences| preferences.column_title_line,
         write: |on| PreferencesUpdate {
             column_title_line: Some(on),
             ..PreferencesUpdate::default()
         },
-    });
-    title_line.add_control(&switch, ControlName::RowTitle);
-    group.add_row(&title_line);
+    };
+    group.add_row(&switch_row(page, COLUMN_TITLE_LINE, binding));
     let name_width = SettingRow::new(NAME_COLUMN_WINDOWS_WIDTH);
     let switch = page.preference_switch(PreferenceBinding {
         read: |preferences| preferences.name_column_windows_width,
@@ -1312,6 +1329,7 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
         },
     };
     group.add_row(&switch_row(page, MORE_TAB_MENU_ITEMS, binding));
+    group.add_row(&select_matching_row(page));
     group.add_row(&confirm_finished_actions_row(page));
     add_window_extras_rows(page, &group);
     for row in menu_items_rows(page) {

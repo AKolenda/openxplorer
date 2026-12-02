@@ -79,14 +79,32 @@ const ROW_ICON: i32 = 20;
 const TILE_ICON: i32 = 48;
 /// Pixels of the glyph a standard folder shows on its folder.
 const TILE_EMBLEM: i32 = 20;
-/// A Quick access tile's room inside its padding: Windows 11's Home puts
-/// tiles about 284 pixels apart across and 60 down.
-const TILE_CONTENT: (i32, i32) = (284, 60);
+/// A Quick access tile's box, which the hover and the selection fill,
+/// edge included, as Windows 11's Home draws it (references ref-39 and
+/// ref-40, measured by script): 264 by 58 pixels, 284 apart across and
+/// 60 down (ref-38), so 20 pixels between boxes across and 2 down. A
+/// row's last tile needs only its box, and five fit beside the Details
+/// pane in a 1920-pixel window, as in Windows.
+const TILE_CONTENT: (i32, i32) = (264, 58);
+/// The tile box's edge (`flowbox.home-tiles > flowboxchild`), drawn only
+/// under the pointer and when selected.
+const TILE_EDGE: i32 = 2;
+/// Pixels from the box's left edge to its folder's box: Windows draws
+/// the folder 79 pixels in, and the drawing starts 3 pixels into its box.
+const TILE_FOLDER_INSET: i32 = 76;
+/// Pixels between two rows of tiles: the row pitch, 60, less the box.
+const TILE_ROW_GAP: i32 = 60 - TILE_CONTENT.1;
+/// Pixels between a tile's folder box and its text: the name starts 57
+/// pixels right of the folder's drawing, as in Windows (ref-38).
+const TILE_TEXT_GAP: i32 = 12;
+/// Pixels between the location line and the pin, so the pin's glyph is
+/// 15 pixels under the location's top as in Windows (ref-38).
+const TILE_PIN_GAP: i32 = 2;
 /// A tile's height in Compact view, which draws the tiles closer as it
 /// does the list's rows: the folder and its three lines still fit, with
 /// a few pixels left above and below, so a pin never touches the name of
 /// the tile under it.
-const COMPACT_TILE_HEIGHT: i32 = 54;
+const COMPACT_TILE_HEIGHT: i32 = 52;
 /// Pixels of the pin glyph under a pinned folder's location.
 const PIN_GLYPH: i32 = 12;
 /// Most tiles a row of Quick access holds; the pane's width decides.
@@ -277,10 +295,9 @@ pub(super) fn file_menu(
         Icon::Folder,
         WindowAction::OpenFileLocationOf,
     );
-    let copy_path = target(message_id("Copy as path"), Icon::Copy, WindowAction::CopyPathOf)
-        .with_shortcut("Ctrl+Shift+C");
+    let copy_path = copy_path_item(&target);
     let properties =
-        target(message_id("Properties"), Icon::Info, WindowAction::PropertiesOf).with_shortcut("Alt+Enter");
+        target(message_id("Properties"), Icon::Wrench, WindowAction::PropertiesOf).with_shortcut("Alt+Enter");
     let cut = target(message_id("Cut"), Icon::Cut, WindowAction::CutFolder).with_shortcut("Ctrl+X");
     let copy = target(message_id("Copy"), Icon::Copy, WindowAction::CopyFolder).with_shortcut("Ctrl+C");
     let rename = target(message_id("Rename"), Icon::Rename, WindowAction::RenameFolder).with_shortcut("F2");
@@ -334,6 +351,115 @@ pub(super) struct RecentRowExtras {
     pub(super) classic_open_with: Vec<MenuEntry>,
     pub(super) send_to: Option<MenuEntry>,
     pub(super) create_shortcut: Option<MenuEntry>,
+}
+
+/// The kind of file Home's Recent and Favorites list, chosen with the
+/// command bar's Filter on Home, as Windows 11's (HOME-038, reference
+/// ref-24). Windows names its kinds for Microsoft's applications; these
+/// are named for what they are (the owner's decision).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HomeFilter {
+    All,
+    Documents,
+    Spreadsheets,
+    Presentations,
+    Images,
+    Videos,
+    Pdf,
+}
+
+impl HomeFilter {
+    /// Every kind, in the Filter menu's order.
+    pub(super) const ALL: [HomeFilter; 7] = [
+        HomeFilter::All,
+        HomeFilter::Documents,
+        HomeFilter::Spreadsheets,
+        HomeFilter::Presentations,
+        HomeFilter::Images,
+        HomeFilter::Videos,
+        HomeFilter::Pdf,
+    ];
+
+    /// The action target that chooses this kind.
+    pub(super) const fn key(self) -> &'static str {
+        match self {
+            HomeFilter::All => "all",
+            HomeFilter::Documents => "documents",
+            HomeFilter::Spreadsheets => "spreadsheets",
+            HomeFilter::Presentations => "presentations",
+            HomeFilter::Images => "images",
+            HomeFilter::Videos => "videos",
+            HomeFilter::Pdf => "pdf",
+        }
+    }
+
+    /// The kind an action target names.
+    pub(super) fn from_key(key: &str) -> Option<HomeFilter> {
+        HomeFilter::ALL.into_iter().find(|filter| filter.key() == key)
+    }
+
+    /// Its row in the Filter menu.
+    pub(super) fn label(self) -> &'static str {
+        use ox_core::i18n::gettext_static;
+        match self {
+            HomeFilter::All => gettext_static("All File Types"),
+            HomeFilter::Documents => gettext_static("Documents"),
+            HomeFilter::Spreadsheets => gettext_static("Spreadsheets"),
+            HomeFilter::Presentations => gettext_static("Presentations"),
+            HomeFilter::Images => gettext_static("Images"),
+            HomeFilter::Videos => gettext_static("Videos"),
+            HomeFilter::Pdf => gettext_static("PDF"),
+        }
+    }
+
+    /// The kind the window `page` is in has chosen; every kind before it
+    /// is in a window.
+    fn of(page: &gtk::Box) -> HomeFilter {
+        page.root()
+            .and_downcast::<BrowserWindow>()
+            .and_then(|window| window.action_state(WindowAction::HomeFilter.name()))
+            .and_then(|state| state.str().and_then(HomeFilter::from_key))
+            .unwrap_or(HomeFilter::All)
+    }
+
+    /// Whether the file named `name` is of this kind: Documents, Spreadsheets,
+    /// Presentations and PDF by the name's extension, Images and Videos
+    /// by the type the name suggests.
+    pub(super) fn lets_through(self, name: &str) -> bool {
+        let extension = name
+            .rsplit_once('.')
+            .filter(|(stem, _)| !stem.is_empty())
+            .map(|(_, extension)| extension.to_ascii_lowercase())
+            .unwrap_or_default();
+        let one_of = |extensions: &[&str]| extensions.contains(&extension.as_str());
+        let guessed = || gio::content_type_guess(Some(name), None::<&[u8]>).0;
+        let mime = || {
+            let guessed = guessed();
+            gio::content_type_get_mime_type(&guessed)
+                .map_or_else(|| guessed.to_string(), |mime| mime.to_string())
+        };
+        match self {
+            HomeFilter::All => true,
+            HomeFilter::Documents => one_of(&["doc", "docx", "odt", "rtf"]),
+            HomeFilter::Spreadsheets => one_of(&["xls", "xlsx", "ods", "csv"]),
+            HomeFilter::Presentations => one_of(&["ppt", "pptx", "odp"]),
+            HomeFilter::Images => !extension.is_empty() && mime().starts_with("image/"),
+            HomeFilter::Videos => !extension.is_empty() && mime().starts_with("video/"),
+            HomeFilter::Pdf => extension == "pdf",
+        }
+    }
+}
+
+/// A Home file's Copy as path, with the file list's glyph, which a
+/// chosen symbol font draws in both menus alike (LOOK-031); `target`
+/// makes the menu's items for the file.
+fn copy_path_item(target: &impl Fn(&str, Icon, WindowAction) -> MenuItem) -> MenuItem {
+    target(
+        message_id("Copy as path"),
+        Icon::CopyAsPath,
+        WindowAction::CopyPathOf,
+    )
+    .with_shortcut("Ctrl+Shift+C")
 }
 
 /// Whether the file named `name` has a type, as Windows judges it for its
@@ -403,12 +529,9 @@ pub(super) fn recent_file_menu(
         Icon::Dismiss,
         WindowAction::RemoveFromRecent,
     );
-    // The file list's glyph for Copy as path, so both menus draw the same
-    // from Windows' symbol font (LOOK-031).
-    let copy_path = target(message_id("Copy as path"), Icon::Link, WindowAction::CopyPathOf)
-        .with_shortcut("Ctrl+Shift+C");
+    let copy_path = copy_path_item(&target);
     let properties =
-        target(message_id("Properties"), Icon::Info, WindowAction::PropertiesOf).with_shortcut("Alt+Enter");
+        target(message_id("Properties"), Icon::Wrench, WindowAction::PropertiesOf).with_shortcut("Alt+Enter");
     let copy = target(message_id("Copy"), Icon::Copy, WindowAction::CopyFolder).with_shortcut("Ctrl+C");
     match style {
         MenuStyle::Compact => {
@@ -536,12 +659,13 @@ fn folder_tile(place: &Place, locations: &LocationContext, compact: bool) -> Ite
     let pin = icons::image(Icon::Pin, PIN_GLYPH);
     pin.set_halign(gtk::Align::Start);
     pin.add_css_class("home-pin");
+    pin.set_margin_top(TILE_PIN_GAP);
     pin.update_property(&[gtk::accessible::Property::Label(ox_core::i18n::gettext_static(
         "Pinned",
     ))]);
     lines.append(&pin);
-    let content = gtk::Box::new(gtk::Orientation::Horizontal, 16);
-    content.set_margin_start(8);
+    let content = gtk::Box::new(gtk::Orientation::Horizontal, TILE_TEXT_GAP);
+    content.set_margin_start(TILE_FOLDER_INSET - TILE_EDGE);
     content.append(&icon);
     content.append(&lines);
     let height = if compact {
@@ -549,7 +673,10 @@ fn folder_tile(place: &Place, locations: &LocationContext, compact: bool) -> Ite
     } else {
         TILE_CONTENT.1
     };
-    content.set_size_request(TILE_CONTENT.0 - 8, height);
+    content.set_size_request(
+        TILE_CONTENT.0 - TILE_FOLDER_INSET - TILE_EDGE,
+        height - 2 * TILE_EDGE,
+    );
     let child = gtk::FlowBoxChild::builder()
         .child(&content)
         .name(&place.uri)
@@ -600,12 +727,21 @@ const LOCATION_WIDTH: i32 = 300;
 /// the pills, 51 from the pills' middle to the column headers', and the
 /// first row right under the headers, one row (36 pixels) from theirs.
 const SECTION_INDENT: i32 = 14;
-/// Quick access's tiles stand further in than the heading: their folders
-/// about 92 pixels from the pane's edge, as in Windows 11.
-const TILES_INDENT: i32 = 76;
+/// Quick access's tiles stand further in than the heading: their boxes
+/// start 8 pixels in, so their folders are about 92 pixels from the
+/// pane's edge, as in Windows 11 (the page's 8 pixels, these 8 and
+/// [`TILE_FOLDER_INSET`]).
+const TILES_INDENT: i32 = 8;
+/// Where "Folders you pin to Quick access show here." starts in Quick
+/// access's body: 84 pixels from the pane's edge, as before the tiles'
+/// boxes reached left of their folders.
+const TILES_EMPTY_INDENT: i32 = 68;
 const LIST_INDENT: i32 = 48;
-const TILES_BELOW_HEADING: i32 = 6;
-const PILLS_BELOW_TILES: i32 = 45;
+/// Measured on Windows 11's Home with Quick access unfolded (ref-38): the
+/// first tile's name 38 pixels under the heading's text, and the pills'
+/// middle 33 pixels under the last tile's box.
+const TILES_BELOW_HEADING: i32 = 7;
+const PILLS_BELOW_TILES: i32 = 21;
 const HEADER_BELOW_PILLS: i32 = 19;
 /// The narrowest Name gets in a narrow window, and the narrowest Date
 /// accessed and File location.
@@ -1292,10 +1428,10 @@ fn add_item_shortcut(
 }
 
 /// Pixels from one Quick access tile to the next across, as Windows 11's
-/// Home places them: the tile's room and its padding.
-const TILE_PITCH: i32 = TILE_CONTENT.0;
-/// The tile box's own padding across (`flowbox.drive-tiles`).
-const TILE_BOX_PADDING: i32 = 8;
+/// Home places them (ref-24, ref-38).
+const TILE_PITCH: i32 = 284;
+/// The room between two tiles across: the pitch less a tile's box.
+const TILE_GAP: i32 = TILE_PITCH - TILE_CONTENT.0;
 
 /// Keeps Quick access's tiles a tile's width apart, as Windows 11 does,
 /// rather than spread over the whole width: the box holds as many tiles
@@ -1309,13 +1445,22 @@ fn keep_tiles_apart(flow: &gtk::FlowBox) {
             let Some(flow) = weak.upgrade() else {
                 return;
             };
-            let fit = (room - TILES_INDENT - PAGE_PADDING - TILE_BOX_PADDING) / TILE_PITCH;
-            let per_row = u32::try_from(fit.max(1)).unwrap_or(1).min(MOST_TILES_PER_ROW);
+            let per_row = tiles_that_fit(room);
             if flow.max_children_per_line() != per_row {
                 flow.set_max_children_per_line(per_row);
             }
         }),
     );
+}
+
+/// How many Quick access tiles a row holds in a pane `room` pixels wide:
+/// 284 pixels a tile, but the last one needs only its box, not a whole
+/// pitch, so a 1442-pixel pane (Home beside the Details pane in a
+/// 1920-pixel window) holds five, as Windows 11's 1444-pixel one does
+/// (ref-38).
+pub(super) fn tiles_that_fit(room: i32) -> u32 {
+    let fit = (room - TILES_INDENT - PAGE_PADDING + TILE_GAP) / TILE_PITCH;
+    u32::try_from(fit.max(1)).unwrap_or(1).min(MOST_TILES_PER_ROW)
 }
 
 /// What a dragged Quick access tile carries before its folder's address,
@@ -1392,7 +1537,19 @@ fn tile_drop_place(flow: &gtk::FlowBox, x: f64, y: f64) -> TileDrop {
         .collect();
     #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
     let Some(onto) = flow.child_at_pos(x as i32, y as i32) else {
-        return TileDrop::AtEnd;
+        // In the room right of a tile: after it, as on its right half.
+        let after = tiles.iter().position(|tile| {
+            tile.compute_bounds(flow).is_some_and(|bounds| {
+                let right = f64::from(bounds.x() + bounds.width());
+                let (top, bottom) = (f64::from(bounds.y()), f64::from(bounds.y() + bounds.height()));
+                (top..bottom).contains(&y) && (right..right + f64::from(TILE_GAP)).contains(&x)
+            })
+        });
+        return after
+            .and_then(|index| tiles.get(index + 1))
+            .map_or(TileDrop::AtEnd, |tile| {
+                TileDrop::Before(tile.widget_name().to_string())
+            });
     };
     let (Some(index), Some(bounds)) = (
         tiles.iter().position(|tile| *tile == onto),
@@ -1422,8 +1579,16 @@ fn item_box(page: &gtk::Box, items: Vec<Item>, section: Section, rows: bool) -> 
         .homogeneous(true)
         .min_children_per_line(1)
         .max_children_per_line(if rows { 1 } else { MOST_TILES_PER_ROW })
-        .column_spacing(0)
-        .row_spacing(0)
+        .column_spacing(if rows {
+            0
+        } else {
+            u32::try_from(TILE_GAP).unwrap_or(0)
+        })
+        .row_spacing(if rows {
+            0
+        } else {
+            u32::try_from(TILE_ROW_GAP).unwrap_or(0)
+        })
         .valign(gtk::Align::Start)
         .css_classes(if rows {
             ["drive-tiles", "home-rows"]
@@ -1493,6 +1658,7 @@ fn item_box(page: &gtk::Box, items: Vec<Item>, section: Section, rows: bool) -> 
                 window.update_share_command();
                 window.update_send_to_actions();
                 window.update_archive_actions();
+                window.update_properties_actions();
             }
         }
     ));
@@ -1514,7 +1680,11 @@ fn empty_label(text: &str) -> gtk::Label {
 /// Fills `list` with `items`, or with what it says while empty.
 fn fill_list(page: &gtk::Box, list: &gtk::Box, items: Vec<Item>, tab: Tab, columns: &Columns) {
     remove_children(list);
-    if items.is_empty() {
+    if items.is_empty() && HomeFilter::of(page) != HomeFilter::All {
+        list.append(&empty_label(ox_core::i18n::gettext_static(
+            "No files of this kind. Choose All File Types in Filter to list every file.",
+        )));
+    } else if items.is_empty() {
         list.append(&empty_label(tab.empty_text()));
     } else {
         list.append(&columns.header());
@@ -1523,8 +1693,8 @@ fn fill_list(page: &gtk::Box, list: &gtk::Box, items: Vec<Item>, tab: Tab, colum
     recount(page);
 }
 
-/// The heading of Quick access: a chevron, the title and a line to the
-/// right edge, as This PC's group headers.
+/// The heading of Quick access: a chevron and the title, as This PC's
+/// group headers, on a pill as wide as they are.
 fn quick_access_heading(page: &gtk::Box, folded: bool) -> gtk::Button {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     row.append(&icons::image(chevron(folded), CHEVRON));
@@ -1535,9 +1705,12 @@ fn quick_access_heading(page: &gtk::Box, folded: bool) -> gtk::Button {
             .css_classes(["group-title"])
             .build(),
     );
+    // Windows 11 fills a small rounded pill around the chevron and the
+    // title on hover, about 130 by 34 pixels, not the whole row (ref-24).
     let button = gtk::Button::builder()
         .child(&row)
-        .css_classes(["group-header", Section::QuickAccess.fold_class()])
+        .halign(gtk::Align::Start)
+        .css_classes(["group-header", "home-heading", Section::QuickAccess.fold_class()])
         .build();
     connect_fold(&button, page, Section::QuickAccess, folded);
     button
@@ -1694,9 +1867,11 @@ pub(super) fn render(
         .map(|place| folder_tile(place, locations, is_compact(page)))
         .collect();
     if tiles.is_empty() {
-        quick_body.append(&empty_label(ox_core::i18n::gettext_static(
+        let empty = empty_label(ox_core::i18n::gettext_static(
             "Folders you pin to Quick access show here.",
-        )));
+        ));
+        empty.set_margin_start(TILES_EMPTY_INDENT);
+        quick_body.append(&empty);
     } else {
         quick_body.append(&item_box(page, tiles, Section::QuickAccess, false));
     }
@@ -1970,8 +2145,10 @@ fn read_favorite_time(uri: &str, date: glib::WeakRef<gtk::Label>, cancellable: &
 /// drawn again or left.
 fn list_favorites(page: &gtk::Box, list: &gtk::Box, favorites: &[String]) {
     let columns = Columns::for_page(page);
+    let filter = HomeFilter::of(page);
     let rows: Vec<Item> = favorites
         .iter()
+        .filter(|uri| filter.lets_through(&favorite_name(uri)))
         .map(|uri| file_row(&favorite_name(uri), uri, None, (favorites, false), &columns))
         .collect();
     let dates: Vec<(String, glib::WeakRef<gtk::Label>)> = rows
@@ -2018,8 +2195,10 @@ fn list_recent(page: &gtk::Box, list: &gtk::Box, favorites: Vec<String>) {
         }
         let kept = KeptFocus::read(&page);
         let columns = Columns::for_page(&page);
+        let filter = HomeFilter::of(&page);
         let rows = files
             .iter()
+            .filter(|(entry, _, _)| filter.lets_through(&entry.name))
             .map(|(entry, target, used)| file_row(&entry.name, target, *used, (&favorites, true), &columns))
             .collect();
         fill_list(&page, &list, rows, Tab::Recent, &columns);
@@ -2042,6 +2221,18 @@ impl BrowserWindow {
             }),
             text_action(WindowAction::RemoveFromRecent, BrowserWindow::remove_from_recent),
             text_action(WindowAction::OpenItemAt, BrowserWindow::open_item_at),
+            super::actions::choice_action(WindowAction::HomeFilter, HomeFilter::All.key(), |window, key| {
+                if HomeFilter::from_key(key).is_none() {
+                    return false;
+                }
+                // Home is drawn again once the action holds the new kind.
+                glib::idle_add_local_once(glib::clone!(
+                    #[weak]
+                    window,
+                    move || window.render_landing()
+                ));
+                true
+            }),
             text_action(WindowAction::OpenFileLocationOf, |window, uri| {
                 window.open_item_location(uri.to_owned(), LocationTarget::ThisTab);
             }),
