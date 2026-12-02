@@ -17,35 +17,50 @@
 //!
 //! Off by default, so the owner's defaults stay untouched.
 //!
-//! Each setting with a Windows value is one line of [`WINDOWS_SETTINGS`].
-//! The Settings page's tests fail when a row titled "(like Windows)" or
-//! "(Windows)" has no line there.
+//! Each setting with a Windows value is one line of [`WINDOWS_SETTINGS`],
+//! also one whose default is already Windows', so the switch puts back a
+//! change the user made. The Settings page's tests fail when a row titled
+//! "(like Windows)" or "(Windows)" has no line there.
 
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::choices::ColumnHeaderStyle;
+use super::choices::{ColumnHeaderStyle, ContextMenu, StripPosition, Theme, ZipOpening};
 use super::preferences::{Preferences, PreferencesUpdate};
 
 /// The key `settings.json` stores the earlier values under.
 pub const STORED_KEY: &str = "behaveLikeWindows";
 
 /// The most earlier values kept, which is well above the registry's size.
-const MAX_REMEMBERED: usize = 64;
-/// The longest key of a remembered value.
+const MAX_REMEMBERED: usize = 128;
+/// The longest key of a remembered value, such as
+/// `"viewOptions.countFolderItems"`.
 const MAX_KEY: usize = 64;
 /// The longest remembered choice, such as `"openxplorer"`.
 const MAX_CHOICE: usize = 32;
+/// The largest remembered number, such as a sidebar icon size; as large as
+/// the largest size a setting stores, a window's width.
+const MAX_NUMBER: u64 = 16_384;
+/// The most texts of a remembered list, such as the hidden navigation pane
+/// places, and the longest text, a location.
+const MAX_LIST: usize = 64;
+const MAX_TEXT: usize = 4096;
 
 /// One setting the switch sets: its key in `settings.json`, the row that
 /// shows it, how to read it and the value Windows 11 File Explorer has.
 #[derive(Debug, Clone, Copy)]
 pub struct WindowsSetting {
     /// The key of `preferences` in `settings.json`, as
-    /// [`PreferencesUpdate::from_json`] reads it.
+    /// [`PreferencesUpdate::from_json`] reads it; a setting inside an
+    /// object has the object's key, a dot and its own, such as
+    /// `"viewOptions.countFolderItems"`.
     pub key: &'static str,
-    /// The title of the setting's row in Settings, in English.
+    /// The title of the setting's row in Settings, in English; for a
+    /// setting without a row, which only a menu changes, what it is.
     pub title: &'static str,
+    /// Whether a row of the Settings pages shows the setting. The
+    /// navigation pane's own menu and the View menu change the others.
+    pub has_row: bool,
     /// The setting's current value, as `settings.json` writes it.
     pub read: fn(&Preferences) -> Value,
     /// The value that works as Windows 11 File Explorer does.
@@ -59,33 +74,52 @@ impl WindowsSetting {
     }
 }
 
-/// `value` as JSON; every value of the registry is a flag or a choice.
+/// `value` as JSON; every value of the registry is a flag, a choice, a
+/// number or a list of texts.
 fn json(value: impl Serialize) -> Value {
     serde_json::to_value(value).unwrap_or(Value::Null)
 }
 
 /// One line of [`WINDOWS_SETTINGS`]: the key in `settings.json`, the
-/// field of [`Preferences`], the Windows value and the row's title.
+/// field of [`Preferences`] (`view_options.count_folder_items` for one
+/// inside an object), the Windows value and the row's title. A line that
+/// starts with `menu` is a setting without a row.
 macro_rules! like_windows {
-    ($key:literal, $field:ident, $windows:expr, $title:literal) => {
+    (menu $key:literal, $($field:ident).+, $windows:expr, $title:literal) => {
+        like_windows!(@line false, $key, $($field).+, $windows, $title)
+    };
+    (@line $has_row:literal, $key:literal, $($field:ident).+, $windows:expr, $title:literal) => {
         WindowsSetting {
             key: $key,
             title: $title,
-            read: |preferences| json(preferences.$field),
+            has_row: $has_row,
+            read: |preferences| json(&preferences.$($field).+),
             windows: || json($windows),
         }
+    };
+    ($key:literal, $($field:ident).+, $windows:expr, $title:literal) => {
+        like_windows!(@line true, $key, $($field).+, $windows, $title)
     };
 }
 
 /// Every setting the switch sets, one line each, in the order of the
-/// Settings pages. A new "(like Windows)" setting adds its line here.
+/// Settings pages, then the settings without a row. A new "(like Windows)"
+/// setting adds its line here.
 #[rustfmt::skip]
 pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("homeQuickAccess", home_quick_access, true, "Open Quick access on Home"),
     like_windows!("doubleClickDuplicatesTab", double_click_duplicates_tab, false, "Double-click a tab to duplicate it"),
+    like_windows!("offerSplitView", offer_split_view, false, "Offer split view"),
+    like_windows!("beginInSplitView", begin_in_split_view, false, "Open new windows in split view"),
     like_windows!("fixedPropertiesSize", fixed_properties_size, true, "Keep Properties windows a fixed size (like Windows)"),
-    like_windows!("askForStar", ask_for_star, false, "Ask for a GitHub star"),
+    like_windows!("editableLocation", editable_location, false, "Type addresses instead of breadcrumbs in new windows"),
+    like_windows!("theme", theme, Theme::System, "Theme"),
     like_windows!("ctrlPlusMinusTextSize", ctrl_plus_minus_text_size, false, "Ctrl+plus and Ctrl+minus change text size"),
+    like_windows!("textSizeInViewMenu", text_size_in_view_menu, false, "Show text size in the View menu"),
+    like_windows!("contextMenu", context_menu, ContextMenu::Win11, "Right-click menu"),
+    like_windows!("menuStripPosition", strip_position, StripPosition::Pointer, "Buttons in the right-click menu"),
+    like_windows!("shiftF10Classic", shift_f10_classic, true, "Shift+F10 opens the classic menu"),
+    like_windows!("f6LikeWindows", f6_like_windows, true, "F6 moves like Windows"),
     like_windows!("hideExpandArrows", hide_expand_arrows, true, "Hide expand arrows in the sidebar"),
     like_windows!("moreNavigationPaneItems", more_navigation_pane_items, false, "Show more items in the navigation pane"),
     like_windows!("showPlacesButton", show_places_button, false, "Show a Places button while the navigation pane is hidden"),
@@ -93,17 +127,30 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("markPreviousVersions", mark_previous_versions, false, "Mark tabs that show a previous version"),
     like_windows!("showSettingsButton", show_settings_button, false, "Show the Settings button in the command bar"),
     like_windows!("statusBarNotes", status_bar_notes, false, "Show more in the status bar"),
+    like_windows!("folderTreeAndTerminalInViewMenu", folder_tree_and_terminal_in_view_menu, false, "Show Folder tree and Terminal in the View menu"),
+    like_windows!("moreSortAndColumnItems", more_sort_and_column_items, false, "Show more items in the Sort and column menus"),
     like_windows!("columnHeaderStyle", column_header_style, ColumnHeaderStyle::Windows, "Column header style"),
     like_windows!("columnTitleLine", column_title_line, false, "Show a line under column titles"),
     like_windows!("nameColumnWindowsWidth", name_column_windows_width, true, "Name column starts at Windows' width (256 px)"),
     like_windows!("lockEmblems", lock_emblems, false, "Mark items you can't change with a lock"),
+    like_windows!("systemWindowDecorations", system_window_decorations, false, "Use system window decorations"),
+    like_windows!("absoluteDates", absolute_dates, true, "Relative dates (Today, Yesterday)"),
+    like_windows!("allowLinuxNameCharacters", allow_linux_name_characters, false, "Allow Linux file name characters when renaming"),
+    like_windows!("expandableFolders", expandable_folders, false, "Expandable folders in Details"),
     like_windows!("recycleReplacedFiles", recycle_replaced_files, false, "When replacing a file, move the old one to the Recycle Bin"),
     like_windows!("deleteRemovablePermanently", delete_removable_permanently, true, "Delete files on removable drives permanently (like Windows)"),
+    like_windows!("restoreOverOriginal", restore_over_original, true, "Restore over the original (Windows)"),
     like_windows!("pastePicturesAsFiles", paste_pictures_as_files, false, "Paste pictures as new files"),
     like_windows!("copyPathsAsText", copy_paths_as_text, false, "Also copy paths as text"),
-    like_windows!("f6LikeWindows", f6_like_windows, true, "F6 moves like Windows"),
+    like_windows!("viewOptions.countFolderItems", view_options.count_folder_items, false, "Show the number of items in folders"),
+    like_windows!("browseArchives", browse_archives, true, "Open archives as folders"),
+    like_windows!("zipOpening", zip_opening, ZipOpening::Folder, "Double-clicking a ZIP"),
+    like_windows!("confirmTrash", confirm_trash, false, "Moving items to the Recycle Bin"),
+    like_windows!("confirmDelete", confirm_delete, true, "Deleting permanently"),
+    like_windows!("confirmEmptyTrash", confirm_empty_trash, true, "Emptying the Recycle Bin"),
+    like_windows!("confirmCloseTabs", confirm_close_tabs, false, "Closing a window with several tabs"),
     like_windows!("runInstalledLaunchers", run_installed_launchers, true, "Run installed apps' launchers on double-click"),
-    like_windows!("restoreOverOriginal", restore_over_original, true, "Restore over the original (Windows)"),
+    like_windows!("showSearchFilterBar", show_search_filter_bar, false, "Show the search filter bar"),
     like_windows!("extensionWordStarts", extension_word_starts, true, "Match words at the start of file extensions (like Windows)"),
     like_windows!("showAllSearchMatches", show_all_search_matches, true, "Show all search matches (like Windows)"),
     like_windows!("neutralSelectionColors", neutral_selection_colors, true, "Neutral selection colors (like Windows)"),
@@ -111,6 +158,12 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("connectExternalShares", connect_external_shares, true, "Connect to shares opened by other apps right away (like Windows)"),
     like_windows!("modalDialogsOnGnome", modal_dialogs_on_gnome, true, "Keep Open/Save dialogs modal on GNOME (like Windows)"),
     like_windows!("itemChecksOnCtrl", item_checks_on_ctrl, false, "Show check boxes only while Ctrl is held"),
+    like_windows!("showUpdateButton", show_update_button, false, "Show update notices in the window"),
+    like_windows!("askForStar", ask_for_star, false, "Ask for a GitHub star"),
+    like_windows!(menu "folderTree.shown", folder_tree.shown, false, "Folder tree (View menu)"),
+    like_windows!(menu "sidebarIconSize", sidebar_icon_size, 0_u32, "Navigation pane icon size"),
+    like_windows!(menu "hiddenSidebarSections", hidden_sidebar_sections, Vec::<String>::new(), "Hidden navigation pane sections"),
+    like_windows!(menu "hiddenSidebarPlaces", hidden_sidebar_places, Vec::<String>::new(), "Hidden navigation pane items"),
 ];
 
 /// A change of the switch, as an update carries it.
@@ -166,43 +219,102 @@ pub fn turn_on(preferences: &Preferences) -> PreferencesUpdate {
             .map(|setting| (setting.key.to_owned(), (setting.read)(preferences)));
         values.insert(STORED_KEY.to_owned(), Value::Object(before.collect()));
     }
-    update_from(&Value::Object(values))
+    update_from(preferences, values)
 }
 
 /// The change that turns the switch off: the remembered values back, and
-/// nothing remembered. A setting without a remembered value keeps its own.
+/// nothing remembered. Only a setting of [`WINDOWS_SETTINGS`] is put back,
+/// and only from a value of the JSON type its Windows value has; a setting
+/// without such a value keeps its own. Unknown keys a newer build stored
+/// are not applied.
 pub fn turn_off(preferences: &Preferences) -> PreferencesUpdate {
-    let mut values = preferences.windows_mode_before.clone().unwrap_or_default();
+    let remembered = preferences.windows_mode_before.iter().flatten();
+    let mut values: Map<String, Value> = remembered
+        .filter(|(key, value)| {
+            WINDOWS_SETTINGS
+                .iter()
+                .any(|setting| setting.key == key.as_str() && same_type(value, &(setting.windows)()))
+        })
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
     values.insert(STORED_KEY.to_owned(), Value::Bool(false));
-    update_from(&Value::Object(values))
+    update_from(preferences, values)
 }
 
-/// `values` read as any other change, so a remembered value is checked as
-/// one from the settings file is.
-fn update_from(values: &Value) -> PreferencesUpdate {
-    PreferencesUpdate::from_json(values).unwrap_or_default()
+/// Whether `value` and `expected` are both flags, texts, numbers or lists.
+fn same_type(value: &Value, expected: &Value) -> bool {
+    std::mem::discriminant(value) == std::mem::discriminant(expected)
+}
+
+/// `values`, by key, read as any other change, so a remembered value is
+/// checked as one from the settings file is. A key with a dot,
+/// `"viewOptions.countFolderItems"`, changes one setting of an object:
+/// the object goes in whole, as `preferences` has it, with that setting
+/// changed, so the others stay.
+fn update_from(preferences: &Preferences, values: Map<String, Value>) -> PreferencesUpdate {
+    let mut stored = None;
+    let mut change = Map::new();
+    for (key, value) in values {
+        let Some((object, field)) = key.split_once('.') else {
+            change.insert(key, value);
+            continue;
+        };
+        let stored: &Value = stored.get_or_insert_with(|| json(preferences));
+        let whole = change.entry(object.to_owned()).or_insert_with(|| {
+            // An object at its defaults is not stored; an empty one reads
+            // as its defaults.
+            let current = stored.get(object).filter(|current| current.is_object());
+            current.cloned().unwrap_or_else(|| Value::Object(Map::new()))
+        });
+        if let Value::Object(whole) = whole {
+            whole.insert(field.to_owned(), value);
+        }
+    }
+    PreferencesUpdate::from_json(&Value::Object(change)).unwrap_or_default()
+}
+
+/// Whether `key` may be remembered: short letters and digits, or two such
+/// parts joined by a dot for a setting inside an object.
+fn is_remembered_key(key: &str) -> bool {
+    let mut parts = key.split('.');
+    key.len() <= MAX_KEY
+        && parts.clone().count() <= 2
+        && parts.all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric()))
+}
+
+/// Whether `value` may be remembered: a flag, a short choice, a number up
+/// to [`MAX_NUMBER`] or a list of up to [`MAX_LIST`] texts without control
+/// characters.
+fn is_remembered_value(value: &Value) -> bool {
+    match value {
+        Value::Bool(_) => true,
+        Value::String(choice) => {
+            choice.len() <= MAX_CHOICE && choice.chars().all(|c| c.is_ascii_alphanumeric())
+        }
+        Value::Number(number) => number.as_u64().is_some_and(|number| number <= MAX_NUMBER),
+        Value::Array(texts) => {
+            texts.len() <= MAX_LIST
+                && texts.iter().all(|text| {
+                    text.as_str()
+                        .is_some_and(|text| text.len() <= MAX_TEXT && !text.contains(char::is_control))
+                })
+        }
+        Value::Null | Value::Object(_) => false,
+    }
 }
 
 /// Reads `behaveLikeWindows` from untrusted JSON: an object of earlier
 /// values turns the switch on, `false` or `null` off; anything else is
-/// ignored. Only short keys with a flag or a short choice are kept, as
-/// many as [`MAX_REMEMBERED`]; keys this build does not know are kept for
-/// a newer one, and every value is checked again when it is put back.
+/// ignored. Only short keys with a flag, a short choice, a small number
+/// or a short list of texts are kept, as many as [`MAX_REMEMBERED`]; keys
+/// this build does not know are kept for a newer one, and every value is
+/// checked again when it is put back.
 pub(super) fn read_before(value: &Value) -> Option<WindowsModeChange> {
     match value {
         Value::Object(values) => {
-            let kept = values.iter().filter(|(key, value)| {
-                !key.is_empty()
-                    && key.len() <= MAX_KEY
-                    && key.chars().all(|c| c.is_ascii_alphanumeric())
-                    && match value {
-                        Value::Bool(_) => true,
-                        Value::String(choice) => {
-                            choice.len() <= MAX_CHOICE && choice.chars().all(|c| c.is_ascii_alphanumeric())
-                        }
-                        _ => false,
-                    }
-            });
+            let kept = values
+                .iter()
+                .filter(|(key, value)| is_remembered_key(key) && is_remembered_value(value));
             let kept = kept.take(MAX_REMEMBERED);
             let kept = kept.map(|(key, value)| (key.clone(), value.clone()));
             Some(WindowsModeChange::On(kept.collect()))
@@ -228,20 +340,30 @@ mod tests {
     /// `preferences` with the setting `key` changed to `value`, as its own
     /// row saves it.
     fn with(preferences: &Preferences, key: &str, value: &Value) -> Preferences {
-        let change = PreferencesUpdate::from_json(&json!({ key: value })).expect("an object");
-        after(preferences, &change)
+        let values = Map::from_iter([(key.to_owned(), value.clone())]);
+        after(preferences, &update_from(preferences, values))
     }
 
     /// Each line names a key the settings file reads into the field the
-    /// line reads, and the owner's default is not the Windows value, so
-    /// the switch has something to change.
+    /// line reads, and its Windows value is one the setting takes. Its
+    /// default may already be Windows'; the switch then puts back a
+    /// change. The switch can remember its value to put it back.
     #[test]
     fn every_line_reads_and_writes_the_same_setting() {
         let defaults = Preferences::default();
         for setting in WINDOWS_SETTINGS {
+            let values = Map::from_iter([(setting.key.to_owned(), (setting.windows)())]);
+            assert_ne!(
+                update_from(&defaults, values),
+                PreferencesUpdate::default(),
+                "{} takes its Windows value",
+                setting.key
+            );
             assert!(
-                !setting.is_windows(&defaults),
-                "{} is already Windows' by default",
+                is_remembered_key(setting.key)
+                    && is_remembered_value(&(setting.read)(&defaults))
+                    && is_remembered_value(&(setting.windows)()),
+                "{} can be remembered",
                 setting.key
             );
             let windows = with(&defaults, setting.key, &(setting.windows)());
@@ -263,12 +385,21 @@ mod tests {
         }
     }
 
-    /// On sets every Windows value at once and remembers the earlier ones;
-    /// off puts them back exactly.
+    /// On sets every Windows value at once and remembers the earlier ones,
+    /// numbers, lists and settings inside an object too; off puts them back
+    /// exactly, and the object's other settings stay.
     #[test]
     fn on_sets_every_windows_value_and_off_puts_the_earlier_ones_back() {
-        let mine = with(&Preferences::default(), "pastePicturesAsFiles", &json!(false));
+        let mut mine = with(&Preferences::default(), "pastePicturesAsFiles", &json!(false));
+        mine = with(&mine, "sidebarIconSize", &json!(32));
+        mine = with(&mine, "hiddenSidebarPlaces", &json!(["file:///srv/media"]));
+        mine = with(
+            &mine,
+            "viewOptions",
+            &json!({ "countFolderItems": true, "showPreviews": false }),
+        );
         let on = after(&mine, &turn_on(&mine));
+        assert!(!on.view_options.count_folder_items && !on.view_options.show_previews);
         assert_eq!(windows_mode(&on), WindowsMode::On);
         assert!(WINDOWS_SETTINGS.iter().all(|setting| setting.is_windows(&on)));
         let stored = serde_json::to_value(&on).unwrap();
@@ -278,6 +409,16 @@ mod tests {
             "{stored}"
         );
         assert_eq!(stored[STORED_KEY]["copyPathsAsText"], json!(true), "{stored}");
+        assert_eq!(stored[STORED_KEY]["sidebarIconSize"], json!(32), "{stored}");
+        assert_eq!(
+            stored[STORED_KEY]["viewOptions.countFolderItems"],
+            json!(true),
+            "{stored}"
+        );
+        assert!(matches!(
+            read_before(&stored[STORED_KEY]),
+            Some(WindowsModeChange::On(before)) if before.len() == WINDOWS_SETTINGS.len()
+        ));
 
         let off = after(&on, &turn_off(&on));
         assert_eq!(off, mine, "off restores everything as it was");
@@ -305,17 +446,26 @@ mod tests {
         assert_eq!(off, mine);
     }
 
-    /// A hand-edited `behaveLikeWindows` keeps only short keys with flags
-    /// or short choices; a value of another type changes nothing, and a
-    /// bad remembered value is dropped when it is put back.
+    /// A hand-edited `behaveLikeWindows` keeps only short keys with flags,
+    /// short choices, small numbers or short lists of texts; a value of
+    /// another type changes nothing, and a bad remembered value is dropped
+    /// when it is put back.
     #[test]
     fn untrusted_remembered_values_are_checked() {
         let before = read_before(&json!({
             "pastePicturesAsFiles": true,
             "columnHeaderStyle": "openxplorer",
             "textSize": 200,
+            "hiddenSidebarPlaces": ["file:///srv/media"],
+            "folderTree.shown": true,
             "bad key": true,
-            "lists": ["a"],
+            "a.b.c": true,
+            ".shown": true,
+            "huge": 1_000_000,
+            "negative": -1,
+            "object": {"shown": true},
+            "mixed": ["a", 1],
+            "control": ["a\nb"],
             "columnHeaderStyleX": "no spaces allowed",
         }))
         .unwrap();
@@ -323,22 +473,38 @@ mod tests {
             panic!("an object turns it on")
         };
         let keys: Vec<&String> = before.keys().collect();
-        assert_eq!(keys, ["columnHeaderStyle", "pastePicturesAsFiles"]);
+        assert_eq!(
+            keys,
+            [
+                "columnHeaderStyle",
+                "folderTree.shown",
+                "hiddenSidebarPlaces",
+                "pastePicturesAsFiles",
+                "textSize"
+            ]
+        );
         assert_eq!(read_before(&json!(false)), Some(WindowsModeChange::Off));
         assert_eq!(read_before(&Value::Null), Some(WindowsModeChange::Off));
         assert_eq!(read_before(&json!(true)), None);
         assert_eq!(read_before(&json!("on")), None);
 
         let on = Preferences {
-            windows_mode_before: Some(Map::from_iter([(
-                "columnHeaderStyle".to_owned(),
-                json!("nonsense"),
-            )])),
+            windows_mode_before: Some(Map::from_iter([
+                ("columnHeaderStyle".to_owned(), json!("nonsense")),
+                ("favorites".to_owned(), json!([])),
+                ("folderTree.shown".to_owned(), json!("bad")),
+            ])),
             column_header_style: ColumnHeaderStyle::Windows,
+            favorites: vec!["file:///srv/media".to_owned()],
             ..Preferences::default()
         };
         let off = after(&on, &turn_off(&on));
         assert_eq!(off.column_header_style, ColumnHeaderStyle::Windows, "kept");
+        assert_eq!(off.favorites, on.favorites, "an unregistered key is not put back");
+        assert_eq!(
+            off.folder_tree, on.folder_tree,
+            "a value of the wrong type is not put back"
+        );
         assert_eq!(windows_mode(&off), WindowsMode::Off);
     }
 }

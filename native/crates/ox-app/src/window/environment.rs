@@ -132,6 +132,11 @@ impl BrowserWindow {
         self.apply_view_options();
         // Settings may have changed how items are shown.
         self.follow_item_preferences();
+        // ... and whether New folder with selection is offered (OPS-052).
+        self.set_action_enabled(
+            super::WindowAction::NewFolderWithSelection,
+            self.allows(super::file_ops::FileCommand::NewFolderWithSelection),
+        );
         if self.current_uri().as_deref() == Some(ox_core::location::RECENT_LOCATIONS_URI) {
             self.refresh();
         }
@@ -266,6 +271,8 @@ impl BrowserWindow {
         self.follow_name_column_preference();
         self.follow_places_button_preference();
         self.follow_settings_button_preference();
+        self.command_bar().follow_menu_extras(self.menu_extras());
+        self.follow_split_view_preference();
         self.render_title();
         self.render_tabs();
         self.show_snapshot_banner();

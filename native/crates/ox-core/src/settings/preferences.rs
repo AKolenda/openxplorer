@@ -549,6 +549,28 @@ pub struct Preferences {
     /// Windows 11.
     #[serde(skip_serializing_if = "is_true")]
     pub lock_emblems: bool,
+    /// The View menu lists Folder tree and Terminal (SIDE-028, OPEN-022),
+    /// which Windows 11's has not. On by default; stored only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub folder_tree_and_terminal_in_view_menu: bool,
+    /// The View menu ends with Larger text, Smaller text and Reset text
+    /// size, which Windows 11's has not. On by default; stored only when
+    /// off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub text_size_in_view_menu: bool,
+    /// The Sort menu has the app's Folders first toggle (VIEW-017) and
+    /// sorts by Permissions and User group (VIEW-019), and the column
+    /// titles' menu lists File extension, Owner and Permissions (VIEW-033).
+    /// On by default; stored only when off, which gives Windows 11's
+    /// menus, with folders always first.
+    #[serde(skip_serializing_if = "is_true")]
+    pub more_sort_and_column_items: bool,
+    /// Commands other Linux file managers have and Windows 11 File
+    /// Explorer lacks: New folder with selection (OPS-052) and Add action…
+    /// in the Service actions dialog (CMD-024). Off by default; stored
+    /// only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub linux_file_manager_commands: bool,
     /// The sidebar's icon size in pixels (16, 22, 32 or 48), or 0 for the
     /// automatic size (Dolphin's Places panel Icon Size). Stored only when
     /// chosen.
@@ -620,6 +642,12 @@ pub struct Preferences {
     /// New windows open split in two panes (Dolphin's `SplitView`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub begin_in_split_view: bool,
+    /// Tabs can be split in two panes (VIEW-059), which Windows 11 cannot.
+    /// On by default; stored only when off, which hides View > Split view,
+    /// and opens every window and tab with one pane; a tab split before
+    /// keeps both panes.
+    #[serde(skip_serializing_if = "is_true")]
+    pub offer_split_view: bool,
     /// Tab in a folder view moves to the other pane of a split tab
     /// (Dolphin's `SwitchBetweenSplitViewsWithTabKey`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -788,8 +816,11 @@ pub struct Preferences {
     /// On by default; stored only when off.
     #[serde(skip_serializing_if = "is_true")]
     pub update_checks: bool,
-    /// Show the command bar's Update button while a release waits
-    /// (UPD-001). On by default, as the owner chose; stored only when off.
+    /// Show the update notices while a release waits: the command bar's
+    /// Update button, the status bar's Update available and the notice
+    /// the daily check pops up (UPD-001). Stored as `showUpdateButton`,
+    /// its name from when it hid only the button. On by default, as the
+    /// owner chose; stored only when off.
     #[serde(skip_serializing_if = "is_true")]
     pub show_update_button: bool,
     /// When the app last looked for a release by itself, in seconds since
@@ -908,6 +939,10 @@ impl Default for Preferences {
             show_settings_button: true,
             status_bar_notes: true,
             lock_emblems: true,
+            folder_tree_and_terminal_in_view_menu: true,
+            text_size_in_view_menu: true,
+            more_sort_and_column_items: true,
+            linux_file_manager_commands: false,
             sidebar_icon_size: 0,
             hidden_sidebar_sections: Vec::new(),
             hidden_sidebar_places: Vec::new(),
@@ -923,6 +958,7 @@ impl Default for Preferences {
             restore_session: false,
             startup_folder: None,
             begin_in_split_view: false,
+            offer_split_view: true,
             tab_switches_split_panes: false,
             folder_tree: FolderTreeOptions::default(),
             absolute_dates: true,
@@ -1200,6 +1236,19 @@ impl Preferences {
             update.more_navigation_pane_items,
         );
         replace_if_some(&mut self.more_tab_menu_items, update.more_tab_menu_items);
+        replace_if_some(
+            &mut self.folder_tree_and_terminal_in_view_menu,
+            update.folder_tree_and_terminal_in_view_menu,
+        );
+        replace_if_some(&mut self.text_size_in_view_menu, update.text_size_in_view_menu);
+        replace_if_some(
+            &mut self.more_sort_and_column_items,
+            update.more_sort_and_column_items,
+        );
+        replace_if_some(
+            &mut self.linux_file_manager_commands,
+            update.linux_file_manager_commands,
+        );
         let icon_size = update
             .sidebar_icon_size
             .filter(|size| SIDEBAR_ICON_SIZES.contains(size));
@@ -1237,6 +1286,7 @@ impl Preferences {
         replace_if_some(&mut self.home_quick_access, update.home_quick_access);
         replace_if_some(&mut self.restore_session, update.restore_session);
         replace_if_some(&mut self.begin_in_split_view, update.begin_in_split_view);
+        replace_if_some(&mut self.offer_split_view, update.offer_split_view);
         replace_if_some(
             &mut self.tab_switches_split_panes,
             update.tab_switches_split_panes,
@@ -1513,6 +1563,15 @@ pub struct PreferencesUpdate {
     pub status_bar_notes: Option<bool>,
     /// Mark items the user cannot change with a lock, or not.
     pub lock_emblems: Option<bool>,
+    /// List Folder tree and Terminal in the View menu, or not.
+    pub folder_tree_and_terminal_in_view_menu: Option<bool>,
+    /// List the text size in the View menu, or not.
+    pub text_size_in_view_menu: Option<bool>,
+    /// Keep the app's own Sort and column titles' items, or show Windows'.
+    pub more_sort_and_column_items: Option<bool>,
+    /// Offer the commands other Linux file managers have, or only
+    /// Windows' commands.
+    pub linux_file_manager_commands: Option<bool>,
     /// New sidebar icon size; one of [`SIDEBAR_ICON_SIZES`] or ignored.
     pub sidebar_icon_size: Option<u32>,
     /// Replaces the hidden sidebar sections; up to 16 short ASCII keys,
@@ -1551,6 +1610,8 @@ pub struct PreferencesUpdate {
     pub startup_folder: Option<String>,
     /// Open new windows split.
     pub begin_in_split_view: Option<bool>,
+    /// Let tabs be split, or not.
+    pub offer_split_view: Option<bool>,
     /// Let Tab move between the panes of a split tab.
     pub tab_switches_split_panes: Option<bool>,
     /// Replaces the folder tree's options.
@@ -1618,7 +1679,7 @@ pub struct PreferencesUpdate {
     pub downloads_group_by: Option<GroupBy>,
     /// Look for a newer release once a day when the app starts.
     pub update_checks: Option<bool>,
-    /// Show the command bar's Update button while a release waits.
+    /// Show the update notices while a release waits.
     pub show_update_button: Option<bool>,
     /// When the app last looked for a release by itself.
     pub update_checked_at: Option<u64>,
@@ -1713,6 +1774,10 @@ impl PreferencesUpdate {
             show_settings_button: flag("showSettingsButton"),
             status_bar_notes: flag("statusBarNotes"),
             lock_emblems: flag("lockEmblems"),
+            folder_tree_and_terminal_in_view_menu: flag("folderTreeAndTerminalInViewMenu"),
+            text_size_in_view_menu: flag("textSizeInViewMenu"),
+            more_sort_and_column_items: flag("moreSortAndColumnItems"),
+            linux_file_manager_commands: flag("linuxFileManagerCommands"),
             sidebar_icon_size: values
                 .get("sidebarIconSize")
                 .and_then(Value::as_u64)
@@ -1731,6 +1796,7 @@ impl PreferencesUpdate {
             restore_session: flag("restoreSession"),
             startup_folder: text("startupFolder").map(str::to_owned),
             begin_in_split_view: flag("beginInSplitView"),
+            offer_split_view: flag("offerSplitView"),
             tab_switches_split_panes: flag("tabSwitchesSplitPanes"),
             folder_tree: values.get("folderTree").and_then(FolderTreeOptions::from_json),
             absolute_dates: flag("absoluteDates"),

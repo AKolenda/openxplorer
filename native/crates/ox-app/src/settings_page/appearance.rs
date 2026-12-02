@@ -57,6 +57,13 @@ const CTRL_PLUS_MINUS: RowText = RowText {
                numpad keypad columns fit windows",
 };
 
+const TEXT_SIZE_IN_VIEW_MENU: RowText = RowText {
+    title: "Show text size in the View menu",
+    description: "The View menu ends with Larger text, Smaller text and Reset text size. Off: it \
+                  ends with Show, as in Windows; Text size above still changes it.",
+    keywords: "view menu text size larger smaller reset items windows",
+};
+
 const DESKTOP_FONT: RowText = RowText {
     title: "Use the desktop font",
     description: "Text uses your desktop's interface font and size instead of Segoe UI.",
@@ -194,6 +201,33 @@ const MORE_TAB_MENU_ITEMS: RowText = RowText {
     description: "Adds Move tab to new window, Move tab to window… and Open windows… to the menu you \
                   get when you right-click a tab. Off, the tab menu looks like Windows 11's.",
     keywords: "tab menu right-click move tab new window open windows extra more items windows",
+};
+
+const FOLDER_TREE_AND_TERMINAL_IN_VIEW_MENU: RowText = RowText {
+    title: "Show Folder tree and Terminal in the View menu",
+    description: "The View menu lists Folder tree, a tree of folders under the navigation pane, \
+                  and Terminal, which opens a terminal in the folder shown. Off: it lists neither, \
+                  as in Windows.",
+    keywords: "view menu folder tree terminal console panel items extra more windows",
+};
+
+const MORE_SORT_AND_COLUMN_ITEMS: RowText = RowText {
+    title: "Show more items in the Sort and column menus",
+    description: "Sort lists Folders first, and Permissions and User group under More; the menu \
+                  you get when you right-click the column titles lists File extension, Owner and \
+                  Permissions. Off: these menus look like Windows 11's, folders always come first, \
+                  and those columns are under More... while hidden.",
+    keywords: "sort menu folders first more permissions user group owner column titles header \
+               details columns extra items windows",
+};
+
+const LINUX_FILE_MANAGER_COMMANDS: RowText = RowText {
+    title: "Commands from other Linux file managers",
+    description: "Adds New folder with selection (Ctrl+Alt+N), as in GNOME Files, to the classic \
+                  right-click menu, and Add action…, as in Thunar, to the Service actions dialog. \
+                  Off, neither is offered, as in Windows 11.",
+    keywords: "new folder with selection ctrl alt n nautilus gnome files thunar custom actions add \
+               action service actions extra more commands linux",
 };
 
 const COLUMN_TITLE_LINE: RowText = RowText {
@@ -354,11 +388,54 @@ fn theme_group(page: &SettingsPage) -> SettingsGroup {
     };
     keys.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&keys);
+    let in_view_menu = SettingRow::new(TEXT_SIZE_IN_VIEW_MENU);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.text_size_in_view_menu,
+        write: |on| PreferencesUpdate {
+            text_size_in_view_menu: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    in_view_menu.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&in_view_menu);
     group.add_row(&desktop_font_row(page));
     group.add_row(&sharp_text_row(page));
     group.add_row(&neutral_selection_colors_row(page));
     group.add_row(&language_row());
     group
+}
+
+/// "Show Folder tree and Terminal in the View menu" and "Show more items
+/// in the Sort and column menus": the app's own items beyond Windows 11's
+/// View, Sort and column titles' menus.
+fn menu_items_rows(page: &SettingsPage) -> [SettingRow; 2] {
+    let rows = [
+        (
+            FOLDER_TREE_AND_TERMINAL_IN_VIEW_MENU,
+            PreferenceBinding {
+                read: |preferences| preferences.folder_tree_and_terminal_in_view_menu,
+                write: |on| PreferencesUpdate {
+                    folder_tree_and_terminal_in_view_menu: Some(on),
+                    ..PreferencesUpdate::default()
+                },
+            },
+        ),
+        (
+            MORE_SORT_AND_COLUMN_ITEMS,
+            PreferenceBinding {
+                read: |preferences| preferences.more_sort_and_column_items,
+                write: |on| PreferencesUpdate {
+                    more_sort_and_column_items: Some(on),
+                    ..PreferencesUpdate::default()
+                },
+            },
+        ),
+    ];
+    rows.map(|(text, binding)| {
+        let row = SettingRow::new(text);
+        row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+        row
+    })
 }
 
 /// "Language": the desktop's language, which the app follows, under the
@@ -1000,9 +1077,10 @@ fn add_window_extras_rows(page: &SettingsPage, group: &SettingsGroup) {
 
 /// The compact view, the column header style and line, Name's width, the navigation pane's
 /// arrows, the app's extra navigation pane rows, the letters of mapped
-/// network folders, the Places button, the app's extra tab menu items,
-/// the previous version marks, the Settings gear, the status bar's notes, the
-/// right-click menu, Shift+F10's menu and the pane widths.
+/// network folders, the Places button, the app's extra tab menu items, the
+/// View, Sort and column menus' extra items, the commands from other Linux
+/// file managers, the previous version marks, the Settings gear, the status
+/// bar's notes, the right-click menu, Shift+F10's menu and the pane widths.
 fn layout_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Layout"));
     group.add_row(&super::window_decorations::row(page));
@@ -1090,6 +1168,21 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
     tab_menu_items.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&tab_menu_items);
     add_window_extras_rows(page, &group);
+    for row in menu_items_rows(page) {
+        group.add_row(&row);
+    }
+    // Off by default, as Windows 11 has neither command; each window
+    // reads it when a menu or the Service actions dialog opens.
+    let linux_commands = SettingRow::new(LINUX_FILE_MANAGER_COMMANDS);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.linux_file_manager_commands,
+        write: |on| PreferencesUpdate {
+            linux_file_manager_commands: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    linux_commands.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&linux_commands);
     group.add_row(&right_click_menu_row(page));
     group.add_row(&menu_buttons_row(page));
     group.add_row(&shift_f10_row(page));

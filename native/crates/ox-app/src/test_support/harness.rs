@@ -484,6 +484,26 @@ impl TestWindow {
         });
     }
 
+    /// Turns Settings' "Commands from other Linux file managers" on or
+    /// off, as another process would, and waits until the window reads it
+    /// (OPS-052, CMD-024).
+    pub(crate) fn set_linux_file_manager_commands(&self, on: bool) {
+        Settings::open(self.settings_directory())
+            .update_preferences(&ox_core::settings::PreferencesUpdate {
+                linux_file_manager_commands: Some(on),
+                ..ox_core::settings::PreferencesUpdate::default()
+            })
+            .expect("the settings file takes the change");
+        self.context.reload_settings();
+        wait_until("the window to follow the setting", || {
+            self.context
+                .settings_data()
+                .preferences
+                .linux_file_manager_commands
+                == on
+        });
+    }
+
     /// Turns Settings' "Also copy paths as text" on or off, as another process
     /// would, and waits until the window reads it, for tests of that switch
     /// (CLIP-004).
