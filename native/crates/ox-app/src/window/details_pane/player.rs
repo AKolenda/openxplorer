@@ -77,7 +77,7 @@ impl DetailsPane {
         // Dolphin's "auto-play": off unless the user turned it on, and
         // never for the item whose player the app just stopped.
         let held = imp.holds_auto_play.replace(false);
-        if imp.options.borrow().auto_play && !held && stream.error().is_none() {
+        if self.options().auto_play && !held && stream.error().is_none() {
             stream.play();
         }
         let generation = imp.media_generation.get();
