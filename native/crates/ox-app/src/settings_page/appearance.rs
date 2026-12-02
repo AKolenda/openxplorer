@@ -435,6 +435,14 @@ fn theme_group(page: &SettingsPage) -> SettingsGroup {
     group
 }
 
+/// A row of `text` with a switch for the preference `binding` reads and
+/// saves.
+fn switch_row(page: &SettingsPage, text: RowText, binding: PreferenceBinding<bool>) -> SettingRow {
+    let row = SettingRow::new(text);
+    row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    row
+}
+
 /// "Commands from other Linux file managers": off by default, as Windows
 /// 11 has neither command; each window reads it when a menu or the
 /// Service actions dialog opens.
@@ -1240,7 +1248,6 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
     };
     letters.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&letters);
-    let places_button = SettingRow::new(PLACES_BUTTON);
     let binding = PreferenceBinding {
         read: |preferences| preferences.show_places_button,
         write: |on| PreferencesUpdate {
@@ -1248,9 +1255,7 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
             ..PreferencesUpdate::default()
         },
     };
-    places_button.add_control(&page.preference_switch(binding), ControlName::RowTitle);
-    group.add_row(&places_button);
-    let tab_menu_items = SettingRow::new(MORE_TAB_MENU_ITEMS);
+    group.add_row(&switch_row(page, PLACES_BUTTON, binding));
     let binding = PreferenceBinding {
         read: |preferences| preferences.more_tab_menu_items,
         write: |on| PreferencesUpdate {
@@ -1258,8 +1263,7 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
             ..PreferencesUpdate::default()
         },
     };
-    tab_menu_items.add_control(&page.preference_switch(binding), ControlName::RowTitle);
-    group.add_row(&tab_menu_items);
+    group.add_row(&switch_row(page, MORE_TAB_MENU_ITEMS, binding));
     group.add_row(&confirm_finished_actions_row(page));
     add_window_extras_rows(page, &group);
     for row in menu_items_rows(page) {

@@ -189,12 +189,10 @@ fn the_search_options_menu_lists_windows_items_in_order() {
     assert_eq!(sizes[7], "Gigantic (> 4 GB)");
     menu.popdown();
 
-    test.change_preferences(
-        &ox_core::settings::PreferencesUpdate {
-            search_options_in_box: Some(true),
-            ..ox_core::settings::PreferencesUpdate::default()
-        },
-    );
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        search_options_in_box: Some(true),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
     menu.popup();
     wait_until("the menu", || menu.is_visible());
     assert_eq!(menu.open_submenu_of("Date modified").row_labels()[0], "Today");
