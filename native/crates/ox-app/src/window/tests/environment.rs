@@ -421,7 +421,7 @@ fn the_details_pane_follows_the_pointer_and_shows_the_chosen_fields() {
             details_pane_options_menu: Some(on),
             ..ox_core::settings::PreferencesUpdate::default()
         };
-        test.change_preferences(&update, |preferences| preferences.details_pane_options_menu == on);
+        test.change_preferences(&update);
     };
     menu_offered(false);
     assert!(!pane.offers_options_menu());

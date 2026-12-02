@@ -548,6 +548,38 @@ pub struct Preferences {
     /// only when off, as Windows' dialog has none.
     #[serde(skip_serializing_if = "is_true")]
     pub open_with_search_field: bool,
+    /// A double-click on a tab opens a copy of it, as Dolphin's does
+    /// (TAB-014). On by default; stored only when off, which leaves a
+    /// double-click on a tab doing nothing, as in Windows 11.
+    #[serde(skip_serializing_if = "is_true")]
+    pub double_click_duplicates_tab: bool,
+    /// A tab that shows a previous version carries the amber edge and the
+    /// "Previous version" badge, and the banner under the command bar
+    /// describes it (PROP-022). On by default; stored only when off, which
+    /// shows the snapshot as a plain folder, as Windows 11 does. It stays
+    /// read-only either way.
+    #[serde(skip_serializing_if = "is_true")]
+    pub mark_previous_versions: bool,
+    /// While the navigation pane is hidden, a Places button after Up and
+    /// Refresh lists the places (SIDE-024). On by default; stored only
+    /// when off, which leaves no button, as in Windows 11.
+    #[serde(skip_serializing_if = "is_true")]
+    pub show_places_button: bool,
+    /// The command bar's Settings gear. On by default; stored only when
+    /// off, which leaves the bar as Windows 11's, and "…" then lists
+    /// Settings after Options.
+    #[serde(skip_serializing_if = "is_true")]
+    pub show_settings_button: bool,
+    /// The status bar shows what is typed to select an item (SEL-020) and
+    /// says when a folder is not updated live (VIEW-056). On by default;
+    /// stored only when off, which leaves Windows 11's status bar.
+    #[serde(skip_serializing_if = "is_true")]
+    pub status_bar_notes: bool,
+    /// Items the user cannot change carry a lock (LOOK-017). On by
+    /// default; stored only when off, which leaves them unmarked, as in
+    /// Windows 11.
+    #[serde(skip_serializing_if = "is_true")]
+    pub lock_emblems: bool,
     /// The View menu lists Folder tree and Terminal (SIDE-028, OPEN-022),
     /// which Windows 11's has not. On by default; stored only when off.
     #[serde(skip_serializing_if = "is_true")]
@@ -946,6 +978,12 @@ impl Default for Preferences {
             details_pane_options_menu: true,
             search_options_in_box: false,
             open_with_search_field: true,
+            double_click_duplicates_tab: true,
+            mark_previous_versions: true,
+            show_places_button: true,
+            show_settings_button: true,
+            status_bar_notes: true,
+            lock_emblems: true,
             folder_tree_and_terminal_in_view_menu: true,
             text_size_in_view_menu: true,
             more_sort_and_column_items: true,
@@ -1354,6 +1392,15 @@ impl Preferences {
             update.system_window_decorations,
         );
         replace_if_some(&mut self.shift_f10_classic, update.shift_f10_classic);
+        replace_if_some(
+            &mut self.double_click_duplicates_tab,
+            update.double_click_duplicates_tab,
+        );
+        replace_if_some(&mut self.mark_previous_versions, update.mark_previous_versions);
+        replace_if_some(&mut self.show_places_button, update.show_places_button);
+        replace_if_some(&mut self.show_settings_button, update.show_settings_button);
+        replace_if_some(&mut self.status_bar_notes, update.status_bar_notes);
+        replace_if_some(&mut self.lock_emblems, update.lock_emblems);
     }
 
     /// Takes the view options of `update`; true when their details columns
@@ -1579,6 +1626,18 @@ pub struct PreferencesUpdate {
     pub search_options_in_box: Option<bool>,
     /// Show "Find an application" in Open with, or not, as Windows.
     pub open_with_search_field: Option<bool>,
+    /// Let a double-click on a tab copy it, or do nothing.
+    pub double_click_duplicates_tab: Option<bool>,
+    /// Mark tabs that show a previous version, or show them plainly.
+    pub mark_previous_versions: Option<bool>,
+    /// Show the Places button while the navigation pane is hidden, or not.
+    pub show_places_button: Option<bool>,
+    /// Show the command bar's Settings gear, or list Settings in "…".
+    pub show_settings_button: Option<bool>,
+    /// Show typed text and "Not updated live" in the status bar, or not.
+    pub status_bar_notes: Option<bool>,
+    /// Mark items the user cannot change with a lock, or not.
+    pub lock_emblems: Option<bool>,
     /// List Folder tree and Terminal in the View menu, or not.
     pub folder_tree_and_terminal_in_view_menu: Option<bool>,
     /// List the text size in the View menu, or not.
@@ -1791,6 +1850,12 @@ impl PreferencesUpdate {
             details_pane_options_menu: flag("detailsPaneOptionsMenu"),
             search_options_in_box: flag("searchOptionsInBox"),
             open_with_search_field: flag("openWithSearchField"),
+            double_click_duplicates_tab: flag("doubleClickDuplicatesTab"),
+            mark_previous_versions: flag("markPreviousVersions"),
+            show_places_button: flag("showPlacesButton"),
+            show_settings_button: flag("showSettingsButton"),
+            status_bar_notes: flag("statusBarNotes"),
+            lock_emblems: flag("lockEmblems"),
             folder_tree_and_terminal_in_view_menu: flag("folderTreeAndTerminalInViewMenu"),
             text_size_in_view_menu: flag("textSizeInViewMenu"),
             more_sort_and_column_items: flag("moreSortAndColumnItems"),

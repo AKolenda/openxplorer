@@ -194,7 +194,6 @@ fn the_search_options_menu_lists_windows_items_in_order() {
             search_options_in_box: Some(true),
             ..ox_core::settings::PreferencesUpdate::default()
         },
-        |preferences| preferences.search_options_in_box,
     );
     menu.popup();
     wait_until("the menu", || menu.is_visible());

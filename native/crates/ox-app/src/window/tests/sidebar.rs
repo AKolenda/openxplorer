@@ -469,6 +469,17 @@ fn the_navigation_pane_hides_and_a_places_button_lists_its_places() {
     assert!(labels.contains(&"Local Disk".to_owned()), "{labels:?}");
     places.popdown();
 
+    // Windows 11 leaves no button in the hidden pane's place.
+    let offer = |on: bool| ox_core::settings::PreferencesUpdate {
+        show_places_button: Some(on),
+        ..ox_core::settings::PreferencesUpdate::default()
+    };
+    test.change_preferences(&offer(false));
+    assert!(!test.window.sidebar().is_visible());
+    assert!(!places.is_visible());
+    test.change_preferences(&offer(true));
+    assert!(places.is_visible());
+
     test.activate("sidebar", None);
     assert!(test.window.sidebar().is_visible());
     assert!(!places.is_visible());
@@ -631,9 +642,7 @@ fn hidden_sections_and_places_are_listed_dimmed_and_shown_again() {
             more_navigation_pane_menu_items: Some(on),
             ..ox_core::settings::PreferencesUpdate::default()
         };
-        test.change_preferences(&update, |preferences| {
-            preferences.more_navigation_pane_menu_items == on
-        });
+        test.change_preferences(&update);
     };
     more_items(false);
     assert_eq!(

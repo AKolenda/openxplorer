@@ -305,6 +305,13 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Details pane options menu",
         "Search options write into the search box",
         "Show a search field in Open with",
+        // The app's own extras, each off in Pure Windows mode (SET-020).
+        "Double-click a tab to duplicate it",
+        "Show a Places button while the navigation pane is hidden",
+        "Mark tabs that show a previous version",
+        "Show the Settings button in the command bar",
+        "Show more in the status bar",
+        "Mark items you can't change with a lock",
         // The app's own View, Sort and column titles' items, which Pure
         // Windows mode leaves out, and split view itself (SET-020).
         "Offer split view",

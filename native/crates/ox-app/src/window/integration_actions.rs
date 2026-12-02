@@ -573,6 +573,13 @@ impl BrowserWindow {
         }
     }
 
+    /// Shows the command bar's Settings gear while Settings › Appearance
+    /// leaves it on, as it is by default; off, "…" lists Settings instead.
+    pub(super) fn follow_settings_button_preference(&self) {
+        let shown = self.context().settings_data().preferences.show_settings_button;
+        self.command_bar().show_settings_button(shown);
+    }
+
     /// Later on the update notice: closes it in every window and keeps
     /// `version`'s notice from popping up again.
     fn dismiss_update_notice(&self, version: ReleaseVersion) {
