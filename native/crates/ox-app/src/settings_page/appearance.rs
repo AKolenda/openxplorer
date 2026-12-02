@@ -417,6 +417,22 @@ fn theme_group(page: &SettingsPage) -> SettingsGroup {
     group
 }
 
+/// "Commands from other Linux file managers": off by default, as Windows
+/// 11 has neither command; each window reads it when a menu or the
+/// Service actions dialog opens.
+fn linux_commands_row(page: &SettingsPage) -> SettingRow {
+    let row = SettingRow::new(LINUX_FILE_MANAGER_COMMANDS);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.linux_file_manager_commands,
+        write: |on| PreferencesUpdate {
+            linux_file_manager_commands: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    row
+}
+
 /// "Show Folder tree and Terminal in the View menu" and "Show more items
 /// in the Sort and column menus": the app's own items beyond Windows 11's
 /// View, Sort and column titles' menus.
@@ -1199,18 +1215,7 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
     for row in menu_items_rows(page) {
         group.add_row(&row);
     }
-    // Off by default, as Windows 11 has neither command; each window
-    // reads it when a menu or the Service actions dialog opens.
-    let linux_commands = SettingRow::new(LINUX_FILE_MANAGER_COMMANDS);
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.linux_file_manager_commands,
-        write: |on| PreferencesUpdate {
-            linux_file_manager_commands: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    linux_commands.add_control(&page.preference_switch(binding), ControlName::RowTitle);
-    group.add_row(&linux_commands);
+    group.add_row(&linux_commands_row(page));
     group.add_row(&right_click_menu_row(page));
     group.add_row(&menu_buttons_row(page));
     group.add_row(&shift_f10_row(page));
