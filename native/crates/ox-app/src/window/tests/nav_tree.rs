@@ -304,7 +304,7 @@ fn the_tree_opens_to_the_current_folder_only_with_the_option_on() {
 /// nothing while the pointer is outside the pane, show once the real
 /// pointer is over it, whether it comes from the file list or from
 /// outside the window, hide again when it leaves, and still expand a
-/// drive when clicked. (Checked by hand on Weston and KWin 5.27 as
+/// drive when clicked. (Checked by hand on Weston and `KWin` 5.27 as
 /// Wayland compositors too, where XTEST cannot move the pointer.)
 ///
 /// parity: SIDE-032, SIDE-033

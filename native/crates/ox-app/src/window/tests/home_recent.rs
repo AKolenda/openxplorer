@@ -669,7 +669,7 @@ fn the_strip_packs_fixed_width_buttons_from_the_left() {
 /// selection, then Properties, grayed with nothing selected and enabled
 /// for a selected row, and Options. Pin to Quick access is left out, not
 /// grayed, as Home cannot be pinned; the owner's Select items matching…
-/// stays unless Settings turns it off, as "Behave like Windows Explorer"
+/// stays unless Settings turns it off, as Pure Windows mode
 /// does. The menu opens with a real click.
 ///
 /// parity: CMD-007, HOME-012

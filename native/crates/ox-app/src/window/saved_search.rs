@@ -111,11 +111,10 @@ impl BrowserWindow {
         let window = self.downgrade();
         self.context().save_search(search, move |result| {
             if let Some(window) = window.upgrade() {
-                let message = result.map_or_else(
-                    |error| error.to_string(),
-                    |()| ox_core::i18n::gettext_static(SEARCH_SAVED).to_owned(),
-                );
-                window.show_message(&message);
+                match result {
+                    Ok(()) => window.show_info(ox_core::i18n::gettext_static(SEARCH_SAVED)),
+                    Err(error) => window.show_message(&error.to_string()),
+                }
             }
         });
     }

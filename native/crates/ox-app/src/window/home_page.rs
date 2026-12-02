@@ -436,8 +436,7 @@ impl HomeFilter {
         let mime = || {
             let guessed = guessed();
             gio::content_type_get_mime_type(&guessed)
-                .map(|mime| mime.to_string())
-                .unwrap_or_else(|| guessed.to_string())
+                .map_or_else(|| guessed.to_string(), |mime| mime.to_string())
         };
         match self {
             HomeFilter::All => true,

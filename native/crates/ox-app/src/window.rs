@@ -85,6 +85,7 @@ mod expand_arrows;
 mod expanding;
 mod explorer_options;
 mod external_requests;
+pub(crate) mod extra_keys;
 mod extract_into;
 mod file_drag;
 mod file_drop;
@@ -225,6 +226,7 @@ use tab_strip::TabStrip;
 pub(crate) use crate::dialog::Dialog;
 pub(crate) use actions::follow_text_size_keys;
 pub(crate) use actions::install_accelerators;
+pub(crate) use actions::set_extra_keys;
 pub(crate) use actions::set_text_size_keys;
 pub(crate) use button_style::ButtonStyle;
 #[cfg(feature = "fuzzing")]
@@ -382,6 +384,22 @@ impl BrowserWindow {
     /// failure, or a recoverable startup or integration problem.
     pub(crate) fn show_message(&self, message: &str) {
         self.imp().toast.show(message);
+    }
+
+    /// Shows in the window's toast that an action finished, such as
+    /// "Address copied.", unless Settings > Appearance > "Confirm finished
+    /// actions with a short message" is off: Windows says nothing then.
+    /// A message that also reports something not done is not one of these:
+    /// it goes to [`Self::show_message`].
+    pub(crate) fn show_info(&self, message: &str) {
+        if self
+            .context()
+            .settings_data()
+            .preferences
+            .confirm_finished_actions
+        {
+            self.imp().toast.show(message);
+        }
     }
 
     /// Hides the toast's message at once, as moving to another folder or

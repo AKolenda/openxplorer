@@ -13,11 +13,11 @@
 //! that lets an administrator at the machine update without a password;
 //! turning it on asks for an administrator's password (turning it off
 //! does not, for an administrator at the machine, whom the rule already
-//! lets through), and it shows whether the rule is there. "Show the Update
-//! button in the command bar", on by default, hides the command bar's
-//! Update when turned off; the status bar's Update available stays, and
-//! while Folder Options hides the status bar, the command bar shows
-//! Update whatever this setting says. "Read license & source
+//! lets through), and it shows whether the rule is there. "Show update
+//! notices in the window", on by default, hides the command bar's
+//! Update, the status bar's Update available and the notice the daily
+//! check pops up when turned off; the checks still run, and "Check for
+//! updates" here says what they found. "Read license & source
 //! information" runs `win.license`, the licence dialog. "Keyboard
 //! shortcuts" and "Help" run `win.keyboard-shortcuts` (Ctrl+?) and
 //! `win.help` (F1): they, the licence and the build left the command
@@ -85,11 +85,12 @@ const PASSWORDLESS_UPDATES: RowText = RowText {
 };
 
 const UPDATE_BUTTON: RowText = RowText {
-    title: "Show the Update button in the command bar",
-    description: "While a newer release is available, show Update beside the Settings gear, as well as \
-                  Update available in the status bar. While the status bar is hidden, the command bar shows \
-                  Update anyway.",
-    keywords: "update button command bar toolbar accent restart show hide notify",
+    title: "Show update notices in the window",
+    description: "While a newer release is available, show Update beside the Settings gear and Update \
+                  available in the status bar, and pop up a notice when the daily check finds it. Off: \
+                  OpenXplorer still checks, and Check for updates on this page says what it found.",
+    keywords: "update button command bar toolbar accent restart show hide notify notice card popup \
+               available",
 };
 
 const ASK_FOR_STAR: RowText = RowText {
@@ -114,7 +115,7 @@ const LICENSE_AND_SOURCE: ActionGroup = ActionGroup {
 const KEYBOARD_SHORTCUTS: ActionRow = ActionRow {
     text: RowText {
         title: "Keyboard shortcuts",
-        description: "Every key OpenXplorer has, grouped by task. Ctrl+? opens them too.",
+        description: "Every key OpenXplorer has, grouped by task.",
         keywords: "keys keyboard shortcuts hotkeys accelerators bindings list ctrl+? cheat sheet",
     },
     button: crate::i18n::message_id("Show keyboard shortcuts"),
@@ -199,7 +200,7 @@ fn automatic_checks_row(page: &SettingsPage) -> SettingRow {
     row
 }
 
-/// "Show the Update button in the command bar": on by default.
+/// "Show update notices in the window": on by default.
 fn update_button_row(page: &SettingsPage) -> SettingRow {
     let row = SettingRow::new(UPDATE_BUTTON);
     let binding = PreferenceBinding {
