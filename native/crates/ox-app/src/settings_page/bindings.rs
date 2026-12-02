@@ -16,7 +16,7 @@ use ox_core::settings::{Preferences, PreferencesUpdate};
 
 use super::choice_list::ChoiceButton;
 use super::parts;
-use super::{SettingsPage, SharedHandler, MESSAGE};
+use super::{SettingsPage, SharedHandler, FINISHED, MESSAGE};
 
 /// One option of a drop-down: the value it stands for and its label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +65,13 @@ impl SettingsPage {
         self.emit_by_name::<()>(MESSAGE, &[&message]);
     }
 
+    /// Shows in the window's message line that an action finished, such
+    /// as "Settings exported to settings.json.", unless Settings asks to
+    /// say nothing on success.
+    pub(super) fn report_finished(&self, message: &str) {
+        self.emit_by_name::<()>(FINISHED, &[&message]);
+    }
+
     /// Runs `hook` each time Settings opens.
     pub(super) fn when_opened(&self, hook: impl Fn() + 'static) {
         self.imp().opened_hooks.borrow_mut().push(Box::new(hook));
@@ -82,8 +89,22 @@ impl SettingsPage {
     /// change in this window and says so in the window's message line, as
     /// the Python app's text-size toast does.
     pub(super) fn save_preferences(&self, update: PreferencesUpdate) {
+        let reply = self.save_failure_reply();
+        self.context().update_preferences(update, reply);
+    }
+
+    /// Turns Pure Windows mode on or off, saying so in the window's
+    /// message line when it could not be saved.
+    pub(super) fn save_windows_mode(&self, on: bool) {
+        let reply = self.save_failure_reply();
+        self.context().set_windows_mode(on, reply);
+    }
+
+    /// Hears the outcome of a save, and shows a failure in the window's
+    /// message line.
+    fn save_failure_reply(&self) -> impl FnOnce(Result<(), ox_core::settings::SettingsError>) + 'static {
         let page = self.downgrade();
-        self.context().update_preferences(update, move |result| {
+        move |result| {
             let Err(error) = result else {
                 return;
             };
@@ -95,7 +116,7 @@ impl SettingsPage {
                 &[("error", &error.to_string())],
             );
             page.emit_by_name::<()>(MESSAGE, &[&message]);
-        });
+        }
     }
 
     /// Calls `follower` with the current preferences now and whenever they

@@ -16,7 +16,7 @@
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use ox_core::location::RECENT_URI;
+use ox_core::location::{GALLERY_URI, RECENT_URI};
 
 use super::entries::{RowTarget, Section};
 use super::Sidebar;
@@ -112,6 +112,16 @@ impl Sidebar {
         // Recent files lists what the desktop recorded; nothing goes in.
         if uri == RECENT_URI {
             return None;
+        }
+        // Windows 11's pane keeps no row to drop on while Quick access has
+        // no pins (SIDE-034): the bottom quarter of the row above, Gallery,
+        // pins, with the accent line under it.
+        if pin && uri == GALLERY_URI && self.imp().pins_after_gallery.get() {
+            let bounds = row.compute_bounds(self.list())?;
+            let bottom = f64::from(bounds.y() + bounds.height());
+            if y >= bottom - f64::from(bounds.height()) * PIN_EDGE {
+                return Some(SidebarDropSpot::Pin { index, before: None });
+            }
         }
         if entry.section != Section::QuickAccess || !pin {
             return Some(SidebarDropSpot::Folder {

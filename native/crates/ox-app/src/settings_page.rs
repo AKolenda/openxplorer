@@ -84,6 +84,9 @@ pub(crate) use row::PageWidth;
 const BACK_TO_FILES: &str = "back-to-files";
 /// Emitted with a message for the window's message line.
 const MESSAGE: &str = "message";
+/// Emitted with a message for the window's message line that an action
+/// finished, which Settings may ask to leave out.
+const FINISHED: &str = "finished";
 
 /// The glyph of "Back to files".
 const BACK_GLYPH: i32 = 16;
@@ -126,7 +129,7 @@ mod imp {
     use super::row::PageWidth;
     use super::search::SearchQuery;
     use super::section::SettingsSection;
-    use super::{OpenedHook, PreferenceFollower, SharedHandler, BACK_TO_FILES, MESSAGE};
+    use super::{OpenedHook, PreferenceFollower, SharedHandler, BACK_TO_FILES, FINISHED, MESSAGE};
     use crate::app_context::AppContext;
 
     /// Private state of [`super::SettingsPage`].
@@ -240,6 +243,9 @@ mod imp {
                     Signal::builder(MESSAGE)
                         .param_types([String::static_type()])
                         .build(),
+                    Signal::builder(FINISHED)
+                        .param_types([String::static_type()])
+                        .build(),
                 ]
             })
         }
@@ -330,13 +336,22 @@ impl SettingsPage {
         })
     }
 
-    /// Calls `show` with every message for the window's message line.
-    pub(crate) fn connect_message(&self, show: impl Fn(&str) + 'static) -> glib::SignalHandlerId {
+    /// Calls `show` with every message for the window's message line,
+    /// and `show_finished` with those that say an action finished.
+    pub(crate) fn connect_message(
+        &self,
+        show: impl Fn(&str) + 'static,
+        show_finished: impl Fn(&str) + 'static,
+    ) {
+        let message_of = |values: &[glib::Value]| values.get(1).and_then(|value| value.get::<String>().ok());
         self.connect_local(MESSAGE, false, move |values| {
-            let message = values.get(1).and_then(|value| value.get::<String>().ok());
-            show(message.as_deref().unwrap_or_default());
+            show(message_of(values).as_deref().unwrap_or_default());
             None
-        })
+        });
+        self.connect_local(FINISHED, false, move |values| {
+            show_finished(message_of(values).as_deref().unwrap_or_default());
+            None
+        });
     }
 
     /// Settings opened, at `view` when one is asked for, else where it was

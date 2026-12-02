@@ -13,7 +13,11 @@ use crate::window::WindowAction;
 
 /// Split view opens a second pane at the same folder, in front; each
 /// pane keeps its own folder, the address follows the active one, and
-/// Split view again closes the active pane.
+/// Split view again closes the active pane. With Settings' "Offer split
+/// view" off, as in Windows 11, Split view no longer splits, and a split
+/// tab, also one a saved session brings back, becomes two tabs next to
+/// each other, the left pane's first, each with its own folder and Back
+/// history, which the session saves.
 ///
 /// parity: VIEW-059
 #[gtk::test]
@@ -44,6 +48,68 @@ fn each_pane_keeps_its_folder_and_the_window_follows_the_active_one() {
     assert_eq!(test.window.current_uri(), Some(fixture.uri_of("Documents")));
     assert!(!test.window.imp().end_pane_column.is_visible());
     assert_eq!(test.window.active_side(), PaneSide::Start);
+
+    test.activate("split-view", None);
+    test.window.navigate_or_report(&fixture.uri());
+    test.wait_for_listing("the folder in the new pane");
+    let saved_split = test.window.saved_session().expect("tabs to save");
+    ox_core::settings::Settings::open(test.settings_directory())
+        .update_preferences(&ox_core::settings::PreferencesUpdate {
+            offer_split_view: Some(false),
+            ..ox_core::settings::PreferencesUpdate::default()
+        })
+        .expect("the settings file takes the change");
+    test.context.reload_settings();
+    wait_until("the split tab to become two tabs", || {
+        test.window.tab_count() == 2
+    });
+
+    assert_eq!(test.window.beside_uri(), None);
+    assert_eq!(
+        test.window.current_uri(),
+        Some(fixture.uri()),
+        "the active pane stays in front"
+    );
+    assert!(!test.window.imp().end_pane_column.is_visible());
+    assert_eq!(test.window.active_side(), PaneSide::Start);
+    assert!(!test.window.menu_extras().split_view, "View > Split view is gone");
+    let documents = fixture.uri_of("Documents");
+    let saved = test.window.saved_session().expect("tabs to save");
+    let saved_panes: Vec<Vec<(&str, &[String])>> = saved
+        .tabs
+        .iter()
+        .map(|tab| {
+            tab.panes
+                .iter()
+                .map(|pane| (pane.uri.as_str(), pane.history.as_slice()))
+                .collect()
+        })
+        .collect();
+    let left_history = [fixture.uri(), documents.clone()];
+    let right_history = [documents.clone(), fixture.uri()];
+    assert_eq!(
+        saved_panes,
+        [
+            vec![(documents.as_str(), &left_history[..])],
+            vec![(fixture.uri().as_str(), &right_history[..])],
+        ],
+        "the left pane's tab, then the right pane's, each with its Back history"
+    );
+    assert_eq!(saved.active_tab, 1);
+    let restored = crate::window::BrowserWindow::new(
+        &crate::test_support::harness::application(),
+        test.window.context(),
+    );
+    restored.restore_session(&saved_split);
+    assert_eq!(restored.tab_count(), 2, "a restored split tab is two tabs");
+    assert_eq!(restored.beside_uri(), None);
+    assert_eq!(restored.current_uri(), Some(fixture.uri()));
+    restored.destroy();
+    test.activate("split-view", None);
+    settle();
+    assert_eq!(test.window.beside_uri(), None, "Split view no longer splits");
+    let split_state = test.window.window_action_state(WindowAction::SplitView);
+    assert_eq!(split_state.and_then(|state| state.get::<bool>()), Some(false));
 }
 
 /// A split tab moved to a new window, or into another window, takes both
