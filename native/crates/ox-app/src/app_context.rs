@@ -451,6 +451,24 @@ impl AppContext {
         self.change_settings(change, reply);
     }
 
+    /// Turns Pure Windows mode on or off off the main thread, working out
+    /// its change from the settings as the file holds them once every
+    /// earlier change is saved. Once saved, every window draws the theme
+    /// it set; `reply` hears the outcome.
+    pub(crate) fn set_windows_mode(&self, on: bool, reply: impl FnOnce(Result<(), SettingsError>) + 'static) {
+        let change: Change =
+            Box::new(move |settings: &mut Settings| settings.set_windows_mode(on).map(|_| ()));
+        let context = self.downgrade();
+        self.change_settings(change, move |result| {
+            if let (Ok(()), Some(context)) = (&result, context.upgrade()) {
+                context
+                    .skin()
+                    .set_theme(context.settings_data().preferences.theme);
+            }
+            reply(result);
+        });
+    }
+
     /// Replaces the settings with those of the settings file `text`
     /// (Settings > General > Import settings…) off the main thread.
     /// Once saved, every window shows them: the theme, the font and the

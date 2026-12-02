@@ -386,7 +386,8 @@ pub(crate) fn draws(icon: Icon, spot: Spot) -> bool {
     path_of(icon, spot).is_some_and(|path| bytes_of(&path).is_some())
 }
 
-/// The bytes of the picture at `path`, read once.
+/// The bytes of the picture at `path`, read once; `None` when they are
+/// not a picture GTK draws.
 fn bytes_of(path: &Path) -> Option<glib::Bytes> {
     // A picture is a few kilobytes; one larger than this is not one.
     const LARGEST: u64 = 256 * 1024;
@@ -397,9 +398,20 @@ fn bytes_of(path: &Path) -> Option<glib::Bytes> {
         .ok()
         .filter(|meta| meta.is_file() && meta.len() <= LARGEST)
         .and_then(|_| std::fs::read(path).ok())
-        .map(glib::Bytes::from_owned);
+        .map(glib::Bytes::from_owned)
+        .filter(drawable);
     STATE.with_borrow_mut(|state| state.read.insert(path.to_path_buf(), read.clone()));
     read
+}
+
+/// Whether `bytes` are a picture GTK draws, so a damaged one counts as
+/// missing everywhere: the glyph it would replace is drawn, with its
+/// accent.
+fn drawable(bytes: &glib::Bytes) -> bool {
+    std::str::from_utf8(bytes)
+        .ok()
+        .and_then(|svg| padded_svg(svg, 16, 16, 16))
+        .is_some_and(|svg| gdk::Texture::from_bytes(&glib::Bytes::from_owned(svg.into_bytes())).is_ok())
 }
 
 /// The picture of `icon` in `spot`, `pixels` logical pixels square at

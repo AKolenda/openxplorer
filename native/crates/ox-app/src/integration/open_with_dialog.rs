@@ -8,7 +8,8 @@
 //! for the item's type, then "More apps", an expander that lists every
 //! other installed application (OPEN-011's "Show all installed
 //! applications", open for folders). "Find an application" filters all of
-//! them by name (OPEN-011). "Just once" opens the item with the chosen
+//! them by name (OPEN-011); Settings > Default apps > "Show a search field
+//! in Open with" off leaves it out, as Windows' dialog has none. "Just once" opens the item with the chosen
 //! application, as does double-clicking it; "Always" also makes it the
 //! default for the file's type (OPEN-012) and is never offered for folders.
 //! Nothing changes a default otherwise.
@@ -203,6 +204,9 @@ mod imp {
         pub(super) launcher: OnceCell<Launcher>,
         /// Shows the result in the window.
         pub(super) report: OnceCell<Report>,
+        /// A command that ran is not reported, as Settings > Appearance >
+        /// "Confirm finished actions with a short message" off asks.
+        pub(super) quiet_on_success: Cell<bool>,
         /// The dialog changes the default of the file's type (Properties'
         /// Change...) instead of opening the file; told the new default.
         pub(super) default_changed: OnceCell<DefaultChanged>,
@@ -338,6 +342,16 @@ impl OpenWithDialog {
         imp.always_button.remove_css_class("bordered");
         imp.always_button.add_css_class("accent");
         dialog.present_listing(subject, Box::new(report))
+    }
+
+    /// Follows the window's `preferences`: "Show a search field in Open
+    /// with" shows or hides "Find an application", and "Confirm finished
+    /// actions with a short message" says whether a command that ran is
+    /// reported.
+    pub(crate) fn follow_preferences(&self, preferences: &ox_core::settings::Preferences) {
+        let imp = self.imp();
+        imp.filter_entry.set_visible(preferences.open_with_search_field);
+        imp.quiet_on_success.set(!preferences.confirm_finished_actions);
     }
 
     /// A dialog over `parent` headed for `subject`.
@@ -900,7 +914,8 @@ impl OpenWithDialog {
                     .and_then(|prepared| run_custom_command(&command, &prepared));
                 match ran {
                     Ok(()) => {
-                        if let Some(report) = dialog.imp().report.get() {
+                        let report = dialog.imp().report.get();
+                        if let Some(report) = report.filter(|_| !dialog.imp().quiet_on_success.get()) {
                             report(ox_core::i18n::gettext_static("Ran the command."));
                         }
                         dialog.close();
@@ -998,6 +1013,11 @@ impl OpenWithDialog {
     /// Types `text` into "Find an application".
     pub(crate) fn type_filter(&self, text: &str) {
         self.imp().filter_entry.set_text(text);
+    }
+
+    /// Whether "Find an application" shows.
+    pub(crate) fn shows_filter(&self) -> bool {
+        WidgetExt::is_visible(&*self.imp().filter_entry)
     }
 
     /// Whether Always shows, and Just once and Always are enabled.

@@ -19,7 +19,7 @@
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use gtk::{gdk, glib, graphene};
+use gtk::{gdk, gio, glib, graphene};
 use ox_core::location::{
     is_device_location, is_remote_location, is_smb_location, is_smb_server, is_smb_share_root,
     RECENT_LOCATIONS_URI, RECENT_URI, TRASH_URI,
@@ -63,6 +63,10 @@ pub(super) enum PlaceMenu {
     SavedShare {
         /// The saved share.
         uri: String,
+        /// The root of the mount that serves it while it is connected,
+        /// which Disconnect ends: the window finds it as the menu opens
+        /// ([`popup_place_menu_in`]).
+        mount: Option<String>,
     },
     /// The sidebar's Recycle Bin (Dolphin's Trash place, SIDE-025).
     RecycleBin {
@@ -111,16 +115,21 @@ pub(super) fn removal_action(removal: Removal) -> WindowAction {
     }
 }
 
-/// Disconnect, Eject and Safely remove, as `controls` allow them.
-fn removal_items(uri: &str, kind: VolumeKind, controls: MountControls) -> Vec<MenuEntry> {
-    let removals = Removal::offered(controls).into_iter();
-    let items = removals.map(|removal| {
-        item(
-            removal.label(kind),
-            Icon::ArrowEject,
-            removal_action(removal),
-            uri,
-        )
+/// Disconnect, Eject and Safely remove, as `controls` allow them. Without
+/// the app's own commands (`own_commands`) there is no Safely remove, as
+/// Windows has it in the notification area only: a drive that can also
+/// be ejected keeps Eject, and one that can only be powered off offers
+/// that as Eject, as Windows' Eject of a USB disk does.
+fn removal_items(uri: &str, kind: VolumeKind, controls: MountControls, own_commands: bool) -> Vec<MenuEntry> {
+    let offered = Removal::offered(controls);
+    let has_eject = offered.contains(&Removal::Eject);
+    let items = offered.into_iter().filter_map(|removal| {
+        let label = match removal {
+            Removal::SafelyRemove if !own_commands && has_eject => return None,
+            Removal::SafelyRemove if !own_commands => Removal::Eject.label(kind),
+            _ => removal.label(kind),
+        };
+        Some(item(label, Icon::ArrowEject, removal_action(removal), uri))
     });
     items.collect()
 }
@@ -252,7 +261,8 @@ fn drive_pin_item(uri: &str, pinned: bool) -> MenuEntry {
 ///
 /// The classic menu ("Show more options") lists every item: the same, then
 /// Open in Terminal and "Cache this folder for search" (`driveMenu`), Open
-/// in Disks, and Copy and Rename as rows.
+/// in Disks, and Copy and Rename as rows. Without the app's own commands
+/// (CMD-041) it has no cache item, Open in Disks or Safely remove.
 fn drive_menu(
     uri: &str,
     kind: VolumeKind,
@@ -290,7 +300,7 @@ fn drive_menu(
             uri,
         )
     });
-    let removals = removal_items(uri, kind, controls);
+    let removals = removal_items(uri, kind, controls, facts.own_commands);
     let properties: MenuEntry = MenuItem::with_text_target(
         &ox_core::i18n::gettext("Properties"),
         Icon::Wrench,
@@ -310,13 +320,14 @@ fn drive_menu(
         MenuStyle::Classic => {
             entries.push(drive_pin_item(uri, facts.pinned));
             entries.push(terminal_item(uri));
-            if !is_device_location(uri) {
+            if !is_device_location(uri) && facts.own_commands {
                 entries.extend(cache_entries(uri, facts.caching));
             }
             let mut drive_tools: Vec<MenuEntry> = format.into_iter().collect();
-            drive_tools.extend(disks_items(uri, controls).into_iter().filter(|entry| {
+            let disks = disks_items(uri, controls).into_iter().filter(|entry| {
                 !matches!(entry, MenuEntry::Item(item) if item.label == ox_core::i18n::gettext_static("Format…"))
-            }));
+            });
+            drive_tools.extend(disks.filter(|_| facts.own_commands));
             drive_tools.extend(removals);
             if !drive_tools.is_empty() {
                 entries.push(MenuEntry::Divider);
@@ -340,8 +351,8 @@ fn drive_menu(
 ///
 /// The classic menu ("Show more options") is the pin's whole menu, with
 /// the app's own items Windows does not list (Open folder with…, "Cache
-/// this folder for search", Sign out of server…, Edit…, Previous
-/// versions) and Copy as a row.
+/// this folder for search", Sign out of server…, Edit…), unless the menus
+/// list Windows' commands only, and Copy as a row.
 fn quick_access_pin_menu(
     uri: &str,
     editable: bool,
@@ -382,7 +393,7 @@ fn quick_access_pin_menu(
             (entries, copy)
         }
         MenuStyle::Classic => {
-            let mut entries = pin_menu(uri, facts.caching, editable);
+            let mut entries = pin_menu(uri, facts, editable);
             if !copy.is_empty() {
                 entries.push(MenuEntry::Divider);
                 entries.extend(copy.into_iter().map(MenuEntry::from));
@@ -396,8 +407,9 @@ fn quick_access_pin_menu(
 /// Unpin while `pinned`), Open in Terminal, the cache item,
 /// keeping or removing a share, Sign out for SMB, Disconnect for a
 /// connected SFTP, FTP, WebDAV or NFS place, and Properties of a mount or
-/// a connected share.
-fn network_entries(location: &NetworkLocation, caching: Option<Caching>, pinned: bool) -> Vec<MenuEntry> {
+/// a connected share. Without the app's own commands (CMD-041) it has no
+/// cache item, Keep in Network or Sign out of server….
+fn network_entries(location: &NetworkLocation, facts: PlaceFacts) -> Vec<MenuEntry> {
     let uri = location.uri.as_str();
     let mut entries = vec![
         item(
@@ -422,10 +434,12 @@ fn network_entries(location: &NetworkLocation, caching: Option<Caching>, pinned:
     // A computer's Pin to Quick access, as Windows 11's (checked on build
     // 26200); Windows' Create shortcut is not offered yet.
     if location.kind == NetworkKind::Server {
-        entries.push(drive_pin_item(uri, pinned));
+        entries.push(drive_pin_item(uri, facts.pinned));
     }
     entries.push(terminal_item(uri));
-    entries.extend(cache_entries(uri, caching));
+    if facts.own_commands {
+        entries.extend(cache_entries(uri, facts.caching));
+    }
     let is_smb = is_smb_location(uri);
     let is_remote = is_remote_location(uri);
     let is_share = (is_smb || is_remote) && !is_smb_server(uri) && location.kind != NetworkKind::Server;
@@ -436,7 +450,9 @@ fn network_entries(location: &NetworkLocation, caching: Option<Caching>, pinned:
             WindowAction::RemoveSavedLocation,
             uri,
         ));
-    } else if is_share {
+    } else if is_share && facts.own_commands {
+        // Keeping a browsed share is the app's own (CMD-041): Windows keeps
+        // a share with Map network drive.
         entries.push(item(
             ox_core::i18n::gettext_static("Keep in Network"),
             Icon::Pin,
@@ -444,7 +460,7 @@ fn network_entries(location: &NetworkLocation, caching: Option<Caching>, pinned:
             uri,
         ));
     }
-    if is_smb {
+    if is_smb && facts.own_commands {
         entries.push(item(
             ox_core::i18n::gettext_static("Sign out of server…"),
             Icon::ArrowEject,
@@ -571,12 +587,29 @@ fn recent_locations_entries() -> Vec<MenuEntry> {
 }
 
 /// What a place's menu shows besides the place itself.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) struct PlaceFacts {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::window) struct PlaceFacts {
     /// Whether the place is cached for search; `None` where it cannot be.
     pub caching: Option<Caching>,
     /// Whether the place is pinned to Quick access.
     pub pinned: bool,
+    /// The menus list the app's own commands beside Windows 11's (the
+    /// Settings switch `ownMenuCommands`, CMD-041). Off, a place's menu
+    /// has no "Cache this folder for search", Sign out of server…, Open
+    /// in Disks, Safely remove, Open folder with… or Edit….
+    pub own_commands: bool,
+}
+
+impl Default for PlaceFacts {
+    /// Not cached, not pinned, with the app's own commands, as the menus
+    /// are by default.
+    fn default() -> Self {
+        Self {
+            caching: None,
+            pinned: false,
+            own_commands: true,
+        }
+    }
 }
 
 impl PlaceMenu {
@@ -594,10 +627,8 @@ impl PlaceMenu {
                 favorite,
                 recent,
             } => super::home_page::file_menu(uri, *favorite, *recent, style),
-            PlaceMenu::Network(location) => {
-                (network_entries(location, facts.caching, facts.pinned), Vec::new())
-            }
-            _ => (self.entries(facts.caching), Vec::new()),
+            PlaceMenu::Network(location) => (network_entries(location, facts), Vec::new()),
+            _ => (self.entries(facts), Vec::new()),
         }
     }
 
@@ -605,7 +636,7 @@ impl PlaceMenu {
     fn location(&self) -> Option<&str> {
         match self {
             PlaceMenu::Drive { uri, .. }
-            | PlaceMenu::SavedShare { uri }
+            | PlaceMenu::SavedShare { uri, .. }
             | PlaceMenu::QuickAccessPin { uri, .. } => Some(uri),
             PlaceMenu::Network(location) => Some(&location.uri),
             PlaceMenu::Volume { .. }
@@ -616,14 +647,15 @@ impl PlaceMenu {
         }
     }
 
-    /// The menu's lines, with the cache item as `caching` says: `None`
-    /// where the place cannot be indexed.
-    pub(super) fn entries(&self, caching: Option<Caching>) -> Vec<MenuEntry> {
+    /// The menu's lines, with the cache item as `facts.caching` says:
+    /// `None` where the place cannot be indexed.
+    pub(super) fn entries(&self, facts: PlaceFacts) -> Vec<MenuEntry> {
+        let caching = facts.caching;
         match self {
             PlaceMenu::Drive { uri, kind, controls } => {
                 let facts = PlaceFacts {
-                    caching,
                     pinned: false,
+                    ..facts
                 };
                 drive_menu(uri, *kind, *controls, facts, MenuStyle::Classic).0
             }
@@ -633,17 +665,23 @@ impl PlaceMenu {
                 WindowAction::MountVolume,
                 id,
             )],
-            PlaceMenu::Network(location) => network_entries(location, caching, false),
+            PlaceMenu::Network(location) => network_entries(
+                location,
+                PlaceFacts {
+                    pinned: false,
+                    ..facts
+                },
+            ),
             PlaceMenu::RecycleBin { has_items } => recycle_bin_entries(*has_items),
             PlaceMenu::RecentFiles => recent_files_entries(),
             PlaceMenu::RecentLocations => recent_locations_entries(),
-            PlaceMenu::QuickAccessPin { uri, editable } => pin_menu(uri, caching, *editable),
+            PlaceMenu::QuickAccessPin { uri, editable } => pin_menu(uri, facts, *editable),
             PlaceMenu::HomeFile {
                 uri,
                 favorite,
                 recent,
             } => super::home_page::file_menu(uri, *favorite, *recent, MenuStyle::Classic).0,
-            PlaceMenu::SavedShare { uri } => {
+            PlaceMenu::SavedShare { uri, mount } => {
                 let mut entries = vec![
                     item(
                         ox_core::i18n::gettext_static("Open"),
@@ -658,19 +696,32 @@ impl PlaceMenu {
                         uri,
                     ),
                 ];
-                entries.extend(cache_entries(uri, caching));
+                if facts.own_commands {
+                    entries.extend(cache_entries(uri, caching));
+                }
                 entries.push(item(
                     ox_core::i18n::gettext_static("Remove saved location"),
                     Icon::Pin,
                     WindowAction::RemoveSavedLocation,
                     uri,
                 ));
-                entries.push(item(
-                    ox_core::i18n::gettext_static("Sign out of server…"),
-                    Icon::ArrowEject,
-                    WindowAction::SignOut,
-                    uri,
-                ));
+                if facts.own_commands {
+                    entries.push(item(
+                        ox_core::i18n::gettext_static("Sign out of server…"),
+                        Icon::ArrowEject,
+                        WindowAction::SignOut,
+                        uri,
+                    ));
+                } else if let Some(mount) = mount {
+                    // Without Sign out, a connected share is ended as
+                    // Windows' mapped drive menu ends it (CMD-041).
+                    entries.push(item(
+                        ox_core::i18n::gettext_static("Disconnect"),
+                        Icon::ArrowEject,
+                        WindowAction::Disconnect,
+                        mount,
+                    ));
+                }
                 entries
             }
         }
@@ -747,6 +798,14 @@ pub(super) fn popup_place_menu_in(
             },
             Some(window),
         ) => window.home_recent_menu(uri, *favorite, style),
+        // A saved share's card ends its mount with Disconnect.
+        (PlaceMenu::SavedShare { uri, .. }, Some(window)) => {
+            let share = PlaceMenu::SavedShare {
+                uri: uri.clone(),
+                mount: mount_serving(&window, uri),
+            };
+            share.styled(facts_in(menu, owner), style)
+        }
         _ => menu.styled(facts_in(menu, owner), style),
     };
     if entries.is_empty() {
@@ -875,8 +934,23 @@ pub(super) fn caching_in(menu: &PlaceMenu, widget: &impl IsA<gtk::Widget>) -> Op
     window.caching_of(menu.location()?)
 }
 
+/// The root of the network mount that serves `uri`, among those "Disconnect
+/// network drive" lists, or `None` while no mount does: the deepest one,
+/// when mounts nest.
+fn mount_serving(window: &BrowserWindow, uri: &str) -> Option<String> {
+    let share = gio::File::for_uri(uri);
+    let roots = window.network_drives().into_iter().map(|drive| drive.uri);
+    roots
+        .filter(|root| {
+            let root = gio::File::for_uri(root);
+            share.equal(&root) || share.has_prefix(&root)
+        })
+        .max_by_key(String::len)
+}
+
 /// What the window of `widget` knows of the place of `menu`: whether it
-/// is cached for search and whether it is pinned to Quick access.
+/// is cached for search, whether it is pinned to Quick access and whether
+/// the menus list the app's own commands.
 pub(super) fn facts_in(menu: &PlaceMenu, widget: &impl IsA<gtk::Widget>) -> PlaceFacts {
     let window = widget.root().and_downcast::<BrowserWindow>();
     let pinned = window
@@ -886,6 +960,7 @@ pub(super) fn facts_in(menu: &PlaceMenu, widget: &impl IsA<gtk::Widget>) -> Plac
     PlaceFacts {
         caching: caching_in(menu, widget),
         pinned,
+        own_commands: window.as_ref().is_none_or(BrowserWindow::own_menu_commands),
     }
 }
 

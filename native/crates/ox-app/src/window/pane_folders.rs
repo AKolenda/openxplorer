@@ -414,6 +414,8 @@ async fn read_folders(
         match result {
             Ok(()) => {
                 let mut nodes = rows.take();
+                // The first folders by name, not the first the drive lists.
+                nodes.sort_by_cached_key(|node| node.name.to_lowercase());
                 let more = nodes.len() > MAX_FOLDERS;
                 nodes.truncate(MAX_FOLDERS);
                 return Some(Some((nodes, more)));

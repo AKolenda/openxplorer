@@ -408,7 +408,7 @@ impl BrowserWindow {
             }
         };
         spawn_program(&command, &folder, sandbox).map_err(|error| error.to_string())?;
-        self.show_message(&ox_core::i18n::format_message(
+        self.show_info(&ox_core::i18n::format_message(
             "Opened {len} item(s) with {name}.",
             &[("len", &items.len().to_string()), ("name", &program.name)],
         ));

@@ -5,8 +5,8 @@
 //! `setup()` and `openNewMenu` of `v2.0.0:desktop/ui/app.js`, in the same order:
 //! New ▾ │ Cut, Copy, Paste, Rename, Share, Delete │ Sort ▾,
 //! View ▾, See more ("…"), then at the right Update while a release waits
-//! (unless Settings › About › "Show the Update button in the command
-//! bar" is off), Settings
+//! (unless Settings › About › "Show update notices in the window" is
+//! off), Settings
 //! and the Details toggle; the appearance toggle there is hidden,
 //! as Settings › Appearance chooses the theme. Every control runs a window or application
 //! action. New is disabled where nothing can be created, and Delete is named
@@ -43,7 +43,7 @@ use menus::{appearance_items, more_menu};
 pub(super) use menus::{disconnect_network_drive, FolderPin, MoreMenuState, MorePlace, NetworkDrive};
 pub(super) use menus::{
     gallery_view_menu, group_by_menu, new_menu, search_options_menu, sort_menu, this_pc_group_by_menu,
-    this_pc_sort_menu, view_glyph, view_glyph_size, view_menu,
+    this_pc_sort_menu, view_glyph, view_glyph_size, view_menu, MenuExtras,
 };
 use overflow::OverflowLayout;
 
@@ -157,13 +157,19 @@ impl OverflowEntry {
     /// An item that opens what `menu` lists now beside "…", enabled while
     /// its first item's action is.
     fn submenu(label: String, glyph: Icon, menu: MenuPopover) -> Self {
+        Self::submenu_drawn(label, move || glyph, menu)
+    }
+
+    /// A [`Self::submenu`] drawn with the glyph `glyph` gives as the menu
+    /// is built, as View's follows the view on screen.
+    fn submenu_drawn(label: String, glyph: impl Fn() -> Icon + 'static, menu: MenuPopover) -> Self {
         Self(std::rc::Rc::new(move || {
             let entries = menu.entries();
             let action = menu.items().first().map_or(
                 super::menu_popover::MenuAction::Window(WindowAction::View),
                 |item| item.action,
             );
-            MenuItem::submenu(&label, glyph, action, entries).into()
+            MenuItem::submenu(&label, glyph(), action, entries).into()
         }))
     }
 
@@ -242,8 +248,13 @@ mod imp {
         pub(super) view_popover: OnceCell<crate::window::menu_popover::MenuPopover>,
         /// The View button's glyph, which shows the view on screen.
         pub(super) view_glyph: OnceCell<gtk::Image>,
+        /// The glyph View shows now, which "…" shows View with too; `None`
+        /// before a view was shown (the grid).
+        pub(super) view_icon: Cell<Option<crate::icons::Icon>>,
         /// Whether View shows Gallery's menu now.
         pub(super) gallery_menus: Cell<bool>,
+        /// The app's own items Sort and View list now, as Settings chose.
+        pub(super) menu_extras: Cell<super::MenuExtras>,
         /// Home's Filter ▾, shown only on Home (HOME-038).
         pub(super) home_filter: OnceCell<gtk::MenuButton>,
         /// Whether the bar shows Home's commands now: Filter, Sort grayed.
@@ -389,7 +400,7 @@ impl CommandBar {
             &ox_core::i18n::gettext("Sort"),
             Icon::ArrowSort,
             "sort-command",
-            sort_menu(),
+            sort_menu(imp.menu_extras.get()),
         );
         self.offer_menu_in_more(&sort, &ox_core::i18n::gettext("Sort"), Icon::ArrowSort);
         group.append(&sort);
@@ -400,9 +411,18 @@ impl CommandBar {
             &ox_core::i18n::gettext("View"),
             Icon::Grid,
             "view-command",
-            view_menu(),
+            view_menu(imp.menu_extras.get()),
         );
-        self.offer_menu_in_more(&view, &ox_core::i18n::gettext("View"), Icon::Grid);
+        if let Some(menu) = view.popover().and_downcast::<MenuPopover>() {
+            let bar = self.downgrade();
+            let glyph = move || {
+                bar.upgrade()
+                    .and_then(|bar| bar.imp().view_icon.get())
+                    .unwrap_or(Icon::Grid)
+            };
+            let entry = OverflowEntry::submenu_drawn(ox_core::i18n::gettext("View"), glyph, menu);
+            self.offer_in_more(&view, entry);
+        }
         if let Some(glyph) = view
             .child()
             .and_then(|content| content.first_child())
@@ -693,6 +713,17 @@ impl CommandBar {
         WindowAction::Settings.assign_to(settings);
     }
 
+    /// Shows the gear, or hides it as Windows 11's command bar has none.
+    pub(super) fn show_settings_button(&self, shown: bool) {
+        self.imp().settings_button.set_visible(shown);
+    }
+
+    /// Whether the gear shows, for tests.
+    #[cfg(test)]
+    pub(super) fn shows_settings_button(&self) -> bool {
+        self.imp().settings_button.is_visible()
+    }
+
     /// The pane glyph and the `win.details-pane` toggle; a compact window
     /// hides the button.
     fn finish_details_toggle(&self) {
@@ -972,14 +1003,35 @@ impl CommandBar {
             view.set_entries(if in_gallery {
                 gallery_view_menu()
             } else {
-                view_menu()
+                view_menu(imp.menu_extras.get())
             });
+        }
+    }
+
+    /// Lists in Sort and View the app's own items `extras` asks for, as
+    /// Settings chose them.
+    pub(super) fn follow_menu_extras(&self, extras: MenuExtras) {
+        let imp = self.imp();
+        if imp.menu_extras.replace(extras) == extras {
+            return;
+        }
+        let sort = imp.sort_button.get().and_then(gtk::MenuButton::popover);
+        if let Some(sort) = sort.and_downcast::<MenuPopover>() {
+            sort.set_entries(if imp.this_pc_menus.get() {
+                this_pc_sort_menu()
+            } else {
+                sort_menu(extras)
+            });
+        }
+        if let Some(view) = imp.view_popover.get().filter(|_| !imp.gallery_menus.get()) {
+            view.set_entries(view_menu(extras));
         }
     }
 
     /// Shows `view`'s glyph on the View button, as Windows 11 shows the
     /// view on screen there: lines in Details, the grid in Small icons.
     pub(crate) fn show_view(&self, view: crate::window::folder_pane::FolderView) {
+        self.imp().view_icon.set(Some(view_glyph(view)));
         if let Some(glyph) = self.imp().view_glyph.get() {
             icons::set_icon(glyph, view_glyph(view), view_glyph_size(view));
         }
@@ -1001,7 +1053,7 @@ impl CommandBar {
             popover.set_entries(if on_this_pc {
                 this_pc_sort_menu()
             } else {
-                sort_menu()
+                sort_menu(imp.menu_extras.get())
             });
         }
     }
@@ -1144,7 +1196,7 @@ impl SearchCommands {
             &label,
             Icon::SearchSettings,
             "search-options-command",
-            search_options_menu(),
+            search_options_menu(false),
         );
         name_menu_button(&options, &label);
         options.set_visible(false);

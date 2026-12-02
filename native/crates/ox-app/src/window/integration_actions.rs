@@ -25,7 +25,7 @@ use super::ButtonStyle;
 use crate::dialog::Dialog;
 use crate::integration::{self, OpenWithDialog, OpenWithSubject, Tool};
 use crate::locations::Page;
-use crate::update::{UpdateDialog, Updates};
+use crate::update::{UpdateDialog, UpdateState, Updates};
 
 /// Starts an application with a launch context: [`integration::launch`],
 /// or a recorder in tests, which must never start a real application.
@@ -239,7 +239,8 @@ impl BrowserWindow {
             let Some(parent) = parent.upgrade() else {
                 return;
             };
-            OpenWithDialog::present_to_change_default(&parent, subject, window.reporter(), changed);
+            OpenWithDialog::present_to_change_default(&parent, subject, window.reporter(), changed)
+                .follow_preferences(&window.context().settings_data().preferences);
         });
     }
 
@@ -258,7 +259,8 @@ impl BrowserWindow {
             let Some(parent) = parent.upgrade() else {
                 return;
             };
-            OpenWithDialog::present_for(&parent, subject, window.application_launcher(), window.reporter());
+            OpenWithDialog::present_for(&parent, subject, window.application_launcher(), window.reporter())
+                .follow_preferences(&window.context().settings_data().preferences);
         });
     }
 
@@ -424,9 +426,10 @@ impl BrowserWindow {
             #[weak(rename_to = window)]
             self,
             async move {
-                let opened = integration::open_terminal(uri, &settings_directory, sandbox).await;
-                let message = opened.unwrap_or_else(|error| error.to_string());
-                window.show_message(&message);
+                match integration::open_terminal(uri, &settings_directory, sandbox).await {
+                    Ok(message) => window.show_info(&message),
+                    Err(error) => window.show_message(&error.to_string()),
+                }
             }
         ));
     }
@@ -507,8 +510,8 @@ impl BrowserWindow {
     }
 
     /// Shows the application's updates in this window: the command bar's
-    /// Update (unless Settings › About turns it off), the status bar's
-    /// notice, the notice the daily check pops up, and the lock while an
+    /// Update, the status bar's notice and the notice the daily check pops
+    /// up (unless Settings › About turns them off), and the lock while an
     /// update installs (UPD-005).
     fn follow_updates(&self) {
         let updates = self.context().updates();
@@ -538,31 +541,43 @@ impl BrowserWindow {
 
     fn show_update_state(&self, updates: &Updates) {
         let state = updates.state();
-        self.show_command_bar_update();
-        self.status_bar().show_update_notice(&state);
-        self.imp().update_notice.show_update(updates.notice());
-        // The update notice takes the star prompt's place; the prompt
-        // asks again next session.
-        if self.imp().update_notice.is_visible() {
-            self.star_prompt().set_visible(false);
-        }
+        self.show_update_notices();
         // Nothing in any window works while the package manager runs;
         // the Software updates dialog stays usable.
         self.set_sensitive(!state.is_installing());
     }
 
-    /// The command bar's Update, "Update" or "Restart", while Settings ›
-    /// About › "Show the Update button in the command bar" is on, as it is
-    /// by default; the status bar's Update available shows either way.
-    /// While Folder Options hides the status bar, the command bar shows it
-    /// whatever the setting, so the window keeps a way to the update.
-    pub(super) fn show_command_bar_update(&self) {
-        let state = self.context().updates().state();
-        let preferences = self.context().settings_data().preferences;
-        let shown = preferences.show_update_button || preferences.hide_status_bar;
+    /// What a check found that needs the user, while Settings › About ›
+    /// "Show update notices in the window" is on, as it is by default: the
+    /// command bar's Update, "Update" or "Restart", the status bar's Update
+    /// available and the notice the daily check pops up at the top right.
+    /// Off, as Windows 11 File Explorer has no update notices, none of
+    /// them shows; the checks still run, and Settings › About says what
+    /// they found.
+    pub(super) fn show_update_notices(&self) {
+        let updates = self.context().updates();
+        let state = updates.state();
+        let shown = self.context().settings_data().preferences.show_update_button;
         let label = state.command_bar_label().filter(|_| shown);
         let notice = state.status_bar_notice();
         self.command_bar().show_update(label, notice.as_deref());
+        let bar_state = if shown { state } else { UpdateState::default() };
+        self.status_bar().show_update_notice(&bar_state);
+        self.imp()
+            .update_notice
+            .show_update(updates.notice().filter(|_| shown));
+        // The update notice takes the star prompt's place; the prompt
+        // asks again next session.
+        if self.imp().update_notice.is_visible() {
+            self.star_prompt().set_visible(false);
+        }
+    }
+
+    /// Shows the command bar's Settings gear while Settings › Appearance
+    /// leaves it on, as it is by default; off, "…" lists Settings instead.
+    pub(super) fn follow_settings_button_preference(&self) {
+        let shown = self.context().settings_data().preferences.show_settings_button;
+        self.command_bar().show_settings_button(shown);
     }
 
     /// Later on the update notice: closes it in every window and keeps

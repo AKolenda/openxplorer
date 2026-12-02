@@ -43,13 +43,14 @@ pub enum FontError {
 }
 
 impl FontError {
-    /// What went wrong, in words a settings row can show.
+    /// What went wrong, in words a settings row can show once it has
+    /// translated them.
     pub const fn message(self) -> &'static str {
         match self {
-            FontError::TooLarge => "the font is too large",
-            FontError::NotTrueType => "the file is not a TrueType font",
-            FontError::Damaged => "the font is damaged",
-            FontError::OverLimit => "the font holds more than OpenXplorer reads",
+            FontError::TooLarge => crate::i18n::message_id("the font is too large"),
+            FontError::NotTrueType => crate::i18n::message_id("the file is not a TrueType font"),
+            FontError::Damaged => crate::i18n::message_id("the font is damaged"),
+            FontError::OverLimit => crate::i18n::message_id("the font holds more than OpenXplorer reads"),
         }
     }
 }

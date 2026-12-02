@@ -54,7 +54,7 @@ use gtk::{gdk, glib};
 
 pub(crate) use art::{Art, Connection, Medium, Storage};
 pub(crate) use art_image::ArtImage;
-pub(crate) use emblem::Emblems;
+pub(crate) use emblem::{follow_lock_emblems, Emblems};
 pub(crate) use file_type::FileType;
 pub(crate) use icon::Icon;
 pub(crate) use tint::{stylesheet as tint_stylesheet, Tint};
@@ -206,30 +206,64 @@ pub(crate) fn accented_image(icon: Icon, size: i32) -> gtk::Widget {
     clip.set_margin_start(x);
     clip.set_margin_top(y);
     overlay.add_overlay(&clip);
-    // Windows Explorer's own picture has its accent part already.
-    let accent_shown = move |clip: &accent_clip::AccentClip| {
-        clip.set_visible(
-            user_glyphs::draws_from_font(icon, size)
-                && !explorer_icons::draws(icon, explorer_icons::Spot::Command),
-        );
-    };
-    let shown = clip.downgrade();
-    user_glyphs::follow_status(move |_| {
-        let Some(clip) = shown.upgrade() else {
-            return false;
-        };
-        accent_shown(&clip);
-        true
-    });
-    let shown = clip.downgrade();
-    explorer_icons::follow_status(move |_| {
-        let Some(clip) = shown.upgrade() else {
-            return false;
-        };
-        accent_shown(&clip);
-        true
-    });
+    follow_accent(&clip, icon, size);
     overlay.upcast()
+}
+
+thread_local! {
+    /// The accent parts [`accented_image`] made that are still around,
+    /// with the icon and size each shows.
+    static ACCENT_CLIPS: RefCell<Vec<(glib::WeakRef<accent_clip::AccentClip>, Icon, i32)>> =
+        const { RefCell::new(Vec::new()) };
+    /// Whether [`show_accents`] follows the symbol font and the Explorer
+    /// icons folder yet.
+    static ACCENTS_FOLLOW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Shows `clip`, the accent part of `icon` at `size`, while the symbol
+/// font draws it and the Explorer icons folder does not (Windows
+/// Explorer's own picture has its accent part already), now and after
+/// either changes. One follower of each serves every clip, so menus built
+/// again and again add none.
+fn follow_accent(clip: &accent_clip::AccentClip, icon: Icon, size: i32) {
+    show_accent(clip, icon, size);
+    ACCENT_CLIPS.with_borrow_mut(|clips| {
+        clips.retain(|(clip, _, _)| clip.upgrade().is_some());
+        clips.push((clip.downgrade(), icon, size));
+    });
+    if !ACCENTS_FOLLOW.replace(true) {
+        user_glyphs::follow_status(|_| {
+            show_accents();
+            true
+        });
+        explorer_icons::follow_status(|_| {
+            show_accents();
+            true
+        });
+    }
+}
+
+/// Shows or hides every accent part as [`follow_accent`] says, forgetting
+/// those that are gone.
+fn show_accents() {
+    let clips: Vec<_> = ACCENT_CLIPS.with_borrow_mut(|clips| {
+        clips.retain(|(clip, _, _)| clip.upgrade().is_some());
+        clips
+            .iter()
+            .filter_map(|(clip, icon, size)| Some((clip.upgrade()?, *icon, *size)))
+            .collect()
+    });
+    for (clip, icon, size) in clips {
+        show_accent(&clip, icon, size);
+    }
+}
+
+/// Shows `clip`, the accent part of `icon` at `size`, or hides it.
+fn show_accent(clip: &accent_clip::AccentClip, icon: Icon, size: i32) {
+    clip.set_visible(
+        user_glyphs::draws_from_font(icon, size)
+            && !explorer_icons::draws(icon, explorer_icons::Spot::Command),
+    );
 }
 
 /// `base`, an image of a 20-unit Fluent icon `size` pixels square, under

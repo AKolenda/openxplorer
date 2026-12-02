@@ -282,9 +282,11 @@ pub(in crate::window) fn place_entry(place: &Place, locations: &LocationContext)
     }
 }
 
-fn saved_search_entry(search: &SavedSearch, locations: &LocationContext) -> SidebarEntry {
+/// The row of a saved search, in `section`: Saved searches, or Quick
+/// access among the pinned folders, where Windows 11 pins a search.
+fn saved_search_entry(search: &SavedSearch, section: Section, locations: &LocationContext) -> SidebarEntry {
     SidebarEntry {
-        section: Section::SavedSearches,
+        section,
         level: RowLevel::Place,
         label: search.label.clone(),
         icon: Art::Glyph(Icon::Search),
@@ -488,13 +490,17 @@ fn pin_drop_tail() -> SidebarEntry {
 /// after Network, where the places Windows has no twin of start.
 ///
 /// Home opens the home folder, or the Home page while `home_page` is set
-/// (HOME-012).
+/// (HOME-012). Without `more_items` (Settings' "Show more items in the
+/// navigation pane" off, SIDE-034) the pane is Windows 11's: the saved
+/// searches follow the pinned folders, as Windows pins a search to Quick
+/// access, and an empty Quick access has no "Pin to Quick access" row.
 pub(in crate::window) fn sidebar_entries(
     places: &Places,
     computers: &[ComputerNode],
     searches: &[SavedSearch],
     locations: &LocationContext,
     home_page: bool,
+    more_items: bool,
 ) -> Vec<SidebarEntry> {
     let home_uri = locations.home_uri();
     let home_icon = Art::TintedGlyph(Icon::Home, Tint::Home);
@@ -537,12 +543,20 @@ pub(in crate::window) fn sidebar_entries(
                 .map(|child| computer_child_entry(child, locations)),
         )
     });
-    let saved = searches
+    let section = if more_items {
+        Section::SavedSearches
+    } else {
+        Section::QuickAccess
+    };
+    let mut saved: Vec<SidebarEntry> = searches
         .iter()
-        .map(|search| saved_search_entry(search, locations));
+        .map(|search| saved_search_entry(search, section, locations))
+        .collect();
     let mut entries = vec![home, gallery];
     entries.extend(quick_access);
-    if places.quick_access.is_empty() {
+    if !more_items {
+        entries.append(&mut saved);
+    } else if places.quick_access.is_empty() {
         entries.push(pin_drop_tail());
     }
     entries.push(this_pc);
@@ -551,7 +565,7 @@ pub(in crate::window) fn sidebar_entries(
     entries.extend(network_locations);
     entries.push(network);
     entries.extend(network_rows);
-    entries.extend(saved);
+    entries.append(&mut saved);
     // A mapped network folder's letter goes while Settings turns the
     // letters off; the row still opens and maps as before.
     for entry in &mut entries {
@@ -635,7 +649,7 @@ mod tests {
             home: Some(PathBuf::from("/home/demo")),
             ..LocationContext::default()
         };
-        sidebar_entries(&places, &[], &[], &locations, false)
+        sidebar_entries(&places, &[], &[], &locations, false, true)
     }
 
     fn labels(entries: &[SidebarEntry]) -> Vec<&str> {
@@ -690,8 +704,9 @@ mod tests {
     /// This PC and Network in one group; the places Windows has no twin
     /// of (a saved search, Recent files, Recent locations, the Recycle
     /// Bin) follow after Network in a last group, behind one divider.
+    /// Without the app's extra rows, a saved search follows the pins.
     ///
-    /// parity: SIDE-001, SRCH-038
+    /// parity: SIDE-001, SRCH-038, SIDE-034
     #[test]
     fn the_places_windows_lacks_follow_network_in_a_group_of_their_own() {
         let settings = SettingsData {
@@ -719,7 +734,14 @@ mod tests {
             search_in: ox_core::search::SearchIn::default(),
             all_cached_folders: false,
         };
-        let mut entries = sidebar_entries(&places, &[], &[search], &locations, false);
+        let mut entries = sidebar_entries(
+            &places,
+            &[],
+            std::slice::from_ref(&search),
+            &locations,
+            false,
+            true,
+        );
         entries.extend(recent_and_bin_entries(0));
         assert_eq!(
             labels(&entries),
@@ -747,6 +769,22 @@ mod tests {
             ["Projects", "This PC", "Search for budget in Projects"],
             "no divider between This PC and Network, as in Windows 11"
         );
+        // Without the app's extra rows, the search is pinned among the
+        // pinned folders, as Windows 11 pins a search to Quick access.
+        let entries = sidebar_entries(&places, &[], &[search], &locations, false, false);
+        assert_eq!(
+            labels(&entries),
+            [
+                "Home",
+                "Gallery",
+                "Projects",
+                "Search for budget in Projects",
+                "This PC",
+                "Local Disk",
+                "Network"
+            ]
+        );
+        assert_eq!(entries[3].section, Section::QuickAccess);
     }
 
     /// parity: DND-014
@@ -758,6 +796,17 @@ mod tests {
         assert_eq!(tail.label, "Pin to Quick access");
         assert_eq!(tail.target, RowTarget::PinDropTail);
         assert_eq!(tail.section, Section::QuickAccess);
+
+        // Windows 11's pane, without the app's extra rows, has no such row.
+        let places = compose(PlaceSources {
+            settings: &SettingsData::default(),
+            known_folders: &[],
+            volumes: &[],
+            stable_mounts: &[],
+            visited_network: &[],
+        });
+        let entries = sidebar_entries(&places, &[], &[], &LocationContext::default(), false, false);
+        assert!(entries.iter().all(|entry| entry.target != RowTarget::PinDropTail));
     }
 
     #[test]
@@ -1006,7 +1055,7 @@ mod tests {
             visited_network: &[],
         });
 
-        let entries = sidebar_entries(&places, &[], &[], &LocationContext::default(), false);
+        let entries = sidebar_entries(&places, &[], &[], &LocationContext::default(), false, true);
 
         let documents = entries.iter().find(|entry| entry.label == "Documents");
         let documents = documents.expect("Documents is in Quick access");

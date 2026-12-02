@@ -127,10 +127,10 @@ pub fn load_glyphs(font: &Path, wanted: &[GlyphRequest], cache: &Path) -> Loaded
     wanted.sort_unstable();
     wanted.dedup_by(|a, b| a.name == b.name);
     let Ok(metadata) = fs::metadata(font) else {
-        return LoadedGlyphs::unreadable("the file cannot be found or opened");
+        return LoadedGlyphs::unreadable(crate::i18n::message_id("the file cannot be found or opened"));
     };
     if !metadata.is_file() {
-        return LoadedGlyphs::unreadable("the path is not a file");
+        return LoadedGlyphs::unreadable(crate::i18n::message_id("the path is not a file"));
     }
     if fs::DirBuilder::new()
         .recursive(true)
@@ -169,7 +169,7 @@ fn draw_glyphs(
     if size > MAX_FONT_SIZE as u64 {
         return Err(super::truetype::FontError::TooLarge.message());
     }
-    let bytes = fs::read(path).map_err(|_| "the file cannot be read")?;
+    let bytes = fs::read(path).map_err(|_| crate::i18n::message_id("the file cannot be read"))?;
     let font = Font::parse(bytes).map_err(super::truetype::FontError::message)?;
     Ok(wanted
         .iter()

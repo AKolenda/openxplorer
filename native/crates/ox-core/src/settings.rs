@@ -220,6 +220,26 @@ impl Settings {
         })
     }
 
+    /// Turns Pure Windows mode on or off from the preferences as the file
+    /// now holds them, so the earlier values it remembers and the objects
+    /// it changes in part are read under the lock, after every change
+    /// queued before. Returns the resulting preferences.
+    ///
+    /// # Errors
+    ///
+    /// Every error of [`update_preferences`](Self::update_preferences).
+    pub fn set_windows_mode(&mut self, on: bool) -> Result<Preferences, SettingsError> {
+        self.mutate(|data| {
+            let update = if on {
+                turn_on(&data.preferences)
+            } else {
+                turn_off(&data.preferences)
+            };
+            data.preferences.apply(&update);
+            Ok(data.preferences.clone())
+        })
+    }
+
     /// Hides or shows the sidebar section saved as `key`, changing only
     /// that key of `hiddenSidebarSections` as the file now holds it, so a
     /// section another window or process hid or showed meanwhile stays
