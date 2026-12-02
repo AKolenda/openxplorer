@@ -265,6 +265,8 @@ impl BrowserWindow {
                 (remembers || !is_recent) && (shows_recent_files || !is_recent_files)
             }));
         }
+        // Drives and shares expand to their folders (SIDE-033).
+        let entries = self.add_folder_trees(entries);
         let quick_access_hidden = super::sidebar::entries::Section::QuickAccess
             .hiding()
             .is_some_and(|(key, _)| {

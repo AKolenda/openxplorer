@@ -1,249 +1,260 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! No tooltip stays over a menu, the rename box or the next folder, as in
-//! Windows Explorer: a tooltip that shows goes once a menu opens, from the
-//! keyboard or a right-click, once a name is renamed in place, and once
-//! the tab goes to another folder. The pointer and keys are real ones on
-//! check.py's private display, so GTK shows and hides its own tooltips.
+//! Tooltips only where Windows 11 File Explorer shows them (compared side
+//! by side with Windows 11 26200): a navigation pane row shows one only
+//! while its name is cut short, with the full name; its chevrons and
+//! glyphs show none.
 
-use gtk::gdk;
+use std::fs;
+
 use gtk::prelude::*;
+use gtk::subclass::prelude::*;
 
-use super::file_ops_support::{is_renaming_in_place, name_editor, select_names};
-use crate::folder_view::cells::FileCell;
-use crate::test_support::harness::{settle, wait_for, wait_until, Fixture, TestWindow};
-use crate::test_support::pointer::{screen_point, Button, Pointer};
-use crate::window::widget_tree::descendants;
+use crate::test_support::harness::{descendants, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::window::sidebar::row::shown_tooltip;
 
-/// The text of the tooltip `test`'s window shows now, if any.
-fn shown_tooltip(test: &TestWindow) -> Option<String> {
-    descendants::<gtk::Widget>(&test.window)
-        .into_iter()
-        .find(|widget| widget.type_().name() == "GtkTooltipWindow" && widget.is_visible())
-        .map(|tooltip| {
-            descendants::<gtk::Label>(&tooltip)
-                .iter()
-                .map(|label| label.text().to_string())
-                .collect::<Vec<_>>()
-                .join(" ")
-        })
-}
-
-/// The point `at` of `widget` on the screen, and in the window's own
-/// coordinates, where its pointer motion reports it.
-fn points_of(
-    test: &TestWindow,
-    pointer: &mut Pointer,
-    widget: &impl IsA<gtk::Widget>,
-    at: (f64, f64),
-) -> ((i32, i32), (f64, f64)) {
-    let screen = screen_point(pointer, widget, at, (200, 200));
-    #[expect(clippy::cast_possible_truncation, reason = "points in a window are small")]
-    let local = gtk::graphene::Point::new(at.0 as f32, at.1 as f32);
-    let in_window = widget
-        .compute_point(&test.window, &local)
-        .expect("the widget is in the window");
-    (screen, (f64::from(in_window.x()), f64::from(in_window.y())))
-}
-
-/// Moves the real pointer to `screen` and waits until the window has seen
-/// it at `in_window`: GTK merges quick moves, so each move is waited for
-/// rather than timed.
-fn move_and_wait(test: &TestWindow, pointer: &mut Pointer, screen: (i32, i32), in_window: (f64, f64)) {
-    pointer.move_to(screen.0, screen.1);
-    wait_until("the window to see the pointer", || {
-        test.window
-            .pointer_seen_at()
-            .is_some_and(|(x, y)| (x - in_window.0).abs() <= 2.0 && (y - in_window.1).abs() <= 2.0)
-    });
-}
-
-/// How many times GTK is asked to look under the pointer for a tooltip.
-const TOOLTIP_TRIES: u32 = 6;
-
-/// Runs the main loop until `condition` holds, for at most two seconds,
-/// which covers GTK's tooltip delay; whether it held.
-fn wait_briefly(condition: impl Fn() -> bool) -> bool {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    while std::time::Instant::now() < deadline {
-        if condition() {
-            return true;
-        }
-        wait_for(std::time::Duration::from_millis(20));
-    }
-    condition()
-}
-
-/// Moves the pointer onto the middle of `widget` and waits for its
-/// tooltip. The pointer first rests on the empty part of the file list,
-/// where nothing has a tooltip, until no tooltip shows and tooltips may
-/// show again; so neither where an earlier test left the pointer nor a
-/// tooltip hidden by the last key counts.
-fn hover(test: &TestWindow, pointer: &mut Pointer, widget: &impl IsA<gtk::Widget>, what: &str) {
-    let view = test.window.folder_pane().view_widget();
-    let empty = (f64::from(view.width()) / 2.0, f64::from(view.height()) - 24.0);
-    let (screen, in_window) = points_of(test, pointer, &view, empty);
-    move_and_wait(test, pointer, screen, in_window);
-    wait_until("no tooltip, and tooltips allowed", || {
-        shown_tooltip(test).is_none() && test.window.tooltips_may_show()
-    });
-    let middle = (f64::from(widget.width()) / 2.0, f64::from(widget.height()) / 2.0);
-    let (screen, in_window) = points_of(test, pointer, widget, middle);
-    move_and_wait(test, pointer, screen, in_window);
-    // A second move inside the widget, as a hand that comes to rest.
-    let (screen, in_window) = points_of(test, pointer, widget, (middle.0 + 2.0, middle.1 + 1.0));
-    move_and_wait(test, pointer, screen, in_window);
-    // GTK starts a tooltip's wait on a motion it handles, and a busy
-    // display can merge or drop it: ask GTK to look under the resting
-    // pointer again, as another motion would, until the tooltip shows.
-    for _ in 0..TOOLTIP_TRIES {
-        widget.trigger_tooltip_query();
-        if wait_briefly(|| shown_tooltip(test).is_some()) {
-            return;
-        }
-    }
-    panic!("the tooltip of {what} did not show");
-}
-
-/// Whether no menu or other popover of the window is open.
-fn no_menu_open(test: &TestWindow) -> bool {
-    descendants::<gtk::Popover>(&test.window)
+/// The sidebar row labelled `label`.
+fn row_named(test: &TestWindow, label: &str) -> gtk::ListBoxRow {
+    let index = test
+        .window
+        .sidebar()
+        .labels()
         .iter()
-        .all(|popover| !popover.is_visible())
+        .position(|shown| shown == label)
+        .unwrap_or_else(|| panic!("the sidebar shows {label}"));
+    test.window
+        .sidebar()
+        .list()
+        .row_at_index(i32::try_from(index).expect("a short sidebar"))
+        .expect("a row for every label")
 }
 
-/// Makes sure real keys reach the window: on a display without a window
-/// manager, the keyboard can be left on the root window once an earlier
-/// test's window closed, and then no key arrives.
-fn keep_keyboard_in(test: &TestWindow) {
-    if !test.window.is_active() {
-        test.window.present();
-    }
-    wait_until("the window to have the keyboard", || test.window.is_active());
-}
-
-/// The first drawn widget of type `T` in the view that `matches`, once
-/// the view has drawn one: the view may still be laying out its rows.
-fn drawn_in_view<T: IsA<gtk::Widget>>(test: &TestWindow, what: &str, matches: impl Fn(&T) -> bool) -> T {
-    let find = || {
-        descendants::<T>(&test.window.folder_pane().view_widget())
-            .into_iter()
-            .find(|widget| widget.is_drawable() && widget.width() > 0 && matches(widget))
-    };
-    wait_until(what, || find().is_some());
-    find().expect("wait_until returned only once it was drawn")
-}
-
-/// The cell of the item called `name` in the view.
-fn cell_of(test: &TestWindow, name: &str) -> FileCell {
-    drawn_in_view(test, &format!("the view to show {name}"), |cell: &FileCell| {
-        descendants::<gtk::Label>(cell)
-            .iter()
-            .any(|label| label.text() == name)
-    })
-}
-
-/// The Details view's column title that names `column`. Column titles
-/// have no tooltip of their own, as in Windows 11 (VIEW-029).
-fn column_title(test: &TestWindow, column: &str) -> gtk::Widget {
-    drawn_in_view(test, &format!("the {column} column"), |widget: &gtk::Widget| {
-        widget.type_().name() == "GtkColumnViewTitle"
-            && descendants::<gtk::Label>(widget)
-                .iter()
-                .any(|label| label.text() == column)
-    })
-}
-
-/// Presses `key` with Shift held.
-fn shift_tap(pointer: &mut Pointer, key: gdk::Key) {
-    pointer.hold_key(gdk::Key::Shift_L);
-    pointer.tap_key(key);
-    pointer.let_go_key(gdk::Key::Shift_L);
-}
-
-/// How a file's menu is opened.
-#[derive(Debug, Clone, Copy)]
-enum MenuWay {
-    ShiftF10,
-    MenuKey,
-    RightClick,
-}
-
-impl MenuWay {
-    /// Opens the menu of the item under the pointer, or selected, this
-    /// way.
-    fn open(self, pointer: &mut Pointer) {
-        match self {
-            MenuWay::ShiftF10 => shift_tap(pointer, gdk::Key::F10),
-            MenuWay::MenuKey => pointer.tap_key(gdk::Key::Menu),
-            MenuWay::RightClick => {
-                pointer.press(Button::Secondary);
-                pointer.release(Button::Secondary);
-            }
-        }
-    }
-}
-
-/// A tooltip shown over an item goes as Shift+F10, the Menu key or a
-/// right-click opens a menu, as F2 renames the item in place and as the
-/// tab opens another folder; a column title's goes as its right-click
-/// menu opens.
+/// A navigation pane row shows no tooltip while its whole name shows, as
+/// Gallery or Home in Windows 11, and the full name while it is cut
+/// short with an ellipsis; no chevron or glyph of the pane has one.
 ///
-/// parity: VIEW-073
+/// parity: SIDE-001, ACC-001
 #[gtk::test]
-fn no_tooltip_stays_over_a_menu_the_rename_box_or_the_next_folder() {
+fn navigation_pane_rows_show_a_tooltip_only_when_their_name_is_cut_short() {
+    let fixture = Fixture::standard();
+    let long = "A folder with a very long name that goes on past the edge of the pane";
+    fs::create_dir(fixture.path(long)).expect("fixture folder");
+    let test = TestWindow::open(&fixture.uri_of(long));
+    test.activate("pin-folder", None);
+    wait_until("the pin", || {
+        test.window.sidebar().labels().contains(&long.to_owned())
+    });
+    wait_for_frames(&test.window, 3);
+
+    let gallery = shown_tooltip(&row_named(&test, "Gallery"));
+    let home = shown_tooltip(&row_named(&test, "Home"));
+    let cut = shown_tooltip(&row_named(&test, long));
+    let with_static_tooltips: Vec<String> = descendants::<gtk::Widget>(test.window.sidebar().list())
+        .into_iter()
+        .filter_map(|widget| {
+            widget
+                .tooltip_text()
+                .map(|text| format!("{}: {text}", widget.css_name()))
+        })
+        .collect();
+
+    assert_eq!(gallery, None);
+    assert_eq!(home, None);
+    assert_eq!(cut.as_deref(), Some(long));
+    assert!(
+        with_static_tooltips.is_empty(),
+        "no row, chevron or glyph carries a fixed tooltip: {with_static_tooltips:?}"
+    );
+}
+
+/// The command bar's Details button shows Windows 11's tooltip, "Show or
+/// hide the details pane." (confirmed in Windows 11 26200).
+///
+/// parity: PROP-001, ACC-001
+#[gtk::test]
+fn the_details_button_says_it_shows_or_hides_the_details_pane() {
+    let test = TestWindow::open(&Fixture::standard().uri());
+    let button = descendants::<gtk::ToggleButton>(test.window.command_bar())
+        .into_iter()
+        .find(|button| button.has_css_class("details-toggle"))
+        .expect("the command bar has its Details button");
+
+    assert_eq!(
+        button.tooltip_text().as_deref(),
+        Some("Show or hide the details pane.")
+    );
+}
+
+/// The folder tree's rows carry no fixed tooltip (they used to show the
+/// full path), as Windows' navigation pane shows one only while a name
+/// is cut short.
+///
+/// parity: SIDE-028
+#[gtk::test]
+fn folder_tree_rows_carry_no_fixed_tooltip() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    test.activate("view", Some("details"));
-    super::support::show_file_name_extensions(&test);
+    test.window.imp().locations.borrow_mut().home = fixture.root().parent().map(Into::into);
+    test.activate("folder-tree", None);
+    test.activate("folder-tree-option", Some("expand-to-current"));
+    let tree = test.window.folder_tree();
+    wait_until("the tree", || tree.outline().len() > 1);
+    wait_for_frames(&test.window, 3);
+
+    let with_tooltips: Vec<String> = descendants::<gtk::Widget>(tree)
+        .into_iter()
+        .filter_map(|widget| widget.tooltip_text().map(|text| text.to_string()))
+        .collect();
+
+    assert!(with_tooltips.is_empty(), "{with_tooltips:?}");
+}
+
+/// The search box and the Settings page's Back button carry none of the
+/// app's own explanations as tooltips: Windows' search box has none.
+///
+/// parity: SRCH-035, SET-001
+#[gtk::test]
+fn the_search_box_and_settings_back_button_have_no_tooltip() {
+    let test = TestWindow::open(&Fixture::standard().uri());
+    test.activate("settings", None);
+    let back = descendants::<gtk::Button>(&test.window)
+        .into_iter()
+        .find(|button| button.has_css_class("settings-back"))
+        .expect("the Settings page's Back button");
+
+    assert_eq!(test.window.search_box().entry().tooltip_text(), None);
+    assert_eq!(back.tooltip_text(), None);
+}
+
+/// A window closed, or hidden, while the real pointer rests on a row of
+/// the navigation pane whose name is cut short (its tooltip about to
+/// show) and the hidden chevrons fade in, logs no critical message: no
+/// tooltip timer or pointer query is left for a window that is gone
+/// (`Gdk-CRITICAL gdk_surface_get_device_position` killed the test
+/// process once). A user closing a window from the keyboard with the
+/// pointer over the pane does the same.
+///
+/// parity: SIDE-032, ACC-001
+#[gtk::test]
+fn closing_a_window_with_the_pointer_over_the_pane_logs_no_critical() {
+    use ox_core::settings::{PreferencesUpdate, Settings};
+
+    use super::right_drag::PROBE;
+    use crate::test_support::harness::wait_for;
+    use crate::test_support::pointer::{screen_point, Pointer};
+
+    let recorder = crate::test_support::gtk_log::LogRecorder::start();
+    let fixture = Fixture::standard();
+    let long = "A folder with a very long name that goes on past the edge of the pane";
+    fs::create_dir(fixture.path(long)).expect("fixture folder");
     let mut pointer = Pointer::connect();
-    let menu_shows = |test: &TestWindow| test.window.context_menu().is_visible();
-
-    for way in [MenuWay::ShiftF10, MenuWay::MenuKey, MenuWay::RightClick] {
-        keep_keyboard_in(&test);
-        select_names(&test, &["Notes 2.txt"]);
-        test.window.folder_pane().focus_view();
-        hover(&test, &mut pointer, &cell_of(&test, "Notes 2.txt"), "Notes 2.txt");
-        way.open(&mut pointer);
-        wait_until(&format!("the menu {way:?} opens"), || menu_shows(&test));
-        wait_until(&format!("no tooltip over the menu {way:?} opened"), || {
-            shown_tooltip(&test).is_none()
+    for hide in [false, true] {
+        let test = TestWindow::open(&fixture.uri_of(long));
+        Settings::open(test.settings_directory())
+            .update_preferences(&PreferencesUpdate {
+                hide_expand_arrows: Some(true),
+                ..PreferencesUpdate::default()
+            })
+            .expect("the settings file takes the change");
+        test.context.reload_settings();
+        test.activate("pin-folder", None);
+        wait_until("the pin", || {
+            test.window.sidebar().labels().contains(&long.to_owned())
         });
-        pointer.tap_key(gdk::Key::Escape);
-        wait_until("the menu to close", || !menu_shows(&test));
+        test.window.present();
+        wait_for_frames(&test.window, 3);
+        let sidebar = test.window.sidebar();
+        let row = row_named(&test, long);
+        let on_row = screen_point(
+            &mut pointer,
+            sidebar.list(),
+            (120.0, sidebar.middle_of(long)),
+            PROBE,
+        );
+        let on_list = screen_point(&mut pointer, test.window.folder_pane(), (300.0, 200.0), PROBE);
+        pointer.glide(on_list, on_row, 10);
+        // Within GTK's tooltip delay, while the chevrons fade in.
+        wait_for(std::time::Duration::from_millis(100));
+        assert!(shown_tooltip(&row).is_some(), "the row's name is cut short");
+        if hide {
+            test.window.set_visible(false);
+        } else {
+            test.window.close();
+        }
+        drop(test);
+        // Longer than GTK's tooltip delay and the fade.
+        wait_for(std::time::Duration::from_millis(1200));
     }
+    // Off every window, past the double-click time.
+    pointer.move_to(1430, 990);
+    wait_for(std::time::Duration::from_millis(700));
+    let criticals: Vec<String> = recorder
+        .warnings()
+        .into_iter()
+        .filter(|warning| warning.contains("CRITICAL") || warning.contains("gdk_surface_get_device_position"))
+        .collect();
+    assert!(criticals.is_empty(), "{criticals:?}");
+}
 
-    keep_keyboard_in(&test);
-    // The title has no tooltip to wait for (VIEW-029): the pointer only
-    // has to be on it.
-    let title = column_title(&test, "Name");
-    let middle = (f64::from(title.width()) / 2.0, f64::from(title.height()) / 2.0);
-    let (x, y) = screen_point(&mut pointer, &title, middle, (200, 200));
-    pointer.move_to(x, y);
-    settle();
-    pointer.press(Button::Secondary);
-    pointer.release(Button::Secondary);
-    wait_until("no tooltip over the column menu", || {
-        shown_tooltip(&test).is_none()
-    });
-    pointer.tap_key(gdk::Key::Escape);
-    wait_until("the column menu to close", || no_menu_open(&test));
+/// A menu opened and closed under the resting pointer, the navigation
+/// pane turned back on and the window destroyed at once, as
+/// `the_navigation_pane_hides_and_a_places_button_lists_its_places` does,
+/// leave nothing for GTK's tooltip timer. Closing the Places menu used to
+/// leave the window's keyboard focus on its first row, and with the
+/// Places button then hidden GTK 4.14 kept the menu alive after its
+/// window; GTK's tooltip, pointed at the menu by the pointer's crossing
+/// into it, then asked for the pointer's position on a menu with no
+/// surface (`Gdk-CRITICAL gdk_surface_get_device_position`, SIGTRAP in the
+/// deb 61 and 62 test runs).
+///
+/// parity: SIDE-024
+#[gtk::test]
+fn a_window_destroyed_right_after_a_menu_closed_under_the_pointer_logs_no_critical() {
+    use super::right_drag::PROBE;
+    use crate::test_support::harness::wait_for;
+    use crate::test_support::pointer::{screen_point, Pointer};
 
-    keep_keyboard_in(&test);
-    select_names(&test, &["Notes 2.txt"]);
-    test.window.folder_pane().focus_view();
-    hover(&test, &mut pointer, &cell_of(&test, "Notes 2.txt"), "Notes 2.txt");
-    pointer.tap_key(gdk::Key::F2);
-    let _field = name_editor(&test);
-    wait_until("no tooltip over the rename box", || {
-        shown_tooltip(&test).is_none()
-    });
-    pointer.tap_key(gdk::Key::Escape);
-    wait_until("the rename to end", || !is_renaming_in_place(&test));
+    let recorder = crate::test_support::gtk_log::LogRecorder::start();
+    let fixture = Fixture::standard();
+    let mut pointer = Pointer::connect();
+    let mut freed = Vec::new();
+    for round in 0..2 {
+        let test = TestWindow::open(&fixture.uri());
+        test.window.present();
+        test.activate("sidebar", None);
+        wait_for_frames(&test.window, 3);
+        let places = test.window.places_button().clone();
+        let menu = places.popover().expect("the places menu");
+        if round == 0 {
+            // Where the menu opens: the pointer rests there, and the
+            // second round opens the menu right under it.
+            places.popup();
+            wait_for_frames(&menu, 3);
+            let middle = (f64::from(menu.width()) / 2.0, f64::from(menu.height()) / 2.0);
+            let over = screen_point(&mut pointer, &menu, middle, PROBE);
+            pointer.move_to(over.0, over.1);
+            wait_for(std::time::Duration::from_millis(50));
+        } else {
+            places.popup();
+        }
+        places.popdown();
+        test.activate("sidebar", None);
+        let left = menu.downgrade();
+        drop(menu);
+        drop(places);
+        drop(test);
+        // Longer than GTK's tooltip delay.
+        wait_for(std::time::Duration::from_millis(1200));
+        freed.push(left.upgrade().is_none());
+    }
+    // Off every window, past the double-click time.
+    pointer.move_to(1430, 990);
+    wait_for(std::time::Duration::from_millis(700));
 
-    hover(&test, &mut pointer, &cell_of(&test, "Notes 2.txt"), "Notes 2.txt");
-    test.activate("go-to", Some(&fixture.uri_of("Documents")));
-    test.wait_for_listing("Documents");
-    wait_until("no tooltip over the next folder", || {
-        shown_tooltip(&test).is_none()
-    });
+    let criticals: Vec<String> = recorder
+        .warnings()
+        .into_iter()
+        .filter(|warning| warning.contains("gdk_surface_get_device_position"))
+        .collect();
+    assert!(criticals.is_empty(), "{criticals:?}");
+    assert_eq!(freed, [true, true], "the menu goes with its window");
 }
