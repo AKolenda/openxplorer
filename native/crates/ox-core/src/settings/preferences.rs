@@ -38,6 +38,10 @@ const DEFAULT_NETWORK_INTERVAL: u32 = 60;
 /// Accepted sidebar widths, in pixels.
 pub const SIDEBAR_WIDTHS: RangeInclusive<u32> = 140..=560;
 
+/// The search box widths kept, in pixels: its least width to as wide as a
+/// large window's row leaves it (LOOK-012).
+pub const SEARCH_BOX_WIDTHS: RangeInclusive<u32> = 173..=1200;
+
 /// Accepted window widths, in pixels: from the window's minimum up.
 pub const WINDOW_WIDTHS: RangeInclusive<u32> = 670..=16_384;
 
@@ -331,6 +335,11 @@ pub struct Preferences {
     /// Sidebar width in pixels, once the user resized it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sidebar_width: Option<u32>,
+    /// The search box's width in pixels, once the user dragged the divider
+    /// between it and the address bar, as Windows remembers it; until
+    /// then Windows 11's default. Stored as `searchBoxWidth`.
+    #[serde(rename = "searchBoxWidth", skip_serializing_if = "Option::is_none")]
+    pub search_box_width: Option<u32>,
     /// Details-view column widths, once the user resized or reset them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub column_widths: Option<ColumnWidths>,
@@ -615,6 +624,13 @@ pub struct Preferences {
     /// gives Windows 11's "…" menu. Stored as `selectMatchingInMoreMenu`.
     #[serde(rename = "selectMatchingInMoreMenu", skip_serializing_if = "is_true")]
     pub select_matching_in_more_menu: bool,
+    /// The address bar shows its history button at its right end, which
+    /// lists the typed addresses (NAV-043), as the owner's 2.0.0 release
+    /// has it. On by default; stored only when off, which gives Windows
+    /// 11's address bar, with nothing there. Stored as
+    /// `addressHistoryButton`.
+    #[serde(rename = "addressHistoryButton", skip_serializing_if = "is_true")]
+    pub address_history_button: bool,
     /// The sidebar's icon size in pixels (16, 22, 32 or 48), or 0 for the
     /// automatic size (Dolphin's Places panel Icon Size). Stored only when
     /// chosen.
@@ -950,6 +966,7 @@ impl Default for Preferences {
             show_drive_letters: true,
             text_size: DEFAULT_TEXT_SIZE,
             sidebar_width: None,
+            search_box_width: None,
             column_widths: None,
             window_size: None,
             dialog_size: None,
@@ -1003,6 +1020,7 @@ impl Default for Preferences {
             more_sort_and_column_items: true,
             linux_file_manager_commands: false,
             select_matching_in_more_menu: true,
+            address_history_button: true,
             sidebar_icon_size: 0,
             hidden_sidebar_sections: Vec::new(),
             hidden_sidebar_places: Vec::new(),
@@ -1268,6 +1286,9 @@ impl Preferences {
         let sidebar_width = update
             .sidebar_width
             .and_then(|width| bounded_width(width, SIDEBAR_WIDTHS));
+        let search_box_width = update
+            .search_box_width
+            .and_then(|width| bounded_width(width, SEARCH_BOX_WIDTHS));
         let column_widths = update.column_widths.as_deref().map(ColumnWidths::from_values);
 
         replace_if_some(&mut self.theme, update.theme);
@@ -1333,11 +1354,15 @@ impl Preferences {
             &mut self.select_matching_in_more_menu,
             update.select_matching_in_more_menu,
         );
+        replace_if_some(&mut self.address_history_button, update.address_history_button);
         let icon_size = update
             .sidebar_icon_size
             .filter(|size| SIDEBAR_ICON_SIZES.contains(size));
         replace_if_some(&mut self.sidebar_icon_size, icon_size);
         self.apply_hidden_sidebar_items(update);
+        if let Some(width) = search_box_width {
+            self.search_box_width = Some(width);
+        }
         if let Some(width) = sidebar_width {
             self.sidebar_width = Some(width);
         }
@@ -1544,6 +1569,8 @@ pub struct PreferencesUpdate {
     pub text_size: Option<u32>,
     /// New sidebar width in pixels; rounded when saved.
     pub sidebar_width: Option<f64>,
+    /// New search box width in pixels; rounded when saved.
+    pub search_box_width: Option<f64>,
     /// Replaces all column widths; an empty list resets them.
     pub column_widths: Option<Vec<ColumnWidth>>,
     /// New context menu style.
@@ -1671,6 +1698,8 @@ pub struct PreferencesUpdate {
     pub linux_file_manager_commands: Option<bool>,
     /// Show Select items matching… in the "…" menu.
     pub select_matching_in_more_menu: Option<bool>,
+    /// Show the address bar's history button, or Windows' address bar.
+    pub address_history_button: Option<bool>,
     /// New sidebar icon size; one of [`SIDEBAR_ICON_SIZES`] or ignored.
     pub sidebar_icon_size: Option<u32>,
     /// Replaces the hidden sidebar sections; up to 16 short ASCII keys,
@@ -1822,6 +1851,7 @@ impl PreferencesUpdate {
             auto_index: flag("autoIndex"),
             text_size: values.get("textSize").and_then(read_text_size),
             sidebar_width: values.get("sidebarWidth").and_then(Value::as_f64),
+            search_box_width: values.get("searchBoxWidth").and_then(Value::as_f64),
             column_widths: values.get("columnWidths").and_then(read_column_widths),
             context_menu: text("contextMenu").and_then(ContextMenu::from_key),
             strip_position: text("menuStripPosition").and_then(StripPosition::from_key),
@@ -1886,6 +1916,7 @@ impl PreferencesUpdate {
             more_sort_and_column_items: flag("moreSortAndColumnItems"),
             linux_file_manager_commands: flag("linuxFileManagerCommands"),
             select_matching_in_more_menu: flag("selectMatchingInMoreMenu"),
+            address_history_button: flag("addressHistoryButton"),
             sidebar_icon_size: values
                 .get("sidebarIconSize")
                 .and_then(Value::as_u64)
@@ -2859,6 +2890,19 @@ mod tests {
     /// parity: TAB-060, SIDE-034
     #[test]
     fn tab_menu_and_navigation_pane_extras_start_on_and_are_stored_when_off() {
+        // The address bar's history button follows the same rule.
+        let mut button = Preferences::default();
+        assert!(
+            button.address_history_button,
+            "on by default, as the owner's 2.0.0"
+        );
+        assert!(serde_json::to_value(&button).expect("serializable")["addressHistoryButton"].is_null());
+        button.apply(&PreferencesUpdate::from_json(&json!({"addressHistoryButton": false})).expect("valid"));
+        assert!(!button.address_history_button);
+        assert_eq!(
+            serde_json::to_value(&button).expect("serializable")["addressHistoryButton"],
+            json!(false)
+        );
         let keys = ["moreTabMenuItems", "moreNavigationPaneItems"];
         let mut preferences = Preferences::default();
         assert!(preferences.more_tab_menu_items && preferences.more_navigation_pane_items);

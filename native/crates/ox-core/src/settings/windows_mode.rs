@@ -133,6 +133,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("statusBarNotes", status_bar_notes, false, "Show more in the status bar"),
     like_windows!("folderTreeAndTerminalInViewMenu", folder_tree_and_terminal_in_view_menu, false, "Show Folder tree and Terminal in the View menu"),
     like_windows!("moreSortAndColumnItems", more_sort_and_column_items, false, "Show more items in the Sort and column menus"),
+    like_windows!("addressHistoryButton", address_history_button, false, "Show the address bar's history button"),
     like_windows!("columnHeaderStyle", column_header_style, ColumnHeaderStyle::Windows, "Column header style"),
     like_windows!("columnTitleLine", column_title_line, false, "Show a line under column titles"),
     like_windows!("nameColumnWindowsWidth", name_column_windows_width, true, "Name column starts at Windows' width (256 px)"),
