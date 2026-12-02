@@ -151,11 +151,23 @@ impl FolderPane {
         }));
     }
 
-    /// Whether the pane last showed Network's own style.
-    pub(crate) fn is_styled_for_network(&self) -> bool {
-        self.imp().styled.borrow().as_ref().is_some_and(|styled| {
-            ox_core::location::same_location(&styled.uri, ox_core::location::NETWORK_URI)
-        })
+    /// Whether the pane last showed the own style of Network or This PC,
+    /// which keep one whether or not each folder does.
+    pub(crate) fn is_styled_for_own_place(&self) -> bool {
+        self.imp()
+            .styled
+            .borrow()
+            .as_ref()
+            .is_some_and(|styled| ox_core::settings::own_style_place(&styled.uri).is_some())
+    }
+
+    /// Whether the pane shows the own style of `place`, Network or This PC.
+    pub(crate) fn is_styled_for_place(&self, place: &str) -> bool {
+        self.imp()
+            .styled
+            .borrow()
+            .as_ref()
+            .is_some_and(|styled| ox_core::location::same_location(&styled.uri, place))
     }
 
     /// Notes that the pane shows the folder style `from` shows, for the
@@ -397,6 +409,9 @@ impl FolderPane {
         let (_, natural) = child.preferred_size();
         let width = natural.width().min((overlay.width() - 2 * SIDE).max(1));
         let (_, height, _, _) = child.measure(gtk::Orientation::Vertical, width);
+        // Centred over the list, which in Details starts after its
+        // margin, else over the pane.
+        let mut span = (0, overlay.width());
         let top = match self.view() {
             FolderView::Details => {
                 let titles = self
@@ -404,9 +419,12 @@ impl FolderPane {
                     .column_view()
                     .first_child()
                     .filter(|titles| titles.css_name() == "header");
-                titles
-                    .and_then(|titles| titles.compute_bounds(overlay))
-                    .map_or(0.0, |bounds| bounds.y() + bounds.height())
+                let bounds = titles.and_then(|titles| titles.compute_bounds(overlay));
+                #[expect(clippy::cast_possible_truncation, reason = "pane coordinates are small")]
+                if let Some(bounds) = bounds.filter(|bounds| bounds.width() > 0.0) {
+                    span = (bounds.x().round() as i32, bounds.width().round() as i32);
+                }
+                bounds.map_or(0.0, |bounds| bounds.y() + bounds.height())
             }
             _ if self.shows_gallery_page() => self
                 .gallery()
@@ -422,7 +440,7 @@ impl FolderPane {
         #[expect(clippy::cast_possible_truncation, reason = "pane coordinates are small")]
         let y = (top + GAP).round() as i32;
         Some(gtk::gdk::Rectangle::new(
-            (overlay.width() - width) / 2,
+            (span.0 + (span.1 - width) / 2).max(0),
             y,
             width,
             height,

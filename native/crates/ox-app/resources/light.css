@@ -90,6 +90,11 @@
 @define-color ox_folder_picture_edge #ffffff;      /* a folder picture's photo edge */
 @define-color ox_success #0f7b0f;                  /* C34 connected */
 @define-color ox_caution #9d5d00;                  /* WinUI SystemFillColorCaution */
+/* This PC's capacity bar, as in dark: Windows draws the bar alike in both themes (no light capture yet) */
+@define-color ox_capacity_track #e6e6e6;           /* (230,230,230) */
+@define-color ox_capacity_border #bcbcbc;          /* (188,188,188) */
+@define-color ox_capacity_used #0070cb;            /* (0,112,203) */
+@define-color ox_capacity_full #da2626;            /* (218,38,38), not yet measured */
 
 /* Scroll bars and shadows */
 @define-color ox_scrollbar_thumb alpha(black, .45);        /* C40 */
