@@ -322,7 +322,7 @@ pub struct Preferences {
     /// they show as "Projects" wherever they are named, and Map network
     /// drive asks for no letter. The letter stays in the saved label, so
     /// typing `Z:` in the address bar keeps working. Not one of the
-    /// settings "Behave like Windows Explorer" sets: on Linux the letter
+    /// settings "Pure Windows mode" sets: on Linux the letter
     /// is only a label. Stored as `showDriveLetters`, only when off.
     #[serde(rename = "showDriveLetters", skip_serializing_if = "is_true")]
     pub show_drive_letters: bool,
@@ -517,6 +517,99 @@ pub struct Preferences {
     /// only when off, which gives Windows 11's tab menu (TAB-060).
     #[serde(skip_serializing_if = "is_true")]
     pub more_tab_menu_items: bool,
+    /// The right-click menus and "…" add the app's own commands to
+    /// Windows 11's, such as Duplicate, Extract here, Calculate folder
+    /// size, "Cache this folder for search", Safely remove and Select
+    /// items matching… (CMD-009). On by default; stored only when
+    /// off, which lists only the commands Windows 11 has. Their keys still
+    /// work.
+    #[serde(skip_serializing_if = "is_true")]
+    pub own_menu_commands: bool,
+    /// The navigation pane's menus add the app's own items to Windows
+    /// 11's: Add entry…, Show all entries and the icon sizes on its empty
+    /// space (SIDE-031, SIDE-010, SIDE-012), and Hide or Hide section on
+    /// its rows (SIDE-010). On by default; stored only when off, which
+    /// leaves Windows' items, and Hide section only on This PC and
+    /// Network, which Windows' "Show This PC" and "Show Network" bring
+    /// back.
+    #[serde(skip_serializing_if = "is_true")]
+    pub more_navigation_pane_menu_items: bool,
+    /// A toast confirms an action that finished, such as "Address
+    /// copied." or "Opened 2 item(s) with Text Editor." On by default;
+    /// stored only when off, which says nothing on success, as Windows
+    /// does. Refusals and failures always show.
+    #[serde(skip_serializing_if = "is_true")]
+    pub confirm_finished_actions: bool,
+    /// A right-click on the details pane opens its options menu
+    /// (PROP-010). On by default; stored only when off, which has no menu
+    /// and the options at their defaults, as Windows' pane has none.
+    #[serde(skip_serializing_if = "is_true")]
+    pub details_pane_options_menu: bool,
+    /// Choosing a date, kind or size in Search options writes
+    /// `datemodified:`, `kind:` or `size:` into the search box, as Windows
+    /// 11 does, and the Any… choices are left out (SRCH-044). Off by
+    /// default; stored only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub search_options_in_box: bool,
+    /// The Open with dialog has a "Find an application" field that
+    /// filters the applications by name (OPEN-011). On by default; stored
+    /// only when off, as Windows' dialog has none.
+    #[serde(skip_serializing_if = "is_true")]
+    pub open_with_search_field: bool,
+    /// A double-click on a tab opens a copy of it, as Dolphin's does
+    /// (TAB-014). On by default; stored only when off, which leaves a
+    /// double-click on a tab doing nothing, as in Windows 11.
+    #[serde(skip_serializing_if = "is_true")]
+    pub double_click_duplicates_tab: bool,
+    /// A tab that shows a previous version carries the amber edge and the
+    /// "Previous version" badge, and the banner under the command bar
+    /// describes it (PROP-022). On by default; stored only when off, which
+    /// shows the snapshot as a plain folder, as Windows 11 does. It stays
+    /// read-only either way.
+    #[serde(skip_serializing_if = "is_true")]
+    pub mark_previous_versions: bool,
+    /// While the navigation pane is hidden, a Places button after Up and
+    /// Refresh lists the places (SIDE-024). On by default; stored only
+    /// when off, which leaves no button, as in Windows 11.
+    #[serde(skip_serializing_if = "is_true")]
+    pub show_places_button: bool,
+    /// The command bar's Settings gear. On by default; stored only when
+    /// off, which leaves the bar as Windows 11's, and "…" then lists
+    /// Settings after Options.
+    #[serde(skip_serializing_if = "is_true")]
+    pub show_settings_button: bool,
+    /// The status bar shows what is typed to select an item (SEL-020) and
+    /// says when a folder is not updated live (VIEW-056). On by default;
+    /// stored only when off, which leaves Windows 11's status bar.
+    #[serde(skip_serializing_if = "is_true")]
+    pub status_bar_notes: bool,
+    /// Items the user cannot change carry a lock (LOOK-017). On by
+    /// default; stored only when off, which leaves them unmarked, as in
+    /// Windows 11.
+    #[serde(skip_serializing_if = "is_true")]
+    pub lock_emblems: bool,
+    /// The View menu lists Folder tree and Terminal (SIDE-028, OPEN-022),
+    /// which Windows 11's has not. On by default; stored only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub folder_tree_and_terminal_in_view_menu: bool,
+    /// The View menu ends with Larger text, Smaller text and Reset text
+    /// size, which Windows 11's has not. On by default; stored only when
+    /// off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub text_size_in_view_menu: bool,
+    /// The Sort menu has the app's Folders first toggle (VIEW-017) and
+    /// sorts by Permissions and User group (VIEW-019), and the column
+    /// titles' menu lists File extension, Owner and Permissions (VIEW-033).
+    /// On by default; stored only when off, which gives Windows 11's
+    /// menus, with folders always first.
+    #[serde(skip_serializing_if = "is_true")]
+    pub more_sort_and_column_items: bool,
+    /// Commands other Linux file managers have and Windows 11 File
+    /// Explorer lacks: New folder with selection (OPS-052) and Add action…
+    /// in the Service actions dialog (CMD-024). Off by default; stored
+    /// only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub linux_file_manager_commands: bool,
     /// The command bar's "…" menu has the app's own Select items
     /// matching… (SEL-009). On by default; stored only when off, which
     /// gives Windows 11's "…" menu. Stored as `selectMatchingInMoreMenu`.
@@ -593,6 +686,12 @@ pub struct Preferences {
     /// New windows open split in two panes (Dolphin's `SplitView`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub begin_in_split_view: bool,
+    /// Tabs can be split in two panes (VIEW-059), which Windows 11 cannot.
+    /// On by default; stored only when off, which hides View > Split view,
+    /// and opens every window and tab with one pane; a tab split before
+    /// keeps both panes.
+    #[serde(skip_serializing_if = "is_true")]
+    pub offer_split_view: bool,
     /// Tab in a folder view moves to the other pane of a split tab
     /// (Dolphin's `SwitchBetweenSplitViewsWithTabKey`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -739,7 +838,16 @@ pub struct Preferences {
     /// fit, VIEW-072). Stored as `ctrlPlusMinusTextSize`, only when off.
     #[serde(rename = "ctrlPlusMinusTextSize", skip_serializing_if = "is_true")]
     pub ctrl_plus_minus_text_size: bool,
-    /// Settings > General > "Behave like Windows Explorer" is on
+    /// The app's own keyboard and mouse shortcuts, which Windows 11
+    /// File Explorer lacks, work: Ctrl+Q, F7, F9, the terminal keys, the
+    /// search tool's, Alt with a digit and the others of
+    /// `ox-app`'s `window::extra_keys`. On by default, the owner's
+    /// choice; off, they do nothing, as in Windows. Ctrl+comma, the way
+    /// back to Settings, works either way. Stored as
+    /// `extraKeyboardShortcuts`, only when off.
+    #[serde(rename = "extraKeyboardShortcuts", skip_serializing_if = "is_true")]
+    pub extra_keyboard_shortcuts: bool,
+    /// Settings > General > "Pure Windows mode" is on
     /// ([`windows_mode`]): what each of its settings was before it was
     /// turned on, by key, which turning it off puts back. Off by default,
     /// so stored as `behaveLikeWindows` only when on.
@@ -761,8 +869,11 @@ pub struct Preferences {
     /// On by default; stored only when off.
     #[serde(skip_serializing_if = "is_true")]
     pub update_checks: bool,
-    /// Show the command bar's Update button while a release waits
-    /// (UPD-001). On by default, as the owner chose; stored only when off.
+    /// Show the update notices while a release waits: the command bar's
+    /// Update button, the status bar's Update available and the notice
+    /// the daily check pops up (UPD-001). Stored as `showUpdateButton`,
+    /// its name from when it hid only the button. On by default, as the
+    /// owner chose; stored only when off.
     #[serde(skip_serializing_if = "is_true")]
     pub show_update_button: bool,
     /// When the app last looked for a release by itself, in seconds since
@@ -875,6 +986,22 @@ impl Default for Preferences {
             hide_expand_arrows: false,
             more_navigation_pane_items: true,
             more_tab_menu_items: true,
+            own_menu_commands: true,
+            more_navigation_pane_menu_items: true,
+            confirm_finished_actions: true,
+            details_pane_options_menu: true,
+            search_options_in_box: false,
+            open_with_search_field: true,
+            double_click_duplicates_tab: true,
+            mark_previous_versions: true,
+            show_places_button: true,
+            show_settings_button: true,
+            status_bar_notes: true,
+            lock_emblems: true,
+            folder_tree_and_terminal_in_view_menu: true,
+            text_size_in_view_menu: true,
+            more_sort_and_column_items: true,
+            linux_file_manager_commands: false,
             select_matching_in_more_menu: true,
             sidebar_icon_size: 0,
             hidden_sidebar_sections: Vec::new(),
@@ -891,6 +1018,7 @@ impl Default for Preferences {
             restore_session: false,
             startup_folder: None,
             begin_in_split_view: false,
+            offer_split_view: true,
             tab_switches_split_panes: false,
             folder_tree: FolderTreeOptions::default(),
             absolute_dates: true,
@@ -918,6 +1046,7 @@ impl Default for Preferences {
             fixed_properties_size: false,
             ask_for_star: true,
             ctrl_plus_minus_text_size: true,
+            extra_keyboard_shortcuts: true,
             windows_mode_before: None,
             view_defaults: None,
             folder_views: Vec::new(),
@@ -981,15 +1110,19 @@ impl Preferences {
     /// The clipboard's extras beyond Windows, which can be turned off: a
     /// picture pasted as a file (CLIP-015) and the paths copied as text
     /// (CLIP-004).
-    /// Also whether Ctrl+plus and Ctrl+minus change the text size, and
-    /// "Behave like Windows Explorer"'s earlier values, which set these
-    /// among others.
+    /// Also whether Ctrl+plus and Ctrl+minus change the text size, whether
+    /// the extra keyboard shortcuts work, and "Pure Windows mode"'s
+    /// earlier values, which set these among others.
     fn apply_clipboard_options(&mut self, update: &PreferencesUpdate) {
         replace_if_some(&mut self.paste_pictures_as_files, update.paste_pictures_as_files);
         replace_if_some(&mut self.copy_paths_as_text, update.copy_paths_as_text);
         replace_if_some(
             &mut self.ctrl_plus_minus_text_size,
             update.ctrl_plus_minus_text_size,
+        );
+        replace_if_some(
+            &mut self.extra_keyboard_shortcuts,
+            update.extra_keyboard_shortcuts,
         );
         match &update.windows_mode {
             Some(windows_mode::WindowsModeChange::On(before)) => {
@@ -1168,6 +1301,34 @@ impl Preferences {
             update.more_navigation_pane_items,
         );
         replace_if_some(&mut self.more_tab_menu_items, update.more_tab_menu_items);
+        replace_if_some(&mut self.own_menu_commands, update.own_menu_commands);
+        replace_if_some(
+            &mut self.more_navigation_pane_menu_items,
+            update.more_navigation_pane_menu_items,
+        );
+        replace_if_some(
+            &mut self.confirm_finished_actions,
+            update.confirm_finished_actions,
+        );
+        replace_if_some(
+            &mut self.details_pane_options_menu,
+            update.details_pane_options_menu,
+        );
+        replace_if_some(&mut self.search_options_in_box, update.search_options_in_box);
+        replace_if_some(&mut self.open_with_search_field, update.open_with_search_field);
+        replace_if_some(
+            &mut self.folder_tree_and_terminal_in_view_menu,
+            update.folder_tree_and_terminal_in_view_menu,
+        );
+        replace_if_some(&mut self.text_size_in_view_menu, update.text_size_in_view_menu);
+        replace_if_some(
+            &mut self.more_sort_and_column_items,
+            update.more_sort_and_column_items,
+        );
+        replace_if_some(
+            &mut self.linux_file_manager_commands,
+            update.linux_file_manager_commands,
+        );
         replace_if_some(
             &mut self.select_matching_in_more_menu,
             update.select_matching_in_more_menu,
@@ -1209,6 +1370,7 @@ impl Preferences {
         replace_if_some(&mut self.home_quick_access, update.home_quick_access);
         replace_if_some(&mut self.restore_session, update.restore_session);
         replace_if_some(&mut self.begin_in_split_view, update.begin_in_split_view);
+        replace_if_some(&mut self.offer_split_view, update.offer_split_view);
         replace_if_some(
             &mut self.tab_switches_split_panes,
             update.tab_switches_split_panes,
@@ -1250,6 +1412,15 @@ impl Preferences {
             update.system_window_decorations,
         );
         replace_if_some(&mut self.shift_f10_classic, update.shift_f10_classic);
+        replace_if_some(
+            &mut self.double_click_duplicates_tab,
+            update.double_click_duplicates_tab,
+        );
+        replace_if_some(&mut self.mark_previous_versions, update.mark_previous_versions);
+        replace_if_some(&mut self.show_places_button, update.show_places_button);
+        replace_if_some(&mut self.show_settings_button, update.show_settings_button);
+        replace_if_some(&mut self.status_bar_notes, update.status_bar_notes);
+        replace_if_some(&mut self.lock_emblems, update.lock_emblems);
     }
 
     /// Takes the view options of `update`; true when their details columns
@@ -1464,6 +1635,40 @@ pub struct PreferencesUpdate {
     pub more_navigation_pane_items: Option<bool>,
     /// Keep the app's own tab menu, or show Windows'.
     pub more_tab_menu_items: Option<bool>,
+    /// Keep the app's own commands in the menus, or list Windows' only.
+    pub own_menu_commands: Option<bool>,
+    /// Keep the app's own items in the navigation pane's menus, or show
+    /// Windows'.
+    pub more_navigation_pane_menu_items: Option<bool>,
+    /// Confirm finished actions in a toast, or say nothing, as Windows.
+    pub confirm_finished_actions: Option<bool>,
+    /// Offer the details pane's options menu, or not, as Windows.
+    pub details_pane_options_menu: Option<bool>,
+    /// Write Search options' choices into the search box, as Windows.
+    pub search_options_in_box: Option<bool>,
+    /// Show "Find an application" in Open with, or not, as Windows.
+    pub open_with_search_field: Option<bool>,
+    /// Let a double-click on a tab copy it, or do nothing.
+    pub double_click_duplicates_tab: Option<bool>,
+    /// Mark tabs that show a previous version, or show them plainly.
+    pub mark_previous_versions: Option<bool>,
+    /// Show the Places button while the navigation pane is hidden, or not.
+    pub show_places_button: Option<bool>,
+    /// Show the command bar's Settings gear, or list Settings in "…".
+    pub show_settings_button: Option<bool>,
+    /// Show typed text and "Not updated live" in the status bar, or not.
+    pub status_bar_notes: Option<bool>,
+    /// Mark items the user cannot change with a lock, or not.
+    pub lock_emblems: Option<bool>,
+    /// List Folder tree and Terminal in the View menu, or not.
+    pub folder_tree_and_terminal_in_view_menu: Option<bool>,
+    /// List the text size in the View menu, or not.
+    pub text_size_in_view_menu: Option<bool>,
+    /// Keep the app's own Sort and column titles' items, or show Windows'.
+    pub more_sort_and_column_items: Option<bool>,
+    /// Offer the commands other Linux file managers have, or only
+    /// Windows' commands.
+    pub linux_file_manager_commands: Option<bool>,
     /// Show Select items matching… in the "…" menu.
     pub select_matching_in_more_menu: Option<bool>,
     /// New sidebar icon size; one of [`SIDEBAR_ICON_SIZES`] or ignored.
@@ -1504,6 +1709,8 @@ pub struct PreferencesUpdate {
     pub startup_folder: Option<String>,
     /// Open new windows split.
     pub begin_in_split_view: Option<bool>,
+    /// Let tabs be split, or not.
+    pub offer_split_view: Option<bool>,
     /// Let Tab move between the panes of a split tab.
     pub tab_switches_split_panes: Option<bool>,
     /// Replaces the folder tree's options.
@@ -1558,7 +1765,9 @@ pub struct PreferencesUpdate {
     pub ask_for_star: Option<bool>,
     /// See [`Preferences::ctrl_plus_minus_text_size`].
     pub ctrl_plus_minus_text_size: Option<bool>,
-    /// Turns "Behave like Windows Explorer" on with the earlier values, or
+    /// See [`Preferences::extra_keyboard_shortcuts`].
+    pub extra_keyboard_shortcuts: Option<bool>,
+    /// Turns "Pure Windows mode" on with the earlier values, or
     /// off; see [`Preferences::windows_mode_before`].
     pub windows_mode: Option<windows_mode::WindowsModeChange>,
     /// Replaces the shared display style.
@@ -1571,7 +1780,7 @@ pub struct PreferencesUpdate {
     pub downloads_group_by: Option<GroupBy>,
     /// Look for a newer release once a day when the app starts.
     pub update_checks: Option<bool>,
-    /// Show the command bar's Update button while a release waits.
+    /// Show the update notices while a release waits.
     pub show_update_button: Option<bool>,
     /// When the app last looked for a release by itself.
     pub update_checked_at: Option<u64>,
@@ -1660,6 +1869,22 @@ impl PreferencesUpdate {
             hide_expand_arrows: flag("hideExpandArrows"),
             more_navigation_pane_items: flag("moreNavigationPaneItems"),
             more_tab_menu_items: flag("moreTabMenuItems"),
+            own_menu_commands: flag("ownMenuCommands"),
+            more_navigation_pane_menu_items: flag("moreNavigationPaneMenuItems"),
+            confirm_finished_actions: flag("confirmFinishedActions"),
+            details_pane_options_menu: flag("detailsPaneOptionsMenu"),
+            search_options_in_box: flag("searchOptionsInBox"),
+            open_with_search_field: flag("openWithSearchField"),
+            double_click_duplicates_tab: flag("doubleClickDuplicatesTab"),
+            mark_previous_versions: flag("markPreviousVersions"),
+            show_places_button: flag("showPlacesButton"),
+            show_settings_button: flag("showSettingsButton"),
+            status_bar_notes: flag("statusBarNotes"),
+            lock_emblems: flag("lockEmblems"),
+            folder_tree_and_terminal_in_view_menu: flag("folderTreeAndTerminalInViewMenu"),
+            text_size_in_view_menu: flag("textSizeInViewMenu"),
+            more_sort_and_column_items: flag("moreSortAndColumnItems"),
+            linux_file_manager_commands: flag("linuxFileManagerCommands"),
             select_matching_in_more_menu: flag("selectMatchingInMoreMenu"),
             sidebar_icon_size: values
                 .get("sidebarIconSize")
@@ -1679,6 +1904,7 @@ impl PreferencesUpdate {
             restore_session: flag("restoreSession"),
             startup_folder: text("startupFolder").map(str::to_owned),
             begin_in_split_view: flag("beginInSplitView"),
+            offer_split_view: flag("offerSplitView"),
             tab_switches_split_panes: flag("tabSwitchesSplitPanes"),
             folder_tree: values.get("folderTree").and_then(FolderTreeOptions::from_json),
             absolute_dates: flag("absoluteDates"),
@@ -1706,6 +1932,7 @@ impl PreferencesUpdate {
             fixed_properties_size: flag("fixedPropertiesSize"),
             ask_for_star: flag("askForStar"),
             ctrl_plus_minus_text_size: flag("ctrlPlusMinusTextSize"),
+            extra_keyboard_shortcuts: flag("extraKeyboardShortcuts"),
             windows_mode: values.get(WINDOWS_MODE_KEY).and_then(read_windows_mode),
             view_defaults: values.get("viewDefaults").and_then(ViewProperties::from_json),
             folder_views: values.get("folderViews").and_then(read_folder_views),
@@ -2607,7 +2834,7 @@ mod tests {
 
     /// "Select items matching…" in the command bar's "…" menu, the
     /// owner's addition, starts on and is not stored then; turned off, as
-    /// "Behave like Windows Explorer" does, it is saved and read back.
+    /// Pure Windows mode does, it is saved and read back.
     ///
     /// parity: CMD-007
     #[test]

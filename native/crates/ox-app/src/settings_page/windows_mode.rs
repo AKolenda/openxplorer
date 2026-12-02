@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! "Behave like Windows Explorer", first on the General page: one switch
+//! "Pure Windows mode", first on the General page: one switch
 //! that sets every setting of [`ox_core::settings::WINDOWS_SETTINGS`] to the value that works
 //! as Windows 11 File Explorer does, and turned off puts the user's
 //! earlier values back ([`ox_core::settings::windows_mode`]).
@@ -13,7 +13,7 @@
 use gtk::glib;
 use gtk::prelude::*;
 use ox_core::i18n::{gettext, ngettext};
-use ox_core::settings::{differing, turn_off, turn_on, windows_mode, Preferences, WindowsMode};
+use ox_core::settings::{differing, windows_mode, Preferences, WindowsMode};
 
 use super::group::SettingsGroup;
 use super::parts;
@@ -23,12 +23,12 @@ use super::SettingsPage;
 
 /// The row's text. Its description is the ⓘ's; the line under the title
 /// is [`explanation`].
-pub(super) const BEHAVE_LIKE_WINDOWS: RowText = RowText {
-    title: "Behave like Windows Explorer",
+pub(super) const PURE_WINDOWS_MODE: RowText = RowText {
+    title: "Pure Windows mode",
     description: "Sets every setting that has a Windows 11 File Explorer behavior to it, all at once. \
-                  Each setting still has its own switch. Turning this off puts back the settings you \
-                  had before you turned it on.",
-    keywords: "windows explorer mode like windows behave all settings at once master switch file \
+                  Each setting can still be changed on its own. Turning this off puts back the settings \
+                  you had before you turned it on.",
+    keywords: "pure windows mode explorer like windows behave all settings at once master switch file \
                explorer 11 defaults compatibility",
 };
 
@@ -66,8 +66,8 @@ pub(super) fn group(page: &SettingsPage) -> SettingsGroup {
 /// The row: its switch, "Custom" before it while a setting differs, and
 /// the line under its title.
 fn row(page: &SettingsPage) -> SettingRow {
-    let row = SettingRow::new(BEHAVE_LIKE_WINDOWS);
-    let details = gettext(BEHAVE_LIKE_WINDOWS.description);
+    let row = SettingRow::new(PURE_WINDOWS_MODE);
+    let details = gettext(PURE_WINDOWS_MODE.description);
     let custom = parts::value_label(&gettext("Custom"));
     custom.set_visible(false);
     row.add_control(&custom, ControlName::OwnLabel);
@@ -105,13 +105,10 @@ fn row(page: &SettingsPage) -> SettingRow {
             if !page.is_user_change() {
                 return;
             }
-            let preferences = page.context().settings_data().preferences;
-            let update = if switch.is_active() {
-                turn_on(&preferences)
-            } else {
-                turn_off(&preferences)
-            };
-            page.save_preferences(update);
+            // The change is worked out under the settings lock, from the
+            // file as every earlier change left it, and the theme it sets
+            // is drawn once it is saved.
+            page.save_windows_mode(switch.is_active());
         }
     ));
     row
@@ -127,15 +124,13 @@ mod tests {
     /// alone, each with why. Any other title with the word "Windows", in
     /// any letter case, must have its line in [`WINDOWS_SETTINGS`].
     #[rustfmt::skip]
-    const NOT_SET_BY_THE_SWITCH: [(&str, &str); 9] = [
-        ("Behave like Windows Explorer", "the switch itself"),
+    const NOT_SET_BY_THE_SWITCH: [(&str, &str); 7] = [
+        ("Pure Windows mode", "the switch itself"),
         ("Show letters on mapped network folders", "deliberately not part of the switch"),
         ("Icons from Windows icon files", "needs icon files the user supplies; names Windows as a place"),
         ("Windows icon files", "names Windows only as where the icon files come from"),
         ("Windows symbol font", "names Windows only as where the font comes from"),
-        ("Open new windows in split view", "the app's own windows, not Microsoft Windows"),
         ("Open windows", "the app's own windows, not Microsoft Windows"),
-        ("Type addresses instead of breadcrumbs in new windows", "the app's own windows, not Microsoft Windows"),
         ("Move tabs between windows", "the app's own windows, not Microsoft Windows"),
     ];
 
@@ -174,9 +169,9 @@ mod tests {
     }
 
     /// The guard: a setting whose title names Windows, in any letter
-    /// case, must have its line in [`WINDOWS_SETTINGS`], so "Behave like
-    /// Windows Explorer" sets it too, or be one of the listed exceptions.
-    /// Every exception and every line names a row that exists.
+    /// case, must have its line in [`WINDOWS_SETTINGS`], so "Pure Windows
+    /// mode" sets it too, or be one of the listed exceptions.
+    /// Every exception and every line with a row names a row that exists.
     ///
     /// parity: SET-020
     #[test]
@@ -204,7 +199,12 @@ mod tests {
         let stale: Vec<&str> = NOT_SET_BY_THE_SWITCH
             .iter()
             .map(|(name, _)| *name)
-            .chain(WINDOWS_SETTINGS.iter().map(|setting| setting.title))
+            .chain(
+                WINDOWS_SETTINGS
+                    .iter()
+                    .filter(|setting| setting.has_row)
+                    .map(|setting| setting.title),
+            )
             .filter(|name| !titles.contains(name))
             .collect();
         assert!(stale.is_empty(), "no row is titled: {stale:?}");

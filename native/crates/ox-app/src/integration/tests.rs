@@ -581,7 +581,9 @@ fn record_start(
 }
 
 /// For a folder every installed application is listed, and the
-/// file-manager default is never offered for change.
+/// file-manager default is never offered for change. "Find an
+/// application" filters them, and is left out, as in Windows, while
+/// Settings' "Show a search field in Open with" is off.
 ///
 /// parity: OPEN-011
 #[gtk::test]
@@ -603,6 +605,11 @@ fn open_folder_with_never_offers_to_change_the_default() {
     assert!(!offers_default, "a folder's default is changed only in Settings");
     dialog.type_filter("no such application");
     assert!(dialog.shown_names().is_empty());
+    assert!(dialog.shows_filter());
+    let mut preferences = test.context.settings_data().preferences;
+    preferences.open_with_search_field = false;
+    dialog.follow_preferences(&preferences);
+    assert!(!dialog.shows_filter());
     dialog.close();
     assert!(launches.borrow().is_empty());
 }

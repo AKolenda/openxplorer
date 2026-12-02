@@ -6,7 +6,8 @@
 //! `win.sidebar`, and the choice is saved for every window
 //! (`hideSidebar`). While the pane is hidden, a Places button after Up and
 //! Refresh lists the same places, as Dolphin's location bar does when its
-//! Places panel is closed.
+//! Places panel is closed, unless Settings › Appearance turns the button
+//! off, as Windows 11 has none (`showPlacesButton`).
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -54,13 +55,19 @@ impl BrowserWindow {
     }
 
     /// Shows or hides the navigation pane, its resizer with it, and the
-    /// Places button in its stead.
+    /// Places button in its stead while Settings leaves it on.
     pub(super) fn show_sidebar(&self, shown: bool) {
         self.sidebar().set_visible(shown);
         self.sidebar_resizer().set_visible(shown);
+        let offered = self.context().settings_data().preferences.show_places_button;
         if let Some(button) = self.imp().places_button.get() {
-            button.set_visible(!shown);
+            button.set_visible(!shown && offered);
         }
+    }
+
+    /// Shows or hides the Places button as Settings now says.
+    pub(super) fn follow_places_button_preference(&self) {
+        self.show_sidebar(self.sidebar().is_visible());
     }
 
     /// The Places button shown while the navigation pane is hidden.

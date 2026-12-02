@@ -61,6 +61,21 @@ impl BrowserWindow {
         sidebar.reveal_location();
     }
 
+    /// Shows the tree with `options` saved elsewhere, such as by Pure
+    /// Windows mode or another window, unless it has them already. Before
+    /// [`Self::install_folder_tree`] there is nothing to follow yet.
+    pub(in crate::window) fn follow_folder_tree_preference(&self, options: FolderTreeOptions) {
+        let action = self.lookup_action(WindowAction::FolderTree.name());
+        let Some(action) = action.and_downcast::<gtk::gio::SimpleAction>() else {
+            return;
+        };
+        if self.folder_tree().options() == options {
+            return;
+        }
+        action.set_state(&options.shown.to_variant());
+        self.apply_folder_tree(options);
+    }
+
     /// Applies and saves the tree's `options`.
     fn change_folder_tree(&self, options: FolderTreeOptions) {
         self.apply_folder_tree(options);

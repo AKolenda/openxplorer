@@ -154,7 +154,7 @@ const MOVED_ROWS: [(&str, &str); 77] = [
     ),
     (
         "Show the Update button in the command bar",
-        "Show the Update button in the command bar",
+        "Show update notices in the window",
     ),
     ("OpenXplorer · License & source", "OpenXplorer · License & source"),
     ("Cache this folder for search", "Cache this folder for search"),
@@ -281,8 +281,10 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Run installed apps' launchers on double-click",
         // The choice of Windows 11's F6 order (ACC-015).
         "F6 moves like Windows",
+        // The app's own keys, which Windows lacks (CMD-032, SET-020).
+        "Keep OpenXplorer's extra keyboard shortcuts",
         // One switch for every setting with a Windows value (SET-020).
-        "Behave like Windows Explorer",
+        "Pure Windows mode",
         // Whether the main keyboard's Ctrl+plus and Ctrl+minus change the
         // text size, a line of the switch above (SET-020).
         "Ctrl+plus and Ctrl+minus change text size",
@@ -300,6 +302,32 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Import settings",
         // Text hinted to whole pixels (LOOK-032).
         "Sharper text",
+        // The app's own commands in the menus, off for Windows' (CMD-041).
+        "Show OpenXplorer's own commands in menus",
+        // Service actions, also offered while the menus list Windows'
+        // commands only (CMD-041).
+        "Service actions",
+        // Differences from Windows that Pure Windows mode turns off.
+        "Show more items in the navigation pane menus",
+        "Confirm finished actions with a short message",
+        "Details pane options menu",
+        "Search options write into the search box",
+        "Show a search field in Open with",
+        // The app's own extras, each off in Pure Windows mode (SET-020).
+        "Double-click a tab to duplicate it",
+        "Show a Places button while the navigation pane is hidden",
+        "Mark tabs that show a previous version",
+        "Show the Settings button in the command bar",
+        "Show more in the status bar",
+        "Mark items you can't change with a lock",
+        // The app's own View, Sort and column titles' items, which Pure
+        // Windows mode leaves out, and split view itself (SET-020).
+        "Offer split view",
+        "Show text size in the View menu",
+        "Show Folder tree and Terminal in the View menu",
+        "Show more items in the Sort and column menus",
+        // New folder with selection and Add action… (OPS-052, CMD-024).
+        "Commands from other Linux file managers",
     ];
     for title in added_since {
         settings.row(title);
@@ -707,6 +735,7 @@ fn the_search_finds_settings_by_the_words_people_use() {
         (
             "dual pane",
             &[
+                "Offer split view",
                 "Open new windows in split view",
                 "Tab key switches between split panes",
             ],

@@ -103,6 +103,30 @@ impl Session {
         self.active
     }
 
+    /// Turns every split tab into two tabs next to each other, the left
+    /// pane's then the right pane's, as Settings' "Offer split view" turned
+    /// off asks: each keeps its own location, history and selection, in
+    /// the start pane, and the active pane stays active. Whether any tab
+    /// was split.
+    pub(in crate::window) fn split_tabs_apart(&mut self) -> bool {
+        let mut parted = false;
+        for mut tab in std::mem::take(&mut self.tabs) {
+            let Some(beside) = tab.beside.take() else {
+                self.tabs.push(tab);
+                continue;
+            };
+            parted = true;
+            let (mut left, mut right) = match tab.side {
+                PaneSide::Start => (tab, *beside),
+                PaneSide::End => (*beside, tab),
+            };
+            left.side = PaneSide::Start;
+            right.side = PaneSide::Start;
+            self.tabs.extend([left, right]);
+        }
+        parted
+    }
+
     /// The id of the pane beside the active one, while the active tab is
     /// split.
     pub(in crate::window) fn beside_active(&self) -> Option<TabId> {
@@ -151,5 +175,24 @@ mod tests {
             ("file:///two", PaneSide::Start, false)
         );
         assert!(session.tab(first).is_none(), "the closed pane is gone");
+
+        // Without split view, a split tab becomes two tabs, the left
+        // pane's first, each with its own history.
+        let third = session.split_active("file:///three").expect("a tab is open");
+        assert!(session.split_tabs_apart());
+        let tabs: Vec<(TabId, &str, PaneSide, bool)> = session
+            .tabs()
+            .iter()
+            .map(|tab| (tab.id, tab.uri(), tab.side, tab.is_split()))
+            .collect();
+        assert_eq!(
+            tabs,
+            [
+                (second, "file:///two", PaneSide::Start, false),
+                (third, "file:///three", PaneSide::Start, false),
+            ]
+        );
+        assert_eq!(session.active_id(), Some(third), "the active pane stays in front");
+        assert!(!session.split_tabs_apart(), "no tab is split any more");
     }
 }

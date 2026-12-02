@@ -679,6 +679,7 @@ fn is_pinned(test: &TestWindow, uri: &str) -> bool {
 fn the_more_menu_pins_or_unpins_the_folder_shown() {
     const PIN: &str = "Pin to Quick access";
     const UNPIN: &str = "Unpin from Quick access";
+    const SETTINGS: &str = "OpenXplorer settings";
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
     let folder = fixture.uri();
@@ -715,6 +716,15 @@ fn the_more_menu_pins_or_unpins_the_folder_shown() {
     wait_until("… to offer Pin after the sidebar unpins", || {
         offers(PIN) && !offers(UNPIN)
     });
+
+    // Windows 11's command bar has no gear; "…" then lists Settings.
+    assert!(test.window.command_bar().shows_settings_button() && !offers(SETTINGS));
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        show_settings_button: Some(false),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
+    assert!(!test.window.command_bar().shows_settings_button());
+    assert!(offers(SETTINGS), "{:?}", more().row_labels());
 }
 
 /// What left "…" keeps its keys: Ctrl+N opens a new window, Ctrl+, opens
