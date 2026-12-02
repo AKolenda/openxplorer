@@ -83,6 +83,10 @@ mod imp {
         pub(super) styled: RefCell<Option<super::StyledFor>>,
         /// The pane shows Gallery's photos in justified rows (HOME-026).
         pub(super) gallery: std::cell::Cell<bool>,
+        /// Sort > Folders first is unchecked: the folder's style lists
+        /// folders among files. Kept apart from the sorter, which lists
+        /// folders first anyway while Settings leaves Folders first out.
+        pub(super) folders_among_files: std::cell::Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -405,6 +409,9 @@ impl FolderPane {
         let (_, natural) = child.preferred_size();
         let width = natural.width().min((overlay.width() - 2 * SIDE).max(1));
         let (_, height, _, _) = child.measure(gtk::Orientation::Vertical, width);
+        // Centred over the list, which in Details starts after its
+        // margin, else over the pane.
+        let mut span = (0, overlay.width());
         let top = match self.view() {
             FolderView::Details => {
                 let titles = self
@@ -412,9 +419,12 @@ impl FolderPane {
                     .column_view()
                     .first_child()
                     .filter(|titles| titles.css_name() == "header");
-                titles
-                    .and_then(|titles| titles.compute_bounds(overlay))
-                    .map_or(0.0, |bounds| bounds.y() + bounds.height())
+                let bounds = titles.and_then(|titles| titles.compute_bounds(overlay));
+                #[expect(clippy::cast_possible_truncation, reason = "pane coordinates are small")]
+                if let Some(bounds) = bounds.filter(|bounds| bounds.width() > 0.0) {
+                    span = (bounds.x().round() as i32, bounds.width().round() as i32);
+                }
+                bounds.map_or(0.0, |bounds| bounds.y() + bounds.height())
             }
             _ if self.shows_gallery_page() => self
                 .gallery()
@@ -430,7 +440,7 @@ impl FolderPane {
         #[expect(clippy::cast_possible_truncation, reason = "pane coordinates are small")]
         let y = (top + GAP).round() as i32;
         Some(gtk::gdk::Rectangle::new(
-            (overlay.width() - width) / 2,
+            (span.0 + (span.1 - width) / 2).max(0),
             y,
             width,
             height,
@@ -1035,6 +1045,17 @@ impl FolderPane {
         }
         let view = self.view();
         self.show_view(view);
+    }
+
+    /// Whether the folder's style lists folders first, as Sort > Folders
+    /// first chose it, whatever the sorter does now.
+    pub(super) fn chosen_folders_first(&self) -> bool {
+        !self.imp().folders_among_files.get()
+    }
+
+    /// Remembers Sort > Folders first's choice for the folder's style.
+    pub(super) fn choose_folders_first(&self, first: bool) {
+        self.imp().folders_among_files.set(!first);
     }
 
     /// Whether the pane is set to show Gallery's rows.

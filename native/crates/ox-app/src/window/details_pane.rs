@@ -211,6 +211,10 @@ mod imp {
         pub(super) media_rows: RefCell<Vec<(&'static str, String)>>,
         /// The pane's options, as saved (PROP-010).
         pub(super) options: RefCell<DetailsPaneOptions>,
+        /// The pane has no options menu, and its options are the
+        /// defaults, as Windows' pane (Settings > Files & folders >
+        /// "Details pane options menu" off).
+        pub(super) without_options_menu: Cell<bool>,
         /// Whether the pane shows the details or only the preview.
         pub(super) mode: Cell<super::PaneMode>,
         /// What the pane shows can have Properties opened.
@@ -328,9 +332,31 @@ impl DetailsPane {
         self.set_width_request(width);
     }
 
-    /// The pane's options.
+    /// The pane's options: the saved ones, or the defaults while the
+    /// pane has no options menu.
     pub(super) fn options(&self) -> DetailsPaneOptions {
+        if self.imp().without_options_menu.get() {
+            return DetailsPaneOptions::default();
+        }
         self.imp().options.borrow().clone()
+    }
+
+    /// Whether a right-click opens the options menu.
+    pub(super) fn offers_options_menu(&self) -> bool {
+        !self.imp().without_options_menu.get()
+    }
+
+    /// Offers the options menu, with the saved options, or neither, as
+    /// Settings asks; true when that changed.
+    pub(super) fn set_offers_options_menu(&self, offered: bool) -> bool {
+        let changed = self.imp().without_options_menu.replace(!offered) == offered;
+        if changed && !offered {
+            self.close_options_menu();
+        }
+        if changed && !self.options().follow_hover {
+            self.imp().hovered.replace(None);
+        }
+        changed
     }
 
     /// Takes the saved `options`.
@@ -362,7 +388,7 @@ impl DetailsPane {
     /// The item the pane describes instead of the selection: the one
     /// under the pointer, while it follows the pointer.
     pub(super) fn hovered(&self) -> Option<FileItem> {
-        let following = self.imp().options.borrow().follow_hover;
+        let following = self.options().follow_hover;
         following.then(|| self.imp().hovered.borrow().clone()).flatten()
     }
 
@@ -564,7 +590,7 @@ impl DetailsPane {
     /// Adds the row `name` with `value` under the others, unless the
     /// user turned off the field `key`.
     fn add_property(&self, key: &str, name: &str, value: &str) {
-        if !self.imp().options.borrow().shows(key) {
+        if !self.options().shows(key) {
             return;
         }
         let grid = &*self.imp().properties;

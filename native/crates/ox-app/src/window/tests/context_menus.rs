@@ -139,7 +139,6 @@ fn right_clicking_a_file_selects_it_and_opens_the_classic_menu() {
             "Rename",
             "-",
             "Duplicate",
-            "New folder with selection",
             "Open containing folder in Terminal",
             "Compress to…",
             "-",
@@ -407,7 +406,6 @@ fn with_several_items_selected_the_one_item_commands_are_disabled() {
         "Delete",
         "Create shortcut",
         "Duplicate",
-        "New folder with selection",
         "Copy as path",
         "Properties",
     ] {

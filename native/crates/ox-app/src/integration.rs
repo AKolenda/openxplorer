@@ -66,7 +66,7 @@ pub(crate) use applications::{
     OpenWithError, PreparedLaunch,
 };
 pub(crate) use brave_dialog::BraveDialog;
-pub(crate) use changes::{IntegrationError, MakeDefaultChoice};
+pub(crate) use changes::{ChangeOutcome, IntegrationError, MakeDefaultChoice};
 pub(crate) use editors::{editor_shortcuts_in_background, text_editor_for, EditorShortcut};
 pub(crate) use file_dialog_service::{AfterLogin, FileDialogsStatus};
 pub(crate) use launch_shortcut_service::ShortcutStatus;

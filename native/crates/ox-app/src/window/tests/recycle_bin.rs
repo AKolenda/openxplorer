@@ -463,11 +463,15 @@ fn the_sidebar_recycle_bin_shows_it_is_full_and_empties_from_anywhere() {
     require_only_test_items_in_the_recycle_bin();
     let test = TestWindow::open(&fixture.uri());
     let sidebar = test.window.sidebar();
+    // The row's accessible description, which says how full the bin is;
+    // as in Windows 11, no tooltip shows it.
     let bin_tooltip = || {
-        let index = sidebar.labels().iter().position(|label| label == "Recycle Bin");
-        let index = i32::try_from(index.expect("the sidebar shows the Recycle Bin")).unwrap_or(0);
-        let row = sidebar.list().row_at_index(index).expect("its row");
-        row.tooltip_text().map(String::from).unwrap_or_default()
+        sidebar
+            .entries_for_tests()
+            .into_iter()
+            .find(|entry| entry.label == "Recycle Bin")
+            .map(|entry| entry.tooltip)
+            .unwrap_or_default()
     };
     assert!(sidebar.labels().contains(&"Recent files".to_owned()));
     // Earlier tests in this run may have left items of their own.

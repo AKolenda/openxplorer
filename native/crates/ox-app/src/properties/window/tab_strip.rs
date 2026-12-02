@@ -189,21 +189,22 @@ impl PropertiesWindow {
 
     /// Ctrl+Tab and Ctrl+Page Down show the next tab, Ctrl+Shift+Tab and
     /// Ctrl+Page Up the previous one, and Ctrl+1 to Ctrl+9 the tab of that
-    /// number, wherever the keyboard is.
+    /// number, wherever the keyboard is. Ctrl+Page Down and Ctrl+Page Up
+    /// are the app's extra keys, which Settings can turn off
+    /// ([`crate::window::extra_keys`]); Windows' Ctrl+Tab stays.
     pub(super) fn tab_keys(&self) -> gtk::ShortcutController {
         let controller = gtk::ShortcutController::new();
         controller.set_propagation_phase(gtk::PropagationPhase::Capture);
         let control = gdk::ModifierType::CONTROL_MASK;
-        let shift = gdk::ModifierType::SHIFT_MASK;
-        for (key, modifiers, step) in [
-            (gdk::Key::Tab, control, 1),
-            (gdk::Key::Page_Down, control, 1),
-            (gdk::Key::ISO_Left_Tab, control | shift, -1),
-            (gdk::Key::Tab, control | shift, -1),
-            (gdk::Key::Page_Up, control, -1),
+        for (keys, step) in [
+            ("<Primary>Tab|<Primary>Page_Down", 1),
+            (
+                "<Primary><Shift>ISO_Left_Tab|<Primary><Shift>Tab|<Primary>Page_Up",
+                -1,
+            ),
         ] {
             let window = self.downgrade();
-            let action = gtk::CallbackAction::new(move |_, _| {
+            crate::window::extra_keys::add_shortcuts(&controller, keys, move |_| {
                 let Some(window) = window.upgrade() else {
                     return glib::Propagation::Proceed;
                 };
@@ -211,10 +212,6 @@ impl PropertiesWindow {
                 window.step_tab(step, had_tab_focus);
                 glib::Propagation::Stop
             });
-            controller.add_shortcut(gtk::Shortcut::new(
-                Some(gtk::KeyvalTrigger::new(key, modifiers)),
-                Some(action),
-            ));
         }
         // Ctrl+1 to Ctrl+9 show the tab of that number, as in Windows'
         // dialogs (CMD-039); a number with no tab does nothing.

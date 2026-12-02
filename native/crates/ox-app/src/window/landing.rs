@@ -402,7 +402,10 @@ fn share_tile(
             action: WindowAction::GoTo,
             target: uri.clone(),
         },
-        menu: PlaceMenu::SavedShare { uri: uri.clone() },
+        menu: PlaceMenu::SavedShare {
+            uri: uri.clone(),
+            mount: None,
+        },
         properties: share.is_connected.then(|| uri.clone()),
         facts: DriveFacts {
             order,

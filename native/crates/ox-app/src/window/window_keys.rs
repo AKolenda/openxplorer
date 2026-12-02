@@ -18,6 +18,10 @@
 //! the dialog's own fields included, and the dialog is suspended with its
 //! tab.
 //!
+//! Alt with a digit, Ctrl+Page Down and Ctrl+Page Up, Ctrl+[ and Ctrl+],
+//! Ctrl+Shift+T, Ctrl+H, F7 and F9 are the app's own, which Settings can
+//! turn off ([`super::extra_keys`]).
+//!
 //! These are not application accelerators, which GTK runs before the
 //! focused widget sees the key. The window handles them in the capture
 //! phase, before the focused widget, and lets the key through to the
@@ -130,14 +134,12 @@ impl BrowserWindow {
         let shortcuts = gtk::ShortcutController::new();
         shortcuts.set_propagation_phase(gtk::PropagationPhase::Capture);
         for (command, keys) in WINDOW_KEYS {
-            let trigger = gtk::ShortcutTrigger::parse_string(keys);
-            let run = gtk::CallbackAction::new(move |widget, _| {
+            super::extra_keys::add_shortcuts(&shortcuts, keys, move |widget| {
                 let Some(window) = widget.downcast_ref::<BrowserWindow>() else {
                     return glib::Propagation::Proceed;
                 };
                 window.run_window_key(command)
             });
-            shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(run)));
         }
         self.add_controller(shortcuts);
     }
