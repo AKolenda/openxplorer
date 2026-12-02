@@ -290,7 +290,7 @@ impl BrowserWindow {
                     &self.folder_applications(),
                     BackgroundSubmenus {
                         view: self.background_view_menu(),
-                        sort: sort_menu(),
+                        sort: sort_menu(self.menu_extras()),
                         group: group_by_menu(),
                         new: new_menu(self.template_menu_entries()),
                     },
@@ -362,7 +362,7 @@ impl BrowserWindow {
         self.refresh_template_menu();
         BackgroundSubmenus {
             view: self.background_view_menu(),
-            sort: sort_menu(),
+            sort: sort_menu(self.menu_extras()),
             group: group_by_menu(),
             new: new_menu(self.template_menu_entries()),
         }
@@ -639,7 +639,7 @@ impl BrowserWindow {
                 window.show_menu_in_place(new_menu(window.template_menu_entries()));
             }),
             plain_action(WindowAction::ShowSortMenu, |window| {
-                window.show_menu_in_place(sort_menu());
+                window.show_menu_in_place(sort_menu(window.menu_extras()));
             }),
             plain_action(WindowAction::ShowViewMenu, |window| {
                 window.show_menu_in_place(window.background_view_menu());

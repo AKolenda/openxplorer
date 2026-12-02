@@ -79,6 +79,8 @@ mod imp {
         pub(super) text: OnceCell<RowText>,
         /// Where the controls go while the window has room.
         pub(super) roomy_layout: Cell<RowLayout>,
+        /// Hidden, search included, as the feature it sets is turned off.
+        pub(super) withdrawn: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -229,12 +231,28 @@ impl SettingRow {
     /// of its controls or `heading`, what its group's heading shows; marks
     /// it as a match while a search is typed, and says whether it shows.
     pub(crate) fn apply_query(&self, query: &SearchQuery, heading: &str) -> bool {
+        if self.imp().withdrawn.get() {
+            self.set_visible(false);
+            return false;
+        }
         let text = self.text();
         let details = format!("{} {}", text.detail_words(), self.imp().more_words.borrow());
         let controls = shown_text(&*self.imp().control_slot);
         let finding = query.find_in_parts(&[&text.name_words(), &controls, heading], &[&details]);
         finding.show_on(self);
         finding.is_shown()
+    }
+
+    /// Shows the row, or hides it while the feature it sets is turned off
+    /// elsewhere in Settings; the settings search passes a hidden one by.
+    /// Whether that changed: a search typed then needs filtering again.
+    /// Unchanged, the row keeps what the search shows of it.
+    pub(crate) fn set_offered(&self, offered: bool) -> bool {
+        if self.imp().withdrawn.replace(!offered) != offered {
+            return false;
+        }
+        self.set_visible(offered);
+        true
     }
 
     /// Outlines the row as the one the search jumped to, and gives its

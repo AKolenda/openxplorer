@@ -3421,6 +3421,10 @@ msgid "Shift+F10 opens the classic menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Show Folder tree and Terminal in the View menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Show Recent files in the navigation pane"
 msgstr ""
 
@@ -3433,6 +3437,10 @@ msgid "Show letters on mapped network folders"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Show more items in the Sort and column menus"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Show more items in the navigation pane"
 msgstr ""
 
@@ -3441,11 +3449,19 @@ msgid "Show more items in the tab menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Show text size in the View menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Shows folders, the standard folders, drives, Home, Gallery, This PC, Network, the Recycle Bin, Settings and common file types with the icons of Windows icon files you choose, for example imageres.dll.mun and shell32.dll.mun from a Windows installation. OpenXplorer includes no Windows icons: it reads the files you choose while it runs and keeps their pictures only in your cache folder. Anything the files do not have keeps OpenXplorer's own icon."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Sidebar and column widths"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Sort lists Folders first, and Permissions and User group under More; the menu you get when you right-click the column titles lists File extension, Owner and Permissions. Off: these menus look like Windows 11's, folders always come first, and those columns are under More... while hidden."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3466,6 +3482,14 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "The Segoe Fluent Icons font (SegoeIcons.ttf) or Segoe MDL2 Assets (segmdl2.ttf) from a Windows installation, whose glyphs then draw the command bar, menus, navigation buttons and address bar, in your theme's colors. Only where the font is is saved; it is read, never installed. Glyphs it lacks keep OpenXplorer's own."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "The View menu ends with Larger text, Smaller text and Reset text size. Off: it ends with Show, as in Windows; Text size above still changes it."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "The View menu lists Folder tree, a tree of folders under the navigation pane, and Terminal, which opens a terminal in the folder shown. Off: it lists neither, as in Windows."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3614,11 +3638,23 @@ msgid "shift f10 keyboard key context menu right-click classic windows 10 11 com
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "sort menu folders first more permissions user group owner column titles header details columns extra items windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "tab menu right-click move tab new window open windows extra more items windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "used while Icons from Windows icon files is on"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "view menu folder tree terminal console panel items extra more windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "view menu text size larger smaller reset items windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -4737,6 +4773,10 @@ msgid "Off: the title is the folder's name, as in File Explorer. Also in Folder 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
+msgid "Offer split view"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/general.rs
 msgid "Open new windows in split view"
 msgstr ""
 
@@ -4766,6 +4806,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
 msgid "Type addresses instead of breadcrumbs in new windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/general.rs
+msgid "View > Split view shows two folders side by side in one tab. Off: as in Windows, tabs show one folder, new windows open with one, and each split tab becomes two tabs."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
@@ -4818,6 +4862,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
 msgid "split view dual pane two panes side by side commander"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/general.rs
+msgid "split view dual pane two panes side by side commander offer turn off hide windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
