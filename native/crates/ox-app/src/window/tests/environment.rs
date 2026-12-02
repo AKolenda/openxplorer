@@ -412,6 +412,23 @@ fn the_details_pane_follows_the_pointer_and_shows_the_chosen_fields() {
             .clone();
         saved.details_pane_options.follow_hover && !saved.details_pane_options.shows("Size")
     });
+
+    // Settings > Files & folders > "Details pane options menu" off, as in
+    // Windows: no menu, and the pane works with the default options; the
+    // saved ones come back with the menu.
+    let menu_offered = |on: bool| {
+        let update = ox_core::settings::PreferencesUpdate {
+            details_pane_options_menu: Some(on),
+            ..ox_core::settings::PreferencesUpdate::default()
+        };
+        test.change_preferences(&update);
+    };
+    menu_offered(false);
+    assert!(!pane.offers_options_menu());
+    assert_eq!(pane.options(), ox_core::settings::DetailsPaneOptions::default());
+    menu_offered(true);
+    assert!(pane.offers_options_menu());
+    assert!(pane.options().follow_hover, "the saved options again");
 }
 
 /// parity: SIDE-022

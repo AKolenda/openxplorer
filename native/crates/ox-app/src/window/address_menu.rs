@@ -135,7 +135,7 @@ impl BrowserWindow {
         let Some(uri) = self.current_uri() else { return };
         let address = self.imp().locations.borrow().copied_location(&uri);
         self.clipboard().set_text(&address);
-        self.show_message(&ox_core::i18n::gettext("Address copied."));
+        self.show_info(&ox_core::i18n::gettext("Address copied."));
     }
 
     /// Copy Address: puts the folder at `uri` on the clipboard as Copy
@@ -154,7 +154,7 @@ impl BrowserWindow {
     pub(super) fn copy_address_as_text(&self, uri: &str) {
         let address = self.imp().locations.borrow().copied_location(uri);
         self.clipboard().set_text(&address);
-        self.show_message(&ox_core::i18n::gettext("Address copied."));
+        self.show_info(&ox_core::i18n::gettext("Address copied."));
     }
 
     /// Delete History: forgets the typed addresses of every window, as

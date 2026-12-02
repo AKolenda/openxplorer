@@ -211,6 +211,15 @@ const RECENT_FILES_IN_NAVIGATION_PANE: RowText = RowText {
     keywords: "recent files navigation pane sidebar history row hide windows home",
 };
 
+const MORE_NAVIGATION_PANE_MENU_ITEMS: RowText = RowText {
+    title: "Show more items in the navigation pane menus",
+    description: "Adds Add entry…, Show all entries and the icon sizes to the menu of the navigation \
+                  pane's empty space, and Hide to its rows. Off, the menus look like Windows 11's, \
+                  and only This PC and Network can be hidden.",
+    keywords: "navigation pane sidebar menu right-click add entry show all entries hide section icon \
+               size small medium large huge extra more items windows",
+};
+
 const NEUTRAL_SELECTION_COLORS: RowText = RowText {
     title: "Neutral selection colors (like Windows)",
     description: "Hover and selection in the file list and the navigation pane keep Windows' colors \
@@ -233,6 +242,15 @@ const MORE_TAB_MENU_ITEMS: RowText = RowText {
     description: "Adds Move tab to new window, Move tab to window… and Open windows… to the menu you \
                   get when you right-click a tab. Off, the tab menu looks like Windows 11's.",
     keywords: "tab menu right-click move tab new window open windows extra more items windows",
+};
+
+const CONFIRM_FINISHED_ACTIONS: RowText = RowText {
+    title: "Confirm finished actions with a short message",
+    description: "Says that an action worked in a short message at the bottom of the window, such \
+                  as Address copied. Off, nothing is said when an action works, as in Windows. \
+                  Messages about something that could not be done always show.",
+    keywords: "toast message notification confirm done success copied opened saved feedback quiet \
+               windows",
 };
 
 const FOLDER_TREE_AND_TERMINAL_IN_VIEW_MENU: RowText = RowText {
@@ -435,6 +453,14 @@ fn theme_group(page: &SettingsPage) -> SettingsGroup {
     group.add_row(&neutral_selection_colors_row(page));
     group.add_row(&language_row());
     group
+}
+
+/// A row of `text` with a switch for the preference `binding` reads and
+/// saves.
+fn switch_row(page: &SettingsPage, text: RowText, binding: PreferenceBinding<bool>) -> SettingRow {
+    let row = SettingRow::new(text);
+    row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    row
 }
 
 /// "Commands from other Linux file managers": off by default, as Windows
@@ -1125,6 +1151,36 @@ fn choose_text_size(page: &SettingsPage, size: TextSize) {
     });
 }
 
+/// "Show more items in the navigation pane menus": on by default, the
+/// owner's choice; off, Windows 11's menus.
+fn navigation_pane_menu_items_row(page: &SettingsPage) -> SettingRow {
+    let pane_menu_items = SettingRow::new(MORE_NAVIGATION_PANE_MENU_ITEMS);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.more_navigation_pane_menu_items,
+        write: |on| PreferencesUpdate {
+            more_navigation_pane_menu_items: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    pane_menu_items.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    pane_menu_items
+}
+
+/// "Confirm finished actions with a short message": on by default, the
+/// owner's choice; off, quiet on success, as Windows.
+fn confirm_finished_actions_row(page: &SettingsPage) -> SettingRow {
+    let confirm = SettingRow::new(CONFIRM_FINISHED_ACTIONS);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.confirm_finished_actions,
+        write: |on| PreferencesUpdate {
+            confirm_finished_actions: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    confirm.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    confirm
+}
+
 /// The previous version marks, the Settings gear and the status bar's
 /// notes, each the app's own and off in Windows 11.
 fn add_window_extras_rows(page: &SettingsPage, group: &SettingsGroup) {
@@ -1229,6 +1285,7 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
     };
     recent_files.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&recent_files);
+    group.add_row(&navigation_pane_menu_items_row(page));
     let letters = SettingRow::new(DRIVE_LETTERS);
     let binding = PreferenceBinding {
         read: |preferences| preferences.show_drive_letters,
@@ -1239,7 +1296,6 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
     };
     letters.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&letters);
-    let places_button = SettingRow::new(PLACES_BUTTON);
     let binding = PreferenceBinding {
         read: |preferences| preferences.show_places_button,
         write: |on| PreferencesUpdate {
@@ -1247,9 +1303,7 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
             ..PreferencesUpdate::default()
         },
     };
-    places_button.add_control(&page.preference_switch(binding), ControlName::RowTitle);
-    group.add_row(&places_button);
-    let tab_menu_items = SettingRow::new(MORE_TAB_MENU_ITEMS);
+    group.add_row(&switch_row(page, PLACES_BUTTON, binding));
     let binding = PreferenceBinding {
         read: |preferences| preferences.more_tab_menu_items,
         write: |on| PreferencesUpdate {
@@ -1257,8 +1311,8 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
             ..PreferencesUpdate::default()
         },
     };
-    tab_menu_items.add_control(&page.preference_switch(binding), ControlName::RowTitle);
-    group.add_row(&tab_menu_items);
+    group.add_row(&switch_row(page, MORE_TAB_MENU_ITEMS, binding));
+    group.add_row(&confirm_finished_actions_row(page));
     add_window_extras_rows(page, &group);
     for row in menu_items_rows(page) {
         group.add_row(&row);

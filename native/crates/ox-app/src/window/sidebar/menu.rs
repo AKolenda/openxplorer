@@ -261,18 +261,19 @@ impl Sidebar {
         y: f64,
         style: MenuStyle,
     ) -> Option<(Vec<MenuEntry>, Vec<MenuItem>)> {
+        let preferences = self
+            .root()
+            .and_downcast::<BrowserWindow>()
+            .map(|window| window.context().settings_data().preferences);
+        // Settings > Appearance > "Show more items in the navigation pane
+        // menus"; off, the menus have Windows' items only.
+        let more = preferences
+            .as_ref()
+            .is_none_or(|preferences| preferences.more_navigation_pane_menu_items);
         #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
         let Some(row) = self.list().row_at_y(y as i32) else {
-            let hidden_sections = self
-                .root()
-                .and_downcast::<BrowserWindow>()
-                .map(|window| {
-                    window
-                        .context()
-                        .settings_data()
-                        .preferences
-                        .hidden_sidebar_sections
-                })
+            let hidden_sections = preferences
+                .map(|preferences| preferences.hidden_sidebar_sections)
                 .unwrap_or_default();
             let shown = |section: Section| {
                 section
@@ -283,11 +284,14 @@ impl Sidebar {
                 this_pc: shown(Section::ThisPc),
                 network: shown(Section::Network),
             };
-            let menu = empty_space_menu(
+            let mut menu = empty_space_menu(
                 self.imp().anything_hidden.get(),
                 self.folder_tree().options(),
                 sections,
             );
+            if !more {
+                menu.truncate(WINDOWS_EMPTY_SPACE_ITEMS);
+            }
             return Some((menu, Vec::new()));
         };
         let index = usize::try_from(row.index()).ok()?;
@@ -329,7 +333,8 @@ impl Sidebar {
                 Vec::new()
             }
         };
-        if let (Some(hide), HiddenRow::Shown) = (hide_place_item(entry), hidden) {
+        let hide = hide_place_item(entry).filter(|_| more);
+        if let (Some(hide), HiddenRow::Shown) = (hide, hidden) {
             if !menu.is_empty() {
                 menu.push(MenuEntry::Divider);
             }
@@ -338,7 +343,14 @@ impl Sidebar {
         // A pinned folder's compact menu is Windows 11's own; hiding the
         // section stays behind "Show more options".
         let pinned_compact = entry.pinned && style == MenuStyle::Compact && hidden == HiddenRow::Shown;
-        if let Some((key, name)) = entry.section.hiding().filter(|_| !pinned_compact) {
+        // Without the app's own items, only This PC and Network keep
+        // theirs, which Windows' "Show This PC" and "Show Network" undo.
+        let windows_hides = matches!(entry.section, Section::ThisPc | Section::Network);
+        let hiding = entry
+            .section
+            .hiding()
+            .filter(|_| !pinned_compact && (more || windows_hides || hidden == HiddenRow::Section));
+        if let Some((key, name)) = hiding {
             if !menu.is_empty() {
                 menu.push(MenuEntry::Divider);
             }
@@ -606,6 +618,10 @@ fn show_section_item(label: &str, glyph: Icon, section: Section, shown: bool) ->
     })
 }
 
+/// How many items of [`empty_space_menu`] are Windows 11's: those up to
+/// "Expand to current folder".
+const WINDOWS_EMPTY_SPACE_ITEMS: usize = 4;
+
 /// The menu of the sidebar's empty space, which starts as Windows 11's
 /// does: "Show This PC" and "Show Network", checked while `sections`
 /// shows them, "Show all folders", which shows the folder tree, and
@@ -613,7 +629,8 @@ fn show_section_item(label: &str, glyph: Icon, section: Section, shown: bool) ->
 /// (SIDE-028); Windows' "Show libraries" is left out, as there are no
 /// libraries. Then this app's own: "Add entry…" (SIDE-031), "Show all
 /// entries" while `anything_hidden` (SIDE-010) and the icon sizes
-/// (SIDE-012).
+/// (SIDE-012), which [`Sidebar::menu_at`] leaves out while Settings asks
+/// for Windows' items only.
 fn empty_space_menu(
     anything_hidden: bool,
     options: FolderTreeOptions,

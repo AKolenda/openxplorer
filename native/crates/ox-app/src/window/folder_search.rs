@@ -468,7 +468,12 @@ impl BrowserWindow {
             search.words().to_owned()
         };
         let (facets, typed) = if search.is_active() {
-            (search.facets(), search.typed_facets())
+            let facets = if self.applies_search_facets() {
+                search.facets()
+            } else {
+                SearchFacets::default()
+            };
+            (facets, search.typed_facets())
         } else {
             (SearchFacets::default(), SearchFacets::default())
         };

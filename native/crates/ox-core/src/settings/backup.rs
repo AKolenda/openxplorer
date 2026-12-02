@@ -444,6 +444,8 @@ mod tests {
             "linuxFileManagerCommands": true, "sidebarIconSize": 32,
             "folderTreeAndTerminalInViewMenu": false, "textSizeInViewMenu": false,
             "moreSortAndColumnItems": false,
+            "moreNavigationPaneMenuItems": false, "confirmFinishedActions": false,
+            "detailsPaneOptionsMenu": false, "searchOptionsInBox": true, "openWithSearchField": false,
             "doubleClickDuplicatesTab": false, "markPreviousVersions": false,
             "showPlacesButton": false, "showSettingsButton": false, "statusBarNotes": false,
             "lockEmblems": false,
