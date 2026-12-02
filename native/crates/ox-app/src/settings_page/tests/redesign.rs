@@ -154,7 +154,7 @@ const MOVED_ROWS: [(&str, &str); 77] = [
     ),
     (
         "Show the Update button in the command bar",
-        "Show the Update button in the command bar",
+        "Show update notices in the window",
     ),
     ("OpenXplorer · License & source", "OpenXplorer · License & source"),
     ("Cache this folder for search", "Cache this folder for search"),
@@ -303,6 +303,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Show text size in the View menu",
         "Show Folder tree and Terminal in the View menu",
         "Show more items in the Sort and column menus",
+        // New folder with selection and Add action… (OPS-052, CMD-024).
+        "Commands from other Linux file managers",
     ];
     for title in added_since {
         settings.row(title);

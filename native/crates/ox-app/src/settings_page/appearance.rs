@@ -184,6 +184,15 @@ const MORE_SORT_AND_COLUMN_ITEMS: RowText = RowText {
                details columns extra items windows",
 };
 
+const LINUX_FILE_MANAGER_COMMANDS: RowText = RowText {
+    title: "Commands from other Linux file managers",
+    description: "Adds New folder with selection (Ctrl+Alt+N), as in GNOME Files, to the classic \
+                  right-click menu, and Add action…, as in Thunar, to the Service actions dialog. \
+                  Off, neither is offered, as in Windows 11.",
+    keywords: "new folder with selection ctrl alt n nautilus gnome files thunar custom actions add \
+               action service actions extra more commands linux",
+};
+
 const COLUMN_TITLE_LINE: RowText = RowText {
     title: "Show a line under column titles",
     description: "In the details view, a thin line separates the column titles from the list. \
@@ -989,8 +998,8 @@ fn choose_text_size(page: &SettingsPage, size: TextSize) {
 
 /// The compact view, the column header style and line, Name's width, the navigation pane's
 /// arrows, the app's extra navigation pane rows, the letters of mapped
-/// network folders, the app's extra tab menu items, the
-/// right-click menu, Shift+F10's menu and the pane widths.
+/// network folders, the app's extra tab menu items, the commands from
+/// other Linux file managers, the right-click menu, Shift+F10's menu and the pane widths.
 fn layout_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Layout"));
     group.add_row(&super::window_decorations::row(page));
@@ -1070,6 +1079,18 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
     for row in menu_items_rows(page) {
         group.add_row(&row);
     }
+    // Off by default, as Windows 11 has neither command; each window
+    // reads it when a menu or the Service actions dialog opens.
+    let linux_commands = SettingRow::new(LINUX_FILE_MANAGER_COMMANDS);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.linux_file_manager_commands,
+        write: |on| PreferencesUpdate {
+            linux_file_manager_commands: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    linux_commands.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&linux_commands);
     group.add_row(&right_click_menu_row(page));
     group.add_row(&menu_buttons_row(page));
     group.add_row(&shift_f10_row(page));

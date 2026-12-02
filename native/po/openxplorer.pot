@@ -54,7 +54,7 @@ msgid "- View switches between Details, Compact list and icon sizes; its slider 
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "- … > Options opens Folder Options, as in Windows 11. General: where new windows open, whether each folder you open from the file list opens in its own window, whether the navigation pane shows Recent files and Recent locations, and Clear OpenXplorer history. View: Apply to Folders, Reset Folders and the Advanced settings, such as hidden files, file name extensions, the status bar, pop-up descriptions and typing into the search box. Search: Always search file names and contents. OK or Apply saves the choices; Clear acts at once.\n- Ctrl+, or the gear in the command bar opens Settings, which has its own search box. Settings > Appearance chooses Light, Dark or the system appearance, Settings > Default apps makes OpenXplorer the default file explorer when you ask it to, and Settings > About has the keyboard shortcuts, this manual, the license and About this build.\n- OpenXplorer uses the network only for locations you open, server discovery you start and update checks: the one you ask for in Settings › About, and one a day when the app starts, which Check for updates automatically turns off. It has no telemetry.\n- When a newer release is out, a notice pops up at the top right, Update shows in the command bar and Update available at the bottom right. Settings › About › Show the Update button in the command bar turns the command bar's Update off, though it still shows while the status bar is hidden. Later closes the notice for that release; nothing installs until you choose Install update.\n- Recent files and Recent locations follow your desktop’s history privacy settings. Clear recent locations on its sidebar menu removes folder history while keeping recent files."
+msgid "- … > Options opens Folder Options, as in Windows 11. General: where new windows open, whether each folder you open from the file list opens in its own window, whether the navigation pane shows Recent files and Recent locations, and Clear OpenXplorer history. View: Apply to Folders, Reset Folders and the Advanced settings, such as hidden files, file name extensions, the status bar, pop-up descriptions and typing into the search box. Search: Always search file names and contents. OK or Apply saves the choices; Clear acts at once.\n- Ctrl+, or the gear in the command bar opens Settings, which has its own search box. Settings > Appearance chooses Light, Dark or the system appearance, Settings > Default apps makes OpenXplorer the default file explorer when you ask it to, and Settings > About has the keyboard shortcuts, this manual, the license and About this build.\n- OpenXplorer uses the network only for locations you open, server discovery you start and update checks: the one you ask for in Settings › About, and one a day when the app starts, which Check for updates automatically turns off. It has no telemetry.\n- When a newer release is out, a notice pops up at the top right, Update shows in the command bar and Update available at the bottom right. Settings › About › Show update notices in the window turns all three off; OpenXplorer still checks, and Settings › About › Check for updates says what it found. Later closes the notice for that release; nothing installs until you choose Install update.\n- Recent files and Recent locations follow your desktop’s history privacy settings. Clear recent locations on its sidebar menu removes folder history while keeping recent files."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -3168,7 +3168,7 @@ msgid "Show keyboard shortcuts"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/about.rs
-msgid "Show the Update button in the command bar"
+msgid "Show update notices in the window"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/about.rs
@@ -3180,7 +3180,7 @@ msgid "Updates"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/about.rs
-msgid "While a newer release is available, show Update beside the Settings gear, as well as Update available in the status bar. While the status bar is hidden, the command bar shows Update anyway."
+msgid "While a newer release is available, show Update beside the Settings gear and Update available in the status bar, and pop up a notice when the daily check finds it. Off: OpenXplorer still checks, and Check for updates on this page says what it found."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/about.rs
@@ -3208,7 +3208,7 @@ msgid "password prompt administrator admin sudo polkit pkexec authentication ins
 msgstr ""
 
 #: crates/ox-app/src/settings_page/about.rs
-msgid "update button command bar toolbar accent restart show hide notify"
+msgid "update button command bar toolbar accent restart show hide notify notice card popup available"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/about.rs
@@ -3217,6 +3217,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Adds Move tab to new window, Move tab to window… and Open windows… to the menu you get when you right-click a tab. Off, the tab menu looks like Windows 11's."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Adds New folder with selection (Ctrl+Alt+N), as in GNOME Files, to the classic right-click menu, and Add action…, as in Thunar, to the Service actions dialog. Off, neither is offered, as in Windows 11."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3261,6 +3265,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Column header style"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Commands from other Linux file managers"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3587,6 +3595,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "navigation pane sidebar recent files locations recycle bin trash drive space capacity usage bar extra more rows windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "new folder with selection ctrl alt n nautilus gnome files thunar custom actions add action service actions extra more commands linux"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -5374,7 +5386,7 @@ msgid "Pure Windows mode"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/windows_mode.rs
-msgid "Sets every setting that has a Windows 11 File Explorer behavior to it, all at once. Each setting still has its own switch. Turning this off puts back the settings you had before you turned it on."
+msgid "Sets every setting that has a Windows 11 File Explorer behavior to it, all at once. Each setting can still be changed on its own. Turning this off puts back the settings you had before you turned it on."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/windows_mode.rs
@@ -6882,6 +6894,10 @@ msgstr ""
 msgid "This is not the Recycle Bin."
 msgstr ""
 
+#: crates/ox-app/src/window/file_ops/availability.rs
+msgid "Turn on Commands from other Linux file managers in Settings to use this."
+msgstr ""
+
 #: crates/ox-app/src/window/file_ops/availability.rs crates/ox-app/src/window/file_ops/links.rs crates/ox-app/src/window/send_to.rs
 msgid "Wait for the running file operation to finish."
 msgstr ""
@@ -8245,6 +8261,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs
 msgid "Installed actions"
+msgstr ""
+
+#: crates/ox-app/src/window/service_actions.rs
+msgid "No supported actions are installed. Add KDE .desktop service menus to your XDG data folder’s kio/servicemenus directory, or executable scripts to nautilus/scripts. Embedded shell substitutions and terminal actions are not supported."
 msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs

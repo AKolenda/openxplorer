@@ -5,8 +5,8 @@
 //! `setup()` and `openNewMenu` of `v2.0.0:desktop/ui/app.js`, in the same order:
 //! New ▾ │ Cut, Copy, Paste, Rename, Share, Delete │ Sort ▾,
 //! View ▾, See more ("…"), then at the right Update while a release waits
-//! (unless Settings › About › "Show the Update button in the command
-//! bar" is off), Settings
+//! (unless Settings › About › "Show update notices in the window" is
+//! off), Settings
 //! and the Details toggle; the appearance toggle there is hidden,
 //! as Settings › Appearance chooses the theme. Every control runs a window or application
 //! action. New is disabled where nothing can be created, and Delete is named

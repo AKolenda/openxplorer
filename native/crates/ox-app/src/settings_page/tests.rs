@@ -576,6 +576,7 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "Show more items in the tab menu",
             "Show Folder tree and Terminal in the View menu",
             "Show more items in the Sort and column menus",
+            "Commands from other Linux file managers",
             "Right-click menu",
             "Buttons in the right-click menu",
             "Shift+F10 opens the classic menu",
@@ -1408,7 +1409,7 @@ fn several_words_find_the_settings_they_all_name() {
         (
             "status bar",
             "Folder Options",
-            "Show the Update button in the command bar",
+            "Show update notices in the window",
         ),
     ];
     for (typed, found, left_out) in cases {
