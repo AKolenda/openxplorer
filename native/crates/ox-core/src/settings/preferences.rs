@@ -548,6 +548,28 @@ pub struct Preferences {
     /// only when off, as Windows' dialog has none.
     #[serde(skip_serializing_if = "is_true")]
     pub open_with_search_field: bool,
+    /// The View menu lists Folder tree and Terminal (SIDE-028, OPEN-022),
+    /// which Windows 11's has not. On by default; stored only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub folder_tree_and_terminal_in_view_menu: bool,
+    /// The View menu ends with Larger text, Smaller text and Reset text
+    /// size, which Windows 11's has not. On by default; stored only when
+    /// off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub text_size_in_view_menu: bool,
+    /// The Sort menu has the app's Folders first toggle (VIEW-017) and
+    /// sorts by Permissions and User group (VIEW-019), and the column
+    /// titles' menu lists File extension, Owner and Permissions (VIEW-033).
+    /// On by default; stored only when off, which gives Windows 11's
+    /// menus, with folders always first.
+    #[serde(skip_serializing_if = "is_true")]
+    pub more_sort_and_column_items: bool,
+    /// Commands other Linux file managers have and Windows 11 File
+    /// Explorer lacks: New folder with selection (OPS-052) and Add action…
+    /// in the Service actions dialog (CMD-024). Off by default; stored
+    /// only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub linux_file_manager_commands: bool,
     /// The sidebar's icon size in pixels (16, 22, 32 or 48), or 0 for the
     /// automatic size (Dolphin's Places panel Icon Size). Stored only when
     /// chosen.
@@ -619,6 +641,12 @@ pub struct Preferences {
     /// New windows open split in two panes (Dolphin's `SplitView`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub begin_in_split_view: bool,
+    /// Tabs can be split in two panes (VIEW-059), which Windows 11 cannot.
+    /// On by default; stored only when off, which hides View > Split view,
+    /// and opens every window and tab with one pane; a tab split before
+    /// keeps both panes.
+    #[serde(skip_serializing_if = "is_true")]
+    pub offer_split_view: bool,
     /// Tab in a folder view moves to the other pane of a split tab
     /// (Dolphin's `SwitchBetweenSplitViewsWithTabKey`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -765,6 +793,15 @@ pub struct Preferences {
     /// fit, VIEW-072). Stored as `ctrlPlusMinusTextSize`, only when off.
     #[serde(rename = "ctrlPlusMinusTextSize", skip_serializing_if = "is_true")]
     pub ctrl_plus_minus_text_size: bool,
+    /// The app's own keyboard and mouse shortcuts, which Windows 11
+    /// File Explorer lacks, work: Ctrl+Q, F7, F9, the terminal keys, the
+    /// search tool's, Alt with a digit and the others of
+    /// `ox-app`'s `window::extra_keys`. On by default, the owner's
+    /// choice; off, they do nothing, as in Windows. Ctrl+comma, the way
+    /// back to Settings, works either way. Stored as
+    /// `extraKeyboardShortcuts`, only when off.
+    #[serde(rename = "extraKeyboardShortcuts", skip_serializing_if = "is_true")]
+    pub extra_keyboard_shortcuts: bool,
     /// Settings > General > "Pure Windows mode" is on
     /// ([`windows_mode`]): what each of its settings was before it was
     /// turned on, by key, which turning it off puts back. Off by default,
@@ -787,8 +824,11 @@ pub struct Preferences {
     /// On by default; stored only when off.
     #[serde(skip_serializing_if = "is_true")]
     pub update_checks: bool,
-    /// Show the command bar's Update button while a release waits
-    /// (UPD-001). On by default, as the owner chose; stored only when off.
+    /// Show the update notices while a release waits: the command bar's
+    /// Update button, the status bar's Update available and the notice
+    /// the daily check pops up (UPD-001). Stored as `showUpdateButton`,
+    /// its name from when it hid only the button. On by default, as the
+    /// owner chose; stored only when off.
     #[serde(skip_serializing_if = "is_true")]
     pub show_update_button: bool,
     /// When the app last looked for a release by itself, in seconds since
@@ -906,6 +946,10 @@ impl Default for Preferences {
             details_pane_options_menu: true,
             search_options_in_box: false,
             open_with_search_field: true,
+            folder_tree_and_terminal_in_view_menu: true,
+            text_size_in_view_menu: true,
+            more_sort_and_column_items: true,
+            linux_file_manager_commands: false,
             sidebar_icon_size: 0,
             hidden_sidebar_sections: Vec::new(),
             hidden_sidebar_places: Vec::new(),
@@ -921,6 +965,7 @@ impl Default for Preferences {
             restore_session: false,
             startup_folder: None,
             begin_in_split_view: false,
+            offer_split_view: true,
             tab_switches_split_panes: false,
             folder_tree: FolderTreeOptions::default(),
             absolute_dates: true,
@@ -948,6 +993,7 @@ impl Default for Preferences {
             fixed_properties_size: false,
             ask_for_star: true,
             ctrl_plus_minus_text_size: true,
+            extra_keyboard_shortcuts: true,
             windows_mode_before: None,
             view_defaults: None,
             folder_views: Vec::new(),
@@ -1011,15 +1057,19 @@ impl Preferences {
     /// The clipboard's extras beyond Windows, which can be turned off: a
     /// picture pasted as a file (CLIP-015) and the paths copied as text
     /// (CLIP-004).
-    /// Also whether Ctrl+plus and Ctrl+minus change the text size, and
-    /// "Pure Windows mode"'s earlier values, which set these
-    /// among others.
+    /// Also whether Ctrl+plus and Ctrl+minus change the text size, whether
+    /// the extra keyboard shortcuts work, and "Pure Windows mode"'s
+    /// earlier values, which set these among others.
     fn apply_clipboard_options(&mut self, update: &PreferencesUpdate) {
         replace_if_some(&mut self.paste_pictures_as_files, update.paste_pictures_as_files);
         replace_if_some(&mut self.copy_paths_as_text, update.copy_paths_as_text);
         replace_if_some(
             &mut self.ctrl_plus_minus_text_size,
             update.ctrl_plus_minus_text_size,
+        );
+        replace_if_some(
+            &mut self.extra_keyboard_shortcuts,
+            update.extra_keyboard_shortcuts,
         );
         match &update.windows_mode {
             Some(windows_mode::WindowsModeChange::On(before)) => {
@@ -1212,6 +1262,19 @@ impl Preferences {
         );
         replace_if_some(&mut self.search_options_in_box, update.search_options_in_box);
         replace_if_some(&mut self.open_with_search_field, update.open_with_search_field);
+        replace_if_some(
+            &mut self.folder_tree_and_terminal_in_view_menu,
+            update.folder_tree_and_terminal_in_view_menu,
+        );
+        replace_if_some(&mut self.text_size_in_view_menu, update.text_size_in_view_menu);
+        replace_if_some(
+            &mut self.more_sort_and_column_items,
+            update.more_sort_and_column_items,
+        );
+        replace_if_some(
+            &mut self.linux_file_manager_commands,
+            update.linux_file_manager_commands,
+        );
         let icon_size = update
             .sidebar_icon_size
             .filter(|size| SIDEBAR_ICON_SIZES.contains(size));
@@ -1249,6 +1312,7 @@ impl Preferences {
         replace_if_some(&mut self.home_quick_access, update.home_quick_access);
         replace_if_some(&mut self.restore_session, update.restore_session);
         replace_if_some(&mut self.begin_in_split_view, update.begin_in_split_view);
+        replace_if_some(&mut self.offer_split_view, update.offer_split_view);
         replace_if_some(
             &mut self.tab_switches_split_panes,
             update.tab_switches_split_panes,
@@ -1515,6 +1579,15 @@ pub struct PreferencesUpdate {
     pub search_options_in_box: Option<bool>,
     /// Show "Find an application" in Open with, or not, as Windows.
     pub open_with_search_field: Option<bool>,
+    /// List Folder tree and Terminal in the View menu, or not.
+    pub folder_tree_and_terminal_in_view_menu: Option<bool>,
+    /// List the text size in the View menu, or not.
+    pub text_size_in_view_menu: Option<bool>,
+    /// Keep the app's own Sort and column titles' items, or show Windows'.
+    pub more_sort_and_column_items: Option<bool>,
+    /// Offer the commands other Linux file managers have, or only
+    /// Windows' commands.
+    pub linux_file_manager_commands: Option<bool>,
     /// New sidebar icon size; one of [`SIDEBAR_ICON_SIZES`] or ignored.
     pub sidebar_icon_size: Option<u32>,
     /// Replaces the hidden sidebar sections; up to 16 short ASCII keys,
@@ -1553,6 +1626,8 @@ pub struct PreferencesUpdate {
     pub startup_folder: Option<String>,
     /// Open new windows split.
     pub begin_in_split_view: Option<bool>,
+    /// Let tabs be split, or not.
+    pub offer_split_view: Option<bool>,
     /// Let Tab move between the panes of a split tab.
     pub tab_switches_split_panes: Option<bool>,
     /// Replaces the folder tree's options.
@@ -1607,6 +1682,8 @@ pub struct PreferencesUpdate {
     pub ask_for_star: Option<bool>,
     /// See [`Preferences::ctrl_plus_minus_text_size`].
     pub ctrl_plus_minus_text_size: Option<bool>,
+    /// See [`Preferences::extra_keyboard_shortcuts`].
+    pub extra_keyboard_shortcuts: Option<bool>,
     /// Turns "Pure Windows mode" on with the earlier values, or
     /// off; see [`Preferences::windows_mode_before`].
     pub windows_mode: Option<windows_mode::WindowsModeChange>,
@@ -1620,7 +1697,7 @@ pub struct PreferencesUpdate {
     pub downloads_group_by: Option<GroupBy>,
     /// Look for a newer release once a day when the app starts.
     pub update_checks: Option<bool>,
-    /// Show the command bar's Update button while a release waits.
+    /// Show the update notices while a release waits.
     pub show_update_button: Option<bool>,
     /// When the app last looked for a release by itself.
     pub update_checked_at: Option<u64>,
@@ -1714,6 +1791,10 @@ impl PreferencesUpdate {
             details_pane_options_menu: flag("detailsPaneOptionsMenu"),
             search_options_in_box: flag("searchOptionsInBox"),
             open_with_search_field: flag("openWithSearchField"),
+            folder_tree_and_terminal_in_view_menu: flag("folderTreeAndTerminalInViewMenu"),
+            text_size_in_view_menu: flag("textSizeInViewMenu"),
+            more_sort_and_column_items: flag("moreSortAndColumnItems"),
+            linux_file_manager_commands: flag("linuxFileManagerCommands"),
             sidebar_icon_size: values
                 .get("sidebarIconSize")
                 .and_then(Value::as_u64)
@@ -1732,6 +1813,7 @@ impl PreferencesUpdate {
             restore_session: flag("restoreSession"),
             startup_folder: text("startupFolder").map(str::to_owned),
             begin_in_split_view: flag("beginInSplitView"),
+            offer_split_view: flag("offerSplitView"),
             tab_switches_split_panes: flag("tabSwitchesSplitPanes"),
             folder_tree: values.get("folderTree").and_then(FolderTreeOptions::from_json),
             absolute_dates: flag("absoluteDates"),
@@ -1759,6 +1841,7 @@ impl PreferencesUpdate {
             fixed_properties_size: flag("fixedPropertiesSize"),
             ask_for_star: flag("askForStar"),
             ctrl_plus_minus_text_size: flag("ctrlPlusMinusTextSize"),
+            extra_keyboard_shortcuts: flag("extraKeyboardShortcuts"),
             windows_mode: values.get(WINDOWS_MODE_KEY).and_then(read_windows_mode),
             view_defaults: values.get("viewDefaults").and_then(ViewProperties::from_json),
             folder_views: values.get("folderViews").and_then(read_folder_views),

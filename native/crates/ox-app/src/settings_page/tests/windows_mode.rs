@@ -29,9 +29,13 @@ fn shown_value(row: &SettingRow) -> String {
     list.chosen_label()
 }
 
-/// What every row of the registry shows, in its order.
+/// What the row of every setting of the registry not at its Windows value
+/// by default shows, in its order; settings without a row are left out.
 fn shown_values(settings: &SettingsTest) -> Vec<String> {
-    let rows = WINDOWS_SETTINGS.iter().map(|setting| settings.row(setting.title));
+    let defaults = Preferences::default();
+    let lines = WINDOWS_SETTINGS.iter();
+    let changed = lines.filter(|setting| setting.has_row && !setting.is_windows(&defaults));
+    let rows = changed.map(|setting| settings.row(setting.title));
     rows.map(|row| shown_value(&row)).collect()
 }
 

@@ -114,7 +114,7 @@ pub(super) fn open_windows_menu(anchor: &impl IsA<gtk::Widget>) -> Vec<MenuEntry
         Icon::Dismiss,
         AppAction::Quit,
     )
-    .with_shortcut("Ctrl+Q");
+    .with_extra_shortcut("Ctrl+Q");
     entries.push(quit.into());
     entries
 }
@@ -137,7 +137,7 @@ fn closed_tab_items(window: &BrowserWindow) -> Vec<MenuEntry> {
             index.to_variant(),
         );
         let item = if index == 0 {
-            item.with_shortcut("Ctrl+Shift+T")
+            item.with_extra_shortcut("Ctrl+Shift+T")
         } else {
             item
         };

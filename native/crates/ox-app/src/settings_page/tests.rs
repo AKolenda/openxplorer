@@ -546,6 +546,7 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "Theme",
             "Text size",
             "Ctrl+plus and Ctrl+minus change text size",
+            "Show text size in the View menu",
             "Use the desktop font",
             "Sharper text",
             "Neutral selection colors (like Windows)",
@@ -575,10 +576,14 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "Show letters on mapped network folders",
             "Show more items in the tab menu",
             "Confirm finished actions with a short message",
+            "Show Folder tree and Terminal in the View menu",
+            "Show more items in the Sort and column menus",
+            "Commands from other Linux file managers",
             "Right-click menu",
             "Buttons in the right-click menu",
             "Shift+F10 opens the classic menu",
             "F6 moves like Windows",
+            "Keep OpenXplorer's extra keyboard shortcuts",
             "Sidebar and column widths"
         ]
     );
@@ -1407,7 +1412,7 @@ fn several_words_find_the_settings_they_all_name() {
         (
             "status bar",
             "Folder Options",
-            "Show the Update button in the command bar",
+            "Show update notices in the window",
         ),
     ];
     for (typed, found, left_out) in cases {

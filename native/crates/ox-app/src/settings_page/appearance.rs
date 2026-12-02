@@ -57,6 +57,13 @@ const CTRL_PLUS_MINUS: RowText = RowText {
                numpad keypad columns fit windows",
 };
 
+const TEXT_SIZE_IN_VIEW_MENU: RowText = RowText {
+    title: "Show text size in the View menu",
+    description: "The View menu ends with Larger text, Smaller text and Reset text size. Off: it \
+                  ends with Show, as in Windows; Text size above still changes it.",
+    keywords: "view menu text size larger smaller reset items windows",
+};
+
 const DESKTOP_FONT: RowText = RowText {
     title: "Use the desktop font",
     description: "Text uses your desktop's interface font and size instead of Segoe UI.",
@@ -110,6 +117,18 @@ const F6_LIKE_WINDOWS: RowText = RowText {
                   search box and command bar. When off, F6 visits those three too.",
     keywords: "f6 shift+f6 keyboard focus panes regions cycle windows 11 address bar search box \
                command bar tab",
+};
+
+const EXTRA_KEYBOARD_SHORTCUTS: RowText = RowText {
+    title: "Keep OpenXplorer's extra keyboard shortcuts",
+    description: "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pane, Alt+1 to \
+                  Alt+9 for tabs and Ctrl+Shift+T for the last closed tab, and a middle-click on the \
+                  address bar to go to the selected text. Off: they do nothing, as in Windows. Ctrl+, \
+                  always opens Settings.",
+    keywords: "extra keyboard shortcuts keys hotkeys ctrl+q quit f7 f9 folder tree navigation pane \
+               shift+f4 terminal ctrl+shift+f search tool ctrl+shift+t closed tab alt+1 alt+0 ctrl+[ \
+               ctrl+] next previous tab ctrl+alt+c copy path ctrl+alt+n new folder ctrl+? ctrl+h \
+               hidden middle-click address bar windows",
 };
 
 const HIDE_EXPAND_ARROWS: RowText = RowText {
@@ -175,6 +194,33 @@ const CONFIRM_FINISHED_ACTIONS: RowText = RowText {
                   Messages about something that could not be done always show.",
     keywords: "toast message notification confirm done success copied opened saved feedback quiet \
                windows",
+};
+
+const FOLDER_TREE_AND_TERMINAL_IN_VIEW_MENU: RowText = RowText {
+    title: "Show Folder tree and Terminal in the View menu",
+    description: "The View menu lists Folder tree, a tree of folders under the navigation pane, \
+                  and Terminal, which opens a terminal in the folder shown. Off: it lists neither, \
+                  as in Windows.",
+    keywords: "view menu folder tree terminal console panel items extra more windows",
+};
+
+const MORE_SORT_AND_COLUMN_ITEMS: RowText = RowText {
+    title: "Show more items in the Sort and column menus",
+    description: "Sort lists Folders first, and Permissions and User group under More; the menu \
+                  you get when you right-click the column titles lists File extension, Owner and \
+                  Permissions. Off: these menus look like Windows 11's, folders always come first, \
+                  and those columns are under More... while hidden.",
+    keywords: "sort menu folders first more permissions user group owner column titles header \
+               details columns extra items windows",
+};
+
+const LINUX_FILE_MANAGER_COMMANDS: RowText = RowText {
+    title: "Commands from other Linux file managers",
+    description: "Adds New folder with selection (Ctrl+Alt+N), as in GNOME Files, to the classic \
+                  right-click menu, and Add action…, as in Thunar, to the Service actions dialog. \
+                  Off, neither is offered, as in Windows 11.",
+    keywords: "new folder with selection ctrl alt n nautilus gnome files thunar custom actions add \
+               action service actions extra more commands linux",
 };
 
 const COLUMN_TITLE_LINE: RowText = RowText {
@@ -335,11 +381,54 @@ fn theme_group(page: &SettingsPage) -> SettingsGroup {
     };
     keys.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&keys);
+    let in_view_menu = SettingRow::new(TEXT_SIZE_IN_VIEW_MENU);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.text_size_in_view_menu,
+        write: |on| PreferencesUpdate {
+            text_size_in_view_menu: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    in_view_menu.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&in_view_menu);
     group.add_row(&desktop_font_row(page));
     group.add_row(&sharp_text_row(page));
     group.add_row(&neutral_selection_colors_row(page));
     group.add_row(&language_row());
     group
+}
+
+/// "Show Folder tree and Terminal in the View menu" and "Show more items
+/// in the Sort and column menus": the app's own items beyond Windows 11's
+/// View, Sort and column titles' menus.
+fn menu_items_rows(page: &SettingsPage) -> [SettingRow; 2] {
+    let rows = [
+        (
+            FOLDER_TREE_AND_TERMINAL_IN_VIEW_MENU,
+            PreferenceBinding {
+                read: |preferences| preferences.folder_tree_and_terminal_in_view_menu,
+                write: |on| PreferencesUpdate {
+                    folder_tree_and_terminal_in_view_menu: Some(on),
+                    ..PreferencesUpdate::default()
+                },
+            },
+        ),
+        (
+            MORE_SORT_AND_COLUMN_ITEMS,
+            PreferenceBinding {
+                read: |preferences| preferences.more_sort_and_column_items,
+                write: |on| PreferencesUpdate {
+                    more_sort_and_column_items: Some(on),
+                    ..PreferencesUpdate::default()
+                },
+            },
+        ),
+    ];
+    rows.map(|(text, binding)| {
+        let row = SettingRow::new(text);
+        row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+        row
+    })
 }
 
 /// "Language": the desktop's language, which the app follows, under the
@@ -809,6 +898,22 @@ fn shift_f10_row(page: &SettingsPage) -> SettingRow {
     row
 }
 
+/// "Keep … extra keyboard shortcuts" (`extraKeyboardShortcuts`): the
+/// switch saves the choice, which the application gives to its keys
+/// (`src/window/extra_keys.rs`).
+fn extra_keyboard_shortcuts_row(page: &SettingsPage) -> SettingRow {
+    let row = SettingRow::new(EXTRA_KEYBOARD_SHORTCUTS);
+    let switch = page.preference_switch(PreferenceBinding {
+        read: |preferences| preferences.extra_keyboard_shortcuts,
+        write: |on| PreferencesUpdate {
+            extra_keyboard_shortcuts: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    });
+    row.add_control(&switch, ControlName::RowTitle);
+    row
+}
+
 /// "F6 moves like Windows": the switch saves the choice, which F6 reads
 /// each time it moves the keyboard (`src/window/focus_regions.rs`).
 fn f6_like_windows_row(page: &SettingsPage) -> SettingRow {
@@ -969,8 +1074,8 @@ fn confirm_finished_actions_row(page: &SettingsPage) -> SettingRow {
 
 /// The compact view, the column header style and line, Name's width, the navigation pane's
 /// arrows, the app's extra navigation pane rows, the letters of mapped
-/// network folders, the app's extra tab menu items, the
-/// right-click menu, Shift+F10's menu and the pane widths.
+/// network folders, the app's extra tab menu items, the commands from
+/// other Linux file managers, the right-click menu, Shift+F10's menu and the pane widths.
 fn layout_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Layout"));
     group.add_row(&super::window_decorations::row(page));
@@ -1049,10 +1154,26 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
     tab_menu_items.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&tab_menu_items);
     group.add_row(&confirm_finished_actions_row(page));
+    for row in menu_items_rows(page) {
+        group.add_row(&row);
+    }
+    // Off by default, as Windows 11 has neither command; each window
+    // reads it when a menu or the Service actions dialog opens.
+    let linux_commands = SettingRow::new(LINUX_FILE_MANAGER_COMMANDS);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.linux_file_manager_commands,
+        write: |on| PreferencesUpdate {
+            linux_file_manager_commands: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    linux_commands.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&linux_commands);
     group.add_row(&right_click_menu_row(page));
     group.add_row(&menu_buttons_row(page));
     group.add_row(&shift_f10_row(page));
     group.add_row(&f6_like_windows_row(page));
+    group.add_row(&extra_keyboard_shortcuts_row(page));
     let row = SettingRow::new(PANE_WIDTHS);
     let reset = parts::button_with_glyph(&ox_core::i18n::gettext("Reset"), Icon::ArrowClockwise);
     WindowAction::ResetLayout.assign_to(&reset);

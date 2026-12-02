@@ -116,8 +116,23 @@ impl BrowserWindow {
 
     /// Lists folders before files, or among them.
     pub(super) fn show_folders_first(&self, first: bool) {
-        self.folder_pane().model().set_folders_first(first);
+        let pane = self.folder_pane();
+        pane.choose_folders_first(first);
+        pane.model().set_folders_first(self.lists_folders_first(first));
         self.set_action_state(WindowAction::FoldersFirst, &first.to_variant());
+    }
+
+    /// Whether a folder whose style chose `chosen` for Folders first lists
+    /// its folders first: always while Settings leaves the Sort menu's
+    /// Folders first out, as Windows 11 File Explorer always sorts folders
+    /// first (VIEW-017). The style keeps its own choice.
+    fn lists_folders_first(&self, chosen: bool) -> bool {
+        chosen
+            || !self
+                .context()
+                .settings_data()
+                .preferences
+                .more_sort_and_column_items
     }
 
     /// The style the folder is shown in now.
@@ -141,7 +156,7 @@ impl BrowserWindow {
             descending: sort.direction == SortDirection::Descending,
             groups: false,
             group_by: None,
-            folders_first: model.folders_first(),
+            folders_first: pane.chosen_folders_first(),
             details_columns: Some(
                 pane.details()
                     .chosen_columns()
@@ -171,7 +186,8 @@ impl BrowserWindow {
             .set_icon_size(crate::folder_view::grid::IconSize::nearest(style.icon_size));
         pane.show_view(view);
         let model = pane.model();
-        model.set_folders_first(style.folders_first);
+        pane.choose_folders_first(style.folders_first);
+        model.set_folders_first(self.lists_folders_first(style.folders_first));
         let state = SortState {
             by: SortBy::from_key(&style.sort).unwrap_or(SortBy::Column(SortColumn::Name)),
             direction: if style.descending {
@@ -331,12 +347,26 @@ impl BrowserWindow {
         self.context().remember_view(uri.to_owned(), style, scope, reply);
     }
 
+    /// Draws the navigation pane at the saved icon `size`, and checks it in
+    /// the pane's menu, without activating the menu's action.
+    fn follow_sidebar_icon_size(&self, size: u32) {
+        self.sidebar().set_icon_size(size);
+        let action = self.lookup_action(WindowAction::SidebarIconSize.name());
+        if let Some(action) = action.and_downcast::<gio::SimpleAction>() {
+            action.set_state(&size.to_string().to_variant());
+        }
+    }
+
     /// Follows the preferences of how items are shown: the date style
     /// (VIEW-004), redrawn if it changed, item check boxes (SEL-014), whether
     /// they wait for Ctrl, expandable folders (VIEW-035), hidden files
-    /// (VIEW-023) and Folder Options' own choices (VIEW-021).
+    /// (VIEW-023) and Folder Options' own choices (VIEW-021); and the
+    /// navigation pane's folder tree and icon size, which Pure Windows
+    /// mode sets too.
     pub(super) fn follow_item_preferences(&self) {
         let preferences = self.context().settings_data().preferences;
+        self.follow_folder_tree_preference(preferences.folder_tree);
+        self.follow_sidebar_icon_size(preferences.sidebar_icon_size);
         self.show_item_check_boxes(preferences.selection_marker);
         self.wait_for_ctrl_with_item_checks(preferences.item_checks_on_ctrl);
         crate::icons::file_icons::follow(&preferences.file_icons);
@@ -353,7 +383,7 @@ impl BrowserWindow {
         self.follow_file_name_extensions_preference();
         self.follow_folder_options(&preferences);
         self.follow_picture_paste_preference();
-        self.show_command_bar_update();
+        self.show_update_notices();
         for (side, uri) in self.shown_panes() {
             let pane = self.pane_on(side);
             let style = preferences.view_for(&uri);
@@ -362,6 +392,18 @@ impl BrowserWindow {
                     .show_chosen_columns(crate::folder_view::details::chosen_from_keys(columns));
             }
         }
+        // Settings may have taken Folders first out of the Sort menu, which
+        // sorts folders first, or put it back: each pane's own style keeps
+        // its choice. Both panes, as a split tab in the background comes
+        // back with its other pane as it left it.
+        for pane in self.folder_panes() {
+            if !pane.shows_gallery() {
+                pane.model()
+                    .set_folders_first(self.lists_folders_first(pane.chosen_folders_first()));
+            }
+        }
+        let first = self.folder_pane().model().folders_first();
+        self.set_action_state(WindowAction::FoldersFirst, &first.to_variant());
         self.apply_view_options();
     }
 }

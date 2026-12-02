@@ -10,7 +10,7 @@
 
 use ox_core::grouping::GroupBy;
 use ox_core::i18n::gettext;
-use ox_core::settings::Theme;
+use ox_core::settings::{Preferences, Theme};
 
 use crate::folder_view::grid::IconSize;
 use crate::folder_view::sort_roles::SortRole;
@@ -20,6 +20,48 @@ use crate::text_size::Step;
 use crate::window::folder_pane::FolderView;
 use crate::window::menu_popover::{MenuEntry, MenuItem};
 use crate::window::window_action::WindowAction;
+
+/// Which of the app's own items, beyond Windows 11 File Explorer's, the
+/// View and Sort menus list, as Settings chooses. Every one is listed by
+/// default; Pure Windows mode leaves them all out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)]
+pub(in crate::window) struct MenuExtras {
+    /// View > Split view ("Offer split view", VIEW-059).
+    pub(in crate::window) split_view: bool,
+    /// View > Folder tree and Terminal (SIDE-028, OPEN-022).
+    pub(in crate::window) folder_tree_and_terminal: bool,
+    /// View > Larger text, Smaller text and Reset text size.
+    pub(in crate::window) text_size: bool,
+    /// Sort > Folders first, and Sort > More's Permissions and User
+    /// group (VIEW-017, VIEW-019).
+    pub(in crate::window) sort_items: bool,
+}
+
+impl MenuExtras {
+    /// What `preferences` choose.
+    pub(in crate::window) fn of(preferences: &Preferences) -> Self {
+        Self {
+            split_view: preferences.offer_split_view,
+            folder_tree_and_terminal: preferences.folder_tree_and_terminal_in_view_menu,
+            text_size: preferences.text_size_in_view_menu,
+            sort_items: preferences.more_sort_and_column_items,
+        }
+    }
+}
+
+impl Default for MenuExtras {
+    fn default() -> Self {
+        Self::of(&Preferences::default())
+    }
+}
+
+/// Whether Windows 11 File Explorer can sort by `role` too: it has no
+/// property for the Linux permission bits or the owning group, which its
+/// Properties show on the Security tab instead.
+const fn windows_sorts_by(role: SortRole) -> bool {
+    !matches!(role, SortRole::Permissions | SortRole::Group)
+}
 
 /// A menu line that runs `action`.
 fn item(label: &str, glyph: Icon, action: WindowAction) -> MenuEntry {
@@ -102,13 +144,20 @@ fn role_item(role: SortRole) -> MenuEntry {
 /// whose choices group apart from the sort (VIEW-022), and the app's own
 /// Folders first. As in Windows 11, no row has a glyph: a dot marks the
 /// chosen column, direction and grouping, and a check mark Folders first.
-pub(in crate::window) fn sort_menu() -> Vec<MenuEntry> {
+/// Without `extras.sort_items`, Folders first and the keys Windows cannot
+/// sort by are left out, as Windows 11's Sort menu has neither.
+pub(in crate::window) fn sort_menu(extras: MenuExtras) -> Vec<MenuEntry> {
     let mut entries: Vec<MenuEntry> = [SortColumn::Name, SortColumn::Modified, SortColumn::Type]
         .into_iter()
         .map(column_item)
         .collect();
     let mut more = vec![column_item(SortColumn::Size)];
-    more.extend(SortRole::ALL.into_iter().map(role_item));
+    let roles = SortRole::ALL.into_iter();
+    more.extend(
+        roles
+            .filter(|role| extras.sort_items || windows_sorts_by(*role))
+            .map(role_item),
+    );
     entries.extend([
         MenuItem::submenu(&gettext("More"), Icon::ArrowSort, WindowAction::Sort, more)
             .without_glyph()
@@ -125,15 +174,19 @@ pub(in crate::window) fn sort_menu() -> Vec<MenuEntry> {
         )
         .without_glyph()
         .into(),
-        MenuEntry::Divider,
-        MenuItem::toggle(
-            &ox_core::i18n::gettext("Folders first"),
-            Icon::Folder,
-            WindowAction::FoldersFirst,
-        )
-        .without_glyph()
-        .into(),
     ]);
+    if extras.sort_items {
+        entries.extend([
+            MenuEntry::Divider,
+            MenuItem::toggle(
+                &ox_core::i18n::gettext("Folders first"),
+                Icon::Folder,
+                WindowAction::FoldersFirst,
+            )
+            .without_glyph()
+            .into(),
+        ]);
+    }
     entries
 }
 
@@ -257,8 +310,9 @@ fn icon_size_glyph(size: IconSize) -> Icon {
 /// navigation pane, Compact view, item check boxes, File name extensions
 /// and Hidden items; then Dolphin's Split view, Folder tree and Terminal,
 /// at the top level where they were before Show existed; then the text
-/// size.
-pub(in crate::window) fn view_menu() -> Vec<MenuEntry> {
+/// size. Settings leaves out each of the last three parts that `extras`
+/// does not ask for, as Windows 11's View menu has none of them.
+pub(in crate::window) fn view_menu(extras: MenuExtras) -> Vec<MenuEntry> {
     let mut entries: Vec<MenuEntry> = IconSize::NAMED
         .into_iter()
         .filter_map(|size| {
@@ -291,33 +345,49 @@ pub(in crate::window) fn view_menu() -> Vec<MenuEntry> {
         .with_dot_mark()
         .into(),
         MenuItem::submenu(&gettext("Show"), Icon::Eye, WindowAction::Hidden, show_menu()).into(),
-        MenuEntry::Divider,
-        MenuItem::toggle(
-            &ox_core::i18n::gettext("Split view"),
-            Icon::PanelRight,
-            WindowAction::SplitView,
-        )
-        .into(),
-        MenuItem::toggle(
-            &gettext("Folder tree"),
-            Icon::Organization,
-            WindowAction::FolderTree,
-        )
-        .into(),
-        // Dolphin's Terminal panel embeds Konsole; VTE for GTK 4 is not
-        // available everywhere the app ships, so this opens the desktop's
-        // terminal in the folder shown instead (OPEN-022).
-        MenuItem::new(
-            &gettext("Terminal"),
-            Icon::WindowConsole,
-            WindowAction::OpenTerminal,
-        )
-        .into(),
-        MenuEntry::Divider,
-        text_size_item(&gettext("Larger text"), Icon::Add, Step::Increase),
-        text_size_item(&gettext("Smaller text"), Icon::Subtract, Step::Decrease),
-        text_size_item(&gettext("Reset text size"), Icon::ArrowReset, Step::Reset),
     ]);
+    let mut panels: Vec<MenuEntry> = Vec::new();
+    if extras.split_view {
+        panels.push(
+            MenuItem::toggle(
+                &ox_core::i18n::gettext("Split view"),
+                Icon::PanelRight,
+                WindowAction::SplitView,
+            )
+            .into(),
+        );
+    }
+    if extras.folder_tree_and_terminal {
+        panels.extend([
+            MenuItem::toggle(
+                &gettext("Folder tree"),
+                Icon::Organization,
+                WindowAction::FolderTree,
+            )
+            .into(),
+            // Dolphin's Terminal panel embeds Konsole; VTE for GTK 4 is
+            // not available everywhere the app ships, so this opens the
+            // desktop's terminal in the folder shown instead (OPEN-022).
+            MenuItem::new(
+                &gettext("Terminal"),
+                Icon::WindowConsole,
+                WindowAction::OpenTerminal,
+            )
+            .into(),
+        ]);
+    }
+    if !panels.is_empty() {
+        entries.push(MenuEntry::Divider);
+        entries.extend(panels);
+    }
+    if extras.text_size {
+        entries.extend([
+            MenuEntry::Divider,
+            text_size_item(&gettext("Larger text"), Icon::Add, Step::Increase),
+            text_size_item(&gettext("Smaller text"), Icon::Subtract, Step::Decrease),
+            text_size_item(&gettext("Reset text size"), Icon::ArrowReset, Step::Reset),
+        ]);
+    }
     entries
 }
 
@@ -674,8 +744,8 @@ mod tests {
             labels_running(&more_menu(&MoreMenuState::default()), WindowAction::FolderOptions),
             ["Options"]
         );
-        assert!(labels_running(&view_menu(), WindowAction::FolderOptions).is_empty());
-        let view_labels: Vec<String> = view_menu()
+        assert!(labels_running(&view_menu(MenuExtras::default()), WindowAction::FolderOptions).is_empty());
+        let view_labels: Vec<String> = view_menu(MenuExtras::default())
             .iter()
             .filter_map(|entry| match entry {
                 MenuEntry::Item(item) => Some(item.label.clone()),
@@ -683,6 +753,83 @@ mod tests {
             })
             .collect();
         assert!(!view_labels.iter().any(|label| label.contains("display style")));
+    }
+
+    /// Every label of `entries` and their submenus, in order.
+    fn all_labels(entries: &[MenuEntry]) -> Vec<String> {
+        let mut labels = Vec::new();
+        for entry in entries {
+            if let MenuEntry::Item(item) = entry {
+                labels.push(item.label.clone());
+                labels.extend(all_labels(&item.submenu));
+            }
+        }
+        labels
+    }
+
+    /// The View and Sort menus list the app's own items by default, and
+    /// none at Pure Windows mode's values, as Windows 11 File Explorer's
+    /// menus have none: no Split view, Folder tree, Terminal or text size,
+    /// no Folders first, and in Sort > More no key Windows cannot sort by.
+    ///
+    /// parity: VIEW-059, VIEW-017, VIEW-019
+    #[test]
+    fn windows_values_leave_the_app_s_own_view_and_sort_items_out() {
+        let own_view_items = [
+            "Split view",
+            "Folder tree",
+            "Terminal",
+            "Larger text",
+            "Smaller text",
+            "Reset text size",
+        ];
+        let own_sort_items = ["Folders first", "Permissions", "User group"];
+        let windows = MenuExtras {
+            split_view: false,
+            folder_tree_and_terminal: false,
+            text_size: false,
+            sort_items: false,
+        };
+        let view = all_labels(&view_menu(MenuExtras::default()));
+        let sort = all_labels(&sort_menu(MenuExtras::default()));
+        for label in own_view_items {
+            assert!(view.iter().any(|shown| shown == label), "View lists {label}");
+        }
+        for label in own_sort_items {
+            assert!(sort.iter().any(|shown| shown == label), "Sort lists {label}");
+        }
+        let view = all_labels(&view_menu(windows));
+        let sort = all_labels(&sort_menu(windows));
+        for label in own_view_items {
+            assert!(
+                !view.iter().any(|shown| shown == label),
+                "View leaves out {label}"
+            );
+        }
+        for label in own_sort_items {
+            assert!(
+                !sort.iter().any(|shown| shown == label),
+                "Sort leaves out {label}"
+            );
+        }
+        assert_eq!(
+            view.last().map(String::as_str),
+            Some("Hidden items"),
+            "View ends with Show, as Windows' does: {view:?}"
+        );
+        for label in ["Date created", "File extension", "Owner", "Link destination"] {
+            assert!(
+                sort.iter().any(|shown| shown == label),
+                "Sort > More keeps {label}"
+            );
+        }
+        let without_split = MenuExtras {
+            split_view: false,
+            ..MenuExtras::default()
+        };
+        let view = all_labels(&view_menu(without_split));
+        assert!(!view.iter().any(|label| label == "Split view"));
+        assert!(view.iter().any(|label| label == "Folder tree"));
     }
 
     /// Disconnect network drive lists each connected share, running

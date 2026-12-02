@@ -5,8 +5,8 @@
 //! `setup()` and `openNewMenu` of `v2.0.0:desktop/ui/app.js`, in the same order:
 //! New ▾ │ Cut, Copy, Paste, Rename, Share, Delete │ Sort ▾,
 //! View ▾, See more ("…"), then at the right Update while a release waits
-//! (unless Settings › About › "Show the Update button in the command
-//! bar" is off), Settings
+//! (unless Settings › About › "Show update notices in the window" is
+//! off), Settings
 //! and the Details toggle; the appearance toggle there is hidden,
 //! as Settings › Appearance chooses the theme. Every control runs a window or application
 //! action. New is disabled where nothing can be created, and Delete is named
@@ -42,7 +42,7 @@ use super::window_action::WindowAction;
 use menus::{appearance_items, more_menu};
 pub(super) use menus::{disconnect_network_drive, FolderPin, MoreMenuState, MorePlace, NetworkDrive};
 pub(super) use menus::{
-    gallery_view_menu, group_by_menu, new_menu, search_options_menu, sort_menu, view_menu,
+    gallery_view_menu, group_by_menu, new_menu, search_options_menu, sort_menu, view_menu, MenuExtras,
 };
 use overflow::OverflowLayout;
 
@@ -236,6 +236,8 @@ mod imp {
         pub(super) view_popover: OnceCell<crate::window::menu_popover::MenuPopover>,
         /// Whether View shows Gallery's menu now.
         pub(super) gallery_menus: Cell<bool>,
+        /// The app's own items Sort and View list now, as Settings chose.
+        pub(super) menu_extras: Cell<super::MenuExtras>,
         /// Set as background, Rotate left and Rotate right after a
         /// separator, shown in Gallery while photos are selected.
         pub(super) photo_commands: OnceCell<Vec<gtk::Widget>>,
@@ -375,7 +377,7 @@ impl CommandBar {
             &ox_core::i18n::gettext("Sort"),
             Icon::ArrowSort,
             "sort-command",
-            sort_menu(),
+            sort_menu(imp.menu_extras.get()),
         );
         self.offer_menu_in_more(&sort, &ox_core::i18n::gettext("Sort"), Icon::ArrowSort);
         group.append(&sort);
@@ -386,7 +388,7 @@ impl CommandBar {
             &ox_core::i18n::gettext("View"),
             Icon::Grid,
             "view-command",
-            view_menu(),
+            view_menu(imp.menu_extras.get()),
         );
         self.offer_menu_in_more(&view, &ox_core::i18n::gettext("View"), Icon::Grid);
         group.append(&view);
@@ -858,8 +860,24 @@ impl CommandBar {
             view.set_entries(if in_gallery {
                 gallery_view_menu()
             } else {
-                view_menu()
+                view_menu(imp.menu_extras.get())
             });
+        }
+    }
+
+    /// Lists in Sort and View the app's own items `extras` asks for, as
+    /// Settings chose them.
+    pub(super) fn follow_menu_extras(&self, extras: MenuExtras) {
+        let imp = self.imp();
+        if imp.menu_extras.replace(extras) == extras {
+            return;
+        }
+        let sort = imp.sort_button.get().and_then(gtk::MenuButton::popover);
+        if let Some(sort) = sort.and_downcast::<MenuPopover>() {
+            sort.set_entries(sort_menu(extras));
+        }
+        if let Some(view) = imp.view_popover.get().filter(|_| !imp.gallery_menus.get()) {
+            view.set_entries(view_menu(extras));
         }
     }
 
