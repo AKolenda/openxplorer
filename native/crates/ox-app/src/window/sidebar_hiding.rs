@@ -60,18 +60,32 @@ impl BrowserWindow {
     /// out, or, while "Show all entries" is on, kept and joined by the
     /// hidden standard folders, each marked; and whether anything is
     /// hidden.
+    ///
+    /// While Settings > Appearance > "Show more items in the navigation
+    /// pane menus" is off, the menus can neither hide nor show again, so
+    /// only what Windows hides stays hidden: This PC and Network, which
+    /// its "Show This PC" and "Show Network" undo, and the standard
+    /// folders unpinned from Quick access. The other hides are kept for
+    /// when the setting is back on, and "Show all entries" waits too.
     pub(super) fn shown_sidebar_rows(
         &self,
         entries: Vec<SidebarEntry>,
     ) -> (Vec<(SidebarEntry, HiddenRow)>, bool) {
         let settings = self.context().settings_data();
+        let more = settings.preferences.more_navigation_pane_menu_items;
         let hidden_sections = &settings.preferences.hidden_sidebar_sections;
-        let hidden_places = &settings.preferences.hidden_sidebar_places;
-        let show_all = self.imp().sidebar_show_all.get();
+        let no_places = Vec::new();
+        let hidden_places = if more {
+            &settings.preferences.hidden_sidebar_places
+        } else {
+            &no_places
+        };
+        let show_all = more && self.imp().sidebar_show_all.get();
         let is_hidden = |section: Section| {
-            section
-                .hiding()
-                .is_some_and(|(key, _)| hidden_sections.iter().any(|hidden| hidden == key))
+            (more || matches!(section, Section::ThisPc | Section::Network))
+                && section
+                    .hiding()
+                    .is_some_and(|(key, _)| hidden_sections.iter().any(|hidden| hidden == key))
         };
         let mut rows: Vec<(SidebarEntry, HiddenRow)> = entries
             .into_iter()
@@ -109,7 +123,7 @@ impl BrowserWindow {
             }
         }
         let anything_hidden =
-            !hidden_sections.is_empty() || !hidden_places.is_empty() || !hidden_folders.is_empty();
+            more && (!hidden_sections.is_empty() || !hidden_places.is_empty() || !hidden_folders.is_empty());
         (rows, anything_hidden)
     }
 

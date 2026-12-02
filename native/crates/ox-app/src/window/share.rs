@@ -280,7 +280,7 @@ impl BrowserWindow {
             // something while the desktop starts the email app.
             let said = move || {
                 if let Some(window) = opening.upgrade() {
-                    window.show_message(&ox_core::i18n::gettext("Opening your email app…"));
+                    window.show_info(&ox_core::i18n::gettext("Opening your email app…"));
                 }
             };
             let result = email_files(&portal, sources, said).await;

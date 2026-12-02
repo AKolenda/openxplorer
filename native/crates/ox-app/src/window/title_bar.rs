@@ -89,6 +89,13 @@ impl BrowserWindow {
             return;
         }
         let shown = self.is_visible();
+        // Remapping keeps which window is active and which are minimized:
+        // only the active one is presented, which may activate it.
+        let active = self.is_active();
+        let minimized = self
+            .surface()
+            .and_downcast::<gtk::gdk::Toplevel>()
+            .is_some_and(|toplevel| toplevel.state().contains(gtk::gdk::ToplevelState::MINIMIZED));
         let maximized = self.is_maximized();
         let fullscreen = self.is_fullscreen();
         let (width, height) = (self.width(), self.height());
@@ -105,8 +112,13 @@ impl BrowserWindow {
         if fullscreen {
             self.fullscreen();
         }
-        if shown {
+        if shown && active {
             self.present();
+        } else if shown {
+            self.set_visible(true);
+        }
+        if shown && minimized {
+            self.minimize();
         }
         if let Some(focus) = focus.filter(|focus| focus.is_ancestor(self)) {
             focus.grab_focus();
@@ -198,7 +210,7 @@ pub(super) fn open_windows_menu(anchor: &impl IsA<gtk::Widget>) -> Vec<MenuEntry
         Icon::Dismiss,
         AppAction::Quit,
     )
-    .with_shortcut("Ctrl+Q");
+    .with_extra_shortcut("Ctrl+Q");
     entries.push(quit.into());
     entries
 }
@@ -221,7 +233,7 @@ fn closed_tab_items(window: &BrowserWindow) -> Vec<MenuEntry> {
             index.to_variant(),
         );
         let item = if index == 0 {
-            item.with_shortcut("Ctrl+Shift+T")
+            item.with_extra_shortcut("Ctrl+Shift+T")
         } else {
             item
         };

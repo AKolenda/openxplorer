@@ -260,19 +260,22 @@ impl DesktopIntegration {
         .to_owned())
     }
 
-    /// Restarts the desktop portal so the choice applies now.
+    /// Restarts the desktop portal so the choice applies now: what to
+    /// tell, and whether that only confirms it was done (the portal
+    /// restarted) rather than saying what is still to come.
     ///
     /// # Errors
     ///
     /// [`IntegrationError::FileDialogs`] when the portal could not be
     /// restarted.
-    pub(crate) async fn apply_file_dialogs(&self) -> Result<String, IntegrationError> {
+    pub(crate) async fn apply_file_dialogs(&self) -> Result<(String, bool), IntegrationError> {
         let restart = self
             .file_dialogs()
             .run_in_background(FileDialogRegistration::restart_portal)
             .await?;
         self.notify_changed();
-        Ok(ox_core::i18n::gettext_static(match restart {
+        let done = matches!(restart, PortalRestart::Restarted);
+        let message = ox_core::i18n::gettext_static(match restart {
             PortalRestart::Restarted => crate::i18n::message_id(
                 "The desktop portal restarted. Open and Save dialogs follow the new choice.",
             ),
@@ -280,8 +283,8 @@ impl DesktopIntegration {
                 "The desktop portal is not running as a service that can be restarted. The choice applies \
                  the next time you log in.",
             ),
-        })
-        .to_owned())
+        });
+        Ok((message.to_owned(), done))
     }
 
     /// Where Open and Save dialogs go now, read off the main thread.

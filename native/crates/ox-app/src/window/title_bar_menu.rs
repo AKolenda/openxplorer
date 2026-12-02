@@ -152,7 +152,16 @@ impl BrowserWindow {
     /// on the empty part of the tab row.
     pub(super) fn install_title_bar_menu(&self) {
         self.add_action_entries([
-            plain_action(WindowAction::RestoreWindow, GtkWindowExt::unmaximize),
+            // The menu offers Restore in full screen too (as maximized),
+            // where it leaves full screen.
+            plain_action(WindowAction::RestoreWindow, |window| {
+                if window.is_fullscreen() {
+                    window.imp().wants_full_screen.set(false);
+                    window.unfullscreen();
+                } else {
+                    window.unmaximize();
+                }
+            }),
             plain_action(WindowAction::MoveWindow, |window| {
                 window.begin_frame_drag(FrameDrag::Move);
             }),

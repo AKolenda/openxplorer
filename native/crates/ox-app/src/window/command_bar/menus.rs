@@ -10,7 +10,7 @@
 
 use ox_core::grouping::GroupBy;
 use ox_core::i18n::gettext;
-use ox_core::settings::Theme;
+use ox_core::settings::{Preferences, Theme};
 
 use crate::folder_view::grid::IconSize;
 use crate::folder_view::sort_roles::SortRole;
@@ -21,6 +21,48 @@ use crate::window::folder_pane::FolderView;
 use crate::window::menu_popover::{MenuEntry, MenuItem};
 use crate::window::this_pc_views::{ThisPcGroup, ThisPcSort};
 use crate::window::window_action::WindowAction;
+
+/// Which of the app's own items, beyond Windows 11 File Explorer's, the
+/// View and Sort menus list, as Settings chooses. Every one is listed by
+/// default; Pure Windows mode leaves them all out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)]
+pub(in crate::window) struct MenuExtras {
+    /// View > Split view ("Offer split view", VIEW-059).
+    pub(in crate::window) split_view: bool,
+    /// View > Folder tree and Terminal (SIDE-028, OPEN-022).
+    pub(in crate::window) folder_tree_and_terminal: bool,
+    /// View > Larger text, Smaller text and Reset text size.
+    pub(in crate::window) text_size: bool,
+    /// Sort > Folders first, and Sort > More's Permissions and User
+    /// group (VIEW-017, VIEW-019).
+    pub(in crate::window) sort_items: bool,
+}
+
+impl MenuExtras {
+    /// What `preferences` choose.
+    pub(in crate::window) fn of(preferences: &Preferences) -> Self {
+        Self {
+            split_view: preferences.offer_split_view,
+            folder_tree_and_terminal: preferences.folder_tree_and_terminal_in_view_menu,
+            text_size: preferences.text_size_in_view_menu,
+            sort_items: preferences.more_sort_and_column_items,
+        }
+    }
+}
+
+impl Default for MenuExtras {
+    fn default() -> Self {
+        Self::of(&Preferences::default())
+    }
+}
+
+/// Whether Windows 11 File Explorer can sort by `role` too: it has no
+/// property for the Linux permission bits or the owning group, which its
+/// Properties show on the Security tab instead.
+const fn windows_sorts_by(role: SortRole) -> bool {
+    !matches!(role, SortRole::Permissions | SortRole::Group)
+}
 
 /// A menu line that runs `action`.
 fn item(label: &str, glyph: Icon, action: WindowAction) -> MenuEntry {
@@ -103,13 +145,20 @@ fn role_item(role: SortRole) -> MenuEntry {
 /// whose choices group apart from the sort (VIEW-022), and the app's own
 /// Folders first. As in Windows 11, no row has a glyph: a dot marks the
 /// chosen column, direction and grouping, and a check mark Folders first.
-pub(in crate::window) fn sort_menu() -> Vec<MenuEntry> {
+/// Without `extras.sort_items`, Folders first and the keys Windows cannot
+/// sort by are left out, as Windows 11's Sort menu has neither.
+pub(in crate::window) fn sort_menu(extras: MenuExtras) -> Vec<MenuEntry> {
     let mut entries: Vec<MenuEntry> = [SortColumn::Name, SortColumn::Modified, SortColumn::Type]
         .into_iter()
         .map(column_item)
         .collect();
     let mut more = vec![column_item(SortColumn::Size)];
-    more.extend(SortRole::ALL.into_iter().map(role_item));
+    let roles = SortRole::ALL.into_iter();
+    more.extend(
+        roles
+            .filter(|role| extras.sort_items || windows_sorts_by(*role))
+            .map(role_item),
+    );
     entries.extend([
         MenuItem::submenu(&gettext("More"), Icon::ArrowSort, WindowAction::Sort, more)
             .without_glyph()
@@ -126,15 +175,19 @@ pub(in crate::window) fn sort_menu() -> Vec<MenuEntry> {
         )
         .without_glyph()
         .into(),
-        MenuEntry::Divider,
-        MenuItem::toggle(
-            &ox_core::i18n::gettext("Folders first"),
-            Icon::Folder,
-            WindowAction::FoldersFirst,
-        )
-        .without_glyph()
-        .into(),
     ]);
+    if extras.sort_items {
+        entries.extend([
+            MenuEntry::Divider,
+            MenuItem::toggle(
+                &ox_core::i18n::gettext("Folders first"),
+                Icon::Folder,
+                WindowAction::FoldersFirst,
+            )
+            .without_glyph()
+            .into(),
+        ]);
+    }
     entries
 }
 
@@ -198,8 +251,11 @@ pub(in crate::window) fn this_pc_group_by_menu() -> Vec<MenuEntry> {
 /// Kind and Size, each a submenu of its choices; then File contents. As in
 /// Sort, no row has a glyph and a dot marks each choice. Windows' System
 /// files, Zipped (compressed) folders and Change indexed locations are
-/// left out: the app has nothing they would do.
-pub(in crate::window) fn search_options_menu() -> Vec<MenuEntry> {
+/// left out: the app has nothing they would do. Any date, Any kind and
+/// Any size, the app's own, clear a choice; they are left out while
+/// choices are written into the search box, as in Windows (`in_box`,
+/// SRCH-044), where a choice is cleared by editing the box.
+pub(in crate::window) fn search_options_menu(in_box: bool) -> Vec<MenuEntry> {
     use crate::window::search_layout::{option_key, ALL_SUBFOLDERS, CURRENT_FOLDER};
     use ox_core::search::{DateFacet, KindFacet, SizeFacet};
     let depth = |label: &str, value: &str| -> MenuEntry {
@@ -211,6 +267,7 @@ pub(in crate::window) fn search_options_menu() -> Vec<MenuEntry> {
         labels
             .into_iter()
             .enumerate()
+            .skip(usize::from(in_box))
             .map(|(position, label)| {
                 MenuItem::choice(label, Icon::Search, action, &option_key(position))
                     .without_glyph()
@@ -309,8 +366,9 @@ fn icon_size_glyph(size: IconSize) -> Icon {
 /// navigation pane, Compact view, item check boxes, File name extensions
 /// and Hidden items; then Dolphin's Split view, Folder tree and Terminal,
 /// at the top level where they were before Show existed; then the text
-/// size.
-pub(in crate::window) fn view_menu() -> Vec<MenuEntry> {
+/// size. Settings leaves out each of the last three parts that `extras`
+/// does not ask for, as Windows 11's View menu has none of them.
+pub(in crate::window) fn view_menu(extras: MenuExtras) -> Vec<MenuEntry> {
     let mut entries: Vec<MenuEntry> = IconSize::NAMED
         .into_iter()
         .filter_map(|size| {
@@ -343,33 +401,49 @@ pub(in crate::window) fn view_menu() -> Vec<MenuEntry> {
         .with_dot_mark()
         .into(),
         MenuItem::submenu(&gettext("Show"), Icon::Eye, WindowAction::Hidden, show_menu()).into(),
-        MenuEntry::Divider,
-        MenuItem::toggle(
-            &ox_core::i18n::gettext("Split view"),
-            Icon::PanelRight,
-            WindowAction::SplitView,
-        )
-        .into(),
-        MenuItem::toggle(
-            &gettext("Folder tree"),
-            Icon::Organization,
-            WindowAction::FolderTree,
-        )
-        .into(),
-        // Dolphin's Terminal panel embeds Konsole; VTE for GTK 4 is not
-        // available everywhere the app ships, so this opens the desktop's
-        // terminal in the folder shown instead (OPEN-022).
-        MenuItem::new(
-            &gettext("Terminal"),
-            Icon::WindowConsole,
-            WindowAction::OpenTerminal,
-        )
-        .into(),
-        MenuEntry::Divider,
-        text_size_item(&gettext("Larger text"), Icon::Add, Step::Increase),
-        text_size_item(&gettext("Smaller text"), Icon::Subtract, Step::Decrease),
-        text_size_item(&gettext("Reset text size"), Icon::ArrowReset, Step::Reset),
     ]);
+    let mut panels: Vec<MenuEntry> = Vec::new();
+    if extras.split_view {
+        panels.push(
+            MenuItem::toggle(
+                &ox_core::i18n::gettext("Split view"),
+                Icon::PanelRight,
+                WindowAction::SplitView,
+            )
+            .into(),
+        );
+    }
+    if extras.folder_tree_and_terminal {
+        panels.extend([
+            MenuItem::toggle(
+                &gettext("Folder tree"),
+                Icon::Organization,
+                WindowAction::FolderTree,
+            )
+            .into(),
+            // Dolphin's Terminal panel embeds Konsole; VTE for GTK 4 is
+            // not available everywhere the app ships, so this opens the
+            // desktop's terminal in the folder shown instead (OPEN-022).
+            MenuItem::new(
+                &gettext("Terminal"),
+                Icon::WindowConsole,
+                WindowAction::OpenTerminal,
+            )
+            .into(),
+        ]);
+    }
+    if !panels.is_empty() {
+        entries.push(MenuEntry::Divider);
+        entries.extend(panels);
+    }
+    if extras.text_size {
+        entries.extend([
+            MenuEntry::Divider,
+            text_size_item(&gettext("Larger text"), Icon::Add, Step::Increase),
+            text_size_item(&gettext("Smaller text"), Icon::Subtract, Step::Decrease),
+            text_size_item(&gettext("Reset text size"), Icon::ArrowReset, Step::Reset),
+        ]);
+    }
     entries
 }
 
@@ -496,7 +570,8 @@ pub(in crate::window) struct NetworkDrive {
 
 /// What the "…" menu depends on: where the window is, whether the folder
 /// shown is pinned or can be, what Undo and Redo would do, the connected
-/// shares and whether Settings keeps Select items matching….
+/// shares, whether Settings is listed and whether Settings keeps Select
+/// items matching….
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(
     clippy::struct_excessive_bools,
@@ -516,6 +591,12 @@ pub(in crate::window) struct MoreMenuState {
     /// Whether the desktop has a system information app for This PC's
     /// Properties to open.
     pub system_information: bool,
+    /// Whether the app's own Select items matching… is listed (the
+    /// Settings switch `ownMenuCommands`, CMD-041).
+    pub own_commands: bool,
+    /// Whether Settings is listed after Options, while Settings hides the
+    /// command bar's gear, so Settings stays a click away.
+    pub settings_item: bool,
     /// Whether "…" has the app's own Select items matching… (Settings'
     /// "Show Select items matching… in the … menu").
     pub select_matching: bool,
@@ -531,6 +612,8 @@ impl Default for MoreMenuState {
             can_redo: false,
             network_drives: Vec::new(),
             system_information: false,
+            own_commands: true,
+            settings_item: false,
             select_matching: true,
         }
     }
@@ -544,8 +627,8 @@ const NO_NETWORK_DRIVE: &str = crate::i18n::message_id("No network drive is conn
 /// In a folder: Undo and Redo while each can run, named plainly as
 /// Windows names them (the folder's own menu names the step); Pin to Quick access or Unpin from
 /// Quick access; Select all, Select none, Invert selection and the app's
-/// Select items matching…; then Properties, of the selection or the
-/// folder, and Options. In This PC and Network, in Windows' order: Add a
+/// Select items matching… (unless the menus list Windows' commands only);
+/// then Properties, of the selection or the folder, and Options. In This PC and Network, in Windows' order: Add a
 /// network location (the connect dialog with a Type list, at a web
 /// address, as Windows' wizard adds websites and FTP sites), Map network
 /// drive (Windows' dialog) and Disconnect network drive, in place of Pin. Windows' Connect to a media
@@ -587,8 +670,8 @@ pub(super) fn more_menu(state: &MoreMenuState) -> Vec<MenuEntry> {
         ),
     ]);
     // The app's own, which Windows 11 does not have: left out while
-    // Settings says so, as "Behave like Windows Explorer" does.
-    if state.select_matching {
+    // Settings says so, as Pure Windows mode does.
+    if state.own_commands && state.select_matching {
         entries.push(item(
             &gettext("Select items matching…"),
             Icon::Search,
@@ -620,6 +703,15 @@ pub(super) fn more_menu(state: &MoreMenuState) -> Vec<MenuEntry> {
         Icon::Options24,
         WindowAction::FolderOptions,
     ));
+    // Windows 11's command bar has no gear; without it, Settings (and
+    // Pure Windows mode in it) stays a click away here.
+    if state.settings_item {
+        entries.push(item(
+            &gettext("OpenXplorer settings"),
+            Icon::Settings,
+            WindowAction::Settings,
+        ));
+    }
     entries
 }
 
@@ -735,6 +827,24 @@ mod tests {
             .collect()
     }
 
+    /// "…" lists the app's Select items matching… after Invert selection
+    /// only while the menus list the app's own commands, as Windows 11's
+    /// "…" has Select all, Select none and Invert selection alone.
+    ///
+    /// parity: CMD-041, SEL-037
+    #[test]
+    fn select_items_matching_goes_with_the_apps_own_commands() {
+        let matching = |own_commands: bool| {
+            let state = MoreMenuState {
+                own_commands,
+                ..MoreMenuState::default()
+            };
+            labels_running(&more_menu(&state), WindowAction::SelectMatching)
+        };
+        assert_eq!(matching(true), ["Select items matching…"]);
+        assert!(matching(false).is_empty());
+    }
+
     /// This PC's Sort menu is Windows 11's there: Name, Type and Total
     /// Size, then More with Free Space, File System, Percent Full and
     /// Network Location; either way; then Group by with Name, Type, Total
@@ -786,17 +896,32 @@ mod tests {
     }
 
     /// Folder Options is "…" > Options, as in Windows 11, and the View
-    /// menu no longer opens Dolphin's display style dialog.
+    /// menu no longer opens Dolphin's display style dialog. Settings
+    /// follows Options only while the command bar has no gear.
     ///
-    /// parity: VIEW-020
+    /// parity: VIEW-020, CMD-007
     #[test]
     fn options_in_the_more_menu_opens_folder_options() {
         assert_eq!(
             labels_running(&more_menu(&MoreMenuState::default()), WindowAction::FolderOptions),
             ["Options"]
         );
-        assert!(labels_running(&view_menu(), WindowAction::FolderOptions).is_empty());
-        let view_labels: Vec<String> = view_menu()
+        assert!(labels_running(&more_menu(&MoreMenuState::default()), WindowAction::Settings).is_empty());
+        let without_gear = MoreMenuState {
+            settings_item: true,
+            ..MoreMenuState::default()
+        };
+        let entries = more_menu(&without_gear);
+        assert_eq!(
+            labels_running(&entries, WindowAction::Settings),
+            ["OpenXplorer settings"]
+        );
+        assert!(
+            matches!(entries.last(), Some(MenuEntry::Item(item)) if item.action == MenuAction::Window(WindowAction::Settings)),
+            "after Options"
+        );
+        assert!(labels_running(&view_menu(MenuExtras::default()), WindowAction::FolderOptions).is_empty());
+        let view_labels: Vec<String> = view_menu(MenuExtras::default())
             .iter()
             .filter_map(|entry| match entry {
                 MenuEntry::Item(item) => Some(item.label.clone()),
@@ -804,6 +929,83 @@ mod tests {
             })
             .collect();
         assert!(!view_labels.iter().any(|label| label.contains("display style")));
+    }
+
+    /// Every label of `entries` and their submenus, in order.
+    fn all_labels(entries: &[MenuEntry]) -> Vec<String> {
+        let mut labels = Vec::new();
+        for entry in entries {
+            if let MenuEntry::Item(item) = entry {
+                labels.push(item.label.clone());
+                labels.extend(all_labels(&item.submenu));
+            }
+        }
+        labels
+    }
+
+    /// The View and Sort menus list the app's own items by default, and
+    /// none at Pure Windows mode's values, as Windows 11 File Explorer's
+    /// menus have none: no Split view, Folder tree, Terminal or text size,
+    /// no Folders first, and in Sort > More no key Windows cannot sort by.
+    ///
+    /// parity: VIEW-059, VIEW-017, VIEW-019
+    #[test]
+    fn windows_values_leave_the_app_s_own_view_and_sort_items_out() {
+        let own_view_items = [
+            "Split view",
+            "Folder tree",
+            "Terminal",
+            "Larger text",
+            "Smaller text",
+            "Reset text size",
+        ];
+        let own_sort_items = ["Folders first", "Permissions", "User group"];
+        let windows = MenuExtras {
+            split_view: false,
+            folder_tree_and_terminal: false,
+            text_size: false,
+            sort_items: false,
+        };
+        let view = all_labels(&view_menu(MenuExtras::default()));
+        let sort = all_labels(&sort_menu(MenuExtras::default()));
+        for label in own_view_items {
+            assert!(view.iter().any(|shown| shown == label), "View lists {label}");
+        }
+        for label in own_sort_items {
+            assert!(sort.iter().any(|shown| shown == label), "Sort lists {label}");
+        }
+        let view = all_labels(&view_menu(windows));
+        let sort = all_labels(&sort_menu(windows));
+        for label in own_view_items {
+            assert!(
+                !view.iter().any(|shown| shown == label),
+                "View leaves out {label}"
+            );
+        }
+        for label in own_sort_items {
+            assert!(
+                !sort.iter().any(|shown| shown == label),
+                "Sort leaves out {label}"
+            );
+        }
+        assert_eq!(
+            view.last().map(String::as_str),
+            Some("Hidden items"),
+            "View ends with Show, as Windows' does: {view:?}"
+        );
+        for label in ["Date created", "File extension", "Owner", "Link destination"] {
+            assert!(
+                sort.iter().any(|shown| shown == label),
+                "Sort > More keeps {label}"
+            );
+        }
+        let without_split = MenuExtras {
+            split_view: false,
+            ..MenuExtras::default()
+        };
+        let view = all_labels(&view_menu(without_split));
+        assert!(!view.iter().any(|label| label == "Split view"));
+        assert!(view.iter().any(|label| label == "Folder tree"));
     }
 
     /// The labels of `entries`, "-" for a divider.
@@ -820,7 +1022,7 @@ mod tests {
     /// "…" leaves out what cannot run where Windows 11 leaves it out,
     /// rather than graying it (reference/ref-10 and Windows 11's Home):
     /// Pin to Quick access where the place cannot be pinned, as Home, and
-    /// the app's own Select items matching… while "Behave like Windows
+    /// the app's own Select items matching… while Pure Windows mode
     /// Explorer" turns it off. A folder lists Windows' items in Windows'
     /// groups.
     ///

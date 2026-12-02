@@ -804,7 +804,7 @@ impl BrowserWindow {
             move |error: glib::Error| window.show_message(&ox_core::system_error::message_of(&error))
         );
         self.context().open_uri(address, self.upcast_ref(), on_error);
-        self.show_message(&ox_core::i18n::format_message(
+        self.show_info(&ox_core::i18n::format_message(
             "Opening {address} in your web browser.",
             &[("address", address)],
         ));

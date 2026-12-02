@@ -118,14 +118,16 @@ pub(super) fn export_to(page: &SettingsPage, file: gio::File) {
             return;
         };
         let name = shown_name(&file);
-        let message = match written {
-            Ok(_) => ox_core::i18n::format_message("Settings exported to {name}.", &[("name", &name)]),
-            Err((_, error)) => ox_core::i18n::format_message(
+        match written {
+            Ok(_) => page.report_finished(&ox_core::i18n::format_message(
+                "Settings exported to {name}.",
+                &[("name", &name)],
+            )),
+            Err((_, error)) => page.report(&ox_core::i18n::format_message(
                 "Could not export settings to {name}: {error}",
                 &[("name", &name), ("error", &error.to_string())],
-            ),
-        };
-        page.report(&message);
+            )),
+        }
     });
 }
 
@@ -244,14 +246,16 @@ fn replace_settings(page: &SettingsPage, name: &str, text: String) {
             return;
         };
         page.show_current_preferences();
-        let message = match result {
-            Ok(missing) => imported_message(&name, &missing),
-            Err(error) => ox_core::i18n::format_message(
+        match result {
+            // Folders not on this computer are reported whatever Settings
+            // asks: they were not imported.
+            Ok(missing) if missing.is_empty() => page.report_finished(&imported_message(&name, &missing)),
+            Ok(missing) => page.report(&imported_message(&name, &missing)),
+            Err(error) => page.report(&ox_core::i18n::format_message(
                 "Could not import settings from {name}: {error}",
                 &[("name", &name), ("error", &error.to_string())],
-            ),
-        };
-        page.report(&message);
+            )),
+        }
     });
 }
 

@@ -201,6 +201,9 @@ pub(crate) struct CommandFacts {
     /// Delete also act on; Windows 11 offers none of them on a Recent row
     /// (checked on Windows 11, 2026-11-22).
     pub(crate) home_file_changeable: bool,
+    /// Settings' "Commands from other Linux file managers" is on, which
+    /// New folder with selection needs (OPS-052).
+    pub(crate) linux_file_manager_commands: bool,
 }
 
 impl CommandFacts {
@@ -218,7 +221,8 @@ impl CommandFacts {
                 !folder.is_searching && !self.is_busy && folder.is_writable && !folder.is_on_read_only_drive
             }
             FileCommand::NewFolderWithSelection => {
-                !folder.is_searching
+                self.linux_file_manager_commands
+                    && !folder.is_searching
                     && !self.is_busy
                     && folder.is_writable
                     && !folder.is_on_read_only_drive
@@ -269,6 +273,11 @@ impl CommandFacts {
         let folder = self.folder;
         let reason = match command {
             FileCommand::CancelOperation => ox_core::i18n::gettext_static("No file operation is running."),
+            FileCommand::NewFolderWithSelection if !self.linux_file_manager_commands => {
+                ox_core::i18n::gettext_static(
+                    "Turn on Commands from other Linux file managers in Settings to use this.",
+                )
+            }
             FileCommand::Undo if !self.can_undo => ox_core::i18n::gettext_static("Nothing to undo."),
             FileCommand::Redo if !self.can_redo => ox_core::i18n::gettext_static("Nothing to redo."),
             // A picture is pasted as a file (CLIP-015); text, as in
@@ -461,6 +470,7 @@ impl BrowserWindow {
                 .any(|uri| !ox_core::location::is_device_location(uri)),
             home_file_selected: self.selected_home_file().is_some(),
             home_file_changeable: self.selected_home_file().is_some() && !self.selected_home_file_is_recent(),
+            linux_file_manager_commands: self.linux_file_manager_commands(),
         }
     }
 
@@ -543,6 +553,16 @@ impl BrowserWindow {
         ));
     }
 
+    /// Whether Settings' "Commands from other Linux file managers" is on:
+    /// the classic menu's New folder with selection and its Ctrl+Alt+N
+    /// (OPS-052), and Add action… in the Service actions dialog (CMD-024).
+    pub(crate) fn linux_file_manager_commands(&self) -> bool {
+        self.context()
+            .settings_data()
+            .preferences
+            .linux_file_manager_commands
+    }
+
     /// Enables and disables every file command, and labels Delete for the
     /// selection's folder (`updateToolbar`).
     pub(crate) fn update_file_commands(&self) {
@@ -581,6 +601,7 @@ mod tests {
                 ..FolderFacts::default()
             },
             clipboard: ClipboardKind::Files,
+            linux_file_manager_commands: true,
             ..CommandFacts::default()
         }
     }
