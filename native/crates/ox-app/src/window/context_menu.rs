@@ -424,6 +424,7 @@ impl BrowserWindow {
             can_share: self.share_offered(),
             favorite: self.favorite_fact(entry, is_single),
             is_recent: is_recent_row(entry),
+            linux_file_manager_commands: self.linux_file_manager_commands(),
         }
     }
 

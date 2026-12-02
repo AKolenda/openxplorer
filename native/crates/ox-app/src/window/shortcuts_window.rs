@@ -455,11 +455,16 @@ pub(super) struct ShortcutRow {
 
 /// The window's lines, grouped and in binding order; the names a binding
 /// runs that [`describe`] does not know are returned too, for tests.
-fn shortcut_rows(app: &gtk::Application) -> (Vec<ShortcutRow>, Vec<String>) {
+/// New folder with selection is listed only while `linux_commands`, as
+/// its key works only then (OPS-052).
+fn shortcut_rows(app: &gtk::Application, linux_commands: bool) -> (Vec<ShortcutRow>, Vec<String>) {
     let mut rows: Vec<ShortcutRow> = Vec::new();
     let mut triggers: Vec<Vec<String>> = Vec::new();
     let mut unknown = Vec::new();
     for (name, keys) in bindings(app) {
+        if !linux_commands && name == "win.new-folder-with-selection" {
+            continue;
+        }
         let Some((group, label)) = describe(&name) else {
             unknown.push(name);
             continue;
@@ -492,7 +497,7 @@ impl BrowserWindow {
     /// The shortcuts the window lists, for its dialog and tests.
     pub(super) fn shortcut_rows(&self) -> (Vec<ShortcutRow>, Vec<String>) {
         self.application()
-            .map(|app| shortcut_rows(&app))
+            .map(|app| shortcut_rows(&app, self.linux_file_manager_commands()))
             .unwrap_or_default()
     }
 

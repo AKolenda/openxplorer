@@ -82,8 +82,22 @@ impl SettingsPage {
     /// change in this window and says so in the window's message line, as
     /// the Python app's text-size toast does.
     pub(super) fn save_preferences(&self, update: PreferencesUpdate) {
+        let reply = self.save_failure_reply();
+        self.context().update_preferences(update, reply);
+    }
+
+    /// Turns Pure Windows mode on or off, saying so in the window's
+    /// message line when it could not be saved.
+    pub(super) fn save_windows_mode(&self, on: bool) {
+        let reply = self.save_failure_reply();
+        self.context().set_windows_mode(on, reply);
+    }
+
+    /// Hears the outcome of a save, and shows a failure in the window's
+    /// message line.
+    fn save_failure_reply(&self) -> impl FnOnce(Result<(), ox_core::settings::SettingsError>) + 'static {
         let page = self.downgrade();
-        self.context().update_preferences(update, move |result| {
+        move |result| {
             let Err(error) = result else {
                 return;
             };
@@ -95,7 +109,7 @@ impl SettingsPage {
                 &[("error", &error.to_string())],
             );
             page.emit_by_name::<()>(MESSAGE, &[&message]);
-        });
+        }
     }
 
     /// Calls `follower` with the current preferences now and whenever they

@@ -172,7 +172,12 @@ impl BrowserWindow {
                 (action, check)
             })
             .collect();
-        if checks.is_empty() {
+        // Add action… is one of the commands from other Linux file
+        // managers, offered only while Settings turns them on.
+        let can_add = self.linux_file_manager_commands();
+        if checks.is_empty() && !can_add {
+            prompt.add_note(ox_core::i18n::gettext_static("No supported actions are installed. Add KDE .desktop service menus to your XDG data folder’s kio/servicemenus directory, or executable scripts to nautilus/scripts. Embedded shell substitutions and terminal actions are not supported."));
+        } else if checks.is_empty() {
             prompt.add_note(ox_core::i18n::gettext_static("No supported actions are installed. Add one here, add KDE .desktop service menus to your XDG data folder’s kio/servicemenus directory, or add executable scripts to nautilus/scripts. Embedded shell substitutions and terminal actions are not supported."));
         } else {
             let scroll = gtk::ScrolledWindow::builder()
@@ -182,10 +187,12 @@ impl BrowserWindow {
                 .build();
             prompt.add_labelled(ox_core::i18n::gettext_static("Installed actions"), &scroll);
         }
-        let add = prompt.add_button(
-            ox_core::i18n::gettext_static("Add action…"),
-            ButtonStyle::Bordered,
-        );
+        let add = can_add.then(|| {
+            prompt.add_button(
+                ox_core::i18n::gettext_static("Add action…"),
+                ButtonStyle::Bordered,
+            )
+        });
         prompt.add_cancel_button();
         let save = prompt.add_button(ox_core::i18n::gettext_static("Save"), ButtonStyle::Accent);
         prompt.open();
@@ -200,7 +207,7 @@ impl BrowserWindow {
         };
         match answer {
             Some(answer) if answer == save => ServiceActionsAnswer::Save(chosen()),
-            Some(answer) if answer == add => ServiceActionsAnswer::Add(chosen()),
+            Some(answer) if Some(answer) == add => ServiceActionsAnswer::Add(chosen()),
             _ => ServiceActionsAnswer::Cancel,
         }
     }
@@ -363,6 +370,7 @@ mod tests {
         assert_eq!(Some(gtk::glib::user_data_dir()), data_home);
         let fixture = Fixture::standard();
         let test = TestWindow::open(&fixture.uri());
+        test.set_linux_file_manager_commands(true);
         test.activate("manage-service-actions", None);
         wait_until("the Service actions dialog", || dialog_over(&test).is_some());
         press(&dialog_over(&test).expect("it shows"), "Add action…");
