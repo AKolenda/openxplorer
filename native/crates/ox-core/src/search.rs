@@ -143,6 +143,6 @@ pub use root::{
 pub use saved::{SavedSearch, SavedSearches, MAX_SAVED_SEARCHES};
 pub use scan::ListedItem;
 pub use service::{AutoIndex, IndexService, IndexSettings};
-pub use syntax::TypedQuery;
+pub use syntax::{TypedOption, TypedQuery};
 pub use text::display_path;
 pub use tree_watch::TreeWatch;

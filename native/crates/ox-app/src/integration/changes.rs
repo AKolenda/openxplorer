@@ -112,8 +112,11 @@ pub(crate) struct MakeDefaultChoice {
 /// What a change did, for its toast.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ChangeOutcome {
-    /// It did what was asked; the text is the toast.
+    /// It did what was asked; the text is the toast, which Settings may
+    /// leave out ("Confirm finished actions with a short message").
     Done(&'static str),
+    /// It did what was asked, and the text says what is left to do.
+    DoneWithStep(&'static str),
     /// The handlers changed, but Show in folder could not be enabled.
     ShowInFolderFailed(String),
     /// The handlers changed and Show in folder answers, but only while the
@@ -129,10 +132,15 @@ pub(crate) enum ChangeOutcome {
 }
 
 impl ChangeOutcome {
+    /// Whether the toast only says the change worked.
+    pub(crate) fn is_done(&self) -> bool {
+        matches!(self, Self::Done(_))
+    }
+
     /// The toast (`changeDefault`).
     pub(crate) fn message(&self) -> String {
         match self {
-            Self::Done(message) => (*message).to_owned(),
+            Self::Done(message) | Self::DoneWithStep(message) => (*message).to_owned(),
             Self::ShowInFolderFailed(error) => ox_core::i18n::format_message(
                 "File handlers updated, but Show in folder setup failed: {error}",
                 &[("error", error)],
@@ -280,7 +288,7 @@ impl DesktopIntegration {
         }
         self.notify_changed();
         // The running portal keeps its backend until it restarts.
-        Ok(ChangeOutcome::Done(ox_core::i18n::gettext_static(
+        Ok(ChangeOutcome::DoneWithStep(ox_core::i18n::gettext_static(
             "Previous recorded handlers restored. For other apps' Open and Save dialogs to return to the \
              desktop's, click Apply now, or log out and back in.",
         )))

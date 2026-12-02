@@ -239,7 +239,8 @@ impl BrowserWindow {
             let Some(parent) = parent.upgrade() else {
                 return;
             };
-            OpenWithDialog::present_to_change_default(&parent, subject, window.reporter(), changed);
+            OpenWithDialog::present_to_change_default(&parent, subject, window.reporter(), changed)
+                .follow_preferences(&window.context().settings_data().preferences);
         });
     }
 
@@ -258,7 +259,8 @@ impl BrowserWindow {
             let Some(parent) = parent.upgrade() else {
                 return;
             };
-            OpenWithDialog::present_for(&parent, subject, window.application_launcher(), window.reporter());
+            OpenWithDialog::present_for(&parent, subject, window.application_launcher(), window.reporter())
+                .follow_preferences(&window.context().settings_data().preferences);
         });
     }
 
@@ -424,9 +426,10 @@ impl BrowserWindow {
             #[weak(rename_to = window)]
             self,
             async move {
-                let opened = integration::open_terminal(uri, &settings_directory, sandbox).await;
-                let message = opened.unwrap_or_else(|error| error.to_string());
-                window.show_message(&message);
+                match integration::open_terminal(uri, &settings_directory, sandbox).await {
+                    Ok(message) => window.show_info(&message),
+                    Err(error) => window.show_message(&error.to_string()),
+                }
             }
         ));
     }

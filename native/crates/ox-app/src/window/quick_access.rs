@@ -254,11 +254,13 @@ impl BrowserWindow {
                 #[weak(rename_to = window)]
                 self,
                 move |result: Result<(), SettingsError>| {
-                    let message = match result {
-                        Ok(()) => ox_core::i18n::gettext("Unpinned. The folder was not deleted."),
-                        Err(error) => error.to_string(),
-                    };
-                    window.show_message(&message);
+                    match result {
+                        Ok(()) => {
+                            window
+                                .show_info(&ox_core::i18n::gettext("Unpinned. The folder was not deleted."));
+                        }
+                        Err(error) => window.show_message(&error.to_string()),
+                    }
                 }
             ),
         );

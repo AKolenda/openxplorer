@@ -517,6 +517,37 @@ pub struct Preferences {
     /// only when off, which gives Windows 11's tab menu (TAB-060).
     #[serde(skip_serializing_if = "is_true")]
     pub more_tab_menu_items: bool,
+    /// The navigation pane's menus add the app's own items to Windows
+    /// 11's: Add entry…, Show all entries and the icon sizes on its empty
+    /// space (SIDE-031, SIDE-010, SIDE-012), and Hide or Hide section on
+    /// its rows (SIDE-010). On by default; stored only when off, which
+    /// leaves Windows' items, and Hide section only on This PC and
+    /// Network, which Windows' "Show This PC" and "Show Network" bring
+    /// back.
+    #[serde(skip_serializing_if = "is_true")]
+    pub more_navigation_pane_menu_items: bool,
+    /// A toast confirms an action that finished, such as "Address
+    /// copied." or "Opened 2 item(s) with Text Editor." On by default;
+    /// stored only when off, which says nothing on success, as Windows
+    /// does. Refusals and failures always show.
+    #[serde(skip_serializing_if = "is_true")]
+    pub confirm_finished_actions: bool,
+    /// A right-click on the details pane opens its options menu
+    /// (PROP-010). On by default; stored only when off, which has no menu
+    /// and the options at their defaults, as Windows' pane has none.
+    #[serde(skip_serializing_if = "is_true")]
+    pub details_pane_options_menu: bool,
+    /// Choosing a date, kind or size in Search options writes
+    /// `datemodified:`, `kind:` or `size:` into the search box, as Windows
+    /// 11 does, and the Any… choices are left out (SRCH-044). Off by
+    /// default; stored only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub search_options_in_box: bool,
+    /// The Open with dialog has a "Find an application" field that
+    /// filters the applications by name (OPEN-011). On by default; stored
+    /// only when off, as Windows' dialog has none.
+    #[serde(skip_serializing_if = "is_true")]
+    pub open_with_search_field: bool,
     /// A double-click on a tab opens a copy of it, as Dolphin's does
     /// (TAB-014). On by default; stored only when off, which leaves a
     /// double-click on a tab doing nothing, as in Windows 11.
@@ -942,6 +973,11 @@ impl Default for Preferences {
             hide_expand_arrows: false,
             more_navigation_pane_items: true,
             more_tab_menu_items: true,
+            more_navigation_pane_menu_items: true,
+            confirm_finished_actions: true,
+            details_pane_options_menu: true,
+            search_options_in_box: false,
+            open_with_search_field: true,
             double_click_duplicates_tab: true,
             mark_previous_versions: true,
             show_places_button: true,
@@ -1250,6 +1286,20 @@ impl Preferences {
             update.more_navigation_pane_items,
         );
         replace_if_some(&mut self.more_tab_menu_items, update.more_tab_menu_items);
+        replace_if_some(
+            &mut self.more_navigation_pane_menu_items,
+            update.more_navigation_pane_menu_items,
+        );
+        replace_if_some(
+            &mut self.confirm_finished_actions,
+            update.confirm_finished_actions,
+        );
+        replace_if_some(
+            &mut self.details_pane_options_menu,
+            update.details_pane_options_menu,
+        );
+        replace_if_some(&mut self.search_options_in_box, update.search_options_in_box);
+        replace_if_some(&mut self.open_with_search_field, update.open_with_search_field);
         replace_if_some(
             &mut self.folder_tree_and_terminal_in_view_menu,
             update.folder_tree_and_terminal_in_view_menu,
@@ -1565,6 +1615,17 @@ pub struct PreferencesUpdate {
     pub more_navigation_pane_items: Option<bool>,
     /// Keep the app's own tab menu, or show Windows'.
     pub more_tab_menu_items: Option<bool>,
+    /// Keep the app's own items in the navigation pane's menus, or show
+    /// Windows'.
+    pub more_navigation_pane_menu_items: Option<bool>,
+    /// Confirm finished actions in a toast, or say nothing, as Windows.
+    pub confirm_finished_actions: Option<bool>,
+    /// Offer the details pane's options menu, or not, as Windows.
+    pub details_pane_options_menu: Option<bool>,
+    /// Write Search options' choices into the search box, as Windows.
+    pub search_options_in_box: Option<bool>,
+    /// Show "Find an application" in Open with, or not, as Windows.
+    pub open_with_search_field: Option<bool>,
     /// Let a double-click on a tab copy it, or do nothing.
     pub double_click_duplicates_tab: Option<bool>,
     /// Mark tabs that show a previous version, or show them plainly.
@@ -1784,6 +1845,11 @@ impl PreferencesUpdate {
             hide_expand_arrows: flag("hideExpandArrows"),
             more_navigation_pane_items: flag("moreNavigationPaneItems"),
             more_tab_menu_items: flag("moreTabMenuItems"),
+            more_navigation_pane_menu_items: flag("moreNavigationPaneMenuItems"),
+            confirm_finished_actions: flag("confirmFinishedActions"),
+            details_pane_options_menu: flag("detailsPaneOptionsMenu"),
+            search_options_in_box: flag("searchOptionsInBox"),
+            open_with_search_field: flag("openWithSearchField"),
             double_click_duplicates_tab: flag("doubleClickDuplicatesTab"),
             mark_previous_versions: flag("markPreviousVersions"),
             show_places_button: flag("showPlacesButton"),

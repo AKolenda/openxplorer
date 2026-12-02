@@ -3220,6 +3220,10 @@ msgid "A tab inside a snapshot gets an amber edge and a Previous version badge, 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Adds Add entry…, Show all entries and the icon sizes to the menu of the navigation pane's empty space, and Hide to its rows. Off, the menus look like Windows 11's, and only This PC and Network can be hidden."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Adds Move tab to new window, Move tab to window… and Open windows… to the menu you get when you right-click a tab. Off, the tab menu looks like Windows 11's."
 msgstr ""
 
@@ -3273,6 +3277,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Commands from other Linux file managers"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Confirm finished actions with a short message"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3421,6 +3429,10 @@ msgid "Right-click menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Says that an action worked in a short message at the bottom of the window, such as Address copied. Off, nothing is said when an action works, as in Windows. Messages about something that could not be done always show."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Sharper text"
 msgstr ""
 
@@ -3458,6 +3470,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Show more items in the navigation pane"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Show more items in the navigation pane menus"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3638,6 +3654,10 @@ msgid "name column width wide fill details view selection row windows 256"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "navigation pane sidebar menu right-click add entry show all entries hide section icon size small medium large huge extra more items windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "navigation pane sidebar recent files locations recycle bin trash drive space capacity usage bar extra more rows saved searches pin quick access drop windows"
 msgstr ""
 
@@ -3691,6 +3711,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "tab menu right-click move tab new window open windows extra more items windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "toast message notification confirm done success copied opened saved feedback quiet windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -4073,6 +4097,14 @@ msgstr ""
 msgid "Open ZIP files from other apps with OpenXplorer"
 msgstr ""
 
+#: crates/ox-app/resources/ui/open-with-dialog.ui crates/ox-app/src/settings_page/default_apps.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs
+msgid "Open with"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/default_apps.rs
+msgid "Open with has a Find an application field that filters the list of apps as you type. Off, the list has no field, as in Windows."
+msgstr ""
+
 #: crates/ox-app/src/settings_page/default_apps.rs
 msgid "OpenXplorer stops answering Show in folder requests."
 msgstr ""
@@ -4123,6 +4155,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
 msgid "Setup help for Zorin and Brave"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/default_apps.rs
+msgid "Show a search field in Open with"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
@@ -4199,6 +4235,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
 msgid "open save dialog file picker modal attached gnome mutter zorin wayland move window windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/default_apps.rs
+msgid "open with choose another app find an application search filter field type name windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
@@ -4473,6 +4513,10 @@ msgid "Deleting"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Details pane options menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Documents and other files"
 msgstr ""
 
@@ -4597,6 +4641,10 @@ msgid "Right-click a folder → Calculate folder size. Results last for this ses
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Right-click the details pane to choose its fields, make it describe the item under the pointer, condense dates or play audio and video by themselves. Off, the pane has no menu and shows everything, as in Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Rows in the file list and the navigation pane stand closer, so more items fit."
 msgstr ""
 
@@ -4666,6 +4714,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "details folder size count items contents"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "details pane preview pane right-click menu options fields hover pointer condensed dates auto play audio video windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5135,6 +5187,10 @@ msgid "Check network and unwatched folders every"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/indexing.rs
+msgid "Choosing a date, kind or size in Search options writes it into the search box, such as kind:picture, as in Windows. Edit the box to change or clear it. Off, the choice stays in Search options, which also offers Any date, Any kind and Any size."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/indexing.rs
 msgid "Folders you open often are added to instant search, and removed again once you stop opening them. While this is on, OpenXplorer remembers which local folders you open; hidden and network folders never count, and a folder too large to index is skipped for 30 days. Turning this off forgets them."
 msgstr ""
 
@@ -5196,6 +5252,10 @@ msgid "Search file names in the folders you choose, even while a share is offlin
 msgstr ""
 
 #: crates/ox-app/src/settings_page/indexing.rs
+msgid "Search options write into the search box"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/indexing.rs
 msgid "Search results"
 msgstr ""
 
@@ -5237,6 +5297,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/indexing.rs
 msgid "search filter bar strip options scope kind date size cache save search windows layout"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/indexing.rs
+msgid "search options date modified kind size datemodified: kind: size: query syntax box any windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/indexing.rs
@@ -6419,10 +6483,6 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/context_menu/entries.rs
 msgid "Open in {name}"
-msgstr ""
-
-#: crates/ox-app/resources/ui/open-with-dialog.ui crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs
-msgid "Open with"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

@@ -299,6 +299,12 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Import settings",
         // Text hinted to whole pixels (LOOK-032).
         "Sharper text",
+        // Differences from Windows that Pure Windows mode turns off.
+        "Show more items in the navigation pane menus",
+        "Confirm finished actions with a short message",
+        "Details pane options menu",
+        "Search options write into the search box",
+        "Show a search field in Open with",
         // The app's own extras, each off in Pure Windows mode (SET-020).
         "Double-click a tab to duplicate it",
         "Show a Places button while the navigation pane is hidden",

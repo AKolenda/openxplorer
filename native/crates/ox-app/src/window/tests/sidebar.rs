@@ -634,6 +634,32 @@ fn hidden_sections_and_places_are_listed_dimmed_and_shown_again() {
     };
     assert!(menu_labels("This PC").contains(&"Hide section \u{201c}This PC\u{201d}".to_owned()));
     assert!(menu_labels("Recycle Bin").contains(&"Hide".to_owned()));
+    // Settings > Appearance > "Show more items in the navigation pane
+    // menus" off, as in Windows: only This PC and Network keep Hide
+    // section, and empty space has Windows' four items.
+    let more_items = |on: bool| {
+        let update = ox_core::settings::PreferencesUpdate {
+            more_navigation_pane_menu_items: Some(on),
+            ..ox_core::settings::PreferencesUpdate::default()
+        };
+        test.change_preferences(&update);
+    };
+    more_items(false);
+    assert_eq!(
+        menu_labels("Recycle Bin")
+            .iter()
+            .filter(|label| label.starts_with("Hide"))
+            .count(),
+        0
+    );
+    assert!(menu_labels("This PC").contains(&"Hide section \u{201c}This PC\u{201d}".to_owned()));
+    let empty_space = sidebar.menu_entries_at(100_000.0).expect("a menu on empty space");
+    assert_eq!(
+        empty_space.len(),
+        4,
+        "Show This PC, Show Network, Show all folders, Expand"
+    );
+    more_items(true);
     let known = test.context.known_folders();
     let folder = known
         .iter()

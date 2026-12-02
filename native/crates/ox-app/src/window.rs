@@ -382,6 +382,22 @@ impl BrowserWindow {
         self.imp().toast.show(message);
     }
 
+    /// Shows in the window's toast that an action finished, such as
+    /// "Address copied.", unless Settings > Appearance > "Confirm finished
+    /// actions with a short message" is off: Windows says nothing then.
+    /// A message that also reports something not done is not one of these:
+    /// it goes to [`Self::show_message`].
+    pub(crate) fn show_info(&self, message: &str) {
+        if self
+            .context()
+            .settings_data()
+            .preferences
+            .confirm_finished_actions
+        {
+            self.imp().toast.show(message);
+        }
+    }
+
     /// Hides the toast's message at once, as moving to another folder or
     /// tab does.
     pub(crate) fn hide_message(&self) {
