@@ -89,6 +89,15 @@ const SEARCH_FILTER_BAR: RowText = RowText {
     keywords: "search filter bar strip options scope kind date size cache save search windows layout",
 };
 
+const SEARCH_OPTIONS_IN_BOX: RowText = RowText {
+    title: "Search options write into the search box",
+    description: "Choosing a date, kind or size in Search options writes it into the search box, \
+                  such as kind:picture, as in Windows. Edit the box to change or clear it. Off, the \
+                  choice stays in Search options, which also offers Any date, Any kind and Any size.",
+    keywords: "search options date modified kind size datemodified: kind: size: query syntax box \
+               any windows",
+};
+
 const EXTENSION_WORD_STARTS: RowText = RowText {
     title: "Match words at the start of file extensions (like Windows)",
     description: "A word also finds names whose extension starts with it, as in Windows: \
@@ -172,6 +181,17 @@ fn search_results_group(page: &SettingsPage) -> SettingsGroup {
         },
     };
     row.add_control(&page.preference_switch(filter_bar), ControlName::RowTitle);
+    group.add_row(&row);
+    // Off by default, the owner's choice; on, as Windows (SRCH-044).
+    let row = SettingRow::new(SEARCH_OPTIONS_IN_BOX);
+    let in_box = PreferenceBinding {
+        read: |preferences| preferences.search_options_in_box,
+        write: |on| PreferencesUpdate {
+            search_options_in_box: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    row.add_control(&page.preference_switch(in_box), ControlName::RowTitle);
     group.add_row(&row);
     // Off by default, the owner's rule; on, words match as Windows'.
     let row = SettingRow::new(EXTENSION_WORD_STARTS);

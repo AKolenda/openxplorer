@@ -943,7 +943,21 @@ fn copy_on_double_click() -> gtk::GestureClick {
             return;
         };
         gesture.set_state(gtk::EventSequenceState::Claimed);
-        WindowAction::DuplicateTab.activate_from(&strip, Some(&tab.id.to_variant()));
+        // Settings › General can leave the double-click doing nothing, as
+        // in Windows 11.
+        let duplicates = strip
+            .root()
+            .and_downcast::<super::BrowserWindow>()
+            .is_none_or(|window| {
+                window
+                    .context()
+                    .settings_data()
+                    .preferences
+                    .double_click_duplicates_tab
+            });
+        if duplicates {
+            WindowAction::DuplicateTab.activate_from(&strip, Some(&tab.id.to_variant()));
+        }
     });
     click
 }

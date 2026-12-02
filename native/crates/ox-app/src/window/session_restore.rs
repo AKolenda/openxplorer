@@ -293,7 +293,8 @@ impl BrowserWindow {
     }
 
     /// Opens the tabs of `saved` in this window, which has none yet, and
-    /// shows the one that was in front.
+    /// shows the one that was in front. Without split view, each split
+    /// tab comes back as two tabs, its active pane's in front.
     pub(crate) fn restore_session(&self, saved: &SavedSession) {
         let mut front = None;
         for (index, tab) in saved.tabs.iter().enumerate() {
@@ -301,6 +302,9 @@ impl BrowserWindow {
             if index == saved.active_tab {
                 front = id;
             }
+        }
+        if !self.offers_split_view() {
+            self.imp().session.borrow_mut().split_tabs_apart();
         }
         let shown = front.or_else(|| self.imp().session.borrow().active_id());
         if let Some(id) = shown {

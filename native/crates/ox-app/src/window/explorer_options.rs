@@ -30,8 +30,15 @@ impl BrowserWindow {
         {
             self.update_details_pane();
         }
+        if self
+            .details_pane()
+            .set_offers_options_menu(preferences.details_pane_options_menu)
+        {
+            self.update_details_pane();
+        }
         self.follow_search_contents(preferences.search_contents);
         self.follow_search_filter_bar(preferences.show_search_filter_bar);
+        self.follow_search_options_in_box(preferences.search_options_in_box);
     }
 
     /// Shows the status bar while files are browsed, unless Folder

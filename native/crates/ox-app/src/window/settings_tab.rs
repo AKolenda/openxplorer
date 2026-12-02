@@ -80,11 +80,18 @@ impl BrowserWindow {
             self,
             move || window.leave_settings()
         ));
-        page.connect_message(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |message| window.show_message(message)
-        ));
+        page.connect_message(
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |message| window.show_message(message)
+            ),
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |message| window.show_info(message)
+            ),
+        );
     }
 
     /// Settings (Ctrl+,), the Default file explorer… shortcut to it, and

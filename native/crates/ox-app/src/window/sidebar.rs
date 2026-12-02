@@ -94,6 +94,9 @@ mod imp {
         /// Mounted drives show a capacity bar under their name (SIDE-018),
         /// with Settings' "Show more items in the navigation pane".
         pub(super) capacity_bars: Cell<bool>,
+        /// A folder dropped on Gallery's lower edge pins it: Quick access
+        /// is shown, empty and has no row of its own to drop on (SIDE-034).
+        pub(super) pins_after_gallery: Cell<bool>,
         /// Which rows show something hidden, in row order (SIDE-010).
         pub(super) hidden_rows: RefCell<Vec<HiddenRow>>,
         /// Whether anything is hidden, which "Show all entries" lists.
@@ -678,6 +681,12 @@ impl Sidebar {
     /// the rows are drawn, when `shown` (SIDE-018, SIDE-034).
     pub(super) fn set_capacity_bars(&self, shown: bool) {
         self.imp().capacity_bars.set(shown);
+    }
+
+    /// Lets a folder dropped on Gallery's lower edge pin it, while Quick
+    /// access is shown and empty without a row to drop on.
+    pub(super) fn set_pins_after_gallery(&self, pins: bool) {
+        self.imp().pins_after_gallery.set(pins);
     }
 
     /// Draws the rows' icons `size` pixels big, or at the automatic size

@@ -83,7 +83,7 @@ fn open_brave_dialog(page: &SettingsPage, button: &gtk::Button) {
             let report = glib::clone!(
                 #[weak]
                 page,
-                move |message: &str| page.report(message)
+                move |message: &str| page.report_finished(message)
             );
             let dialog = BraveDialog::present_for(&window, brave, &downloads, report);
             dialog.connect_map(glib::clone!(

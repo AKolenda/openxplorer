@@ -83,6 +83,10 @@ mod imp {
         pub(super) styled: RefCell<Option<super::StyledFor>>,
         /// The pane shows Gallery's photos in justified rows (HOME-026).
         pub(super) gallery: std::cell::Cell<bool>,
+        /// Sort > Folders first is unchecked: the folder's style lists
+        /// folders among files. Kept apart from the sorter, which lists
+        /// folders first anyway while Settings leaves Folders first out.
+        pub(super) folders_among_files: std::cell::Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -1023,6 +1027,17 @@ impl FolderPane {
         }
         let view = self.view();
         self.show_view(view);
+    }
+
+    /// Whether the folder's style lists folders first, as Sort > Folders
+    /// first chose it, whatever the sorter does now.
+    pub(super) fn chosen_folders_first(&self) -> bool {
+        !self.imp().folders_among_files.get()
+    }
+
+    /// Remembers Sort > Folders first's choice for the folder's style.
+    pub(super) fn choose_folders_first(&self, first: bool) {
+        self.imp().folders_among_files.set(!first);
     }
 
     /// Whether the pane is set to show Gallery's rows.

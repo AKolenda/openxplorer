@@ -7,7 +7,9 @@
 //! Browse opens a snapshot folder in a new foreground tab tagged with the
 //! snapshot; a tab inside a snapshot, tagged or found by its location,
 //! gets the amber edge and "Previous version" badge, and the banner under
-//! the command bar describes it while its tab is in front.
+//! the command bar describes it while its tab is in front. Settings ›
+//! Appearance can leave both out (`markPreviousVersions`), as Windows 11
+//! shows a previous version as a plain folder; it stays read-only.
 
 use gtk::subclass::prelude::*;
 use ox_core::versions::{snapshot_location, SnapshotLocation};
@@ -57,8 +59,16 @@ impl BrowserWindow {
         tagged.or_else(|| snapshot_location(uri, &self.imp().locations.borrow().snapshot_roots))
     }
 
+    /// Whether Settings marks the tabs that show a previous version.
+    fn marks_previous_versions(&self) -> bool {
+        self.context().settings_data().preferences.mark_previous_versions
+    }
+
     /// Marks the tabs that show a previous version.
     pub(super) fn mark_snapshot_tabs(&self, views: &mut [TabView]) {
+        if !self.marks_previous_versions() {
+            return;
+        }
         let uris: Vec<(TabId, String)> = {
             let session = self.imp().session.borrow();
             session
@@ -89,7 +99,9 @@ impl BrowserWindow {
             .borrow()
             .active()
             .map(|tab| (tab.id, tab.uri().to_owned()));
-        let snapshot = active.and_then(|(id, uri)| self.snapshot_of_tab(id, &uri));
+        let snapshot = active
+            .filter(|_| self.marks_previous_versions())
+            .and_then(|(id, uri)| self.snapshot_of_tab(id, &uri));
         self.snapshot_banner().show_snapshot(snapshot.as_ref());
     }
 
