@@ -517,6 +517,12 @@ pub struct Preferences {
     /// only when off, which gives Windows 11's tab menu (TAB-060).
     #[serde(skip_serializing_if = "is_true")]
     pub more_tab_menu_items: bool,
+    /// Commands other Linux file managers have and Windows 11 File
+    /// Explorer lacks: New folder with selection (OPS-052) and Add action…
+    /// in the Service actions dialog (CMD-024). Off by default; stored
+    /// only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub linux_file_manager_commands: bool,
     /// The sidebar's icon size in pixels (16, 22, 32 or 48), or 0 for the
     /// automatic size (Dolphin's Places panel Icon Size). Stored only when
     /// chosen.
@@ -873,6 +879,7 @@ impl Default for Preferences {
             hide_expand_arrows: false,
             more_navigation_pane_items: true,
             more_tab_menu_items: true,
+            linux_file_manager_commands: false,
             sidebar_icon_size: 0,
             hidden_sidebar_sections: Vec::new(),
             hidden_sidebar_places: Vec::new(),
@@ -1165,6 +1172,10 @@ impl Preferences {
             update.more_navigation_pane_items,
         );
         replace_if_some(&mut self.more_tab_menu_items, update.more_tab_menu_items);
+        replace_if_some(
+            &mut self.linux_file_manager_commands,
+            update.linux_file_manager_commands,
+        );
         let icon_size = update
             .sidebar_icon_size
             .filter(|size| SIDEBAR_ICON_SIZES.contains(size));
@@ -1457,6 +1468,9 @@ pub struct PreferencesUpdate {
     pub more_navigation_pane_items: Option<bool>,
     /// Keep the app's own tab menu, or show Windows'.
     pub more_tab_menu_items: Option<bool>,
+    /// Offer the commands other Linux file managers have, or only
+    /// Windows' commands.
+    pub linux_file_manager_commands: Option<bool>,
     /// New sidebar icon size; one of [`SIDEBAR_ICON_SIZES`] or ignored.
     pub sidebar_icon_size: Option<u32>,
     /// Replaces the hidden sidebar sections; up to 16 short ASCII keys,
@@ -1651,6 +1665,7 @@ impl PreferencesUpdate {
             hide_expand_arrows: flag("hideExpandArrows"),
             more_navigation_pane_items: flag("moreNavigationPaneItems"),
             more_tab_menu_items: flag("moreTabMenuItems"),
+            linux_file_manager_commands: flag("linuxFileManagerCommands"),
             sidebar_icon_size: values
                 .get("sidebarIconSize")
                 .and_then(Value::as_u64)
