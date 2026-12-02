@@ -116,6 +116,10 @@ impl AppState {
     /// desktop's colour scheme. `None` without a display.
     pub(super) fn new(app: &gtk::Application, settings: Settings) -> Option<Self> {
         let display = gtk::gdk::Display::default()?;
+        // GIO's volume monitor can take many seconds to make after a boot;
+        // it is made on a thread of its own, so the first window or Open
+        // dialog never waits for it (`volume_monitor.rs`).
+        crate::volume_monitor::start();
         // Installing the skin forces GTK's own theme and its dark
         // preference off, so what GTK says of the desktop is read first.
         let gtk_desktop = GtkDesktop::read(&display);
