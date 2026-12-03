@@ -12523,7 +12523,15 @@ msgid "TAR archives open like folders, Compress to makes TAR files, and Addition
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "The \"Behave like Windows Explorer\" switch is now called Pure Windows mode. It sets every setting that has a Windows value, and through new settings it leaves out the menu commands, keyboard shortcuts, View and Sort menu items and window extras that Windows 11 File Explorer doesn't have. New folder with selection and Add action… now sit behind a setting that is off by default."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "The dark appearance"
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "The navigation pane expands drives, shares and folders as a tree, This PC offers every view, sort and grouping, and Home has Filter. The address bar, menus and Gallery look and behave more as in Windows 11, and commands can draw Windows' own pictures from a copy of File Explorer's icons folder. Windows are titled with a hyphen, as in Windows, the first window no longer waits for the volume monitor after login, and submenus work on Hyprland."
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml

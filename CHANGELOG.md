@@ -1,3 +1,44 @@
+# 2.0.29 — 2026-12-03
+
+The "Behave like Windows Explorer" switch is now Pure Windows mode: it sets every setting that has a Windows value, and through new settings leaves out the menu commands, keyboard shortcuts, View and Sort extras and window extras that Windows 11 File Explorer doesn't have. The navigation pane expands drives, shares and folders as a tree, This PC offers every view, sort and grouping, Home has Filter, windows are titled with Windows' hyphen, the first window no longer waits for the volume monitor after login, and submenus work on Hyprland.
+
+## What's Changed
+* docs(rules): Require every difference from Windows to be a setting that Behave like Windows Explorer turns off by @AKolenda in https://github.com/AKolenda/openxplorer/pull/464
+* feat(settings): Rename Behave like Windows Explorer to Pure Windows mode by @AKolenda in https://github.com/AKolenda/openxplorer/pull/466
+* feat(settings): Let Pure Windows mode set every existing setting with a Windows value by @AKolenda in https://github.com/AKolenda/openxplorer/pull/477
+* fix(menus): Let a click choose an item in a submenu on Hyprland by @AKolenda in https://github.com/AKolenda/openxplorer/pull/465
+* feat(settings): Put New folder with selection and Add action… behind a setting by @AKolenda in https://github.com/AKolenda/openxplorer/pull/463
+* feat(view): Let Pure Windows mode hide the View and Sort menus' extras and split view by @AKolenda in https://github.com/AKolenda/openxplorer/pull/479
+* feat(keys): Let Pure Windows mode turn off keyboard shortcuts Windows doesn't have by @AKolenda in https://github.com/AKolenda/openxplorer/pull/481
+* feat(ui): Let Pure Windows mode hide the window's own extras by @AKolenda in https://github.com/AKolenda/openxplorer/pull/482
+* feat(settings): Let Pure Windows mode set the navigation pane menus, search options, Details menu, toasts and Open with by @AKolenda in https://github.com/AKolenda/openxplorer/pull/480
+* feat(menus): Let Pure Windows mode leave OpenXplorer's own commands out of menus by @AKolenda in https://github.com/AKolenda/openxplorer/pull/478
+* fix(startup): Make the volume monitor on a worker so the first window and Open dialog never wait for it by @addition-official in https://github.com/AKolenda/openxplorer/pull/467
+* fix(tooltips): Stop GTK criticals from closed popovers and redrawn This PC tiles by @addition-official in https://github.com/AKolenda/openxplorer/pull/468
+* feat(appearance): Apply the system title bar to open windows and title windows with Windows' hyphen by @addition-official in https://github.com/AKolenda/openxplorer/pull/469
+* fix(menus): Close submenus on leave and match Windows 11's menus of a Recent file by @addition-official in https://github.com/AKolenda/openxplorer/pull/470
+* feat(home): Add Filter to Home and lay out Quick access and "…" as Windows 11 does by @addition-official in https://github.com/AKolenda/openxplorer/pull/471
+* feat(sidebar): Expand drives, shares and folders as a tree and show tooltips only where Windows 11 does by @addition-official in https://github.com/AKolenda/openxplorer/pull/472
+* fix(address-bar): Draw the address bar, its root list and the search box as Windows 11 does by @addition-official in https://github.com/AKolenda/openxplorer/pull/473
+* feat(this-pc): Offer every view, sort and grouping in This PC and draw it as Windows 11 does by @addition-official in https://github.com/AKolenda/openxplorer/pull/474
+* fix(gallery): Open Gallery without flashing, show its photos sooner and draw the scrubber's mark as Windows 11 does by @addition-official in https://github.com/AKolenda/openxplorer/pull/475
+* feat(icons): Draw commands from the user's own Windows Explorer icons folder and Windows 11's two-tone glyphs by @addition-official in https://github.com/AKolenda/openxplorer/pull/476
+
+## Packages
+Download them from the assets below.
+
+| Package | For |
+| --- | --- |
+| `openxplorer_2.0.29_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.0.29-1.fc*.x86_64.rpm` | Fedora |
+| `openxplorer-2.0.29-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.0.29-1-x86_64.pkg.tar.zst` | Arch Linux |
+| `io.winspace.Development.flatpak` | Any distribution with Flatpak |
+| `openxplorer-2.0.29-source.zip` | Corresponding source (AGPL-3.0-only) |
+| `SHA256SUMS` | Checksums of every file above |
+
+**Full Changelog**: https://github.com/AKolenda/openxplorer/compare/v2.0.28...v2.0.29
+
 # 2.0.28 — 2026-12-01
 
 Clipboard reads no longer leave a transfer open while GNOME Shell waits on it: a stalled one is closed after 5 seconds, so a Wayland desktop waits at most that long instead of freezing. The room between and under icons is the folder's blank space, as in Windows File Explorer; long names in the icon views stop at two lines; document thumbnails carry the icon of the app that opens them; opening an item with an app shows no message, and other messages hide once the pointer leaves them; and New folder with selection, Sharper text and custom Service actions are new.
