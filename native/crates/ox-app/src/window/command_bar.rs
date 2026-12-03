@@ -535,7 +535,7 @@ impl CommandBar {
 
     /// Shows `state` in "…": Map network drive only in This PC and
     /// Network, as Windows 11 File Explorer lists Map network drive, and
-    /// Pin to Quick access or Unpin from Quick access for the folder shown.
+    /// Pin to Quick access for the folder shown, pinned or not.
     pub(super) fn show_more_menu(&self, state: MoreMenuState) {
         let imp = self.imp();
         if *imp.more_state.borrow() == state {

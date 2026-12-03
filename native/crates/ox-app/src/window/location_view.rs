@@ -378,8 +378,6 @@ fn tab_view(
 /// What the "…" menu keeps of the places the sidebar was last drawn from.
 #[derive(Debug, Default)]
 pub(super) struct MoreMenuPlaces {
-    /// Quick access, for Pin or Unpin.
-    quick_access: Vec<Place>,
     /// The connected network shares, for Disconnect network drive.
     network_drives: Vec<NetworkDrive>,
 }
@@ -446,11 +444,11 @@ impl BrowserWindow {
         self.picker_selection_changed();
     }
 
-    /// Keeps what "…" needs of `places`, which the sidebar has just been
-    /// drawn from: Quick access, for Pin or Unpin, and, for Disconnect
-    /// network drive, the network mounts themselves, one per mount, so
-    /// a saved share inside a mount is not listed as a drive of its own.
-    pub(super) fn remember_more_menu_places(&self, places: &crate::places::Places) {
+    /// Keeps what "…" needs once the sidebar has been drawn: for
+    /// Disconnect network drive, the network mounts themselves, one per
+    /// mount, so a saved share inside a mount is not listed as a drive of
+    /// its own.
+    pub(super) fn remember_more_menu_places(&self) {
         let network_drives = crate::places::network_drive_mounts(&self.imp().volumes.borrow())
             .into_iter()
             .map(|mount| NetworkDrive {
@@ -458,18 +456,16 @@ impl BrowserWindow {
                 uri: mount.uri,
             })
             .collect();
-        self.imp().more_menu_places.replace(Some(MoreMenuPlaces {
-            quick_access: places.quick_access.clone(),
-            network_drives,
-        }));
+        self.imp()
+            .more_menu_places
+            .replace(Some(MoreMenuPlaces { network_drives }));
     }
 
     /// The connected network shares, one per mount, for the navigation
     /// pane's Disconnect network drive, as "…" lists them.
     pub(super) fn network_drives(&self) -> Vec<NetworkDrive> {
         if self.imp().more_menu_places.borrow().is_none() {
-            let places = self.places();
-            self.remember_more_menu_places(&places);
+            self.remember_more_menu_places();
         }
         self.imp()
             .more_menu_places
@@ -482,8 +478,8 @@ impl BrowserWindow {
     /// Shows in "…" what the location shown allows, as Windows 11's "…"
     /// does: in This PC and Network the network drive commands; in a
     /// folder Undo and Redo while each can run, named for the step, and
-    /// Unpin from Quick access while the folder is pinned, else Pin to
-    /// Quick access; on search results in Windows 11's search layout
+    /// Pin to Quick access, pinned or not, as Windows 11's "…"; on search
+    /// results in Windows 11's search layout
     /// always Pin to Quick access, which saves the search (SRCH-046), as
     /// Windows 11's "…" pins a search to Quick access. It follows the
     /// location, the search, every change to Quick access or the network
@@ -493,8 +489,7 @@ impl BrowserWindow {
             return;
         };
         if self.imp().more_menu_places.borrow().is_none() {
-            let places = self.places();
-            self.remember_more_menu_places(&places);
+            self.remember_more_menu_places();
         }
         let sources = self.imp().more_menu_places.borrow();
         let Some(sources) = sources.as_ref() else {
@@ -509,18 +504,12 @@ impl BrowserWindow {
         // Only This PC asks GIO, which lists every application.
         let system_information =
             place == MorePlace::ThisPc && crate::integration::system_information().is_some();
-        let pinned = sources
-            .quick_access
-            .iter()
-            .find(|pin| page.is_none() && location::same_location(&pin.uri, &uri));
-        let pin = match pinned {
-            Some(pin) if !self.pins_search() => FolderPin::Pinned(pin.uri.clone()),
-            // A search always saves (SRCH-046); a page such as Home and the
-            // inside of a ZIP cannot be pinned, as Pin's action says.
-            _ if !self.pins_search() && (page.is_some() || is_archive_location(&uri)) => {
-                FolderPin::Unpinnable
-            }
-            _ => FolderPin::Unpinned,
+        // A search always saves (SRCH-046); a page such as Home and the
+        // inside of a ZIP cannot be pinned, as Pin's action says.
+        let pin = if !self.pins_search() && (page.is_some() || is_archive_location(&uri)) {
+            FolderPin::Unpinnable
+        } else {
+            FolderPin::Unpinned
         };
         let context = self.context();
         let state = MoreMenuState {

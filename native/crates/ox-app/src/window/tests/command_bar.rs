@@ -669,14 +669,15 @@ fn is_pinned(test: &TestWindow, uri: &str) -> bool {
         .any(|place| ox_core::location::same_location(&place.uri, uri))
 }
 
-/// "…" pins the folder shown or unpins it, as Windows 11's toggles
-/// between "Pin to Quick access" and "Unpin from Quick access", and
-/// follows a pin added or removed elsewhere: from the folder's own
-/// item, a right-click menu or the sidebar's Unpin.
+/// "…" offers Pin to Quick access in a folder whether or not it is
+/// pinned, never Unpin, as Windows 11's does (checked in its Downloads and
+/// Documents, pinned, and C:\\Windows, not pinned); choosing it in a
+/// pinned folder leaves the pin as it is, with no second pin and no
+/// message. Unpin from Quick access stays in the navigation pane's menu.
 ///
 /// parity: CMD-007, SIDE-009
 #[gtk::test]
-fn the_more_menu_pins_or_unpins_the_folder_shown() {
+fn the_more_menu_always_offers_pin_to_quick_access() {
     const PIN: &str = "Pin to Quick access";
     const UNPIN: &str = "Unpin from Quick access";
     const SETTINGS: &str = "OpenXplorer settings";
@@ -685,6 +686,14 @@ fn the_more_menu_pins_or_unpins_the_folder_shown() {
     let folder = fixture.uri();
     let more = || menu_of(&test, "See more");
     let offers = |label: &str| more().row_labels().iter().any(|row| row == label);
+    let pins = || {
+        test.window
+            .places()
+            .quick_access
+            .iter()
+            .filter(|place| ox_core::location::same_location(&place.uri, &folder))
+            .count()
+    };
     assert!(offers(PIN) && !offers(UNPIN), "{:?}", more().row_labels());
 
     let button = menu_button(&test, "See more");
@@ -692,30 +701,22 @@ fn the_more_menu_pins_or_unpins_the_folder_shown() {
     wait_until("the menu", || more().is_visible());
     more().click_row(PIN);
     wait_until("the folder to be pinned", || is_pinned(&test, &folder));
-    wait_until("… to offer Unpin", || offers(UNPIN) && !offers(PIN));
+    crate::test_support::harness::wait_for_frames(&test.window, 3);
+    assert!(offers(PIN) && !offers(UNPIN), "pinned: {:?}", more().row_labels());
 
+    // Pin again in the pinned folder: nothing changes.
     button.popup();
     wait_until("the menu", || more().is_visible());
-    let unpin = more().row(UNPIN);
-    assert!(unpin.is_sensitive());
-    more().click_row(UNPIN);
-    wait_until("the folder to be unpinned", || !is_pinned(&test, &folder));
-    wait_until("… to offer Pin again", || offers(PIN) && !offers(UNPIN));
-
-    // Pinned from a right-click menu, then shown: "…" offers Unpin.
-    let documents = fixture.uri_of("Documents");
-    select_names(&test, &["Documents"]);
-    test.activate("pin-selected", None);
-    wait_until("Documents to be pinned", || is_pinned(&test, &documents));
-    test.window.navigate(&documents).expect("Documents");
-    wait_until("… to offer Unpin in Documents", || offers(UNPIN));
+    assert!(more().row(PIN).is_sensitive());
+    more().click_row(PIN);
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(500));
+    assert_eq!(pins(), 1, "no second pin");
+    assert_eq!(test.window.shown_message_text(), "", "no message");
 
     // Unpinned from the sidebar's menu, which runs win.unpin with the pin.
-    test.activate("unpin", Some(&documents));
-    wait_until("Documents to be unpinned", || !is_pinned(&test, &documents));
-    wait_until("… to offer Pin after the sidebar unpins", || {
-        offers(PIN) && !offers(UNPIN)
-    });
+    test.activate("unpin", Some(&folder));
+    wait_until("the folder to be unpinned", || !is_pinned(&test, &folder));
+    assert!(offers(PIN) && !offers(UNPIN));
 
     // Windows 11's command bar has no gear; "…" then lists Settings.
     assert!(test.window.command_bar().shows_settings_button() && !offers(SETTINGS));

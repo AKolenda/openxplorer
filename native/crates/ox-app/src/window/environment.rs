@@ -303,7 +303,7 @@ impl BrowserWindow {
         self.show_watch_state();
         self.update_details_pane();
         self.update_index_candidates(&places.quick_access);
-        self.remember_more_menu_places(&places);
+        self.remember_more_menu_places();
         self.update_more_menu();
     }
 
