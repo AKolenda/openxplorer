@@ -997,7 +997,7 @@ fn compress_to_tar_puts_the_selection_into_a_new_tar_beside_it() {
         test.activate("theme", Some(theme));
         test.window.right_click(Some(notes));
         let menu = test.window.context_menu();
-        assert!(test.window.open_context_submenu("Compress to"));
+        assert!(test.window.open_context_submenu("Compress to…"));
         crate::test_support::harness::capture_with_menus(
             &test.window,
             &format!("native-compress-to-submenu-{theme}.png"),

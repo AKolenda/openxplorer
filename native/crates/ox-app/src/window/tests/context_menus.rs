@@ -1310,7 +1310,7 @@ fn a_pinned_folder_menu_is_windows_11_and_keeps_its_strip_nearest_the_pointer() 
             "Open in new tab",
             "Open in new window",
             "Unpin from Quick access",
-            "Compress to",
+            "Compress to…",
             "Copy as path",
             "New",
             "Properties",
@@ -1324,8 +1324,8 @@ fn a_pinned_folder_menu_is_windows_11_and_keeps_its_strip_nearest_the_pointer() 
     let compress = menu
         .items()
         .into_iter()
-        .find(|item| item.label == "Compress to")
-        .expect("Compress to");
+        .find(|item| item.label == "Compress to…")
+        .expect("Compress to…");
     let labels: Vec<String> = compress
         .submenu
         .iter()

@@ -1205,9 +1205,10 @@ fn view_show_opens_beside_the_view_menu_as_on_windows() {
     wait_until("the menus to close", || !view.is_visible() && !show.is_visible());
 }
 
-/// The View menu fades in sliding down out of its button, View > Show
-/// sideways out of its row, as Windows 11's menus open, and each opening
-/// starts the motion afresh.
+/// With "Animate menus when they open" on (off by default, as Windows 11's
+/// menus just appear), the View menu fades in sliding down out of its
+/// button, View > Show sideways out of its row, and each opening starts
+/// the motion afresh.
 ///
 /// parity: LOOK-019
 #[gtk::test]
@@ -1216,6 +1217,17 @@ fn the_view_menu_slides_out_of_its_button_and_show_out_of_its_row_each_time() {
 
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
+    let update = ox_core::settings::PreferencesUpdate {
+        animate_menus: Some(true),
+        ..ox_core::settings::PreferencesUpdate::default()
+    };
+    ox_core::settings::Settings::open(test.settings_directory())
+        .update_preferences(&update)
+        .expect("the settings file takes the choice");
+    test.context.reload_settings();
+    wait_until("the window to read the choice", || {
+        test.context.settings_data().preferences.animate_menus
+    });
     let view = menu_of(&test, "View");
     view.popup();
     wait_until("the View menu", || view.is_mapped());

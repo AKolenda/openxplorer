@@ -464,7 +464,9 @@ fn selection_bar_rules(scale: f64) -> [String; 2] {
 /// "Show more options" menu), and no least width: it is as wide as its
 /// longest row. The window menu (`system-menu`) has the 22-pixel rows of
 /// Windows 11's system menu (measured in the VM on 2026-11-24). The root
-/// chevron's list (`root-places`) is as wide as its own 214 pixels.
+/// chevron's list (`root-places`) is as wide as its own 214 pixels. A
+/// compact submenu, such as Compress to…, is as wide as its rows, as
+/// Windows 11's submenus are.
 fn menu_rules(scale: f64) -> String {
     let row = 22.0 * scale + 10.0;
     let suggestion_row = 22.0 * scale + 18.0;
@@ -478,6 +480,7 @@ fn menu_rules(scale: f64) -> String {
          popover.ox-menu > contents, popover.menu.ox-menu > contents {{ min-width: {width:.0}px; }}\n\
          popover.ox-menu.compact list > row {{ min-height: {compact_row:.0}px; }}\n\
          popover.ox-menu.compact > contents {{ min-width: {compact_width:.0}px; }}\n\
+         popover.ox-menu.compact.submenu > contents {{ min-width: 0; }}\n\
          popover.ox-menu.legacy list > row {{ min-height: {legacy_row:.0}px; }}\n\
          popover.ox-menu.legacy > contents {{ min-width: 0; }}\n\
          popover.ox-menu.root-places > contents {{ min-width: 0; }}\n\

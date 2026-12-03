@@ -139,11 +139,12 @@ pub(in crate::window) fn pin_menu(uri: &str, facts: PlaceFacts, editable: bool) 
 /// Compress to, for the folder at `uri`: ZIP File, 7z File, TAR File and
 /// Additional options, as Windows 11 offers them on a pinned folder.
 pub(in crate::window) fn compress_to_item(uri: &str) -> MenuItem {
+    // Its rows are text alone, as Windows 11 draws them.
     let target = |label: &str, glyph: Icon, action: WindowAction| -> MenuItem {
-        MenuItem::with_text_target(&ox_core::i18n::gettext(label), glyph, action, uri)
+        MenuItem::with_text_target(&ox_core::i18n::gettext(label), glyph, action, uri).without_glyph()
     };
     MenuItem::submenu(
-        ox_core::i18n::gettext_static("Compress to"),
+        ox_core::i18n::gettext_static("Compress to…"),
         Icon::FolderZip,
         WindowAction::CompressToOf,
         vec![

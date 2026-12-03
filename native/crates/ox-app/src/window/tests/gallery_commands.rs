@@ -329,7 +329,7 @@ fn a_photos_menu_is_windows_galleries() {
         "Rotate left",
         "Open file location",
         "Add to Favorites",
-        "Compress to",
+        "Compress to…",
         "Copy as path",
         "Properties",
         "Show more options",
