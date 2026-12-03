@@ -1199,14 +1199,19 @@ impl MenuPopover {
         // A submenu shows its own items only.
         let shows_strip = self.imp().style.get() == MenuStyle::Compact && !self.imp().is_submenu.get();
         let items = self.imp().strip_items.borrow();
-        strip.set_visible(shows_strip && !items.is_empty());
+        let shown: Vec<&MenuItem> = items
+            .iter()
+            .filter(|item| {
+                item.availability != ItemAvailability::ShownWhileEnabled
+                    || item.action.is_enabled(self.upcast_ref())
+            })
+            .collect();
+        // No strip at all when none of its buttons shows, as Windows 11's
+        // blank-space menu has none while there is nothing to paste.
+        strip.set_visible(shows_strip && !shown.is_empty());
         if !shows_strip {
             return;
         }
-        let shown = items.iter().filter(|item| {
-            item.availability != ItemAvailability::ShownWhileEnabled
-                || item.action.is_enabled(self.upcast_ref())
-        });
         for item in shown {
             strip.append(&self.strip_button(item));
         }
@@ -2272,7 +2277,16 @@ enum GlyphColumn {
 
 /// Whether `item`'s row draws a glyph: its own, or its application's icon.
 fn shows_a_glyph(item: &MenuItem) -> bool {
-    item.shows_glyph || item.application_icon.is_some()
+    item.shows_glyph || row_application_icon(item).is_some()
+}
+
+/// The application icon `item`'s row draws: its own, or for Open in
+/// Terminal (the console glyph) the terminal application's icon, as
+/// Windows draws Windows Terminal's there.
+fn row_application_icon(item: &MenuItem) -> Option<String> {
+    item.application_icon
+        .clone()
+        .or_else(|| (item.shows_glyph && item.glyph == Icon::WindowConsole).then(integration::terminal_icon))
 }
 
 /// The mark column of a row: a dot for a chosen choice (or an item that
@@ -2325,8 +2339,7 @@ fn with_more_options_key(item: &MenuItem, key: Option<&'static str>) -> MenuItem
 /// application's own icon for an item that opens one), its label and its
 /// shortcut.
 fn item_content(item: &MenuItem, check: CheckMark, marks: MarkColumn, glyphs: GlyphColumn) -> gtk::Box {
-    let application_icon = item
-        .application_icon
+    let application_icon = row_application_icon(item)
         .as_deref()
         .and_then(|icon| integration::application_image(Some(icon), ROW_GLYPH))
         .inspect(|image| image.set_size_request(ROW_ICON, ROW_ICON));
@@ -2464,8 +2477,7 @@ fn legacy_item_content(item: &MenuItem, check: CheckMark, look: RowLook) -> gtk:
             (Icon::Checkmark, LEGACY_CHECK, "legacy-check")
         };
         small_glyph_slot(mark, size, class, edge)
-    } else if let Some(image) = item
-        .application_icon
+    } else if let Some(image) = row_application_icon(item)
         .as_deref()
         .and_then(|icon| integration::application_image(Some(icon), edge))
     {

@@ -41,6 +41,30 @@ impl DirectoryChecks for AppChecks {
     }
 }
 
+/// The icon of the terminal Open in Terminal starts, as `GIcon` text: the
+/// `Icon` of its desktop entry (Konsole's, GNOME Terminal's, ...), as
+/// Windows shows Windows Terminal's own icon there, or the theme's generic
+/// `utilities-terminal`. Found once per process, as finding the terminal
+/// reads small files and `GSettings`.
+pub(crate) fn terminal_icon() -> String {
+    static ICON: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ICON.get_or_init(|| {
+        use gtk::gio::prelude::AppInfoExt;
+        use gtk::prelude::IconExt;
+        let Ok(terminal) = ox_core::integration::session_terminal(Sandbox::detect()) else {
+            return "utilities-terminal".to_owned();
+        };
+        let ids: Vec<String> = ox_core::integration::desktop_entries_of(terminal.kind()).collect();
+        gtk::gio::AppInfo::all()
+            .into_iter()
+            .filter(|info| info.id().is_some_and(|id| ids.iter().any(|wanted| *wanted == id)))
+            .find_map(|info| info.icon())
+            .and_then(|icon| icon.to_string())
+            .map_or_else(|| "utilities-terminal".to_owned(), |icon| icon.to_string())
+    })
+    .clone()
+}
+
 /// Opens the terminal in the folder `uri`, or in the folder of the file
 /// `uri`, and returns the toast: "Opened GNOME Terminal in /home/you".
 ///

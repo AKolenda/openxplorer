@@ -144,11 +144,38 @@ impl MenuPopover {
             (first_class, second_class)
         };
         self.remove_css_class(other);
-        self.add_css_class(class);
+        let animates = self.animates_opening();
+        if animates {
+            self.add_css_class(class);
+        } else {
+            self.remove_css_class(class);
+        }
         imp.opening_since.set(Some(Instant::now()));
         imp.placed.set(false);
         self.set_slide(Slide::asked_for(self.position()));
-        self.keep_translucent_while_opening();
+        if animates {
+            self.keep_translucent_while_opening();
+        } else if let Some(timer) = imp.opaque_again.take() {
+            timer.remove();
+        }
+        if !animates {
+            if let Some(contents) = self.first_child() {
+                contents.set_opacity(1.0);
+            }
+        }
+    }
+
+    /// Whether the menu slides and fades in as it opens: the Settings
+    /// choice "Animate menus when they open" (off in Pure Windows mode, as
+    /// Windows 11 File Explorer's menus just appear) and the desktop's
+    /// animations setting, which turns it off whatever Settings says.
+    fn animates_opening(&self) -> bool {
+        if !self.settings().is_gtk_enable_animations() {
+            return false;
+        }
+        self.root()
+            .and_downcast::<crate::window::BrowserWindow>()
+            .is_none_or(|window| window.context().settings_data().preferences.animate_menus)
     }
 
     /// Keeps the menu's contents from counting as opaque until it has

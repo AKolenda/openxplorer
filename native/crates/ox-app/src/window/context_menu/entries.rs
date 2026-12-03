@@ -1059,7 +1059,10 @@ pub(crate) fn compact_background_menu(steps: &UndoRedo, submenus: BackgroundSubm
         Icon::ClipboardPaste,
         WindowAction::Paste,
     )
-    .with_shortcut("Ctrl+V");
+    .with_shortcut("Ctrl+V")
+    // Windows 11 shows no strip on blank space while there is nothing to
+    // paste, rather than a grayed Paste.
+    .shown_while_enabled();
     ContextMenu {
         entries: grouped(vec![
             vec![view, sort, group],

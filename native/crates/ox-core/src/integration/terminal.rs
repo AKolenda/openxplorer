@@ -35,7 +35,7 @@ pub use emulator::{
 pub use error::TerminalError;
 pub(crate) use launch::INHERITED_TERMINAL_VARIABLES;
 pub use launch::{launch_terminal, terminal_arguments, LaunchedTerminal};
-pub use preference::{desktop_terminals, DesktopTerminalConfig, PreferredTerminal};
+pub use preference::{desktop_entries_of, desktop_terminals, DesktopTerminalConfig, PreferredTerminal};
 
 use super::sandbox::Sandbox;
 use super::worker::on_worker;
