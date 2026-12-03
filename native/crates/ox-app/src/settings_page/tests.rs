@@ -1938,10 +1938,10 @@ fn the_explorer_icons_folder_row_says_what_the_folder_draws() {
     wait_until("the folder to be saved", || {
         settings.saved_preferences().explorer_icons.is_some()
     });
-    assert_eq!(
-        row.shown_description(),
-        "images · used while Icons from Windows icon files is on"
-    );
+    // The row describes the folder once the page hears of the save.
+    wait_until("the row to name the folder", || {
+        row.shown_description() == "images · used while Icons from Windows icon files is on"
+    });
     assert!(clear.is_sensitive());
     settings
         .page

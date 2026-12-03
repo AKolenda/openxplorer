@@ -361,6 +361,16 @@ fn this_pc_takes_every_view_sort_and_grouping_and_keeps_them_for_itself() {
         .iter()
         .all(|flow| flow.contains(&"pc-content".to_owned())));
 
+    // The style is saved in the background, and This PC takes up the saved
+    // one when it is shown again: leave only once it is saved.
+    wait_until("This PC's style saved", || {
+        let saved = test
+            .context
+            .settings_data()
+            .preferences
+            .view_in(ox_core::location::PC_URI, None);
+        saved.mode == "content" && saved.descending
+    });
     test.window.navigate(&fixture.uri()).expect("the fixture folder");
     wait_for_frames(&test.window, 2);
     assert_ne!(
@@ -369,7 +379,6 @@ fn this_pc_takes_every_view_sort_and_grouping_and_keeps_them_for_itself() {
         "the folder keeps its own view"
     );
     test.window.navigate(Page::ThisPc.uri()).expect("This PC");
-    // The style is saved in the background; This PC shows it once saved.
     wait_until("This PC's own view", || {
         let shown = classes();
         !shown.is_empty() && shown.iter().all(|flow| flow.contains(&"pc-content".to_owned()))

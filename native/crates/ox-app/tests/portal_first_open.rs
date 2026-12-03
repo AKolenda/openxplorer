@@ -158,6 +158,40 @@ impl Drop for SlowMonitor {
     }
 }
 
+/// The name of the desktop portal, which the test takes for itself.
+const DESKTOP_PORTAL: &str = "org.freedesktop.portal.Desktop";
+
+/// A service for the desktop portal's name that fails at once, so that
+/// the first window's settings lookup cannot start the real
+/// xdg-desktop-portal (installed on Fedora and Arch) and leave the test
+/// unable to take the name for the dialog's half.
+struct NoDesktopPortal {
+    service_file: PathBuf,
+}
+
+impl NoDesktopPortal {
+    fn install() -> Self {
+        let data = PathBuf::from(std::env::var_os("XDG_DATA_HOME").expect("a private data folder"));
+        let services = data.join("dbus-1").join("services");
+        std::fs::create_dir_all(&services).expect("the services folder");
+        let service_file = services.join(format!("{DESKTOP_PORTAL}.service"));
+        std::fs::write(
+            &service_file,
+            format!("[D-BUS Service]\nName={DESKTOP_PORTAL}\nExec=/usr/bin/env false\n"),
+        )
+        .expect("the service file");
+        reload_bus_configuration();
+        Self { service_file }
+    }
+}
+
+impl Drop for NoDesktopPortal {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.service_file);
+        reload_bus_configuration();
+    }
+}
+
 /// Has the session bus read its configuration and service files again.
 fn reload_bus_configuration() {
     let connection =
@@ -298,6 +332,7 @@ fn windows_and_the_portals_open_dialog_do_not_wait_for_a_slow_volume_monitor() {
         eprintln!("skipped: run inside native/tools/check.py, which gives the app a private session");
         return;
     }
+    let _portal = NoDesktopPortal::install();
     let _monitor = SlowMonitor::install();
     let folder = tempfile::tempdir().expect("a temporary folder");
     std::fs::write(folder.path().join("Notes.txt"), "text").expect("a file");
@@ -328,19 +363,25 @@ fn windows_and_the_portals_open_dialog_do_not_wait_for_a_slow_volume_monitor() {
     // The desktop portal's own name: the dialog backend answers only it.
     let connection =
         gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).expect("the private session bus");
-    connection
+    let reply = connection
         .call_sync(
             Some("org.freedesktop.DBus"),
             "/org/freedesktop/DBus",
             "org.freedesktop.DBus",
             "RequestName",
-            Some(&("org.freedesktop.portal.Desktop", 4_u32).to_variant()),
+            Some(&(DESKTOP_PORTAL, 4_u32).to_variant()),
             None,
             gio::DBusCallFlags::NONE,
             5000,
             gio::Cancellable::NONE,
         )
-        .expect("the test takes the portal's name");
+        .expect("the name can be asked for");
+    assert_eq!(
+        reply.get::<(u32,)>(),
+        Some((1,)),
+        "the test takes the portal's name, owned by {:?}",
+        owner_of(&connection, DESKTOP_PORTAL)
+    );
     // The slow monitor ends once it has answered: the service's own first
     // question starts it, and waits for it, again.
     let deadline = Instant::now() + PATIENCE;
