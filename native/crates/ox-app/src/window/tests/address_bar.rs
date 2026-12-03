@@ -32,7 +32,7 @@ fn minimum_width(test: &TestWindow) -> i32 {
 fn deep_folder(fixture: &Fixture) -> PathBuf {
     let mut path = fixture.root().to_path_buf();
     for level in 0..14 {
-        path.push(format!("A rather long folder name at level {level}"));
+        path.push(format!("A long folder name at level {level}"));
     }
     fs::create_dir_all(&path).expect("deep fixture folders");
     path
