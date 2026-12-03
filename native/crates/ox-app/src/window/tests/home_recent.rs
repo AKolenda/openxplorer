@@ -397,12 +397,23 @@ impl TextEditor {
         wait_until("GIO to list the editor", || {
             crate::integration::installed_application(Self::ID).is_some()
         });
+        // GIO's lookup by type reads the private mimeapps.list, not the
+        // MimeType line: without this the editor is found only where the
+        // computer has one of its own, which the distribution jobs don't.
+        crate::integration::installed_application(Self::ID)
+            .expect("the editor is listed")
+            .set_as_last_used_for_type("text/plain")
+            .expect("the private mimeapps.list takes the editor");
+        wait_until("the editor to edit plain text", || {
+            crate::integration::text_editor_for(Some("text/plain")).is_some()
+        });
         Self(path)
     }
 }
 
 impl Drop for TextEditor {
     fn drop(&mut self) {
+        gtk::gio::AppInfo::reset_type_associations("text/plain");
         if fs::remove_file(&self.0).is_ok() {
             wait_until("GIO to forget the editor", || {
                 crate::integration::installed_application(Self::ID).is_none()
