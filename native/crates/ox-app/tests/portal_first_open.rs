@@ -260,6 +260,15 @@ impl Drop for TracedApp {
     }
 }
 
+/// Whether `GVfs` has a gphoto2 volume monitor for GIO to ask for.
+fn gphoto2_monitor_installed() -> bool {
+    gio::glib::system_data_dirs().iter().any(|folder| {
+        folder
+            .join("gvfs/remote-volume-monitors/gphoto2.monitor")
+            .exists()
+    })
+}
+
 /// The unique name that owns `name` on the session bus, if any.
 fn owner_of(connection: &gio::DBusConnection, name: &str) -> Option<String> {
     let reply = connection
@@ -305,10 +314,15 @@ fn windows_and_the_portals_open_dialog_do_not_wait_for_a_slow_volume_monitor() {
     );
     let volumes = elapsed(launched, app.step("volumes"));
     eprintln!("window: devices after {volumes:?}");
-    assert!(
-        volumes >= listed,
-        "the devices come once the monitor answers, after the files"
-    );
+    // GIO asks for gphoto2's monitor only where GVfs installs it (Fedora,
+    // Arch and openSUSE ship it in a package of its own); elsewhere the
+    // devices may come first.
+    if gphoto2_monitor_installed() {
+        assert!(
+            volumes >= listed,
+            "the devices come once the monitor answers, after the files"
+        );
+    }
     app.stop();
 
     // The desktop portal's own name: the dialog backend answers only it.
@@ -369,9 +383,11 @@ fn windows_and_the_portals_open_dialog_do_not_wait_for_a_slow_volume_monitor() {
     );
     let volumes = elapsed(asked, service.step("volumes"));
     eprintln!("portal: devices after {volumes:?}");
-    assert!(
-        volumes > painted,
-        "the dialog came first, the devices once the monitor answered"
-    );
+    if gphoto2_monitor_installed() {
+        assert!(
+            volumes > painted,
+            "the dialog came first, the devices once the monitor answered"
+        );
+    }
     service.stop();
 }
