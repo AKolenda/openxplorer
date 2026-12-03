@@ -268,19 +268,15 @@ impl AddressBar {
         self.add_controller(click);
     }
 
-    /// The X that empties the address while it is edited: Windows
-    /// Explorer's own close picture from the folder the user chose, when
-    /// there is one, else the bundled dismiss glyph. The keyboard stays in
-    /// the address.
+    /// The X that empties the address while it is edited: a monochrome
+    /// glyph in the secondary text color, as Windows 11's text-box clear
+    /// (ref-28), the symbol font's Cancel (E711) when the user chose the
+    /// font, else the bundled dismiss glyph. Never Windows Explorer's
+    /// accent-blue Close command picture. The keyboard stays in the
+    /// address.
     fn add_clear_button(&self) {
         let imp = self.imp();
-        let image = gtk::Image::new();
-        icons::set_icon_at(
-            &image,
-            Icon::Dismiss,
-            CLEAR_GLYPH,
-            icons::explorer_icons::Spot::Command,
-        );
+        let image = icons::image(Icon::Dismiss16, CLEAR_GLYPH);
         imp.clear_button.set_child(Some(&image));
         imp.clear_button.connect_clicked(glib::clone!(
             #[weak(rename_to = bar)]

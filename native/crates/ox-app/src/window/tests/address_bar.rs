@@ -731,6 +731,11 @@ fn editing_the_address_shows_an_x_that_clears_it() {
     wait_for_frames(&test.window, 2);
     let button = clear().expect("an X while the address is edited");
     assert!(button.is_visible() && button.is_mapped(), "the X is shown");
+    let glyph = button.child().expect("the X's glyph");
+    assert!(
+        glyph.has_css_class("glyph") && !glyph.has_css_class(crate::icons::EXPLORER_CLASS),
+        "a plain glyph in the text color, never Explorer's blue Close picture"
+    );
     // The drawn box, border included, as the reference shot measures.
     let paned = test.window.search_divider();
     let bar = address.compute_bounds(&paned).expect("shown");

@@ -127,7 +127,11 @@
 .address button.address-chevron { min-width: 22px; min-height: 24px; }
 /* The X while the address is edited: its center 19px from the box's right
    edge (11px of the button plus the bar's 8px padding), as Windows 11. */
-.address button.address-clear { min-width: 22px; min-height: 24px; padding: 0; }
+.address button.address-clear { min-width: 22px; min-height: 24px; padding: 0; border-radius: 4px; }
+/* A plain X in the secondary text color, a subtle gray behind it on hover
+   (ref-28). */
+.address button.address-clear image { color: @ox_muted; }
+.address button.address-clear:hover { background-color: @ox_hover; }
 .address entry {
   border: none;
   background: none;
