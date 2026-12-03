@@ -75,6 +75,9 @@
 .address .address-icon { margin-left: 1px; }
 
 /* ---- Breadcrumbs ---- */
+/* Windows 11's address text: 14px Segoe UI Variable at 1x, the crumbs and
+   the edited address alike. */
+.address button.crumb, .address entry { font-size: 14px; }
 .address button.crumb {
   min-height: 26px;
   padding: 0 9px;

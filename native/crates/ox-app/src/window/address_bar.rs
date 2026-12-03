@@ -401,6 +401,13 @@ impl AddressBar {
             }
             crumb_box.append(&button);
         }
+        // Windows 11 ends the crumbs with a chevron that lists the
+        // folder's subfolders ("Downloads >").
+        if let Some(current) = crumbs.last().filter(|crumb| !crumb.refreshes) {
+            let label = divider_label();
+            crumb_menus::open_subfolders_on_click(&label, &current.crumb.uri, "");
+            crumb_box.append(&label);
+        }
     }
 
     /// Replaces the entry with the breadcrumbs, resetting the entry to

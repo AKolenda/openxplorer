@@ -150,6 +150,15 @@ fn row_width(lead: i32, widths: &[i32]) -> i32 {
     widths.iter().fold(lead, |total, width| total + SPACING + width)
 }
 
+/// The width the divider after the last crumb takes with its spacing, if
+/// the row ends with one.
+fn trailing_width(is_crumb: &[bool], widths: &[i32]) -> i32 {
+    match (is_crumb.last(), widths.last()) {
+        (Some(false), Some(width)) => width + SPACING,
+        _ => 0,
+    }
+}
+
 /// One crumb and the divider before it, as indices into the row's items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Segment {
@@ -271,7 +280,9 @@ impl CrumbStrip {
             &widths,
             natural_width(root),
             natural_width(overflow),
-            width - EDIT_ROOM,
+            // Room for the chevron after the last crumb, which no
+            // segment holds.
+            width - EDIT_ROOM - trailing_width(&is_crumb, &widths),
         );
         let mut shown = vec![true; items.len()];
         for (index, segment) in segments.iter().enumerate().take(hidden + 1) {
