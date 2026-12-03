@@ -38,6 +38,10 @@ pub(crate) enum Spot {
     Command,
     /// The icon at the left end of the address bar.
     AddressRoot,
+    /// A menu row that runs the window action named so (`collapse-group`):
+    /// its action's picture ([`action_file`]), else its icon's, as in
+    /// [`Self::Command`].
+    Action(&'static str),
 }
 
 /// The look whose copy of the pictures is drawn.
@@ -119,8 +123,11 @@ pub(crate) const fn command_file(icon: Icon) -> Option<&'static str> {
         Icon::ContentView => "windows.iconsize.content",
         Icon::ArrowAutofitHeight => "windows.compactmode",
         Icon::PanelLeft => "windows.navpane",
-        Icon::PanelRight => "windows.readingpane",
-        Icon::PanelRightGallery => "windows.previewpane",
+        // Swapped from what the names say: Windows' Details pane toggle
+        // draws previewpane (the pane with lines) and its Preview pane
+        // toggle readingpane, as FileExplorerExtensions' table lists them.
+        Icon::PanelRight => "windows.previewpane",
+        Icon::PanelRightGallery => "windows.readingpane",
         Icon::CheckboxChecked => "windows.selectioncheckboxes",
         Icon::Eye => "windows.showhiddenfiles",
         // The "…" menu.
@@ -175,7 +182,98 @@ pub(crate) const fn file_of(icon: Icon, spot: Spot) -> Option<&'static str> {
         Spot::Plain => None,
         Spot::Command => command_file(icon),
         Spot::AddressRoot => address_root_file(icon),
+        Spot::Action(action) => match action_file(action, icon) {
+            Some(file) => Some(file),
+            None => command_file(icon),
+        },
     }
+}
+
+/// The picture Windows 11 File Explorer draws for the menu row of the
+/// window action `action` showing `icon`, where the icon alone cannot
+/// tell the command: the shared chevrons of Expand and Collapse, the
+/// folder of Open, the generic page of File name extensions.
+pub(crate) const fn action_file(action: &str, icon: Icon) -> Option<&'static str> {
+    use const_str_eq as is;
+    let expanding = matches!(icon, Icon::ChevronRight16);
+    Some(if is(action, "collapse-group") {
+        "windows.collapse"
+    } else if is(action, "expand-group") {
+        "windows.expand"
+    } else if is(action, "collapse-all-groups") {
+        "windows.collapseall"
+    } else if is(action, "expand-all-groups") {
+        "windows.expandall"
+    } else if is(action, "toggle-sidebar-section") {
+        // The navigation pane's section: Expand shows the right chevron.
+        if expanding {
+            "windows.expand"
+        } else {
+            "windows.collapse"
+        }
+    } else if is(action, "open") && matches!(icon, Icon::Folder) {
+        "windows.openfolder"
+    } else if is(action, "open-file-location") || is(action, "open-file-location-of") {
+        // Windows' openfilelocation draws the Open with picture.
+        "windows.openwith"
+    } else if is(action, "file-name-extensions") {
+        "windows.showfileextensions"
+    } else if is(action, "mount-disk-image") {
+        "windows.mount"
+    } else if is(action, "format-drive") {
+        "windows.diskformat"
+    } else if is(action, "open-as-administrator") {
+        "RunAsAdmin"
+    } else if is(action, "send-to") {
+        "windows.sendto"
+    } else if is(action, "restore-all-items") {
+        "windows.recyclebin.restoreall"
+    } else if is(action, "change-app") {
+        "windows.openwith"
+    } else if is(action, "open-window") {
+        "windows.opennewwindow"
+    } else if is(action, "sort") {
+        "windows.sortbycolumn"
+    } else {
+        return None;
+    })
+}
+
+/// The menu rows [`action_file`] draws, by their action and icon.
+pub(crate) const ACTION_ROWS: [(&str, Icon); 17] = [
+    ("collapse-group", Icon::ChevronRight16),
+    ("expand-group", Icon::ChevronDown16),
+    ("collapse-all-groups", Icon::ChevronRight16),
+    ("expand-all-groups", Icon::ChevronDown16),
+    ("toggle-sidebar-section", Icon::ChevronRight16),
+    ("toggle-sidebar-section", Icon::ChevronDown16),
+    ("open", Icon::Folder),
+    ("open-file-location", Icon::Folder),
+    ("open-file-location-of", Icon::Folder),
+    ("file-name-extensions", Icon::Document),
+    ("mount-disk-image", Icon::HardDrive),
+    ("format-drive", Icon::HardDrive),
+    ("open-as-administrator", Icon::ShieldLock),
+    ("send-to", Icon::Share),
+    ("restore-all-items", Icon::ArrowCounterclockwise),
+    ("change-app", Icon::Apps),
+    ("open-window", Icon::WindowNew),
+];
+
+/// Whether `a` and `b` are the same text, in a `const fn`.
+const fn const_str_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut index = 0;
+    while index < a.len() {
+        if a[index] != b[index] {
+            return false;
+        }
+        index += 1;
+    }
+    true
 }
 
 /// Where the pictures stand now.
@@ -338,6 +436,11 @@ pub(crate) fn mapped_files() -> Vec<&'static str> {
         .chain(super::icon::COMMAND_ROLES.iter())
         .flat_map(|icon| [command_file(*icon), address_root_file(*icon)])
         .flatten()
+        .chain(
+            ACTION_ROWS
+                .iter()
+                .filter_map(|(action, icon)| action_file(action, *icon)),
+        )
         .collect();
     names.sort_unstable();
     names.dedup();

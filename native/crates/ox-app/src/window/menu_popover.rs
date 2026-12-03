@@ -1264,7 +1264,11 @@ impl MenuPopover {
             .halign(gtk::Align::Center)
             .valign(gtk::Align::Center)
             .build();
-        face.append(&icons::accented_image(item.glyph, ROW_ICON));
+        face.append(&icons::accented_image_at(
+            item.glyph,
+            ROW_ICON,
+            explorer_spot(item),
+        ));
         let label = gtk::Label::builder()
             .label(&item.label)
             .ellipsize(gtk::pango::EllipsizeMode::End)
@@ -2339,9 +2343,9 @@ fn item_content(item: &MenuItem, check: CheckMark, marks: MarkColumn, glyphs: Gl
             // Windows' two-tone glyph, unless the row draws its glyph
             // mirrored or in the accent colour already.
             if !item.glyph_look.mirrored && !item.glyph_look.accent {
-                return icons::accented_image(item.glyph, ROW_ICON);
+                return icons::accented_image_at(item.glyph, ROW_ICON, explorer_spot(item));
             }
-            let image = icons::command_image(item.glyph, ROW_ICON);
+            let image = icons::command_image_at(item.glyph, ROW_ICON, explorer_spot(item));
             if item.glyph_look.mirrored {
                 image.add_css_class("mirrored");
             }
@@ -2690,4 +2694,13 @@ fn item_row(
 /// the menu button's name, so both carry it.
 pub(super) fn name_menu_button(button: &gtk::MenuButton, name: &str) {
     crate::accessible_names::describe_menu_button(button, Some(name));
+}
+
+/// Where `item`'s glyph stands for Windows Explorer's own pictures
+/// (LOOK-034): its window action's picture first, then its icon's.
+fn explorer_spot(item: &MenuItem) -> icons::explorer_icons::Spot {
+    match item.action {
+        MenuAction::Window(action) => icons::explorer_icons::Spot::Action(action.name()),
+        MenuAction::Application(_) => icons::explorer_icons::Spot::Command,
+    }
 }
