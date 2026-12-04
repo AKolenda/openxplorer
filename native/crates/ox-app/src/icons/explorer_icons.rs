@@ -240,7 +240,7 @@ pub(crate) const fn action_file(action: &str, icon: Icon) -> Option<&'static str
 }
 
 /// The menu rows [`action_file`] draws, by their action and icon.
-pub(crate) const ACTION_ROWS: [(&str, Icon); 17] = [
+pub(crate) const ACTION_ROWS: [(&str, Icon); 18] = [
     ("collapse-group", Icon::ChevronRight16),
     ("expand-group", Icon::ChevronDown16),
     ("collapse-all-groups", Icon::ChevronRight16),
@@ -258,6 +258,8 @@ pub(crate) const ACTION_ROWS: [(&str, Icon); 17] = [
     ("restore-all-items", Icon::ArrowCounterclockwise),
     ("change-app", Icon::Apps),
     ("open-window", Icon::WindowNew),
+    // Sort in "…", which runs its first choice's action.
+    ("sort", Icon::ArrowSort),
 ];
 
 /// Whether `a` and `b` are the same text, in a `const fn`.

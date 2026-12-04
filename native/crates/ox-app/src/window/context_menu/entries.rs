@@ -198,19 +198,25 @@ fn for_one_item(item: MenuItem, facts: &ItemFacts, needs_writable: bool) -> Menu
     )
 }
 
-/// Open, the command Enter and a double-click run.
+/// Open, the command Enter and a double-click run. Only a folder's draws
+/// Windows Explorer's open folder picture.
 fn open_item(facts: &ItemFacts) -> MenuEntry {
-    item(
+    let open = item(
         ox_core::i18n::gettext_static("Open"),
         Icon::Folder,
         WindowAction::Open,
-    )
-    .with_shortcut("Enter")
-    .disabled_because(
-        facts.shape != ItemShape::Folder && facts.is_read_only,
-        ox_core::i18n::gettext_static(READ_ONLY_VERSION),
-    )
-    .into()
+    );
+    let open = if facts.shape == ItemShape::Folder {
+        open
+    } else {
+        open.without_action_picture()
+    };
+    open.with_shortcut("Enter")
+        .disabled_because(
+            facts.shape != ItemShape::Folder && facts.is_read_only,
+            ox_core::i18n::gettext_static(READ_ONLY_VERSION),
+        )
+        .into()
 }
 
 /// Mount disk image, for a local disk image where the tool is installed
@@ -545,6 +551,7 @@ pub(super) fn share_with_item(facts: &ItemFacts) -> Option<MenuEntry> {
             WindowAction::SendTo,
             entries,
         )
+        .without_action_picture()
         .into(),
     )
 }
@@ -845,6 +852,8 @@ pub(super) fn send_to_item(facts: &ItemFacts) -> MenuEntry {
 /// `item`, a destination Send to copies to, disabled with the reason
 /// while no copy can start.
 fn copy_item(item: MenuItem, targets: &SendToTargets) -> MenuItem {
+    // Its own glyph, not Send to's picture, though it shares the action.
+    let item = item.without_action_picture();
     match targets.copy_refusal {
         Some(reason) => item.disabled_because(true, reason),
         None => item,

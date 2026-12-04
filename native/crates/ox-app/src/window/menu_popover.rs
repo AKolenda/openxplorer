@@ -2700,7 +2700,9 @@ pub(super) fn name_menu_button(button: &gtk::MenuButton, name: &str) {
 /// (LOOK-034): its window action's picture first, then its icon's.
 fn explorer_spot(item: &MenuItem) -> icons::explorer_icons::Spot {
     match item.action {
-        MenuAction::Window(action) => icons::explorer_icons::Spot::Action(action.name()),
-        MenuAction::Application(_) => icons::explorer_icons::Spot::Command,
+        MenuAction::Window(action) if item.action_picture => {
+            icons::explorer_icons::Spot::Action(action.name())
+        }
+        MenuAction::Window(_) | MenuAction::Application(_) => icons::explorer_icons::Spot::Command,
     }
 }
