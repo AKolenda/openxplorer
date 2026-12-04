@@ -119,8 +119,10 @@ pub(super) fn subfolder_menu(folders: &[Subfolder], parent: &str, shown: &str) -
         .iter()
         .take(MOST_LISTED_SUBFOLDERS)
         .map(|folder| {
+            // A subfolder's own row, not an Open command: no Open picture.
             let item =
-                MenuItem::with_text_target(&folder.name, Icon::Folder, WindowAction::GoTo, &folder.uri);
+                MenuItem::with_text_target(&folder.name, Icon::Folder, WindowAction::GoTo, &folder.uri)
+                    .without_action_picture();
             let emphasised = same_location(&folder.uri, shown);
             MenuItem { emphasised, ..item }.into()
         })

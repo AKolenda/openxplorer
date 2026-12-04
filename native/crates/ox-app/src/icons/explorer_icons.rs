@@ -211,7 +211,8 @@ pub(crate) const fn action_file(action: &str, icon: Icon) -> Option<&'static str
         } else {
             "windows.collapse"
         }
-    } else if is(action, "open") && matches!(icon, Icon::Folder) {
+    } else if (is(action, "open") || is(action, "go-to")) && matches!(icon, Icon::Folder) {
+        // A folder's Open, and a place's or pin's (`go-to`).
         "windows.openfolder"
     } else if is(action, "open-file-location") || is(action, "open-file-location-of") {
         // Windows' openfilelocation draws the Open with picture.
@@ -239,7 +240,7 @@ pub(crate) const fn action_file(action: &str, icon: Icon) -> Option<&'static str
 }
 
 /// The menu rows [`action_file`] draws, by their action and icon.
-pub(crate) const ACTION_ROWS: [(&str, Icon); 18] = [
+pub(crate) const ACTION_ROWS: [(&str, Icon); 19] = [
     ("collapse-group", Icon::ChevronRight16),
     ("expand-group", Icon::ChevronDown16),
     ("collapse-all-groups", Icon::ChevronRight16),
@@ -247,6 +248,7 @@ pub(crate) const ACTION_ROWS: [(&str, Icon); 18] = [
     ("toggle-sidebar-section", Icon::ChevronRight16),
     ("toggle-sidebar-section", Icon::ChevronDown16),
     ("open", Icon::Folder),
+    ("go-to", Icon::Folder),
     ("open-file-location", Icon::Folder),
     ("open-file-location-of", Icon::Folder),
     ("file-name-extensions", Icon::Document),
