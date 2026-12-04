@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! How a menu opens: as Windows 11's menus do, it fades in while it slides
-//! a few pixels in from the edge nearest what it opens from (below its
-//! button or the pointer it slides down, above them up, beside its row
-//! sideways), in [`OPENING_MOTION`] on Fluent's fast-in curve (ui-spec.md
-//! M02, M07). The skin draws the motion (menus.css) as a CSS animation of
-//! the menu's contents, which GTK skips while the desktop turns animations
-//! off (`gtk-enable-animations`, ACC-010): the menu then shows at once.
+//! How a menu opens: at once by default, as Windows 11 File Explorer's
+//! menus appear (ui-spec.md M07). With Settings' "Animate menus when they
+//! open" (`animateMenus`, off in Pure Windows mode) it fades in while it
+//! slides a few pixels in from the edge nearest what it opens from (below
+//! its button or the pointer it slides down, above them up, beside its row
+//! sideways), in [`OPENING_MOTION`] on Fluent's fast-in curve (M02). The
+//! skin draws the motion (menus.css) as a CSS animation of the menu's
+//! contents. The desktop's animations setting (`gtk-enable-animations`,
+//! ACC-010) wins over the setting: while it is off the menu shows at once.
 //!
 //! GTK carries an animation on while its name stays, even across a hide
 //! and show it never restyled the menu in between, so each opening takes
