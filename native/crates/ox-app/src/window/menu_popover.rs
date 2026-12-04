@@ -2281,12 +2281,20 @@ fn shows_a_glyph(item: &MenuItem) -> bool {
 }
 
 /// The application icon `item`'s row draws: its own, or for Open in
-/// Terminal (the console glyph) the terminal application's icon, as
-/// Windows draws Windows Terminal's there.
+/// Terminal the terminal application's icon, as Windows draws Windows
+/// Terminal's there. Other rows with the console glyph, such as View >
+/// Terminal, keep it.
 fn row_application_icon(item: &MenuItem) -> Option<String> {
+    let opens_in_terminal = matches!(
+        item.action,
+        MenuAction::Window(
+            super::window_action::WindowAction::OpenInTerminal
+                | super::window_action::WindowAction::OpenInTerminalOf
+        )
+    );
     item.application_icon
         .clone()
-        .or_else(|| (item.shows_glyph && item.glyph == Icon::WindowConsole).then(integration::terminal_icon))
+        .or_else(|| (item.shows_glyph && opens_in_terminal).then(integration::terminal_icon))
 }
 
 /// The mark column of a row: a dot for a chosen choice (or an item that

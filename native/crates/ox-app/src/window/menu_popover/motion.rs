@@ -168,16 +168,18 @@ impl MenuPopover {
     }
 
     /// Whether the menu slides and fades in as it opens: the Settings
-    /// choice "Animate menus when they open" (off in Pure Windows mode, as
-    /// Windows 11 File Explorer's menus just appear) and the desktop's
-    /// animations setting, which turns it off whatever Settings says.
+    /// choice "Animate menus when they open" (off by default and in Pure
+    /// Windows mode, as Windows 11 File Explorer's menus just appear; a
+    /// menu outside a browser window, with no choice to read, does not)
+    /// and the desktop's animations setting, which turns it off whatever
+    /// Settings says.
     fn animates_opening(&self) -> bool {
         if !self.settings().is_gtk_enable_animations() {
             return false;
         }
         self.root()
             .and_downcast::<crate::window::BrowserWindow>()
-            .is_none_or(|window| window.context().settings_data().preferences.animate_menus)
+            .is_some_and(|window| window.context().settings_data().preferences.animate_menus)
     }
 
     /// Keeps the menu's contents from counting as opaque until it has
