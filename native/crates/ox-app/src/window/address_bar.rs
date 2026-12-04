@@ -405,6 +405,9 @@ impl AddressBar {
         // folder's subfolders ("Downloads >").
         if let Some(current) = crumbs.last().filter(|crumb| !crumb.refreshes) {
             let label = divider_label();
+            // Narrower than the dividers between crumbs, so blank space
+            // that edits the address starts close after it.
+            label.add_css_class(TRAILING_DIVIDER_CLASS);
             crumb_menus::open_subfolders_on_click(&label, &current.crumb.uri, "");
             crumb_box.append(&label);
         }
@@ -561,6 +564,9 @@ fn address_options_menu() -> gio::Menu {
     );
     menu
 }
+
+/// The CSS class of the chevron after the last crumb.
+const TRAILING_DIVIDER_CLASS: &str = "crumb-divider-end";
 
 /// The divider between crumbs: Windows 11 Explorer's chevron, drawn by
 /// the skin (`.crumb-divider`), where app.js wrote the path's `/` or `\\`.

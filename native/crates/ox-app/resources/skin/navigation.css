@@ -107,6 +107,10 @@
 }
 /* Right to left, the crumbs run leftwards and so do the chevrons. */
 .address .crumb-divider:dir(rtl) { background-image: -gtk-icontheme("ox-chevron-left-16-symbolic"); }
+/* The chevron after the last crumb ("Downloads >") is just its 16px glyph
+   wide, so a click 20px past the crumb is blank space that edits the
+   address. */
+.address .crumb-divider.crumb-divider-end { min-width: 16px; }
 /* A divider opens the subfolder menu of the crumb before it (NAV-020). */
 .address .crumb-divider:hover { background-color: @ox_hover; }
 /* As in Windows 11 Explorer, a chevron follows the location icon and
