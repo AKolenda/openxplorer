@@ -63,8 +63,10 @@ const FONT_SIZES: &[FontSize] = &[
     font("window.ox", 13.0),
     font(".ox-titlebar .tab label", 12.0),
     font(".address", 13.0),
-    font(".address button.crumb", 12.0),
-    font(".address entry", 13.0),
+    // Windows 11's address text: 14px Segoe UI Variable at 1x, the crumbs
+    // and the edited address alike.
+    font(".address button.crumb", 14.0),
+    font(".address entry", 14.0),
     font(".search-wrap entry", 12.0),
     font(".commandbar .text-command", 12.0),
     font(".sidebar list.places > row", 12.0),

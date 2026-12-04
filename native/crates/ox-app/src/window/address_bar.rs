@@ -591,6 +591,11 @@ fn crumb_button(crumb: &CrumbButton) -> gtk::Button {
         .action_target(&uri.to_variant())
         .css_classes([CRUMB_CLASS])
         .build();
+    // A folder name wider than the bar ends in "…" before the chevron
+    // after it.
+    if let Some(label) = button.child().and_downcast::<gtk::Label>() {
+        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    }
     button.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::format_message(
         "Go to {label}",
         &[("label", &crumb.crumb.label)],
