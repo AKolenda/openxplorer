@@ -597,18 +597,17 @@ pub(in crate::window) enum MorePlace {
     Network,
 }
 
-/// Whether the folder shown is pinned to Quick access, which decides
-/// whether "…" pins it or unpins it, as Windows 11 File Explorer's does.
+/// Whether "…" offers Pin to Quick access for the place shown. Windows 11
+/// offers it in a pinned folder too, never Unpin, which is in the
+/// navigation pane's menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::window) enum FolderPin {
-    /// Not pinned: "Pin to Quick access".
+    /// A folder, pinned or not: "Pin to Quick access", which leaves a
+    /// folder pinned already as it is.
     Unpinned,
     /// A place that cannot be pinned, such as Home or the inside of a
     /// ZIP: Pin is left out, as Windows 11 leaves it out.
     Unpinnable,
-    /// Pinned as the Quick access pin at this location: "Unpin from
-    /// Quick access", which removes that pin as the sidebar's Unpin does.
-    Pinned(String),
 }
 
 /// A connected network share that Disconnect network drive can end.
@@ -677,8 +676,8 @@ const NO_NETWORK_DRIVE: &str = crate::i18n::message_id("No network drive is conn
 /// The More options ("…") menu, laid out as Windows 11 File Explorer's.
 ///
 /// In a folder: Undo and Redo while each can run, named plainly as
-/// Windows names them (the folder's own menu names the step); Pin to Quick access or Unpin from
-/// Quick access; Select all, Select none, Invert selection and the app's
+/// Windows names them (the folder's own menu names the step); Pin to Quick access, even in a
+/// pinned folder, as Windows' never offers Unpin there; Select all, Select none, Invert selection and the app's
 /// Select items matching… (unless the menus list Windows' commands only);
 /// then Properties, of the selection or the folder, and Options. In This PC and Network, in Windows' order: Add a
 /// network location (the connect dialog with a Type list, at a web
@@ -798,12 +797,6 @@ fn folder_commands(state: &MoreMenuState) -> Vec<MenuEntry> {
             &gettext("Pin to Quick access"),
             Icon::Pin,
             WindowAction::PinFolder,
-        ),
-        FolderPin::Pinned(uri) => MenuItem::with_text_target(
-            &gettext("Unpin from Quick access"),
-            Icon::Unpin,
-            WindowAction::Unpin,
-            uri,
         ),
     };
     if !entries.is_empty() {
