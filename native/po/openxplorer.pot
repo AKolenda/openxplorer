@@ -3260,6 +3260,10 @@ msgid "Always at the top"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Animate menus when they open"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "As in Windows, the navigation pane's arrows (This PC, Network and the folder tree) show only while you point at the pane or move through it with the keyboard."
 msgstr ""
 
@@ -3398,6 +3402,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Mark tabs that show a previous version"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Menus slide and fade in as they open. Off, they appear at once, as in Windows 11 File Explorer. The desktop's animations setting can also turn it off."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3716,6 +3724,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "language languages translation translations locale localization interface display chinese english region"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "menu animation slide fade motion open reduced windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -6501,10 +6513,6 @@ msgid "Compare files"
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/sidebar/menu.rs
-msgid "Compress to"
-msgstr ""
-
-#: crates/ox-app/src/window/context_menu/entries.rs
 msgid "Compress to…"
 msgstr ""
 
