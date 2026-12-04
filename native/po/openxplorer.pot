@@ -4056,7 +4056,7 @@ msgid "Off: Delete moves the selection to the Recycle Bin at once; Undo brings i
 msgstr ""
 
 #: crates/ox-app/src/settings_page/confirmations.rs
-msgid "Off: opening one shows it in its viewer or editor, and nothing runs."
+msgid "Off: opening a script shows it in its editor, and nothing runs. Programs and AppImages always ask."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/confirmations.rs
