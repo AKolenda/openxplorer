@@ -27,7 +27,9 @@ use std::path::{Path, PathBuf};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
-use ox_core::integration::{send_to_phone, BluetoothSender, ExecutableSearch, Phone, PhoneError, Sandbox};
+use ox_core::integration::{
+    host_sees_path, send_to_phone, BluetoothSender, ExecutableSearch, Phone, PhoneError, Sandbox,
+};
 use ox_core::location::same_location;
 use ox_core::network::local_path;
 use ox_core::ops::LinkRequest;
@@ -392,10 +394,12 @@ impl BrowserWindow {
         let uris = self.selected_uris();
         let window = self.downgrade();
         glib::spawn_future_local(async move {
-            // A share's mount path may take a moment to find.
+            // A share's mount path may take a moment to find. The service
+            // runs on the host, so a file only the sandbox has is refused.
+            let sandbox = Sandbox::detect();
             let files = gio::spawn_blocking(move || {
                 uris.iter()
-                    .map(|uri| local_path(uri))
+                    .map(|uri| local_path(uri).filter(|file| host_sees_path(sandbox, file)))
                     .collect::<Option<Vec<PathBuf>>>()
             })
             .await;

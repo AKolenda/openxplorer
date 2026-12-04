@@ -152,7 +152,7 @@ pub use mime_type::MimeType;
 pub use opening::{
     DefaultOpener, Launcher, OpenTarget, PreparedOpen, FOLDER_CONTENT_TYPE, UNKNOWN_CONTENT_TYPE,
 };
-pub use phone_link::{reachable_phones, send_to_phone, Phone, PhoneError, PhoneService};
+pub use phone_link::{host_sees_path, reachable_phones, send_to_phone, Phone, PhoneError, PhoneService};
 pub use program::spawn_program;
 pub use reveal::{
     DisabledReveal, RevealError, RevealPaths, RevealRegistration, AUTOSTART_FILE, FLATPAK_OPT_IN_FILE,

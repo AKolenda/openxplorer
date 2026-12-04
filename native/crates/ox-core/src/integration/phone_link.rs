@@ -22,12 +22,20 @@
 //!   ([`Phone::from_target`]).
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use gio::prelude::*;
+
+use super::sandbox::Sandbox;
 
 /// How long a call to a service may take, in milliseconds; a service that
 /// hangs then offers no phone.
 const CALL_TIMEOUT_MS: i32 = 5_000;
+
+/// The folders a Flatpak sandbox keeps as its own although the host's
+/// files are shared with it: a file there is not the host's file of that
+/// path, which the service, running on the host, would read instead.
+const SANDBOX_OWN_FOLDERS: [&str; 7] = ["/app", "/usr", "/etc", "/lib", "/lib64", "/bin", "/sbin"];
 
 /// KDE Connect's daemon object and interface.
 const KDE_DAEMON_PATH: &str = "/modules/kdeconnect";
@@ -130,6 +138,13 @@ impl Phone {
             .find(|service| service.key() == key)?;
         service.is_device_path(path).then(|| (service, path.to_owned()))
     }
+}
+
+/// Whether the service, which runs on the host, finds the file at `path`
+/// as the app sees it: always outside a sandbox, and inside Flatpak
+/// everywhere but the folders the sandbox keeps as its own.
+pub fn host_sees_path(sandbox: Sandbox, path: &Path) -> bool {
+    !sandbox.is_flatpak() || !SANDBOX_OWN_FOLDERS.iter().any(|folder| path.starts_with(folder))
 }
 
 /// Why the files were not sent. `Display` is the message the window shows.
@@ -441,6 +456,22 @@ mod tests {
                 name: "Phone".to_owned(),
             }]
         );
+    }
+
+    /// parity: CMD-038
+    #[test]
+    fn inside_flatpak_only_files_the_host_shares_are_sent() {
+        let os_release = Path::new("/etc/os-release");
+        let plan = Path::new("/home/demo/Documents/plan.txt");
+
+        assert!(host_sees_path(Sandbox::Host, os_release));
+        assert!(!host_sees_path(Sandbox::Flatpak, os_release));
+        assert!(!host_sees_path(
+            Sandbox::Flatpak,
+            Path::new("/usr/share/doc/readme")
+        ));
+        assert!(host_sees_path(Sandbox::Flatpak, plan));
+        assert!(host_sees_path(Sandbox::Flatpak, Path::new("/usrdata/plan.txt")));
     }
 
     /// parity: CMD-038
