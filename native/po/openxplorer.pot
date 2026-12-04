@@ -6562,6 +6562,10 @@ msgid "Only files can be sent to a Bluetooth device."
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs
+msgid "Only files can be sent to a phone."
+msgstr ""
+
+#: crates/ox-app/src/window/context_menu/entries.rs
 msgid "Open containing folder in Terminal"
 msgstr ""
 
@@ -8485,6 +8489,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/send_to.rs
 msgid "Only files on this computer or on a mounted share can be sent by Bluetooth."
+msgstr ""
+
+#: crates/ox-app/src/window/send_to.rs
+msgid "Only files on this computer or on a mounted share can be sent to a phone."
 msgstr ""
 
 #: crates/ox-app/src/window/send_to.rs
@@ -10465,6 +10473,10 @@ msgstr ""
 
 #: crates/ox-core/src/integration/host_command.rs
 msgid "the program is not installed"
+msgstr ""
+
+#: crates/ox-core/src/integration/phone_link.rs
+msgid "The files could not be sent to the phone. Check that it is connected, then send them again."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

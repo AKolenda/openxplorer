@@ -47,7 +47,7 @@ use entries::{
     recycle_bin_background_menu, recycle_bin_item_menu, zip_background_menu, zip_item_menu,
     BackgroundSubmenus, Comparison, ContextMenu, ItemFacts, ItemLocation, ItemShape, UndoRedo,
 };
-pub(super) use entries::{classic_look, more_options_item, SendToDrive, SendToTargets};
+pub(super) use entries::{classic_look, more_options_item, SendToDrive, SendToPhone, SendToTargets};
 
 /// How far into a row, and from the view's corner without one, a menu
 /// opened from the keyboard points.

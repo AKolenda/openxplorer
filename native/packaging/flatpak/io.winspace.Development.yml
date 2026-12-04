@@ -49,6 +49,10 @@ finish-args:
   # and mount it again; UDisks checks with polkit, which may ask for the
   # user's password.
   - --system-talk-name=org.freedesktop.UDisks2
+  # Send to ▸ a phone asks KDE Connect's or GSConnect's session service,
+  # when it runs, for the paired phones and hands it the files to send.
+  - --talk-name=org.kde.kdeconnect
+  - --talk-name=org.gnome.Shell.Extensions.GSConnect
   # "Check for updates" asks GitHub whether a newer release exists; Flatpak
   # installs it. SMB and phone traffic goes through GVfs on the host.
   - --share=network
