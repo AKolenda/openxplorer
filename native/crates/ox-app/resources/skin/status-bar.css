@@ -8,7 +8,8 @@
   /* The view buttons end 4px from the window's edge, as Windows 11's
      do (reference ref-01). */
   padding: 0 4px 0 19px;
-  color: @ox_muted;
+  /* The text color, not dimmed, as Windows 11 writes "328 items". */
+  color: @ox_text;
 }
 /* The 11px texts and the 24px buttons are centred on half pixels, which
    Chromium draws one pixel down; the 10px build text is not. */
@@ -30,14 +31,15 @@ window.ox .statusbar button.active {
   box-shadow: inset 0 0 0 1px @ox_view_toggle_stroke;
   color: @ox_text;
 }
-/* Explorer's thin line between the item count and the selection: 1px,
-   as tall as the text, 10px from each (status-bar.ui). */
+/* Explorer's thin "|" after the item count and the selection: 1px, as
+   tall as the text, 10px from each (status-bar.ui), in the text color as
+   Windows 11 draws it. */
 .statusbar .status-counts > label { margin-top: 1px; }
 .statusbar separator.selection-divider {
   min-width: 1px;
   min-height: 14px;
   margin-top: 1px;
-  background-color: @ox_border;
+  background-color: @ox_text;
 }
 /* A newer release, or a restart into an installed one, waits for the user. */
 /* A newer release, or a restart into an installed one, waits for the user:
