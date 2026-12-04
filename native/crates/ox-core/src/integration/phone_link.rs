@@ -144,6 +144,15 @@ pub enum PhoneError {
         )
     )]
     Unavailable(#[source] glib::Error),
+    /// The phone stopped taking files (it went away) after the menu
+    /// listed it; GSConnect would have dropped the files silently.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "The files could not be sent to the phone. Check that it is connected, then send them again."
+        )
+    )]
+    Disconnected,
 }
 
 /// The phones `service` offers on `connection`, sorted by name; none when
@@ -176,6 +185,10 @@ pub async fn send_to_phone(
     path: &str,
     uris: &[String],
 ) -> Result<(), PhoneError> {
+    // A disabled action ignores Activate without an error.
+    if service == PhoneService::GsConnect && !gs_connect_takes_files(connection, path).await {
+        return Err(PhoneError::Disconnected);
+    }
     for uri in uris {
         let (object, interface, method, parameters) = match service {
             PhoneService::KdeConnect => (
@@ -299,23 +312,28 @@ async fn gs_connect_phones(connection: &gio::DBusConnection) -> Option<Vec<Phone
     .await?;
     let mut phones = Vec::new();
     for phone in gs_connect_devices(&reply) {
-        // Describe(action) -> ((bgav)): enabled, parameter type, state.
-        let takes_files = call(
-            connection,
-            service,
-            &phone.path,
-            ACTIONS_INTERFACE,
-            "Describe",
-            &(GS_SHARE_ACTION,).to_variant(),
-        )
-        .await
-        .and_then(|reply| reply.try_child_value(0)?.try_child_value(0)?.get::<bool>())
-        .unwrap_or(false);
-        if takes_files {
+        if gs_connect_takes_files(connection, &phone.path).await {
             phones.push(phone);
         }
     }
     Some(phones)
+}
+
+/// Whether the `shareFile` action of GSConnect's device at `path` is
+/// enabled, as it is while the device is connected and shares files.
+async fn gs_connect_takes_files(connection: &gio::DBusConnection, path: &str) -> bool {
+    // Describe(action) -> ((bgav)): enabled, parameter type, state.
+    call(
+        connection,
+        PhoneService::GsConnect,
+        path,
+        ACTIONS_INTERFACE,
+        "Describe",
+        &(GS_SHARE_ACTION,).to_variant(),
+    )
+    .await
+    .and_then(|reply| reply.try_child_value(0)?.try_child_value(0)?.get::<bool>())
+    .unwrap_or(false)
 }
 
 /// The paired, connected devices of GSConnect's `GetManagedObjects`

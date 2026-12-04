@@ -118,6 +118,9 @@ impl State {
         self.running
             .borrow_mut()
             .retain(|(followed, ..)| *followed != service);
+        // At once, and a reading already running cannot bring them back.
+        self.phones.borrow_mut().retain(|phone| phone.service != service);
+        self.reading.set(self.reading.get().wrapping_add(1));
         self.read_soon();
     }
 
