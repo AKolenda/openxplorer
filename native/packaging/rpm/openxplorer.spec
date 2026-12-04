@@ -145,7 +145,7 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 %endif
 
 %changelog
-* Thu Dec 03 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.0.29-1
+* Fri Dec 04 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.0.29-1
 - OpenXplorer 2.0.29: "Behave like Windows Explorer" is now Pure Windows
   mode, sets every setting that has a Windows value and can leave out the
   menu commands, keyboard shortcuts, View and Sort items and window extras

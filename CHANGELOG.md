@@ -1,4 +1,4 @@
-# 2.0.29 — 2026-12-03
+# 2.0.29 — 2026-12-04
 
 The "Behave like Windows Explorer" switch is now Pure Windows mode: it sets every setting that has a Windows value, and through new settings leaves out the menu commands, keyboard shortcuts, View and Sort extras and window extras that Windows 11 File Explorer doesn't have. The navigation pane expands drives, shares and folders as a tree, This PC offers every view, sort and grouping, Home has Filter, windows are titled with Windows' hyphen, the first window no longer waits for the volume monitor after login, and submenus work on Hyprland.
 
