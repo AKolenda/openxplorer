@@ -145,7 +145,7 @@ pub(in crate::window) struct MenuItem {
     /// Draws Windows Explorer's picture for its window action
     /// ([`crate::icons::explorer_icons::action_file`]) where the user
     /// chose that folder; off where the action's picture is another row's,
-    /// as a file's Open or a Send to destination.
+    /// as on a file's Open.
     pub action_picture: bool,
 }
 

@@ -551,7 +551,6 @@ pub(super) fn share_with_item(facts: &ItemFacts) -> Option<MenuEntry> {
             WindowAction::SendTo,
             entries,
         )
-        .without_action_picture()
         .into(),
     )
 }
@@ -852,8 +851,6 @@ pub(super) fn send_to_item(facts: &ItemFacts) -> MenuEntry {
 /// `item`, a destination Send to copies to, disabled with the reason
 /// while no copy can start.
 fn copy_item(item: MenuItem, targets: &SendToTargets) -> MenuItem {
-    // Its own glyph, not Send to's picture, though it shares the action.
-    let item = item.without_action_picture();
     match targets.copy_refusal {
         Some(reason) => item.disabled_because(true, reason),
         None => item,

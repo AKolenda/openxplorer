@@ -224,15 +224,14 @@ pub(crate) const fn action_file(action: &str, icon: Icon) -> Option<&'static str
         "windows.diskformat"
     } else if is(action, "open-as-administrator") {
         "RunAsAdmin"
-    } else if is(action, "send-to") {
-        "windows.sendto"
     } else if is(action, "restore-all-items") {
         "windows.recyclebin.restoreall"
-    } else if is(action, "change-app") {
+    } else if is(action, "open-with") && matches!(icon, Icon::Apps) {
+        // Open with's "Choose another app".
         "windows.openwith"
     } else if is(action, "open-window") {
         "windows.opennewwindow"
-    } else if is(action, "sort") {
+    } else if is(action, "sort") || is(action, "show-sort-menu") {
         "windows.sortbycolumn"
     } else {
         return None;
@@ -254,12 +253,13 @@ pub(crate) const ACTION_ROWS: [(&str, Icon); 18] = [
     ("mount-disk-image", Icon::HardDrive),
     ("format-drive", Icon::HardDrive),
     ("open-as-administrator", Icon::ShieldLock),
-    ("send-to", Icon::Share),
     ("restore-all-items", Icon::ArrowCounterclockwise),
-    ("change-app", Icon::Apps),
+    ("open-with", Icon::Apps),
     ("open-window", Icon::WindowNew),
     // Sort in "…", which runs its first choice's action.
     ("sort", Icon::ArrowSort),
+    // The folder menu's Sort by.
+    ("show-sort-menu", Icon::ArrowSort),
 ];
 
 /// Whether `a` and `b` are the same text, in a `const fn`.
@@ -473,17 +473,27 @@ pub(crate) fn look() -> Look {
 }
 
 /// The path of `icon`'s picture in `spot` in the look drawn now, when the
-/// chosen folder has one.
+/// chosen folder has one GTK draws: for a menu row, its action's picture,
+/// else its icon's.
 pub(crate) fn path_of(icon: Icon, spot: Spot) -> Option<PathBuf> {
-    let name = file_of(icon, spot)?;
-    STATE.with_borrow(|state| {
-        state
-            .listing
-            .as_ref()?
-            .get(state.look.folder())?
-            .get(&name.to_lowercase())
-            .cloned()
-    })
+    let fallback = match spot {
+        Spot::Action(_) => command_file(icon),
+        Spot::Plain | Spot::Command | Spot::AddressRoot => None,
+    };
+    [file_of(icon, spot), fallback]
+        .into_iter()
+        .flatten()
+        .find_map(|name| {
+            let path = STATE.with_borrow(|state| {
+                state
+                    .listing
+                    .as_ref()?
+                    .get(state.look.folder())?
+                    .get(&name.to_lowercase())
+                    .cloned()
+            })?;
+            bytes_of(&path).is_some().then_some(path)
+        })
 }
 
 /// Whether `icon` in `spot` is drawn from the chosen folder now.
