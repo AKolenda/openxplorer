@@ -185,11 +185,12 @@ pub async fn send_to_phone(
     path: &str,
     uris: &[String],
 ) -> Result<(), PhoneError> {
-    // A disabled action ignores Activate without an error.
-    if service == PhoneService::GsConnect && !gs_connect_takes_files(connection, path).await {
-        return Err(PhoneError::Disconnected);
-    }
     for uri in uris {
+        // A disabled action ignores Activate without an error, so each
+        // file checks that the phone still takes files.
+        if service == PhoneService::GsConnect && !gs_connect_takes_files(connection, path).await {
+            return Err(PhoneError::Disconnected);
+        }
         let (object, interface, method, parameters) = match service {
             PhoneService::KdeConnect => (
                 format!("{path}/share"),
