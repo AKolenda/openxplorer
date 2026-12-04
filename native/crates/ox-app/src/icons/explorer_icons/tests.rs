@@ -224,3 +224,38 @@ fn a_folder_without_the_pictures_keeps_the_apps_icons() {
     assert_eq!(cut.icon_name().as_deref(), Some(Icon::Cut.name()), "damaged");
     assert!(copy.has_css_class(icons::EXPLORER_CLASS));
 }
+
+/// A menu row's action picks Windows' picture where its icon is shared:
+/// the group rows' and the navigation pane's chevrons become Expand and
+/// Collapse, Open on a folder the open folder; a row whose action has no
+/// picture of its own keeps its icon's.
+///
+/// parity: LOOK-034
+#[test]
+fn a_rows_action_picks_its_own_picture() {
+    let row = |action, icon| file_of(icon, Spot::Action(action));
+    assert_eq!(
+        row("collapse-group", Icon::ChevronRight16),
+        Some("windows.collapse")
+    );
+    assert_eq!(
+        row("expand-all-groups", Icon::ChevronDown16),
+        Some("windows.expandall")
+    );
+    assert_eq!(
+        row("toggle-sidebar-section", Icon::ChevronRight16),
+        Some("windows.expand")
+    );
+    assert_eq!(
+        row("toggle-sidebar-section", Icon::ChevronDown16),
+        Some("windows.collapse")
+    );
+    assert_eq!(row("open", Icon::Folder), Some("windows.openfolder"));
+    assert_eq!(row("open", Icon::Open), None, "a file's Open has no picture");
+    assert_eq!(row("cut", Icon::Cut), Some("windows.cut"), "the icon's picture");
+    assert_eq!(file_of(Icon::ChevronRight16, Spot::Command), None);
+    for (action, icon) in ACTION_ROWS {
+        assert!(action_file(action, icon).is_some(), "{action}");
+        assert!(mapped_files().contains(&action_file(action, icon).expect("a picture")));
+    }
+}

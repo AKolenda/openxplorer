@@ -61,7 +61,8 @@ fn crumb_folder(widget: &gtk::Widget) -> Option<String> {
 
 impl AddressBar {
     /// The folder of the crumb before the divider at (`x`, `y`), and the
-    /// folder of the crumb after it; `None` elsewhere.
+    /// folder of the crumb after it, empty for the chevron after the last
+    /// crumb; `None` elsewhere.
     pub(super) fn divider_at(&self, x: f64, y: f64) -> Option<(String, String)> {
         if self.mode() != AddressMode::Crumbs {
             return None;
@@ -70,7 +71,10 @@ impl AddressBar {
         let divider = std::iter::successors(Some(picked), WidgetExt::parent)
             .find(|widget| widget.has_css_class("crumb-divider"))?;
         let folder = crumb_folder(&divider.prev_sibling()?)?;
-        let shown = crumb_folder(&divider.next_sibling()?)?;
+        let shown = match divider.next_sibling() {
+            Some(next) => crumb_folder(&next)?,
+            None => String::new(),
+        };
         Some((folder, shown))
     }
 }

@@ -407,6 +407,21 @@ mod tests {
         &code[start..start + end]
     }
 
+    /// The status bar's text and its "|" dividers are in the theme's text
+    /// color, as Windows 11 draws "328 items |" (measured, dark: text
+    /// (222,222,222), divider (247,247,247)), not dimmed; the high-contrast
+    /// palette's text color follows from the same token.
+    ///
+    /// parity: VIEW-050
+    #[test]
+    fn the_status_bar_text_and_dividers_use_the_text_color() {
+        let code = without_comments(RULES);
+        let bar = rule_starting(&code, ".statusbar {");
+        assert!(bar.contains("color: @ox_text;"), "{bar}");
+        let divider = rule_starting(&code, ".statusbar separator.selection-divider {");
+        assert!(divider.contains("background-color: @ox_text;"), "{divider}");
+    }
+
     /// "Hide expand arrows" (SIDE-032) hides the navigation pane's arrows,
     /// the chevrons of This PC and Network and the folder tree's, until
     /// the pointer is over the pane or keyboard focus is in it, as Windows

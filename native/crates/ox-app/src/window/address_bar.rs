@@ -268,19 +268,15 @@ impl AddressBar {
         self.add_controller(click);
     }
 
-    /// The X that empties the address while it is edited: Windows
-    /// Explorer's own close picture from the folder the user chose, when
-    /// there is one, else the bundled dismiss glyph. The keyboard stays in
-    /// the address.
+    /// The X that empties the address while it is edited: a monochrome
+    /// glyph in the secondary text color, as Windows 11's text-box clear
+    /// (ref-28), the symbol font's Cancel (E711) when the user chose the
+    /// font, else the bundled dismiss glyph. Never Windows Explorer's
+    /// accent-blue Close command picture. The keyboard stays in the
+    /// address.
     fn add_clear_button(&self) {
         let imp = self.imp();
-        let image = gtk::Image::new();
-        icons::set_icon_at(
-            &image,
-            Icon::Dismiss,
-            CLEAR_GLYPH,
-            icons::explorer_icons::Spot::Command,
-        );
+        let image = icons::image(Icon::Dismiss16, CLEAR_GLYPH);
         imp.clear_button.set_child(Some(&image));
         imp.clear_button.connect_clicked(glib::clone!(
             #[weak(rename_to = bar)]
@@ -404,6 +400,16 @@ impl AddressBar {
                 ))]);
             }
             crumb_box.append(&button);
+        }
+        // Windows 11 ends the crumbs with a chevron that lists the
+        // folder's subfolders ("Downloads >").
+        if let Some(current) = crumbs.last().filter(|crumb| !crumb.refreshes) {
+            let label = divider_label();
+            // Narrower than the dividers between crumbs, so blank space
+            // that edits the address starts close after it.
+            label.add_css_class(TRAILING_DIVIDER_CLASS);
+            crumb_menus::open_subfolders_on_click(&label, &current.crumb.uri, "");
+            crumb_box.append(&label);
         }
     }
 
@@ -559,6 +565,9 @@ fn address_options_menu() -> gio::Menu {
     menu
 }
 
+/// The CSS class of the chevron after the last crumb.
+const TRAILING_DIVIDER_CLASS: &str = "crumb-divider-end";
+
 /// The divider between crumbs: Windows 11 Explorer's chevron, drawn by
 /// the skin (`.crumb-divider`), where app.js wrote the path's `/` or `\\`.
 /// Hidden from screen readers as `aria-hidden` hides it in app.js.
@@ -588,6 +597,11 @@ fn crumb_button(crumb: &CrumbButton) -> gtk::Button {
         .action_target(&uri.to_variant())
         .css_classes([CRUMB_CLASS])
         .build();
+    // A folder name wider than the bar ends in "…" before the chevron
+    // after it.
+    if let Some(label) = button.child().and_downcast::<gtk::Label>() {
+        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    }
     button.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::format_message(
         "Go to {label}",
         &[("label", &crumb.crumb.label)],

@@ -324,7 +324,7 @@ fn the_command_bar_keeps_its_right_group_and_shows_details_as_selected() {
         details.width(),
         details.height()
     );
-    // Two-tone, as Windows' own picture (windows.readingpane): the
+    // Two-tone, as Windows draws it: the
     // outline in the text color, the divider and the filled pane in the
     // accent, which shows only while the pane is open.
     let images = descendants::<gtk::Image>(&details);
