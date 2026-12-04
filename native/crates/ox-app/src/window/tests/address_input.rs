@@ -99,7 +99,14 @@ fn an_smb_path_has_server_share_and_folder_crumbs_with_the_uri_encoded() {
         .into_iter()
         .filter(|label| label.has_css_class("crumb-divider"))
         .collect();
-    assert_eq!(dividers.len(), 3, "Network › server › share › folder");
+    // Network › server › share › folder ›, the last listing the folder's
+    // subfolders, as Windows ends the crumbs.
+    assert_eq!(dividers.len(), 4, "Network › server › share › folder ›");
+    assert_eq!(
+        dividers[3].prev_sibling().as_ref(),
+        Some(crumbs[3].upcast_ref::<gtk::Widget>()),
+        "the fourth chevron follows the folder's crumb"
+    );
     assert!(
         dividers.iter().all(|label| label.text().is_empty()),
         "dividers are drawn as Explorer's chevrons, not as the path's '\\'"

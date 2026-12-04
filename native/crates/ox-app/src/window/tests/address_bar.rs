@@ -515,8 +515,7 @@ fn laying_out_a_window_saves_no_search_box_width() {
     );
 }
 
-/// The search box, at Windows 11's default width: 499 pixels in a window
-/// wide enough, 8 pixels after the address bar, which takes the rest of
+/// The search box, at Windows 11's default width for the window, 8 pixels after the address bar, which takes the rest of
 /// the row (ref-01, ref-24, ref-29: 1920 pixels wide). A drag of the
 /// divider between them changes it, and every window remembers it; a
 /// narrow window shrinks the search box first, down to 173 pixels.
@@ -534,7 +533,9 @@ fn the_search_box_takes_windows_width_and_its_divider_is_remembered() {
     // The drawn boxes, borders included, as the reference shots measure.
     let drawn = |widget: &gtk::Widget| widget.compute_bounds(&paned).expect("shown");
     let search_width = || drawn(search.upcast_ref()).width().round() as i32;
-    wait_until("Windows' default width", || search_width() == 499);
+    wait_until("Windows' default width", || {
+        search_width() == default_width(&test)
+    });
     let gap = drawn(search.upcast_ref()).x()
         - (drawn(address.upcast_ref()).x() + drawn(address.upcast_ref()).width());
     assert!((gap - 8.0).abs() < 0.5, "8 pixels apart: {gap}");
@@ -572,6 +573,58 @@ fn the_search_box_takes_windows_width_and_its_divider_is_remembered() {
     pointer.move_to(720, 500);
 }
 
+/// The search box's default width in the test's window as it now is.
+fn default_width(test: &TestWindow) -> i32 {
+    crate::window::search_divider::default_search_width(test.window.width())
+}
+
+/// The search box's default width in a window `window` pixels wide.
+fn default_width_at(window: i32) -> i32 {
+    crate::window::search_divider::default_search_width(window)
+}
+
+/// The search box grows with the window, as Windows 11's: about 259
+/// pixels in a 1125 pixel window (a side-by-side shot: x 914 to 1174), a
+/// quarter of the window, not a fixed 499.
+///
+/// parity: LOOK-012
+#[gtk::test]
+#[expect(clippy::cast_possible_truncation, reason = "widget widths are small")]
+fn the_search_box_is_about_a_quarter_of_the_window() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    resize(&test, 1125);
+    let search = test.window.search_box().clone();
+    let paned = test.window.search_divider();
+    let width = || search.compute_bounds(&paned).expect("shown").width().round() as i32;
+    wait_until("the window's default width", || width() == default_width(&test));
+    assert!((width() - 259).abs() <= 4, "about 259 pixels: {}", width());
+}
+
+/// Windows 11 ends the crumbs with a chevron after the last one
+/// ("Downloads >"), which lists the folder's subfolders.
+///
+/// parity: NAV-020
+#[gtk::test]
+fn a_chevron_follows_the_last_crumb() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    resize(&test, 1400);
+    let address = test.window.address_bar().clone();
+    let last = address.crumb_buttons().last().cloned().expect("a crumb");
+    let after = last.next_sibling().expect("a chevron after the last crumb");
+    assert!(
+        after.has_css_class("crumb-divider"),
+        "a divider: {:?}",
+        after.css_classes()
+    );
+    wait_for_frames(&test.window, 2);
+    assert!(
+        after.is_child_visible() && after.width() > 0,
+        "the chevron is shown"
+    );
+}
+
 /// Drags the divider's handle with the real pointer until the search box
 /// is `width` pixels wide.
 fn drag_the_divider(pointer: &mut Pointer, paned: &gtk::Paned, width: i32) {
@@ -606,10 +659,15 @@ fn a_narrow_window_squeezes_the_search_box_without_saving_it() {
     let search = test.window.search_box().clone();
     let paned = test.window.search_divider();
     let search_width = || search.compute_bounds(&paned).expect("shown").width().round() as i32;
-    wait_until("Windows' default width", || search_width() == 499);
+    wait_until("Windows' default width", || {
+        search_width() == default_width(&test)
+    });
 
     resize(&test, 760);
-    assert!(search_width() < 499, "a narrow window squeezes it");
+    assert!(
+        search_width() < default_width_at(1400),
+        "a narrow window squeezes it"
+    );
     // Longer than the divider waits before it saves a drag.
     wait_for(std::time::Duration::from_millis(600));
     assert_eq!(
@@ -618,7 +676,9 @@ fn a_narrow_window_squeezes_the_search_box_without_saving_it() {
         "the squeezed width is no choice of the user's"
     );
     resize(&test, 1400);
-    wait_until("the default width back", || search_width() == 499);
+    wait_until("the default width back", || {
+        search_width() == default_width(&test)
+    });
 }
 
 /// In a narrow window the address bar comes first, as in Windows 11: the
@@ -641,7 +701,9 @@ fn a_narrow_window_shrinks_the_search_box_before_the_address() {
     let address = test.window.address_bar().clone();
     let paned = test.window.search_divider();
     let width = |widget: &gtk::Widget| widget.compute_bounds(&paned).expect("shown").width().round() as i32;
-    wait_until("Windows' default width", || width(search.upcast_ref()) == 499);
+    wait_until("Windows' default width", || {
+        width(search.upcast_ref()) == default_width(&test)
+    });
 
     resize(&test, 830);
     let (address_width, search_width) = (width(address.upcast_ref()), width(search.upcast_ref()));
@@ -650,7 +712,7 @@ fn a_narrow_window_shrinks_the_search_box_before_the_address() {
         "the address bar keeps {ADDRESS_ROOM} pixels: {address_width} (search {search_width})"
     );
     assert!(
-        (SEARCH_LEAST_WIDTH..499).contains(&search_width),
+        (SEARCH_LEAST_WIDTH..default_width_at(1400)).contains(&search_width),
         "the search box gives way, down to {SEARCH_LEAST_WIDTH}: {search_width}"
     );
     let last: gtk::Button = address.crumb_buttons().last().cloned().expect("a crumb");
@@ -667,7 +729,9 @@ fn a_narrow_window_shrinks_the_search_box_before_the_address() {
     );
 
     resize(&test, 1400);
-    wait_until("the default width back", || width(search.upcast_ref()) == 499);
+    wait_until("the default width back", || {
+        width(search.upcast_ref()) == default_width(&test)
+    });
 }
 
 /// While the address is edited, Windows 11 shows no icon at its left: the
@@ -736,6 +800,11 @@ fn editing_the_address_shows_an_x_that_clears_it() {
     wait_for_frames(&test.window, 2);
     let button = clear().expect("an X while the address is edited");
     assert!(button.is_visible() && button.is_mapped(), "the X is shown");
+    let glyph = button.child().expect("the X's glyph");
+    assert!(
+        glyph.has_css_class("glyph") && !glyph.has_css_class(crate::icons::EXPLORER_CLASS),
+        "a plain glyph in the text color, never Explorer's blue Close picture"
+    );
     // The drawn box, border included, as the reference shot measures.
     let paned = test.window.search_divider();
     let bar = address.compute_bounds(&paned).expect("shown");

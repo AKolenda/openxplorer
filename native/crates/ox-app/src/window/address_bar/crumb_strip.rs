@@ -4,13 +4,14 @@
 //! then the crumbs and the dividers between them. When the crumbs do not
 //! fit, the leading ones collapse, from the first on, into a « button in
 //! the chevron's place, whose menu lists them; the current folder's crumb
-//! always shows in full. Each allocation decides again, so widening the
-//! window brings the crumbs back. The chevron or the « takes the keyboard
-//! as the crumbs do, so the hidden crumbs stay a Tab or a Left away.
+//! always shows, in full unless it is wider than the bar. Each allocation
+//! decides again, so widening the window brings the crumbs back. The
+//! chevron or the « takes the keyboard as the crumbs do, so the hidden
+//! crumbs stay a Tab or a Left away.
 //!
 //! [`CrumbStrip`] never asks for more width than it gets: its minimum
 //! width is nothing, so a deep path never widens the window, and a last
-//! crumb wider than the bar is cut off at the bar's end.
+//! crumb wider than the bar is cut short before the chevron after it.
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -150,6 +151,15 @@ fn row_width(lead: i32, widths: &[i32]) -> i32 {
     widths.iter().fold(lead, |total, width| total + SPACING + width)
 }
 
+/// The width the divider after the last crumb takes with its spacing, if
+/// the row ends with one.
+fn trailing_width(is_crumb: &[bool], widths: &[i32]) -> i32 {
+    match (is_crumb.last(), widths.last()) {
+        (Some(false), Some(width)) => width + SPACING,
+        _ => 0,
+    }
+}
+
 /// One crumb and the divider before it, as indices into the row's items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Segment {
@@ -266,12 +276,15 @@ impl CrumbStrip {
         let segments = segments(&is_crumb);
         let root = self.root_button();
         let overflow = self.overflow_button();
+        // The chevron after the last crumb, which no segment holds.
+        let trailing = trailing_width(&is_crumb, &widths);
+        let last_crumb = segments.last().map(|segment| items[segment.crumb].clone());
         let hidden = hidden_count(
             &segments,
             &widths,
             natural_width(root),
             natural_width(overflow),
-            width - EDIT_ROOM,
+            width - EDIT_ROOM - trailing,
         );
         let mut shown = vec![true; items.len()];
         for (index, segment) in segments.iter().enumerate().take(hidden + 1) {
@@ -303,7 +316,7 @@ impl CrumbStrip {
         };
         let rtl = self.direction() == gtk::TextDirection::Rtl;
         let mut x = 0;
-        for (widget, child_width, visible) in row {
+        for (widget, mut child_width, visible) in row {
             widget.set_child_visible(visible);
             // A hidden crumb or chevron is no stop for Tab or the arrow keys.
             if widget.is::<gtk::Button>() {
@@ -311,6 +324,12 @@ impl CrumbStrip {
             }
             if !visible {
                 continue;
+            }
+            // A folder name wider than the bar is cut short, so the
+            // chevron after it still shows.
+            if last_crumb.as_ref() == Some(&widget) {
+                let least = widget.measure(gtk::Orientation::Horizontal, -1).0;
+                child_width = child_width.min((width - x - trailing).max(least));
             }
             let start = if rtl { width - x - child_width } else { x };
             widget.size_allocate(&gtk::Allocation::new(start, 0, child_width, height), -1);
