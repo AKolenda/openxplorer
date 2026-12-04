@@ -32,7 +32,7 @@ fn minimum_width(test: &TestWindow) -> i32 {
 fn deep_folder(fixture: &Fixture) -> PathBuf {
     let mut path = fixture.root().to_path_buf();
     for level in 0..14 {
-        path.push(format!("A rather long folder name at level {level}"));
+        path.push(format!("A long folder name at level {level}"));
     }
     fs::create_dir_all(&path).expect("deep fixture folders");
     path
@@ -251,8 +251,13 @@ fn the_chevron_after_the_icon_lists_the_top_level_places() {
         ],
         "Windows 11's list; Libraries and Control Panel left out"
     );
-    assert!(descendants::<gtk::Image>(&list).is_empty(), "text only, no icons");
+    // The rows, not the popover: GTK 4.24's popover and scroller hold
+    // images of their own.
     let rows = descendants::<gtk::ListBoxRow>(&list);
+    assert!(
+        rows.iter().all(|row| descendants::<gtk::Image>(row).is_empty()),
+        "text only, no icons"
+    );
     wait_until("the rows laid out", || rows[0].height() > 0);
     assert_eq!(
         list.child().expect("a list").width(),

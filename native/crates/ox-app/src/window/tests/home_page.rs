@@ -976,12 +976,19 @@ fn compact_view_draws_quick_access_tiles_closer() {
     wait_until("a tile", || !home_page::tile_names(body(&test)).is_empty());
     crate::test_support::harness::wait_for_frames(&test.window, 3);
     let tile = |test: &TestWindow| bounds(test, &home_page::tile_named(body(test), "Documents")).height;
-    assert_eq!(tile(&test), 58);
+    let regular = tile(&test);
+    assert_eq!(regular, 58);
 
     test.activate("compact-density", None);
     wait_until("Compact view", || test.window.shows_compact_density());
     crate::test_support::harness::wait_for_frames(&test.window, 3);
-    assert_eq!(tile(&test), 52, "a compact tile");
+    // A compact tile's height follows its text: Fedora's fonts draw it
+    // 2 pixels taller than the other distributions' and Noto do.
+    let compact = tile(&test);
+    assert!(
+        (52..=54).contains(&compact) && compact < regular,
+        "a compact tile is {compact} pixels high"
+    );
 }
 
 /// The shortcut text `menu`'s rows show, in order.
@@ -1496,7 +1503,8 @@ fn the_quick_access_heading_is_a_pill_around_its_title() {
     #[allow(clippy::cast_possible_truncation)]
     let (width, height) = (bounds.width().round() as i32, bounds.height().round() as i32);
     assert!((120..=140).contains(&width), "the pill is {width} pixels wide");
-    assert!((32..=36).contains(&height), "the pill is {height} pixels high");
+    // The title's line height decides the rest: Fedora's fonts make it 38.
+    assert!((32..=38).contains(&height), "the pill is {height} pixels high");
     assert!(width < body(&test).width() / 4, "the pill is not the row");
 
     let mut pointer = Pointer::connect();

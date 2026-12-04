@@ -21,7 +21,7 @@
 %global debug_package %{nil}
 
 Name:           %{package_name}
-Version:        2.0.28
+Version:        2.0.29
 Release:        1%{?dist}
 Summary:        %{summary_text}
 # The program is AGPL-3.0-only; the Rust crates compiled into it are MIT,
@@ -145,6 +145,16 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 %endif
 
 %changelog
+* Fri Dec 04 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.0.29-1
+- OpenXplorer 2.0.29: "Behave like Windows Explorer" is now Pure Windows
+  mode, sets every setting that has a Windows value and can leave out the
+  menu commands, keyboard shortcuts, View and Sort items and window extras
+  Windows doesn't have; New folder with selection and Add action... sit
+  behind a setting; the navigation pane expands as a tree, This PC offers
+  every view, Home has Filter, windows are titled with a hyphen, the first
+  window no longer waits for the volume monitor, and submenus work on
+  Hyprland.
+
 * Tue Dec 01 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.0.28-1
 - OpenXplorer 2.0.28: a stalled clipboard transfer is closed after 5 seconds,
   so a GNOME Wayland desktop waits at most that long instead of freezing; the
