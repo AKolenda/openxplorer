@@ -1861,7 +1861,10 @@ fn icons_from_windows_icon_files_are_off_until_chosen() {
     wait_until("the switch to be saved", || {
         settings.saved_preferences().use_icon_files
     });
-    assert_eq!(row.shown_description(), "On, but no file is chosen yet");
+    // The row says so once the page hears of the save.
+    wait_until("the row to say no file is chosen", || {
+        row.shown_description() == "On, but no file is chosen yet"
+    });
     settings
         .page
         .save_preferences(ox_core::settings::PreferencesUpdate {
