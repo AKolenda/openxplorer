@@ -280,6 +280,12 @@ pub struct Preferences {
     /// only when off.
     #[serde(rename = "columnTitleLine", skip_serializing_if = "is_true")]
     pub column_title_line: bool,
+    /// Menus and submenus slide and fade in as they open. Off by default,
+    /// as Windows 11 File Explorer's menus just appear. The desktop's
+    /// animations setting turns it off whatever this says. Stored as
+    /// `animateMenus`, only when on.
+    #[serde(rename = "animateMenus", skip_serializing_if = "std::ops::Not::not")]
+    pub animate_menus: bool,
     /// The Details view's Name column starts 256 pixels wide, as Windows
     /// 11's does, rather than filling the room the other columns leave.
     /// Off by default (the owner's choice). Stored as
@@ -963,6 +969,7 @@ impl Default for Preferences {
             strip_position: StripPosition::Pointer,
             column_header_style: ColumnHeaderStyle::OpenXplorer,
             column_title_line: true,
+            animate_menus: false,
             name_column_windows_width: false,
             shift_f10_classic: false,
             f6_like_windows: false,
@@ -1398,6 +1405,7 @@ impl Preferences {
         replace_if_some(&mut self.strip_position, update.strip_position);
         replace_if_some(&mut self.column_header_style, update.column_header_style);
         replace_if_some(&mut self.column_title_line, update.column_title_line);
+        replace_if_some(&mut self.animate_menus, update.animate_menus);
         replace_if_some(
             &mut self.name_column_windows_width,
             update.name_column_windows_width,
@@ -1616,6 +1624,8 @@ pub struct PreferencesUpdate {
     pub column_header_style: Option<ColumnHeaderStyle>,
     /// Whether a line runs under the Details view's column titles.
     pub column_title_line: Option<bool>,
+    /// See [`Preferences::animate_menus`].
+    pub animate_menus: Option<bool>,
     /// Whether the Name column starts at Windows' 256 pixels.
     pub name_column_windows_width: Option<bool>,
     /// Whether Shift+F10 opens the classic menu.
@@ -1895,6 +1905,7 @@ impl PreferencesUpdate {
             strip_position: text("menuStripPosition").and_then(StripPosition::from_key),
             column_header_style: text("columnHeaderStyle").and_then(ColumnHeaderStyle::from_key),
             column_title_line: flag("columnTitleLine"),
+            animate_menus: flag("animateMenus"),
             name_column_windows_width: flag("nameColumnWindowsWidth"),
             shift_f10_classic: flag("shiftF10Classic"),
             f6_like_windows: flag("f6LikeWindows"),

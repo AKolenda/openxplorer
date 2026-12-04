@@ -332,6 +332,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Show more items in the Sort and column menus",
         // New folder with selection and Add action… (OPS-052, CMD-024).
         "Commands from other Linux file managers",
+        // Menus that slide and fade in, off as in Windows 11 (LOOK-019).
+        "Animate menus when they open",
     ];
     for title in added_since {
         settings.row(title);

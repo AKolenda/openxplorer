@@ -470,7 +470,9 @@ pub(super) fn classic_application_items(facts: &ItemFacts) -> Vec<MenuEntry> {
 /// 11's compact menu has no Open with on a folder; the classic menu keeps
 /// it.
 fn compact_open_with(facts: &ItemFacts) -> Option<MenuEntry> {
-    (facts.shape != ItemShape::Folder).then(|| open_with_submenu(facts))
+    // Left out, not grayed, for several items, as Windows 11's menu has
+    // none for a multi-selection.
+    (facts.shape != ItemShape::Folder && facts.is_single).then(|| open_with_submenu(facts))
 }
 
 /// A file's "Open with" submenu, as Windows 11 lists it: each of its apps
@@ -504,7 +506,9 @@ pub(super) fn open_with_submenu(facts: &ItemFacts) -> MenuEntry {
 /// can share and on files only, as Windows offers it for what it can
 /// share. Its action decides when it is enabled.
 pub(super) fn share_item(facts: &ItemFacts) -> Option<MenuItem> {
-    (facts.can_share && facts.shape != ItemShape::Folder).then(|| {
+    // Not for a selection with a folder in it, as Windows 11's strip then
+    // has no Share.
+    (facts.can_share && facts.shape != ItemShape::Folder && !facts.send_to.has_folder).then(|| {
         item(
             ox_core::i18n::gettext_static("Share"),
             Icon::Share,
@@ -517,7 +521,8 @@ pub(super) fn share_item(facts: &ItemFacts) -> Option<MenuItem> {
 /// the computer's own, Bluetooth device and Mail recipient, where it has
 /// them; none on a folder or where the computer has neither.
 pub(super) fn share_with_item(facts: &ItemFacts) -> Option<MenuEntry> {
-    if facts.shape == ItemShape::Folder {
+    // None for a folder or a selection with one, as Windows 11 lists it.
+    if facts.shape == ItemShape::Folder || facts.send_to.has_folder {
         return None;
     }
     let mut entries: Vec<MenuEntry> = Vec::new();
@@ -667,7 +672,8 @@ fn compress_to_dialog_item(label: &str) -> MenuEntry {
     item(label, Icon::FolderZip, WindowAction::CompressTo).into()
 }
 
-/// "Compress to", Windows 11's submenu: ZIP File, 7z File and TAR File
+/// "Compress to…", Windows 11's submenu, its rows text alone: ZIP File,
+/// 7z File and TAR File
 /// (a plain TAR), as Windows 11 creates 7z and TAR archives besides ZIP,
 /// and Additional options, the app's Compress dialog, which also writes
 /// TAR.XZ.
@@ -678,23 +684,32 @@ fn compress_submenu() -> MenuEntry {
             Icon::FolderZip,
             WindowAction::CompressToZip,
         )
+        .without_glyph()
         .into(),
         item(
             ox_core::i18n::gettext_static("7z File"),
             Icon::FolderZip,
             WindowAction::CompressToSevenZip,
         )
+        .without_glyph()
         .into(),
         item(
             ox_core::i18n::gettext_static("TAR File"),
             Icon::FolderZip,
             WindowAction::CompressToTar,
         )
+        .without_glyph()
         .into(),
-        compress_to_dialog_item(ox_core::i18n::gettext_static("Additional options")),
+        item(
+            ox_core::i18n::gettext_static("Additional options"),
+            Icon::FolderZip,
+            WindowAction::CompressTo,
+        )
+        .without_glyph()
+        .into(),
     ];
     MenuItem::submenu(
-        ox_core::i18n::gettext_static("Compress to"),
+        ox_core::i18n::gettext_static("Compress to…"),
         Icon::FolderZip,
         WindowAction::CompressTo,
         entries,
@@ -1065,7 +1080,10 @@ pub(crate) fn compact_background_menu(steps: &UndoRedo, submenus: BackgroundSubm
         Icon::ClipboardPaste,
         WindowAction::Paste,
     )
-    .with_shortcut("Ctrl+V");
+    .with_shortcut("Ctrl+V")
+    // Windows 11 shows no strip on blank space while there is nothing to
+    // paste, rather than a grayed Paste.
+    .shown_while_enabled();
     ContextMenu {
         entries: grouped(vec![
             vec![view, sort, group],
@@ -2518,7 +2536,7 @@ mod tests {
                 "Share with",
                 "Open file location",
                 "Add to Favorites",
-                "Compress to",
+                "Compress to…",
                 "Copy as path",
                 "Properties",
                 "-",
@@ -2564,7 +2582,7 @@ mod tests {
                 "Open in new tab",
                 "Open in new window",
                 "Pin to Quick access",
-                "Compress to",
+                "Compress to…",
                 "Copy as path",
                 "Properties",
                 "-",
@@ -2604,7 +2622,7 @@ mod tests {
                 "Open",
                 "Open with…",
                 "Share with",
-                "Compress to",
+                "Compress to…",
                 "Copy as path",
                 "Properties",
                 "-",
@@ -2622,7 +2640,7 @@ mod tests {
         };
         assert_eq!(submenu("Share with"), ["Bluetooth device", "Mail recipient"]);
         assert_eq!(
-            submenu("Compress to"),
+            submenu("Compress to…"),
             ["ZIP File", "7z File", "TAR File", "Additional options"]
         );
         let several = ItemFacts {
@@ -2822,6 +2840,11 @@ mod tests {
             for style in [MenuStyle::Compact, MenuStyle::Classic] {
                 let menu = labels(&item_menu(&windows, style).entries);
                 for label in own {
+                    // The compact menu's "Compress to…" is Windows' own
+                    // submenu, not the app's dialog of that name.
+                    if style == MenuStyle::Compact && label == "Compress to…" {
+                        continue;
+                    }
                     assert!(
                         !menu.contains(&label.to_owned()),
                         "{style:?} leaves out {label}: {menu:?}"

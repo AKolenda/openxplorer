@@ -462,7 +462,7 @@ mod tests {
             "beginInSplitView": true, "offerSplitView": false, "tabSwitchesSplitPanes": true,
             "folderTree": {"shown": true, "showHidden": true},
             "absoluteDates": false, "perFolderViews": false, "selectionMarker": true,
-            "itemChecksOnCtrl": false, "expandableFolders": true, "compactView": true,
+            "itemChecksOnCtrl": false, "expandableFolders": true, "compactView": true, "animateMenus": true,
             "showExtensions": true, "previewPane": true, "openFoldersInOwnWindow": true,
             "singleClickOpen": true, "underlineTitlesAlways": true,
             "hideInfotips": true, "hideStatusBar": true, "hideTypeOverlay": true,

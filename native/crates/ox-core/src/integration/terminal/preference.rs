@@ -170,6 +170,47 @@ fn read_list(path: &Path) -> Option<Vec<String>> {
     Some(entries.collect())
 }
 
+/// The desktop entry IDs, without `.desktop`, that can name a terminal of
+/// `kind`, so its icon can be read from its desktop entry.
+const KNOWN_DESKTOP_ENTRIES: &[&str] = &[
+    "org.gnome.Terminal",
+    "gnome-terminal",
+    "org.gnome.Console",
+    "kgx",
+    "org.gnome.Ptyxis",
+    "ptyxis",
+    "xfce4-terminal",
+    "org.xfce.terminal",
+    "org.kde.konsole",
+    "konsole",
+    "kitty",
+    "com.mitchellh.ghostty",
+    "ghostty",
+    "Alacritty",
+    "alacritty",
+    "org.alacritty.Alacritty",
+    "org.wezfurlong.wezterm",
+    "wezterm",
+    "org.codeberg.dnkl.foot",
+    "foot",
+    "com.gexperts.Tilix",
+    "tilix",
+    "terminator",
+    "xterm",
+    "debian-xterm",
+    "uxterm",
+    "debian-uxterm",
+];
+
+/// The desktop entry IDs, with `.desktop`, that can name the terminal of
+/// `kind`, such as `org.kde.konsole.desktop` for Konsole.
+pub fn desktop_entries_of(kind: TerminalKind) -> impl Iterator<Item = String> {
+    KNOWN_DESKTOP_ENTRIES
+        .iter()
+        .filter(move |id| kind_of_desktop_entry(id) == Some(kind))
+        .map(|id| format!("{id}.desktop"))
+}
+
 /// The terminal a desktop entry ID names, such as
 /// `org.gnome.Terminal.desktop`.
 fn kind_of_desktop_entry(entry: &str) -> Option<TerminalKind> {

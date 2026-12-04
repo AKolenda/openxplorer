@@ -136,6 +136,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("addressHistoryButton", address_history_button, false, "Show the address bar's history button"),
     like_windows!("columnHeaderStyle", column_header_style, ColumnHeaderStyle::Windows, "Column header style"),
     like_windows!("columnTitleLine", column_title_line, false, "Show a line under column titles"),
+    like_windows!("animateMenus", animate_menus, false, "Animate menus when they open"),
     like_windows!("nameColumnWindowsWidth", name_column_windows_width, true, "Name column starts at Windows' width (256 px)"),
     like_windows!("detailsPaneOptionsMenu", details_pane_options_menu, false, "Details pane options menu"),
     like_windows!("lockEmblems", lock_emblems, false, "Mark items you can't change with a lock"),

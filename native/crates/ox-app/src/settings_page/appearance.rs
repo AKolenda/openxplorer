@@ -287,6 +287,13 @@ const SELECT_MATCHING_IN_MORE_MENU: RowText = RowText {
     keywords: "select items matching pattern wildcard more options menu command bar windows",
 };
 
+const ANIMATE_MENUS: RowText = RowText {
+    title: "Animate menus when they open",
+    description: "Menus slide and fade in as they open. Off, they appear at once, as in Windows 11 \
+                  File Explorer. The desktop's animations setting can also turn it off.",
+    keywords: "menu animation slide fade motion open reduced windows",
+};
+
 const COLUMN_TITLE_LINE: RowText = RowText {
     title: "Show a line under column titles",
     description: "In the details view, a thin line separates the column titles from the list. \
@@ -1364,6 +1371,19 @@ fn add_window_extras_rows(page: &SettingsPage, group: &SettingsGroup) {
     }
 }
 
+/// "Animate menus when they open", off by default, as Windows 11's menus
+/// just appear.
+fn animate_menus_row(page: &SettingsPage) -> SettingRow {
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.animate_menus,
+        write: |on| PreferencesUpdate {
+            animate_menus: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    switch_row(page, ANIMATE_MENUS, binding)
+}
+
 /// The compact view, the column header style and line, Name's width, the navigation pane's
 /// arrows, the app's extra navigation pane rows, the letters of mapped
 /// network folders, the Places button, the app's extra tab menu items, the
@@ -1383,6 +1403,7 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
         },
     };
     group.add_row(&switch_row(page, COLUMN_TITLE_LINE, binding));
+    group.add_row(&animate_menus_row(page));
     let name_width = SettingRow::new(NAME_COLUMN_WINDOWS_WIDTH);
     let switch = page.preference_switch(PreferenceBinding {
         read: |preferences| preferences.name_column_windows_width,

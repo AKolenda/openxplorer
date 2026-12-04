@@ -1050,7 +1050,7 @@ fn a_quick_access_tiles_menu_is_windows_11s() {
         "Open in new tab",
         "Open in new window",
         "Unpin from Quick access",
-        "Compress to",
+        "Compress to…",
         "Copy as path",
         "Properties",
         "Open in Terminal",

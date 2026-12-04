@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! How a menu opens: as Windows 11's menus do, it fades in while it slides
-//! a few pixels in from the edge nearest what it opens from (below its
-//! button or the pointer it slides down, above them up, beside its row
-//! sideways), in [`OPENING_MOTION`] on Fluent's fast-in curve (ui-spec.md
-//! M02, M07). The skin draws the motion (menus.css) as a CSS animation of
-//! the menu's contents, which GTK skips while the desktop turns animations
-//! off (`gtk-enable-animations`, ACC-010): the menu then shows at once.
+//! How a menu opens: at once by default, as Windows 11 File Explorer's
+//! menus appear (ui-spec.md M07). With Settings' "Animate menus when they
+//! open" (`animateMenus`, off in Pure Windows mode) it fades in while it
+//! slides a few pixels in from the edge nearest what it opens from (below
+//! its button or the pointer it slides down, above them up, beside its row
+//! sideways), in [`OPENING_MOTION`] on Fluent's fast-in curve (M02). The
+//! skin draws the motion (menus.css) as a CSS animation of the menu's
+//! contents. The desktop's animations setting (`gtk-enable-animations`,
+//! ACC-010) wins over the setting: while it is off the menu shows at once.
 //!
 //! GTK carries an animation on while its name stays, even across a hide
 //! and show it never restyled the menu in between, so each opening takes
@@ -144,11 +146,40 @@ impl MenuPopover {
             (first_class, second_class)
         };
         self.remove_css_class(other);
-        self.add_css_class(class);
+        let animates = self.animates_opening();
+        if animates {
+            self.add_css_class(class);
+        } else {
+            self.remove_css_class(class);
+        }
         imp.opening_since.set(Some(Instant::now()));
         imp.placed.set(false);
         self.set_slide(Slide::asked_for(self.position()));
-        self.keep_translucent_while_opening();
+        if animates {
+            self.keep_translucent_while_opening();
+        } else if let Some(timer) = imp.opaque_again.take() {
+            timer.remove();
+        }
+        if !animates {
+            if let Some(contents) = self.first_child() {
+                contents.set_opacity(1.0);
+            }
+        }
+    }
+
+    /// Whether the menu slides and fades in as it opens: the Settings
+    /// choice "Animate menus when they open" (off by default and in Pure
+    /// Windows mode, as Windows 11 File Explorer's menus just appear; a
+    /// menu outside a browser window, with no choice to read, does not)
+    /// and the desktop's animations setting, which turns it off whatever
+    /// Settings says.
+    fn animates_opening(&self) -> bool {
+        if !self.settings().is_gtk_enable_animations() {
+            return false;
+        }
+        self.root()
+            .and_downcast::<crate::window::BrowserWindow>()
+            .is_some_and(|window| window.context().settings_data().preferences.animate_menus)
     }
 
     /// Keeps the menu's contents from counting as opaque until it has

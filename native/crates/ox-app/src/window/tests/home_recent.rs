@@ -486,7 +486,7 @@ fn a_recent_text_files_menu_is_windows_11s() {
             "Open file location",
             "Remove from list",
             "Add to Favorites",
-            "Compress to",
+            "Compress to…",
             "Copy as path",
             "Properties",
             "-",
