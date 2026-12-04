@@ -676,8 +676,8 @@ const NO_NETWORK_DRIVE: &str = crate::i18n::message_id("No network drive is conn
 /// The More options ("…") menu, laid out as Windows 11 File Explorer's.
 ///
 /// In a folder: Undo and Redo while each can run, named plainly as
-/// Windows names them (the folder's own menu names the step); Pin to Quick access or Unpin from
-/// Quick access; Select all, Select none, Invert selection and the app's
+/// Windows names them (the folder's own menu names the step); Pin to Quick access, even in a
+/// pinned folder, as Windows' never offers Unpin there; Select all, Select none, Invert selection and the app's
 /// Select items matching… (unless the menus list Windows' commands only);
 /// then Properties, of the selection or the folder, and Options. In This PC and Network, in Windows' order: Add a
 /// network location (the connect dialog with a Type list, at a web
