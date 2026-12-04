@@ -745,8 +745,8 @@ impl CommandBar {
 
     /// While the pane is open, draws the Details glyph as Windows 11 does:
     /// the outline in the text colour and the divider and the pane filled
-    /// in the accent (`windows.readingpane`). Windows Explorer's own
-    /// picture, when its folder is chosen, has both colours already.
+    /// in the accent. Windows Explorer's own picture, when its folder is
+    /// chosen, has both colours already.
     fn draw_open_pane_in_two_tones(&self) {
         /// The pane inside the outline, divider included, in the 20-unit
         /// square of `panel_right_20_filled`.

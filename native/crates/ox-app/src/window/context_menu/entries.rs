@@ -198,19 +198,25 @@ fn for_one_item(item: MenuItem, facts: &ItemFacts, needs_writable: bool) -> Menu
     )
 }
 
-/// Open, the command Enter and a double-click run.
+/// Open, the command Enter and a double-click run. Only a folder's draws
+/// Windows Explorer's open folder picture.
 fn open_item(facts: &ItemFacts) -> MenuEntry {
-    item(
+    let open = item(
         ox_core::i18n::gettext_static("Open"),
         Icon::Folder,
         WindowAction::Open,
-    )
-    .with_shortcut("Enter")
-    .disabled_because(
-        facts.shape != ItemShape::Folder && facts.is_read_only,
-        ox_core::i18n::gettext_static(READ_ONLY_VERSION),
-    )
-    .into()
+    );
+    let open = if facts.shape == ItemShape::Folder {
+        open
+    } else {
+        open.without_action_picture()
+    };
+    open.with_shortcut("Enter")
+        .disabled_because(
+            facts.shape != ItemShape::Folder && facts.is_read_only,
+            ox_core::i18n::gettext_static(READ_ONLY_VERSION),
+        )
+        .into()
 }
 
 /// Mount disk image, for a local disk image where the tool is installed

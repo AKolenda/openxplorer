@@ -142,6 +142,11 @@ pub(in crate::window) struct MenuItem {
     /// Draws its glyph, small, in a legacy menu too, as Windows' window
     /// menu draws Restore, Minimize, Maximize and Close.
     pub legacy_glyph: bool,
+    /// Draws Windows Explorer's picture for its window action
+    /// ([`crate::icons::explorer_icons::action_file`]) where the user
+    /// chose that folder; off where the action's picture is another row's,
+    /// as on a file's Open.
+    pub action_picture: bool,
 }
 
 /// How a menu item's glyph is drawn: as the bundled file draws it, or
@@ -174,6 +179,7 @@ impl MenuItem {
             shows_glyph: true,
             access_key_at: None,
             legacy_glyph: false,
+            action_picture: true,
         }
     }
 
@@ -285,6 +291,15 @@ impl MenuItem {
     pub(in crate::window) fn with_legacy_glyph(self) -> Self {
         Self {
             legacy_glyph: true,
+            ..self
+        }
+    }
+
+    /// Draws its icon's picture, not its action's, from Windows Explorer's
+    /// icons folder ([`Self::action_picture`]).
+    pub(in crate::window) fn without_action_picture(self) -> Self {
+        Self {
+            action_picture: false,
             ..self
         }
     }
