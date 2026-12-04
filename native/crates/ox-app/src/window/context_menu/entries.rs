@@ -129,6 +129,17 @@ pub(crate) struct SendToDrive {
     pub(crate) is_network: bool,
 }
 
+/// A phone Send to can send files to: one paired with KDE Connect or
+/// GSConnect and connected now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SendToPhone {
+    /// The name the phone has there, such as `Pixel 8`.
+    pub(crate) label: String,
+    /// The target of Send to ▸ the phone
+    /// ([`ox_core::integration::Phone::target`]).
+    pub(crate) target: String,
+}
+
 /// What Send to offers beside Compressed (zipped) folder, which is always
 /// there (CMD-038): only what the computer has, as Windows lists only
 /// what is set up.
@@ -146,6 +157,9 @@ pub(crate) struct SendToTargets {
     pub(crate) documents: Option<String>,
     /// The desktop's Email portal can attach files.
     pub(crate) mail: bool,
+    /// The phones paired with KDE Connect or GSConnect and connected, while
+    /// the app's own commands are shown, as Windows' Send to lists none.
+    pub(crate) phones: Vec<SendToPhone>,
     /// The removable drives, then the saved network locations.
     pub(crate) drives: Vec<SendToDrive>,
     /// The selection holds a folder, which only files can be sent as.
@@ -180,6 +194,9 @@ const RESTORE_FIRST: &str = crate::i18n::message_id("Restore the item to compres
 
 /// Why Send to ▸ Bluetooth device is disabled for a folder.
 const BLUETOOTH_FILES_ONLY: &str = crate::i18n::message_id("Only files can be sent to a Bluetooth device.");
+
+/// Why Send to ▸ a phone is disabled for a folder.
+const PHONE_FILES_ONLY: &str = crate::i18n::message_id("Only files can be sent to a phone.");
 
 /// An item that runs `action`.
 fn item(label: &str, glyph: Icon, action: WindowAction) -> MenuItem {
@@ -518,8 +535,9 @@ pub(super) fn share_item(facts: &ItemFacts) -> Option<MenuItem> {
 }
 
 /// "Share with", Windows 11's submenu of the ways to share a file: here
-/// the computer's own, Bluetooth device and Mail recipient, where it has
-/// them; none on a folder or where the computer has neither.
+/// the computer's own, Bluetooth device, Mail recipient and the phones
+/// paired with KDE Connect or GSConnect, where it has them; none on a
+/// folder or where the computer has none of them.
 pub(super) fn share_with_item(facts: &ItemFacts) -> Option<MenuEntry> {
     // None for a folder or a selection with one, as Windows 11 lists it.
     if facts.shape == ItemShape::Folder || facts.send_to.has_folder {
@@ -546,6 +564,7 @@ pub(super) fn share_with_item(facts: &ItemFacts) -> Option<MenuEntry> {
             .into(),
         );
     }
+    entries.extend(facts.send_to.phones.iter().map(|phone| phone_item(phone).into()));
     if entries.is_empty() {
         return None;
     }
@@ -776,7 +795,9 @@ fn tool_items(facts: &ItemFacts) -> Vec<MenuEntry> {
 /// (create shortcut), Documents, Mail recipient, then each removable
 /// drive and saved network location as This PC names it. Bluetooth,
 /// Desktop, Documents and Mail recipient appear only where the computer
-/// has them; no other application adds entries. Documents and Mail
+/// has them; no other application adds entries. The app's own commands
+/// add each phone paired with KDE Connect or GSConnect after Mail
+/// recipient, as Windows 11 sends to a phone linked with Phone Link. Documents and Mail
 /// recipient show Fluent's colour art, as Windows shows colour glyphs;
 /// the others keep their glyphs, as Fluent has no colour art for them.
 pub(super) fn send_to_item(facts: &ItemFacts) -> MenuEntry {
@@ -845,6 +866,13 @@ pub(super) fn send_to_item(facts: &ItemFacts) -> MenuEntry {
             .into(),
         );
     }
+    for phone in &targets.phones {
+        let phone = phone_item(phone).disabled_because(
+            targets.has_folder,
+            ox_core::i18n::gettext_static(PHONE_FILES_ONLY),
+        );
+        entries.push(phone.into());
+    }
     for drive in &targets.drives {
         let glyph = if drive.is_network {
             Icon::Organization
@@ -861,6 +889,16 @@ pub(super) fn send_to_item(facts: &ItemFacts) -> MenuEntry {
         entries,
     )
     .into()
+}
+
+/// Send to ▸ `phone`, named as KDE Connect or GSConnect names it.
+fn phone_item(phone: &SendToPhone) -> MenuItem {
+    MenuItem::with_text_target(
+        &phone.label,
+        Icon::Phone,
+        WindowAction::SendToPhone,
+        &phone.target,
+    )
 }
 
 /// `item`, a destination Send to copies to, disabled with the reason
@@ -1837,6 +1875,10 @@ mod tests {
             desktop: true,
             documents: Some("file:///home/demo/Documents".to_owned()),
             mail: true,
+            phones: vec![SendToPhone {
+                label: "Pixel 8".to_owned(),
+                target: "kdeconnect:/modules/kdeconnect/devices/a1b2c3".to_owned(),
+            }],
             drives: vec![
                 SendToDrive {
                     label: "Holiday stick".to_owned(),
@@ -1893,6 +1935,7 @@ mod tests {
                 "Desktop (create shortcut)",
                 "Documents",
                 "Mail recipient",
+                "Pixel 8",
                 "Holiday stick",
                 "Backup (\\\\fileserver) (S:)",
                 "Media (M:)",
@@ -1915,6 +1958,10 @@ mod tests {
                 (WindowAction::SendToDesktop.into(), None),
                 (WindowAction::SendTo.into(), text("file:///home/demo/Documents")),
                 (WindowAction::Share.into(), None),
+                (
+                    WindowAction::SendToPhone.into(),
+                    text("kdeconnect:/modules/kdeconnect/devices/a1b2c3"),
+                ),
                 (WindowAction::SendTo.into(), text("file:///media/demo/HOLIDAY")),
                 (WindowAction::SendTo.into(), text("smb://fileserver/backup")),
                 (WindowAction::SendTo.into(), text("smb://studio-nas/media")),
@@ -1966,8 +2013,8 @@ mod tests {
         assert_eq!(labels(&send_to.submenu), ["Compressed (zipped) folder"]);
     }
 
-    /// Entries that cannot run are disabled and say why: Bluetooth for a
-    /// folder, Desktop (create shortcut) in a previous version.
+    /// Entries that cannot run are disabled and say why: Bluetooth and a
+    /// phone for a folder, Desktop (create shortcut) in a previous version.
     ///
     /// parity: CMD-038, CMD-031
     #[test]
@@ -1993,7 +2040,10 @@ mod tests {
 
         assert_eq!(
             reasons(&with_folder),
-            [("Bluetooth device".to_owned(), Some(BLUETOOTH_FILES_ONLY)),]
+            [
+                ("Bluetooth device".to_owned(), Some(BLUETOOTH_FILES_ONLY)),
+                ("Pixel 8".to_owned(), Some(PHONE_FILES_ONLY)),
+            ]
         );
         assert_eq!(
             reasons(&in_version),
@@ -2608,6 +2658,10 @@ mod tests {
             send_to: SendToTargets {
                 bluetooth: true,
                 mail: true,
+                phones: vec![SendToPhone {
+                    label: "Pixel 8".to_owned(),
+                    target: "gsconnect:/org/gnome/Shell/Extensions/GSConnect/Device/a1b2c3".to_owned(),
+                }],
                 ..SendToTargets::default()
             },
             ..file()
@@ -2638,7 +2692,10 @@ mod tests {
                 })
                 .expect("the submenu is listed")
         };
-        assert_eq!(submenu("Share with"), ["Bluetooth device", "Mail recipient"]);
+        assert_eq!(
+            submenu("Share with"),
+            ["Bluetooth device", "Mail recipient", "Pixel 8"]
+        );
         assert_eq!(
             submenu("Compress to…"),
             ["ZIP File", "7z File", "TAR File", "Additional options"]

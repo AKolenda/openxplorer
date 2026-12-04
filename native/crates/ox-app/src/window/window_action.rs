@@ -561,6 +561,10 @@ pub(crate) enum WindowAction {
     /// Send to ▸ Bluetooth device: the desktop's Bluetooth sender with the
     /// selected files.
     SendToBluetooth,
+    /// Send to ▸ a phone paired with KDE Connect or GSConnect, with its
+    /// target ([`ox_core::integration::Phone::target`]): the selected
+    /// files to that phone.
+    SendToPhone,
     /// Open with…: the Open with dialog for the one selected item, or the
     /// folder.
     OpenWith,
@@ -825,6 +829,7 @@ impl WindowAction {
             WindowAction::SendToDesktop => "send-to-desktop",
             WindowAction::CreateShortcut => "create-shortcut",
             WindowAction::SendToBluetooth => "send-to-bluetooth",
+            WindowAction::SendToPhone => "send-to-phone",
             WindowAction::OpenWith => "open-with",
             WindowAction::ChangeApp => "change-app",
             WindowAction::OpenWithOf => "open-with-of",
