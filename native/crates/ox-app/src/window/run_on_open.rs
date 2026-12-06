@@ -43,20 +43,15 @@ impl BrowserWindow {
     /// anything else opens.
     pub(super) async fn run_or_open(&self, entry: &Entry) -> RunChoice {
         let preferences = self.context().settings_data().preferences;
-        if preferences.run_installed_launchers {
-            if let Some(launcher) = query_program(entry)
-                .await
-                .filter(|program| program.kind == ProgramKind::Launcher)
-            {
-                return RunChoice::Run(launcher);
-            }
-        }
-        let Some(program) = query_program(entry)
-            .await
-            .filter(|program| asks_to_run(program.kind, preferences.ask_to_run_programs))
-        else {
+        let Some(program) = query_program(entry).await else {
             return RunChoice::Open;
         };
+        if preferences.run_installed_launchers && program.kind == ProgramKind::Launcher {
+            return RunChoice::Run(program);
+        }
+        if !asks_to_run(program.kind, preferences.ask_to_run_programs) {
+            return RunChoice::Open;
+        }
         let message = ox_core::i18n::format_message(
             "“{name}” is a program or script. Run it, or open it in its application?",
             &[("name", &program.name)],
