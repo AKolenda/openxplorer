@@ -10,8 +10,10 @@
 //! shortcut) makes Windows-named shortcuts with ox-core's
 //! [`ox_core::ops::create_shortcuts`], undone by moving them to the Trash; Bluetooth
 //! device hands the files to the desktop's Bluetooth sender, which asks
-//! for the device. Only what the computer has is offered
-//! ([`BrowserWindow::send_to_targets`]).
+//! for the device; a phone paired with KDE Connect or GSConnect gets the
+//! files from that service, which shows the transfer
+//! ([`ox_core::integration::send_to_phone`]). Only what the computer has
+//! is offered ([`BrowserWindow::send_to_targets`]).
 //!
 //! The classic menu's Create shortcut (CMD-040) runs here too, as Windows
 //! makes it: a shortcut to each selected item beside it, selected
@@ -25,7 +27,9 @@ use std::path::{Path, PathBuf};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
-use ox_core::integration::{BluetoothSender, ExecutableSearch, Sandbox};
+use ox_core::integration::{
+    host_sees_path, send_to_phone, BluetoothSender, ExecutableSearch, Phone, PhoneError, Sandbox,
+};
 use ox_core::location::same_location;
 use ox_core::network::local_path;
 use ox_core::ops::LinkRequest;
@@ -33,7 +37,7 @@ use ox_core::places::KnownFolder;
 use ox_core::transfer::TransferMode;
 
 use super::actions::{plain_action, text_action};
-use super::context_menu::{SendToDrive, SendToTargets};
+use super::context_menu::{SendToDrive, SendToPhone, SendToTargets};
 use super::file_ops::{IncomingItems, MAX_JOBS};
 use super::window_action::WindowAction;
 use super::{BrowserWindow, ButtonStyle};
@@ -44,6 +48,11 @@ use crate::volumes::{VolumeKind, VolumeState};
 /// computer or a mounted share.
 const NOT_SENDABLE: &str =
     crate::i18n::message_id("Only files on this computer or on a mounted share can be sent by Bluetooth.");
+
+/// Why a phone got nothing: KDE Connect and GSConnect need files on this
+/// computer or a mounted share.
+const PHONE_NOT_SENDABLE: &str =
+    crate::i18n::message_id("Only files on this computer or on a mounted share can be sent to a phone.");
 
 /// Why a copy or a shortcut waits: the window's operations leave no room.
 const WAIT_FOR_OPERATION: &str = crate::i18n::message_id("Wait for the running file operation to finish.");
@@ -123,12 +132,14 @@ impl BrowserWindow {
                 glib::spawn_future_local(async move { window.send_to_desktop().await });
             }),
             plain_action(WindowAction::SendToBluetooth, BrowserWindow::send_to_bluetooth),
+            text_action(WindowAction::SendToPhone, BrowserWindow::send_to_phone),
             plain_action(WindowAction::CreateShortcut, |window| {
                 let window = window.clone();
                 glib::spawn_future_local(async move { window.create_shortcuts_here().await });
             }),
         ]);
         self.update_send_to_actions();
+        self.context().follow_phones();
     }
 
     /// Enables Send to and its entries while something is selected: items
@@ -139,6 +150,7 @@ impl BrowserWindow {
             WindowAction::SendTo,
             WindowAction::SendToDesktop,
             WindowAction::SendToBluetooth,
+            WindowAction::SendToPhone,
             WindowAction::CreateShortcut,
         ] {
             self.set_action_enabled(action, selected);
@@ -147,8 +159,9 @@ impl BrowserWindow {
 
     /// Where Send to can send the selection now: the Bluetooth sender, the
     /// Desktop and Documents folders and the Email portal where the
-    /// desktop has them, then the removable drives and the saved network
-    /// locations, named as This PC names them. Fixed disks are not
+    /// desktop has them, the phones of KDE Connect and GSConnect while the
+    /// app's own commands are shown, then the removable drives and the
+    /// saved network locations, named as This PC names them. Fixed disks are not
     /// offered, as Windows offers none.
     pub(super) fn send_to_targets(&self) -> SendToTargets {
         let places = self.places();
@@ -190,6 +203,7 @@ impl BrowserWindow {
             desktop: known(KnownFolder::Desktop).is_some(),
             documents: known(KnownFolder::Documents),
             mail: self.share_portal().is_some(),
+            phones: self.send_to_phones(),
             drives: removable.chain(network).collect(),
             has_folder: items.iter().any(|item| item.entry().is_dir),
             copy_refusal,
@@ -345,6 +359,71 @@ impl BrowserWindow {
         let answer = dialog.next_response().await;
         dialog.finish();
         answer == Some(yes)
+    }
+
+    /// The phones Send to offers: none where the app shows only Windows'
+    /// commands, as Windows' Send to lists no phone.
+    fn send_to_phones(&self) -> Vec<SendToPhone> {
+        if !self.own_menu_commands() || self.is_picking() {
+            return Vec::new();
+        }
+        self.context()
+            .phones()
+            .into_iter()
+            .map(|phone| SendToPhone {
+                target: phone.target(),
+                label: phone.name,
+            })
+            .collect()
+    }
+
+    /// Send to ▸ a phone: hands the selected files to KDE Connect or
+    /// GSConnect, which sends them to the phone that `target` names
+    /// ([`Phone::target`]) and shows the transfer.
+    fn send_to_phone(&self, target: &str) {
+        let Some((service, path)) = Phone::from_target(target) else {
+            return;
+        };
+        // A row selected on Home stands for its file (HOME-036).
+        if self.selected_home_file().is_none() {
+            let items = self.folder_pane().model().selected_items();
+            if items.is_empty() || items.iter().any(|item| item.entry().is_dir) {
+                return;
+            }
+        }
+        let uris = self.selected_uris();
+        let window = self.downgrade();
+        glib::spawn_future_local(async move {
+            // A share's mount path may take a moment to find. The service
+            // runs on the host, so a file only the sandbox has is refused.
+            let sandbox = Sandbox::detect();
+            let files = gio::spawn_blocking(move || {
+                uris.iter()
+                    .map(|uri| local_path(uri).filter(|file| host_sees_path(sandbox, file)))
+                    .collect::<Option<Vec<PathBuf>>>()
+            })
+            .await;
+            let refusal = match files {
+                Ok(Some(files)) => {
+                    let uris: Vec<String> = files
+                        .iter()
+                        .map(|file| gio::File::for_path(file).uri().into())
+                        .collect();
+                    let sent = match gio::bus_get_future(gio::BusType::Session).await {
+                        Ok(connection) => send_to_phone(&connection, service, &path, &uris).await,
+                        Err(error) => Err(PhoneError::Unavailable(error)),
+                    };
+                    match sent {
+                        Ok(()) => return,
+                        Err(error) => error.to_string(),
+                    }
+                }
+                _ => ox_core::i18n::gettext_static(PHONE_NOT_SENDABLE).to_owned(),
+            };
+            if let Some(window) = window.upgrade() {
+                window.show_message(&refusal);
+            }
+        });
     }
 
     /// Send to ▸ Bluetooth device: starts the desktop's Bluetooth sender

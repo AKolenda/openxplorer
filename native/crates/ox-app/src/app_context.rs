@@ -27,6 +27,7 @@ mod external_open;
 mod file_operations;
 mod known_folders;
 mod network_places;
+mod phones;
 mod previous_versions;
 mod recent_privacy;
 mod saved_searches;
@@ -172,6 +173,9 @@ mod imp {
         /// a clipboard manager that puts the cut back offers no cut
         /// (CLIP-008).
         pub(super) moved_cut: RefCell<super::clipboard_keeper::MovedCut>,
+        /// The phones paired with KDE Connect or GSConnect, followed once
+        /// the first window opens.
+        pub(super) phone_links: super::phones::PhoneLinksCell,
         /// GNOME's privacy settings, which say what may be remembered of
         /// the files opened, when the desktop has them.
         pub(super) privacy: RefCell<Option<gtk::gio::Settings>>,
