@@ -81,7 +81,8 @@ and does not "improve" them away.
    - Running programs and scripts (`askToRunPrograms`) is not set: Windows
      runs a program or script on a double-click, which OpenXplorer does not do
      by default for safety, so Pure Windows mode leaves the setting as the user
-     chose it (the owner's decision, 2026-12-01).
+     chose it (the owner's decision, 2026-12-01). A binary or AppImage asks
+     "Run this program?" whatever the setting, and never runs without Run.
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).

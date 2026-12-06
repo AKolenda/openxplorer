@@ -366,10 +366,11 @@ fn enter_on_several_items_opens_each_and_asks_for_many() {
     assert_eq!(test.context.recorded_launches().len(), 14, "nothing more opened");
 }
 
-/// An executable script opens in its application; with "Ask whether to
-/// run programs and scripts" on, opening it asks first: Open opens it
-/// without running it, Cancel does nothing and Run runs it. An executable
-/// text file is not a program and opens without asking.
+/// An executable script opens in its application; with "Running
+/// programs and scripts" on, opening it asks first: Open opens it
+/// without running it, Cancel does nothing and Run runs it. A binary asks
+/// with the setting off too, as no application opens one (#484). An
+/// executable text file is not a program and opens without asking.
 ///
 /// parity: OPEN-008
 #[gtk::test]
@@ -380,6 +381,9 @@ fn opening_a_script_asks_to_run_it_only_when_the_settings_say_so() {
     let script = fixture.path("tidy.sh");
     fs::write(&script, "#!/bin/sh\ntouch ran\n").expect("fixture script");
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
+    let tool = fixture.path("tool");
+    fs::copy("/usr/bin/true", &tool).expect("the test system has true");
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).expect("executable");
     let test = TestWindow::open(&fixture.uri());
     test.context.record_runs();
 
@@ -387,6 +391,16 @@ fn opening_a_script_asks_to_run_it_only_when_the_settings_say_so() {
     wait_until("the script to open", || {
         test.context.recorded_launches().len() == 1
     });
+
+    test.window.activate_item(test.position_of("tool"));
+    let dialog = open_dialog(&test);
+    assert_eq!(dialog.title_text(), "Run this program?");
+    assert_eq!(dialog.button_labels(), ["Cancel", "Open", "Run"]);
+    dialog.press("Run");
+    wait_until("the binary to run", || !test.context.recorded_runs().is_empty());
+    assert_eq!(test.context.recorded_runs(), [fixture.uri_of("tool")]);
+    assert_eq!(test.context.recorded_launches().len(), 1, "Run does not open it");
+    test.context.record_runs();
 
     let update = PreferencesUpdate {
         ask_to_run_programs: Some(true),

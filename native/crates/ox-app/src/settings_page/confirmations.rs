@@ -44,7 +44,8 @@ const CONFIRM_CLOSE_TABS: RowText = RowText {
 
 const ASK_TO_RUN: RowText = RowText {
     title: "Running programs and scripts",
-    description: "Off: opening one shows it in its viewer or editor, and nothing runs.",
+    description: "Off: opening a script shows it in its editor, and nothing runs. \
+                  Programs and AppImages always ask.",
     keywords: "ask whether to run programs and scripts confirm execute run program script \
                executable launcher open",
 };
