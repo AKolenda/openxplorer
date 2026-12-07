@@ -29,8 +29,8 @@ const REPORT_INTERVAL: Duration = Duration::from_millis(100);
 pub(crate) type DeletionReport = Box<dyn FnMut(u64, u64) + Send>;
 
 /// What a counted deletion has reached.
-struct Reached {
-    /// The items reached so far, the selected one included.
+struct Deletion {
+    /// The items the deletion has reached, the selected one included.
     removed: u64,
     /// When the last report went out.
     reported: Option<Instant>,
@@ -39,8 +39,8 @@ struct Reached {
 
 /// Permanently deletes the item `source`, which `selected` described when
 /// the user selected it, as [`Node::delete_selected_tree`] does, and calls
-/// `report(removed, below)` as it goes: `removed` items reached out of the
-/// selected item and the `below` items counted inside it. Returns `below`,
+/// `report(done, below)` as it goes: `done` items of the selected item and
+/// the `below` items counted inside it. Returns `below`,
 /// 0 for anything but a folder or where the backend does not count,
 /// alongside the deletion's outcome. `report` is dropped before this
 /// returns.
@@ -60,7 +60,7 @@ pub(crate) fn delete_counting(
         return (0, source.delete_selected_tree(selected, cancel, guard.as_deref()));
     }
     report(0, below);
-    let reached = Mutex::new(Reached {
+    let reached = Mutex::new(Deletion {
         removed: 0,
         reported: None,
         report,
@@ -77,8 +77,12 @@ pub(crate) fn delete_counting(
             .is_none_or(|last| now.duration_since(last) >= REPORT_INTERVAL);
         if due {
             reached.reported = Some(now);
-            let removed = reached.removed;
-            (reached.report)(removed, below);
+            // An item is done once the deletion has moved on to the next:
+            // the last one is left to the run's own final report, so the
+            // count never says all are gone while one is still going, not
+            // even for items that appeared after the count.
+            let done = (reached.removed - 1).min(below);
+            (reached.report)(done, below);
         }
         Ok(())
     };

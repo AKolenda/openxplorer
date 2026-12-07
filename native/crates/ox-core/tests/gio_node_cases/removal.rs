@@ -188,7 +188,7 @@ fn a_deleted_folder_counts_down_the_items_inside_it() {
     let seen = Arc::clone(&counts);
     let mut engine = gio_engine().with_progress(move |progress| {
         if let Some(items) = progress.items {
-            seen.lock().expect("the counts").push((items, progress.fraction));
+            seen.lock().expect("the counts").push(items);
         }
     });
 
@@ -198,25 +198,24 @@ fn a_deleted_folder_counts_down_the_items_inside_it() {
 
     assert_eq!(result.done.len(), 1);
     assert!(!source.exists());
-    let counts = counts.lock().expect("the counts");
-    let items: Vec<ItemCount> = counts.iter().map(|(items, _)| *items).collect();
+    let items: Vec<ItemCount> = counts.lock().expect("the counts").clone();
     let count = |done, total| ItemCount { done, total };
     assert_eq!(
         items.first(),
         Some(&count(0, 1)),
         "the selected folder is announced"
     );
-    assert!(
-        items.contains(&count(0, 5)),
-        "the folder and the four items inside it are counted first: {items:?}"
+    assert_eq!(
+        items.get(1),
+        Some(&count(0, 5)),
+        "the folder and the four items inside it are counted before any goes"
     );
-    let first_removed = counts.iter().find(|(items, _)| *items == count(1, 5));
-    let first_removed = first_removed.expect("the first item reached is reported");
+    let (last, before) = items.split_last().expect("reports");
+    assert_eq!(*last, count(5, 5), "every item is done at the end");
     assert!(
-        (first_removed.1 - 0.2).abs() < f64::EPSILON,
-        "the bar moves with the items"
+        before[1..].iter().all(|items| items.total == 5 && items.done < 5),
+        "no report says every item is gone before the deletion ended: {items:?}"
     );
-    assert_eq!(items.last(), Some(&count(5, 5)), "every item is done at the end");
 }
 
 /// parity: XFER-015, XFER-020

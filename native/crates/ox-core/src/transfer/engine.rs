@@ -516,6 +516,11 @@ impl TransferEngine {
         };
         let mut state = RunState::default();
         self.deleted_below = 0;
+        if matches!(batch.action, ItemAction::Remove(_)) {
+            // A copy's totals are not this run's: they would replace the
+            // items it counts (`Accounting::account`).
+            self.report_batch_size(None);
+        }
         // The drive written to, which may be pulled out while the run goes
         // on (see `gone_drive`).
         self.failures
