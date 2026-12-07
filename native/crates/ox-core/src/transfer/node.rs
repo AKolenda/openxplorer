@@ -299,6 +299,15 @@ pub trait Node: Send + Sync {
         self.delete_tree_of_kind(selected.kind, cancel, guard)
     }
 
+    /// How many items a permanent delete of this folder removes below it,
+    /// links not followed and never entered, so the progress window counts
+    /// them down as Windows' "Discovering items" lets it (OPS-021). `None`
+    /// where the backend does not count, or could not finish counting: the
+    /// run then counts only the selected items.
+    fn count_tree(&self, _cancel: &Cancellation) -> Option<u64> {
+        None
+    }
+
     /// Removes this staging tree, which the engine created. `created` is
     /// the identity recorded right after the engine made it, when the
     /// backend has one.

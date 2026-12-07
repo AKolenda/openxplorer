@@ -66,6 +66,19 @@ impl GioNode {
             None => remote_delete::delete_tree(&self.file, kind, cancel, guard),
         }
     }
+
+    /// How many items a permanent delete of this folder removes below it,
+    /// for the progress window (OPS-021): one listing per folder, links
+    /// and other items never entered. `None` under `admin://`, whose
+    /// helper deletes a folder whole without reporting its items, and when
+    /// a listing fails or the user cancels, which the deletion then meets
+    /// itself.
+    pub(super) fn count_items_below(&self, cancel: &Cancellation) -> Option<u64> {
+        if self.file.has_uri_scheme("admin") {
+            return None;
+        }
+        remote_delete::count_below(&self.file, cancel, 0).ok()
+    }
 }
 
 /// Maps a failed move to the Trash. A location without a Trash gets the
