@@ -69,6 +69,7 @@ mod commit;
 mod conflicts;
 mod containment;
 mod copy;
+mod deletion_progress;
 mod engine;
 mod error;
 mod gone_drive;

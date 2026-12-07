@@ -293,6 +293,10 @@ impl Node for GioNode {
         self.delete_item_tree(Some(selected.kind), selected.identity, cancel, guard)
     }
 
+    fn count_tree(&self, cancel: &Cancellation) -> Option<u64> {
+        self.count_items_below(cancel)
+    }
+
     fn delete_staging(&self, created: Option<ItemIdentity>) -> Result<(), TransferError> {
         // Remote staging can only be removed by path, as in the Python app.
         match self.local_path() {

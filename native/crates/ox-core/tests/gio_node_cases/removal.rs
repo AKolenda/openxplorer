@@ -8,11 +8,11 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use gio::prelude::VfsExt;
 use ox_core::gio_node::GioNode;
-use ox_core::transfer::{Cancellation, Node, Operation, TransferError};
+use ox_core::transfer::{Cancellation, ItemCount, Node, Operation, TransferError};
 
 use super::shared::{gio_engine, temporary_folder};
 use super::{node, LinkedFolder};
@@ -168,6 +168,55 @@ fn an_ancestor_swapped_for_a_symlink_cannot_redirect_recursive_deletion() {
             b"must also survive"
         );
     }
+}
+
+/// A folder deleted permanently is counted first and its items counted
+/// down as they go, as Windows' progress window does, instead of standing
+/// at 0% until the whole tree is gone: a folder of thousands of files on a
+/// share is one selected item.
+///
+/// parity: OPS-021, XFER-015
+#[test]
+fn a_deleted_folder_counts_down_the_items_inside_it() {
+    let root = temporary_folder();
+    let source = root.path().join("source");
+    fs::create_dir_all(source.join("nested")).expect("the fixture folders are created");
+    for file in ["nested/a", "nested/b", "c"] {
+        fs::write(source.join(file), b"delete me").expect("the fixture file is written");
+    }
+    let counts = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&counts);
+    let mut engine = gio_engine().with_progress(move |progress| {
+        if let Some(items) = progress.items {
+            seen.lock().expect("the counts").push((items, progress.fraction));
+        }
+    });
+
+    let result = engine
+        .run(Operation::Delete, &[node(&source).uri()], &Cancellation::new())
+        .expect("the engine accepts the request");
+
+    assert_eq!(result.done.len(), 1);
+    assert!(!source.exists());
+    let counts = counts.lock().expect("the counts");
+    let items: Vec<ItemCount> = counts.iter().map(|(items, _)| *items).collect();
+    let count = |done, total| ItemCount { done, total };
+    assert_eq!(
+        items.first(),
+        Some(&count(0, 1)),
+        "the selected folder is announced"
+    );
+    assert!(
+        items.contains(&count(0, 5)),
+        "the folder and the four items inside it are counted first: {items:?}"
+    );
+    let first_removed = counts.iter().find(|(items, _)| *items == count(1, 5));
+    let first_removed = first_removed.expect("the first item reached is reported");
+    assert!(
+        (first_removed.1 - 0.2).abs() < f64::EPSILON,
+        "the bar moves with the items"
+    );
+    assert_eq!(items.last(), Some(&count(5, 5)), "every item is done at the end");
 }
 
 /// parity: XFER-015, XFER-020
