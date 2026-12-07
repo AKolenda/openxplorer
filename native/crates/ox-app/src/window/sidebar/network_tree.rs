@@ -21,7 +21,7 @@
 use gtk::glib;
 use ox_core::location::{is_smb_server, location_kind, same_location, split_location, LocationKind};
 use ox_core::network::{computer_key_of, DiscoveredComputer};
-use ox_core::places::NetworkLocation;
+use ox_core::places::{NetworkKind, NetworkLocation};
 
 use crate::icons::Art;
 
@@ -85,9 +85,12 @@ pub(in crate::window) struct NetworkTreeSources<'a> {
 }
 
 /// Whether `location` is listed under This PC: a saved network location,
-/// or a share mapped to a drive letter, as Windows lists mapped drives.
+/// a share mapped to a drive letter, as Windows lists mapped drives, or a
+/// share the kernel mounted at a folder (a CIFS or SMB3 mount in
+/// `/etc/fstab`), which Windows would show as a mapped drive and which has
+/// no computer to be listed under.
 pub(in crate::window) fn is_this_pc_location(location: &NetworkLocation) -> bool {
-    location.is_saved || names_a_drive_letter(&location.label)
+    location.is_saved || location.kind == NetworkKind::Mount || names_a_drive_letter(&location.label)
 }
 
 /// Whether `label` ends in a drive letter in brackets, such as "(Z:)".

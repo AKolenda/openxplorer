@@ -1065,5 +1065,12 @@ mod tests {
             !labels(&entries).contains(&"Music"),
             "a hidden standard folder stays hidden"
         );
+        let mount = entries.iter().find(|entry| entry.label == "nas");
+        let mount = mount.expect("the CIFS mount has a row");
+        assert_eq!(
+            mount.section,
+            Section::ThisPc,
+            "a share the kernel mounted at a folder is listed under This PC, as a mapped drive is"
+        );
     }
 }
