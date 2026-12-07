@@ -408,10 +408,13 @@ impl BrowserWindow {
             }
         };
         spawn_program(&command, &folder, sandbox).map_err(|error| error.to_string())?;
-        self.show_info(&ox_core::i18n::format_message(
-            "Opened {len} item(s) with {name}.",
-            &[("len", &items.len().to_string()), ("name", &program.name)],
-        ));
+        // A program opened on its own was given no items to count.
+        if !items.is_empty() {
+            self.show_info(&ox_core::i18n::format_message(
+                "Opened {len} item(s) with {name}.",
+                &[("len", &items.len().to_string()), ("name", &program.name)],
+            ));
+        }
         Ok(())
     }
 }
