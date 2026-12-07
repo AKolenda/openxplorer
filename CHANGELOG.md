@@ -1,3 +1,33 @@
+# 2.0.30 — 2026-12-07
+
+Permanently deleting a folder, as on a network share, counts down the items inside it instead of standing at 0% until it is gone. Shares the kernel mounted at a folder (CIFS in /etc/fstab) are listed under This PC again, a selection band in Details selects only the rows it touches, a program or AppImage you may execute asks whether to run it instead of offering Open with, files can be sent to a phone paired with KDE Connect or GSConnect, and menus open at once by default with Windows 11's compact and Compress to menus.
+
+## What's Changed
+* fix(status-bar): Write the status bar's text and dividers in the text color by @addition-official in https://github.com/AKolenda/openxplorer/pull/488
+* fix(address-bar): Draw a gray clear X, size the search box as Windows does and end the crumbs with a chevron by @addition-official in https://github.com/AKolenda/openxplorer/pull/485
+* fix(icons): Take each command's picture from Windows Explorer's own command-to-file table by @addition-official in https://github.com/AKolenda/openxplorer/pull/487
+* fix(command-bar): Always offer Pin to Quick access in See more by @addition-official in https://github.com/AKolenda/openxplorer/pull/489
+* fix(menus): Show menus at once and match Windows 11's compact and Compress to menus by @addition-official in https://github.com/AKolenda/openxplorer/pull/486
+* feat(send-to): Send files to a phone paired with KDE Connect or GSConnect by @AKolenda in https://github.com/AKolenda/openxplorer/pull/491
+* fix(opening): Ask to run an executable or AppImage instead of offering Open with by @AKolenda in https://github.com/AKolenda/openxplorer/pull/498
+* fix(selection,sidebar): Select only rows a band touches and list kernel CIFS mounts again by @AKolenda in https://github.com/AKolenda/openxplorer/pull/500
+* fix(delete): Count down the items inside a folder deleted permanently by @AKolenda in https://github.com/AKolenda/openxplorer/pull/502
+
+## Packages
+Download them from the assets below.
+
+| Package | For |
+| --- | --- |
+| `openxplorer_2.0.30_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.0.30-1.fc*.x86_64.rpm` | Fedora |
+| `openxplorer-2.0.30-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.0.30-1-x86_64.pkg.tar.zst` | Arch Linux |
+| `io.winspace.Development.flatpak` | Any distribution with Flatpak |
+| `openxplorer-2.0.30-source.zip` | Corresponding source (AGPL-3.0-only) |
+| `SHA256SUMS` | Checksums of every file above |
+
+**Full Changelog**: https://github.com/AKolenda/openxplorer/compare/v2.0.29...v2.0.30
+
 # 2.0.29 — 2026-12-04
 
 The "Behave like Windows Explorer" switch is now Pure Windows mode: it sets every setting that has a Windows value, and through new settings leaves out the menu commands, keyboard shortcuts, View and Sort extras and window extras that Windows 11 File Explorer doesn't have. The navigation pane expands drives, shares and folders as a tree, This PC offers every view, sort and grouping, Home has Filter, windows are titled with Windows' hyphen, the first window no longer waits for the volume monitor after login, and submenus work on Hyprland.

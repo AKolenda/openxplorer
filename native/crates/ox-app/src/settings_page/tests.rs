@@ -1463,8 +1463,11 @@ fn folder_views_rows_follow_hidden_files_and_extensions_and_open_folder_options(
         saved.show_hidden && saved.show_extensions
     });
     let window = &settings.test.window;
+    // Both actions must have followed before they are toggled below, or a
+    // toggle could start from the old state and go the wrong way.
+    let state = |name: &str| window.lookup_action(name).and_then(|action| action.state());
     wait_until("the window to follow", || {
-        window.lookup_action("hidden").and_then(|action| action.state()) == Some(true.to_variant())
+        state("hidden") == Some(true.to_variant()) && state("file-name-extensions") == Some(true.to_variant())
     });
 
     // Ctrl+H and View > Show > File name extensions, elsewhere.
