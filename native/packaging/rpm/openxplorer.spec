@@ -21,7 +21,7 @@
 %global debug_package %{nil}
 
 Name:           %{package_name}
-Version:        2.0.29
+Version:        2.0.30
 Release:        1%{?dist}
 Summary:        %{summary_text}
 # The program is AGPL-3.0-only; the Rust crates compiled into it are MIT,
@@ -145,6 +145,14 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 %endif
 
 %changelog
+* Mon Dec 07 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.0.30-1
+- OpenXplorer 2.0.30: permanently deleting a folder counts down the items
+  inside it instead of standing at 0%; kernel CIFS mounts are listed under
+  This PC again; a selection band in Details selects only the rows it
+  touches; an executable or AppImage asks to run instead of offering Open
+  with; files can be sent to a phone paired with KDE Connect or GSConnect;
+  and menus open at once, with Windows 11's compact and Compress to menus.
+
 * Fri Dec 04 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.0.29-1
 - OpenXplorer 2.0.29: "Behave like Windows Explorer" is now Pure Windows
   mode, sets every setting that has a Windows value and can leave out the
