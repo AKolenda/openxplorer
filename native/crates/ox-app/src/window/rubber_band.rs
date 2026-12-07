@@ -8,7 +8,9 @@
 //! handling: a plain band selects exactly the items it touches, Shift adds
 //! them to the selection the band started from, and Ctrl toggles them. The
 //! view scrolls when the pointer nears its edge, and in the details view the
-//! band takes whole rows. GTK 4.14's own band applies only when it ends and
+//! band takes a row once it touches any of its columns, as Windows 11's
+//! full-row select does, but not from the empty space past the last
+//! column. GTK 4.14's own band applies only when it ends and
 //! adds with Ctrl, so the window draws its own: [`banded_selection`] is the
 //! rule, the drag gesture feeds it, and the folder pane draws the rectangle.
 
@@ -288,10 +290,11 @@ impl BrowserWindow {
         let (dx, dy) = scroll_offsets(&band.view);
         let start = (band.start.0 - dx, band.start.1 - dy);
         // Drawn where the pointer drags it, in every view, as Explorer
-        // draws its band; in the details view it still takes whole rows.
+        // draws its band; in the details view a row is as wide as its
+        // columns, so the band takes it from any column but not from the
+        // empty space past the last one.
         let rect = rect_between(start, band.pointer);
         let content_rect = rect_between(band.start, (band.pointer.0 + dx, band.pointer.1 + dy));
-        let full_rows = band.view.is::<gtk::ColumnView>();
         for (position, row) in pane.owners().shown_items(&band.view) {
             let Some(mut bounds) = row.compute_bounds(&band.view) else {
                 continue;
@@ -300,7 +303,7 @@ impl BrowserWindow {
             bounds.offset(dx as f32, dy as f32);
             band.bounds.insert(position, bounds);
         }
-        let touched = touched_positions(&band.bounds, &content_rect, full_rows);
+        let touched = touched_positions(&band.bounds, &content_rect);
         let selected = banded_selection(&band.initial, &touched, band.mode);
         let positions: Vec<u32> = selected.into_iter().collect();
         let shown = band.view.clone();
@@ -419,23 +422,31 @@ fn edge_step(band: &Band) -> (f64, f64) {
 pub(super) type BandState = RefCell<Option<Band>>;
 
 /// Hit-tests in content coordinates, including cached bounds of rows that
-/// have scrolled outside GTK's realized viewport.
-fn touched_positions(
-    bounds: &BTreeMap<u32, graphene::Rect>,
-    rect: &graphene::Rect,
-    full_rows: bool,
-) -> BTreeSet<u32> {
+/// have scrolled outside GTK's realized viewport. An item is touched when
+/// the band overlaps it on both axes; a band dragged straight down or
+/// across, with no width or height, touches what its line crosses.
+fn touched_positions(bounds: &BTreeMap<u32, graphene::Rect>, rect: &graphene::Rect) -> BTreeSet<u32> {
     bounds
         .iter()
         .filter_map(|(position, bounds)| {
-            let inside = if full_rows {
-                bounds.y() < rect.y() + rect.height() && rect.y() < bounds.y() + bounds.height()
-            } else {
-                bounds.intersection(rect).is_some()
-            };
-            inside.then_some(*position)
+            let across = overlaps(rect.x(), rect.width(), bounds.x(), bounds.width());
+            let down = overlaps(rect.y(), rect.height(), bounds.y(), bounds.height());
+            (across && down).then_some(*position)
         })
         .collect()
+}
+
+/// Whether the band's span from `start` over `length` overlaps an item's
+/// span from `item_start` over `item_length`. A band with no length on an
+/// axis is a line, which overlaps an item it lies within.
+fn overlaps(start: f32, length: f32, item_start: f32, item_length: f32) -> bool {
+    let end = start + length;
+    let item_end = item_start + item_length;
+    if length <= 0.0 {
+        item_start <= start && start < item_end
+    } else {
+        start < item_end && item_start < end
+    }
 }
 
 #[cfg(test)]
@@ -478,11 +489,18 @@ mod tests {
         ]);
         let wide = graphene::Rect::new(0.0, 0.0, 80.0, 250.0);
         let short = graphene::Rect::new(0.0, 0.0, 80.0, 150.0);
-        assert_eq!(touched_positions(&bounds, &wide, false), set(&[1, 2]));
+        assert_eq!(touched_positions(&bounds, &wide), set(&[1, 2]));
         assert_eq!(
-            touched_positions(&bounds, &short, false),
+            touched_positions(&bounds, &short),
             set(&[1]),
             "scrolled-away rows leave a shrinking band"
         );
+        let past_the_columns = graphene::Rect::new(160.0, 0.0, 80.0, 250.0);
+        assert!(
+            touched_positions(&bounds, &past_the_columns).is_empty(),
+            "a band beside the rows touches none of them"
+        );
+        let straight_down = graphene::Rect::new(40.0, 0.0, 0.0, 150.0);
+        assert_eq!(touched_positions(&bounds, &straight_down), set(&[1]));
     }
 }
