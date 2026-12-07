@@ -1,6 +1,6 @@
 # 2.0.30 — 2026-12-07
 
-Permanently deleting a folder, as on a network share, counts down the items inside it instead of standing at 0% until it is gone. Shares the kernel mounted at a folder (CIFS in /etc/fstab) are listed under This PC again, a selection band in Details selects only the rows it touches, an executable or AppImage asks to run instead of offering Open with, files can be sent to a phone paired with KDE Connect or GSConnect, and menus open at once with Windows 11's compact and Compress to menus.
+Permanently deleting a folder, as on a network share, counts down the items inside it instead of standing at 0% until it is gone. Shares the kernel mounted at a folder (CIFS in /etc/fstab) are listed under This PC again, a selection band in Details selects only the rows it touches, a program or AppImage you may execute asks whether to run it instead of offering Open with, files can be sent to a phone paired with KDE Connect or GSConnect, and menus open at once by default with Windows 11's compact and Compress to menus.
 
 ## What's Changed
 * fix(status-bar): Write the status bar's text and dividers in the text color by @addition-official in https://github.com/AKolenda/openxplorer/pull/488
