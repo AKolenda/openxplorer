@@ -226,14 +226,18 @@ fn a_rubber_band_selects_the_rows_it_crosses_as_it_moves() {
     // A row ends with its last column, as in Windows 11: a band drawn in
     // the empty space past it touches no row, however many it passes.
     let shown = pane.owners().shown_items(&view);
-    let (_, row) = shown.iter().find(|(position, _)| *position == 1).expect("on screen");
+    let (_, row) = shown
+        .iter()
+        .find(|(position, _)| *position == 1)
+        .expect("on screen");
     let bounds = row.compute_bounds(&view).expect("a shown row has bounds");
     let columns_end = f64::from(bounds.x() + bounds.width());
     assert!(
         columns_end + 60.0 < f64::from(view.width()),
         "the rows end with their columns, before the view does"
     );
-    test.window.begin_band(&view, (columns_end + 20.0, y), BandMode::Replace);
+    test.window
+        .begin_band(&view, (columns_end + 20.0, y), BandMode::Replace);
     test.window.move_band((columns_end + 40.0, center_of(1)));
     assert!(selected(&test).is_empty(), "a band beside the rows selects none");
     test.window.move_band((columns_end - 10.0, center_of(1)));
