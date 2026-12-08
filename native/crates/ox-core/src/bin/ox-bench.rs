@@ -165,7 +165,7 @@ fn search_live(folder: &Path, text: &str) -> Result<Measured, String> {
     let mut found = 0;
     let started = Instant::now();
     walk_search(&search, &gio::Cancellable::new(), &mut |batch| {
-        found += batch.len()
+        found += batch.len();
     })
     .map_err(|error| error.to_string())?;
     Ok(Measured {
