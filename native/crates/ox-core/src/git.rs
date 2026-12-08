@@ -18,20 +18,24 @@
 //!
 //! A repository is a folder anyone could have unpacked, so nothing in it
 //! may make `git status` run a program of its own: its `core.fsmonitor`
-//! is overridden, and every filter driver its configuration names (whose
-//! `clean` or `process` program `git status` would start for a file
+//! is overridden, and every filter driver its own configuration names
+//! (whose `clean` or `process` program `git status` would start for a file
 //! `.gitattributes` or `.git/info/attributes` sends through it) is
-//! emptied on the command line, after `git config` lists them, which runs
-//! no program. A repository `git` does not trust (`safe.directory`), a
-//! missing `git` and any other failure give no status at all, and nothing
-//! is said.
+//! emptied on the command line, after `git config --show-scope` lists
+//! them, which runs no program. Drivers the user's or the system's
+//! configuration names, such as Git LFS's, are the user's own and keep
+//! working. Submodules are not looked into, as that would run `git` under
+//! each submodule's configuration. A repository `git` does not trust
+//! (`safe.directory`), a `git` too old to say where a setting comes from
+//! (before 2.26), a missing `git` and any other failure give no status at
+//! all, and nothing is said.
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread;
@@ -291,13 +295,15 @@ fn git_command(root: &Path, folder: &Path, git: &OsStr) -> Command {
     command
 }
 
-/// The command that lists the repository's filter drivers' settings.
+/// The command that lists the filter drivers' settings, each after the
+/// scope of the file it comes from.
 fn filters_command(root: &Path, folder: &Path, git: &OsStr) -> Command {
     let mut command = git_command(root, folder, git);
     command.args([
         "--no-optional-locks",
         "config",
         "-z",
+        "--show-scope",
         "--get-regexp",
         r"^filter\.",
     ]);
@@ -332,12 +338,26 @@ fn status_command(root: &Path, folder: &Path, git: &OsStr, overrides: &[String])
     command
 }
 
-/// The settings that empty every filter driver `listing`, `git config -z
-/// --get-regexp '^filter\.'`'s answer, names, so `git status` starts none
-/// of their programs; `None` for more than [`MAX_FILTERS`] drivers.
+/// The settings that empty every filter driver the repository's own
+/// configuration names in `listing`, `git config -z --show-scope
+/// --get-regexp '^filter\.'`'s answer, so `git status` starts none of its
+/// programs; a driver only the user's (`global`) or the system's
+/// configuration names is left alone. `None` for an answer that is not
+/// one, or for more than [`MAX_FILTERS`] drivers.
 fn emptied_filters(listing: &[u8]) -> Option<Vec<String>> {
+    let mut records: Vec<&[u8]> = listing.split(|&byte| byte == 0).collect();
+    if records.last().is_some_and(|last| last.is_empty()) {
+        records.pop();
+    }
+    if !records.len().is_multiple_of(2) {
+        return None;
+    }
     let mut drivers: Vec<String> = Vec::new();
-    for record in listing.split(|&byte| byte == 0) {
+    for pair in records.chunks_exact(2) {
+        let (scope, record) = (pair[0], pair[1]);
+        if scope == b"global" || scope == b"system" {
+            continue;
+        }
         let key = record.split(|&byte| byte == b'\n').next().unwrap_or_default();
         let key = String::from_utf8_lossy(key);
         let Some(driver) = key
@@ -364,26 +384,26 @@ fn emptied_filters(listing: &[u8]) -> Option<Vec<String>> {
 /// runs of `git` share [`TIME_LIMIT`].
 fn run_status(root: &Path, folder: &Path, git: &OsStr, cancel: &GitCancel) -> Option<Vec<u8>> {
     let deadline = Instant::now() + TIME_LIMIT;
-    // `git config` exits with 1 when the repository names no filter.
-    let listing = run(filters_command(root, folder, git), deadline, cancel, true)?;
+    // `git config` exits with 1 when no filter is named.
+    let listing = run(filters_command(root, folder, git), deadline, cancel, Some(1))?;
     let overrides = emptied_filters(&listing)?;
     run(
         status_command(root, folder, git, &overrides),
         deadline,
         cancel,
-        false,
+        None,
     )
 }
 
 /// The answer of `command`, run until `deadline`, or `None` when it fails
-/// (unless `failing_is_empty`, which takes a failure for an empty answer),
-/// runs out of time, answers with more than [`OUTPUT_LIMIT`] or `cancel`
-/// is cancelled.
+/// (but an exit with `empty_on`'s code is an empty answer), runs out of
+/// time, answers with more than [`OUTPUT_LIMIT`] or `cancel` is
+/// cancelled.
 fn run(
     mut command: Command,
     deadline: Instant,
     cancel: &GitCancel,
-    failing_is_empty: bool,
+    empty_on: Option<i32>,
 ) -> Option<Vec<u8>> {
     if cancel.is_cancelled() {
         return None;
@@ -401,25 +421,24 @@ fn run(
             .map(|_| output);
         let _ = sender.send(read.ok());
     });
-    let succeeded = wait(&mut child, deadline, cancel)?;
+    let status = wait(&mut child, deadline, cancel)?;
     let remaining = deadline.saturating_duration_since(Instant::now());
     let output = receiver.recv_timeout(remaining).ok().flatten()?;
     if output.len() > OUTPUT_LIMIT {
         None
-    } else if succeeded {
+    } else if status.success() {
         Some(output)
     } else {
-        failing_is_empty.then(Vec::new)
+        (empty_on.is_some() && status.code() == empty_on).then(Vec::new)
     }
 }
 
-/// Waits for `child` until `deadline`: whether it exited successfully, or
-/// `None` once it was killed because it ran out of time or `cancel` was
-/// cancelled.
-fn wait(child: &mut Child, deadline: Instant, cancel: &GitCancel) -> Option<bool> {
+/// Waits for `child` until `deadline`: how it exited, or `None` once it
+/// was killed because it ran out of time or `cancel` was cancelled.
+fn wait(child: &mut Child, deadline: Instant, cancel: &GitCancel) -> Option<ExitStatus> {
     loop {
         match child.try_wait() {
-            Ok(Some(status)) => return Some(status.success()),
+            Ok(Some(status)) => return Some(status),
             Ok(None) if cancel.is_cancelled() || Instant::now() >= deadline => break,
             Ok(None) => thread::sleep(POLL_INTERVAL),
             Err(_) => break,
@@ -948,27 +967,36 @@ mod tests {
     }
 
     #[test]
-    fn every_filter_driver_named_is_emptied() {
+    fn every_filter_driver_the_repository_names_is_emptied_and_the_users_kept() {
         let listing = z(&[
+            "global",
             "filter.lfs.clean\ngit-lfs clean -- %f",
+            "global",
             "filter.lfs.required\ntrue",
+            "system",
+            "filter.system.clean\nprogram",
+            "local",
+            "filter.evil.clean\nprogram",
+            "worktree",
             "filter.a.b.process\nprogram",
-            "filter.lfs.smudge\ngit-lfs smudge -- %f",
+            "local",
+            "filter.evil.required\ntrue",
         ]);
         assert_eq!(
             emptied_filters(&listing).expect("a few drivers"),
             [
-                "filter.lfs.clean=",
-                "filter.lfs.smudge=",
-                "filter.lfs.process=",
+                "filter.evil.clean=",
+                "filter.evil.smudge=",
+                "filter.evil.process=",
                 "filter.a.b.clean=",
                 "filter.a.b.smudge=",
                 "filter.a.b.process=",
             ]
         );
         assert_eq!(emptied_filters(b""), Some(Vec::new()));
+        assert_eq!(emptied_filters(&z(&["local"])), None);
         let many: Vec<String> = (0..=MAX_FILTERS)
-            .map(|n| format!("filter.f{n}.clean\nx"))
+            .flat_map(|n| ["local".to_owned(), format!("filter.f{n}.clean\nx")])
             .collect();
         let many: Vec<&str> = many.iter().map(String::as_str).collect();
         assert_eq!(emptied_filters(&z(&many)), None);

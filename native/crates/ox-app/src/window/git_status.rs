@@ -46,6 +46,17 @@ pub(super) struct TabGit {
 }
 
 impl TabGit {
+    /// Forgets the status and stops a running read, whose answer is then
+    /// dropped as an earlier read's.
+    fn forget(&mut self) {
+        if let Some(running) = self.running.take() {
+            running.cancel();
+        }
+        self.known = None;
+        self.tried = None;
+        self.run = self.run.wrapping_add(1);
+    }
+
     /// The status known for the folder at `uri`.
     fn status_for(&self, uri: &str) -> Option<&Rc<FolderStatus>> {
         self.known
@@ -102,7 +113,7 @@ impl BrowserWindow {
             let Some(tab) = session.tab_mut(id) else { return };
             let uri = tab.uri().to_owned();
             let Some(folder) = git_folder(&uri, enabled) else {
-                tab.git = TabGit::default();
+                tab.git.forget();
                 drop(session);
                 self.apply_git_status(id);
                 self.show_git_state();
@@ -218,7 +229,7 @@ impl BrowserWindow {
                 let mut forgotten = Vec::new();
                 session.change_panes(|tab| {
                     if tab.git.tried.is_some() || tab.git.known.is_some() {
-                        tab.git = TabGit::default();
+                        tab.git.forget();
                         forgotten.push(tab.id);
                     }
                 });
