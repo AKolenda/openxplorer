@@ -429,7 +429,7 @@ impl TransferPanel {
     /// The note under the percentage: "Verifying…" while a copy is read
     /// back, and the speed limit copies keep to. Hidden without either,
     /// and while the action asks.
-    fn show_note(&self) {
+    pub(super) fn show_note(&self) {
         let imp = self.imp();
         let mut parts = Vec::new();
         if imp.verifying.get() {
@@ -829,6 +829,42 @@ mod tests {
             items: Some(ItemCount { done, total }),
             name: Some(name.to_owned()),
         }
+    }
+
+    /// The note under the percentage ("Verifying…", the speed limit)
+    /// hides while the action asks, and comes back once it is answered.
+    #[gtk::test]
+    fn the_copy_note_hides_while_the_action_asks_and_comes_back_after() {
+        let panel: TransferPanel = glib::Object::new();
+        panel.start(TransferKind::Files, "Preparing copy…", Cancellation::new());
+        let mut verifying = bytes("photo.raw", 1, 2, 0, 1);
+        if let Some(bytes) = verifying.bytes.as_mut() {
+            bytes.verifying = true;
+            bytes.speed_limit_mib = 25;
+        }
+        panel.show_progress(&verifying);
+        let note = &panel.imp().note_label;
+        let before = (note.is_visible(), note.text().to_string());
+        let texts = SpaceTexts {
+            summary: "There is not enough space on USB Drive.".to_owned(),
+            needed: "4.4 GB is needed to copy this item.".to_owned(),
+            drive: Vec::new(),
+        };
+        let asking = panel.clone();
+        glib::MainContext::default().spawn_local(async move {
+            asking.ask_about_space(&texts).await;
+        });
+        crate::test_support::harness::wait_until("the question", || panel.asks_about_space());
+        let while_asking = note.is_visible();
+        panel.press_space_answer(false);
+        crate::test_support::harness::wait_until("the answer", || !panel.is_asking());
+        let after = (note.is_visible(), note.text().to_string());
+        panel.finish();
+
+        let shown = (true, "Verifying… · Limited to 25 MB/s".to_owned());
+        assert_eq!(before, shown);
+        assert!(!while_asking, "hidden while the action asks");
+        assert_eq!(after, shown, "back once the question ends");
     }
 
     /// An extraction shows in the same panel as a file operation, with
