@@ -439,9 +439,68 @@ impl BrowserWindow {
                 self.step_quick_preview(1);
             }
             gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::ISO_Enter => self.open_quick_previewed(),
+            gdk::Key::Page_Up
+            | gdk::Key::Page_Down
+            | gdk::Key::Home
+            | gdk::Key::End
+            | gdk::Key::KP_Page_Up
+            | gdk::Key::KP_Page_Down
+            | gdk::Key::KP_Home
+            | gdk::Key::KP_End => self.scroll_quick_preview(key),
             _ => {}
         }
         glib::Propagation::Stop
+    }
+
+    /// Page Up, Page Down, Home and End scroll what the card shows: a long
+    /// text, code, table or archive.
+    fn scroll_quick_preview(&self, key: gdk::Key) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        let Some(shown) = preview.body.visible_child() else {
+            return;
+        };
+        let scroller = super::widget_tree::descendants::<gtk::ScrolledWindow>(&shown)
+            .into_iter()
+            .find(WidgetExt::is_mapped);
+        let Some(scroller) = scroller else {
+            return;
+        };
+        let adjustment = scroller.vadjustment();
+        let page = adjustment.page_size();
+        let value = match key {
+            gdk::Key::Page_Up | gdk::Key::KP_Page_Up => adjustment.value() - page,
+            gdk::Key::Page_Down | gdk::Key::KP_Page_Down => adjustment.value() + page,
+            gdk::Key::Home | gdk::Key::KP_Home => adjustment.lower(),
+            _ => adjustment.upper() - page,
+        };
+        adjustment.set_value(value.clamp(
+            adjustment.lower(),
+            (adjustment.upper() - page).max(adjustment.lower()),
+        ));
+    }
+
+    /// Tab and Shift+Tab while the quick preview is shown go round the
+    /// card's controls, as in a dialog (ACC-004). Whether it was shown.
+    pub(super) fn tab_round_quick_preview(&self, direction: gtk::DirectionType) -> bool {
+        let Some(card) = self
+            .quick_preview()
+            .filter(|preview| preview.layer.is_visible())
+            .and_then(|preview| preview.layer.card())
+        else {
+            return false;
+        };
+        let inside = GtkWindowExt::focus(self).is_some_and(|focus| focus.is_ancestor(&card) || focus == card);
+        if inside && card.child_focus(direction) {
+            return true;
+        }
+        // Start again from the card's first control (its last).
+        GtkWindowExt::set_focus(self, None::<&gtk::Widget>);
+        if !card.child_focus(direction) {
+            card.grab_focus();
+        }
+        true
     }
 
     /// Space in the file list, with no typed prefix: opens the quick

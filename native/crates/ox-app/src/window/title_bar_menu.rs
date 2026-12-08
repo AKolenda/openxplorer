@@ -200,7 +200,7 @@ impl BrowserWindow {
             let Some(window) = widget.downcast_ref::<BrowserWindow>() else {
                 return glib::Propagation::Proceed;
             };
-            if window.dialog_layer().shown().is_some() {
+            if window.dialog_layer().shown().is_some() || window.shows_quick_preview() {
                 return glib::Propagation::Proceed;
             }
             window.open_window_menu_from_keyboard();

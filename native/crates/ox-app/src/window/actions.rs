@@ -40,7 +40,7 @@ impl BrowserWindow {
     /// those keys no longer turn the dimmed address bar into a selected
     /// field behind the dialog.
     fn unless_dialog_shown(&self, run: impl Fn(&Self)) {
-        if self.dialog_layer().shown().is_none() {
+        if self.dialog_layer().shown().is_none() && !self.shows_quick_preview() {
             run(self);
         }
     }
