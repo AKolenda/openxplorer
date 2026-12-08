@@ -226,7 +226,7 @@ fn both_views_show_each_name_with_its_icon() {
     }
 }
 
-/// An icon chosen in Settings > Appearance > File icons for ZIP archives,
+/// An icon chosen in Settings > Appearance > Icons for ZIP archives,
 /// or for a name ending, takes the place of the usual one in the open
 /// folder at once, and Reset brings the usual one back.
 ///

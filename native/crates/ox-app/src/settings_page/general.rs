@@ -205,16 +205,6 @@ fn windows_group(page: &SettingsPage) -> SettingsGroup {
     };
     duplicate.add_control(&page.preference_switch(on_double_click), ControlName::RowTitle);
     group.add_row(&duplicate);
-    let external = SettingRow::new(EXTERNAL_FOLDERS);
-    let in_new_window = PreferenceBinding {
-        read: |preferences| preferences.external_folders_in_new_window,
-        write: |on| PreferencesUpdate {
-            external_folders_in_new_window: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    external.add_control(&page.preference_switch(in_new_window), ControlName::RowTitle);
-    group.add_row(&external);
     add_split_view_rows(page, &group);
     let fixed = SettingRow::new(FIXED_PROPERTIES);
     let keep_fixed = PreferenceBinding {
@@ -226,6 +216,16 @@ fn windows_group(page: &SettingsPage) -> SettingsGroup {
     };
     fixed.add_control(&page.preference_switch(keep_fixed), ControlName::RowTitle);
     group.add_row(&fixed);
+    let external = SettingRow::new(EXTERNAL_FOLDERS);
+    let in_new_window = PreferenceBinding {
+        read: |preferences| preferences.external_folders_in_new_window,
+        write: |on| PreferencesUpdate {
+            external_folders_in_new_window: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    external.add_control(&page.preference_switch(in_new_window), ControlName::RowTitle);
+    group.add_row(&external);
     let listing = SettingRow::new(OPEN_WINDOWS);
     listing.add_control(&open_windows_button(), ControlName::OwnLabel);
     group.add_row(&listing);
@@ -304,26 +304,6 @@ fn address_group(page: &SettingsPage) -> SettingsGroup {
     };
     full_path.add_control(&page.preference_switch(show_full_path), ControlName::RowTitle);
     group.add_row(&full_path);
-    let title_path = SettingRow::new(TITLE_PATH);
-    let full_path_in_title = PreferenceBinding {
-        read: |preferences| preferences.full_path_in_title,
-        write: |on| PreferencesUpdate {
-            full_path_in_title: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    title_path.add_control(&page.preference_switch(full_path_in_title), ControlName::RowTitle);
-    group.add_row(&title_path);
-    let editable = SettingRow::new(EDITABLE_ADDRESS);
-    let editable_location = PreferenceBinding {
-        read: |preferences| preferences.editable_location,
-        write: |on| PreferencesUpdate {
-            editable_location: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    editable.add_control(&page.preference_switch(editable_location), ControlName::RowTitle);
-    group.add_row(&editable);
     let history = SettingRow::new(HISTORY_BUTTON);
     let history_button = PreferenceBinding {
         read: |preferences| preferences.address_history_button,
@@ -334,6 +314,26 @@ fn address_group(page: &SettingsPage) -> SettingsGroup {
     };
     history.add_control(&page.preference_switch(history_button), ControlName::RowTitle);
     group.add_row(&history);
+    let editable = SettingRow::new(EDITABLE_ADDRESS);
+    let editable_location = PreferenceBinding {
+        read: |preferences| preferences.editable_location,
+        write: |on| PreferencesUpdate {
+            editable_location: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    editable.add_control(&page.preference_switch(editable_location), ControlName::RowTitle);
+    group.add_row(&editable);
+    let title_path = SettingRow::new(TITLE_PATH);
+    let full_path_in_title = PreferenceBinding {
+        read: |preferences| preferences.full_path_in_title,
+        write: |on| PreferencesUpdate {
+            full_path_in_title: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    title_path.add_control(&page.preference_switch(full_path_in_title), ControlName::RowTitle);
+    group.add_row(&title_path);
     group
 }
 

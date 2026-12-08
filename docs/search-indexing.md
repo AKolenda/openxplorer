@@ -30,7 +30,7 @@ The database contains filenames and paths, which can be sensitive. Disable a roo
 
 ## Need a nearby file? Just type.
 
-Click the current file list and type SC to select a loaded filename beginning with those letters. This does not filter the view, search subfolders, or contact the NAS for each keystroke. Press Enter to open it. The status bar shows what you type, and says Not updated live in a folder whose changes can't be watched, such as some network shares; turn off Settings → Appearance → Layout → Show more in the status bar to keep it as quiet as Windows 11's.
+Click the current file list and type SC to select a loaded filename beginning with those letters. This does not filter the view, search subfolders, or contact the NAS for each keystroke. Press Enter to open it. The status bar shows what you type, and says Not updated live in a folder whose changes can't be watched, such as some network shares; turn off Settings → Appearance → Window and layout → Show more in the status bar to keep it as quiet as Windows 11's.
 
 ---
 

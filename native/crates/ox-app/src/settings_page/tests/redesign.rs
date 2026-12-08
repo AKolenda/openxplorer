@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The settings layout of the 2026-10 mockup: eight pages, one line per
+//! The settings layout of the 2026-10 mockup: nine pages, one line per
 //! setting with its details in an ⓘ bubble, folded groups for what is
 //! rarely changed, and a search that shows the matches of every page.
 //! The layout moves the settings; it adds and removes none.
@@ -209,7 +209,7 @@ fn fold_button(group: &SettingsGroup) -> gtk::Button {
 /// the "…" menu, Search's "Show the search filter bar" (SRCH-046),
 /// "Shift+F10 opens the classic menu" (CMD-013), About's "Show the Update
 /// button in the command bar" (UPD-001), Home's "Open Quick access on
-/// Home" (HOME-012), and Layout's two switches that keep the app's own
+/// Home" (HOME-012), and the two switches that keep the app's own
 /// items in the navigation pane and tab menu (SIDE-034, TAB-060), and the
 /// Folder views rows of the folder options Windows users look for in
 /// settings: hidden files, file name extensions and Folder Options itself.
@@ -224,6 +224,7 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         [
             "General",
             "Appearance",
+            "Menus & shortcuts",
             "Files & folders",
             "ZIP & archives",
             "Confirmations",
@@ -717,8 +718,8 @@ fn choosing_a_page_with_a_click_opens_no_bubble() {
 fn the_search_finds_settings_by_the_words_people_use() {
     let settings = SettingsTest::open();
     let arrows = [
-        "Column header style",
         "Hide expand arrows in the sidebar",
+        "Column header style",
         "Expandable folders in Details",
     ];
     let cases: [(&str, &[&str]); 14] = [
@@ -735,10 +736,10 @@ fn the_search_finds_settings_by_the_words_people_use() {
         (
             "wastebasket",
             &[
-                // It can draw the Recycle Bin with a Windows file's icon.
-                "Icons from Windows icon files",
                 // It brings the Recycle Bin back to the navigation pane.
                 "Show more items in the navigation pane",
+                // It can draw the Recycle Bin with a Windows file's icon.
+                "Icons from Windows icon files",
                 "When replacing a file, move the old one to the Recycle Bin",
                 "Delete files on removable drives permanently (like Windows)",
                 "Moving items to the Recycle Bin",
@@ -764,7 +765,7 @@ fn the_search_finds_settings_by_the_words_people_use() {
     settings.page.search("tree");
     let found = settings.shown_rows();
     assert!(
-        arrows[1..].iter().all(|row| found.contains(row)),
+        [arrows[0], arrows[2]].iter().all(|row| found.contains(row)),
         "tree: {found:?}"
     );
 }

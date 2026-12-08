@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! File icons (LOOK-029), a group of the Appearance page: the icon each
-//! kind of item shows, for people who cannot tell a ZIP archive from a
-//! folder, or one type from another, by its usual icon.
+//! File icons (LOOK-029), the folded Icons group of the Appearance page:
+//! the icon each kind of item shows, for people who cannot tell a ZIP
+//! archive from a folder, or one type from another, by its usual icon.
 //!
 //! A row for folders, ZIP archives and each type the colour icons show
 //! has the icon its items show now, Change..., which offers the app's
@@ -139,9 +139,9 @@ const ENDINGS: RowText = RowText {
     keywords: "file icons icon ending endings suffix name type custom add iso tar gz",
 };
 
-/// The File icons group.
+/// The Icons group, folded away: what most people never change.
 pub(super) fn group(page: &SettingsPage) -> SettingsGroup {
-    let group = SettingsGroup::new(&ox_core::i18n::gettext("File icons"));
+    let group = SettingsGroup::new_folded(&ox_core::i18n::gettext("Icons"));
     for kind in &KINDS {
         group.add_row(&kind_row(page, kind));
     }

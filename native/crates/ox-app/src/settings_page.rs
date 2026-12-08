@@ -10,9 +10,9 @@
 //! shows the matching settings of every category on one page of results.
 //! [`SettingsPage`] is a `GtkBox` subclass whose frame is the template
 //! `resources/ui/settings-page.ui`; each category builds its page in a
-//! module of its own ([`general`], [`appearance`], [`files_folders`],
-//! [`archives`], [`confirmations`], [`indexing`], [`default_apps`] with
-//! [`brave`], [`about`]) as a [`section::SettingsSection`], from the
+//! module of its own ([`general`], [`appearance`], [`menus_shortcuts`],
+//! [`files_folders`], [`archives`], [`confirmations`], [`indexing`],
+//! [`default_apps`] with [`brave`], [`about`]) as a [`section::SettingsSection`], from the
 //! pieces in [`row`], [`group`], [`parts`] and [`choice_list`]. The list
 //! and the search are in [`navigation`].
 //!
@@ -39,6 +39,7 @@ mod group;
 mod indexed_folders;
 mod indexing;
 mod info_bubble;
+mod menus_shortcuts;
 mod navigation;
 mod pages;
 mod parts;

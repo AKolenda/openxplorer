@@ -131,6 +131,7 @@
 @define-color ox_status_tint_border #2f4257;
 /* The category glyphs, in the mockup's colours in both themes */
 @define-color ox_category_appearance #9a79cb;
+@define-color ox_category_menus_shortcuts #8e8cd8;
 @define-color ox_category_search @ox_accent;
 @define-color ox_category_default_apps #138266;
 @define-color ox_category_general #3b8ec7;

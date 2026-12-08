@@ -643,8 +643,8 @@ pub(crate) fn set_text_size_keys(app: &gtk::Application, main_plus_minus: bool) 
     }
 }
 
-/// Turns the app's extra keys on or off, as Settings > Appearance > "Keep
-/// … extra keyboard shortcuts" (`extraKeyboardShortcuts`) says: the
+/// Turns the app's extra keys on or off, as Settings > Menus & shortcuts >
+/// "Keep … extra keyboard shortcuts" (`extraKeyboardShortcuts`) says: the
 /// window's key tables read the choice when a key is pressed, and the accelerators
 /// that work from any focus are given only the keys that work
 /// ([`super::extra_keys`]).

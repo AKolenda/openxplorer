@@ -9,8 +9,10 @@
 //! lacks, both on by default and each one able to be turned off: a picture
 //! pasted as a new file (CLIP-015) and the paths copied as text beside the
 //! files (CLIP-004). Windows 11's Compact view (VIEW-067) is built here and
-//! shown on the Appearance page. Each switch saves its preference or the
-//! folder views' options at once, and every window follows.
+//! shown on the Appearance page. The Power tools group, for the app's own
+//! tools beyond Windows', hides while it has no rows. Each switch saves its
+//! preference or the folder views' options at once, and every window
+//! follows.
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -300,10 +302,10 @@ pub(super) fn build(page: &SettingsPage) -> SettingsSection {
     let files = SettingsSection::new(category.title(), category.lead(), PageKind::Category);
     files.append_group(&folder_views_group(page));
     files.append_group(&details_group(page));
-    files.append_group(&replacing_group(page));
-    files.append_group(&deleting_group(page));
-    files.append_group(&clipboard_group(page));
     files.append_group(&previews_group(page));
+    files.append_group(&transfers_group(page));
+    files.append_group(&clipboard_group(page));
+    files.append_group(&power_tools_group(page));
     files
 }
 
@@ -457,9 +459,11 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
 /// What Replace does with the file it replaces in a copy, move, paste,
 /// drag or Recycle Bin restore. On by default, the owner's choice; off,
 /// the old file is overwritten, as in Windows 11. Then whether Previous
-/// Versions' Restore copies back over the item, as Windows' does.
-fn replacing_group(page: &SettingsPage) -> SettingsGroup {
-    let group = SettingsGroup::new(&ox_core::i18n::gettext("Copying and moving"));
+/// Versions' Restore copies back over the item, as Windows' does, the
+/// characters a new name may hold, and what Delete does on a removable
+/// drive.
+fn transfers_group(page: &SettingsPage) -> SettingsGroup {
+    let group = SettingsGroup::new(&ox_core::i18n::gettext("Copying, moving and deleting"));
     add_copy_option_rows(page, &group);
     let row = SettingRow::new(RECYCLE_REPLACED);
     let binding = PreferenceBinding {
@@ -488,6 +492,19 @@ fn replacing_group(page: &SettingsPage) -> SettingsGroup {
         read: |preferences| preferences.allow_linux_name_characters,
         write: |on| PreferencesUpdate {
             allow_linux_name_characters: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&row);
+    // What Delete does on a removable drive: the drive's own Recycle Bin by
+    // default (OPS-018), or a permanent delete after Windows' question, as
+    // Windows 11 does.
+    let row = SettingRow::new(DELETE_REMOVABLE_PERMANENTLY);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.delete_removable_permanently,
+        write: |on| PreferencesUpdate {
+            delete_removable_permanently: Some(on),
             ..PreferencesUpdate::default()
         },
     };
@@ -527,24 +544,6 @@ fn add_copy_option_rows(page: &SettingsPage, group: &SettingsGroup) {
     group.add_row(&row);
 }
 
-/// What Delete does on a removable drive: the drive's own Recycle Bin by
-/// default (OPS-018), or a permanent delete after Windows' question, as
-/// Windows 11 does.
-fn deleting_group(page: &SettingsPage) -> SettingsGroup {
-    let group = SettingsGroup::new(&ox_core::i18n::gettext("Deleting"));
-    let row = SettingRow::new(DELETE_REMOVABLE_PERMANENTLY);
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.delete_removable_permanently,
-        write: |on| PreferencesUpdate {
-            delete_removable_permanently: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
-    group.add_row(&row);
-    group
-}
-
 /// The clipboard's extras beyond Windows, each on by default.
 fn clipboard_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Clipboard"));
@@ -578,6 +577,13 @@ fn clipboard_group(page: &SettingsPage) -> SettingsGroup {
     group
 }
 
+/// The app's own tools beyond Windows 11 File Explorer, none yet: the
+/// group hides while it has none.
+fn power_tools_group(_page: &SettingsPage) -> SettingsGroup {
+    let group = SettingsGroup::new(&ox_core::i18n::gettext("Power tools"));
+    group.hidden_while_empty()
+}
+
 /// Previews, folded away: what most people never change.
 fn previews_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new_folded(&ox_core::i18n::gettext("Previews and thumbnails"));
@@ -593,6 +599,20 @@ fn add_preview_rows(page: &SettingsPage, group: &SettingsGroup) {
             ViewOptionBinding {
                 read: |options| options.show_previews,
                 write: |options, on| options.show_previews = on,
+            },
+        ),
+        (
+            REMOTE_PREVIEWS,
+            ViewOptionBinding {
+                read: |options| options.remote_previews,
+                write: |options, on| options.remote_previews = on,
+            },
+        ),
+        (
+            LARGE_PREVIEWS,
+            ViewOptionBinding {
+                read: |options| options.skip_large_previews,
+                write: |options, on| options.skip_large_previews = on,
             },
         ),
         (
@@ -614,20 +634,6 @@ fn add_preview_rows(page: &SettingsPage, group: &SettingsGroup) {
             ViewOptionBinding {
                 read: |options| options.preview_documents,
                 write: |options, on| options.preview_documents = on,
-            },
-        ),
-        (
-            REMOTE_PREVIEWS,
-            ViewOptionBinding {
-                read: |options| options.remote_previews,
-                write: |options, on| options.remote_previews = on,
-            },
-        ),
-        (
-            LARGE_PREVIEWS,
-            ViewOptionBinding {
-                read: |options| options.skip_large_previews,
-                write: |options, on| options.skip_large_previews = on,
             },
         ),
     ];

@@ -234,6 +234,7 @@ fn the_navigation_column_names_the_page_its_search_and_categories() {
         [
             "General",
             "Appearance",
+            "Menus & shortcuts",
             "Files & folders",
             "ZIP & archives",
             "Confirmations",
@@ -283,7 +284,7 @@ fn arrow_keys_move_through_the_categories() {
     list.emit_move_cursor(gtk::MovementStep::DisplayLines, 1, false, false);
     assert_eq!(
         settings.page.view(),
-        SettingsView::Category(Category::FilesAndFolders)
+        SettingsView::Category(Category::MenusAndShortcuts)
     );
 }
 
@@ -396,7 +397,7 @@ fn the_search_finds_what_buttons_options_and_headings_show() {
         },
         ShownTextCase {
             typed: "compact actions",
-            categories: &[Category::Appearance],
+            categories: &[Category::MenusAndShortcuts],
             shows_status_card: false,
             shown: &["Right-click menu"],
         },
@@ -547,13 +548,30 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
         settings.shown_rows(),
         [
             "Theme",
+            "Neutral selection colors (like Windows)",
             "Text size",
             "Ctrl+plus and Ctrl+minus change text size",
             "Show text size in the View menu",
             "Use the desktop font",
             "Sharper text",
-            "Neutral selection colors (like Windows)",
             "Language",
+            "Use system window decorations",
+            "Compact view",
+            "Animate menus when they open",
+            "Show the Settings button in the command bar",
+            "Show more in the status bar",
+            "Mark tabs that show a previous version",
+            "Confirm finished actions with a short message",
+            "Sidebar and column widths",
+            "Hide expand arrows in the sidebar",
+            "Show more items in the navigation pane",
+            "Show Recent files in the navigation pane",
+            "Show more items in the navigation pane menus",
+            "Show a Places button while the navigation pane is hidden",
+            "Show letters on mapped network folders",
+            "Column header style",
+            "Show a line under column titles",
+            "Name column starts at Windows' width (256 px)",
             "Folder icon",
             "ZIP archive icon",
             "Document icon",
@@ -566,38 +584,8 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "File name endings",
             "Icons from Windows icon files",
             "Windows icon files",
-            "Windows symbol font",
             "Windows Explorer icons folder",
-            "Use system window decorations",
-            "Compact view",
-            "Column header style",
-            "Show a line under column titles",
-            "Animate menus when they open",
-            "Name column starts at Windows' width (256 px)",
-            "Hide expand arrows in the sidebar",
-            "Show more items in the navigation pane",
-            "Show Recent files in the navigation pane",
-            "Show more items in the navigation pane menus",
-            "Show letters on mapped network folders",
-            "Show a Places button while the navigation pane is hidden",
-            "Show more items in the tab menu",
-            "Show Select items matching… in the … menu",
-            "Confirm finished actions with a short message",
-            "Mark tabs that show a previous version",
-            "Show the Settings button in the command bar",
-            "Show more in the status bar",
-            "Show Folder tree and Terminal in the View menu",
-            "Show more items in the Sort and column menus",
-            "Commands from other Linux file managers",
-            "Right-click menu",
-            "Buttons in the right-click menu",
-            "Shift+F10 opens the classic menu",
-            "Show OpenXplorer's own commands in menus",
-            "Service actions",
-            "F6 moves like Windows",
-            "Keep OpenXplorer's extra keyboard shortcuts",
-            "Command palette",
-            "Sidebar and column widths"
+            "Windows symbol font"
         ]
     );
 }
@@ -1518,6 +1506,7 @@ fn every_preference_switch_saves_persists_and_turns_back_exactly() {
     let categories = [
         Category::General,
         Category::Appearance,
+        Category::MenusAndShortcuts,
         Category::FilesAndFolders,
         Category::Archives,
         Category::Confirmations,
@@ -1832,23 +1821,23 @@ fn icons_from_windows_icon_files_are_off_until_chosen() {
     assert_eq!(row.shown_description(), "Off: OpenXplorer's own icons");
     let files_row = settings.row("Windows icon files");
     assert_eq!(files_row.shown_description(), "No files chosen");
-    // Both close the File icons group (LOOK-029), one more source of the
-    // same icons.
+    // Both close the Icons group (LOOK-029), one more source of the same
+    // icons.
     let file_icons = settings
         .page
         .category_section(Category::Appearance)
         .groups()
         .into_iter()
-        .find(|group| group.heading_text().trim() == "File icons")
-        .expect("Appearance has File icons");
+        .find(|group| group.heading_text().trim() == "Icons")
+        .expect("Appearance has Icons");
     let titles: Vec<&str> = file_icons.rows().iter().map(|row| row.text().title).collect();
     assert_eq!(
         titles[titles.len() - 4..],
         [
             "Icons from Windows icon files",
             "Windows icon files",
-            "Windows symbol font",
-            "Windows Explorer icons folder"
+            "Windows Explorer icons folder",
+            "Windows symbol font"
         ]
     );
     let font_row = settings.row("Windows symbol font");
