@@ -9,11 +9,11 @@
 //! reads only the 32 bytes that say whether the archive changed.
 //!
 //! The data is decoded by the `sevenz-rust2` crate, on a thread of its own
-//! that hands the files of one block over in order (`decode`). A solid
-//! archive packs many files into one block, which can only be decoded
-//! from its start: reading files in archive order, as extracting does,
-//! decodes each block once; going back to an earlier file starts its
-//! block again, as 7-Zip does.
+//! that reads the headers once and hands the files of each block over in
+//! order (`decode`). A solid archive packs many files into one block,
+//! which can only be decoded from its start: reading files in archive
+//! order, as extracting does, decodes each block once; going back to an
+//! earlier file starts its block again, as 7-Zip does.
 //!
 //! The reader decodes LZMA, LZMA2, Copy, Delta, the branch filters 7-Zip
 //! pairs with them (BCJ2 included) and `BZip2`. Encrypted archives and other
@@ -77,11 +77,8 @@ pub(crate) struct SevenZipArchive {
     members: Vec<ZipMember>,
     /// The file each member is: anti-items are not members.
     member_files: Vec<usize>,
-    opener: Arc<dyn ArchiveOpener>,
-    uri: String,
-    cancel: Cancellation,
-    /// The block being decoded, if any.
-    stream: Option<BlockStream>,
+    /// Its blocks, decoded as members are read.
+    stream: BlockStream,
 }
 
 impl std::fmt::Debug for SevenZipArchive {
@@ -123,14 +120,12 @@ impl SevenZipArchive {
             parsed
         };
         let (members, member_files) = members(&parsed.headers);
+        let stream = BlockStream::new(opener, uri.to_owned(), Arc::clone(&parsed), cancel.clone());
         Ok(Self {
             parsed,
             members,
             member_files,
-            opener,
-            uri: uri.to_owned(),
-            cancel: cancel.clone(),
-            stream: None,
+            stream,
         })
     }
 
@@ -170,30 +165,19 @@ impl SevenZipArchive {
         if let Some(problem) = self.parsed.headers.blocks[block_index].problem {
             return Err(problem.error());
         }
-        let reusable = self
-            .stream
-            .as_ref()
-            .filter(|stream| stream.can_reach(block_index, index));
-        let is_reusable = reusable.is_some();
+        let is_reusable = self.stream.can_reach(block_index, index);
         // ARC-006, ARC-017: every file of the block before this one is
         // decoded too, though only this one is wanted and checked.
-        let from = reusable.map_or(0, BlockStream::next_file);
+        let from = if is_reusable { self.stream.next_file() } else { 0 };
         let skipped = self.parsed.headers.files[from..index]
             .iter()
             .filter(|earlier| earlier.has_stream && earlier.block == Some(block_index))
             .fold(0u64, |sum, earlier| sum.saturating_add(earlier.size));
         check_skipped(skipped, &self.parsed.headers.blocks[block_index])?;
         if !is_reusable {
-            self.stream = Some(BlockStream::start(
-                Arc::clone(&self.opener),
-                self.uri.clone(),
-                Arc::clone(&self.parsed),
-                block_index,
-                self.cancel.clone(),
-            ));
+            self.stream.start(block_index, index);
         }
-        let stream = self.stream.as_mut().ok_or(ArchiveError::DamagedSevenZip)?;
-        let chunks = stream.member(index)?;
+        let chunks = self.stream.member(index)?;
         Ok(SevenZipMemberReader { chunks: Some(chunks) })
     }
 }
@@ -258,6 +242,7 @@ fn read_headers(
         bytes
     };
     let headers = header::plain_header(&plain, length)?;
+    let plain = with_fitting_dictionaries(plain, &headers);
     let checked_header = with_sub_streams_record(plain, headers.missing_sub_streams_at);
     Ok(Parsed {
         headers,
@@ -265,6 +250,31 @@ fn read_headers(
         start: *start,
         checked_header: checked_header.into(),
     })
+}
+
+/// `header` with each LZMA2 dictionary cut to the size of what its coder
+/// writes, as 7-Zip sizes the window it decodes into. The `sevenz-rust2`
+/// reader would otherwise set aside and clear the whole dictionary for
+/// every block: 8 MiB or more to decode each file of an archive that is
+/// not solid, however small. Distances in valid data never reach past the
+/// bytes decoded, so the data decodes the same; the dictionary limit
+/// (`BlockProblem::Memory`) is still judged on the archive's own sizes.
+fn with_fitting_dictionaries(mut header: Vec<u8>, headers: &Headers) -> Vec<u8> {
+    let coders = headers
+        .blocks
+        .iter()
+        .filter(|block| block.problem.is_none())
+        .flat_map(|block| &block.coders);
+    for coder in coders {
+        let ([property], Some(size)) = (coder.properties.as_slice(), coder.unpack_size) else {
+            continue;
+        };
+        let fitting = header::lzma2_property_for(size);
+        if coder.method == header::LZMA2 && fitting < *property {
+            header[coder.properties_at] = fitting;
+        }
+    }
+    header
 }
 
 /// `header` with an empty substreams record (`kSubStreamsInfo`, `kEnd`)

@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Decoding the data of a 7z block with the `sevenz-rust2` crate.
+//! Decoding the data of a 7z archive's blocks with the `sevenz-rust2` crate.
 //!
 //! The crate decodes a block by handing each of its files to a callback
-//! in turn. Here that runs on a thread of its own, which opens the archive
-//! again and sends the files' data over a short channel; the reader takes
-//! it a chunk at a time, as it reads a ZIP or TAR member. The thread stops
-//! as soon as the reader is dropped or the user cancels.
+//! in turn. Here that runs on one thread for the whole archive, which
+//! opens the archive again and reads its headers once, then decodes the
+//! blocks the reader asks for, one after another, and sends their files'
+//! data over a short channel; the reader takes it a chunk at a time, as
+//! it reads a ZIP or TAR member. An archive that is not solid has a block
+//! for every file, so starting a thread, opening the archive and reading
+//! all of its headers again for each one would cost far more than
+//! decoding a small file. The thread stops as soon as the reader is
+//! dropped or the user cancels, and after any failure: the next block
+//! asked for starts a new one.
 //!
 //! The archive opened again must be the one whose headers were checked
 //! (the same length and start header), and the crate is given only the
@@ -15,8 +21,8 @@
 
 use std::io::{self, Read, Seek, SeekFrom};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{channel, sync_channel, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -35,7 +41,8 @@ const CHANNEL_CHUNKS: usize = 4;
 /// How often a reader waiting for data looks at its cancellation.
 const POLL: Duration = Duration::from_millis(100);
 
-/// What the decoding thread sends.
+/// What the decoding thread sends, with the number of the request it
+/// answers.
 enum Message {
     /// The file at this index starts.
     Start(usize),
@@ -43,61 +50,70 @@ enum Message {
     Data(Vec<u8>),
     /// It has ended, checksum checked.
     End,
-    /// Decoding failed.
+    /// Decoding failed; the thread has stopped.
     Failed(ArchiveError),
 }
 
-/// A block being decoded on its own thread.
-pub(super) struct BlockStream {
+/// A block the reader asks for, numbered: a newer request ends the
+/// decoding of the block before.
+struct Request {
+    number: u64,
     block: usize,
+}
+
+/// The blocks of one archive, decoded on a thread of its own.
+pub(super) struct BlockStream {
+    opener: Arc<dyn ArchiveOpener>,
+    uri: String,
+    parsed: Arc<Parsed>,
+    cancel: Cancellation,
+    /// The thread, once started and until it stops.
+    thread: Option<DecoderThread>,
+    /// The last request.
+    request: u64,
+    /// The block being decoded, if any.
+    block: Option<usize>,
     /// The first file whose data has not been handed out.
     next_file: usize,
+}
+
+/// The reader's side of a decoding thread.
+struct DecoderThread {
+    requests: Sender<Request>,
+    receiver: Receiver<(u64, Message)>,
+    /// The request the thread is to answer; it drops a block as soon as
+    /// a newer one is made.
+    current: Arc<AtomicU64>,
     /// The first file whose data the reader wants; earlier ones are
     /// decoded but not sent.
     wanted: Arc<AtomicUsize>,
     stop: Arc<AtomicBool>,
-    receiver: Receiver<Message>,
-    cancel: Cancellation,
 }
 
-impl Drop for BlockStream {
+impl Drop for DecoderThread {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
     }
 }
 
 impl BlockStream {
-    /// Starts decoding block `block` of the archive at `uri`.
-    pub(super) fn start(
+    /// The blocks of the archive at `uri`, whose headers are `parsed`;
+    /// nothing is opened or decoded before a block is asked for.
+    pub(super) fn new(
         opener: Arc<dyn ArchiveOpener>,
         uri: String,
         parsed: Arc<Parsed>,
-        block: usize,
         cancel: Cancellation,
     ) -> Self {
-        let (sender, receiver) = sync_channel(CHANNEL_CHUNKS);
-        let wanted = Arc::new(AtomicUsize::new(0));
-        let stop = Arc::new(AtomicBool::new(false));
-        let decoding = Decoding {
-            sender,
-            wanted: Arc::clone(&wanted),
-            stop: Arc::clone(&stop),
-            cancel: cancel.clone(),
-            source_failure: SourceFailure::default(),
-        };
-        let spawned = std::thread::Builder::new()
-            .name("ox-7z-decoder".to_owned())
-            .spawn(move || decoding.run(opener.as_ref(), &uri, &parsed, block));
-        // A thread that cannot start drops its sender, so the reader
-        // finds the channel closed and reports a failure.
-        drop(spawned);
         Self {
-            block,
-            next_file: 0,
-            wanted,
-            stop,
-            receiver,
+            opener,
+            uri,
+            parsed,
             cancel,
+            thread: None,
+            request: 0,
+            block: None,
+            next_file: 0,
         }
     }
 
@@ -109,7 +125,43 @@ impl BlockStream {
     /// Whether this stream can still hand out file `file` of block
     /// `block`: it decodes that block and has not passed the file.
     pub(super) fn can_reach(&self, block: usize, file: usize) -> bool {
-        self.block == block && self.next_file <= file
+        self.block == Some(block) && self.next_file <= file
+    }
+
+    /// Starts decoding block `block` from its start, for file `file`,
+    /// dropping the block decoded before.
+    pub(super) fn start(&mut self, block: usize, file: usize) {
+        self.request += 1;
+        self.block = Some(block);
+        self.next_file = 0;
+        let request = Request {
+            number: self.request,
+            block,
+        };
+        let request = match &self.thread {
+            Some(thread) => {
+                thread.wanted.store(file, Ordering::SeqCst);
+                thread.current.store(request.number, Ordering::SeqCst);
+                match thread.requests.send(request) {
+                    Ok(()) => return,
+                    // The thread stopped after a failure: a new one.
+                    Err(unsent) => unsent.0,
+                }
+            }
+            None => request,
+        };
+        let thread = DecoderThread::spawn(
+            Arc::clone(&self.opener),
+            self.uri.clone(),
+            Arc::clone(&self.parsed),
+            self.cancel.clone(),
+            file,
+            request.number,
+        );
+        // A thread that could not start has dropped its receiver: the
+        // reader then finds the channel closed and reports a failure.
+        let _ = thread.requests.send(request);
+        self.thread = Some(thread);
     }
 
     /// Skips to file `file` and returns its data.
@@ -118,7 +170,9 @@ impl BlockStream {
     ///
     /// The decoding's failure, or a cancellation.
     pub(super) fn member(&mut self, file: usize) -> Result<MemberChunks<'_>, ArchiveError> {
-        self.wanted.store(file, Ordering::SeqCst);
+        if let Some(thread) = &self.thread {
+            thread.wanted.store(file, Ordering::SeqCst);
+        }
         loop {
             match self.receive()? {
                 Message::Start(index) if index == file => break,
@@ -136,13 +190,30 @@ impl BlockStream {
         })
     }
 
-    /// The next message, looking at the cancellation while waiting.
-    fn receive(&self) -> Result<Message, ArchiveError> {
+    /// The next message answering the last request, looking at the
+    /// cancellation while waiting.
+    fn receive(&mut self) -> Result<Message, ArchiveError> {
+        let received = self.wait_for_message();
+        if !matches!(received, Ok(Message::Start(_) | Message::Data(_) | Message::End)) {
+            // The thread stops after a failure, and is not waited for after
+            // a cancellation: the next block asked for starts a new one.
+            self.thread = None;
+            self.block = None;
+        }
+        received
+    }
+
+    /// The next message answering the last request; those answering
+    /// earlier ones are dropped.
+    fn wait_for_message(&self) -> Result<Message, ArchiveError> {
+        let Some(thread) = &self.thread else {
+            return Err(ArchiveError::DamagedSevenZip);
+        };
         loop {
             self.cancel.check()?;
-            match self.receiver.recv_timeout(POLL) {
-                Ok(message) => return Ok(message),
-                Err(RecvTimeoutError::Timeout) => {}
+            match thread.receiver.recv_timeout(POLL) {
+                Ok((number, message)) if number == self.request => return Ok(message),
+                Ok(_) | Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return Err(ArchiveError::DamagedSevenZip),
             }
         }
@@ -181,9 +252,58 @@ impl MemberChunks<'_> {
     }
 }
 
+impl DecoderThread {
+    /// Starts the thread, which is to answer request `first` first and
+    /// send the data of file `wanted` on.
+    fn spawn(
+        opener: Arc<dyn ArchiveOpener>,
+        uri: String,
+        parsed: Arc<Parsed>,
+        cancel: Cancellation,
+        wanted: usize,
+        first: u64,
+    ) -> Self {
+        let (requests, waiting) = channel();
+        let (sender, receiver) = sync_channel(CHANNEL_CHUNKS);
+        let current = Arc::new(AtomicU64::new(first));
+        let wanted = Arc::new(AtomicUsize::new(wanted));
+        let stop = Arc::new(AtomicBool::new(false));
+        let decoding = Decoding {
+            sender,
+            requests: waiting,
+            current: Arc::clone(&current),
+            wanted: Arc::clone(&wanted),
+            stop: Arc::clone(&stop),
+            cancel,
+            source_failure: SourceFailure::default(),
+        };
+        let spawned = std::thread::Builder::new()
+            .name("ox-7z-decoder".to_owned())
+            .spawn(move || decoding.run(opener.as_ref(), &uri, &parsed));
+        drop(spawned);
+        Self {
+            requests,
+            receiver,
+            current,
+            wanted,
+            stop,
+        }
+    }
+}
+
+/// How the decoding of one block ended.
+enum Decoded {
+    /// Every file was sent, or the reader asked for another block.
+    Done,
+    /// It failed: the error is sent and the thread stops.
+    Failed(ArchiveError),
+}
+
 /// The decoding thread's side.
 struct Decoding {
-    sender: SyncSender<Message>,
+    sender: SyncSender<(u64, Message)>,
+    requests: Receiver<Request>,
+    current: Arc<AtomicU64>,
     wanted: Arc<AtomicUsize>,
     stop: Arc<AtomicBool>,
     cancel: Cancellation,
@@ -191,28 +311,44 @@ struct Decoding {
 }
 
 impl Decoding {
-    fn run(self, opener: &dyn ArchiveOpener, uri: &str, parsed: &Parsed, block: usize) {
-        let result = catch_unwind(AssertUnwindSafe(|| self.decode(opener, uri, parsed, block)));
-        let failure = match result {
-            Ok(Ok(())) => return,
-            Ok(Err(error)) => error,
-            // The checked headers keep the crate's reader on its paths; a
-            // panic left anyway means damaged data.
-            Err(_) => ArchiveError::DamagedSevenZip,
-        };
-        // The decoder may have made damage of a failed read of the archive
-        // (while it started, say): that read's failure is the one reported.
-        let failure = self.source_failure.take().unwrap_or(failure);
-        let _ = self.sender.send(Message::Failed(failure));
+    fn run(self, opener: &dyn ArchiveOpener, uri: &str, parsed: &Parsed) {
+        let mut opened = None;
+        // Waits for the next request; ends when the reader is gone.
+        while let Ok(request) = self.requests.recv() {
+            if request.number != self.current.load(Ordering::SeqCst) {
+                continue;
+            }
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                if opened.is_none() {
+                    opened = Some(self.open(opener, uri, parsed)?);
+                }
+                let (source, archive) = opened.as_mut().ok_or(ArchiveError::DamagedSevenZip)?;
+                self.decode(source, archive, request.number, request.block)
+            }));
+            let failure = match result {
+                Ok(Ok(())) => continue,
+                Ok(Err(error)) => error,
+                // The checked headers keep the crate's reader on its
+                // paths; a panic left anyway means damaged data.
+                Err(_) => ArchiveError::DamagedSevenZip,
+            };
+            // The decoder may have made damage of a failed read of the
+            // archive (while it started, say): that read's failure is the
+            // one reported.
+            let failure = self.source_failure.take().unwrap_or(failure);
+            let _ = self.sender.send((request.number, Message::Failed(failure)));
+            return;
+        }
     }
 
-    fn decode(
+    /// Opens the archive again, checks that it is still the one `parsed`
+    /// was read from, and reads its checked header with the crate.
+    fn open(
         &self,
         opener: &dyn ArchiveOpener,
         uri: &str,
         parsed: &Parsed,
-        block: usize,
-    ) -> Result<(), ArchiveError> {
+    ) -> Result<(Box<dyn ArchiveStream>, Archive), ArchiveError> {
         let mut stream = opener.open(uri, &self.cancel)?;
         // The archive is opened again here: it must still be the one whose
         // headers were checked, or its data would be read under them.
@@ -225,71 +361,92 @@ impl Decoding {
             Arc::clone(&parsed.checked_header),
             self.source_failure.clone(),
         ));
-        let password = Password::empty();
-        let archive = Archive::read(&mut source, &password).map_err(|error| crate_error(&error))?;
+        let archive = Archive::read(&mut source, &Password::empty()).map_err(|error| crate_error(&error))?;
         if archive.files.len() != parsed.headers.files.len()
             || archive.blocks.len() != parsed.headers.blocks.len()
         {
             return Err(ArchiveError::DamagedSevenZip);
         }
+        Ok((source, archive))
+    }
+
+    /// Decodes block `block` for request `request`, sending each file.
+    fn decode(
+        &self,
+        source: &mut Box<dyn ArchiveStream>,
+        archive: &Archive,
+        request: u64,
+        block: usize,
+    ) -> Result<(), ArchiveError> {
         let first = *archive
             .stream_map
             .block_first_file_index
             .get(block)
             .ok_or(ArchiveError::DamagedSevenZip)?;
         let mut next = first;
-        let mut failure: Option<ArchiveError> = None;
-        let decoder = BlockDecoder::new(1, block, &archive, &password, &mut source);
+        let mut ended: Option<Decoded> = None;
+        let password = Password::empty();
+        let decoder = BlockDecoder::new(1, block, archive, &password, source);
         let outcome = decoder.for_each_entries(&mut |_entry, reader| {
             let file = next;
             next += 1;
-            match self.send_file(file, reader) {
+            match self.send_file(request, file, reader) {
                 Ok(()) => Ok(true),
-                Err(error) => {
-                    failure = Some(error);
+                Err(decoded) => {
+                    ended = Some(decoded);
                     Err(sevenz_rust2::Error::Other("stopped".into()))
                 }
             }
         });
-        match (outcome, failure) {
-            (_, Some(error)) => Err(error),
+        match (outcome, ended) {
+            (_, Some(Decoded::Done)) | (Ok(_), None) => Ok(()),
+            (_, Some(Decoded::Failed(error))) => Err(error),
             (Err(error), None) => Err(crate_error(&error)),
-            (Ok(_), None) => Ok(()),
         }
     }
 
-    /// Sends file `file`, read from `reader`: its data only when the
-    /// reader wants it, though it is always decoded and checked.
-    fn send_file(&self, file: usize, reader: &mut dyn Read) -> Result<(), ArchiveError> {
-        self.send(Message::Start(file))?;
+    /// Sends file `file`, read from `reader`, in answer to `request`: its
+    /// data only when the reader wants it, though it is always decoded
+    /// and checked.
+    fn send_file(&self, request: u64, file: usize, reader: &mut dyn Read) -> Result<(), Decoded> {
+        self.send(request, Message::Start(file))?;
         let is_wanted = file >= self.wanted.load(Ordering::SeqCst);
         loop {
             if self.stop.load(Ordering::SeqCst) {
-                return Err(ArchiveError::Cancelled);
+                return Err(Decoded::Failed(ArchiveError::Cancelled));
             }
-            self.cancel.check()?;
+            self.cancel
+                .check()
+                .map_err(|error| Decoded::Failed(error.into()))?;
             let mut chunk = vec![0u8; CHUNK];
             let read = read_full(reader, &mut chunk);
             // A failed read of the archive is that failure, and nothing the
             // decoder made of it is sent.
             if let Some(error) = self.source_failure.take() {
-                return Err(error);
+                return Err(Decoded::Failed(error));
             }
-            let count = read.map_err(|_| ArchiveError::DamagedSevenZip)?;
+            let count = read.map_err(|_| Decoded::Failed(ArchiveError::DamagedSevenZip))?;
             if count == 0 {
                 break;
             }
             if is_wanted {
                 chunk.truncate(count);
-                self.send(Message::Data(chunk))?;
+                self.send(request, Message::Data(chunk))?;
             }
         }
-        self.send(Message::End)
+        self.send(request, Message::End)
     }
 
-    fn send(&self, message: Message) -> Result<(), ArchiveError> {
+    /// Sends `message` in answer to `request`, unless the reader has made
+    /// a newer request since.
+    fn send(&self, request: u64, message: Message) -> Result<(), Decoded> {
+        if self.current.load(Ordering::SeqCst) != request {
+            return Err(Decoded::Done);
+        }
         // The reader is gone: stop quietly.
-        self.sender.send(message).map_err(|_| ArchiveError::Cancelled)
+        self.sender
+            .send((request, message))
+            .map_err(|_| Decoded::Failed(ArchiveError::Cancelled))
     }
 }
 
