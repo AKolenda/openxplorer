@@ -165,6 +165,9 @@ pub(crate) enum WindowAction {
     DismissNetworkInfoBar,
     /// Opens the keyboard shortcuts window (Ctrl+?, CMD-032).
     KeyboardShortcuts,
+    /// Opens the command palette (Ctrl+Shift+P, "…" > "Command palette…"),
+    /// while Settings keeps it.
+    CommandPalette,
     About,
     /// Opens the folder view's context menu from the keyboard.
     ContextMenu,
@@ -675,6 +678,7 @@ impl WindowAction {
             WindowAction::NetworkDiscoveryHelp => "network-discovery-help",
             WindowAction::DismissNetworkInfoBar => "dismiss-network-info-bar",
             WindowAction::KeyboardShortcuts => "keyboard-shortcuts",
+            WindowAction::CommandPalette => "command-palette",
             WindowAction::ContextMenu => "context-menu",
             WindowAction::View => "view",
             WindowAction::Hidden => "hidden",

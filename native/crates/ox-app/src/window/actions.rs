@@ -305,6 +305,9 @@ impl BrowserWindow {
                 WindowAction::KeyboardShortcuts,
                 BrowserWindow::show_keyboard_shortcuts,
             ),
+            plain_action(WindowAction::CommandPalette, |window| {
+                window.unless_dialog_shown(BrowserWindow::open_command_palette);
+            }),
             plain_action(WindowAction::License, BrowserWindow::show_license),
             plain_action(
                 WindowAction::ContextMenu,
@@ -564,6 +567,11 @@ const WINDOW_ACCELERATORS: [(WindowAction, &[&str]); 14] = [
     (WindowAction::FitAllColumns, &["<Primary>KP_Add"]),
 ];
 
+/// Ctrl+Shift+P: the command palette, from any focus, one of the app's
+/// extra keys ([`super::extra_keys`]) that works only while Settings
+/// keeps the command palette too ([`super::command_palette::is_on`]).
+const COMMAND_PALETTE_ACCELERATORS: &[&str] = &["<Primary><Shift>p"];
+
 /// Ctrl+Q: quit the application, from any window and any focus (TAB-058).
 pub(super) const QUIT_ACCELERATORS: &[&str] = &["<Primary>q"];
 
@@ -642,10 +650,18 @@ pub(crate) fn set_text_size_keys(app: &gtk::Application, main_plus_minus: bool) 
 /// ([`super::extra_keys`]).
 pub(crate) fn set_extra_keys(app: &gtk::Application, on: bool) {
     super::extra_keys::set_on(on);
+    let palette_keys = if super::command_palette::is_on() {
+        COMMAND_PALETTE_ACCELERATORS
+    } else {
+        &[]
+    };
     let accelerators = WINDOW_ACCELERATORS
         .iter()
         .map(|(action, keys)| (action.detailed_name(), *keys))
-        .chain([(AppAction::Quit.detailed_name(), QUIT_ACCELERATORS)]);
+        .chain([
+            (AppAction::Quit.detailed_name(), QUIT_ACCELERATORS),
+            (WindowAction::CommandPalette.detailed_name(), palette_keys),
+        ]);
     for (action, keys) in accelerators {
         let working: Vec<&str> = keys
             .iter()
@@ -654,6 +670,14 @@ pub(crate) fn set_extra_keys(app: &gtk::Application, on: bool) {
             .collect();
         app.set_accels_for_action(&action, &working);
     }
+}
+
+/// Turns the command palette on or off, as Settings' "Command palette"
+/// (`commandPalette`) says: Ctrl+Shift+P works only while it is on, and
+/// the palette opens only then ([`super::command_palette`]).
+pub(crate) fn set_command_palette(app: &gtk::Application, on: bool) {
+    super::command_palette::set_on(on);
+    set_extra_keys(app, super::extra_keys::on());
 }
 
 /// Installs the keyboard shortcuts of the window actions that work from

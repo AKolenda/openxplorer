@@ -277,8 +277,9 @@ fn the_sort_menu_has_no_glyphs_and_dots_its_choices_as_windows_does() {
 
 /// The "…" menu in a folder with nothing to undo, as Windows 11 File
 /// Explorer's: Pin, the selection commands with the app's Select items
-/// matching…, then Properties and Options (CMD-007).
-const MORE_MENU: [&str; 9] = [
+/// matching…, the app's Command palette…, then Properties and Options
+/// (CMD-007, CMD-042).
+const MORE_MENU: [&str; 10] = [
     "Pin to Quick access",
     "-",
     "Select all",
@@ -286,15 +287,17 @@ const MORE_MENU: [&str; 9] = [
     "Invert selection",
     "Select items matching…",
     "-",
+    "Command palette…",
     "Properties",
     "Options",
 ];
 
 /// The "…" menu in Network, as Windows 11's in This PC: the network drive
-/// commands, the selection commands, Properties and Options, and no Pin.
+/// commands, the selection commands, the app's Command palette…,
+/// Properties and Options, and no Pin.
 /// Windows' Connect to a media server has no `GVfs` backend to run, so it is
 /// not listed.
-const MORE_MENU_ON_A_NETWORK_PAGE: [&str; 11] = [
+const MORE_MENU_ON_A_NETWORK_PAGE: [&str; 12] = [
     "Add a network location",
     "Map network drive",
     "Disconnect network drive",
@@ -304,6 +307,7 @@ const MORE_MENU_ON_A_NETWORK_PAGE: [&str; 11] = [
     "Invert selection",
     "Select items matching…",
     "-",
+    "Command palette…",
     "Properties",
     "Options",
 ];
@@ -336,7 +340,7 @@ fn the_menus_list_the_current_items_between_the_same_dividers() {
 
 /// The "…" menu in This PC where the desktop has no system information
 /// app: Properties, which would open it, is left out rather than greyed.
-const MORE_MENU_IN_THIS_PC_WITHOUT_SYSTEM_INFORMATION: [&str; 10] = [
+const MORE_MENU_IN_THIS_PC_WITHOUT_SYSTEM_INFORMATION: [&str; 11] = [
     "Add a network location",
     "Map network drive",
     "Disconnect network drive",
@@ -346,6 +350,7 @@ const MORE_MENU_IN_THIS_PC_WITHOUT_SYSTEM_INFORMATION: [&str; 10] = [
     "Invert selection",
     "Select items matching…",
     "-",
+    "Command palette…",
     "Options",
 ];
 

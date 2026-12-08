@@ -522,6 +522,7 @@ impl BrowserWindow {
             own_commands: self.own_menu_commands(),
             settings_item: !context.settings_data().preferences.show_settings_button,
             select_matching: context.settings_data().preferences.select_matching_in_more_menu,
+            command_palette: context.settings_data().preferences.command_palette,
         };
         self.command_bar().show_more_menu(state);
         // Filter shows on Home's own page, not on a search from it, and

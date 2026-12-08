@@ -394,6 +394,8 @@ pub(crate) struct BrowserWindow {
     pub(super) drag_crumb_menu: super::crumb_drop::DragCrumbMenu,
     /// The folder listed to complete the typed address (NAV-030).
     pub(super) completion_listing: super::address_completion::CompletionListing,
+    /// The command palette, once it was first opened.
+    pub(super) command_palette: OnceCell<super::command_palette::CommandPalette>,
     /// The tab drag this window started, while it lasts.
     pub(super) outgoing_tab: RefCell<Option<OutgoingTabDrag>>,
     /// The timer that saves the window's size after a resize.

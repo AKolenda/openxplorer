@@ -651,6 +651,9 @@ pub(in crate::window) struct MoreMenuState {
     /// Whether "…" has the app's own Select items matching… (Settings'
     /// "Show Select items matching… in the … menu").
     pub select_matching: bool,
+    /// Whether "…" has the app's own "Command palette…" (Settings'
+    /// "Command palette", `commandPalette`).
+    pub command_palette: bool,
 }
 
 impl Default for MoreMenuState {
@@ -666,6 +669,7 @@ impl Default for MoreMenuState {
             own_commands: true,
             settings_item: false,
             select_matching: true,
+            command_palette: true,
         }
     }
 }
@@ -730,6 +734,15 @@ pub(super) fn more_menu(state: &MoreMenuState) -> Vec<MenuEntry> {
         ));
     }
     entries.push(MenuEntry::Divider);
+    // The app's own command palette, right above Properties; Windows 11
+    // has none, so it goes with the app's own commands and its setting.
+    if state.own_commands && state.command_palette {
+        entries.push(item(
+            &gettext("Command palette…"),
+            Icon::Search,
+            WindowAction::CommandPalette,
+        ));
+    }
     // This PC's Properties opens the system information app, as Windows'
     // opens the system's properties; without one it is left out, not
     // greyed (the user's decision, 2026-11-04).
@@ -888,6 +901,36 @@ mod tests {
         };
         assert_eq!(matching(true), ["Select items matching…"]);
         assert!(matching(false).is_empty());
+    }
+
+    /// "…" lists the app's "Command palette…" right above Properties
+    /// while Settings keeps the command palette and the menus list the
+    /// app's own commands; Pure Windows mode turns both off, which leaves
+    /// Windows 11's "…" without it.
+    ///
+    /// parity: CMD-042
+    #[test]
+    fn command_palette_goes_above_properties_with_its_setting() {
+        let labels = |own_commands: bool, command_palette: bool| {
+            let state = MoreMenuState {
+                own_commands,
+                command_palette,
+                ..MoreMenuState::default()
+            };
+            menu_labels(&more_menu(&state))
+        };
+        let on = labels(true, true);
+        let at = on
+            .iter()
+            .position(|label| label == "Command palette…")
+            .expect("listed while on");
+        assert_eq!(on.get(at + 1).map(String::as_str), Some("Properties"));
+        for (own_commands, command_palette) in [(true, false), (false, true), (false, false)] {
+            assert!(
+                !labels(own_commands, command_palette).contains(&"Command palette…".to_owned()),
+                "own commands {own_commands}, palette {command_palette}"
+            );
+        }
     }
 
     /// This PC's Sort menu is Windows 11's there: Name, Type and Total
@@ -1084,6 +1127,7 @@ mod tests {
                 "Invert selection",
                 "Select items matching…",
                 "-",
+                "Command palette…",
                 "Properties",
                 "Options"
             ]
@@ -1091,6 +1135,7 @@ mod tests {
         let home = MoreMenuState {
             pin: FolderPin::Unpinnable,
             select_matching: false,
+            command_palette: false,
             ..MoreMenuState::default()
         };
         assert_eq!(

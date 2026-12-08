@@ -151,6 +151,15 @@ const EXTRA_KEYBOARD_SHORTCUTS: RowText = RowText {
                hidden middle-click address bar windows",
 };
 
+const COMMAND_PALETTE: RowText = RowText {
+    title: "Command palette",
+    description: "Ctrl+Shift+P, or Command palette… in See more (…), opens a search over commands, \
+                  recent folders, Quick access and typed paths, which Windows doesn't have. Off: no key \
+                  and no menu item, as in Windows.",
+    keywords: "command palette ctrl+shift+p run command quick open go to folder fuzzy search recent \
+               locations quick access path keyboard windows",
+};
+
 const HIDE_EXPAND_ARROWS: RowText = RowText {
     title: "Hide expand arrows in the sidebar",
     description: "As in Windows, the navigation pane's arrows (This PC, Network and the folder tree) \
@@ -1160,6 +1169,30 @@ fn extra_keyboard_shortcuts_row(page: &SettingsPage) -> SettingRow {
     row
 }
 
+/// "Command palette" (`commandPalette`): the switch saves the choice,
+/// which the application gives to Ctrl+Shift+P and "…" reads when it is
+/// drawn again (`src/window/command_palette.rs`).
+fn command_palette_row(page: &SettingsPage) -> SettingRow {
+    let row = SettingRow::new(COMMAND_PALETTE);
+    let switch = page.preference_switch(PreferenceBinding {
+        read: |preferences| preferences.command_palette,
+        write: |on| PreferencesUpdate {
+            command_palette: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    });
+    row.add_control(&switch, ControlName::RowTitle);
+    row
+}
+
+/// The keyboard's rows of Layout: F6 like Windows, the extra keys and
+/// the command palette.
+fn add_keyboard_rows(page: &SettingsPage, group: &SettingsGroup) {
+    group.add_row(&f6_like_windows_row(page));
+    group.add_row(&extra_keyboard_shortcuts_row(page));
+    group.add_row(&command_palette_row(page));
+}
+
 /// "Service actions": Configure… opens the window's Service actions
 /// dialog (`src/window/service_actions.rs`), which the classic menu also
 /// opens while it lists the app's own commands.
@@ -1484,8 +1517,7 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
     group.add_row(&shift_f10_row(page));
     group.add_row(&own_menu_commands_row(page));
     group.add_row(&service_actions_row());
-    group.add_row(&f6_like_windows_row(page));
-    group.add_row(&extra_keyboard_shortcuts_row(page));
+    add_keyboard_rows(page, &group);
     let row = SettingRow::new(PANE_WIDTHS);
     let reset = parts::button_with_glyph(&ox_core::i18n::gettext("Reset"), Icon::ArrowClockwise);
     WindowAction::ResetLayout.assign_to(&reset);

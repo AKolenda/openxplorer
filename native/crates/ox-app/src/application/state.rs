@@ -611,9 +611,10 @@ fn follow_text_size_keys(app: &gtk::Application, context: &AppContext) {
 }
 
 /// Keeps the app's extra keys working while Settings > Appearance > "Keep
-/// … extra keyboard shortcuts" (`extraKeyboardShortcuts`) is on, now and
-/// whenever the preferences change; the accelerators are set again only
-/// when the setting did change.
+/// … extra keyboard shortcuts" (`extraKeyboardShortcuts`) is on, and the
+/// command palette's Ctrl+Shift+P while "Command palette"
+/// (`commandPalette`) is on too, now and whenever the preferences change;
+/// the accelerators are set again only when a setting did change.
 fn follow_extra_keys(app: &gtk::Application, context: &AppContext) {
     let applied = std::cell::Cell::new(None);
     let apply = glib::clone!(
@@ -622,9 +623,11 @@ fn follow_extra_keys(app: &gtk::Application, context: &AppContext) {
         #[weak]
         context,
         move || {
-            let on = context.settings_data().preferences.extra_keyboard_shortcuts;
+            let preferences = context.settings_data().preferences;
+            let on = (preferences.extra_keyboard_shortcuts, preferences.command_palette);
             if applied.replace(Some(on)) != Some(on) {
-                crate::window::set_extra_keys(&app, on);
+                crate::window::set_command_palette(&app, on.1);
+                crate::window::set_extra_keys(&app, on.0);
             }
         }
     );

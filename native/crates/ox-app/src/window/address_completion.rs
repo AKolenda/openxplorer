@@ -12,7 +12,9 @@
 //! A folder is listed once while editing: typing on in it filters the
 //! names kept, and a listing still running is dropped when the typed
 //! folder changes or editing ends, so typing in a big or remote folder
-//! does not start a listing per key.
+//! does not start a listing per key. The command palette completes typed
+//! paths the same way, with a listing of its own
+//! ([`CompletionListing::names_or_list`], [`super::command_palette`]).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -30,7 +32,7 @@ use super::BrowserWindow;
 const COMPLETION_LENGTH: usize = 12;
 
 /// A folder's names, with whether each is a folder.
-type Names = Rc<Vec<(String, bool)>>;
+pub(super) type Names = Rc<Vec<(String, bool)>>;
 
 /// The folder listed for completions while the address is edited.
 #[derive(Debug, Default)]
@@ -63,18 +65,67 @@ impl CompletionListing {
             listing.abort();
         }
     }
+
+    /// Drops the listing running and the names kept.
+    pub(super) fn forget(&self) {
+        self.stop();
+        self.listed.replace(None);
+    }
+
+    /// The names of `folder` when they are kept, else `None`: then
+    /// `folder` is listed through GIO's worker threads, unless it is being
+    /// listed already, and once it is, its names are kept and `listed`
+    /// runs on `window`. `state` finds this listing on the window again.
+    pub(super) fn names_or_list(
+        window: &BrowserWindow,
+        folder: &str,
+        state: fn(&BrowserWindow) -> &CompletionListing,
+        listed: fn(&BrowserWindow),
+    ) -> Option<Names> {
+        let listing = state(window);
+        if let Some(names) = listing.names_of(folder) {
+            return Some(names);
+        }
+        if listing.is_listing(folder) {
+            return None;
+        }
+        listing.stop();
+        let folder = folder.to_owned();
+        let running = glib::spawn_future_local(glib::clone!(
+            #[weak]
+            window,
+            #[strong]
+            folder,
+            async move {
+                let mut entries = Vec::new();
+                let result = enumerate_folder(&folder, |batch| {
+                    entries.extend(batch.into_iter().map(|entry| (entry.name, entry.is_dir)));
+                })
+                .await;
+                if result.is_err() {
+                    entries.clear();
+                }
+                let listing = state(&window);
+                listing.running.replace(None);
+                listing.listed.replace(Some((folder, Rc::new(entries))));
+                listed(&window);
+            }
+        ));
+        listing.running.replace(Some((folder, running)));
+        None
+    }
 }
 
 /// The folder part of `typed`, up to and including its last separator,
 /// and the start of a name after it.
-fn split_typed(typed: &str) -> Option<(&str, &str)> {
+pub(super) fn split_typed(typed: &str) -> Option<(&str, &str)> {
     let at = typed.rfind(['/', '\\'])?;
     Some((&typed[..=at], &typed[at + 1..]))
 }
 
 /// The completions of `prefix` in the folder typed as `base`, from its
 /// `entries` (name, is a folder), in natural order.
-fn completions(base: &str, prefix: &str, entries: &[(String, bool)]) -> Vec<String> {
+pub(super) fn completions(base: &str, prefix: &str, entries: &[(String, bool)]) -> Vec<String> {
     let separator = if base.ends_with('\\') { '\\' } else { '/' };
     let wanted = prefix.to_lowercase();
     let shows_hidden = prefix.starts_with('.');
@@ -129,6 +180,11 @@ fn with_history(history: Vec<String>, names: Vec<String>) -> Vec<String> {
     rows
 }
 
+/// The address bar's listing of `window`.
+fn address_listing(window: &BrowserWindow) -> &CompletionListing {
+    &window.imp().completion_listing
+}
+
 impl BrowserWindow {
     /// Offers completions of `typed`, the text being typed in the address.
     pub(super) fn complete_address(&self, typed: &str) {
@@ -151,43 +207,17 @@ impl BrowserWindow {
             }
             return;
         };
-        let state = &self.imp().completion_listing;
-        if let Some(names) = state.names_of(&folder) {
+        let names = CompletionListing::names_or_list(self, &folder, address_listing, |window| {
+            window.complete_address(&window.address_bar().typed_text());
+        });
+        if let Some(names) = names {
             bar.show_completions(typed, &with_history(history, completions(base, prefix, &names)));
-            return;
         }
-        if state.is_listing(&folder) {
-            return;
-        }
-        state.stop();
-        let listing = glib::spawn_future_local(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            #[strong]
-            folder,
-            async move {
-                let mut entries = Vec::new();
-                let listed = enumerate_folder(&folder, |batch| {
-                    entries.extend(batch.into_iter().map(|entry| (entry.name, entry.is_dir)));
-                })
-                .await;
-                if listed.is_err() {
-                    entries.clear();
-                }
-                let state = &window.imp().completion_listing;
-                state.running.replace(None);
-                state.listed.replace(Some((folder, Rc::new(entries))));
-                window.complete_address(&window.address_bar().typed_text());
-            }
-        ));
-        state.running.replace(Some((folder, listing)));
     }
 
     /// Editing ended: the folder listed is dropped, and any listing.
     pub(super) fn forget_address_completions(&self) {
-        let state = &self.imp().completion_listing;
-        state.stop();
-        state.listed.replace(None);
+        self.imp().completion_listing.forget();
     }
 
     /// F4 and the chevron: edits the address with the typed history listed

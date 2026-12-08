@@ -893,6 +893,14 @@ pub struct Preferences {
     /// `extraKeyboardShortcuts`, only when off.
     #[serde(rename = "extraKeyboardShortcuts", skip_serializing_if = "is_true")]
     pub extra_keyboard_shortcuts: bool,
+    /// The command palette, which Windows 11 File Explorer lacks: Ctrl+Shift+P
+    /// and "…" > "Command palette…" open a search over the window's
+    /// commands, recent folders, Quick access and typed paths (`ox-app`'s
+    /// `window::command_palette`). On by default, the owner's choice;
+    /// stored only when off, which leaves neither the key nor the menu
+    /// item, as in Windows.
+    #[serde(skip_serializing_if = "is_true")]
+    pub command_palette: bool,
     /// Settings > General > "Pure Windows mode" is on
     /// ([`windows_mode`]): what each of its settings was before it was
     /// turned on, by key, which turning it off puts back. Off by default,
@@ -1105,6 +1113,7 @@ impl Default for Preferences {
             ask_for_star: true,
             ctrl_plus_minus_text_size: true,
             extra_keyboard_shortcuts: true,
+            command_palette: true,
             windows_mode_before: None,
             view_defaults: None,
             folder_views: Vec::new(),
@@ -1183,6 +1192,7 @@ impl Preferences {
             &mut self.extra_keyboard_shortcuts,
             update.extra_keyboard_shortcuts,
         );
+        replace_if_some(&mut self.command_palette, update.command_palette);
         match &update.windows_mode {
             Some(windows_mode::WindowsModeChange::On(before)) => {
                 self.windows_mode_before = Some(before.clone());
@@ -1884,6 +1894,8 @@ pub struct PreferencesUpdate {
     pub ctrl_plus_minus_text_size: Option<bool>,
     /// See [`Preferences::extra_keyboard_shortcuts`].
     pub extra_keyboard_shortcuts: Option<bool>,
+    /// See [`Preferences::command_palette`].
+    pub command_palette: Option<bool>,
     /// Turns "Pure Windows mode" on with the earlier values, or
     /// off; see [`Preferences::windows_mode_before`].
     pub windows_mode: Option<windows_mode::WindowsModeChange>,
@@ -2063,6 +2075,7 @@ impl PreferencesUpdate {
             ask_for_star: flag("askForStar"),
             ctrl_plus_minus_text_size: flag("ctrlPlusMinusTextSize"),
             extra_keyboard_shortcuts: flag("extraKeyboardShortcuts"),
+            command_palette: flag("commandPalette"),
             windows_mode: values.get(WINDOWS_MODE_KEY).and_then(read_windows_mode),
             view_defaults: values.get("viewDefaults").and_then(ViewProperties::from_json),
             folder_views: values.get("folderViews").and_then(read_folder_views),
