@@ -214,8 +214,9 @@ fn the_pane_offers_share_and_properties() {
     test.wait_for_properties("Notes 2 Properties");
 }
 
-/// The pane's keyboard stops are its buttons: its names and values can be
-/// selected with the pointer but take no Tab, so focus moving on its own
+/// The pane's keyboard stops are the divider under its preview and its
+/// buttons: its names and values can be selected with the pointer but
+/// take no Tab, so focus moving on its own
 /// (after a menu closes) never lands on a label (see `property_value`).
 ///
 /// parity: PROP-009
@@ -241,7 +242,10 @@ fn the_panes_labels_are_no_tab_stops() {
         "a Tab into the pane"
     );
     let focus = gtk::prelude::GtkWindowExt::focus(&test.window).expect("a control has the keyboard");
-    assert!(focus.is::<gtk::Button>(), "lands on a button: {focus:?}");
+    assert!(
+        focus.is::<gtk::Button>() || focus.is::<crate::resizer_control::ResizerControl>(),
+        "lands on the divider or a button: {focus:?}"
+    );
     assert!(focus.is_ancestor(pane));
 }
 
