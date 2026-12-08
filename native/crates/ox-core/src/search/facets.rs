@@ -484,15 +484,19 @@ impl FacetMatcher {
         !self.kinds_clash && in_range && in_size && self.kind.matches(entry) && self.has_tag(entry)
     }
 
-    /// Whether `entry` carries the colour tag asked for: by the colours
-    /// read with it, else read now (a search walks off the main thread).
-    /// Nothing carries one while colour tags are off.
+    /// Whether `entry` carries the colour tag asked for, by the colours
+    /// read with it off the main thread (its listing, a search's walk or
+    /// the cache's search): never read here, as the window filters on its
+    /// main thread. Nothing carries one while colour tags are off.
     fn has_tag(&self, entry: &Entry) -> bool {
         let Some(colour) = self.tag else {
             return true;
         };
-        let colours = entry.meta.colour_tags.or_else(|| crate::tags::load(&entry.uri));
-        crate::tags::enabled() && colours.is_some_and(|colours| colours.contains(colour))
+        crate::tags::enabled()
+            && entry
+                .meta
+                .colour_tags
+                .is_some_and(|colours| colours.contains(colour))
     }
 }
 

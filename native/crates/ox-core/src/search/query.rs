@@ -19,6 +19,7 @@ use super::root::{HiddenItems, RootStatus, SearchEngine};
 use super::text::{display_path, fold, folder_prefix, whole_seconds};
 use crate::entry::EntryKind;
 use crate::location::normalise;
+use crate::tags::ColourTags;
 
 /// Longest search text, in characters.
 pub const MAX_QUERY_CHARS: usize = 512;
@@ -108,6 +109,11 @@ pub struct SearchHit {
     pub root_updated: Option<u64>,
     /// Its root's status.
     pub root_status: RootStatus,
+    /// The colours it is tagged with ([`crate::tags`]), read on the
+    /// search's thread while colour tags are on and the item is on this
+    /// computer; `None` otherwise. The cache keeps no tags: setting one
+    /// changes no time it watches, so a stored copy would go stale.
+    pub colour_tags: Option<ColourTags>,
 }
 
 /// The matches of one search.
@@ -175,6 +181,7 @@ impl SearchIndex {
         let mut hits = run_cancellable(&mut connection, &plan, cancellable)?;
         let is_truncated = hits.len() > limit;
         hits.truncate(limit);
+        read_colour_tags(&mut hits, cancellable)?;
         Ok(SearchResults {
             hits,
             is_truncated,
@@ -182,6 +189,31 @@ impl SearchIndex {
             elapsed: started.elapsed(),
         })
     }
+}
+
+/// How many hits' colour tags are read between checks of the search's
+/// cancellable.
+const TAGS_BETWEEN_CHECKS: usize = 256;
+
+/// Reads the colour tags of `hits` here, on the search's thread, while
+/// colour tags are on, so the window never reads an attribute for them; a
+/// newer search, through `cancellable`, stops it.
+fn read_colour_tags(
+    hits: &mut [SearchHit],
+    cancellable: Option<&gio::Cancellable>,
+) -> Result<(), SearchError> {
+    if !crate::tags::enabled() {
+        return Ok(());
+    }
+    for chunk in hits.chunks_mut(TAGS_BETWEEN_CHECKS) {
+        if let Some(cancellable) = cancellable {
+            check_cancelled(cancellable)?;
+        }
+        for hit in chunk {
+            hit.colour_tags = crate::tags::load(&hit.uri);
+        }
+    }
+    Ok(())
 }
 
 /// The folded pattern of `text`, keeping at most [`MAX_QUERY_WORDS`]
@@ -366,6 +398,7 @@ fn hit_from_row(row: &Row<'_>) -> rusqlite::Result<SearchHit> {
         cached_at: whole_seconds(row.get("seen")?),
         root_updated: whole_seconds(row.get("updated")?),
         root_status: RootStatus::from_stored(&row.get::<_, String>("status")?),
+        colour_tags: None,
     })
 }
 

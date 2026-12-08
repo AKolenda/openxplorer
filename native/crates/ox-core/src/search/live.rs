@@ -199,7 +199,10 @@ impl Walk<'_> {
             if self.search.hidden_items == HiddenItems::Skip && info.boolean("standard::is-hidden") {
                 continue;
             }
-            let entry = entry_from_info(&enumerator.child(&info), &info);
+            let child = enumerator.child(&info);
+            let mut entry = entry_from_info(&child, &info);
+            // On the walk's thread, for `tag:` and the dots.
+            crate::entry::read_colour_tags(&mut entry, &child);
             if self.search.subfolders && self.enters(&entry) && folder.depth < MAX_DEPTH {
                 subfolders.push((
                     entry.modified,

@@ -30,16 +30,22 @@ pub fn entry_from_info(file: &gio::File, info: &gio::FileInfo) -> Entry {
     ROWS_BUILT_HERE.with(|built| built.set(built.get() + 1));
     let uri = file.uri();
     let base_name = || file.basename().map(|name| name.to_string_lossy().into_owned());
-    let mut entry = build_entry(&uri, info, base_name);
-    // Only while colour tags are on, and only for an item on this
-    // computer: otherwise no attribute is read.
-    if crate::tags::enabled() && uri.starts_with("file:") {
-        entry.meta.colour_tags = file.path().and_then(|path| crate::tags::load_path(&path));
-    }
+    let entry = build_entry(&uri, info, base_name);
     // Google Drive names items by ID in their addresses; titles and
     // breadcrumbs show the names its listings gave (DEV-013).
     remember_cloud_name(&entry.uri, &entry.name);
     entry
+}
+
+/// Reads the colour tags of `entry`, the item `file`, while colour tags
+/// are on and it is on this computer; otherwise no attribute is read. Only
+/// for the threads that list rows off the window's main thread: a
+/// folder's reader and a search's walk. [`entry_from_info`] reads none,
+/// as some of its callers run on the main thread.
+pub(crate) fn read_colour_tags(entry: &mut Entry, file: &gio::File) {
+    if crate::tags::enabled() && entry.uri.starts_with("file:") {
+        entry.meta.colour_tags = file.path().and_then(|path| crate::tags::load_path(&path));
+    }
 }
 
 /// The body of [`entry_from_info`], shared with the test fixtures' entries

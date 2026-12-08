@@ -19,10 +19,6 @@ impl SearchHit {
     /// icon, is left unknown, as for a backend that does not report them;
     /// the views then pick the icon by name.
     pub fn into_entry(self) -> Entry {
-        // The cache keeps no tags: setting one changes no time it watches,
-        // so a stored copy would go stale. They are read with the hit,
-        // while colour tags are on.
-        let colour_tags = crate::tags::load(&self.uri);
         let mut entry = Entry {
             uri: self.uri,
             name: self.name,
@@ -46,7 +42,8 @@ impl SearchHit {
             serialized_icon: None,
             meta: Box::default(),
         };
-        entry.meta.colour_tags = colour_tags;
+        // Read with the hit, on the search's thread.
+        entry.meta.colour_tags = self.colour_tags;
         entry
     }
 }
