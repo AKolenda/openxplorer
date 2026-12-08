@@ -7,8 +7,8 @@
     "short": "ff7edf174",
     "modified": false
   },
-  "command": "python3 native/tools/bench.py --runs 2 --warmup 1 --json apps/web/lib/benchmarks.json --quick",
-  "quick": true,
+  "command": "python3 native/tools/bench.py --json apps/web/lib/benchmarks.json",
+  "quick": false,
   "machine": {
     "cpu": "13th Gen Intel(R) Core(TM) i9-13900K",
     "logical_cpus": 30,
@@ -23,11 +23,11 @@
   "method": {
     "warmup_runs": 1,
     "load_average": {
-      "before": 127.3,
-      "after": 37.5,
+      "before": 127.2,
+      "after": 129.0,
       "logical_cpus": 30
     },
-    "timed_runs": 2,
+    "timed_runs": 5,
     "statistics": "Median and 95th percentile (nearest rank) of the timed runs; peak resident memory is the largest of the timed runs.",
     "notes": [
       "Every file is a synthetic fixture made from a fixed seed in a private home folder, on a private X display and session bus.",
@@ -42,208 +42,288 @@
       "group": "Start-up",
       "label": "First frame",
       "fixture": "A new process on a folder of 50 files",
-      "median_ms": 324.3,
-      "p95_ms": 355.7,
+      "median_ms": 387.9,
+      "p95_ms": 1194.8,
       "runs_ms": [
-        293.0,
-        355.7
+        387.9,
+        318.6,
+        357.6,
+        1194.8,
+        467.5
       ],
-      "peak_rss_mib": 152.1
+      "peak_rss_mib": 165.8
     },
     {
       "id": "startup-listed",
       "group": "Start-up",
       "label": "Folder listed",
       "fixture": "A new process on a folder of 50 files",
-      "median_ms": 401.6,
-      "p95_ms": 449.9,
+      "median_ms": 596.1,
+      "p95_ms": 1397.9,
       "runs_ms": [
-        353.3,
-        449.9
+        446.7,
+        438.6,
+        596.1,
+        1397.9,
+        909.8
       ],
-      "peak_rss_mib": 152.1
+      "peak_rss_mib": 165.8
     },
     {
       "id": "startup-idle",
       "group": "Start-up",
       "label": "Ready for input",
       "fixture": "A new process on a folder of 50 files",
-      "median_ms": 420.4,
-      "p95_ms": 470.6,
+      "median_ms": 628.6,
+      "p95_ms": 1447.0,
       "runs_ms": [
-        370.2,
-        470.6
+        464.1,
+        464.1,
+        628.6,
+        1447.0,
+        982.4
       ],
-      "peak_rss_mib": 152.1
+      "peak_rss_mib": 165.8
     },
     {
       "id": "open-1000",
       "group": "Open a folder",
       "label": "1,000 files listed",
       "fixture": "One folder of 1,000 small files",
-      "median_ms": 389.3,
-      "p95_ms": 448.8,
+      "median_ms": 545.6,
+      "p95_ms": 686.1,
       "runs_ms": [
-        329.8,
-        448.8
+        542.3,
+        686.1,
+        559.6,
+        545.6,
+        336.0
       ],
-      "peak_rss_mib": 165.3
+      "peak_rss_mib": 174.7
     },
     {
       "id": "open-1000-painted",
       "group": "Open a folder",
       "label": "1,000 files, first frame after listing",
       "fixture": "One folder of 1,000 small files",
-      "median_ms": 426.3,
-      "p95_ms": 481.1,
+      "median_ms": 572.2,
+      "p95_ms": 712.8,
       "runs_ms": [
-        371.5,
-        481.1
+        566.5,
+        712.8,
+        580.1,
+        572.2,
+        360.0
       ],
-      "peak_rss_mib": 165.3
+      "peak_rss_mib": 174.7
     },
     {
       "id": "open-10000",
       "group": "Open a folder",
       "label": "10,000 files listed",
       "fixture": "One folder of 10,000 small files",
-      "median_ms": 655.6,
-      "p95_ms": 891.2,
+      "median_ms": 449.0,
+      "p95_ms": 680.5,
       "runs_ms": [
-        891.2,
-        420.0
+        402.6,
+        465.2,
+        680.5,
+        449.0,
+        423.3
       ],
-      "peak_rss_mib": 185.5
+      "peak_rss_mib": 193.7
     },
     {
       "id": "open-10000-painted",
       "group": "Open a folder",
       "label": "10,000 files, first frame after listing",
       "fixture": "One folder of 10,000 small files",
-      "median_ms": 686.7,
-      "p95_ms": 930.3,
+      "median_ms": 461.6,
+      "p95_ms": 704.7,
       "runs_ms": [
-        930.3,
-        443.1
+        414.7,
+        480.1,
+        704.7,
+        461.6,
+        439.4
       ],
-      "peak_rss_mib": 185.5
+      "peak_rss_mib": 193.7
+    },
+    {
+      "id": "open-100000",
+      "group": "Open a folder",
+      "label": "100,000 files listed",
+      "fixture": "One folder of 100,000 small files",
+      "median_ms": 1628.9,
+      "p95_ms": 3684.0,
+      "runs_ms": [
+        1246.8,
+        1438.4,
+        1628.9,
+        1830.9,
+        3684.0
+      ],
+      "peak_rss_mib": 372.1
+    },
+    {
+      "id": "open-100000-painted",
+      "group": "Open a folder",
+      "label": "100,000 files, first frame after listing",
+      "fixture": "One folder of 100,000 small files",
+      "median_ms": 1692.3,
+      "p95_ms": 3880.2,
+      "runs_ms": [
+        1267.8,
+        1464.5,
+        1692.3,
+        1874.8,
+        3880.2
+      ],
+      "peak_rss_mib": 372.1
     },
     {
       "id": "copy-small",
       "group": "Copy",
       "label": "1,000 files of 64 KiB",
       "fixture": "A folder of 1,000 incompressible files, 62 MiB in all",
-      "median_ms": 154.9,
-      "p95_ms": 167.4,
+      "median_ms": 64.1,
+      "p95_ms": 111.8,
       "runs_ms": [
-        142.3,
-        167.4
+        100.4,
+        64.1,
+        111.8,
+        61.2,
+        46.0
       ],
-      "peak_rss_mib": 15.9
+      "peak_rss_mib": 16.0
     },
     {
       "id": "copy-large",
       "group": "Copy",
-      "label": "One file of 51 MiB",
-      "fixture": "One incompressible file of 51 MiB",
-      "median_ms": 21.5,
-      "p95_ms": 25.0,
+      "label": "One file of 512 MiB",
+      "fixture": "One incompressible file of 512 MiB",
+      "median_ms": 156.1,
+      "p95_ms": 208.1,
       "runs_ms": [
-        25.0,
-        18.0
+        128.4,
+        156.1,
+        208.1,
+        165.7,
+        143.9
       ],
-      "peak_rss_mib": 15.9
-    },
-    {
-      "id": "search-live-1000",
-      "group": "Search by name",
-      "label": "1,000 files, walked live",
-      "fixture": "1,000 files in 10 folders; 1 match",
-      "median_ms": 27.6,
-      "p95_ms": 27.9,
-      "runs_ms": [
-        27.9,
-        27.2
-      ],
-      "peak_rss_mib": 15.9
-    },
-    {
-      "id": "search-index-1000",
-      "group": "Search by name",
-      "label": "1,000 files, from the search cache",
-      "fixture": "1,000 files in 10 folders; 1 match",
-      "median_ms": 0.7,
-      "p95_ms": 0.9,
-      "runs_ms": [
-        0.9,
-        0.5
-      ],
-      "peak_rss_mib": 15.9
+      "peak_rss_mib": 16.0
     },
     {
       "id": "search-live-10000",
       "group": "Search by name",
       "label": "10,000 files, walked live",
       "fixture": "10,000 files in 100 folders; 10 matches",
-      "median_ms": 257.5,
-      "p95_ms": 263.7,
+      "median_ms": 117.4,
+      "p95_ms": 124.1,
       "runs_ms": [
-        251.2,
-        263.7
+        106.5,
+        105.4,
+        117.4,
+        122.8,
+        124.1
       ],
-      "peak_rss_mib": 15.9
+      "peak_rss_mib": 16.0
     },
     {
       "id": "search-index-10000",
       "group": "Search by name",
       "label": "10,000 files, from the search cache",
       "fixture": "10,000 files in 100 folders; 10 matches",
-      "median_ms": 1.3,
-      "p95_ms": 1.3,
+      "median_ms": 2.4,
+      "p95_ms": 3.7,
       "runs_ms": [
-        1.3,
-        1.3
+        1.0,
+        2.1,
+        2.4,
+        3.7,
+        2.5
       ],
-      "peak_rss_mib": 15.9
+      "peak_rss_mib": 16.0
+    },
+    {
+      "id": "search-live-100000",
+      "group": "Search by name",
+      "label": "100,000 files, walked live",
+      "fixture": "100,000 files in 1,000 folders; 100 matches",
+      "median_ms": 955.0,
+      "p95_ms": 1009.2,
+      "runs_ms": [
+        1009.2,
+        948.8,
+        955.0,
+        933.7,
+        964.3
+      ],
+      "peak_rss_mib": 16.0
+    },
+    {
+      "id": "search-index-100000",
+      "group": "Search by name",
+      "label": "100,000 files, from the search cache",
+      "fixture": "100,000 files in 1,000 folders; 100 matches",
+      "median_ms": 2.8,
+      "p95_ms": 3.9,
+      "runs_ms": [
+        2.8,
+        2.8,
+        2.8,
+        2.4,
+        3.9
+      ],
+      "peak_rss_mib": 16.0
     },
     {
       "id": "extract-zip",
       "group": "Extract",
       "label": "ZIP",
       "fixture": "1,000 files, 48 MiB unpacked, 24 MiB packed",
-      "median_ms": 139.9,
-      "p95_ms": 150.7,
+      "median_ms": 87.3,
+      "p95_ms": 125.6,
       "runs_ms": [
-        129.2,
-        150.7
+        90.6,
+        87.3,
+        87.2,
+        85.2,
+        125.6
       ],
-      "peak_rss_mib": 15.9
+      "peak_rss_mib": 16.0
     },
     {
       "id": "extract-tar-zst",
       "group": "Extract",
       "label": "TAR (Zstandard)",
       "fixture": "1,000 files, 48 MiB unpacked, 24 MiB packed",
-      "median_ms": 65.0,
-      "p95_ms": 65.4,
+      "median_ms": 51.5,
+      "p95_ms": 56.8,
       "runs_ms": [
-        65.4,
-        64.6
+        52.0,
+        51.5,
+        46.6,
+        56.8,
+        49.7
       ],
-      "peak_rss_mib": 15.9
+      "peak_rss_mib": 16.0
     },
     {
       "id": "extract-7z",
       "group": "Extract",
       "label": "7z",
       "fixture": "1,000 files, 48 MiB unpacked, 24 MiB packed",
-      "median_ms": 2460.2,
-      "p95_ms": 2552.9,
+      "median_ms": 1716.2,
+      "p95_ms": 1832.6,
       "runs_ms": [
-        2552.9,
-        2367.5
+        1642.1,
+        1832.6,
+        1710.6,
+        1768.2,
+        1716.2
       ],
-      "peak_rss_mib": 24.5
+      "peak_rss_mib": 25.3
     }
   ]
 }
