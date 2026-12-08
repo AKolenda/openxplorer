@@ -38,8 +38,8 @@ use ox_core::archive::{
 use ox_core::gio_node::GioNode;
 use ox_core::location::file_uri;
 use ox_core::search::{
-    walk_search, Caching, FacetMatcher, GioFolderReader, HiddenItems, IndexService, IndexSettings, LiveSearch,
-    NamePattern, RootStatus, SearchIn, SearchIndex, SearchQuery, DEFAULT_RESULT_LIMIT,
+    walk_search, Caching, FacetMatcher, GioFolderReader, HiddenItems, IndexService, IndexSettings,
+    LiveSearch, NamePattern, RootStatus, SearchIn, SearchIndex, SearchQuery, DEFAULT_RESULT_LIMIT,
 };
 use ox_core::transfer::{Cancellation, ConflictPolicy, Node, NodeFactory, Operation, TransferEngine};
 
@@ -164,8 +164,10 @@ fn search_live(folder: &Path, text: &str) -> Result<Measured, String> {
     };
     let mut found = 0;
     let started = Instant::now();
-    walk_search(&search, &gio::Cancellable::new(), &mut |batch| found += batch.len())
-        .map_err(|error| error.to_string())?;
+    walk_search(&search, &gio::Cancellable::new(), &mut |batch| {
+        found += batch.len()
+    })
+    .map_err(|error| error.to_string())?;
     Ok(Measured {
         elapsed: started.elapsed(),
         items: found,
@@ -189,7 +191,10 @@ fn index(cache: &Path, folder: &Path) -> Result<Measured, String> {
         match roots.iter().find(|candidate| candidate.uri == root) {
             Some(state) if state.status == RootStatus::Ready => break Ok(state.entry_count),
             Some(state) if matches!(state.status, RootStatus::Incomplete | RootStatus::Interrupted) => {
-                break Err(format!("the scan stopped: {}", state.error.clone().unwrap_or_default()));
+                break Err(format!(
+                    "the scan stopped: {}",
+                    state.error.clone().unwrap_or_default()
+                ));
             }
             _ if started.elapsed() > INDEX_PATIENCE => break Err("the scan did not finish".to_owned()),
             _ => thread::sleep(TICK_PAUSE),
@@ -228,7 +233,11 @@ fn extract(archive: &Path, destination: &Path) -> Result<Measured, String> {
         destination_uri: uri_of(destination)?,
         folder_name: "Extracted".to_owned(),
     };
-    let mut extractor = ZipExtractor::new(Arc::new(GioArchiveOpener), gio_factory(), Arc::new(GioExtractionOutput));
+    let mut extractor = ZipExtractor::new(
+        Arc::new(GioArchiveOpener),
+        gio_factory(),
+        Arc::new(GioExtractionOutput),
+    );
     let started = Instant::now();
     let extracted = extractor
         .extract(&request, &Cancellation::new())
@@ -274,7 +283,9 @@ fn zstd(input: &Path, output: &Path) -> Result<Measured, String> {
         &mut target,
         ruzstd::encoding::CompressionLevel::Fastest,
     );
-    target.flush().map_err(|error| format!("{}: {error}", output.display()))?;
+    target
+        .flush()
+        .map_err(|error| format!("{}: {error}", output.display()))?;
     Ok(Measured {
         elapsed: started.elapsed(),
         items: 1,
