@@ -3,7 +3,6 @@ import {site,releaseUrl,issuesUrl} from '../lib/site';
 import docs from '../lib/docs.json';
 import {AppIcon,Icon} from './icons';
 import {Screenshot,ProductDemo,ProductTour} from './product';
-import {Performance} from './performance';
 export type Doc=typeof docs[number];
 const groups=['Get started','Using OpenXplorer','Build & contribute','Project'];
 const External=()=><span aria-hidden="true">↗</span>;
@@ -11,7 +10,7 @@ export function Brand({size=36}:{size?:number}){return <a className="brand" href
 /** Documentation pages add search and a topic menu for small screens. */
 export function Header({docSlug=''}:{docSlug?:string}){
  const inDocs=Boolean(docSlug);
- return <><a className="skip" href="#main">Skip to content</a><header className="header wrap"><Brand/><nav className="header-nav" aria-label="Main navigation"><a href="/#screenshots">Screenshots</a><a href="/#features">Features</a><a href="/#performance">Performance</a><a href="/docs/introduction/" aria-current={inDocs?'true':undefined}>Documentation</a><a href={site.repository}>GitHub <External/></a></nav>
+ return <><a className="skip" href="#main">Skip to content</a><header className="header wrap"><Brand/><nav className="header-nav" aria-label="Main navigation"><a href="/#screenshots">Screenshots</a><a href="/#features">Features</a><a href="/docs/introduction/" aria-current={inDocs?'true':undefined}>Documentation</a><a href={site.repository}>GitHub <External/></a></nav>
  {inDocs&&<div className="header-tools"><button className="search-trigger" data-search-open="" aria-label="Search documentation"><Icon name="search" size={16}/><span>Search docs</span></button><button className="menu-button" data-menu-toggle="" aria-expanded="false" aria-label="Open documentation menu" aria-controls="mobile-navigation"><Icon name="menu"/></button></div>}
  {inDocs&&<nav id="mobile-navigation" className="mobile-nav" data-mobile-nav="" aria-label="Documentation menu" hidden>
   <div className="mobile-nav-primary"><a href="/">Home</a><a href="/#features">Features</a><a href={site.repository}>GitHub <External/></a></div>
@@ -40,12 +39,11 @@ export function Home(){
     <article><h3>Find the file. Keep the path.</h3><p>Opt folders into a local filename index, then search a disk or a share and open the real location, not a copy in a results list.</p><a href="/docs/search-indexing/">How cached search works</a></article>
    </div>
   </section>
-  <Performance/>
   <section className="open-source wrap" id="open-source">
    <div><h2>Open source.<br/>Open for contributions.</h2><p>Read the code, build the package, or report something that needs attention. The app, this website, the documentation and the build tools share one public repository.</p></div>
    <div className="source-links"><a href={site.repository}>Browse the source <External/></a><a href="/docs/development/">Build it yourself <span aria-hidden="true">→</span></a><a href={issuesUrl}>Report an issue <External/></a></div>
   </section>
- </main><Footer/></div>;
+ </main><Footer/><div className="toast" id="site-toast" role="status" aria-live="polite"/></div>;
 }
 export function DocsSidebar({current}:{current:string}){return <aside className="docs-sidebar"><div className="docs-label"><Icon name="book" size={15}/><span>Documentation</span><code>{site.version}</code></div><button className="docs-sidebar-search" data-search-open=""><Icon name="search" size={14}/> Search docs </button><nav aria-label="Documentation topics">{groups.map(group=><div key={group} className="docs-nav-group"><span>{group}</span>{docs.filter(d=>d.group===group).map(d=><a href={'/docs/'+d.slug+'/'} className={d.slug===current?'selected':''} aria-current={d.slug===current?'page':undefined} key={d.slug}>{d.title}</a>)}</div>)}</nav><a className="docs-source-link" href={site.repository}>Browse on GitHub <External/></a></aside>;}
 export function DocPage({slug='introduction'}:{slug?:string}){

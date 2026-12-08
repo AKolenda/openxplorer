@@ -509,15 +509,16 @@ def inner(arguments: argparse.Namespace) -> int:
                        prepare=lambda: emptied(unpacked), expected=count))
         shutil.rmtree(unpacked, ignore_errors=True)
 
-        if arguments.json:
+        if arguments.results:
             command = PUBLIC_COMMAND if arguments.runs == 5 and arguments.warmup == 1 else (
                 f'python3 native/tools/bench.py --runs {arguments.runs} --warmup {arguments.warmup} '
                 '--json apps/web/lib/benchmarks.json')
-            document = {
-                'schema': SCHEMA,
+            # The parent adds the version and the commit, and writes the
+            # published file: a run started as root runs here as --user, who
+            # may not be allowed to read the checkout's git data or to write
+            # the output.
+            measured = {
                 'date': datetime.datetime.now(datetime.UTC).strftime('%Y-%m-%d'),
-                'version': version(),
-                'commit': commit(arguments.commit_ref),
                 'command': command + (' --quick' if arguments.quick else ''),
                 'quick': arguments.quick,
                 'machine': machine(app, work),
@@ -541,12 +542,7 @@ def inner(arguments: argparse.Namespace) -> int:
                 },
                 'results': results,
             }
-            text = json.dumps(document, indent=2, ensure_ascii=False) + '\n'
-            private = [str(root), str(work.resolve()), str(Path.home()), str(REPOSITORY), socket.gethostname(),
-                       os.environ.get('USER', ''), os.environ.get('LOGNAME', '')]
-            check_private(text, private)
-            Path(arguments.json).write_text(text)
-            print(f'Wrote {arguments.json}.')
+            Path(arguments.results).write_text(json.dumps(measured) + '\n')
         return 0
     finally:
         shutil.rmtree(root, ignore_errors=True)
@@ -570,6 +566,7 @@ def main() -> int:
     parser.add_argument('--user', default='nobody',
                         help='the unprivileged user the run uses when started as root')
     parser.add_argument(INNER, action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--results', help=argparse.SUPPRESS)
     arguments = parser.parse_args()
     if arguments.runs < 1 or arguments.warmup < 0:
         parser.error('--runs must be at least 1 and --warmup at least 0')
@@ -589,16 +586,36 @@ def main() -> int:
                sys.executable, str(Path(__file__).resolve()), INNER,
                '--app', str(arguments.app.resolve()), '--bench', str(arguments.bench.resolve()),
                '--runs', str(arguments.runs), '--warmup', str(arguments.warmup),
-               '--work', str(arguments.work.resolve()), '--commit-ref', arguments.commit_ref]
+               '--work', str(arguments.work.resolve())]
     if arguments.quick:
         command.append('--quick')
-    if arguments.json:
-        command += ['--json', str(Path(arguments.json).resolve())]
-    if os.geteuid() == 0:
-        # A test of the real thing runs as a user, never as root.
-        command = ['runuser', '-u', arguments.user, '--', *command]
-        environment['TMPDIR'] = '/tmp'
-    return subprocess.run(command, env=environment, check=False).returncode
+    # Read before the run, so a wrong --commit-ref fails at once.
+    built_from = commit(arguments.commit_ref) if arguments.json else None
+    handoff = Path(tempfile.mkdtemp(prefix='ox-bench-results-'))
+    try:
+        results = handoff / 'results.json'
+        if arguments.json:
+            command += ['--results', str(results)]
+        if os.geteuid() == 0:
+            # A test of the real thing runs as a user, never as root.
+            command = ['runuser', '-u', arguments.user, '--', *command]
+            environment['TMPDIR'] = '/tmp'
+            shutil.chown(handoff, user=arguments.user)
+        status = subprocess.run(command, env=environment, check=False).returncode
+        if status != 0 or not arguments.json:
+            return status
+        measured = json.loads(results.read_text())
+        document = {'schema': SCHEMA, 'date': measured.pop('date'), 'version': version(), 'commit': built_from,
+                    **measured}
+        text = json.dumps(document, indent=2, ensure_ascii=False) + '\n'
+        private = [str(arguments.work.resolve()), str(Path.home()), str(REPOSITORY), socket.gethostname(),
+                   os.environ.get('USER', ''), os.environ.get('LOGNAME', ''), os.environ.get('SUDO_USER', '')]
+        check_private(text, private)
+        Path(arguments.json).write_text(text)
+        print(f'Wrote {arguments.json}.')
+        return 0
+    finally:
+        shutil.rmtree(handoff, ignore_errors=True)
 
 
 if __name__ == '__main__':
