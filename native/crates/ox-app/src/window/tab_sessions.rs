@@ -287,7 +287,6 @@ impl BrowserWindow {
 }
 
 /// The Manage sessions window and its parts.
-#[derive(Clone)]
 struct SessionManager {
     /// The window, a dialog over the browser window.
     dialog: Dialog,
@@ -301,8 +300,54 @@ struct SessionManager {
     /// Says there are none, in place of the list.
     empty: gtk::Label,
     /// The buttons that act on the selected session.
-    buttons: Rc<SessionButtons>,
+    buttons: SessionButtons,
 }
+
+/// The Manage sessions window as its controls' callbacks hold it: weakly,
+/// so the window is freed once it closes. The controls own their
+/// callbacks, so a callback owning the controls would keep them alive.
+#[derive(Clone)]
+struct WeakSessionManager {
+    dialog: glib::WeakRef<Dialog>,
+    window: glib::WeakRef<BrowserWindow>,
+    list: glib::WeakRef<gtk::ListBox>,
+    ids: Rc<std::cell::RefCell<Vec<String>>>,
+    empty: glib::WeakRef<gtk::Label>,
+    buttons: [glib::WeakRef<gtk::Button>; 6],
+}
+
+impl WeakSessionManager {
+    /// The window's parts, while it is still there.
+    fn upgrade(&self) -> Option<SessionManager> {
+        let [open, add, replace, update, rename, delete] =
+            self.buttons.each_ref().map(glib::WeakRef::upgrade);
+        Some(SessionManager {
+            dialog: self.dialog.upgrade()?,
+            window: self.window.clone(),
+            list: self.list.upgrade()?,
+            ids: Rc::clone(&self.ids),
+            empty: self.empty.upgrade()?,
+            buttons: SessionButtons {
+                open: open?,
+                add: add?,
+                replace: replace?,
+                update: update?,
+                rename: rename?,
+                delete: delete?,
+            },
+        })
+    }
+
+    /// Runs `act` on the window's parts, while it is still there.
+    fn with(&self, act: impl FnOnce(&SessionManager)) {
+        if let Some(manager) = self.upgrade() {
+            act(&manager);
+        }
+    }
+}
+
+/// What a button of the Manage sessions window does.
+type ManagerAction = fn(&SessionManager);
 
 /// The Manage sessions window's buttons beside the list.
 struct SessionButtons {
@@ -465,7 +510,19 @@ impl SessionManager {
             list,
             ids: Rc::default(),
             empty,
-            buttons: Rc::new(buttons),
+            buttons,
+        }
+    }
+
+    /// A handle that does not keep the window alive.
+    fn weak(&self) -> WeakSessionManager {
+        WeakSessionManager {
+            dialog: self.dialog.downgrade(),
+            window: self.window.clone(),
+            list: self.list.downgrade(),
+            ids: Rc::clone(&self.ids),
+            empty: self.empty.downgrade(),
+            buttons: self.buttons.all().map(ObjectExt::downgrade),
         }
     }
 
@@ -520,45 +577,47 @@ impl SessionManager {
         self.window()?.named_session(&id)
     }
 
-    /// Connects the list and the buttons.
+    /// Connects the list and the buttons, through [`WeakSessionManager`].
     fn connect(&self) {
-        let manager = self.clone();
-        self.list
-            .connect_selected_rows_changed(move |_| manager.follow_selection());
-        let manager = self.clone();
-        self.list
-            .connect_row_activated(move |_, _| manager.open_selected());
-        let manager = self.clone();
-        self.buttons
-            .open
-            .connect_clicked(move |_| manager.open_selected());
-        let manager = self.clone();
-        self.buttons.add.connect_clicked(move |_| {
-            if let (Some(window), Some(session)) = (manager.window(), manager.selected()) {
-                manager.finish_if(window.add_tab_session(&session.session));
-            }
-        });
-        let manager = self.clone();
-        self.buttons.replace.connect_clicked(move |_| {
-            if let (Some(window), Some(session)) = (manager.window(), manager.selected()) {
-                manager.finish_if(window.replace_with_tab_session(&session.session));
-            }
-        });
-        let manager = self.clone();
-        self.buttons
-            .update
-            .connect_clicked(move |_| manager.ask_to_update());
-        let manager = self.clone();
-        self.buttons
-            .rename
-            .connect_clicked(move |_| manager.ask_to_rename());
-        let manager = self.clone();
-        self.buttons
-            .delete
-            .connect_clicked(move |_| manager.ask_to_delete());
+        let handle = self.weak();
+        self.list.connect_selected_rows_changed(glib::clone!(
+            #[strong]
+            handle,
+            move |_| handle.with(SessionManager::follow_selection)
+        ));
+        self.list.connect_row_activated(glib::clone!(
+            #[strong]
+            handle,
+            move |_, _| handle.with(SessionManager::open_selected)
+        ));
+        let buttons: [(&gtk::Button, ManagerAction); 6] = [
+            (&self.buttons.open, SessionManager::open_selected),
+            (&self.buttons.add, |manager| {
+                if let (Some(window), Some(session)) = (manager.window(), manager.selected()) {
+                    manager.close_if(window.add_tab_session(&session.session));
+                }
+            }),
+            (&self.buttons.replace, |manager| {
+                if let (Some(window), Some(session)) = (manager.window(), manager.selected()) {
+                    manager.close_if(window.replace_with_tab_session(&session.session));
+                }
+            }),
+            (&self.buttons.update, SessionManager::ask_to_update),
+            (&self.buttons.rename, SessionManager::ask_to_rename),
+            (&self.buttons.delete, SessionManager::ask_to_delete),
+        ];
+        for (button, act) in buttons {
+            button.connect_clicked(glib::clone!(
+                #[strong]
+                handle,
+                move |_| handle.with(act)
+            ));
+        }
         let dialog = self.dialog.clone();
         glib::spawn_future_local(async move {
-            // Close, Escape and the title bar's close button all close it.
+            // Close, Escape and the title bar's close button all close it;
+            // so do Open, Add tabs and Replace, through `close`, so this
+            // always ends and lets the window go.
             if dialog.next_response().await.is_some() {
                 dialog.finish();
             }
@@ -567,9 +626,9 @@ impl SessionManager {
 
     /// Closes the window once its session `opened`, else says none of its
     /// folders could be opened and stays.
-    fn finish_if(&self, opened: bool) {
+    fn close_if(&self, opened: bool) {
         if opened {
-            self.dialog.finish();
+            self.dialog.close();
         } else {
             self.dialog
                 .show_error(&gettext("None of the session's folders could be opened."));
@@ -579,7 +638,7 @@ impl SessionManager {
     /// Opens the selected session in a new window and closes this one.
     fn open_selected(&self) {
         if let (Some(window), Some(session)) = (self.window(), self.selected()) {
-            self.dialog.finish();
+            self.dialog.close();
             window.open_tab_session_in_new_window(&session.session);
         }
     }
@@ -596,7 +655,7 @@ impl SessionManager {
         let Some(window) = self.window() else {
             return;
         };
-        let manager = self.clone();
+        let manager = self.weak();
         let question = question.downgrade();
         window.context().update_tab_sessions(change, move |result| {
             let Some(question) = question.upgrade() else {
@@ -605,10 +664,12 @@ impl SessionManager {
             match result {
                 Ok(()) => {
                     question.finish();
-                    manager.fill(id.as_deref());
-                    if let Some(row) = manager.list.selected_row() {
-                        row.grab_focus();
-                    }
+                    manager.with(|manager| {
+                        manager.fill(id.as_deref());
+                        if let Some(row) = manager.list.selected_row() {
+                            row.grab_focus();
+                        }
+                    });
                 }
                 Err(error) => question.show_error(&error.to_string()),
             }
@@ -642,12 +703,14 @@ impl SessionManager {
         );
         question.add_button(&gettext("Update"), ButtonStyle::Accent);
         question.add_cancel_button();
-        let manager = self.clone();
+        let manager = self.weak();
         question.connect_confirmed(move |question| {
             let id = session.id.clone();
             let current = current.clone();
-            manager.change(question, Some(id.clone()), move |file| {
-                file.update(&id, &current, unix_now())
+            manager.with(|manager| {
+                manager.change(question, Some(id.clone()), move |file| {
+                    file.update(&id, &current, unix_now())
+                });
             });
         });
         question.open_on_primary_button();
@@ -663,11 +726,13 @@ impl SessionManager {
         entry.set_max_length(i32::try_from(MAX_SESSION_NAME_CHARS).unwrap_or(i32::MAX));
         question.add_button(&gettext("Rename"), ButtonStyle::Accent);
         question.add_cancel_button();
-        let manager = self.clone();
+        let manager = self.weak();
         question.connect_confirmed(move |question| {
             let id = session.id.clone();
             let name = entry.text().to_string();
-            manager.change(question, Some(id.clone()), move |file| file.rename(&id, &name));
+            manager.with(|manager| {
+                manager.change(question, Some(id.clone()), move |file| file.rename(&id, &name));
+            });
         });
         question.open();
     }
@@ -688,10 +753,10 @@ impl SessionManager {
         );
         question.add_button(&gettext("Delete"), ButtonStyle::Accent);
         question.add_cancel_button();
-        let manager = self.clone();
+        let manager = self.weak();
         question.connect_confirmed(move |question| {
             let id = session.id.clone();
-            manager.change(question, None, move |file| file.delete(&id));
+            manager.with(|manager| manager.change(question, None, move |file| file.delete(&id)));
         });
         question.open_on_primary_button();
     }
@@ -903,7 +968,16 @@ mod tests {
             .collect();
         assert_eq!(labels[0], "Quarter plans");
         assert!(labels[1].starts_with("2 tabs · Saved "), "{}", labels[1]);
-        manager.destroy();
+
+        // Closed, as Close and Escape close it, the window and its
+        // controls are freed: their callbacks do not keep them alive.
+        let (dialog_left, list_left) = (manager.downgrade(), list.downgrade());
+        drop((row, list));
+        manager.close();
+        drop(manager);
+        wait_until("Manage sessions to be freed", || {
+            dialog_left.upgrade().is_none() && list_left.upgrade().is_none()
+        });
     }
 
     /// The dialog shown over `window`, once one is.
