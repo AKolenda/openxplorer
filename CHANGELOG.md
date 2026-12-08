@@ -1,3 +1,25 @@
+# 2.0.31 — 2026-12-08
+
+A search of an indexed folder, such as Downloads, shows each match once. A file whose name holds brackets, commas or apostrophes, such as a second download named "(1)", was listed twice.
+
+## What's Changed
+* fix(search): Show each match once when its name holds brackets or commas by @AKolenda in https://github.com/AKolenda/openxplorer/pull/505
+
+## Packages
+Download them from the assets below.
+
+| Package | For |
+| --- | --- |
+| `openxplorer_2.0.31_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.0.31-1.fc*.x86_64.rpm` | Fedora |
+| `openxplorer-2.0.31-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.0.31-1-x86_64.pkg.tar.zst` | Arch Linux |
+| `io.winspace.Development.flatpak` | Any distribution with Flatpak |
+| `openxplorer-2.0.31-source.zip` | Corresponding source (AGPL-3.0-only) |
+| `SHA256SUMS` | Checksums of every file above |
+
+**Full Changelog**: https://github.com/AKolenda/openxplorer/compare/v2.0.30...v2.0.31
+
 # 2.0.30 — 2026-12-07
 
 Permanently deleting a folder, as on a network share, counts down the items inside it instead of standing at 0% until it is gone. Shares the kernel mounted at a folder (CIFS in /etc/fstab) are listed under This PC again, a selection band in Details selects only the rows it touches, a program or AppImage you may execute asks whether to run it instead of offering Open with, files can be sent to a phone paired with KDE Connect or GSConnect, and menus open at once by default with Windows 11's compact and Compress to menus.

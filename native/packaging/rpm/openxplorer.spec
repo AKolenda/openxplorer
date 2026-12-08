@@ -21,7 +21,7 @@
 %global debug_package %{nil}
 
 Name:           %{package_name}
-Version:        2.0.30
+Version:        2.0.31
 Release:        1%{?dist}
 Summary:        %{summary_text}
 # The program is AGPL-3.0-only; the Rust crates compiled into it are MIT,
@@ -145,6 +145,10 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 %endif
 
 %changelog
+* Tue Dec 08 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.0.31-1
+- OpenXplorer 2.0.31: a search of an indexed folder shows each match once;
+  a file whose name holds brackets, commas or apostrophes was listed twice.
+
 * Mon Dec 07 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.0.30-1
 - OpenXplorer 2.0.30: permanently deleting a folder counts down the items
   inside it instead of standing at 0%; kernel CIFS mounts are listed under
