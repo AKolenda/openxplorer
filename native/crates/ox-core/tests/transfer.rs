@@ -25,6 +25,7 @@
 //! | `staging_cleanup` | Local staging cleanup through GIO |
 //! | `limits` | Free space, file size, names and links the destination cannot hold |
 //! | `copy_verify` | Verified and speed-limited copies, with faults injected into what they write |
+//! | `parallel` | A folder's small files copied several at a time, the same as one at a time |
 
 mod transfer_support;
 
@@ -60,6 +61,8 @@ mod modes;
 mod mtp_adapter;
 #[path = "transfer_cases/operations.rs"]
 mod operations;
+#[path = "transfer_cases/parallel.rs"]
+mod parallel;
 #[path = "transfer_cases/replace.rs"]
 mod replace;
 #[path = "transfer_cases/same_device.rs"]

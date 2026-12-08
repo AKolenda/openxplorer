@@ -35,6 +35,7 @@
 //! | `options` | [`CopyOptions`]: verifying copies and the copy speed limit |
 //! | `stream_copy` | Copying a file through the engine's own streams, and checking the copy |
 //! | `throttle` | The copy speed limit's token bucket |
+//! | `parallel` | Copying a folder's small files several at a time between local solid-state drives |
 //! | `commit` | Publishing, Replace and reversible replacement |
 //! | `staging` | Removing the engine's own staging (`_discard_stage`) |
 //! | `containment` | Refusing to place a folder inside itself |
@@ -86,6 +87,7 @@ mod move_by_copying;
 mod names;
 mod node;
 mod options;
+mod parallel;
 mod relisting;
 mod request;
 mod source_removal;

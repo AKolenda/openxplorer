@@ -99,6 +99,15 @@ and does not "improve" them away.
      read-only. Every change writes the archive again under a private
      staging name and replaces it in one rename, and Delete always asks
      first, as nothing removed from an archive goes to the Recycle Bin.
+   - Copying a folder's small files several at a time is not a setting: it
+     stays on in Pure Windows mode as a quality-of-life gain that changes
+     nothing a person sees but the time a copy takes (the owner's decision,
+     2026-12-08). Only between local solid-state drives or memory, and only
+     for a folder holding at least 8 regular files of 1 MiB or less, up to 4
+     files are copied at once; spinning, unknown, network and device storage
+     copy one file at a time as before. The copy, its questions, its
+     progress and its result are those of a copy made one file at a time
+     (`native/crates/ox-core/src/transfer/parallel.rs`).
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).

@@ -232,7 +232,20 @@ impl TransferEngine {
     /// by the backend as Windows copies them.
     #[must_use]
     pub fn with_copy_options(mut self, options: CopyOptions) -> Self {
+        let workers = self.copying.workers;
         self.copying = Copying::new(options);
+        self.copying.workers = workers;
+        self
+    }
+
+    /// Copies up to `workers` small files of a folder at once, whatever
+    /// storage they are on. Without it, the engine copies several at once
+    /// only between local solid-state drives (`parallel`); 1 copies one
+    /// file at a time. For tests and benchmarks.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_copy_workers(mut self, workers: usize) -> Self {
+        self.copying.workers = Some(workers);
         self
     }
 
