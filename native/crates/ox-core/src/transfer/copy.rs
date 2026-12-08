@@ -449,7 +449,7 @@ impl<'a> Copier<'a> {
             if pool.in_flight() < limit {
                 return Ok(());
             }
-            if let Some(finished) = pool.wait_finished() {
+            if let Some(finished) = pool.wait_finished()? {
                 self.finish_small_file(finished, failed);
             }
         }
@@ -501,7 +501,7 @@ impl<'a> Copier<'a> {
         target: &dyn Node,
         depth: usize,
     ) -> Result<(), TransferError> {
-        while let Some(finished) = pool.wait_finished() {
+        while let Some(finished) = pool.wait_finished()? {
             self.finish_small_file(finished, failed);
         }
         failed.sort_by_key(|finished| finished.job.index);

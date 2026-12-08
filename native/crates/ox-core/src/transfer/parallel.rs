@@ -350,13 +350,19 @@ impl FilePool<'_> {
 
     /// The next file to finish, waiting for it; `None` once every file
     /// handed out was taken.
-    pub(crate) fn wait_finished(&mut self) -> Option<Finished> {
+    ///
+    /// # Errors
+    ///
+    /// Every worker stopped (a panic) while files handed out are still
+    /// waiting: nothing will finish them, so the copy stops, and the scope
+    /// passes the panic on.
+    pub(crate) fn wait_finished(&mut self) -> Result<Option<Finished>, TransferError> {
         if self.in_flight == 0 {
-            return None;
+            return Ok(None);
         }
-        let finished = self.finished.recv().ok()?;
+        let finished = self.finished.recv().map_err(|_| stopped_unexpectedly())?;
         self.in_flight -= 1;
-        Some(finished)
+        Ok(Some(finished))
     }
 }
 
@@ -398,9 +404,7 @@ fn spawn_worker<'scope>(
             // The copy waiting for this file hears of it, so it never
             // waits forever; the scope then passes the panic on.
             Err(panic) => {
-                let result = Err(TransferError::failed(crate::i18n::gettext(
-                    "The file operation stopped unexpectedly. Check the folder before trying again.",
-                )));
+                let result = Err(stopped_unexpectedly());
                 let _ = done.send(Finished { job, result });
                 panic::resume_unwind(panic);
             }
@@ -430,6 +434,13 @@ fn copy_small_file(job: &FileJob, cancel: &Cancellation, copying: &Copying) -> R
             cancel.wait_while_paused();
         })
     }
+}
+
+/// The error of a copy whose worker stopped unexpectedly (a panic).
+fn stopped_unexpectedly() -> TransferError {
+    TransferError::failed(crate::i18n::gettext(
+        "The file operation stopped unexpectedly. Check the folder before trying again.",
+    ))
 }
 
 #[cfg(test)]

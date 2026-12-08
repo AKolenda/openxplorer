@@ -158,6 +158,8 @@ struct Workers {
     failing: HashSet<String>,
     /// Every file copy fails.
     all_fail: bool,
+    /// Every file copy panics, as a bug in a backend would.
+    panics: bool,
     once: bool,
     failed: Mutex<HashSet<String>>,
     /// Files whose copy takes long before it ends.
@@ -219,6 +221,7 @@ impl Provider for Workers {
         let running = self.running.fetch_add(1, Ordering::SeqCst) + 1;
         self.most.fetch_max(running, Ordering::SeqCst);
         self.attempts.fetch_add(1, Ordering::SeqCst);
+        assert!(!self.panics, "deliberate test panic: a worker stops");
         let name = node
             .local_path()
             .file_name()
@@ -595,4 +598,30 @@ fn a_write_guard_refusal_stops_the_item_before_earlier_failures_are_asked() {
     let asked = asked.lock().expect("asked");
     assert!(asked.iter().all(|name| !name.ends_with(&first)), "{asked:?}");
     assert!(list(&fixture.destination_folder).is_empty());
+}
+
+/// When every worker stops (a panic) with files still handed out, the
+/// copy ends and passes the panic on instead of waiting for files no
+/// worker will take.
+#[test]
+fn a_copy_whose_workers_all_stop_ends_instead_of_waiting() {
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let ended = std::panic::catch_unwind(|| {
+            let fixture = Fixture::new();
+            // More files than the workers hand out ahead.
+            let folder = small_files(&fixture.source_folder, 20);
+            let provider = Arc::new(Workers {
+                panics: true,
+                ..Workers::with(&[], false)
+            });
+            let (mut engine, _) = asking_engine(&fixture, provider, 4, FailureAnswer::Skip);
+            fixture.run(&mut engine, &[&folder], Request::Copy(ConflictPolicy::Skip))
+        });
+        let _ = done.send(ended.is_err());
+    });
+    let panicked = finished
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the copy ended instead of waiting forever");
+    assert!(panicked, "the workers' panic is passed on");
 }
