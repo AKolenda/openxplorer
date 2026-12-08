@@ -58,7 +58,7 @@ use super::modes::{
 use super::names::child_node;
 use super::node::{Node, NodeInfo, NodeKind, WriteGuard};
 use super::options::Copying;
-use super::parallel::{FileJob, FilePool, Finished, MIN_SMALL_FILES, SMALL_FILE};
+use super::parallel::{FileJob, FilePool, Finished, Handled, MIN_SMALL_FILES, SMALL_FILE};
 use super::source_removal::CopiedItem;
 use super::staged_name::StagedName;
 use super::staging::clean_staging;
@@ -350,8 +350,9 @@ impl<'a> Copier<'a> {
     /// the other entries one at a time, in the folder's order, after the
     /// files before them are done. What each entry is was read up front
     /// to find the runs; an entry copied one at a time is read again, as
-    /// is a run that comes after one, so nothing is copied or checked by
-    /// what it was long before (XFER-013).
+    /// is a run that comes after one, and a worker reads its file again as
+    /// it starts copying it, so nothing is copied or checked by what it was
+    /// long before (XFER-013).
     fn copy_children_in_parallel(
         &mut self,
         children: Vec<Box<dyn Node>>,
@@ -399,9 +400,13 @@ impl<'a> Copier<'a> {
     /// is done. A file that failed is asked about here, in the folder's
     /// order, once the files before it are done, and is copied again one
     /// at a time. With `reread`, each file's metadata is read again first,
-    /// and one that is no longer a small file is copied one at a time. At
-    /// most two files per worker are handed out ahead, none while the user
-    /// pauses, and none once one failed until it is asked about.
+    /// and one that is no longer a small file is copied one at a time.
+    /// The worker reads it once more as it starts, and the copy is checked
+    /// and reported by what it was then; one that is no longer a regular
+    /// file by then is copied here one at a time, in the folder's order,
+    /// as a failed one is asked about. At most two files per worker are
+    /// handed out ahead, none while the user pauses, and none once one
+    /// failed until it is asked about.
     fn copy_small_files(
         &mut self,
         run: Vec<(usize, Box<dyn Node>, NodeInfo)>,
@@ -463,8 +468,9 @@ impl<'a> Copier<'a> {
     }
 
     /// Takes in the files workers finished, until fewer than `limit` are
-    /// handed out; once one of them failed, waits for the rest and asks
-    /// about it ([`Copier::settle`]) before handing out more.
+    /// handed out; once one of them failed or was not copied, waits for
+    /// the rest and deals with it ([`Copier::settle`]) before handing out
+    /// more.
     fn make_room(
         &mut self,
         pool: &mut FilePool<'_>,
@@ -490,9 +496,11 @@ impl<'a> Copier<'a> {
     }
 
     /// Takes in a file a worker finished: a copied one is reported and
-    /// recorded; a failed one is kept in `failed` to be asked about.
+    /// recorded, by what it was when the worker started it; a failed one
+    /// is kept in `failed` to be asked about, and one that was no longer
+    /// a regular file to be copied one at a time.
     fn finish_small_file(&mut self, finished: Finished, failed: &mut Vec<Finished>) {
-        if finished.result.is_err() {
+        if finished.result != Ok(Handled::Copied) {
             failed.push(finished);
             return;
         }
@@ -525,9 +533,10 @@ impl<'a> Copier<'a> {
         }
     }
 
-    /// Waits for every file handed to `pool`, then asks about each that
-    /// failed, in the folder's order, and copies it again one at a time
-    /// or leaves it out as the user answers (OPS-047).
+    /// Waits for every file handed to `pool`, then, in the folder's order,
+    /// asks about each that failed and copies it again one at a time or
+    /// leaves it out as the user answers (OPS-047), and copies each that
+    /// was no longer a regular file one at a time, as what it is now.
     fn settle(
         &mut self,
         pool: &mut FilePool<'_>,
@@ -540,8 +549,14 @@ impl<'a> Copier<'a> {
         }
         failed.sort_by_key(|finished| finished.job.index);
         for Finished { job, result } in failed.drain(..) {
-            let Err(error) = result else {
-                continue;
+            let error = match result {
+                Ok(Handled::Copied) => continue,
+                // Nothing was made of it: copied as any other entry.
+                Ok(Handled::NotAFile) => {
+                    self.copy_one(job.source, target, depth)?;
+                    continue;
+                }
+                Err(error) => error,
             };
             let error = self.name.apply(error);
             let made = Some(job.target.name());

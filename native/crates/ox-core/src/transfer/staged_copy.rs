@@ -368,13 +368,7 @@ impl StagedCopy<'_> {
         // XFER-004: the folder that was made private is the only one cleanup
         // may empty.
         staging.created = secure_local_staging(stage.root())?;
-        // A folder between local solid-state drives copies its small files
-        // several at a time.
-        let workers = if layout == Layout::Payload && self.source_kind == NodeKind::Directory {
-            copy_workers(self.copying, self.source, self.destination_folder)
-        } else {
-            1
-        };
+        let workers = self.workers(layout);
         if let Some(journal) = self.journal {
             journal.staging_created(stage.root(), staging.created);
         }
@@ -435,6 +429,8 @@ impl StagedCopy<'_> {
             journal.staging_created(stage.root(), staging.created);
         }
         let resume = point.file().filter(|_| self.source_kind == NodeKind::File);
+        // A folder copied again from its start is copied as a new one is.
+        let workers = self.workers(Layout::Payload);
         let mut copier = Copier::new(
             self.cancel,
             name,
@@ -447,6 +443,7 @@ impl StagedCopy<'_> {
         .recording(self.copied.as_deref_mut())
         .asking(&mut *self.failures)
         .guarded(self.guard, stage.item(), self.destination)
+        .parallel(workers)
         .journaled(self.journal)
         .resuming(resume);
         if resume.is_none() {
@@ -454,6 +451,18 @@ impl StagedCopy<'_> {
             remove_partial_payload(stage.item())?;
         }
         copier.copy(self.source, stage.item(), 0)
+    }
+
+    /// How many small files of the item are copied at once when it is
+    /// built in `layout`: a folder between local solid-state drives
+    /// copies its small files several at a time ([`copy_workers`]);
+    /// anything else one at a time.
+    fn workers(&self, layout: Layout) -> usize {
+        if layout == Layout::Payload && self.source_kind == NodeKind::Directory {
+            copy_workers(self.copying, self.source, self.destination_folder)
+        } else {
+            1
+        }
     }
 
     /// Checks where a same-device copy landed and gives it its final name
