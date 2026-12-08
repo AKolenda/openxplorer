@@ -3,6 +3,8 @@ import {site,releaseUrl,issuesUrl} from '../lib/site';
 import docs from '../lib/docs.json';
 import {AppIcon,Icon} from './icons';
 import {Screenshot,ProductDemo,ProductTour} from './product';
+import {Performance} from './performance';
+import benchmarks from '../lib/benchmarks.json';
 export type Doc=typeof docs[number];
 const groups=['Get started','Using OpenXplorer','Build & contribute','Project'];
 const External=()=><span aria-hidden="true">↗</span>;
@@ -10,7 +12,7 @@ export function Brand({size=36}:{size?:number}){return <a className="brand" href
 /** Documentation pages add search and a topic menu for small screens. */
 export function Header({docSlug=''}:{docSlug?:string}){
  const inDocs=Boolean(docSlug);
- return <><a className="skip" href="#main">Skip to content</a><header className="header wrap"><Brand/><nav className="header-nav" aria-label="Main navigation"><a href="/#screenshots">Screenshots</a><a href="/#features">Features</a><a href="/docs/introduction/" aria-current={inDocs?'true':undefined}>Documentation</a><a href={site.repository}>GitHub <External/></a></nav>
+ return <><a className="skip" href="#main">Skip to content</a><header className="header wrap"><Brand/><nav className="header-nav" aria-label="Main navigation"><a href="/#screenshots">Screenshots</a><a href="/#features">Features</a><a href="/#performance">Performance</a><a href="/docs/introduction/" aria-current={inDocs?'true':undefined}>Documentation</a><a href={site.repository}>GitHub <External/></a></nav>
  {inDocs&&<div className="header-tools"><button className="search-trigger" data-search-open="" aria-label="Search documentation"><Icon name="search" size={16}/><span>Search docs</span></button><button className="menu-button" data-menu-toggle="" aria-expanded="false" aria-label="Open documentation menu" aria-controls="mobile-navigation"><Icon name="menu"/></button></div>}
  {inDocs&&<nav id="mobile-navigation" className="mobile-nav" data-mobile-nav="" aria-label="Documentation menu" hidden>
   <div className="mobile-nav-primary"><a href="/">Home</a><a href="/#features">Features</a><a href={site.repository}>GitHub <External/></a></div>
@@ -39,6 +41,7 @@ export function Home(){
     <article><h3>Find the file. Keep the path.</h3><p>Opt folders into a local filename index, then search a disk or a share and open the real location, not a copy in a results list.</p><a href="/docs/search-indexing/">How cached search works</a></article>
    </div>
   </section>
+  <Performance benchmarks={benchmarks}/>
   <section className="open-source wrap" id="open-source">
    <div><h2>Open source.<br/>Open for contributions.</h2><p>Read the code, build the package, or report something that needs attention. The app, this website, the documentation and the build tools share one public repository.</p></div>
    <div className="source-links"><a href={site.repository}>Browse the source <External/></a><a href="/docs/development/">Build it yourself <span aria-hidden="true">→</span></a><a href={issuesUrl}>Report an issue <External/></a></div>
