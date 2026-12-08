@@ -106,6 +106,10 @@ pub(crate) struct Copying {
     pub(crate) options: CopyOptions,
     /// Holds the copies to the speed limit; `None` without one.
     pub(crate) throttle: Option<Arc<Throttle>>,
+    /// How many small files a folder copy copies at once, whatever the
+    /// storage; `None` lets [`copy_workers`](super::parallel::copy_workers)
+    /// decide from the storage.
+    pub(crate) workers: Option<usize>,
 }
 
 impl Copying {
@@ -116,6 +120,7 @@ impl Copying {
             throttle: options
                 .bytes_per_second()
                 .map(|rate| Arc::new(Throttle::new(rate))),
+            workers: None,
         }
     }
 

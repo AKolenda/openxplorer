@@ -39,6 +39,7 @@ use super::modes::{secure_local_staging, DirectoryModes};
 use super::names::{child_node, staging_name, PAYLOAD_NAME};
 use super::node::{ItemIdentity, Node, NodeKind, WriteGuard};
 use super::options::Copying;
+use super::parallel::copy_workers;
 use super::source_removal::CopiedItem;
 use super::staged_name::StagedName;
 use super::staging::StagingPlace;
@@ -323,6 +324,13 @@ impl StagedCopy<'_> {
         // XFER-004: the folder that was made private is the only one cleanup
         // may empty.
         staging.created = secure_local_staging(stage.root())?;
+        // A folder between local solid-state drives copies its small files
+        // several at a time.
+        let workers = if layout == Layout::Payload && self.source_kind == NodeKind::Directory {
+            copy_workers(self.copying, self.source, self.destination_folder)
+        } else {
+            1
+        };
         let mut copier = Copier::new(
             self.cancel,
             name,
@@ -334,7 +342,8 @@ impl StagedCopy<'_> {
         .accounting(self.accounting)
         .recording(self.copied.as_deref_mut())
         .asking(&mut *self.failures)
-        .guarded(self.guard, stage.item(), self.destination);
+        .guarded(self.guard, stage.item(), self.destination)
+        .parallel(workers);
         copier.copy(self.source, stage.item(), 0)?;
         if layout == Layout::SameDeviceCopy {
             self.rename_device_copy(stage)?;
