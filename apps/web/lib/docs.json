@@ -97,10 +97,10 @@
         "id": "appimage",
         "title": "Run the AppImage",
         "paragraphs": [
-          "Releases after 2.0.31 include OpenXplorer-<version>-x86_64.AppImage. Download it, make it executable and run it; nothing is installed and no administrator password is needed. It needs GVfs and GStreamer from your distribution, which every desktop installs. To add it to the app menu, use a tool such as Gear Lever or AppImageLauncher.",
+          "Look for OpenXplorer-<version>-x86_64.AppImage under the Assets of a release after 2.0.31. If it is listed, download it, make it executable and run it, with its version in place of VERSION in the commands below; nothing is installed and no administrator password is needed. It needs GVfs and GStreamer from your distribution, which every desktop installs. To add it to the app menu, use a tool such as Gear Lever or AppImageLauncher.",
           "The AppImage does not update itself: download the new file from GitHub Releases when OpenXplorer says a new version is out. It cannot make OpenXplorer your default file explorer, handle Show in folder or other apps' Open and Save dialogs, or delete a whole folder as administrator; install the .deb, .rpm, Arch package or Flatpak for those. It shares its settings and saved passwords with an installed package."
         ],
-        "code": "chmod +x OpenXplorer-*-x86_64.AppImage\n./OpenXplorer-*-x86_64.AppImage"
+        "code": "chmod +x ./OpenXplorer-VERSION-x86_64.AppImage\n./OpenXplorer-VERSION-x86_64.AppImage"
       },
       {
         "id": "app-updates",

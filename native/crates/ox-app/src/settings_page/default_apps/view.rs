@@ -141,6 +141,9 @@ impl DefaultAppsView {
             controls.include_show_in_folder.set_sensitive(false);
             controls.include_zip.set_sensitive(false);
             controls.enable_show_in_folder.set_sensitive(false);
+            controls.include_file_dialogs.set_sensitive(false);
+            controls.enable_file_dialogs.set_sensitive(false);
+            controls.apply_file_dialogs.set_sensitive(false);
         }
         view
     }

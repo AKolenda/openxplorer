@@ -41,6 +41,9 @@ import verify_layout
 
 OUTPUT_DIRECTORY = REPOSITORY / 'dist' / 'native'
 APPRUN_TEMPLATE = REPOSITORY / 'native' / 'packaging' / 'appimage' / 'AppRun.in'
+# The MIT notice of the type 2 runtime appimagetool puts at the start of the
+# image, from the pinned release's source (THIRD_PARTY_NOTICES.md).
+RUNTIME_LICENCE = REPOSITORY / 'native' / 'packaging' / 'appimage' / 'type2-runtime-LICENSE'
 CARGO_PROGRAM = 'openxplorer-native'
 
 # Where the downloaded tools are kept between builds.
@@ -241,6 +244,9 @@ def write_library_sources(appdir: Path, channel: Channel) -> None:
     shutil.copytree(COMMON_LICENCES, appdir / COMMON_LICENCES.relative_to('/'),
                     dirs_exist_ok=True)
     licences = package_data.installed_paths(channel, Layout.APPIMAGE).licences
+    runtime_licence = appdir / licences.relative_to('/') / 'type2-runtime-LICENSE'
+    shutil.copyfile(RUNTIME_LICENCE, runtime_licence)
+    runtime_licence.chmod(package_data.DATA_MODE)
     target = appdir / licences.relative_to('/') / 'bundled-libraries.txt'
     target.write_text('\n'.join(lines) + '\n', encoding='utf-8')
     target.chmod(package_data.DATA_MODE)
