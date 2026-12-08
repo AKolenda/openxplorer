@@ -31,6 +31,7 @@ mod command_palette;
 mod compact_density;
 mod compact_spacing;
 mod context_menus;
+mod custom_shortcuts;
 mod details_pane;
 mod details_preview;
 mod details_preview_divider;

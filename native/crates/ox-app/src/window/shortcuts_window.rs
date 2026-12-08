@@ -23,14 +23,7 @@ use std::collections::BTreeMap;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
-use super::context_menu::{MENU_KEY, SHIFT_F10_KEY};
-use super::file_ops::file_key_bindings;
-use super::focus_regions::region_key_bindings;
-use super::folder_tree::tree_key_bindings;
-use super::input::BACK_KEY;
-use super::navigation_buttons::navigation_key_bindings;
-use super::selection_keys::selection_key_bindings;
-use super::window_keys::{window_key_bindings, REVEAL_KEY_NAME};
+use super::window_keys::REVEAL_KEY_NAME;
 use super::BrowserWindow;
 use super::ButtonStyle;
 use crate::dialog::Dialog;
@@ -38,7 +31,7 @@ use crate::folder_view::grid::IconSize;
 
 /// The tasks the window groups shortcuts by, in its order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Group {
+pub(crate) enum Group {
     Navigation,
     TabsAndWindows,
     Selection,
@@ -50,7 +43,7 @@ pub(super) enum Group {
 
 impl Group {
     /// Every group, in the window's order.
-    const ALL: [Group; 7] = [
+    pub(crate) const ALL: [Group; 7] = [
         Group::Navigation,
         Group::TabsAndWindows,
         Group::Selection,
@@ -61,7 +54,7 @@ impl Group {
     ];
 
     /// The group's heading.
-    pub(super) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Group::Navigation => ox_core::i18n::gettext_static("Navigation"),
             Group::TabsAndWindows => ox_core::i18n::gettext_static("Tabs and windows"),
@@ -427,7 +420,9 @@ fn mouse_keys() -> [(Group, &'static str, String); 5] {
 }
 
 /// Every binding: the action's detailed name and its keys as GTK parses
-/// them, the application's accelerators read from `app`.
+/// them, the application's accelerators read from `app`, the window's
+/// tables from the registry, the user's keys where they gave a command some
+/// ([`super::shortcut_registry`]).
 pub(super) fn bindings(app: &gtk::Application) -> Vec<(String, String)> {
     let mut bindings: Vec<(String, String)> = Vec::new();
     for name in app.list_action_descriptions() {
@@ -435,22 +430,19 @@ pub(super) fn bindings(app: &gtk::Application) -> Vec<(String, String)> {
             bindings.push((name.to_string(), keys.to_string()));
         }
     }
-    let tables = window_key_bindings()
-        .chain(file_key_bindings())
-        .chain(selection_key_bindings())
-        .chain(navigation_key_bindings())
-        .chain(region_key_bindings())
-        .chain(tree_key_bindings())
-        .chain([
-            ("menu-key".to_owned(), MENU_KEY),
-            ("win.context-menu".to_owned(), SHIFT_F10_KEY),
-            // The file list's Backspace goes back (input.rs), as
-            // Microsoft lists it beside Alt+Left.
-            ("win.back".to_owned(), BACK_KEY),
-        ]);
     // The extra keys Settings turned off are left out, as the
-    // accelerators above already are (extra_keys.rs).
-    bindings.extend(tables.filter_map(|(name, keys)| Some((name, super::extra_keys::working(keys)?))));
+    // accelerators above already are (extra_keys.rs); a key the user gave
+    // a command always works.
+    bindings.extend(super::shortcut_registry::table_bindings().into_iter().filter_map(
+        |(name, keys, custom)| {
+            let keys = if custom {
+                keys
+            } else {
+                super::extra_keys::working(&keys)?
+            };
+            Some((name, keys))
+        },
+    ));
     bindings
 }
 
@@ -677,7 +669,7 @@ fn search_words(text: &str) -> Vec<String> {
 /// combinations, in any order, or begins a word of its name or section.
 /// A one-letter word must be a key, so "shift e" finds Ctrl+Shift+E and
 /// not every Shift key whose name has a word starting with "e".
-fn query_matches(query: &str, label: &str, section: &str, combinations: &[String]) -> bool {
+pub(crate) fn query_matches(query: &str, label: &str, section: &str, combinations: &[String]) -> bool {
     let query = query.trim().to_lowercase();
     if query.is_empty() {
         return true;

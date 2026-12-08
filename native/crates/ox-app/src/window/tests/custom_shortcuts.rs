@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Custom keyboard shortcuts (`customShortcuts`): a key the user gives a
+//! command runs it at once and its old key stops, a key another command
+//! has is refused, and turning "Use custom keyboard shortcuts" off, as
+//! Pure Windows mode does, gives every command its own keys back without
+//! forgetting the custom ones.
+
+use gtk::gdk;
+use gtk::prelude::*;
+use ox_core::settings::CustomShortcuts;
+
+use super::file_ops_support::{is_triggered_by, shortcuts_of};
+use crate::test_support::harness::{wait_until, Fixture, TestWindow};
+use crate::window::shortcut_registry::{check_key, set_custom_shortcuts, CustomShortcutsOn, Refusal};
+
+/// Runs the window's capture-phase shortcut for `keyval` with
+/// `modifiers`, as GTK would before the focused widget; whether one ran.
+fn press(test: &TestWindow, keyval: gdk::Key, modifiers: gdk::ModifierType) -> bool {
+    shortcuts_of(test.window.upcast_ref(), gtk::PropagationPhase::Capture)
+        .into_iter()
+        .filter(|shortcut| {
+            shortcut
+                .trigger()
+                .is_some_and(|trigger| is_triggered_by(&trigger, keyval, modifiers))
+        })
+        .any(|shortcut| {
+            shortcut.action().is_some_and(|action| {
+                action.activate(
+                    gtk::ShortcutActionFlags::empty(),
+                    &test.window,
+                    shortcut.arguments().as_ref(),
+                )
+            })
+        })
+}
+
+/// A new key for New tab opens a tab at once and Ctrl+T no longer does;
+/// a new key for Refresh is the application's accelerator in place of
+/// F5. With the custom keys off, as Pure Windows mode turns them, the own
+/// keys work again, and on again the custom ones are back.
+///
+/// parity: CMD-043
+#[gtk::test]
+fn a_custom_key_runs_its_command_at_once_and_the_old_key_stops() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let app = test.window.application().expect("the window's application");
+    let ctrl = gdk::ModifierType::CONTROL_MASK;
+    let ctrl_alt = ctrl | gdk::ModifierType::ALT_MASK;
+    let refresh_keys = || app.accels_for_action("win.refresh");
+
+    let custom = CustomShortcutsOn::new(
+        &app,
+        &[
+            ("win.new-tab", &["<Control><Alt>t"]),
+            ("win.refresh", &["<Control>F12"]),
+        ],
+    );
+    assert!(!press(&test, gdk::Key::t, ctrl), "Ctrl+T no longer opens a tab");
+    assert!(press(&test, gdk::Key::t, ctrl_alt), "Ctrl+Alt+T opens one");
+    wait_until("the new tab", || test.window.tab_count() == 2);
+    assert_eq!(refresh_keys(), ["<Control>F12"]);
+
+    let shortcuts: CustomShortcuts = [
+        ("win.new-tab".to_owned(), vec!["<Control><Alt>t".to_owned()]),
+        ("win.refresh".to_owned(), vec!["<Control>F12".to_owned()]),
+    ]
+    .into();
+    set_custom_shortcuts(&app, false, &shortcuts);
+    assert!(
+        !press(&test, gdk::Key::t, ctrl_alt),
+        "off, the custom key does nothing"
+    );
+    assert!(
+        refresh_keys().iter().any(|key| key == "F5"),
+        "{:?}",
+        refresh_keys()
+    );
+    assert!(press(&test, gdk::Key::t, ctrl), "off, Ctrl+T opens a tab again");
+    wait_until("the third tab", || test.window.tab_count() == 3);
+
+    set_custom_shortcuts(&app, true, &shortcuts);
+    assert!(!press(&test, gdk::Key::t, ctrl), "on again, Ctrl+T does nothing");
+    assert_eq!(refresh_keys(), ["<Control>F12"]);
+
+    drop(custom);
+    assert!(refresh_keys().iter().any(|key| key == "F5"));
+    assert!(press(&test, gdk::Key::t, ctrl), "the own keys are back");
+}
+
+/// A key another command has is refused, naming that command, until that
+/// command lets it go; a key that types needs Ctrl, Alt or Super, while F1
+/// to F12 work alone.
+///
+/// parity: CMD-043
+#[gtk::test]
+fn a_key_another_command_has_is_refused() {
+    let ctrl = gdk::ModifierType::CONTROL_MASK;
+    let none = gdk::ModifierType::empty();
+    let taken = check_key("win.refresh", gdk::Key::t, ctrl, None);
+    assert_eq!(taken, Err(Refusal::Taken("New tab".to_owned())));
+    assert_eq!(
+        taken.unwrap_err().message(),
+        "Already assigned to New tab. Clear that shortcut first."
+    );
+    assert_eq!(
+        check_key("win.refresh", gdk::Key::space, ctrl, None),
+        Err(Refusal::Taken(
+            "Select or clear the item the keyboard is on".to_owned()
+        ))
+    );
+    assert_eq!(
+        check_key("win.refresh", gdk::Key::t, none, None),
+        Err(Refusal::NeedsModifier)
+    );
+    assert_eq!(
+        check_key("win.refresh", gdk::Key::Home, none, None),
+        Err(Refusal::NeedsModifier)
+    );
+    assert_eq!(
+        check_key("win.refresh", gdk::Key::F12, none, None).as_deref(),
+        Ok("F12")
+    );
+    assert!(
+        check_key("win.new-tab", gdk::Key::t, ctrl, None).is_ok(),
+        "its own key"
+    );
+
+    let moved: CustomShortcuts = [("win.new-tab".to_owned(), vec!["<Control><Alt>t".to_owned()])].into();
+    assert!(
+        check_key("win.refresh", gdk::Key::t, ctrl, Some(&moved)).is_ok(),
+        "Ctrl+T is free once New tab has another key"
+    );
+    assert_eq!(
+        check_key(
+            "win.refresh",
+            gdk::Key::T,
+            ctrl | gdk::ModifierType::ALT_MASK,
+            Some(&moved)
+        ),
+        Err(Refusal::Taken("New tab".to_owned()))
+    );
+}

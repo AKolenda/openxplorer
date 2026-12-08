@@ -204,7 +204,7 @@ impl PropertiesWindow {
             ),
         ] {
             let window = self.downgrade();
-            crate::window::extra_keys::add_shortcuts(&controller, keys, move |_| {
+            crate::window::extra_keys::add_shortcuts(&controller, keys, false, move |_| {
                 let Some(window) = window.upgrade() else {
                     return glib::Propagation::Proceed;
                 };

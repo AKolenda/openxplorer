@@ -13,11 +13,13 @@
 //! The groups are built in the page's order; a new row is one more
 //! `group.add_row(...)` line in its group's function.
 
+use gtk::glib;
+use gtk::prelude::*;
 use ox_core::settings::{ContextMenu, PreferencesUpdate, StripPosition};
 
 use super::bindings::{Choice, PreferenceBinding};
 use super::group::SettingsGroup;
-use super::pages::Category;
+use super::pages::{Category, SettingsView, Subpage};
 use super::parts;
 use super::row::{ControlName, SettingRow};
 use super::search::RowText;
@@ -25,6 +27,20 @@ use super::section::{PageKind, SettingsSection};
 use super::SettingsPage;
 use crate::icons::Icon;
 use crate::window::WindowAction;
+
+const CUSTOMIZE_KEYBOARD_SHORTCUTS: RowText = RowText {
+    title: "Customize keyboard shortcuts",
+    description: "Choose the keys that run each command, or clear a command's keys. The Menu key, \
+                  Shift+F10 and the navigation pane's number pad keys stay as in Windows.",
+    keywords: "keyboard shortcuts keys rebind remap change assign hotkeys accelerators custom reset",
+};
+
+const USE_CUSTOM_KEYBOARD_SHORTCUTS: RowText = RowText {
+    title: "Use custom keyboard shortcuts",
+    description: "Off, every command has its own keys again, as in Windows. The keys you chose stay \
+                  saved for when you turn this on.",
+    keywords: "keyboard shortcuts keys rebind remap custom pure windows mode suspend",
+};
 
 const RIGHT_CLICK_MENU: RowText = RowText {
     title: "Right-click menu",
@@ -369,9 +385,33 @@ fn command_palette_group(page: &SettingsPage) -> SettingsGroup {
     group
 }
 
-/// The app's extra keys and how F6 moves.
+/// "Customize keyboard shortcuts", which opens the Keyboard shortcuts
+/// page (`keyboard_shortcuts.rs`).
+fn customize_keyboard_shortcuts_row(page: &SettingsPage) -> SettingRow {
+    let row = SettingRow::new(CUSTOMIZE_KEYBOARD_SHORTCUTS);
+    let open = parts::chevron_button(CUSTOMIZE_KEYBOARD_SHORTCUTS.title);
+    open.connect_clicked(glib::clone!(
+        #[weak]
+        page,
+        move |_| page.show_view(SettingsView::Subpage(Subpage::KeyboardShortcuts))
+    ));
+    row.add_control(&open, ControlName::OwnLabel);
+    row
+}
+
+/// The custom keys, whether they work, the app's extra keys and how F6
+/// moves.
 fn keyboard_shortcuts_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Keyboard shortcuts"));
+    group.add_row(&customize_keyboard_shortcuts_row(page));
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.use_custom_shortcuts,
+        write: |on| PreferencesUpdate {
+            use_custom_shortcuts: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    group.add_row(&page.switch_row(USE_CUSTOM_KEYBOARD_SHORTCUTS, binding));
     group.add_row(&extra_keyboard_shortcuts_row(page));
     group.add_row(&f6_like_windows_row(page));
     group

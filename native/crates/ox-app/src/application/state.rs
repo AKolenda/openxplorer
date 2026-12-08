@@ -152,6 +152,7 @@ impl AppState {
         let context = AppContext::new(skin, settings);
         follow_text_size_keys(app, &context);
         follow_extra_keys(app, &context);
+        follow_custom_shortcuts(app, &context);
         context.start_search_cache(CacheLocation::UserCache);
         // Tests mirror pins into temporary lists only, never the user's.
         #[cfg(not(test))]
@@ -629,6 +630,30 @@ fn follow_extra_keys(app: &gtk::Application, context: &AppContext) {
                 crate::window::set_command_palette(&app, on.1);
                 crate::window::set_extra_keys(&app, on.0);
             }
+        }
+    );
+    apply();
+    context.connect_places_changed(apply);
+}
+
+/// Gives the commands the keys the user chose in Settings > Menus &
+/// shortcuts > "Customize keyboard shortcuts" (`customShortcuts`) while
+/// "Use custom keyboard shortcuts" (`useCustomShortcuts`) is on, now and
+/// whenever the preferences change; the keys are set again only when the
+/// choice did change (`src/window/shortcut_registry.rs`).
+fn follow_custom_shortcuts(app: &gtk::Application, context: &AppContext) {
+    let apply = glib::clone!(
+        #[weak]
+        app,
+        #[weak]
+        context,
+        move || {
+            let preferences = context.settings_data().preferences;
+            crate::window::set_custom_shortcuts(
+                &app,
+                preferences.use_custom_shortcuts,
+                &preferences.custom_shortcuts,
+            );
         }
     );
     apply();

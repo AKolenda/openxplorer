@@ -19,9 +19,9 @@ use super::folder_pane::FolderView;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
 
-/// The shifted symbols of the digit keys on a US layout, the fallback
-/// where the display cannot say.
-const US_SHIFTED: [&str; 8] = [
+/// The shifted symbols of the digit keys 1 to 9, then 0, on a US layout,
+/// the fallback where the display cannot say.
+const US_SHIFTED: [&str; 10] = [
     "exclam",
     "at",
     "numbersign",
@@ -30,16 +30,30 @@ const US_SHIFTED: [&str; 8] = [
     "asciicircum",
     "ampersand",
     "asterisk",
+    "parenleft",
+    "parenright",
 ];
 
-/// The digit of `view`'s Ctrl+Shift key, 1 to 8.
-fn digit_of(view: FolderView) -> Option<usize> {
-    let (accelerator, _) = view.shortcut()?;
-    let digit = accelerator
-        .strip_prefix("<Primary><Shift>")?
-        .parse::<usize>()
-        .ok()?;
-    (1..=8).contains(&digit).then_some(digit)
+/// The keys of `view`'s command now: the user's, or its own Ctrl+Shift
+/// key ([`super::shortcut_registry`]).
+fn view_keys_of(view: FolderView) -> Vec<String> {
+    let command = format!("{}::{}", WindowAction::View.detailed_name(), view.as_str());
+    super::shortcut_registry::custom_keys(&command).unwrap_or_else(|| {
+        view.shortcut()
+            .map(|(accelerator, _)| accelerator.to_owned())
+            .into_iter()
+            .collect()
+    })
+}
+
+/// The digit of a key with Shift held, 0 to 9, with its modifiers.
+fn shifted_digit(accelerator: &str) -> Option<(usize, gdk::ModifierType)> {
+    let (key, modifiers) = gtk::accelerator_parse(accelerator)?;
+    if !modifiers.contains(gdk::ModifierType::SHIFT_MASK) {
+        return None;
+    }
+    let digit = key.to_unicode()?.to_digit(10)?;
+    Some((usize::try_from(digit).ok()?, modifiers))
 }
 
 /// The names of the keys `digit` gives with Shift held on `display`'s
@@ -65,23 +79,30 @@ fn shifted_key_names(display: Option<&gdk::Display>, digit: usize) -> Vec<String
         }
     }
     if display.is_none() {
-        if let Some(name) = digit.checked_sub(1).and_then(|index| US_SHIFTED.get(index)) {
+        let index = if digit == 0 { 9 } else { digit - 1 };
+        if let Some(name) = US_SHIFTED.get(index) {
             names.push((*name).to_owned());
         }
     }
     names
 }
 
-/// Each view with a Ctrl+Shift key and the triggers of its shifted
-/// symbols on `display`, as GTK parses them.
+/// Each view with a key of Shift and a digit and the triggers of the
+/// digit's shifted symbol on `display`, with the same modifiers, as GTK
+/// parses them.
 fn view_triggers(display: Option<&gdk::Display>) -> Vec<(FolderView, String)> {
     FolderView::NAMED
         .into_iter()
-        .filter_map(|view| Some((view, digit_of(view)?)))
-        .map(|(view, digit)| {
-            let triggers: Vec<String> = shifted_key_names(display, digit)
-                .into_iter()
-                .map(|name| format!("<Primary><Shift>{name}"))
+        .map(|view| {
+            let triggers: Vec<String> = view_keys_of(view)
+                .iter()
+                .filter_map(|key| shifted_digit(key))
+                .flat_map(|(digit, modifiers)| {
+                    shifted_key_names(display, digit)
+                        .into_iter()
+                        .filter_map(gdk::Key::from_name)
+                        .map(move |key| gtk::accelerator_name(key, modifiers).to_string())
+                })
                 .collect();
             (view, triggers.join("|"))
         })
@@ -95,22 +116,27 @@ impl BrowserWindow {
     pub(super) fn install_view_keys(&self) {
         let shortcuts = gtk::ShortcutController::new();
         shortcuts.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let display = gdk::Display::default();
-        for (view, triggers) in view_triggers(display.as_ref()) {
-            let Some(trigger) = gtk::ShortcutTrigger::parse_string(&triggers) else {
-                continue;
-            };
-            let name = WindowAction::View.detailed_name();
-            let target = view.as_str().to_variant();
-            let run = gtk::CallbackAction::new(move |widget, _| {
-                // GTK fails only for an action the window does not have,
-                // and every browser window has the views.
-                let _ = widget.activate_action(&name, Some(&target));
-                glib::Propagation::Stop
-            });
-            shortcuts.add_shortcut(gtk::Shortcut::new(Some(trigger), Some(run)));
-        }
-        self.add_controller(shortcuts);
+        self.add_shortcut_table(&shortcuts, fill_view_keys);
+    }
+}
+
+/// Fills `shortcuts` with the shifted symbols of the views' digit keys,
+/// as the keyboard layout gives them now.
+fn fill_view_keys(shortcuts: &gtk::ShortcutController) {
+    let display = gdk::Display::default();
+    for (view, triggers) in view_triggers(display.as_ref()) {
+        let Some(trigger) = gtk::ShortcutTrigger::parse_string(&triggers) else {
+            continue;
+        };
+        let name = WindowAction::View.detailed_name();
+        let target = view.as_str().to_variant();
+        let run = gtk::CallbackAction::new(move |widget, _| {
+            // GTK fails only for an action the window does not have,
+            // and every browser window has the views.
+            let _ = widget.activate_action(&name, Some(&target));
+            glib::Propagation::Stop
+        });
+        shortcuts.add_shortcut(gtk::Shortcut::new(Some(trigger), Some(run)));
     }
 }
 
@@ -130,7 +156,7 @@ mod tests {
             .iter()
             .find(|(view, _)| *view == FolderView::Compact)
             .map(|(_, triggers)| triggers.as_str());
-        assert_eq!(compact, Some("<Primary><Shift>percent"));
+        assert_eq!(compact, Some("<Shift><Control>percent"));
         for (_, keys) in view_triggers(gdk::Display::default().as_ref()) {
             assert!(
                 gtk::ShortcutTrigger::parse_string(&keys).is_some(),

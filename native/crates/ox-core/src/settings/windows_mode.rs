@@ -161,6 +161,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("colourTags", colour_tags, false, "Colour tags"),
     like_windows!("extraKeyboardShortcuts", extra_keyboard_shortcuts, false, "Keep OpenXplorer's extra keyboard shortcuts"),
     like_windows!("commandPalette", command_palette, false, "Command palette"),
+    like_windows!("useCustomShortcuts", use_custom_shortcuts, false, "Use custom keyboard shortcuts"),
     like_windows!("viewOptions.countFolderItems", view_options.count_folder_items, false, "Show the number of items in folders"),
     like_windows!("browseArchives", browse_archives, true, "Open archives as folders"),
     like_windows!("zipOpening", zip_opening, ZipOpening::Folder, "Double-clicking a ZIP"),
@@ -491,6 +492,35 @@ mod tests {
         );
         let off = after(&chosen_off, &turn_off(&chosen_off));
         assert!(!off.space_quick_preview, "the user's own choice stays");
+    }
+
+    /// Custom keyboard shortcuts are no line of the registry, as an object
+    /// cannot be remembered; their switch is. Pure Windows mode turns the
+    /// switch off and keeps the keys, and off again they work again.
+    #[test]
+    fn pure_windows_mode_suspends_custom_shortcuts_and_keeps_them() {
+        assert!(WINDOWS_SETTINGS
+            .iter()
+            .all(|setting| setting.key != "customShortcuts"));
+        let mut mine = Preferences::default();
+        assert!(mine.use_custom_shortcuts, "on by default");
+        mine.apply(
+            &PreferencesUpdate::from_json(&json!({
+                "customShortcuts": {"win.refresh": ["<Control>F12"], "win.help": []}
+            }))
+            .unwrap(),
+        );
+        let keys = mine.custom_shortcuts.clone();
+        assert_eq!(keys.len(), 2);
+
+        let on = after(&mine, &turn_on(&mine));
+        assert!(!on.use_custom_shortcuts, "Windows has only its own keys");
+        assert_eq!(on.custom_shortcuts, keys, "the custom keys are kept");
+        assert_eq!(windows_mode(&on), WindowsMode::On);
+
+        let off = after(&on, &turn_off(&on));
+        assert!(off.use_custom_shortcuts, "they work again");
+        assert_eq!(off.custom_shortcuts, keys);
     }
 
     /// Off → on → one setting changed on its own row → the switch reads

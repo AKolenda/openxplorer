@@ -168,14 +168,17 @@ pub(crate) enum Subpage {
     FolderSizes,
     /// The Zorin and Brave setup and troubleshooting steps.
     Troubleshooting,
+    /// Every command's keys, which the user can change.
+    KeyboardShortcuts,
 }
 
 impl Subpage {
     /// Every sub-page.
-    pub(crate) const ALL: [Subpage; 3] = [
+    pub(crate) const ALL: [Subpage; 4] = [
         Subpage::IndexedFolders,
         Subpage::FolderSizes,
         Subpage::Troubleshooting,
+        Subpage::KeyboardShortcuts,
     ];
 
     /// The name of the page in the page stack, and in
@@ -185,6 +188,7 @@ impl Subpage {
             Subpage::IndexedFolders => "indexed-folders",
             Subpage::FolderSizes => "folder-sizes",
             Subpage::Troubleshooting => "troubleshooting",
+            Subpage::KeyboardShortcuts => "keyboard-shortcuts",
         }
     }
 
@@ -194,6 +198,7 @@ impl Subpage {
             Subpage::IndexedFolders => Category::Search,
             Subpage::FolderSizes => Category::FilesAndFolders,
             Subpage::Troubleshooting => Category::DefaultApps,
+            Subpage::KeyboardShortcuts => Category::MenusAndShortcuts,
         }
     }
 }

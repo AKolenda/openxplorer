@@ -67,9 +67,16 @@ pub(in crate::window) fn file_key_bindings() -> impl Iterator<Item = (String, &'
 impl BrowserWindow {
     /// Adds the file commands' keys to the window.
     pub(super) fn install_file_shortcuts(&self) {
-        let shortcuts = file_shortcuts(gtk::PropagationPhase::Bubble, &FILE_SHORTCUTS);
-        self.add_controller(shortcuts);
-        self.add_controller(file_shortcuts(gtk::PropagationPhase::Capture, &SELECT_ALL));
+        let bubble = gtk::ShortcutController::new();
+        bubble.set_propagation_phase(gtk::PropagationPhase::Bubble);
+        self.add_shortcut_table(&bubble, |controller| {
+            fill_file_shortcuts(controller, &FILE_SHORTCUTS)
+        });
+        let capture = gtk::ShortcutController::new();
+        capture.set_propagation_phase(gtk::PropagationPhase::Capture);
+        self.add_shortcut_table(&capture, |controller| {
+            fill_file_shortcuts(controller, &SELECT_ALL)
+        });
     }
 
     /// Runs `action` for its key, unless focus is where the key means
@@ -133,23 +140,23 @@ impl BrowserWindow {
     }
 }
 
-/// A controller that runs each of `shortcuts`' commands for its keys in
-/// `phase`, where [`BrowserWindow::run_file_shortcut`] lets it;
-/// Ctrl+Shift+Z, Ctrl+Alt+C, Ctrl+Alt+N and Ctrl+Shift+F2 only while Settings keeps the
-/// extra keys ([`crate::window::extra_keys`]).
-fn file_shortcuts(
-    phase: gtk::PropagationPhase,
-    shortcuts: &[(WindowAction, &str)],
-) -> gtk::ShortcutController {
-    let controller = gtk::ShortcutController::new();
-    controller.set_propagation_phase(phase);
-    for &(action, keys) in shortcuts {
-        crate::window::extra_keys::add_shortcuts(&controller, keys, move |widget| {
+/// Fills `controller` to run each of `shortcuts`' commands for its keys,
+/// where [`BrowserWindow::run_file_shortcut`] lets it; Ctrl+Shift+Z,
+/// Ctrl+Alt+C, Ctrl+Alt+N and Ctrl+Shift+F2 only while Settings keeps the
+/// extra keys ([`crate::window::extra_keys`]). The keys are those the
+/// registry gives each command now, the user's where they gave it some
+/// ([`crate::window::shortcut_registry`]).
+fn fill_file_shortcuts(controller: &gtk::ShortcutController, shortcuts: &[(WindowAction, &str)]) {
+    let entries = shortcuts
+        .iter()
+        .map(|&(action, keys)| (action, action.detailed_name(), keys.to_owned()));
+    for bound in crate::window::shortcut_registry::table_keys(entries) {
+        let action = bound.entry;
+        crate::window::extra_keys::add_shortcuts(controller, &bound.keys, bound.custom, move |widget| {
             let Some(window) = widget.downcast_ref::<BrowserWindow>() else {
                 return glib::Propagation::Proceed;
             };
             window.run_file_shortcut(action)
         });
     }
-    controller
 }

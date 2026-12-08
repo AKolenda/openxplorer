@@ -1616,7 +1616,7 @@ impl BrowserWindow {
     fn cancel_on_quit_key(&self) {
         let shortcuts = gtk::ShortcutController::new();
         shortcuts.set_propagation_phase(gtk::PropagationPhase::Capture);
-        super::extra_keys::add_shortcuts(&shortcuts, &QUIT_ACCELERATORS.join("|"), |widget| {
+        super::extra_keys::add_shortcuts(&shortcuts, &QUIT_ACCELERATORS.join("|"), false, |widget| {
             if let Some(window) = widget.downcast_ref::<BrowserWindow>() {
                 window.cancel_picking();
             }

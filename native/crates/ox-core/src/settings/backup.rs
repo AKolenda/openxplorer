@@ -477,6 +477,8 @@ mod tests {
             "pastePicturesAsFiles": false, "copyPathsAsText": false,
             "nameColumnWindowsWidth": true, "ctrlPlusMinusTextSize": false, "askForStar": false,
             "fixedPropertiesSize": true, "extraKeyboardShortcuts": false, "commandPalette": false,
+            "customShortcuts": {"win.refresh": ["<Control>F12"], "win.help": []},
+            "useCustomShortcuts": false,
             "behaveLikeWindows": {"pastePicturesAsFiles": true},
             "viewDefaults": {"mode": "icons", "iconSize": 96, "sort": "modified",
                              "descending": true, "groups": false, "foldersFirst": false},
