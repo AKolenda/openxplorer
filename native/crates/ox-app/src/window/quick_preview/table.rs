@@ -56,11 +56,7 @@ pub(super) fn parse_table(bytes: &[u8], delimiter: u8) -> Table {
         .from_reader(bytes);
     let mut table = Table::default();
     let mut record = csv::ByteRecord::new();
-    loop {
-        match reader.read_byte_record(&mut record) {
-            Ok(true) => {}
-            Ok(false) | Err(_) => break,
-        }
+    while let Ok(true) = reader.read_byte_record(&mut record) {
         if table.rows.len() == ROW_LIMIT {
             table.truncated = true;
             break;

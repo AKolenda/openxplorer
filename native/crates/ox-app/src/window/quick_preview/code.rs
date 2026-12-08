@@ -88,7 +88,12 @@ fn syntax_for(key: &str) -> &'static SyntaxReference {
 /// The file at `path`, read and coloured as `key`'s grammar, in the
 /// colours of a `dark` window or a light one; `None` when it is no plain
 /// file or no text, or the read was cancelled. Blocks.
-pub(super) fn read_code(path: &Path, key: &str, dark: bool, cancellable: &gio::Cancellable) -> Option<Coloured> {
+pub(super) fn read_code(
+    path: &Path,
+    key: &str,
+    dark: bool,
+    cancellable: &gio::Cancellable,
+) -> Option<Coloured> {
     let file = super::open_plain_file(path)?;
     let mut bytes = Vec::new();
     file.take(u64::try_from(CODE_LIMIT).unwrap_or(u64::MAX) + 1)
@@ -194,11 +199,18 @@ mod tests {
         let light = colour(text, false, "rs", false, || false);
         assert_eq!(light.syntax, "Rust");
         assert_eq!(light.text, text);
-        let keyword = light.runs.iter().find(|run| run.start == 0).expect("`fn` is coloured");
+        let keyword = light
+            .runs
+            .iter()
+            .find(|run| run.start == 0)
+            .expect("`fn` is coloured");
         assert_eq!(keyword.end, 2);
         let string_start = i32::try_from(text[..text.find('"').unwrap()].chars().count()).unwrap();
         assert!(
-            light.runs.iter().any(|run| run.start <= string_start && run.end > string_start),
+            light
+                .runs
+                .iter()
+                .any(|run| run.start <= string_start && run.end > string_start),
             "the string is coloured: {:?}",
             light.runs
         );
@@ -213,7 +225,10 @@ mod tests {
     #[test]
     fn code_is_read_within_limits() {
         assert_eq!(decode(b"\x7fELF\0\0"), None);
-        assert_eq!(decode(b"\xEF\xBB\xBFx = 1\n"), Some(("x = 1\n".to_owned(), false)));
+        assert_eq!(
+            decode(b"\xEF\xBB\xBFx = 1\n"),
+            Some(("x = 1\n".to_owned(), false))
+        );
         let long = "line\n".repeat(LINE_LIMIT + 10);
         let (text, truncated) = decode(long.as_bytes()).unwrap();
         assert!(truncated);

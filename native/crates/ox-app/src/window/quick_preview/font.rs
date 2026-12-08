@@ -21,6 +21,9 @@ use gtk::prelude::*;
 const FONT_LIMIT: u64 = 32 * 1024 * 1024;
 /// The widest specimen drawn, in device pixels.
 const MAX_WIDTH: u32 = 2400;
+/// The tallest specimen drawn, in device pixels: a font whose metrics
+/// would make it taller (a huge ascender, a tiny em) is not drawn.
+const MAX_HEIGHT: f32 = 4096.0;
 /// The room around the specimen, in logical pixels.
 const MARGIN: f32 = 16.0;
 /// The room between the specimen's groups of lines, in logical pixels.
@@ -91,10 +94,14 @@ pub(super) fn specimen(bytes: &[u8], width: i32, scale: i32, colour: (u8, u8, u8
     let font = FontRef::try_from_slice_and_index(bytes, 0).ok()?;
     let name = font_name(bytes).unwrap_or_default();
     #[expect(clippy::cast_precision_loss, reason = "a window's scale is a small number")]
-    let scale = scale.max(1) as f32;
-    let width = u32::try_from(width.max(1)).unwrap_or(1);
-    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a small positive width")]
-    let width = ((width as f32 * scale) as u32).clamp(1, MAX_WIDTH);
+    let scale = scale.clamp(1, 8) as f32;
+    let width = u16::try_from(width.clamp(1, i32::from(u16::MAX))).unwrap_or(1);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a small positive width"
+    )]
+    let width = ((f32::from(width) * scale) as u32).clamp(1, MAX_WIDTH);
     // Where each line's baseline is, and the whole height.
     let mut placed = Vec::with_capacity(LINES.len());
     let mut y = MARGIN * scale;
@@ -108,12 +115,31 @@ pub(super) fn specimen(bytes: &[u8], width: i32, scale: i32, colour: (u8, u8, u8
         let baseline = y + scaled.ascent();
         placed.push((text, size * scale, baseline));
         y = baseline - scaled.descent() + scaled.line_gap();
+        if !y.is_finite() || !(0.0..=MAX_HEIGHT).contains(&y) {
+            return None;
+        }
     }
-    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a few hundred pixels")]
-    let height = ((y + MARGIN * scale).ceil() as u32).max(1);
+    let height = (y + MARGIN * scale).ceil();
+    if height > MAX_HEIGHT {
+        return None;
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "within MAX_HEIGHT"
+    )]
+    let height = (height as u32).max(1);
     let mut pixels = vec![0_u8; usize::try_from(width).ok()? * usize::try_from(height).ok()? * 4];
     for (text, size, baseline) in placed {
-        draw_line(&font, text, size, (MARGIN * scale, baseline), (width, height), colour, &mut pixels);
+        draw_line(
+            &font,
+            text,
+            size,
+            (MARGIN * scale, baseline),
+            (width, height),
+            colour,
+            &mut pixels,
+        );
     }
     Some(Specimen {
         name,
@@ -157,7 +183,10 @@ fn draw_line(
         let area = outlined.px_bounds();
         outlined.draw(|gx, gy, coverage| {
             #[expect(clippy::cast_possible_truncation, reason = "pixel positions")]
-            let (px, py) = (area.min.x as i64 + i64::from(gx), area.min.y as i64 + i64::from(gy));
+            let (px, py) = (
+                area.min.x as i64 + i64::from(gx),
+                area.min.y as i64 + i64::from(gy),
+            );
             let (Ok(px), Ok(py)) = (u32::try_from(px), u32::try_from(py)) else {
                 return;
             };
@@ -172,7 +201,8 @@ fn draw_line(
             if alpha <= pixels[at + 3] {
                 return;
             }
-            let premultiply = |channel: u8| u8::try_from(u16::from(channel) * u16::from(alpha) / 255).unwrap_or(0);
+            let premultiply =
+                |channel: u8| u8::try_from(u16::from(channel) * u16::from(alpha) / 255).unwrap_or(0);
             pixels[at] = premultiply(colour.0);
             pixels[at + 1] = premultiply(colour.1);
             pixels[at + 2] = premultiply(colour.2);

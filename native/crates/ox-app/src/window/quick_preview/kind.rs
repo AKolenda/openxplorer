@@ -15,12 +15,19 @@ const CODE_EXTENSIONS: &[&str] = &[
     "bash", "c", "cc", "cjs", "clj", "cmake", "cpp", "cs", "css", "cxx", "d", "dart", "diff", "erl", "ex",
     "exs", "go", "groovy", "h", "hh", "hpp", "hs", "htm", "html", "hxx", "java", "js", "json", "jsx", "kt",
     "kts", "less", "lisp", "lua", "m", "mjs", "ml", "mli", "mm", "patch", "php", "pl", "pm", "ps1", "py",
-    "pyi", "r", "rb", "rs", "sass", "scala", "scss", "sh", "sql", "swift", "tcl", "tex", "ts", "tsx",
-    "vb", "vue", "xml", "xsl", "yaml", "yml", "zsh",
+    "pyi", "r", "rb", "rs", "sass", "scala", "scss", "sh", "sql", "swift", "tcl", "tex", "ts", "tsx", "vb",
+    "vue", "xml", "xsl", "yaml", "yml", "zsh",
 ];
 
 /// Files known as code by their whole name, which have no extension.
-const CODE_NAMES: &[&str] = &["Makefile", "GNUmakefile", "Dockerfile", "Containerfile", "Rakefile", "Gemfile"];
+const CODE_NAMES: &[&str] = &[
+    "Makefile",
+    "GNUmakefile",
+    "Dockerfile",
+    "Containerfile",
+    "Rakefile",
+    "Gemfile",
+];
 
 /// The extensions of tables, with the character between their fields.
 const TABLE_EXTENSIONS: &[(&str, u8)] = &[("csv", b','), ("tsv", b'\t'), ("tab", b'\t')];
@@ -152,7 +159,9 @@ pub(in crate::window) fn kind_of(entry: &Entry, withheld: bool) -> Kind {
 }
 
 /// Text the Preview pane shows whatever type the system gives it.
-const PANE_EXTENSIONS: &[&str] = &["txt", "md", "markdown", "log", "ini", "conf", "cfg", "toml", "nfo"];
+const PANE_EXTENSIONS: &[&str] = &[
+    "txt", "md", "markdown", "log", "ini", "conf", "cfg", "toml", "nfo",
+];
 
 #[cfg(test)]
 mod tests {
@@ -176,14 +185,26 @@ mod tests {
         assert_eq!(kind("Clip.mp4", "video/mp4"), Kind::Video);
         assert_eq!(kind("Song.ogg", "audio/ogg"), Kind::Audio);
         assert_eq!(kind("main.rs", "text/rust"), Kind::Code("rs".to_owned()));
-        assert_eq!(kind("data.json", "application/json"), Kind::Code("json".to_owned()));
-        assert_eq!(kind("Makefile", "text/x-makefile"), Kind::Code("Makefile".to_owned()));
+        assert_eq!(
+            kind("data.json", "application/json"),
+            Kind::Code("json".to_owned())
+        );
+        assert_eq!(
+            kind("Makefile", "text/x-makefile"),
+            Kind::Code("Makefile".to_owned())
+        );
         assert_eq!(kind("Budget.csv", "text/csv"), Kind::Table(b','));
-        assert_eq!(kind("Budget.tsv", "text/tab-separated-values"), Kind::Table(b'\t'));
+        assert_eq!(
+            kind("Budget.tsv", "text/tab-separated-values"),
+            Kind::Table(b'\t')
+        );
         assert_eq!(kind("Sans.ttf", "font/ttf"), Kind::Font);
         assert_eq!(kind("Serif.otf", "application/vnd.ms-opentype"), Kind::Font);
         assert_eq!(kind("Photos.zip", "application/zip"), Kind::Archive);
-        assert_eq!(kind("Backup.tar.gz", "application/x-compressed-tar"), Kind::Archive);
+        assert_eq!(
+            kind("Backup.tar.gz", "application/x-compressed-tar"),
+            Kind::Archive
+        );
         assert_eq!(kind("Notes.txt", "text/plain"), Kind::Pane);
         assert_eq!(kind("README.md", "text/markdown"), Kind::Pane);
         assert_eq!(kind("Letter.rtf", "application/rtf"), Kind::Pane);

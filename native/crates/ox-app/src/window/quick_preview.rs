@@ -163,7 +163,7 @@ fn open_plain_file(path: &Path) -> Option<std::fs::File> {
 }
 
 /// The path the file at `uri` is read through, if it may be read: its
-/// own, or for an SMB file a kernel mount's or GVfs's FUSE export's; with
+/// own, or for an SMB file a kernel mount's or `GVfs`'s FUSE export's; with
 /// `local_only` (network previews off) only one on no network file system.
 async fn readable_path(uri: String, local_only: bool) -> Option<PathBuf> {
     gio::spawn_blocking(move || {
@@ -417,20 +417,29 @@ impl BrowserWindow {
     }
 
     /// A key pressed while the quick preview is shown: Space or Esc
-    /// closes it, the arrows step through the list, Enter opens the item.
+    /// closes it, the arrows step through the list, Enter opens the item,
+    /// Tab moves between the card's buttons. No other key reaches the
+    /// items behind it, which a dialog in front shields too
+    /// ([`Self::dialog_in_front`]).
     fn quick_preview_key(&self, key: gdk::Key, modifiers: gdk::ModifierType) -> glib::Propagation {
-        let held = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK;
-        if modifiers.intersects(held) {
+        let held =
+            gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK;
+        if matches!(key, gdk::Key::Tab | gdk::Key::ISO_Left_Tab | gdk::Key::KP_Tab) {
             return glib::Propagation::Proceed;
+        }
+        if modifiers.intersects(held) {
+            return glib::Propagation::Stop;
         }
         match key {
             gdk::Key::space | gdk::Key::KP_Space | gdk::Key::Escape => self.close_quick_preview(),
-            gdk::Key::Left | gdk::Key::Up | gdk::Key::KP_Left | gdk::Key::KP_Up => self.step_quick_preview(-1),
+            gdk::Key::Left | gdk::Key::Up | gdk::Key::KP_Left | gdk::Key::KP_Up => {
+                self.step_quick_preview(-1);
+            }
             gdk::Key::Right | gdk::Key::Down | gdk::Key::KP_Right | gdk::Key::KP_Down => {
                 self.step_quick_preview(1);
             }
             gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::ISO_Enter => self.open_quick_previewed(),
-            _ => return glib::Propagation::Proceed,
+            _ => {}
         }
         glib::Propagation::Stop
     }
@@ -476,10 +485,11 @@ impl BrowserWindow {
         true
     }
 
-    /// Whether the quick preview is shown, for tests.
-    #[cfg(test)]
+    /// Whether the quick preview is shown: the items behind it take no
+    /// keys, as behind a dialog.
     pub(super) fn shows_quick_preview(&self) -> bool {
-        self.quick_preview().is_some_and(|preview| preview.layer.is_visible())
+        self.quick_preview()
+            .is_some_and(|preview| preview.layer.is_visible())
     }
 
     /// Closes the quick preview, stops what it reads or plays, and gives
@@ -503,11 +513,11 @@ impl BrowserWindow {
             preview.room.remove(&child);
         }
         // The card had the keyboard: it goes back to the list, on the item
-        // shown last.
+        // shown last, and the selection stays as it is.
         let pane = self.folder_pane();
         pane.focus_view();
         if let Some(position) = position.filter(|&position| position < pane.model().n_items()) {
-            pane.select_and_reveal(position);
+            pane.reveal(position);
         }
     }
 
@@ -538,7 +548,10 @@ impl BrowserWindow {
             return;
         };
         let model = self.folder_pane().model();
-        let Some(next) = position.checked_add_signed(by).filter(|&next| next < model.n_items()) else {
+        let Some(next) = position
+            .checked_add_signed(by)
+            .filter(|&next| next < model.n_items())
+        else {
             return;
         };
         let Some(item) = model.item(next) else {
@@ -554,7 +567,10 @@ impl BrowserWindow {
     /// Opens the item shown, as Enter in the list does, and closes the
     /// quick preview.
     fn open_quick_previewed(&self) {
-        let Some(position) = self.quick_preview().and_then(|preview| preview.state.borrow().position) else {
+        let Some(position) = self
+            .quick_preview()
+            .and_then(|preview| preview.state.borrow().position)
+        else {
             return;
         };
         self.close_quick_preview();
@@ -577,7 +593,11 @@ impl BrowserWindow {
         let subtitle = if entry.is_dir {
             entry.type_label.clone()
         } else {
-            format!("{} · {}", entry.type_label, ox_core::format::size_text(entry.size))
+            format!(
+                "{} · {}",
+                entry.type_label,
+                ox_core::format::size_text(entry.size)
+            )
         };
         preview.art.set_art(item.art(), HEADER_ICON);
         preview.title.set_text(&entry.name);
@@ -657,36 +677,18 @@ impl BrowserWindow {
         let cancellable = gio::Cancellable::new();
         preview.state.borrow_mut().cancellable = Some(cancellable.clone());
         let entry = item.entry().clone();
-        let uri = entry.meta.recent_target.clone().unwrap_or_else(|| entry.uri.clone());
+        let uri = entry
+            .meta
+            .recent_target
+            .clone()
+            .unwrap_or_else(|| entry.uri.clone());
         let art = item.art();
         let kind = kind.clone();
         let weak = self.downgrade();
         glib::spawn_future_local(async move {
-            let still = |window: &glib::WeakRef<BrowserWindow>| {
-                window
-                    .upgrade()
-                    .filter(|window| window.quick_preview().is_some_and(|preview| preview.is_current(generation)))
-            };
+            let still = |window: &glib::WeakRef<BrowserWindow>| still_showing(window, generation);
             if kind == Kind::Archive {
-                let cancellation = ox_core::transfer::Cancellation::new();
-                if let Some(window) = still(&weak) {
-                    if let Some(preview) = window.quick_preview() {
-                        preview.state.borrow_mut().listing = Some(cancellation.clone());
-                    }
-                }
-                let readable = local_only.then(|| readable_path(uri.clone(), true));
-                let allowed = match readable {
-                    Some(check) => check.await.is_some(),
-                    None => true,
-                };
-                let listing = if allowed {
-                    archive::list_archive(uri, cancellation).await
-                } else {
-                    None
-                };
-                if let Some(window) = still(&weak) {
-                    window.show_quick_archive(listing.as_ref(), art);
-                }
+                read_quick_archive(weak, generation, uri, art, local_only).await;
                 return;
             }
             let Some(path) = readable_path(uri.clone(), local_only).await else {
@@ -708,45 +710,16 @@ impl BrowserWindow {
             match kind {
                 Kind::Picture => {
                     let edge = width.max(height) * scale;
-                    let reading = cancellable.clone();
-                    let decoded = gio::spawn_blocking(move || {
-                        let file = open_plain_file(&path)?;
-                        let decoded =
-                            picture_guard::decode_file_to_fit(file, edge, edge, Limits::DISPLAY, Some(&reading))
-                                .ok()?;
-                        Some((gdk::Texture::for_pixbuf(&decoded.pixbuf), decoded.width, decoded.height))
-                    })
-                    .await
-                    .ok()
-                    .flatten();
-                    match decoded {
-                        Some((texture, width, height)) => {
-                            if let Some(window) = still(&weak) {
-                                window.show_quick_picture(&texture, Some((width, height)));
-                            }
-                        }
-                        None => {
-                            // A type gdk-pixbuf cannot read here: the
-                            // desktop's thumbnailer, in its sandbox.
-                            let thumbnail = match crate::thumbnails::PreviewRequest::for_entry(&entry, THUMBNAIL_EDGE) {
-                                Some(request) => crate::thumbnails::preview(request).await,
-                                None => None,
-                            };
-                            if let Some(window) = still(&weak) {
-                                match thumbnail {
-                                    Some(texture) => window.show_quick_picture(&texture, None),
-                                    None => {
-                                        if let Some(preview) = window.quick_preview() {
-                                            preview.show_icon(art, Some("No preview available."));
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    read_quick_picture(weak, generation, path, &entry, art, edge, cancellable).await;
                 }
                 Kind::Video | Kind::Audio => {
-                    window.show_quick_player(&path, &uri, kind == Kind::Video, art, (width * scale, height * scale));
+                    window.show_quick_player(
+                        &path,
+                        &uri,
+                        kind == Kind::Video,
+                        art,
+                        (width * scale, height * scale),
+                    );
                 }
                 Kind::Code(key) => {
                     let dark = preview.is_dark();
@@ -772,10 +745,12 @@ impl BrowserWindow {
                 Kind::Font => {
                     let colour = preview.text_colour();
                     let reading = cancellable.clone();
-                    let read = gio::spawn_blocking(move || font::read_specimen(&path, width, scale, colour, &reading))
-                        .await
-                        .ok()
-                        .flatten();
+                    let read = gio::spawn_blocking(move || {
+                        font::read_specimen(&path, width, scale, colour, &reading)
+                    })
+                    .await
+                    .ok()
+                    .flatten();
                     if let Some(window) = still(&weak) {
                         window.show_quick_font(read, art, scale);
                     }
@@ -819,7 +794,8 @@ impl BrowserWindow {
             crate::media_player::Kind::Audio
         };
         let pixels = |side: i32| u32::try_from(side.max(1)).unwrap_or(1);
-        let stream = crate::media_player::PlayerStream::new(path, source, kind, pixels(size.0), pixels(size.1));
+        let stream =
+            crate::media_player::PlayerStream::new(path, source, kind, pixels(size.0), pixels(size.1));
         if stream.error().is_some() {
             preview.show_icon(art, Some("No preview available."));
             return;
@@ -851,7 +827,10 @@ impl BrowserWindow {
             let Some(window) = window.upgrade() else {
                 return;
             };
-            let Some(preview) = window.quick_preview().filter(|preview| preview.is_current(generation)) else {
+            let Some(preview) = window
+                .quick_preview()
+                .filter(|preview| preview.is_current(generation))
+            else {
                 return;
             };
             let micros = stream.duration();
@@ -864,7 +843,10 @@ impl BrowserWindow {
             let Some(window) = window.upgrade() else {
                 return;
             };
-            let Some(preview) = window.quick_preview().filter(|preview| preview.is_current(generation)) else {
+            let Some(preview) = window
+                .quick_preview()
+                .filter(|preview| preview.is_current(generation))
+            else {
                 return;
             };
             if stream.error().is_some() {
@@ -889,14 +871,19 @@ impl BrowserWindow {
         };
         let buffer = gtk::TextBuffer::new(None);
         buffer.set_text(&code.text);
-        let mut tags: Vec<((u8, u8, u8, bool, bool), gtk::TextTag)> = Vec::new();
+        let mut tags: Vec<(code::Run, gtk::TextTag)> = Vec::new();
         for run in &code.runs {
-            let key = (run.colour.0, run.colour.1, run.colour.2, run.bold, run.italic);
-            let tag = if let Some((_, tag)) = tags.iter().find(|(known, _)| *known == key) {
+            let same_look = |known: &code::Run| {
+                known.colour == run.colour && known.bold == run.bold && known.italic == run.italic
+            };
+            let tag = if let Some((_, tag)) = tags.iter().find(|(known, _)| same_look(known)) {
                 tag.clone()
             } else {
                 let tag = gtk::TextTag::builder()
-                    .foreground(format!("#{:02x}{:02x}{:02x}", run.colour.0, run.colour.1, run.colour.2))
+                    .foreground(format!(
+                        "#{:02x}{:02x}{:02x}",
+                        run.colour.0, run.colour.1, run.colour.2
+                    ))
                     .build();
                 if run.bold {
                     tag.set_weight(700);
@@ -905,10 +892,14 @@ impl BrowserWindow {
                     tag.set_style(gtk::pango::Style::Italic);
                 }
                 buffer.tag_table().add(&tag);
-                tags.push((key, tag.clone()));
+                tags.push((*run, tag.clone()));
                 tag
             };
-            buffer.apply_tag(&tag, &buffer.iter_at_offset(run.start), &buffer.iter_at_offset(run.end));
+            buffer.apply_tag(
+                &tag,
+                &buffer.iter_at_offset(run.start),
+                &buffer.iter_at_offset(run.end),
+            );
         }
         let view = gtk::TextView::builder()
             .buffer(&buffer)
@@ -1042,6 +1033,96 @@ impl BrowserWindow {
     #[cfg(test)]
     pub(super) fn quick_preview_layer(&self) -> Option<QuickPreviewLayer> {
         self.quick_preview().map(|preview| preview.layer.clone())
+    }
+}
+
+/// The window, while its quick preview still shows the item of
+/// `generation`.
+fn still_showing(window: &glib::WeakRef<BrowserWindow>, generation: u64) -> Option<BrowserWindow> {
+    window.upgrade().filter(|window| {
+        window
+            .quick_preview()
+            .is_some_and(|preview| preview.is_current(generation))
+    })
+}
+
+/// Lists what the archive at `uri` holds and shows it if the quick
+/// preview still shows the item of `generation`; with `local_only`
+/// (network previews off), only an archive on no network file system.
+async fn read_quick_archive(
+    weak: glib::WeakRef<BrowserWindow>,
+    generation: u64,
+    uri: String,
+    art: Art,
+    local_only: bool,
+) {
+    let cancellation = ox_core::transfer::Cancellation::new();
+    if let Some(preview) = still_showing(&weak, generation)
+        .as_ref()
+        .and_then(BrowserWindow::quick_preview)
+    {
+        preview.state.borrow_mut().listing = Some(cancellation.clone());
+    }
+    let allowed = !local_only || readable_path(uri.clone(), true).await.is_some();
+    let listing = if allowed {
+        archive::list_archive(uri, cancellation).await
+    } else {
+        None
+    };
+    if let Some(window) = still_showing(&weak, generation) {
+        window.show_quick_archive(listing.as_ref(), art);
+    }
+}
+
+/// Decodes the picture at `path`, `entry`'s, to fit `edge` device pixels,
+/// within the app's limits for pictures, and shows it if the quick preview
+/// still shows the item of `generation`. A type gdk-pixbuf cannot read here
+/// (HEIC, AVIF, a camera's raw file) is asked of the desktop's thumbnailer,
+/// in its sandbox; with neither, the item's icon `art` shows.
+async fn read_quick_picture(
+    weak: glib::WeakRef<BrowserWindow>,
+    generation: u64,
+    path: PathBuf,
+    entry: &ox_core::entry::Entry,
+    art: Art,
+    edge: i32,
+    cancellable: gio::Cancellable,
+) {
+    let reading = cancellable.clone();
+    let decoded = gio::spawn_blocking(move || {
+        let file = open_plain_file(&path)?;
+        let decoded =
+            picture_guard::decode_file_to_fit(file, edge, edge, Limits::DISPLAY, Some(&reading)).ok()?;
+        Some((
+            gdk::Texture::for_pixbuf(&decoded.pixbuf),
+            decoded.width,
+            decoded.height,
+        ))
+    })
+    .await
+    .ok()
+    .flatten();
+    if let Some((texture, width, height)) = decoded {
+        if let Some(window) = still_showing(&weak, generation) {
+            window.show_quick_picture(&texture, Some((width, height)));
+        }
+        return;
+    }
+    // No thumbnail job for an item no longer shown.
+    if cancellable.is_cancelled() || still_showing(&weak, generation).is_none() {
+        return;
+    }
+    let thumbnail = match crate::thumbnails::PreviewRequest::for_entry(entry, THUMBNAIL_EDGE) {
+        Some(request) => crate::thumbnails::preview(request).await,
+        None => None,
+    };
+    let Some(window) = still_showing(&weak, generation) else {
+        return;
+    };
+    match (thumbnail, window.quick_preview()) {
+        (Some(texture), _) => window.show_quick_picture(&texture, None),
+        (None, Some(preview)) => preview.show_icon(art, Some("No preview available.")),
+        (None, None) => {}
     }
 }
 

@@ -16,7 +16,10 @@ const MEMBER_ICON: i32 = 16;
 
 /// What the top of the archive at `uri` holds, or `None` when it cannot
 /// be read (damaged, encrypted names, or cancelled).
-pub(super) async fn list_archive(uri: String, cancellation: ox_core::transfer::Cancellation) -> Option<ArchiveListing> {
+pub(super) async fn list_archive(
+    uri: String,
+    cancellation: ox_core::transfer::Cancellation,
+) -> Option<ArchiveListing> {
     crate::archive_view::archive_browser()
         .list_in_background(uri, String::new(), cancellation)
         .await
@@ -26,8 +29,8 @@ pub(super) async fn list_archive(uri: String, cancellation: ox_core::transfer::C
 /// The line over the list: how many items the archive's top holds.
 pub(super) fn summary(listing: &ArchiveListing) -> String {
     let count = u64::try_from(listing.entries.len()).unwrap_or(u64::MAX);
-    let mut text =
-        ngettext("{count} item", "{count} items", count).replace("{count}", &ox_core::format::group_digits(count));
+    let mut text = ngettext("{count} item", "{count} items", count)
+        .replace("{count}", &ox_core::format::group_digits(count));
     if listing.is_truncated {
         text.push_str(" · ");
         text.push_str(&gettext("Only the first items are shown."));
@@ -58,9 +61,11 @@ pub(super) fn archive_view(listing: &ArchiveListing) -> gtk::Widget {
     view.append_column(&member_column(&gettext("Name"), true, |entry| {
         (Some(member_art(entry)), entry.name.clone())
     }));
-    view.append_column(&member_column(&gettext("Size"), false, |entry| match entry.kind {
-        ArchiveEntryKind::Folder => (None, String::new()),
-        ArchiveEntryKind::File { size, .. } => (None, ox_core::format::column_size_text(Some(size))),
+    view.append_column(&member_column(&gettext("Size"), false, |entry| {
+        match entry.kind {
+            ArchiveEntryKind::Folder => (None, String::new()),
+            ArchiveEntryKind::File { size, .. } => (None, ox_core::format::column_size_text(Some(size))),
+        }
     }));
     let scroller = gtk::ScrolledWindow::builder()
         .child(&view)

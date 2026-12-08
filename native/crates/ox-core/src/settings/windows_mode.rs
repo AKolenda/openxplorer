@@ -474,7 +474,9 @@ mod tests {
     /// turning it off leaves the user's own choice.
     #[test]
     fn pure_windows_mode_keeps_space_quick_preview() {
-        assert!(WINDOWS_SETTINGS.iter().all(|setting| setting.key != "spaceQuickPreview"));
+        assert!(WINDOWS_SETTINGS
+            .iter()
+            .all(|setting| setting.key != "spaceQuickPreview"));
         let mine = Preferences::default();
         assert!(mine.space_quick_preview, "on by default");
         let on = after(&mine, &turn_on(&mine));
@@ -482,7 +484,11 @@ mod tests {
         assert_eq!(windows_mode(&on), WindowsMode::On);
 
         let chosen_off = with(&on, "spaceQuickPreview", &json!(false));
-        assert_eq!(windows_mode(&chosen_off), WindowsMode::On, "not a Windows setting");
+        assert_eq!(
+            windows_mode(&chosen_off),
+            WindowsMode::On,
+            "not a Windows setting"
+        );
         let off = after(&chosen_off, &turn_off(&chosen_off));
         assert!(!off.space_quick_preview, "the user's own choice stays");
     }

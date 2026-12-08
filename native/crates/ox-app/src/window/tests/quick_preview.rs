@@ -3,8 +3,8 @@
 //! opens it, what it shows for each kind of file, the keys that step
 //! through the folder and close it, and Settings' switch.
 
-use gtk::prelude::*;
 use gtk::glib::translate::IntoGlib;
+use gtk::prelude::*;
 use gtk::{gdk, glib};
 
 use super::selection::press_key;
@@ -102,11 +102,18 @@ fn space_opens_the_quick_preview_and_space_or_escape_closes_it() {
     assert_eq!(test.window.quick_preview_name().as_deref(), Some("Notes 2.txt"));
     assert_eq!(test.selected_names(), ["Notes 2.txt"]);
     assert_eq!(test.window.quick_preview_kind(), Some("pane"));
+    assert!(
+        test.window.dialog_in_front() && !test.window.file_keys_apply(),
+        "Delete, F2 and typing do not reach the list behind the card"
+    );
     let pane = test.window.quick_preview_pane().expect("the Preview pane's page");
     wait_until("the text", || {
         pane.preview_text().as_deref() == Some("Synthetic test data\n")
     });
-    assert!(test.window.quick_preview_subtitle().contains("·"), "type and size");
+    assert!(
+        test.window.quick_preview_subtitle().contains("·"),
+        "type and size"
+    );
 
     assert!(press_in_preview(&test, gdk::Key::space));
     assert!(!test.window.shows_quick_preview(), "Space closes it");
@@ -142,7 +149,10 @@ fn space_inside_a_typed_prefix_opens_nothing() {
 
     test.window.reset_typeahead();
     space(&test);
-    assert!(test.window.shows_quick_preview(), "without a prefix Space opens it");
+    assert!(
+        test.window.shows_quick_preview(),
+        "without a prefix Space opens it"
+    );
 }
 
 /// The arrow keys step through the folder in the list's order, selecting
@@ -173,7 +183,11 @@ fn the_arrows_step_through_a_mixed_folder_and_enter_opens() {
     ]);
     for (index, (name, kind, shows)) in expected.iter().enumerate() {
         if index > 0 {
-            let key = if index % 2 == 0 { gdk::Key::Right } else { gdk::Key::Down };
+            let key = if index % 2 == 0 {
+                gdk::Key::Right
+            } else {
+                gdk::Key::Down
+            };
             assert!(press_in_preview(&test, key));
         }
         assert_eq!(test.window.quick_preview_name().as_deref(), Some(*name));
@@ -230,7 +244,9 @@ fn the_subtitle_gives_a_pictures_size_and_codes_language() {
         test.window.quick_preview_subtitle()
     );
     assert!(press_in_preview(&test, gdk::Key::Right));
-    wait_until("the code", || test.window.quick_preview_shows() == Some(Shows::Code));
+    wait_until("the code", || {
+        test.window.quick_preview_shows() == Some(Shows::Code)
+    });
     assert!(
         test.window.quick_preview_subtitle().ends_with("Rust"),
         "{}",
@@ -268,4 +284,20 @@ fn with_the_setting_off_space_only_selects() {
     assert!(!test.window.shows_quick_preview());
     assert_eq!(test.selected_names().len(), 1, "Space selected the item");
     assert!(test.window.folder_pane().view_has_focus());
+}
+
+/// Closing the preview gives keyboard focus back and leaves the selection
+/// as it was: Space on one item of several keeps them all.
+#[gtk::test]
+fn closing_keeps_a_selection_of_several() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    focus_item(&test, 1);
+    test.window.folder_pane().model().select_positions(&[1, 2, 3]);
+
+    space(&test);
+    assert!(test.window.shows_quick_preview());
+    assert!(press_in_preview(&test, gdk::Key::Escape));
+
+    assert_eq!(test.window.folder_pane().model().selected_positions(), [1, 2, 3]);
 }
