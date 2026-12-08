@@ -343,7 +343,9 @@ fn status_command(root: &Path, folder: &Path, git: &OsStr, overrides: &[String])
 /// --get-regexp '^filter\.'`'s answer, so `git status` starts none of its
 /// programs; a driver only the user's (`global`) or the system's
 /// configuration names is left alone. `None` for an answer that is not
-/// one, or for more than [`MAX_FILTERS`] drivers.
+/// one, for a driver whose name an override cannot carry exactly (not
+/// UTF-8, or holding `=` or a line break), or for more than
+/// [`MAX_FILTERS`] drivers.
 fn emptied_filters(listing: &[u8]) -> Option<Vec<String>> {
     let mut records: Vec<&[u8]> = listing.split(|&byte| byte == 0).collect();
     if records.last().is_some_and(|last| last.is_empty()) {
@@ -359,15 +361,18 @@ fn emptied_filters(listing: &[u8]) -> Option<Vec<String>> {
             continue;
         }
         let key = record.split(|&byte| byte == b'\n').next().unwrap_or_default();
-        let key = String::from_utf8_lossy(key);
-        let Some(driver) = key
-            .strip_prefix("filter.")
-            .and_then(|rest| rest.rsplit_once('.'))
-            .map(|(driver, _)| driver)
-        else {
-            continue;
-        };
-        if !driver.is_empty() && !drivers.iter().any(|known| known == driver) {
+        // A name `-c` cannot carry exactly would give an override that
+        // misses its driver: one that is not UTF-8, or holds the `=` that
+        // ends the key or a line break, which a key cannot hold. Such a
+        // repository, or a key that does not read as a driver's setting,
+        // gives no status.
+        let key = std::str::from_utf8(key).ok()?;
+        let driver = key.strip_prefix("filter.")?.rsplit_once('.')?.0;
+        if driver.contains(['=', '\n']) {
+            return None;
+        }
+        // An empty name is a driver too: `filter=` selects it.
+        if !drivers.iter().any(|known| known == driver) {
             drivers.push(driver.to_owned());
         }
     }
@@ -964,6 +969,106 @@ mod tests {
         let status = folder_status(root, &GitCancel::new());
         assert!(!marker.exists(), "git started the repository's own program");
         assert!(status.is_some(), "the status is still read");
+    }
+
+    /// A repository with a tracked file whose time changed, which
+    /// `.git/info/attributes` sends through a filter driver named `driver`
+    /// (raw bytes) that its own `.git/config` defines; the driver's
+    /// program creates the returned marker if it ever runs. `None` where
+    /// git is not installed.
+    fn repository_with_filter(driver: &[u8]) -> Option<(tempfile::TempDir, PathBuf)> {
+        Command::new("git").arg("--version").output().ok()?;
+        let tree = tempfile::tempdir().expect("a temporary folder");
+        let root = tree.path().to_path_buf();
+        let git = |arguments: &[&str]| {
+            let status = Command::new("git")
+                .args(["-c", "user.name=Test", "-c", "user.email=test@example.invalid"])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(arguments)
+                .current_dir(&root)
+                .env("HOME", &root)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .expect("git runs");
+            assert!(status.success(), "git {arguments:?}");
+        };
+        git(&["init", "-q"]);
+        fs::write(root.join("file.txt"), "same").expect("a file");
+        git(&["add", "file.txt"]);
+        git(&["commit", "-q", "-m", "first"]);
+        let marker = root.join("ran");
+        let program = root.join(".git/program");
+        fs::write(
+            &program,
+            format!("#!/bin/sh\ntouch '{}'\ncat\n", marker.display()),
+        )
+        .expect("a program");
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).expect("executable");
+        let config_path = root.join(".git/config");
+        let mut config = fs::read(&config_path).expect("the configuration");
+        config.extend_from_slice(b"[filter \"");
+        config.extend_from_slice(driver);
+        config.extend_from_slice(
+            format!("\"]\n\tclean = {0}\n\tprocess = {0}\n", program.display()).as_bytes(),
+        );
+        fs::write(&config_path, config).expect("the configuration");
+        let mut attributes = b"file.txt filter=".to_vec();
+        attributes.extend_from_slice(driver);
+        attributes.push(b'\n');
+        fs::write(root.join(".git/info/attributes"), attributes).expect("attributes");
+        // The same size and a new time: Git must read the file again.
+        let file = fs::File::options()
+            .write(true)
+            .open(root.join("file.txt"))
+            .expect("the file");
+        file.set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(86_400))
+            .expect("a new time");
+        Some((tree, marker))
+    }
+
+    /// Filter drivers whose names `-c` cannot name (an `=`, which ends the
+    /// key, or bytes that are not UTF-8) give no status rather than an
+    /// override that misses them; their programs never run.
+    #[test]
+    fn a_filter_driver_no_override_can_name_never_runs() {
+        for driver in [&b"a=b"[..], b"bad\xffname"] {
+            let Some((tree, marker)) = repository_with_filter(driver) else {
+                return;
+            };
+            let status = folder_status(tree.path(), &GitCancel::new());
+            assert!(!marker.exists(), "git started the program of {driver:?}");
+            assert_eq!(status, None, "{driver:?}");
+        }
+    }
+
+    /// A driver with an empty name, which `filter=` in the attributes
+    /// selects, is emptied like any other.
+    #[test]
+    fn a_filter_driver_with_an_empty_name_never_runs() {
+        let Some((tree, marker)) = repository_with_filter(b"") else {
+            return;
+        };
+        let status = folder_status(tree.path(), &GitCancel::new());
+        assert!(
+            !marker.exists(),
+            "git started the program of the driver named \"\""
+        );
+        assert!(status.is_some(), "the status is still read");
+    }
+
+    #[test]
+    fn a_driver_name_no_override_can_name_refuses_the_listing() {
+        for driver in [&b"a=b"[..], b"bad\xffname", b"line\nbreak"] {
+            let mut record = b"filter.".to_vec();
+            record.extend_from_slice(driver);
+            record.extend_from_slice(b".clean\nprogram");
+            let mut listing = b"local\0".to_vec();
+            listing.extend_from_slice(&record);
+            listing.push(0);
+            assert_eq!(emptied_filters(&listing), None, "{driver:?}");
+        }
     }
 
     #[test]
