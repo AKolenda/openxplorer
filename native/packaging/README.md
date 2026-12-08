@@ -151,9 +151,10 @@ never takes over the Python app's name. Every package build sets it.
   `python3 native/tools/i18n.py extract` updates. The same catalogue supplies
   translated desktop-entry labels and AppStream descriptions at staging time;
   unqualified English text remains the fallback. Commands, icons, application
-  IDs and licence identifiers are not translated. Today it ships a Simplified
-  Chinese (`zh_CN`) translation; a missing catalogue leaves the interface in
-  English.
+  IDs and licence identifiers are not translated. Today it ships Japanese
+  (`ja`), Korean (`ko`), Russian (`ru`), Turkish (`tr`), Ukrainian (`uk`),
+  Simplified Chinese (`zh_CN`) and Traditional Chinese (`zh_TW`)
+  translations; a missing catalogue leaves the interface in English.
 - **Catalogue names.** The catalogue is the gettext domain plus `.mo`, and each
   channel's domain is its package name: `openxplorer.mo` for the stable app and
   `openxplorer-native.mo` for the preview. Both packages install into the same
