@@ -22,6 +22,7 @@
 
 mod clipboard_keeper;
 mod default_open;
+mod default_prompt;
 mod desktop_bookmarks;
 mod external_open;
 mod file_operations;
@@ -36,6 +37,9 @@ mod star_prompt;
 mod write_holds;
 
 pub(crate) use default_open::add_to_desktop_history;
+pub(crate) use default_prompt::now as default_prompt_now;
+#[cfg(test)]
+pub(crate) use default_prompt::SNOOZE_SECONDS as DEFAULT_PROMPT_SNOOZE_SECONDS;
 pub(crate) use recent_privacy::{desktop_recent_policy, RecentPolicy};
 pub(crate) use write_holds::WriteHold;
 
@@ -145,6 +149,9 @@ mod imp {
         /// The GitHub star prompt is due this session and no window has
         /// shown it yet.
         pub(super) star_prompt_due: Cell<bool>,
+        /// The prompt to make the app the default file explorer may be
+        /// shown this session and no window has taken it yet.
+        pub(super) default_prompt_due: Cell<bool>,
         /// "Install updates without asking for a password", where this
         /// build has it, found on first use.
         pub(super) passwordless_updates: OnceCell<Option<ox_core::update::PasswordlessUpdates>>,

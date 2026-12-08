@@ -718,6 +718,12 @@ pub struct Preferences {
     /// previous folder windows at logon"); off, as in Explorer.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub restore_session: bool,
+    /// The first window of a start asks to make the app the default file
+    /// explorer while it is not, as the owner chose. Off, it never asks,
+    /// as Windows 11 File Explorer never does. "Don't ask again" turns it
+    /// off. Stored only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub ask_to_make_default: bool,
     /// Where new windows open, as a canonical location or a landing page
     /// such as This PC; Home when unset (Dolphin's `HomeUrl`, Explorer's
     /// "Open File Explorer to").
@@ -932,6 +938,11 @@ pub struct Preferences {
     /// so it never pops up again. Stored only once it was.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub star_prompt_dismissed: bool,
+    /// Until when "Remind me later" keeps the prompt to make the app the
+    /// default file explorer away, in seconds since the Unix epoch.
+    /// Stored once it was pressed.
+    #[serde(skip_serializing_if = "is_zero_u64")]
+    pub default_prompt_snooze_until: u64,
 }
 
 /// The longest release version a dismissed update notice may name.
@@ -1062,6 +1073,7 @@ impl Default for Preferences {
             explorer_icons: None,
             file_icons: FileIcons::new(),
             restore_session: false,
+            ask_to_make_default: true,
             startup_folder: None,
             begin_in_split_view: false,
             offer_split_view: true,
@@ -1103,6 +1115,7 @@ impl Default for Preferences {
             update_notice_dismissed: None,
             star_prompt_launches: 0,
             star_prompt_dismissed: false,
+            default_prompt_snooze_until: 0,
         }
     }
 }
@@ -1312,6 +1325,11 @@ impl Preferences {
         if update.star_prompt_dismissed == Some(true) {
             self.star_prompt_dismissed = true;
         }
+        replace_if_some(&mut self.ask_to_make_default, update.ask_to_make_default);
+        replace_if_some(
+            &mut self.default_prompt_snooze_until,
+            update.default_prompt_snooze_until,
+        );
     }
 
     /// Applies every valid value in `update` and silently ignores the rest,
@@ -1890,6 +1908,10 @@ pub struct PreferencesUpdate {
     pub star_prompt_launches: Option<u32>,
     /// The GitHub star prompt was dismissed; `false` is ignored.
     pub star_prompt_dismissed: Option<bool>,
+    /// See [`Preferences::ask_to_make_default`].
+    pub ask_to_make_default: Option<bool>,
+    /// See [`Preferences::default_prompt_snooze_until`].
+    pub default_prompt_snooze_until: Option<u64>,
 }
 
 impl PreferencesUpdate {
@@ -2057,6 +2079,8 @@ impl PreferencesUpdate {
                 .and_then(Value::as_u64)
                 .map(|launches| u32::try_from(launches).unwrap_or(u32::MAX)),
             star_prompt_dismissed: flag("starPromptDismissed"),
+            ask_to_make_default: flag("askToMakeDefault"),
+            default_prompt_snooze_until: values.get("defaultPromptSnoozeUntil").and_then(Value::as_u64),
         })
     }
 }
@@ -2244,6 +2268,15 @@ fn is_true(value: &bool) -> bool {
     reason = "serde passes the field by reference"
 )]
 fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
+/// Whether `value` is zero, for times saved only once they are set.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes the field by reference"
+)]
+fn is_zero_u64(value: &u64) -> bool {
     *value == 0
 }
 

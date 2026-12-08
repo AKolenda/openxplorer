@@ -337,6 +337,9 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // Checked copies and the copy speed limit, which Windows lacks.
         "Verify copied files",
         "Copy speed limit",
+        // The prompt to make the app the default file explorer, off in
+        // Pure Windows mode.
+        "Ask to make OpenXplorer the default file explorer",
     ];
     for title in added_since {
         settings.row(title);

@@ -200,6 +200,15 @@ impl Dialog {
         dialog
     }
 
+    /// Makes the dialog an alert for screen readers, as a question the app
+    /// asks by itself: its role is an alert dialog, named by its heading
+    /// and described by its message, so both are read out when it opens.
+    pub(crate) fn make_alert(&self) {
+        self.set_accessible_role(gtk::AccessibleRole::AlertDialog);
+        let message = self.imp().frame.message_label();
+        self.update_relation(&[gtk::accessible::Relation::DescribedBy(&[message.upcast_ref()])]);
+    }
+
     /// A dialog over `parent` laid out as a Windows dialog window rather
     /// than a `ContentDialog`: `title` is in a title bar of its own, with
     /// a close button, and not over the body. Format and Map network

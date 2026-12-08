@@ -346,7 +346,7 @@ fn the_search_filters_rows_across_every_category() {
 /// rows it finds.
 struct ShownTextCase {
     typed: &'static str,
-    category: Category,
+    categories: &'static [Category],
     shows_status_card: bool,
     shown: &'static [&'static str],
 }
@@ -362,7 +362,7 @@ fn the_search_finds_what_buttons_options_and_headings_show() {
     let cases = [
         ShownTextCase {
             typed: "refresh all",
-            category: Category::Search,
+            categories: &[Category::Search],
             shows_status_card: true,
             // The card's Refresh all button names both words, so a row
             // with "all" only in its ⓘ note ("locally"), Indexed folders,
@@ -372,9 +372,12 @@ fn the_search_finds_what_buttons_options_and_headings_show() {
         },
         ShownTextCase {
             typed: "make openxplorer default",
-            category: Category::DefaultApps,
+            // General ▸ Start up's "Ask to make OpenXplorer the default
+            // file explorer" too.
+            categories: &[Category::General, Category::DefaultApps],
             shows_status_card: true,
             shown: &[
+                "Ask to make OpenXplorer the default file explorer",
                 "Also handle “Show in folder”",
                 "Also handle Open and Save dialogs",
                 "Also open ZIP files",
@@ -382,7 +385,7 @@ fn the_search_finds_what_buttons_options_and_headings_show() {
         },
         ShownTextCase {
             typed: "refresh status",
-            category: Category::DefaultApps,
+            categories: &[Category::DefaultApps],
             shows_status_card: false,
             shown: &[
                 "Folders",
@@ -393,7 +396,7 @@ fn the_search_finds_what_buttons_options_and_headings_show() {
         },
         ShownTextCase {
             typed: "compact actions",
-            category: Category::Appearance,
+            categories: &[Category::Appearance],
             shows_status_card: false,
             shown: &["Right-click menu"],
         },
@@ -401,7 +404,7 @@ fn the_search_finds_what_buttons_options_and_headings_show() {
     for case in cases {
         settings.page.search(case.typed);
         let results = settings.result_categories();
-        assert_eq!(results, [case.category], "{}", case.typed);
+        assert_eq!(results, case.categories, "{}", case.typed);
         assert_eq!(
             settings.shows_status_card(),
             case.shows_status_card,

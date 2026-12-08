@@ -72,6 +72,7 @@ mod context_menu;
 mod copy_path;
 mod crumb_drop;
 mod crumb_menus;
+mod default_prompt;
 mod desktop_link;
 mod details_hover;
 mod details_pane;

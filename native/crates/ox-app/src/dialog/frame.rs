@@ -400,6 +400,11 @@ impl DialogFrame {
         self.imp().message_label.text()
     }
 
+    /// The label of the message under the heading.
+    pub(crate) fn message_label(&self) -> gtk::Label {
+        self.imp().message_label.get()
+    }
+
     /// Shows `message` under the heading.
     pub(crate) fn set_message(&self, message: &str) {
         let label = &self.imp().message_label;

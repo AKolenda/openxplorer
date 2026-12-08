@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! General ▸ Start up: where new windows open (TAB-055) and whether
-//! a start reopens the last window's tabs (TAB-053).
+//! General ▸ Start up: where new windows open (TAB-055), whether
+//! a start reopens the last window's tabs (TAB-053) and whether it asks
+//! to make the app the default file explorer
+//! (`window/default_prompt.rs`).
 //!
 //! Ports Dolphin's Startup page ("Show on startup" with "Use Current
 //! Location" and "Use Default Location", and "Folders, tabs, and window
@@ -44,6 +46,14 @@ const RESTORE_SESSION: RowText = RowText {
                   panes it had.",
     keywords: "restore previous tabs at startup session remember reopen restore tabs last time \
                startup logon restore previous folder windows at logon",
+};
+
+const ASK_TO_MAKE_DEFAULT: RowText = RowText {
+    title: "Ask to make OpenXplorer the default file explorer",
+    description: "While another app opens your folders, OpenXplorer asks once when it starts whether \
+                  to open them instead. Remind me later asks again in 14 days.",
+    keywords: "default file explorer file manager prompt ask make default first run start remind me \
+               later don't ask again",
 };
 
 /// The startup folder `typed` asks for, relative to `base`: its canonical
@@ -119,6 +129,19 @@ pub(super) fn startup_group(page: &SettingsPage) -> SettingsGroup {
     };
     restore.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&restore);
+    let ask = SettingRow::new(ASK_TO_MAKE_DEFAULT);
+    let ask_to_make_default = PreferenceBinding {
+        read: |preferences| preferences.ask_to_make_default,
+        write: |on| PreferencesUpdate {
+            ask_to_make_default: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    ask.add_control(
+        &page.preference_switch(ask_to_make_default),
+        ControlName::RowTitle,
+    );
+    group.add_row(&ask);
     group
 }
 

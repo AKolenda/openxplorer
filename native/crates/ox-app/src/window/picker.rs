@@ -2482,6 +2482,30 @@ mod tests {
         assert_eq!(Portal::finish(&answer).0, RESPONSE_CANCELLED);
     }
 
+    /// Another app's Open or Save dialog never asks to make the app the
+    /// default file explorer, and a start for one does not ask later in
+    /// its session either.
+    #[gtk::test]
+    fn an_open_dialog_never_asks_to_make_the_app_the_default() {
+        let fixture = Fixture::empty();
+        let portal = Portal::new();
+        let answer = portal.call(
+            "OpenFile",
+            &[(
+                "current_folder",
+                path_variant(&fixture.root().display().to_string()),
+            )],
+        );
+        let context = &portal.test.context;
+        context.arm_default_prompt();
+
+        let window = &portal.test.window;
+        assert!(window.offer_default_prompt().is_none(), "never in a file dialog");
+        assert!(!context.default_prompt_due(), "nor later this session");
+        window.cancel_picking();
+        assert_eq!(Portal::finish(&answer).0, RESPONSE_CANCELLED);
+    }
+
     /// An Open or Save dialog has no Share, even where the desktop can
     /// share, as Windows' file dialogs have none.
     ///
