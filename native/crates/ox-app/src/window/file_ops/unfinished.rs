@@ -16,7 +16,9 @@
 //! - Discard staging removes the private staging the journal names, only
 //!   while it is still the app's own, and forgets the run. After an
 //!   interrupted move it is unavailable, because that staging may hold the
-//!   only copy of an item; Inspect folder opens the destination instead.
+//!   only copy of an item; Inspect folder opens the destination instead,
+//!   and Forget forgets the run, leaving every source and staging folder
+//!   where it is.
 //! - Later, Escape, closing and Inspect folder keep the journal for the
 //!   next start.
 //!
@@ -64,6 +66,7 @@ enum Answer {
     Resume,
     Discard,
     Inspect,
+    Forget,
     Later,
 }
 
@@ -141,6 +144,9 @@ impl BrowserWindow {
                 // window is; the folder is named in the question.
                 let _ = self.navigate(&destination);
             }
+            // An interrupted move's way out: its journal goes, and every
+            // source and staging folder stays where it is.
+            Answer::Forget => forget_unfinished(transfer).await,
             Answer::Later => drop(transfer),
         }
     }
@@ -161,10 +167,11 @@ impl BrowserWindow {
         }
         let resume = dialog.add_button(&ox_core::i18n::gettext("Resume"), ButtonStyle::Accent);
         // A copy that stopped between items has no staging to discard:
-        // the button only forgets it.
+        // the button only forgets it. A move's stays "Discard staging", as
+        // its note names it.
         let discard_label = match transfer.staging() {
-            Some(_) => ox_core::i18n::gettext("Discard staging"),
-            None => ox_core::i18n::gettext("Discard"),
+            None if !is_move => ox_core::i18n::gettext("Discard"),
+            _ => ox_core::i18n::gettext("Discard staging"),
         };
         let discard = dialog.add_button(&discard_label, ButtonStyle::Bordered);
         if let Some(button) = dialog.button(discard) {
@@ -172,6 +179,8 @@ impl BrowserWindow {
         }
         let inspect = is_move
             .then(|| dialog.add_button(&ox_core::i18n::gettext("Inspect folder"), ButtonStyle::Bordered));
+        let forget =
+            is_move.then(|| dialog.add_button(&ox_core::i18n::gettext("Forget"), ButtonStyle::Bordered));
         let later = dialog.add_button(&ox_core::i18n::gettext("Later"), ButtonStyle::Bordered);
         dialog.open_on_primary_button();
         let pressed = dialog.next_response().await;
@@ -180,6 +189,7 @@ impl BrowserWindow {
             Some(button) if button == resume => Answer::Resume,
             Some(button) if button == discard => Answer::Discard,
             Some(button) if Some(button) == inspect => Answer::Inspect,
+            Some(button) if Some(button) == forget => Answer::Forget,
             Some(button) if button == later => Answer::Later,
             _ => Answer::Later,
         }

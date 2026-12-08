@@ -113,9 +113,11 @@ and does not "improve" them away.
      forgets a copy or move that stopped with the app, but OpenXplorer keeps
      a transfer journal while one runs (`transfer::journal`), which changes
      nothing while it runs. After a crash, the first window's "Unfinished
-     file operation" question offers Resume, Discard staging (unavailable
-     after a move, whose staging may hold the only copy of an item; Inspect
-     folder instead) and Later. Resume leaves out the items that ended and
+     file operation" question offers Resume, Discard staging and Later.
+     After a move, whose staging may hold the only copy of an item, Discard
+     staging is unavailable; Inspect folder opens the destination instead,
+     and Forget forgets the move, leaving every source and staging folder
+     where it is. Resume leaves out the items that ended and
      continues a local file of 16 MiB or more from its last checkpoint only
      while the original and the partial copy still match; elsewhere it copies
      the interrupted file again whole.
