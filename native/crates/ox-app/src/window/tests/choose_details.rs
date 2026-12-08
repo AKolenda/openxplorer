@@ -239,8 +239,6 @@ fn more_opens_choose_details_as_windows_draws_it() {
             ("File extension".to_owned(), false, true),
             ("Owner".to_owned(), false, true),
             ("Permissions".to_owned(), false, true),
-            // Colour tags, on by default (`ox_core::tags`).
-            ("Tags".to_owned(), false, true),
         ]
     );
     assert_eq!(shown.selected_index(), Some(0));
@@ -263,8 +261,9 @@ fn more_opens_choose_details_as_windows_draws_it() {
     shown.select(4);
     assert_eq!(sensitive(&shown), [true, true, true, false], "Date created");
     shown.select(7);
-    // Tags, of colour tags (on by default), follows Permissions.
-    assert_eq!(sensitive(&shown), [true, true, true, false], "Permissions");
+    // Permissions is last: colour tags, and their Tags column, are off by
+    // default, as in Windows.
+    assert_eq!(sensitive(&shown), [true, false, true, false], "Permissions");
     let size = test
         .window
         .folder_pane()
