@@ -164,7 +164,7 @@ impl BrowserWindow {
     /// not from a text field, except Ctrl+T and Ctrl+W from the address
     /// bar and the search box, as in Windows 11 File Explorer.
     fn window_key_applies(&self, command: KeyCommand) -> bool {
-        if self.dialog_layer().shown().is_some() {
+        if self.dialog_layer().shown().is_some() || self.shows_quick_preview() {
             return false;
         }
         // A file dialog opens no other window.

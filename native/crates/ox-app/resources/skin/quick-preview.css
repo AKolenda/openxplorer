@@ -1,0 +1,30 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The quick preview Space opens (src/window/quick_preview.rs): the dimmed
+   layer of the in-window dialogs (§4.11), with one card centred on it on
+   the flyout surface: radius 8, a 1 px stroke and shadow E02. */
+
+ox-quick-preview { background-color: @ox_smoke; }
+ox-quick-preview .quick-preview-card {
+  background-color: @ox_flyout;
+  color: @ox_text;
+  border: 1px solid @ox_flyout_stroke;
+  border-radius: 8px;
+  box-shadow: 0 0 8px @ox_shadow_ambient, 0 32px 64px @ox_shadow_key;
+}
+/* The header: the item's icon, name and type, Open and Close, over a
+   1 px line. */
+ox-quick-preview .quick-preview-header {
+  padding: 10px 10px 10px 16px;
+  border-bottom: 1px solid @ox_border;
+}
+ox-quick-preview .quick-preview-title { font-weight: 600; }
+ox-quick-preview .quick-preview-subtitle { color: @ox_muted; }
+ox-quick-preview .quick-preview-note { color: @ox_muted; }
+ox-quick-preview .quick-preview-close { min-width: 32px; min-height: 32px; padding: 0; }
+/* The contents sit on the card's surface, the Preview pane's page too. */
+ox-quick-preview .quick-preview-body .details { background-color: transparent; border-left: none; }
+ox-quick-preview textview.quick-preview-code,
+ox-quick-preview textview.quick-preview-code text { background-color: transparent; }
+ox-quick-preview .quick-preview-table { background-color: transparent; }
+/* Open: a bordered button 30 px tall, as the details pane's Share. */
+ox-quick-preview .quick-preview-header button.bordered { min-height: 30px; padding: 0 14px; }

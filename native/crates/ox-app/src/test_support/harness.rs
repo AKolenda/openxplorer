@@ -432,6 +432,21 @@ impl TestWindow {
         });
     }
 
+    /// Turns Settings' "Press Space to quick-preview files" on or off, as
+    /// another process would, and waits until the window reads it.
+    pub(crate) fn set_space_quick_preview(&self, on: bool) {
+        Settings::open(self.settings_directory())
+            .update_preferences(&ox_core::settings::PreferencesUpdate {
+                space_quick_preview: Some(on),
+                ..ox_core::settings::PreferencesUpdate::default()
+            })
+            .expect("the settings file takes the change");
+        self.context.reload_settings();
+        wait_until("Space to follow the setting", || {
+            self.context.settings_data().preferences.space_quick_preview == on
+        });
+    }
+
     /// Turns Settings' "Show more items in the navigation pane" on or off,
     /// as another process would, and waits until the window reads it
     /// (SIDE-034).

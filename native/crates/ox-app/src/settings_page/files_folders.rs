@@ -278,6 +278,14 @@ const PREVIEW_DOCUMENTS: RowText = RowText {
     keywords: "preview documents and other files thumbnails types plugins pdf office fonts",
 };
 
+const SPACE_QUICK_PREVIEW: RowText = RowText {
+    title: "Press Space to quick-preview files",
+    description: "Space shows the item with focus over the window: pictures, videos, text, code, \
+                  tables, fonts, PDFs and archives. Space or Esc closes it, the arrow keys go to \
+                  the next item. Off: Space only selects, as in Windows.",
+    keywords: "quick look quicklook preview space bar spacebar peek glance viewer overlay popup",
+};
+
 const PASTE_PICTURES: RowText = RowText {
     title: "Paste pictures as new files",
     description: "Paste in a folder saves a copied picture, such as a screenshot, as a new \
@@ -687,6 +695,16 @@ fn power_tools_group(page: &SettingsPage) -> SettingsGroup {
 /// Previews, folded away: what most people never change.
 fn previews_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new_folded(&ox_core::i18n::gettext("Previews and thumbnails"));
+    let quick_preview = SettingRow::new(SPACE_QUICK_PREVIEW);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.space_quick_preview,
+        write: |on| PreferencesUpdate {
+            space_quick_preview: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    quick_preview.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&quick_preview);
     add_preview_rows(page, &group);
     group
 }

@@ -35,6 +35,12 @@ serde_json.workspace = true
 # standard output, and the vector picture drawer reads its own processor time.
 rustix = { workspace = true, features = ["process", "stdio", "time"] }
 thiserror.workspace = true
+# Quick preview (Space): code colours, CSV tables and font specimens, all
+# pure Rust.
+syntect.workspace = true
+csv.workspace = true
+ttf-parser.workspace = true
+ab_glyph.workspace = true
 
 [lints]
 workspace = true

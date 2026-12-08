@@ -356,6 +356,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Show Analyze disk usage in menus",
         // Colour tags (`ox_core::tags`).
         "Colour tags",
+        // Space's quick preview, kept in Pure Windows mode (ui-spec §1.2).
+        "Press Space to quick-preview files",
     ];
     for title in added_since {
         settings.row(title);

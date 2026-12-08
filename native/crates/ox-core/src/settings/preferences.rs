@@ -881,6 +881,15 @@ pub struct Preferences {
     /// (Folder Options' "Show preview handlers in preview pane" off).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_preview_handlers: bool,
+    /// Space in the file list opens a quick preview of the item with
+    /// keyboard focus, over the window, unless a typed prefix is active
+    /// (Settings > Files & folders > "Press Space to quick-preview
+    /// files"). On by default; stored only when off, which leaves Space
+    /// selecting the item, as in Windows 11 File Explorer. An everyday
+    /// convenience the owner keeps in Pure Windows mode, so it is no line
+    /// of `WINDOWS_SETTINGS` (`native/docs/ui-spec.md` §1.2, rule 2).
+    #[serde(skip_serializing_if = "is_true")]
+    pub space_quick_preview: bool,
     /// Text typed in the file list goes to the search box rather than
     /// selecting the item it names (Folder Options' "When typing into
     /// list view").
@@ -1163,6 +1172,7 @@ impl Default for Preferences {
             hide_status_bar: false,
             hide_type_overlay: false,
             hide_preview_handlers: false,
+            space_quick_preview: true,
             type_into_search_box: false,
             show_search_filter_bar: false,
             search_contents: false,
@@ -1226,6 +1236,7 @@ impl Preferences {
         replace_if_some(&mut self.hide_status_bar, update.hide_status_bar);
         replace_if_some(&mut self.hide_type_overlay, update.hide_type_overlay);
         replace_if_some(&mut self.hide_preview_handlers, update.hide_preview_handlers);
+        replace_if_some(&mut self.space_quick_preview, update.space_quick_preview);
         replace_if_some(&mut self.type_into_search_box, update.type_into_search_box);
         replace_if_some(&mut self.search_contents, update.search_contents);
         replace_if_some(
@@ -1951,6 +1962,8 @@ pub struct PreferencesUpdate {
     pub hide_type_overlay: Option<bool>,
     /// See [`Preferences::hide_preview_handlers`].
     pub hide_preview_handlers: Option<bool>,
+    /// See [`Preferences::space_quick_preview`].
+    pub space_quick_preview: Option<bool>,
     /// See [`Preferences::type_into_search_box`].
     pub type_into_search_box: Option<bool>,
     /// See [`Preferences::search_contents`].
@@ -2149,6 +2162,7 @@ impl PreferencesUpdate {
             hide_status_bar: flag("hideStatusBar"),
             hide_type_overlay: flag("hideTypeOverlay"),
             hide_preview_handlers: flag("hidePreviewHandlers"),
+            space_quick_preview: flag("spaceQuickPreview"),
             type_into_search_box: flag("typeIntoSearchBox"),
             show_search_filter_bar: flag("showSearchFilterBar"),
             search_contents: flag("searchContents"),
@@ -3205,6 +3219,28 @@ mod tests {
         read.apply(&PreferencesUpdate::from_json(&stored).expect("read back"));
         assert_eq!(read, preferences, "read back as saved");
         preferences.apply(&all(true));
+        assert_eq!(preferences, Preferences::default());
+    }
+
+    /// Space's quick preview starts on and is not stored then; turned off
+    /// it is saved under its key and read back, and turned on again leaves
+    /// the file.
+    #[test]
+    fn space_quick_preview_is_on_by_default_and_stored_only_when_off() {
+        let mut preferences = Preferences::default();
+        assert!(preferences.space_quick_preview);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert!(stored.get("spaceQuickPreview").is_none(), "{stored}");
+
+        preferences.apply(&PreferencesUpdate::from_json(&json!({"spaceQuickPreview": false})).unwrap());
+        assert!(!preferences.space_quick_preview);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert_eq!(stored["spaceQuickPreview"], json!(false));
+        let mut read = Preferences::default();
+        read.apply(&PreferencesUpdate::from_json(&stored).expect("read back"));
+        assert!(!read.space_quick_preview, "read back as saved");
+
+        preferences.apply(&PreferencesUpdate::from_json(&json!({"spaceQuickPreview": true})).unwrap());
         assert_eq!(preferences, Preferences::default());
     }
 

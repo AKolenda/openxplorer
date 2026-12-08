@@ -421,6 +421,8 @@ pub(crate) struct BrowserWindow {
     /// The in-window dialogs, Properties by tab, and the tabs that
     /// browse snapshots.
     pub(super) item_dialogs: super::item_dialogs::ItemDialogs,
+    /// The quick preview Space opens; set by `install_quick_preview`.
+    pub(super) quick_preview: std::cell::OnceCell<super::quick_preview::QuickPreview>,
     /// The computers under Network in the navigation pane.
     pub(super) network_pane: super::network_pane::NetworkPane,
     /// The folder trees of the navigation pane's drives and shares.

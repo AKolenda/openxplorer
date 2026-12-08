@@ -100,6 +100,10 @@ smb = { version = "=0.12.1", default-features = false, features = ["single_threa
 # Reads the shadow-copy list as raw bytes: smb's own reply type cannot read
 # an empty list and unwraps what it cannot read. The version smb uses.
 binrw = "0.15"
+syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
+csv = "1.4"
+ttf-parser = "0.25"
+ab_glyph = "0.2.32"
 ox-core = { path = "crates/ox-core" }
 
 # Every crate inherits these lints with `[lints] workspace = true`, so editors,

@@ -152,6 +152,11 @@ impl BrowserWindow {
             // A dialog shown inside the window keeps Tab within itself, as
             // its own window would (ACC-004), and takes it in its body
             // only for what it has for the keyboard (src/modal.rs).
+            // The quick preview keeps Tab within its card too.
+            if window.tab_round_quick_preview(direction) {
+                window.stop_signal_emission_by_name("move-focus");
+                return;
+            }
             if let Some(frame) = window.dialog_layer().shown() {
                 crate::modal::update_body_tab_stop(&frame.scroller());
                 window.tab_round_dialog(&frame, direction);

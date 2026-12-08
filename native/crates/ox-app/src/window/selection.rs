@@ -278,29 +278,7 @@ impl BrowserWindow {
             network: &network,
             known_folders: &known_folders,
             condensed_dates: pane.options().condensed_dates,
-            preview_rules: PreviewRules {
-                // A recent item or a search result is judged by its own
-                // location too, as its thumbnail is.
-                // Read for one item alone, which is the only one the
-                // pane previews: not worked out for 100,000 selected.
-                remote: self.is_remote_folder(&folder_uri)
-                    || (selection.len() == 1
-                        && selection.iter().any(|item| {
-                            let entry = item.entry();
-                            self.is_remote_folder(&entry.uri)
-                                || entry
-                                    .meta
-                                    .recent_target
-                                    .as_deref()
-                                    .is_some_and(|target| self.is_remote_folder(target))
-                        })),
-                remote_previews: self
-                    .context()
-                    .settings_data()
-                    .preferences
-                    .view_options
-                    .remote_previews,
-            },
+            preview_rules: self.preview_rules(&folder_uri, selection),
         });
         // One item is named as the file list names it (VIEW-069).
         if let [item] = selection {
@@ -314,6 +292,36 @@ impl BrowserWindow {
             details_pane::describe_tiles(&mut content, &tiles.selected);
         }
         pane.set_content(&content);
+    }
+
+    /// What the Preview pane and the quick preview read besides
+    /// `selection` in the folder at `folder_uri`: whether it is on a
+    /// network share, a phone or a camera, and whether Settings lets such
+    /// items show previews.
+    pub(super) fn preview_rules(&self, folder_uri: &str, selection: &[FileItem]) -> PreviewRules {
+        PreviewRules {
+            // A recent item or a search result is judged by its own
+            // location too, as its thumbnail is.
+            // Read for one item alone, which is the only one the
+            // pane previews: not worked out for 100,000 selected.
+            remote: self.is_remote_folder(folder_uri)
+                || (selection.len() == 1
+                    && selection.iter().any(|item| {
+                        let entry = item.entry();
+                        self.is_remote_folder(&entry.uri)
+                            || entry
+                                .meta
+                                .recent_target
+                                .as_deref()
+                                .is_some_and(|target| self.is_remote_folder(target))
+                    })),
+            remote_previews: self
+                .context()
+                .settings_data()
+                .preferences
+                .view_options
+                .remote_previews,
+        }
     }
 
     /// This PC's tiles, while the active tab shows This PC.

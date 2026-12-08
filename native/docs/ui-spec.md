@@ -121,6 +121,14 @@ and does not "improve" them away.
      continues a local file of 16 MiB or more from its last checkpoint only
      while the original and the partial copy still match; elsewhere it copies
      the interrupted file again whole.
+   - Space opens a quick preview (`spaceQuickPreview`, Settings → Files &
+     folders → Previews and thumbnails → "Press Space to quick-preview
+     files") and stays on in Pure Windows mode: Windows 11 File Explorer has
+     no quick preview and its Space only selects, but the owner keeps this
+     everyday convenience there (the owner's decision, 2026-12-08). Space
+     still types into an active type-to-select prefix and Ctrl+Space still
+     toggles the selection, so nothing Windows does with Space is lost; the
+     row turns it off.
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).

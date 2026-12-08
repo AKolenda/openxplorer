@@ -1002,6 +1002,9 @@ fn a_created_item_is_selected_and_scrolled_into_view() {
 fn space_selects_the_current_item_and_never_deselects_it() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    // As in Windows: Space only selects (quick_preview.rs tests Space with
+    // Settings' quick preview on, which also selects).
+    test.set_space_quick_preview(false);
     start_at(&test, 0);
     press_key(&test, gdk::Key::Down, gdk::ModifierType::CONTROL_MASK);
     press_key(&test, gdk::Key::space, gdk::ModifierType::empty());

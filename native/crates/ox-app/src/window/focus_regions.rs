@@ -140,7 +140,7 @@ impl BrowserWindow {
                 let Some(window) = widget.downcast_ref::<BrowserWindow>() else {
                     return glib::Propagation::Proceed;
                 };
-                if window.dialog_layer().shown().is_some() {
+                if window.dialog_layer().shown().is_some() || window.shows_quick_preview() {
                     return glib::Propagation::Proceed;
                 }
                 // F6 moves the keyboard, so it shows where it went, as
@@ -213,6 +213,7 @@ impl BrowserWindow {
                     return;
                 };
                 if window.dialog_layer().shown().is_some()
+                    || window.shows_quick_preview()
                     || window.focused_region() == Some(Region::Commands)
                     || !window.region_is_reachable(Region::Commands)
                 {

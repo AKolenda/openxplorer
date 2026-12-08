@@ -148,6 +148,7 @@ mod place_menus;
 mod preferences;
 mod progress_window;
 mod quick_access;
+mod quick_preview;
 mod quiet_tooltips;
 mod recycle_bin_place;
 mod relocated_files;
@@ -288,6 +289,7 @@ impl BrowserWindow {
         window.install_split_view();
         window.install_size_scans();
         window.install_item_dialogs();
+        window.install_quick_preview();
         window.install_network_info_bar();
         window.install_organizer_bar();
         window.install_archive_actions();

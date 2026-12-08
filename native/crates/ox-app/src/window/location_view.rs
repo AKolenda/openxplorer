@@ -386,6 +386,7 @@ impl BrowserWindow {
     /// Updates the frame after the active tab moved: the address bar
     /// returns to breadcrumbs.
     pub(super) fn render_navigation(&self) {
+        self.keep_quick_preview_in_place();
         self.render_location();
         if let Some(uri) = self.current_uri() {
             let address = self.imp().locations.borrow().display_location(&uri);
