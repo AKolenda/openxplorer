@@ -131,8 +131,15 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 /usr/lib/systemd/user-environment-generators/60-%{name}-file-dialogs
 # Each channel's catalogue is named after its package (the gettext
 # domain), so the preview and the stable app own one file each.
+%{_datadir}/locale/de/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/es/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/fr/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/it/LC_MESSAGES/%{name}.mo
 %{_datadir}/locale/ja/LC_MESSAGES/%{name}.mo
 %{_datadir}/locale/ko/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/nl/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/pl/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/pt_BR/LC_MESSAGES/%{name}.mo
 %{_datadir}/locale/ru/LC_MESSAGES/%{name}.mo
 %{_datadir}/locale/tr/LC_MESSAGES/%{name}.mo
 %{_datadir}/locale/uk/LC_MESSAGES/%{name}.mo
