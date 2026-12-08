@@ -16,12 +16,21 @@ pub(crate) const SNOOZE_SECONDS: u64 = 14 * 24 * 60 * 60;
 /// Whether `preferences` let the prompt ask at `now`, in seconds since
 /// the Unix epoch: asking is on, and no snooze holds it off. A snooze
 /// further away than [`SNOOZE_SECONDS`], left by a clock that was set
-/// back since, does not hold it off.
+/// back since, does not hold it off. Pure Windows mode turned on by a
+/// build without the setting remembers nothing of it, and asking then
+/// stays off, as its Windows value.
 pub(crate) fn may_ask(preferences: &Preferences, now: u64) -> bool {
     let until = preferences.default_prompt_snooze_until;
     let snoozed = now < until && until - now <= SNOOZE_SECONDS;
-    preferences.ask_to_make_default && !snoozed
+    let windows_mode_without_it = preferences
+        .windows_mode_before
+        .as_ref()
+        .is_some_and(|before| !before.contains_key(ASK_KEY));
+    preferences.ask_to_make_default && !snoozed && !windows_mode_without_it
 }
+
+/// The setting's key in `settings.json` and Pure Windows mode's memory.
+const ASK_KEY: &str = "askToMakeDefault";
 
 /// The time now, in seconds since the Unix epoch.
 pub(crate) fn now() -> u64 {
@@ -110,5 +119,26 @@ mod tests {
             may_ask(&preferences(true, NOW + SNOOZE_SECONDS + 1), NOW),
             "a snooze from a clock set back"
         );
+    }
+
+    /// Pure Windows mode turned on before the setting existed keeps the
+    /// prompt away; turned on since, the setting says.
+    #[test]
+    fn pure_windows_mode_from_before_the_setting_does_not_ask() {
+        let earlier = Preferences {
+            windows_mode_before: Some(serde_json::Map::from_iter([(
+                "homeQuickAccess".to_owned(),
+                serde_json::Value::Bool(false),
+            )])),
+            ..Preferences::default()
+        };
+        assert!(!may_ask(&earlier, NOW));
+        let mut since = earlier.clone();
+        since
+            .windows_mode_before
+            .as_mut()
+            .expect("remembered")
+            .insert(ASK_KEY.to_owned(), serde_json::Value::Bool(true));
+        assert!(may_ask(&since, NOW), "the row turned back on");
     }
 }

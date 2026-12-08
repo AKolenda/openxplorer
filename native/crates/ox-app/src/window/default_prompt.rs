@@ -86,8 +86,7 @@ impl BrowserWindow {
                 let weak = weak.clone();
                 glib::idle_add_local_full(glib::Priority::LOW, move || {
                     if let Some(window) = weak.upgrade() {
-                        // The read shows the question by itself.
-                        let _ = window.offer_default_prompt();
+                        window.offer_default_prompt_once_active();
                     }
                     glib::ControlFlow::Break
                 });
@@ -108,6 +107,31 @@ impl BrowserWindow {
             });
             once.set(Some(id));
         }
+    }
+
+    /// Offers the prompt once the window has the focus: a start that
+    /// reopens several windows shows the one that was in front last, which
+    /// then has the keyboard, and the prompt is its.
+    fn offer_default_prompt_once_active(&self) {
+        if self.is_active() {
+            // The read shows the question by itself.
+            let _ = self.offer_default_prompt();
+            return;
+        }
+        let once: Rc<Cell<Option<glib::SignalHandlerId>>> = Rc::default();
+        let stored = Rc::clone(&once);
+        let id = self.connect_is_active_notify(move |window| {
+            if !window.is_active() {
+                return;
+            }
+            if let Some(id) = stored.take() {
+                window.disconnect(id);
+            }
+            if window.context().default_prompt_due() {
+                let _ = window.offer_default_prompt();
+            }
+        });
+        once.set(Some(id));
     }
 
     /// Offers the prompt in this window, when it is due this session and
