@@ -384,7 +384,7 @@ fn spawn_worker<'scope>(
             // waits forever; the scope then passes the panic on.
             Err(panic) => {
                 let result = Err(TransferError::failed(crate::i18n::gettext(
-                    "The copy stopped unexpectedly. Nothing was published.",
+                    "The file operation stopped unexpectedly. Check the folder before trying again.",
                 )));
                 let _ = done.send(Finished { job, result });
                 panic::resume_unwind(panic);
