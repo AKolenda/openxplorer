@@ -330,11 +330,20 @@ impl DetailsPane {
 
     /// Has the window save `height` for every window.
     fn send_preview_height(&self, height: Option<i32>) {
-        self.imp().sent_preview_height.set(height);
-        self.imp().awaits_preview_height.set(true);
-        if let Some(window) = self.root().and_downcast::<super::super::BrowserWindow>() {
-            window.preview_height_changed(height);
-        }
+        let Some(window) = self.root().and_downcast::<super::super::BrowserWindow>() else {
+            return;
+        };
+        let imp = self.imp();
+        imp.sent_preview_height.set(height);
+        imp.awaits_preview_height.set(true);
+        window.preview_height_changed(height);
+    }
+
+    /// The height this pane sent could not be saved: no answer will come,
+    /// so the settings' next heights are taken again. The pane keeps the
+    /// height it shows, as the window keeps a change it could not save.
+    pub(in crate::window) fn preview_height_not_saved(&self) {
+        self.imp().awaits_preview_height.set(false);
     }
 
     /// The height the settings keep, as this pane last saw them.
@@ -369,7 +378,7 @@ impl DetailsPane {
     /// The preview's height now: the one the user gave it, within what
     /// the pane allows, in the Details pane; `None` while it is as tall as
     /// its content needs.
-    pub(super) fn preview_height(&self) -> Option<i32> {
+    pub(in crate::window) fn preview_height(&self) -> Option<i32> {
         let imp = self.imp();
         let chosen = imp.chosen_preview_height.get()?;
         (imp.mode.get() == PaneMode::Details).then(|| chosen.clamp(LEAST_HEIGHT, self.tallest_preview()))
@@ -470,3 +479,95 @@ const _: () = assert!(
     *DETAILS_PREVIEW_HEIGHTS.start() == LEAST_HEIGHT.unsigned_abs()
         && *DETAILS_PREVIEW_HEIGHTS.end() == MOST_HEIGHT.unsigned_abs()
 );
+
+#[cfg(test)]
+impl DetailsPane {
+    /// The divider under the preview, for tests.
+    pub(in crate::window) fn preview_divider(&self) -> crate::resizer_control::ResizerControl {
+        self.imp().preview_handle.get()
+    }
+
+    /// Presses `key` on the divider, with Shift held when `shift`, for
+    /// tests; false for a key it does not take.
+    pub(in crate::window) fn press_on_divider(&self, key: gdk::Key, shift: bool) -> bool {
+        self.move_divider_by_key(key, shift)
+    }
+
+    /// Double-clicks the divider, as its click gesture sees a second
+    /// press, for tests.
+    pub(in crate::window) fn double_click_divider(&self) {
+        let click = self
+            .imp()
+            .preview_handle
+            .observe_controllers()
+            .iter::<glib::Object>()
+            .filter_map(Result::ok)
+            .find_map(|controller| controller.downcast::<gtk::GestureClick>().ok())
+            .expect("the divider takes clicks");
+        click.emit_by_name::<()>("pressed", &[&2i32, &0f64, &0f64]);
+    }
+
+    /// How tall the preview is drawn, for tests.
+    pub(in crate::window) fn shown_preview_height_for_tests(&self) -> i32 {
+        self.shown_preview_height()
+    }
+
+    /// The tallest the preview may be now, for tests.
+    pub(in crate::window) fn tallest_preview_for_tests(&self) -> i32 {
+        self.tallest_preview()
+    }
+
+    /// Whether the pane waits for the settings to answer with a height it
+    /// sent, for tests.
+    pub(in crate::window) fn awaits_saved_preview_height(&self) -> bool {
+        self.imp().awaits_preview_height.get()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// parity: PROP-040
+    #[test]
+    fn the_keys_move_the_divider_10_pixels_40_with_shift() {
+        let tallest = 400;
+        assert_eq!(
+            move_for_key(gdk::Key::Down, false, 220, tallest),
+            Some(KeyMove::To(230))
+        );
+        assert_eq!(
+            move_for_key(gdk::Key::Up, false, 220, tallest),
+            Some(KeyMove::To(210))
+        );
+        assert_eq!(
+            move_for_key(gdk::Key::Down, true, 220, tallest),
+            Some(KeyMove::To(260))
+        );
+        assert_eq!(
+            move_for_key(gdk::Key::Up, true, 220, tallest),
+            Some(KeyMove::To(180))
+        );
+        assert_eq!(
+            move_for_key(gdk::Key::Home, false, 220, tallest),
+            Some(KeyMove::Automatic)
+        );
+        assert_eq!(
+            move_for_key(gdk::Key::End, false, 220, tallest),
+            Some(KeyMove::To(400))
+        );
+        assert_eq!(move_for_key(gdk::Key::Left, false, 220, tallest), None);
+        assert_eq!(move_for_key(gdk::Key::a, false, 220, tallest), None);
+    }
+
+    /// The name and Details keep 180 pixels of the pane, within 96 to 640.
+    ///
+    /// parity: PROP-040
+    #[test]
+    fn the_preview_leaves_the_details_180_pixels() {
+        assert_eq!(tallest_in(700), 520);
+        assert_eq!(tallest_in(1200), MOST_HEIGHT, "never over 640");
+        assert_eq!(tallest_in(250), LEAST_HEIGHT, "never under 96");
+        assert_eq!(tallest_in(0), MOST_HEIGHT, "before the first layout");
+    }
+}

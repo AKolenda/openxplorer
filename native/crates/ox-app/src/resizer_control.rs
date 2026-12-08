@@ -28,6 +28,9 @@ mod imp {
     pub(crate) struct ResizerControl {
         /// Resizes what the control stands for.
         pub(super) value_requested: RefCell<Option<ValueRequested>>,
+        /// The limits and value last announced, for tests.
+        #[cfg(test)]
+        pub(super) announced: std::cell::Cell<Option<(i32, i32, i32)>>,
     }
 
     #[glib::object_subclass]
@@ -100,6 +103,8 @@ impl ResizerControl {
 
     /// Announces `now` pixels within `min..=max`.
     pub(crate) fn set_values(&self, min: i32, max: i32, now: i32) {
+        #[cfg(test)]
+        self.imp().announced.set(Some((min, max, now)));
         self.update_property(&[
             gtk::accessible::Property::ValueMin(f64::from(min)),
             gtk::accessible::Property::ValueMax(f64::from(max)),
@@ -110,6 +115,13 @@ impl ResizerControl {
     /// Calls `resize` with the width a screen reader sets.
     pub(crate) fn connect_value_requested(&self, resize: impl Fn(f64) + 'static) {
         self.imp().value_requested.replace(Some(Box::new(resize)));
+    }
+
+    /// The least, the most and the current value last announced, for
+    /// tests.
+    #[cfg(test)]
+    pub(crate) fn announced_values(&self) -> Option<(i32, i32, i32)> {
+        self.imp().announced.get()
     }
 
     /// Asks for `value` as a screen reader would, for tests.

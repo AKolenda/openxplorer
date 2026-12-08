@@ -485,7 +485,19 @@ impl BrowserWindow {
     /// divider under it, or `None` for the height its content needs, which
     /// every window then shows.
     pub(super) fn preview_height_changed(&self, height: Option<i32>) {
-        self.save_preference(Preference::DetailsPreviewHeight(height));
+        let preference = Preference::DetailsPreviewHeight(height);
+        let update = preference.clone().into_update();
+        let reply = glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |result: Result<(), SettingsError>| {
+                if let Err(error) = result {
+                    window.details_pane().preview_height_not_saved();
+                    window.show_message(&preference.failure_message(&error));
+                }
+            }
+        );
+        self.context().update_preferences(update, reply);
     }
 
     /// The reply to a settings change that says when it could not be
