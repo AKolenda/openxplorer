@@ -1515,6 +1515,10 @@ msgid "Open and Save dialogs: OpenXplorer. Apps that use the desktop portal show
 msgstr "開啟與儲存對話方塊：OpenXplorer。使用桌面入口網站的應用程式，會在「立即套用」或下次登入後於此顯示其檔案對話方塊。"
 
 #: crates/ox-app/src/integration/file_dialog_service.rs
+msgid "Open and Save dialogs: available in the installed package, not the AppImage."
+msgstr "開啟與儲存對話方塊：可在已安裝的套件中使用，AppImage 版本則無法使用。"
+
+#: crates/ox-app/src/integration/file_dialog_service.rs
 msgid "Open and Save dialogs: available in the installed package, not the Flatpak."
 msgstr "開啟與儲存對話方塊：可在已安裝的套件中使用，Flatpak 版本則無法使用。"
 
@@ -4350,6 +4354,10 @@ msgstr "OpenXplorer 是您的預設檔案管理員，但開啟與儲存對話方
 #: crates/ox-app/src/settings_page/default_apps/view.rs
 msgid "OpenXplorer isn't your default file explorer yet"
 msgstr "OpenXplorer 尚未成為您的預設檔案管理員"
+
+#: crates/ox-app/src/settings_page/default_apps/view.rs
+msgid "To make OpenXplorer your default file explorer, install its distribution package or the Flatpak. The AppImage does not register itself with the desktop."
+msgstr "若要將 OpenXplorer 設為預設檔案管理員，請安裝發行版套件或 Flatpak 版本。AppImage 版本不會向桌面註冊。"
 
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid ".mp3, .flac, .ogg, .wav and other audio files."
