@@ -17,9 +17,10 @@ use super::SettingsPage;
 
 const BROWSE_ARCHIVES: RowText = RowText {
     title: "Open archives as folders",
-    description: "Browse ZIP, TAR and 7z archives (.tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, .7z) \
-                  inside OpenXplorer. Off, they open in their default application.",
-    keywords: "zip tar gz 7z 7-zip archive compressed browse extract",
+    description: "Browse ZIP, TAR, 7z and RAR archives and ISO disc images (.tar, .tar.gz, .tar.bz2, \
+                  .tar.xz, .tar.zst, .7z, .rar, .iso) inside OpenXplorer, read-only. RAR needs \
+                  libarchive-tools (bsdtar) or unar. Off, they open in their default application.",
+    keywords: "zip tar gz 7z 7-zip rar iso disc image archive compressed browse extract",
 };
 
 const ZIP_OPENING: RowText = RowText {

@@ -89,6 +89,53 @@ pub enum ArchiveError {
     )]
     DecoderMemoryLimit,
 
+    /// A RAR archive the program reading it could not read: damaged, cut
+    /// short, encrypted, split into volumes or of a kind it lacks.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This RAR archive is damaged, encrypted or uses a feature that isn't supported. To open it, use a different archive app."
+        )
+    )]
+    DamagedRar,
+
+    /// ARC-016: a RAR member is encrypted, which the reader cannot
+    /// decrypt.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This RAR archive is encrypted, which isn't supported. To open it, use a different archive app."
+        )
+    )]
+    RarEncryption,
+
+    /// Neither program that reads RAR is installed.
+    #[error(
+        "{}",
+        crate::i18n::gettext("Install libarchive-tools (bsdtar) or unar to open RAR archives.")
+    )]
+    RarToolMissing,
+
+    /// Only `unar` is installed, which reads only RAR archives with a
+    /// local path.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "To open RAR archives on a network location, install libarchive-tools (bsdtar), or copy the archive to this computer."
+        )
+    )]
+    RarNotLocal,
+
+    /// An ISO 9660 image whose descriptors or folders are damaged or cut
+    /// short, or a file named `.iso` that holds no ISO 9660 image.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This disc image is damaged or has no ISO 9660 file system. To open it, mount it instead."
+        )
+    )]
+    DamagedIso,
+
     // Reading: v2.0.0:desktop/archives.py and v2.0.0:desktop/native_opening.py.
     /// ARC-005: the central directory is over 32 MiB.
     #[error(

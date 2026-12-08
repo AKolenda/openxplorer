@@ -12,6 +12,8 @@
     reason = "each test executable that includes this module uses a different part of it"
 )]
 
+mod iso;
+mod rar;
 mod seven_zip;
 mod zip_writer;
 
@@ -30,6 +32,8 @@ use ox_core::archive::{
 use ox_core::gio_node::GioNode;
 use ox_core::transfer::{Cancellation, Node, NodeFactory, Progress, TransferError};
 
+pub use iso::{iso_image, IsoEntry, IsoNaming, ISO_RECORDED};
+pub use rar::{rar_bytes, RarEntry};
 pub use seven_zip::{
     coded_seven_zip, encoded_header_seven_zip, lzma_seven_zip_bytes, number, one_file_seven_zip,
     raw_seven_zip, seven_zip_bytes, seven_zip_claiming_files, seven_zip_with_empty_file_between,

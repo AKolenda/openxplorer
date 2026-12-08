@@ -249,12 +249,44 @@ impl TarArchive {
             return Ok(());
         }
         let packed = self.source.length()?;
+        self.share_packed_size(packed);
+        Ok(())
+    }
+
+    /// Gives each file its share of `packed` bytes, the size of the
+    /// archive the TAR stream was unpacked from, as its compressed size
+    /// (ARC-017): a compressed TAR's, or a RAR's that a program converted
+    /// into this TAR.
+    pub(crate) fn share_packed_size(&mut self, packed: u64) {
         let unpacked = self.position.max(1);
         for member in &mut self.members {
             let share = (u128::from(member.size) * u128::from(packed)).div_ceil(u128::from(unpacked));
             member.compressed_size = u64::try_from(share).unwrap_or(u64::MAX);
         }
-        Ok(())
+    }
+
+    /// Reads the stream after the end blocks to its end, so that a source
+    /// that says only at its end whether it was whole (a program
+    /// converting another archive into this TAR) has said so.
+    ///
+    /// # Errors
+    ///
+    /// The source's error at its end, or [`ArchiveError::Cancelled`].
+    pub(crate) fn read_to_end(&mut self) -> Result<(), ArchiveError> {
+        let mut buffer = vec![0u8; 64 * 1024];
+        loop {
+            self.cancel.check()?;
+            let read = self.reader.read(&mut buffer).map_err(damaged)?;
+            if read == 0 {
+                return Ok(());
+            }
+            self.position += read as u64;
+        }
+    }
+
+    /// The cancellation the archive was opened with.
+    pub(crate) fn cancellation(&self) -> &Cancellation {
+        &self.cancel
     }
 
     /// Reads every header, recording the members and where their data is.
