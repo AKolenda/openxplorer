@@ -25,6 +25,7 @@ mod column_fitting;
 mod column_header_style;
 mod command_bar;
 mod command_bar_switch;
+mod command_palette;
 mod compact_density;
 mod compact_spacing;
 mod context_menus;

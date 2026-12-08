@@ -473,7 +473,7 @@ mod tests {
             "typeIntoSearchBox": true, "searchContents": true, "showSearchFilterBar": true,
             "pastePicturesAsFiles": false, "copyPathsAsText": false,
             "nameColumnWindowsWidth": true, "ctrlPlusMinusTextSize": false, "askForStar": false,
-            "fixedPropertiesSize": true, "extraKeyboardShortcuts": false,
+            "fixedPropertiesSize": true, "extraKeyboardShortcuts": false, "commandPalette": false,
             "behaveLikeWindows": {"pastePicturesAsFiles": true},
             "viewDefaults": {"mode": "icons", "iconSize": 96, "sort": "modified",
                              "descending": true, "groups": false, "foldersFirst": false},

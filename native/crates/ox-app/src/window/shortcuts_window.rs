@@ -13,6 +13,10 @@
 //! The app's extra keys are listed only while Settings keeps them
 //! ([`super::extra_keys`]), so a command whose only key is one of them,
 //! such as Quit, drops out of the list with it.
+//!
+//! The command palette lists its commands from the same catalogue
+//! ([`describe`], [`bindings`], [`key_labels`]), so a command reads alike,
+//! with the same key, in both ([`super::command_palette`]).
 
 use std::collections::BTreeMap;
 
@@ -57,7 +61,7 @@ impl Group {
     ];
 
     /// The group's heading.
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Group::Navigation => ox_core::i18n::gettext_static("Navigation"),
             Group::TabsAndWindows => ox_core::i18n::gettext_static("Tabs and windows"),
@@ -98,7 +102,7 @@ fn describe_view(name: &str) -> Option<(Group, String)> {
 
 /// The group and name of the command a binding runs, by the action's
 /// detailed name; `None` for a name the window does not know.
-fn describe(name: &str) -> Option<(Group, String)> {
+pub(super) fn describe(name: &str) -> Option<(Group, String)> {
     if let Some(number) = name.strip_prefix("win.show-tab-number::") {
         let label = match number {
             "0" => ox_core::i18n::gettext_static("Go to the last tab").to_owned(),
@@ -152,6 +156,10 @@ fn describe(name: &str) -> Option<(Group, String)> {
             ox_core::i18n::gettext_static("Keyboard shortcuts"),
         ),
         "win.help" => (Group::TabsAndWindows, ox_core::i18n::gettext_static("Help")),
+        "win.command-palette" => (
+            Group::TabsAndWindows,
+            ox_core::i18n::gettext_static("Command palette"),
+        ),
         "app.quit" => (Group::TabsAndWindows, ox_core::i18n::gettext_static("Quit")),
         "win.select-all" => (Group::Selection, ox_core::i18n::gettext_static("Select all")),
         "win.select-none" => (
@@ -209,7 +217,7 @@ fn describe_navigation_pane_key(name: &str) -> Option<(Group, String)> {
 /// keys are left out as duplicates while the command has another key, and
 /// kept when it has none, as Size all columns to fit, which only the
 /// keypad's plus runs (VIEW-072).
-fn key_labels<'a>(triggers: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+pub(super) fn key_labels<'a>(triggers: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let keys: Vec<&str> = triggers
         .into_iter()
         .flat_map(|trigger| trigger.split('|'))
@@ -419,7 +427,7 @@ fn mouse_keys() -> [(Group, &'static str, String); 5] {
 
 /// Every binding: the action's detailed name and its keys as GTK parses
 /// them, the application's accelerators read from `app`.
-fn bindings(app: &gtk::Application) -> Vec<(String, String)> {
+pub(super) fn bindings(app: &gtk::Application) -> Vec<(String, String)> {
     let mut bindings: Vec<(String, String)> = Vec::new();
     for name in app.list_action_descriptions() {
         for keys in app.accels_for_action(&name) {
@@ -1362,6 +1370,8 @@ mod tests {
         assert_eq!(keys_of("Go to tab 1"), ["Alt+1", "Ctrl+1"]);
         assert_eq!(keys_of("Go to tab 9"), ["Alt+9", "Ctrl+9"]);
         assert_eq!(keys_of("Go to the last tab"), ["Alt+0"]);
+        assert_eq!(keys_of("Command palette"), ["Ctrl+Shift+P"]);
+        assert_eq!(keys_of("Help"), ["F1"]);
         assert_eq!(keys_of("Refresh"), ["F5", "Ctrl+R", "Ctrl+F5"]);
         assert_eq!(keys_of("Paste"), ["Ctrl+V", "Shift+Insert"]);
         assert_eq!(
@@ -1413,6 +1423,7 @@ mod tests {
             "Open Terminal here",
             "Search tool",
             "Keyboard shortcuts",
+            "Command palette",
             "New folder with selection",
         ] {
             assert_eq!(keys_of(gone), None, "{gone}");

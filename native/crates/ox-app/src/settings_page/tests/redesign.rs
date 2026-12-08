@@ -340,6 +340,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // The prompt to make the app the default file explorer, off in
         // Pure Windows mode.
         "Ask to make OpenXplorer the default file explorer",
+        // The command palette, which Windows 11 lacks (CMD-042).
+        "Command palette",
     ];
     for title in added_since {
         settings.row(title);

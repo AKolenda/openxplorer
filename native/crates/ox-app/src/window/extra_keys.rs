@@ -83,6 +83,10 @@ const EXTRA_KEYS: &[&str] = &[
     // The keyboard shortcuts window (CMD-032); Settings > About still
     // opens it.
     "<Primary>question",
+    // The command palette, which also needs Settings' "Command palette"
+    // (`commandPalette`); "…" > "Command palette…" still opens it. F1
+    // stays Windows' Help key.
+    "<Primary><Shift>p",
 ];
 
 thread_local! {

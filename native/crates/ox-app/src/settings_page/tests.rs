@@ -596,6 +596,7 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "Service actions",
             "F6 moves like Windows",
             "Keep OpenXplorer's extra keyboard shortcuts",
+            "Command palette",
             "Sidebar and column widths"
         ]
     );

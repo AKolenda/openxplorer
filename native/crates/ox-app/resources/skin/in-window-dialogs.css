@@ -176,3 +176,33 @@ ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-list > row:selec
 ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-list > row:selected .gallery-location-note { color: inherit; }
 ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-buttons { margin-top: 10px; }
 ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-buttons > button { min-height: 30px; min-width: 90px; padding: 0 16px; }
+
+/* ---- The command palette (src/window/command_palette.rs) ---- */
+/* Over the top of the content, on the menus' flyout surface: radius 8,
+   1 px stroke, shadow as a menu's (ui-spec.md R03). Rows are 36 px. */
+.command-palette {
+  background-color: @ox_flyout;
+  color: @ox_text;
+  border: 1px solid @ox_flyout_stroke;
+  border-radius: 8px;
+  box-shadow: 0 0 2px @ox_shadow_ambient, 0 8px 16px @ox_shadow_key;
+  padding: 4px;
+}
+.command-palette entry.palette-entry { min-height: 32px; margin: 4px 4px 6px 4px; }
+.command-palette list.palette-list { background: none; color: @ox_text; }
+.command-palette list.palette-list > row.palette-row {
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 4px;
+  outline: none;
+}
+.command-palette list.palette-list > row.palette-row:hover { background-color: @ox_hover; }
+.command-palette list.palette-list > row.palette-row:selected { background-color: @ox_selected; color: @ox_text; }
+.command-palette .palette-detail { color: @ox_muted; }
+.command-palette .palette-shortcut {
+  color: @ox_muted;
+  background-color: @ox_hover;
+  border: 1px solid @ox_flyout_stroke;
+  border-radius: 4px;
+  padding: 1px 6px;
+}
