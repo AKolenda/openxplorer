@@ -1464,6 +1464,10 @@ mod tests {
                 column: Column::Permissions,
                 pixels: 110.0,
             },
+            ColumnWidth {
+                column: Column::GitStatus,
+                pixels: 100.0,
+            },
         ];
         assert_eq!(
             reported.take().as_deref(),

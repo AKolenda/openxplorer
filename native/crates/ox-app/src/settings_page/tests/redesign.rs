@@ -342,6 +342,9 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Ask to make OpenXplorer the default file explorer",
         // The command palette, which Windows 11 lacks (CMD-042).
         "Command palette",
+        // Git status and the branch in repositories, off in Pure Windows
+        // mode, as Windows has neither.
+        "Show Git status and branch in repositories",
     ];
     for title in added_since {
         settings.row(title);
