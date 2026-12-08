@@ -170,6 +170,7 @@ impl BrowserWindow {
         self.install_administrator_action();
         self.install_service_actions();
         self.install_saved_search_actions();
+        self.install_tab_session_actions();
         self.install_details_pane_actions();
         self.install_view_option_actions();
         self.install_stop_action();

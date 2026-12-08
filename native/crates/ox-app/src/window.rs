@@ -188,6 +188,7 @@ mod tab_layout;
 mod tab_menu;
 mod tab_moves;
 mod tab_order;
+mod tab_sessions;
 mod tab_strip;
 mod title_bar;
 mod title_bar_menu;

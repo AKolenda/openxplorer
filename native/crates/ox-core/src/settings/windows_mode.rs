@@ -113,6 +113,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("doubleClickDuplicatesTab", double_click_duplicates_tab, false, "Double-click a tab to duplicate it"),
     like_windows!("offerSplitView", offer_split_view, false, "Offer split view"),
     like_windows!("beginInSplitView", begin_in_split_view, false, "Open new windows in split view"),
+    like_windows!("namedTabSessions", named_tab_sessions, false, "Named tab sessions"),
     like_windows!("fixedPropertiesSize", fixed_properties_size, true, "Keep Properties windows a fixed size (like Windows)"),
     like_windows!("editableLocation", editable_location, false, "Type addresses instead of breadcrumbs in new windows"),
     like_windows!("theme", theme, Theme::System, "Theme"),

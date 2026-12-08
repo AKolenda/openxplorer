@@ -381,6 +381,15 @@ pub(crate) enum WindowAction {
     /// Lists the other open windows to move a tab into ("Move tab to
     /// window…").
     MoveTabToWindow,
+    /// Asks for a name and saves the window's tabs under it ("Save
+    /// current tabs as session…", TAB-061).
+    SaveTabSession,
+    /// Opens the named tab session whose id is the string target in a new
+    /// window.
+    OpenTabSession,
+    /// Opens the window listing the named tab sessions ("Manage
+    /// sessions…").
+    ManageTabSessions,
     /// Moves a tab into another open window; the target is the tab's id
     /// and the window's.
     MoveTabIntoWindow,
@@ -764,6 +773,9 @@ impl WindowAction {
             WindowAction::OpenWindows => "open-windows",
             WindowAction::MoveTabToNewWindow => "move-tab-to-new-window",
             WindowAction::MoveTabToWindow => "move-tab-to-window",
+            WindowAction::SaveTabSession => "save-tab-session",
+            WindowAction::OpenTabSession => "open-tab-session",
+            WindowAction::ManageTabSessions => "manage-tab-sessions",
             WindowAction::MoveTabIntoWindow => "move-tab-into-window",
             WindowAction::DropChoice => "drop-choice",
             WindowAction::MapNetworkLocation => "map-network-location",

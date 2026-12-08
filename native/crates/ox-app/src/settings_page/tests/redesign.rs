@@ -346,6 +346,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // Git status and the branch in repositories, off in Pure Windows
         // mode, as Windows has neither.
         "Show Git status and branch in repositories",
+        // Tabs saved under a name, off in Pure Windows mode (TAB-061).
+        "Named tab sessions",
     ];
     for title in added_since {
         settings.row(title);

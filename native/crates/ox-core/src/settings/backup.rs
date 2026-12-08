@@ -451,7 +451,7 @@ mod tests {
             "moreSortAndColumnItems": false,
             "moreNavigationPaneMenuItems": false, "confirmFinishedActions": false,
             "detailsPaneOptionsMenu": false, "searchOptionsInBox": true, "openWithSearchField": false,
-            "doubleClickDuplicatesTab": false, "markPreviousVersions": false,
+            "doubleClickDuplicatesTab": false, "namedTabSessions": false, "markPreviousVersions": false,
             "showPlacesButton": false, "showSettingsButton": false, "statusBarNotes": false,
             "lockEmblems": false, "showGitStatus": false,
             "hiddenSidebarSections": ["network"],

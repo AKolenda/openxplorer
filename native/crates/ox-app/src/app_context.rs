@@ -34,6 +34,7 @@ mod recent_privacy;
 mod saved_searches;
 mod search_cache;
 mod star_prompt;
+mod tab_sessions;
 mod write_holds;
 
 pub(crate) use default_open::add_to_desktop_history;
@@ -141,6 +142,11 @@ mod imp {
         /// The number of the reading the saved searches come from; an
         /// older one that arrives later is dropped.
         pub(super) saved_searches_reading: Cell<u64>,
+        /// The named tab sessions, as last read (TAB-061).
+        pub(super) tab_sessions: RefCell<Rc<Vec<ox_core::session::NamedSession>>>,
+        /// The number of the reading the tab sessions come from; an older
+        /// one that arrives later is dropped.
+        pub(super) tab_sessions_reading: Cell<u64>,
         /// Moves the standard folders (the Properties Location tab); a
         /// test replaces it with one over its own folders.
         pub(super) folder_relocation: RefCell<Option<Arc<FolderRelocation>>>,
@@ -262,6 +268,7 @@ impl AppContext {
         context.watch_known_folders(folder_locations);
         context.follow_search_preferences();
         context.read_saved_searches();
+        context.read_tab_sessions();
         context.follow_recent_privacy();
         context.follow_icon_files();
         context
