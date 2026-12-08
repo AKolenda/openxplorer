@@ -834,6 +834,16 @@ window.ox box.info-bar button.info-bar-text { padding: 7px 14px; }
 window.ox box.info-bar button.info-bar-close { min-width: 0; padding: 4px 10px; border-radius: 4px; margin: 2px 6px; }
 window.ox box.info-bar button:hover { background-color: mix(@ox_caution_bg, @ox_caution_border, .35); }
 
+/* The file organizer's suggestion bar (window/organizer_bar.rs), the
+   owner's: an informational bar in the selection blue, under the
+   command bar, above Network's info bar. */
+window.ox box.organizer-bar {
+  padding: 6px 8px 6px 14px;
+  border-bottom: 1px solid @ox_border;
+  background-color: @ox_selected;
+}
+window.ox box.organizer-bar button { min-height: 0; padding: 4px 12px; }
+
 /* ---- Gallery (HOME-026 to HOME-028) ---- */
 /* Justified rows of photos 4px apart (src/folder_view/gallery_view.rs),
    one heading with the months on screen above them and the date

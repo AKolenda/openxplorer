@@ -305,6 +305,7 @@ impl BrowserWindow {
         self.update_index_candidates(&places.quick_access);
         self.remember_more_menu_places();
         self.update_more_menu();
+        self.follow_organizer_preference();
     }
 
     /// Redraws the landing page of each pane on screen that shows one.

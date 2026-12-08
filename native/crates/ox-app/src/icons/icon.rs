@@ -110,9 +110,9 @@ pub(crate) enum Icon {
     ArrowRight,
     /// `arrow_sort_20_regular`: Sort and its columns.
     ArrowSort,
-    /// `arrow_swap_20_regular`: Invert selection until "…" took Windows
-    /// 11's glyph for it (2026-11-03); still bundled with the approved
-    /// set, for the owner to keep or remove.
+    /// `arrow_swap_20_regular`: the file organizer's Organize folder… in
+    /// "…"; Invert selection's until "…" took Windows 11's glyph for it
+    /// (2026-11-03).
     ArrowSwap,
     /// `arrow_undo_20_regular`: Undo, and "Skip this file" in Replace or
     /// Skip Files.

@@ -124,7 +124,7 @@ fn create_folder_path_blocking(
 
 /// The URI of the folder `name` in the folder at `parent_uri`, when it is
 /// a folder and not a link to one.
-fn existing_folder(parent_uri: &str, name: &str) -> Option<String> {
+pub(super) fn existing_folder(parent_uri: &str, name: &str) -> Option<String> {
     let item = gio::File::for_uri(parent_uri).child(name);
     let file_type = item.query_file_type(gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, gio::Cancellable::NONE);
     (file_type == gio::FileType::Directory).then(|| item.uri().to_string())
@@ -372,7 +372,7 @@ fn new_folder_undo(moved: Vec<MovedItem>, uri: &str) -> UndoRecord {
 }
 
 /// [`create_item`] on the calling thread.
-fn create_item_blocking(
+pub(super) fn create_item_blocking(
     folder_uri: &str,
     name: &str,
     kind: ItemKind,

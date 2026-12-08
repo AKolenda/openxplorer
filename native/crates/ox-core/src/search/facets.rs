@@ -98,17 +98,21 @@ impl KindFacet {
             KindFacet::Any => true,
             KindFacet::Folders => entry.is_dir,
             _ if entry.is_dir => false,
-            KindFacet::Documents => {
-                content_type.starts_with("text/")
-                    || DOCUMENT_TYPES.iter().any(|known| {
-                        content_type == *known || (known.ends_with('.') && content_type.starts_with(known))
-                    })
-            }
+            KindFacet::Documents => is_document_type(content_type),
             KindFacet::Images => content_type.starts_with("image/"),
             KindFacet::Audio => content_type.starts_with("audio/"),
             KindFacet::Videos => content_type.starts_with("video/"),
         }
     }
+}
+
+/// Whether a file of `content_type` counts as a document: text, PDF,
+/// RTF, office documents, e-books and TeX, as Windows' Document kind.
+pub fn is_document_type(content_type: &str) -> bool {
+    content_type.starts_with("text/")
+        || DOCUMENT_TYPES
+            .iter()
+            .any(|known| content_type == *known || (known.ends_with('.') && content_type.starts_with(known)))
 }
 
 /// When the items a search shows were modified.

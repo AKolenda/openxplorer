@@ -447,7 +447,7 @@ mod tests {
             "desktopFont": true, "sharpText": true, "hideSidebar": true, "hideExpandArrows": true,
             "moreNavigationPaneItems": false, "moreTabMenuItems": false, "ownMenuCommands": false,
             "linuxFileManagerCommands": true, "selectMatchingInMoreMenu": false,
-            "addressHistoryButton": false, "sidebarIconSize": 32,
+            "addressHistoryButton": false, "fileOrganizer": false, "sidebarIconSize": 32,
             "folderTreeAndTerminalInViewMenu": false, "textSizeInViewMenu": false,
             "moreSortAndColumnItems": false,
             "moreNavigationPaneMenuItems": false, "confirmFinishedActions": false,

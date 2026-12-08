@@ -424,6 +424,8 @@ pub(crate) struct BrowserWindow {
     pub(super) pane_folders: super::pane_folders::PaneFolders,
     /// Network's info bar, shown while discovery cannot run.
     pub(super) network_info_bar: OnceCell<super::network_info_bar::NetworkInfoBar>,
+    /// The file organizer's suggestion bar.
+    pub(super) organizer_bar: OnceCell<super::organizer_bar::OrganizerBar>,
     /// The rename a slow second click on a name scheduled (OPS-011).
     pub(super) slow_click_rename: super::slow_click_rename::SlowClickRename,
     /// Folder Options' single-click mode: the item pressed and the one

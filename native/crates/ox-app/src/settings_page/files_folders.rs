@@ -196,6 +196,15 @@ const RESTORE_OVER_ORIGINAL: RowText = RowText {
     keywords: "previous versions restore snapshot shadow copy overwrite original replace windows",
 };
 
+const FILE_ORGANIZER: RowText = RowText {
+    title: "File organizer rules",
+    description: "\"…\" offers Organize folder… in local folders: rules move or copy files by name, \
+                  size, age or kind, after a preview, and one Undo puts them back. Windows has no \
+                  organizer. Nothing ever moves on its own.",
+    keywords: "organizer organize rules sort tidy downloads move copy files automatically suggestion \
+               extension pattern regex age size kind date folders preview undo",
+};
+
 const DELETE_REMOVABLE_PERMANENTLY: RowText = RowText {
     title: "Delete files on removable drives permanently (like Windows)",
     description: "Delete on a USB stick or SD card asks, then deletes for good. Off: the items go to the \
@@ -610,8 +619,9 @@ fn clipboard_group(page: &SettingsPage) -> SettingsGroup {
 }
 
 /// The app's own tools beyond Windows 11 File Explorer, each off in Pure
-/// Windows mode: Bulk rename for several selected items (OPS-053), on by
-/// default, the owner's choice. The group hides while it has no rows.
+/// Windows mode: Bulk rename for several selected items (OPS-053) and the
+/// file organizer (ORG-001), both on by default, the owner's choice. The
+/// group hides while it has no rows.
 fn power_tools_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Power tools"));
     group.add_row(&page.switch_row(
@@ -620,6 +630,16 @@ fn power_tools_group(page: &SettingsPage) -> SettingsGroup {
             read: |preferences| preferences.advanced_bulk_rename,
             write: |on| PreferencesUpdate {
                 advanced_bulk_rename: Some(on),
+                ..PreferencesUpdate::default()
+            },
+        },
+    ));
+    group.add_row(&page.switch_row(
+        FILE_ORGANIZER,
+        PreferenceBinding {
+            read: |preferences| preferences.file_organizer,
+            write: |on| PreferencesUpdate {
+                file_organizer: Some(on),
                 ..PreferencesUpdate::default()
             },
         },

@@ -79,6 +79,7 @@ mod names;
 mod new_items;
 mod numbered_rename;
 mod opendocuments;
+mod organize;
 pub(in crate::window) use opendocuments::document_entries;
 #[cfg(test)]
 pub(crate) use opendocuments::pretend_document_applications;
