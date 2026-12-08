@@ -97,6 +97,12 @@ impl AppState {
         self.context.count_launch_for_star_prompt();
     }
 
+    /// Lets the first window of this start ask to make the app the
+    /// default file explorer (`window/default_prompt.rs`).
+    pub(super) fn arm_default_prompt(&self) {
+        self.context.arm_default_prompt();
+    }
+
     /// Shortly after startup, tidies up Super+E after an uninstalled
     /// package of `OpenXplorer` or app (INT-033), and replaces GTK 3
     /// apps' environment file an earlier version wrote with the opt-in

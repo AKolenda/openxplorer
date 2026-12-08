@@ -60,9 +60,10 @@ pub const SIZE_LIMIT: u64 = 4 * 1024 * 1024;
 /// `settings.json`: the size windows and dialogs open at, the daily update
 /// check, which is an opt-in of each computer, with when it last ran and
 /// the release whose notice was dismissed, the GitHub star prompt's count,
-/// and the installed service actions turned on, which are keyed by the
+/// until when "Remind me later" holds off the prompt to make the app the
+/// default file explorer, and the installed service actions turned on, which are keyed by the
 /// files of this computer and stay opt-in on each one.
-pub const COMPUTER_PREFERENCES: [&str; 8] = [
+pub const COMPUTER_PREFERENCES: [&str; 9] = [
     "windowSize",
     "dialogSize",
     "updateChecks",
@@ -70,6 +71,7 @@ pub const COMPUTER_PREFERENCES: [&str; 8] = [
     "updateNoticeDismissed",
     "starPromptLaunches",
     "starPromptDismissed",
+    "defaultPromptSnoozeUntil",
     "enabledServiceActions",
 ];
 
@@ -459,7 +461,7 @@ mod tests {
             "useIconFiles": true, "iconFiles": ["/mnt/windows/imageres.dll.mun"],
             "symbolFont": "/mnt/windows/SegoeIcons.ttf", "explorerIcons": "/mnt/windows/Assets/images",
             "fileIcons": {"zip": "zip-document"},
-            "restoreSession": true, "startupFolder": "file:///home/demo/Plans",
+            "restoreSession": true, "askToMakeDefault": false, "startupFolder": "file:///home/demo/Plans",
             "beginInSplitView": true, "offerSplitView": false, "tabSwitchesSplitPanes": true,
             "folderTree": {"shown": true, "showHidden": true},
             "absoluteDates": false, "perFolderViews": false, "selectionMarker": true,
@@ -480,7 +482,8 @@ mod tests {
                              "foldersFirst": true}],
             "downloadsGroupBy": "type", "updateChecks": false, "showUpdateButton": false,
             "updateCheckedAt": 1700000000, "updateNoticeDismissed": "2.0.1",
-            "starPromptLaunches": 3, "starPromptDismissed": true
+            "starPromptLaunches": 3, "starPromptDismissed": true,
+            "defaultPromptSnoozeUntil": 1700000000
         }"#,
         )
         .expect("JSON")
@@ -567,6 +570,7 @@ mod tests {
         expected.update_notice_dismissed = changed.preferences.update_notice_dismissed.clone();
         expected.star_prompt_launches = changed.preferences.star_prompt_launches;
         expected.star_prompt_dismissed = changed.preferences.star_prompt_dismissed;
+        expected.default_prompt_snooze_until = changed.preferences.default_prompt_snooze_until;
         expected.enabled_service_actions = changed.preferences.enabled_service_actions.clone();
         assert_eq!(after.preferences, expected);
         assert_eq!(

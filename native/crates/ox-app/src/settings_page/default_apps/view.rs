@@ -366,6 +366,11 @@ impl DefaultAppsView {
         set_sensitive(&self.apply_file_dialogs, dialogs.is_available);
         set_sensitive(&self.restore_file_dialogs, dialogs.is_enabled);
         if let Some(switch) = self.include_file_dialogs.upgrade() {
+            // Where the dialogs cannot be sent, the switch shows that Make
+            // default leaves them out.
+            if !dialogs.is_available {
+                switch.set_active(false);
+            }
             switch.set_sensitive(dialogs.is_available);
         }
         if let Some(card) = self.card.upgrade() {

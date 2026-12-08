@@ -109,6 +109,7 @@ macro_rules! like_windows {
 #[rustfmt::skip]
 pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("homeQuickAccess", home_quick_access, true, "Open Quick access on Home"),
+    like_windows!("askToMakeDefault", ask_to_make_default, false, "Ask to make OpenXplorer the default file explorer"),
     like_windows!("doubleClickDuplicatesTab", double_click_duplicates_tab, false, "Double-click a tab to duplicate it"),
     like_windows!("offerSplitView", offer_split_view, false, "Offer split view"),
     like_windows!("beginInSplitView", begin_in_split_view, false, "Open new windows in split view"),
@@ -541,5 +542,25 @@ mod tests {
             "a value of the wrong type is not put back"
         );
         assert_eq!(windows_mode(&off), WindowsMode::Off);
+    }
+
+    /// Pure Windows mode turned on before "Ask to make `OpenXplorer` the
+    /// default file explorer" existed reads as having set it: off, with on
+    /// remembered, so the row shows off and turning the mode off turns
+    /// asking back on. Turned on since, the stored
+    /// value stands.
+    #[test]
+    fn the_mode_from_before_the_prompt_setting_turns_asking_off() {
+        let file = json!({STORED_KEY: {"homeQuickAccess": false}, "homeQuickAccess": true});
+        let mut preferences = Preferences::default();
+        preferences.apply(&PreferencesUpdate::from_json(&file).unwrap());
+        assert!(!preferences.ask_to_make_default, "its Windows value");
+        let off = after(&preferences, &turn_off(&preferences));
+        assert!(off.ask_to_make_default, "asking comes back with the mode off");
+
+        let since = json!({STORED_KEY: {"askToMakeDefault": true}});
+        let mut preferences = Preferences::default();
+        preferences.apply(&PreferencesUpdate::from_json(&since).unwrap());
+        assert!(preferences.ask_to_make_default, "turned back on on its row");
     }
 }

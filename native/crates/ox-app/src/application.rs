@@ -201,6 +201,7 @@ mod imp {
                 if let Some(state) = self.state.get() {
                     state.check_for_updates_soon();
                     state.count_launch_for_star_prompt();
+                    state.arm_default_prompt();
                     state.forget_removed_shortcut_apps_soon();
                 }
             }
