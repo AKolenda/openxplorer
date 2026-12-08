@@ -434,6 +434,7 @@ mod tests {
             "confirmEmptyTrash": false, "deleteRemovablePermanently": true,
             "confirmCloseTabs": true, "askToRunPrograms": true, "runInstalledLaunchers": true,
             "progressDetails": true, "recycleReplacedFiles": false, "restoreOverOriginal": true,
+            "copyVerify": "full", "copySpeedLimitMib": 50,
             "extensionWordStarts": true, "showAllSearchMatches": true,
             "neutralSelectionColors": true, "recentFilesInNavigationPane": false,
             "systemWindowDecorations": true,
