@@ -131,7 +131,13 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 /usr/lib/systemd/user-environment-generators/60-%{name}-file-dialogs
 # Each channel's catalogue is named after its package (the gettext
 # domain), so the preview and the stable app own one file each.
+%{_datadir}/locale/ja/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/ko/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/ru/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/tr/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/uk/LC_MESSAGES/%{name}.mo
 %{_datadir}/locale/zh_CN/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/zh_TW/LC_MESSAGES/%{name}.mo
 %{_datadir}/licenses/%{name}/
 # The permanent-delete helper and the polkit action pkexec checks before
 # running it. The helper is not a command: it stays out of %{_bindir}.
