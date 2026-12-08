@@ -32,6 +32,9 @@
 //! | `conflicts` | Skip, Keep both and Replace: the destination name |
 //! | `staged_copy` | Staging, publishing and device checks for one copy |
 //! | `copy` | The recursive copy into staging (`_copy`) |
+//! | `options` | [`CopyOptions`]: verifying copies and the copy speed limit |
+//! | `stream_copy` | Copying a file through the engine's own streams, and checking the copy |
+//! | `throttle` | The copy speed limit's token bucket |
 //! | `commit` | Publishing, Replace and reversible replacement |
 //! | `staging` | Removing the engine's own staging (`_discard_stage`) |
 //! | `containment` | Refusing to place a folder inside itself |
@@ -82,12 +85,15 @@ mod modes;
 mod move_by_copying;
 mod names;
 mod node;
+mod options;
 mod relisting;
 mod request;
 mod source_removal;
 mod staged_copy;
 mod staged_name;
 mod staging;
+mod stream_copy;
+mod throttle;
 mod types;
 mod unstorable;
 
@@ -109,6 +115,8 @@ pub use move_by_copying::{MoveByCopyingItem, MoveByCopyingQuestion};
 pub(crate) use names::staging_name;
 pub use names::{is_own_backup_name, is_own_staging_name};
 pub use node::{ItemIdentity, Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
+pub use options::{CopyOptions, CopyVerify, COPY_SPEED_LIMITS, QUICK_TIME_TOLERANCE};
+pub use stream_copy::{ReadStream, WriteStream, CHUNK_SIZE};
 pub use request::MAX_ITEMS;
 pub(crate) use staged_name::StagedName;
 pub(crate) use staging::{already_removed, clean_staging, STAGING_LEVELS};

@@ -169,6 +169,10 @@ window.progress-window { background-color: @ox_bg; color: @ox_text; }
 .progress-header link:hover,
 .file-conflicts-sides link:hover { text-decoration-line: underline; }
 .progress-percent { font-size: 18px; }
+/* "Verifying…" and "Limited to 10 MB/s" under the percentage, in the
+   secondary text colour: only with "Verify copied files" or "Copy speed
+   limit" on, which Windows lacks. */
+.progress-note { color: @ox_muted; font-size: 12px; }
 window.ox button.progress-control { min-width: 28px; min-height: 28px; padding: 0; border-radius: 4px; }
 .progress-action progressbar > trough {
   min-height: 14px;

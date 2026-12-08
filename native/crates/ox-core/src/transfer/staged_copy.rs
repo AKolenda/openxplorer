@@ -38,6 +38,7 @@ use super::item_failure::ItemFailures;
 use super::modes::{secure_local_staging, DirectoryModes};
 use super::names::{child_node, staging_name, PAYLOAD_NAME};
 use super::node::{ItemIdentity, Node, NodeKind, WriteGuard};
+use super::options::Copying;
 use super::source_removal::CopiedItem;
 use super::staged_name::StagedName;
 use super::staging::StagingPlace;
@@ -157,6 +158,8 @@ pub(crate) struct StagedCopy<'a> {
     /// The run's accounting, which a retried entry takes its bytes back
     /// from.
     pub(crate) accounting: &'a SharedAccounting,
+    /// How files are copied and checked, and the run's speed limit.
+    pub(crate) copying: &'a Copying,
     /// Receives every copied source item below `source` when the copy
     /// finishes a move (XFER-013); `None` for a plain copy.
     pub(crate) copied: Option<&'a mut Vec<CopiedItem>>,
@@ -264,7 +267,14 @@ impl StagedCopy<'_> {
                 "Could not reserve a private staging name. Nothing was changed.",
             )));
         }
-        let mut copier = Copier::new(self.cancel, name, modes, &mut *self.unstorable, &mut *self.emit)
+        let mut copier = Copier::new(
+            self.cancel,
+            name,
+            modes,
+            &mut *self.unstorable,
+            &mut *self.emit,
+            self.copying,
+        )
             .accounting(self.accounting)
             .recording(self.copied.as_deref_mut())
             .asking(&mut *self.failures)
@@ -313,7 +323,14 @@ impl StagedCopy<'_> {
         // XFER-004: the folder that was made private is the only one cleanup
         // may empty.
         staging.created = secure_local_staging(stage.root())?;
-        let mut copier = Copier::new(self.cancel, name, modes, &mut *self.unstorable, &mut *self.emit)
+        let mut copier = Copier::new(
+            self.cancel,
+            name,
+            modes,
+            &mut *self.unstorable,
+            &mut *self.emit,
+            self.copying,
+        )
             .accounting(self.accounting)
             .recording(self.copied.as_deref_mut())
             .asking(&mut *self.failures)

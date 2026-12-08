@@ -65,6 +65,10 @@ sevenz-rust2 = { version = "=0.20.2", default-features = false, features = ["com
 ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 # The CRC-32 every extracted or previewed ZIP member is checked against.
 crc32fast = "1.5"
+# The BLAKE3 digests that "Verify copied files" compares when it reads a copy
+# back (Full). Apache-2.0 or CC0. "pure" builds only its Rust code, so no C
+# compiler or assembler runs and the Flatpak build stays as it is.
+blake3 = { version = "1.8", default-features = false, features = ["std", "pure"] }
 tempfile = "3"
 # The Details tab of Properties reads a video's or audio file's streams and
 # tags with GStreamer's discoverer (gst-pbutils), as the GNOME file managers

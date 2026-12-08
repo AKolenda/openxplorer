@@ -15,6 +15,7 @@ use super::cancellation::Cancellation;
 use super::error::TransferError;
 use super::limits::FilesystemInfo;
 use super::staging::clean_staging;
+use super::stream_copy::{ReadStream, WriteStream};
 
 /// What an item is, queried without following symbolic links.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,6 +179,57 @@ pub trait Node: Send + Sync {
         cancel: &Cancellation,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<(), TransferError>;
+
+    /// Opens this regular file to read its bytes, without following a
+    /// symbolic link: for a copy the engine streams itself
+    /// ([`CopyOptions`](super::CopyOptions)), and to read a copy back to
+    /// verify it.
+    ///
+    /// # Errors
+    ///
+    /// [`TransferError::NotSupported`] where the backend does not stream,
+    /// which is the default: such a copy uses [`Node::copy_file`].
+    fn read_stream(&self, cancel: &Cancellation) -> Result<ReadStream, TransferError> {
+        cancel.check()?;
+        Err(no_streams())
+    }
+
+    /// Creates this file, owner-only, to write a streamed copy into. Like
+    /// [`Node::copy_file`], it never overwrites.
+    ///
+    /// # Errors
+    ///
+    /// [`TransferError::Exists`] when the name is taken;
+    /// [`TransferError::NotSupported`] where the backend does not stream,
+    /// which is the default.
+    fn create_stream(&self, cancel: &Cancellation) -> Result<Box<dyn WriteStream>, TransferError> {
+        cancel.check()?;
+        Err(no_streams())
+    }
+
+    /// Gives `target`, a streamed copy of this file, the metadata
+    /// [`Node::copy_file`] gives a copy: its permissions and times.
+    /// Returns whether `target` now has this file's modification time; a
+    /// backend that cannot set it is no error, as for its own copy.
+    ///
+    /// # Errors
+    ///
+    /// [`TransferError::Cancelled`]; the default copies nothing.
+    fn copy_metadata_to(&self, _target: &dyn Node, cancel: &Cancellation) -> Result<bool, TransferError> {
+        cancel.check()?;
+        Ok(false)
+    }
+
+    /// Writes this file out to its drive and forgets what memory still
+    /// holds of it, so that reading it back reads the drive (a full check
+    /// of a copy). Backends that cannot do either do nothing.
+    ///
+    /// # Errors
+    ///
+    /// The drive's error when it cannot write the file out.
+    fn drop_cached_pages(&self, cancel: &Cancellation) -> Result<(), TransferError> {
+        cancel.check()
+    }
 
     /// A native move or rename with no copy/delete fallback.
     ///
@@ -377,6 +429,13 @@ pub trait Node: Send + Sync {
     fn flush(&self, _published: &[ItemIdentity]) -> Result<(), TransferError> {
         Ok(())
     }
+}
+
+/// The refusal of a backend that does not stream files.
+fn no_streams() -> TransferError {
+    TransferError::NotSupported(crate::i18n::gettext(
+        "This location cannot be read or written in blocks.",
+    ))
 }
 
 /// Rejects writes into protected locations such as snapshot folders.

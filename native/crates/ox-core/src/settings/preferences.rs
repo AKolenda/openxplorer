@@ -21,6 +21,7 @@ use super::windows_mode;
 use super::windows_mode::{read_before as read_windows_mode, STORED_KEY as WINDOWS_MODE_KEY};
 use super::SettingsError;
 use crate::grouping::GroupBy;
+use crate::transfer::{CopyVerify, COPY_SPEED_LIMITS};
 use crate::location;
 
 /// Text sizes offered in Settings, in percent.
@@ -442,6 +443,16 @@ pub struct Preferences {
     /// `recycleReplacedFiles`, only when off.
     #[serde(skip_serializing_if = "is_true")]
     pub recycle_replaced_files: bool,
+    /// How each copied file is checked before it is published: not at
+    /// all, as in Windows (the default), by its size and date, or by
+    /// reading it back. Stored as `copyVerify`, only when on.
+    #[serde(skip_serializing_if = "CopyVerify::is_off")]
+    pub copy_verify: CopyVerify,
+    /// The most copies write per second, in MiB, one of
+    /// [`COPY_SPEED_LIMITS`]; 0, the default, is no limit, as in Windows.
+    /// Stored as `copySpeedLimitMib`, only when set.
+    #[serde(rename = "copySpeedLimitMib", skip_serializing_if = "is_zero")]
+    pub copy_speed_limit_mib: u32,
     /// Previous Versions' Restore copies the version back over the item,
     /// asking "Replace or Skip Files" as a paste does, as Windows 11's
     /// Restore does. Off by default, the owner's choice: Restore then
@@ -1001,6 +1012,8 @@ impl Default for Preferences {
             run_installed_launchers: false,
             progress_details: false,
             recycle_replaced_files: true,
+            copy_verify: CopyVerify::Off,
+            copy_speed_limit_mib: 0,
             restore_over_original: false,
             extension_word_starts: false,
             show_all_search_matches: false,
@@ -1175,6 +1188,11 @@ impl Preferences {
             update.delete_removable_permanently,
         );
         replace_if_some(&mut self.recycle_replaced_files, update.recycle_replaced_files);
+        replace_if_some(&mut self.copy_verify, update.copy_verify);
+        let speed_limit = update
+            .copy_speed_limit_mib
+            .filter(|limit| COPY_SPEED_LIMITS.contains(limit));
+        replace_if_some(&mut self.copy_speed_limit_mib, speed_limit);
         replace_if_some(&mut self.restore_over_original, update.restore_over_original);
         replace_if_some(&mut self.extension_word_starts, update.extension_word_starts);
         replace_if_some(&mut self.show_all_search_matches, update.show_all_search_matches);
@@ -1666,6 +1684,10 @@ pub struct PreferencesUpdate {
     pub delete_removable_permanently: Option<bool>,
     /// See [`Preferences::recycle_replaced_files`].
     pub recycle_replaced_files: Option<bool>,
+    /// See [`Preferences::copy_verify`].
+    pub copy_verify: Option<CopyVerify>,
+    /// New copy speed limit; one of [`COPY_SPEED_LIMITS`] or ignored.
+    pub copy_speed_limit_mib: Option<u32>,
     /// See [`Preferences::restore_over_original`].
     pub restore_over_original: Option<bool>,
     /// See [`Preferences::extension_word_starts`].
@@ -1928,6 +1950,11 @@ impl PreferencesUpdate {
             confirm_empty_trash: flag("confirmEmptyTrash"),
             delete_removable_permanently: flag("deleteRemovablePermanently"),
             recycle_replaced_files: flag("recycleReplacedFiles"),
+            copy_verify: text("copyVerify").and_then(CopyVerify::from_key),
+            copy_speed_limit_mib: values
+                .get("copySpeedLimitMib")
+                .and_then(Value::as_u64)
+                .and_then(|limit| u32::try_from(limit).ok()),
             restore_over_original: flag("restoreOverOriginal"),
             extension_word_starts: flag("extensionWordStarts"),
             show_all_search_matches: flag("showAllSearchMatches"),

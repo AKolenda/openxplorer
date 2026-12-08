@@ -27,6 +27,7 @@ use serde_json::{Map, Value};
 
 use super::choices::{ColumnHeaderStyle, ContextMenu, StripPosition, Theme, ZipOpening};
 use super::preferences::{Preferences, PreferencesUpdate};
+use crate::transfer::CopyVerify;
 
 /// The key `settings.json` stores the earlier values under.
 pub const STORED_KEY: &str = "behaveLikeWindows";
@@ -145,6 +146,8 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("allowLinuxNameCharacters", allow_linux_name_characters, false, "Allow Linux file name characters when renaming"),
     like_windows!("expandableFolders", expandable_folders, false, "Expandable folders in Details"),
     like_windows!("recycleReplacedFiles", recycle_replaced_files, false, "When replacing a file, move the old one to the Recycle Bin"),
+    like_windows!("copyVerify", copy_verify, CopyVerify::Off, "Verify copied files"),
+    like_windows!("copySpeedLimitMib", copy_speed_limit_mib, 0_u32, "Copy speed limit"),
     like_windows!("deleteRemovablePermanently", delete_removable_permanently, true, "Delete files on removable drives permanently (like Windows)"),
     like_windows!("restoreOverOriginal", restore_over_original, true, "Restore over the original (Windows)"),
     like_windows!("pastePicturesAsFiles", paste_pictures_as_files, false, "Paste pictures as new files"),
@@ -433,6 +436,22 @@ mod tests {
         let off = after(&on, &turn_off(&on));
         assert_eq!(off, mine, "off restores everything as it was");
         assert_eq!(windows_mode(&off), WindowsMode::Off);
+    }
+
+    /// On stops checking copies and lifts the copy speed limit, as
+    /// Windows copies; off brings back the user's check and limit.
+    #[test]
+    fn on_copies_as_windows_does_and_off_brings_back_the_checks_and_limit() {
+        let mut mine = with(&Preferences::default(), "copyVerify", &json!("full"));
+        mine = with(&mine, "copySpeedLimitMib", &json!(50));
+        assert_eq!((mine.copy_verify, mine.copy_speed_limit_mib), (CopyVerify::Full, 50));
+
+        let on = after(&mine, &turn_on(&mine));
+        assert_eq!((on.copy_verify, on.copy_speed_limit_mib), (CopyVerify::Off, 0));
+        assert_eq!(windows_mode(&on), WindowsMode::On);
+
+        let off = after(&on, &turn_off(&on));
+        assert_eq!((off.copy_verify, off.copy_speed_limit_mib), (CopyVerify::Full, 50));
     }
 
     /// Off → on → one setting changed on its own row → the switch reads

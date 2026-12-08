@@ -26,6 +26,7 @@ use super::limits::{FreeSpace, Incoming, StorageRules, TreeTotals};
 use super::move_by_copying::{MoveByCopying, MoveByCopyingItem};
 use super::names::child_node;
 use super::node::{Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
+use super::options::{CopyOptions, Copying};
 use super::relisting::SourceFolders;
 use super::request::{destination_folder, distinct_items};
 use super::source_removal::{remove_copied_source, CopiedItem};
@@ -74,6 +75,9 @@ pub struct TransferEngine {
     /// The items counted inside the folders this delete run has handled
     /// so far, which the items it counts add to (OPS-021).
     deleted_below: u64,
+    /// How files are copied and checked, and the speed limit every run
+    /// of this engine shares.
+    copying: Copying,
 }
 
 impl fmt::Debug for TransferEngine {
@@ -218,7 +222,18 @@ impl TransferEngine {
             elevated_merge_check: None,
             elevated_item: None,
             deleted_below: 0,
+            copying: Copying::default(),
         }
+    }
+
+    /// Checks each copied file before it is published, and holds copies
+    /// to a speed, as `options` says (Settings' "Verify copied files" and
+    /// "Copy speed limit"). Without them, the default, files are copied
+    /// by the backend as Windows copies them.
+    #[must_use]
+    pub fn with_copy_options(mut self, options: CopyOptions) -> Self {
+        self.copying = Copying::new(options);
+        self
     }
 
     /// Receives progress for the transfer panel.
@@ -1162,6 +1177,7 @@ impl TransferEngine {
             failures: &mut self.failures,
             emit: &mut *self.emit,
             accounting: &self.byte_counts,
+            copying: &self.copying,
             copied,
         };
         copy.run(staging)

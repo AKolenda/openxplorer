@@ -13,6 +13,7 @@
 //! | `local_delete` | Deletion relative to pinned folder descriptors |
 //! | `remote_delete` | Deletion by path on shares and phones |
 //! | `into_admin` | Copies into `admin://` that never let root open the source |
+//! | `streams` | Files read and written in blocks, for verified and speed-limited copies |
 //!
 //! Permanent deletion of a local item, and cleanup of local staging, run
 //! relative to pinned folder descriptors, so a folder swapped for a
@@ -29,6 +30,7 @@ mod move_item;
 mod query;
 mod remote_delete;
 mod removal;
+mod streams;
 
 pub(crate) use local_delete::FolderDeletion;
 
@@ -41,7 +43,7 @@ use gio::prelude::*;
 use crate::location::split_location;
 use crate::transfer::{
     check_cancelled, clean_staging, mounted_kind, Cancellation, FilesystemInfo, ItemIdentity, Node, NodeInfo,
-    NodeKind, TransferError, WriteGuard,
+    NodeKind, ReadStream, TransferError, WriteGuard, WriteStream,
 };
 
 /// A file or folder addressed through GIO, including `GVfs` remote backends.
@@ -230,6 +232,22 @@ impl Node for GioNode {
             Some(&mut report),
         )?;
         Ok(())
+    }
+
+    fn read_stream(&self, cancel: &Cancellation) -> Result<ReadStream, TransferError> {
+        self.open_for_reading(cancel)
+    }
+
+    fn create_stream(&self, cancel: &Cancellation) -> Result<Box<dyn WriteStream>, TransferError> {
+        self.create_for_writing(cancel)
+    }
+
+    fn copy_metadata_to(&self, target: &dyn Node, cancel: &Cancellation) -> Result<bool, TransferError> {
+        self.copy_metadata(target, cancel)
+    }
+
+    fn drop_cached_pages(&self, cancel: &Cancellation) -> Result<(), TransferError> {
+        self.write_out_and_forget(cancel)
     }
 
     fn move_native(&self, target: &dyn Node, cancel: Option<&Cancellation>) -> Result<(), TransferError> {

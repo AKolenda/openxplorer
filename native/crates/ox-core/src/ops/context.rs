@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use super::error::OpsError;
 use crate::transfer::{
-    check_write_tree, check_write_tree_reading, Cancellation, FailedItem, FailureAnswer, MoveByCopyingItem,
-    Node, SourceChange, TransferEngine, TransferError, Unreadable, UnstorableAnswer, UnstorableItem,
+    check_write_tree, check_write_tree_reading, Cancellation, CopyOptions, FailedItem, FailureAnswer,
+    MoveByCopyingItem, Node, SourceChange, TransferEngine, TransferError, Unreadable, UnstorableAnswer, UnstorableItem,
     WriteGuard,
 };
 
@@ -253,6 +253,9 @@ pub struct OperationContext {
     pub item_failure: Option<FailureAsker>,
     /// What Replace does with the file it replaces.
     pub replaced_files: ReplacedFiles,
+    /// Whether copied files are checked before they are published, and
+    /// the copy speed limit; the default copies as Windows does.
+    pub copy_options: CopyOptions,
 }
 
 impl OperationContext {
@@ -265,13 +268,14 @@ impl OperationContext {
             move_by_copying: None,
             item_failure: None,
             replaced_files: ReplacedFiles::default(),
+            copy_options: CopyOptions::default(),
         }
     }
 
     /// `engine` with this context's write protection and questions
     /// installed.
     pub(crate) fn install(&self, engine: TransferEngine) -> TransferEngine {
-        let mut engine = self.protection.install(engine);
+        let mut engine = self.protection.install(engine).with_copy_options(self.copy_options);
         if let Some(asker) = self.unstorable.clone() {
             engine = engine.with_unstorable_question(move |item: &UnstorableItem| asker.ask(item));
         }

@@ -97,6 +97,7 @@ impl BrowserWindow {
         context.move_by_copying = Some(self.move_by_copying_asker());
         context.item_failure = Some(self.failure_asker(&context.cancel));
         context.replaced_files = self.replaced_files();
+        context.copy_options = self.copy_options();
         let panel = if self.transfer_panel().is_busy() {
             TransferPanel::for_window(self)
         } else {
