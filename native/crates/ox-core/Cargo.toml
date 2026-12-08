@@ -27,6 +27,12 @@ path = "src/bin/openxplorer-admin-delete.rs"
 name = "openxplorer-install-update"
 path = "src/bin/openxplorer-install-update.rs"
 
+# The developer's benchmark of core operations, which native/tools/bench.py
+# runs. No package builds or installs it.
+[[bin]]
+name = "ox-bench"
+path = "src/bin/ox-bench.rs"
+
 [features]
 # Entry points for the fuzz targets in native/fuzz (`ox_core::fuzzing`).
 # Off in every build of the app.

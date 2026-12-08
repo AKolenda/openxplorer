@@ -1,0 +1,249 @@
+{
+  "schema": 1,
+  "date": "2026-12-08",
+  "version": "2.0.31",
+  "commit": {
+    "sha": "ff7edf17429241c61c8e1c5f8fb82f9f47c59487",
+    "short": "ff7edf174",
+    "modified": false
+  },
+  "command": "python3 native/tools/bench.py --runs 2 --warmup 1 --json apps/web/lib/benchmarks.json --quick",
+  "quick": true,
+  "machine": {
+    "cpu": "13th Gen Intel(R) Core(TM) i9-13900K",
+    "logical_cpus": 30,
+    "memory_gib": 115,
+    "os": "Debian GNU/Linux 13 (trixie)",
+    "kernel": "6.12.105",
+    "gtk": "4.18.6",
+    "filesystem": "tmpfs",
+    "virtualization": "lxc",
+    "display": "Xvfb, 1440 x 1000, 24-bit"
+  },
+  "method": {
+    "warmup_runs": 1,
+    "load_average": {
+      "before": 127.3,
+      "after": 37.5,
+      "logical_cpus": 30
+    },
+    "timed_runs": 2,
+    "statistics": "Median and 95th percentile (nearest rank) of the timed runs; peak resident memory is the largest of the timed runs.",
+    "notes": [
+      "Every file is a synthetic fixture made from a fixed seed in a private home folder, on a private X display and session bus.",
+      "Start-up and folder times run from the launch of a new process to the step the app traces (OX_STARTUP_TRACE).",
+      "Copy, search and extraction times are the operation alone, in a new process each run, through the same core code the app runs.",
+      "Files are read with a warm page cache. A copy counts until it is published under its name, as the progress window does, not until the disk has written it."
+    ]
+  },
+  "results": [
+    {
+      "id": "startup-painted",
+      "group": "Start-up",
+      "label": "First frame",
+      "fixture": "A new process on a folder of 50 files",
+      "median_ms": 324.3,
+      "p95_ms": 355.7,
+      "runs_ms": [
+        293.0,
+        355.7
+      ],
+      "peak_rss_mib": 152.1
+    },
+    {
+      "id": "startup-listed",
+      "group": "Start-up",
+      "label": "Folder listed",
+      "fixture": "A new process on a folder of 50 files",
+      "median_ms": 401.6,
+      "p95_ms": 449.9,
+      "runs_ms": [
+        353.3,
+        449.9
+      ],
+      "peak_rss_mib": 152.1
+    },
+    {
+      "id": "startup-idle",
+      "group": "Start-up",
+      "label": "Ready for input",
+      "fixture": "A new process on a folder of 50 files",
+      "median_ms": 420.4,
+      "p95_ms": 470.6,
+      "runs_ms": [
+        370.2,
+        470.6
+      ],
+      "peak_rss_mib": 152.1
+    },
+    {
+      "id": "open-1000",
+      "group": "Open a folder",
+      "label": "1,000 files listed",
+      "fixture": "One folder of 1,000 small files",
+      "median_ms": 389.3,
+      "p95_ms": 448.8,
+      "runs_ms": [
+        329.8,
+        448.8
+      ],
+      "peak_rss_mib": 165.3
+    },
+    {
+      "id": "open-1000-painted",
+      "group": "Open a folder",
+      "label": "1,000 files on screen",
+      "fixture": "One folder of 1,000 small files",
+      "median_ms": 426.3,
+      "p95_ms": 481.1,
+      "runs_ms": [
+        371.5,
+        481.1
+      ],
+      "peak_rss_mib": 165.3
+    },
+    {
+      "id": "open-10000",
+      "group": "Open a folder",
+      "label": "10,000 files listed",
+      "fixture": "One folder of 10,000 small files",
+      "median_ms": 655.6,
+      "p95_ms": 891.2,
+      "runs_ms": [
+        891.2,
+        420.0
+      ],
+      "peak_rss_mib": 185.5
+    },
+    {
+      "id": "open-10000-painted",
+      "group": "Open a folder",
+      "label": "10,000 files on screen",
+      "fixture": "One folder of 10,000 small files",
+      "median_ms": 686.7,
+      "p95_ms": 930.3,
+      "runs_ms": [
+        930.3,
+        443.1
+      ],
+      "peak_rss_mib": 185.5
+    },
+    {
+      "id": "copy-small",
+      "group": "Copy",
+      "label": "1,000 files of 64 KiB",
+      "fixture": "A folder of 1,000 incompressible files, 62 MiB in all",
+      "median_ms": 154.9,
+      "p95_ms": 167.4,
+      "runs_ms": [
+        142.3,
+        167.4
+      ],
+      "peak_rss_mib": 15.9
+    },
+    {
+      "id": "copy-large",
+      "group": "Copy",
+      "label": "One file of 51 MiB",
+      "fixture": "One incompressible file of 51 MiB",
+      "median_ms": 21.5,
+      "p95_ms": 25.0,
+      "runs_ms": [
+        25.0,
+        18.0
+      ],
+      "peak_rss_mib": 15.9
+    },
+    {
+      "id": "search-live-1000",
+      "group": "Search by name",
+      "label": "1,000 files, walked live",
+      "fixture": "1,000 files in 10 folders; 1 match",
+      "median_ms": 27.6,
+      "p95_ms": 27.9,
+      "runs_ms": [
+        27.9,
+        27.2
+      ],
+      "peak_rss_mib": 15.9
+    },
+    {
+      "id": "search-index-1000",
+      "group": "Search by name",
+      "label": "1,000 files, from the search cache",
+      "fixture": "1,000 files in 10 folders; 1 match",
+      "median_ms": 0.7,
+      "p95_ms": 0.9,
+      "runs_ms": [
+        0.9,
+        0.5
+      ],
+      "peak_rss_mib": 15.9
+    },
+    {
+      "id": "search-live-10000",
+      "group": "Search by name",
+      "label": "10,000 files, walked live",
+      "fixture": "10,000 files in 100 folders; 10 matches",
+      "median_ms": 257.5,
+      "p95_ms": 263.7,
+      "runs_ms": [
+        251.2,
+        263.7
+      ],
+      "peak_rss_mib": 15.9
+    },
+    {
+      "id": "search-index-10000",
+      "group": "Search by name",
+      "label": "10,000 files, from the search cache",
+      "fixture": "10,000 files in 100 folders; 10 matches",
+      "median_ms": 1.3,
+      "p95_ms": 1.3,
+      "runs_ms": [
+        1.3,
+        1.3
+      ],
+      "peak_rss_mib": 15.9
+    },
+    {
+      "id": "extract-zip",
+      "group": "Extract",
+      "label": "ZIP",
+      "fixture": "1,000 files, 48 MiB unpacked, 24 MiB packed",
+      "median_ms": 139.9,
+      "p95_ms": 150.7,
+      "runs_ms": [
+        129.2,
+        150.7
+      ],
+      "peak_rss_mib": 15.9
+    },
+    {
+      "id": "extract-tar-zst",
+      "group": "Extract",
+      "label": "TAR (Zstandard)",
+      "fixture": "1,000 files, 48 MiB unpacked, 24 MiB packed",
+      "median_ms": 65.0,
+      "p95_ms": 65.4,
+      "runs_ms": [
+        65.4,
+        64.6
+      ],
+      "peak_rss_mib": 15.9
+    },
+    {
+      "id": "extract-7z",
+      "group": "Extract",
+      "label": "7z",
+      "fixture": "1,000 files, 48 MiB unpacked, 24 MiB packed",
+      "median_ms": 2460.2,
+      "p95_ms": 2552.9,
+      "runs_ms": [
+        2552.9,
+        2367.5
+      ],
+      "peak_rss_mib": 24.5
+    }
+  ]
+}

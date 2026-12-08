@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! The `ox-bench` executable: times one core operation for
+//! `native/tools/bench.py`, which makes the fixtures, repeats each run,
+//! measures the process's peak memory and writes the results.
+//!
+//! It is a developer tool that no package installs. Each command does
+//! what the app does for the same request, through the same public API
+//! (the transfer engine over GIO, the live search walk, the search cache
+//! and the archive extractor), and prints one JSON line with the time the
+//! operation itself took, without the start of the process:
+//!
+//! ```text
+//! ox-bench copy <destination-folder> <source>...
+//! ox-bench search-live <folder> <text>
+//! ox-bench index <cache-folder> <folder>
+//! ox-bench search-index <cache-folder> <folder> <text>
+//! ox-bench extract <archive> <destination-folder>
+//! ox-bench pack <folder> <archive.zip|archive.7z>
+//! ox-bench zstd <input> <output>
+//! ```
+//!
+//! `index`, `pack` and `zstd` make fixtures; their times are not results.
+//! Paths are local paths. Point every one of them at disposable folders:
+//! `copy` and `extract` write into their destination.
+
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::{BufReader, BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use ox_core::archive::{
+    CompressionRequest, ExtractionRequest, GioArchiveOpener, GioExtractionOutput, ZipCompressor, ZipExtractor,
+};
+use ox_core::gio_node::GioNode;
+use ox_core::location::file_uri;
+use ox_core::search::{
+    walk_search, Caching, FacetMatcher, GioFolderReader, HiddenItems, IndexService, IndexSettings, LiveSearch,
+    NamePattern, RootStatus, SearchIn, SearchIndex, SearchQuery, DEFAULT_RESULT_LIMIT,
+};
+use ox_core::transfer::{Cancellation, ConflictPolicy, Node, NodeFactory, Operation, TransferEngine};
+
+/// How long building the search cache may take before `index` gives up.
+const INDEX_PATIENCE: Duration = Duration::from_secs(600);
+
+/// The pause between two ticks of the index service while it scans.
+const TICK_PAUSE: Duration = Duration::from_millis(20);
+
+/// What a command measured: how long, and how many items it handled.
+struct Measured {
+    elapsed: Duration,
+    items: usize,
+}
+
+fn main() -> ExitCode {
+    let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+    match run(&arguments) {
+        Ok(measured) => {
+            let line = serde_json::json!({
+                "ms": measured.elapsed.as_secs_f64() * 1000.0,
+                "items": measured.items,
+            });
+            println!("{line}");
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            eprintln!("ox-bench: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Runs the command `arguments` name.
+fn run(arguments: &[OsString]) -> Result<Measured, String> {
+    let command = arguments
+        .first()
+        .and_then(|command| command.to_str())
+        .ok_or_else(usage)?;
+    let rest: Vec<PathBuf> = arguments[1..].iter().map(PathBuf::from).collect();
+    match (command, rest.as_slice()) {
+        ("copy", [destination, sources @ ..]) if !sources.is_empty() => copy(destination, sources),
+        ("search-live", [folder, text]) => search_live(folder, &text_of(text)?),
+        ("index", [cache, folder]) => index(cache, folder),
+        ("search-index", [cache, folder, text]) => search_index(cache, folder, &text_of(text)?),
+        ("extract", [archive, destination]) => extract(archive, destination),
+        ("pack", [folder, archive]) => pack(folder, archive),
+        ("zstd", [input, output]) => zstd(input, output),
+        _ => Err(usage()),
+    }
+}
+
+fn usage() -> String {
+    "usage: ox-bench copy|search-live|index|search-index|extract|pack|zstd ARGUMENTS (see its documentation)"
+        .to_owned()
+}
+
+fn text_of(argument: &Path) -> Result<String, String> {
+    argument
+        .to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| "the search text is not UTF-8".to_owned())
+}
+
+/// The URI of the local `path`, made absolute.
+fn uri_of(path: &Path) -> Result<String, String> {
+    let absolute = std::path::absolute(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(file_uri(&absolute))
+}
+
+/// Nodes over GIO, as the app's transfers and extractions use.
+fn gio_factory() -> NodeFactory {
+    Arc::new(|uri: &str| Ok(Box::new(GioNode::new(uri)) as Box<dyn Node>))
+}
+
+/// Copies `sources` into `destination` with the transfer engine, as a
+/// paste does: staged, then published.
+fn copy(destination: &Path, sources: &[PathBuf]) -> Result<Measured, String> {
+    let folder = uri_of(destination)?;
+    let uris = sources
+        .iter()
+        .map(|source| uri_of(source))
+        .collect::<Result<Vec<String>, String>>()?;
+    let mut engine = TransferEngine::new(gio_factory());
+    let operation = Operation::Copy {
+        destination_folder: &folder,
+        policy: ConflictPolicy::Skip,
+    };
+    let started = Instant::now();
+    let result = engine
+        .run(operation, &uris, &Cancellation::new())
+        .map_err(|error| error.to_string())?;
+    let elapsed = started.elapsed();
+    if !result.errors.is_empty() || result.done.len() != uris.len() {
+        return Err(format!(
+            "the copy did not finish: {} of {} copied, errors {:?}",
+            result.done.len(),
+            uris.len(),
+            result.errors
+        ));
+    }
+    Ok(Measured {
+        elapsed,
+        items: result.done.len(),
+    })
+}
+
+/// Searches the tree of `folder` for `text` without the cache, as typing
+/// into the search box of a folder that is not cached does.
+fn search_live(folder: &Path, text: &str) -> Result<Measured, String> {
+    let search = LiveSearch {
+        folder: uri_of(folder)?,
+        pattern: NamePattern::new(text),
+        hidden_items: HiddenItems::Skip,
+        limit: DEFAULT_RESULT_LIMIT,
+        search_in: SearchIn::Names,
+        filter: FacetMatcher::default(),
+        subfolders: true,
+        system_directories: false,
+        archives: None,
+        newest_folders_first: false,
+    };
+    let mut found = 0;
+    let started = Instant::now();
+    walk_search(&search, &gio::Cancellable::new(), &mut |batch| found += batch.len())
+        .map_err(|error| error.to_string())?;
+    Ok(Measured {
+        elapsed: started.elapsed(),
+        items: found,
+    })
+}
+
+/// Caches `folder` in a search cache in `cache`, as "Cache this folder
+/// for search" does, and waits until its first scan is ready.
+fn index(cache: &Path, folder: &Path) -> Result<Measured, String> {
+    let root = uri_of(folder)?;
+    let started = Instant::now();
+    let index = SearchIndex::open(cache).map_err(|error| error.to_string())?;
+    let service = IndexService::start(index, GioFolderReader, || {}).map_err(|error| error.to_string())?;
+    service
+        .configure(&root, Caching::Enabled, "", HiddenItems::Skip)
+        .map_err(|error| error.to_string())?;
+    let settings = IndexSettings::default();
+    let outcome = loop {
+        service.tick(&settings).map_err(|error| error.to_string())?;
+        let roots = service.index().roots().map_err(|error| error.to_string())?;
+        match roots.iter().find(|candidate| candidate.uri == root) {
+            Some(state) if state.status == RootStatus::Ready => break Ok(state.entry_count),
+            Some(state) if matches!(state.status, RootStatus::Incomplete | RootStatus::Interrupted) => {
+                break Err(format!("the scan stopped: {}", state.error.clone().unwrap_or_default()));
+            }
+            _ if started.elapsed() > INDEX_PATIENCE => break Err("the scan did not finish".to_owned()),
+            _ => thread::sleep(TICK_PAUSE),
+        }
+    };
+    let elapsed = started.elapsed();
+    service.shut_down();
+    let entries = outcome?;
+    Ok(Measured {
+        elapsed,
+        items: usize::try_from(entries).unwrap_or(usize::MAX),
+    })
+}
+
+/// Searches the cached tree of `folder` in the cache in `cache` for
+/// `text`, as the search box of a cached folder does.
+fn search_index(cache: &Path, folder: &Path, text: &str) -> Result<Measured, String> {
+    let index = SearchIndex::open(cache).map_err(|error| error.to_string())?;
+    let query = SearchQuery {
+        scope: Some(uri_of(folder)?),
+        ..SearchQuery::new(text)
+    };
+    let started = Instant::now();
+    let results = index.search(&query, None).map_err(|error| error.to_string())?;
+    Ok(Measured {
+        elapsed: started.elapsed(),
+        items: results.hits.len(),
+    })
+}
+
+/// Extracts `archive` into a new folder in `destination`, as Extract all
+/// does.
+fn extract(archive: &Path, destination: &Path) -> Result<Measured, String> {
+    let request = ExtractionRequest {
+        archive_uri: uri_of(archive)?,
+        destination_uri: uri_of(destination)?,
+        folder_name: "Extracted".to_owned(),
+    };
+    let mut extractor = ZipExtractor::new(Arc::new(GioArchiveOpener), gio_factory(), Arc::new(GioExtractionOutput));
+    let started = Instant::now();
+    let extracted = extractor
+        .extract(&request, &Cancellation::new())
+        .map_err(|error| error.to_string())?;
+    Ok(Measured {
+        elapsed: started.elapsed(),
+        items: extracted.summary.file_count,
+    })
+}
+
+/// Compresses `folder` into `archive` with the app's Compress to, whose
+/// format the name's extension chooses.
+fn pack(folder: &Path, archive: &Path) -> Result<Measured, String> {
+    let name = archive
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| "the archive needs a UTF-8 name".to_owned())?;
+    let parent = archive.parent().unwrap_or(Path::new("."));
+    let request = CompressionRequest {
+        uris: vec![uri_of(folder)?],
+        destination_uri: uri_of(parent)?,
+        archive_name: name.to_owned(),
+    };
+    let started = Instant::now();
+    ZipCompressor::new()
+        .compress(&request, &Cancellation::new())
+        .map_err(|error| error.to_string())?;
+    Ok(Measured {
+        elapsed: started.elapsed(),
+        items: 1,
+    })
+}
+
+/// Compresses `input` into the Zstandard file `output`, for a `.tar.zst`
+/// fixture: the app reads that format but does not write it.
+fn zstd(input: &Path, output: &Path) -> Result<Measured, String> {
+    let source = File::open(input).map_err(|error| format!("{}: {error}", input.display()))?;
+    let target = File::create_new(output).map_err(|error| format!("{}: {error}", output.display()))?;
+    let mut target = BufWriter::new(target);
+    let started = Instant::now();
+    ruzstd::encoding::compress(
+        BufReader::new(source),
+        &mut target,
+        ruzstd::encoding::CompressionLevel::Fastest,
+    );
+    target.flush().map_err(|error| format!("{}: {error}", output.display()))?;
+    Ok(Measured {
+        elapsed: started.elapsed(),
+        items: 1,
+    })
+}
