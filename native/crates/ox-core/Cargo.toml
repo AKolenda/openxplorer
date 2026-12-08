@@ -71,6 +71,8 @@ sevenz-rust2.workspace = true
 crc32fast.workspace = true
 # Full copy verification: the digest of what was written and read back.
 blake3.workspace = true
+# Bulk rename's find and replace; see the workspace manifest.
+regex.workspace = true
 ruzstd.workspace = true
 # The updater's HTTPS client. libsoup is GNOME's HTTP library: it uses the
 # desktop's proxy settings and the system's certificate store through

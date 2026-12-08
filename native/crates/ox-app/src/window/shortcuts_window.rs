@@ -177,6 +177,7 @@ pub(super) fn describe(name: &str) -> Option<(Group, String)> {
         "win.rename" => (Group::Files, ox_core::i18n::gettext_static("Rename")),
         "win.trash" => (Group::Files, ox_core::i18n::gettext_static("Delete")),
         "win.delete-permanently" => (Group::Files, ox_core::i18n::gettext_static("Delete permanently")),
+        "win.bulk-rename" => (Group::Files, ox_core::i18n::gettext_static("Bulk rename")),
         "win.new-folder" => (Group::Files, ox_core::i18n::gettext_static("New folder")),
         "win.new-folder-with-selection" => (
             Group::Files,
@@ -463,14 +464,15 @@ pub(super) struct ShortcutRow {
 
 /// The window's lines, grouped and in binding order; the names a binding
 /// runs that [`describe`] does not know are returned too, for tests.
-/// New folder with selection is listed only while `linux_commands`, as
-/// its key works only then (OPS-052).
-fn shortcut_rows(app: &gtk::Application, linux_commands: bool) -> (Vec<ShortcutRow>, Vec<String>) {
+/// The commands in `left_out` are not listed, as their keys do not work
+/// now: New folder with selection without the Linux file managers'
+/// commands (OPS-052), Bulk rename without its setting (OPS-053).
+fn shortcut_rows(app: &gtk::Application, left_out: &[&str]) -> (Vec<ShortcutRow>, Vec<String>) {
     let mut rows: Vec<ShortcutRow> = Vec::new();
     let mut triggers: Vec<Vec<String>> = Vec::new();
     let mut unknown = Vec::new();
     for (name, keys) in bindings(app) {
-        if !linux_commands && name == "win.new-folder-with-selection" {
+        if left_out.contains(&name.as_str()) {
             continue;
         }
         let Some((group, label)) = describe(&name) else {
@@ -504,8 +506,15 @@ fn shortcut_rows(app: &gtk::Application, linux_commands: bool) -> (Vec<ShortcutR
 impl BrowserWindow {
     /// The shortcuts the window lists, for its dialog and tests.
     pub(super) fn shortcut_rows(&self) -> (Vec<ShortcutRow>, Vec<String>) {
+        let mut left_out = Vec::new();
+        if !self.linux_file_manager_commands() {
+            left_out.push("win.new-folder-with-selection");
+        }
+        if !self.offers_bulk_rename() {
+            left_out.push("win.bulk-rename");
+        }
         self.application()
-            .map(|app| shortcut_rows(&app, self.linux_file_manager_commands()))
+            .map(|app| shortcut_rows(&app, &left_out))
             .unwrap_or_default()
     }
 

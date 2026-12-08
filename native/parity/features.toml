@@ -8472,6 +8472,22 @@ native = "done"
 native_note = "native/crates/ox-core/src/ops/create.rs (create_folder_with_items) and native/crates/ox-app/src/window/file_ops/new_items.rs (create_folder_with_selection). Tested in native/crates/ox-core/src/ops/create.rs and native/crates/ox-app/src/window/tests/new_folder.rs (new_folder_with_selection_*). Ctrl+Alt+N and its hint in the menu go with Settings > Appearance > 'Keep OpenXplorer's extra keyboard shortcuts' off (SET-020)."
 
 [[feature]]
+id = "OPS-053"
+area = "OPS"
+title = "Bulk rename with a template, find and replace, a case change and a live preview"
+behaviour = "With several items selected, 'Bulk rename…' (with the app's own commands in the Windows 11 right-click menu, after 'Rename items…' in the classic menu, and in '…') and Ctrl+Shift+F2 open the 'Bulk rename' dialog, while Settings > Files & folders 'Offer Bulk Rename for multiple selected items' is on (on by default; Pure Windows mode turns it off, which removes the menu items, the key and its line in the keyboard shortcuts window). F2 stays Windows' numbered rename (OPS-050). Each new name is built in a fixed order: the template ({name}, {ext}, {n} and {n:03} from a first number by a step, {date} and {date:YYYY-MM-DD} from the date modified, and the first run of '#' as 'Rename items…' numbers it; a template without {ext} keeps each extension), then find and replace (plain text or a regular expression with $1 groups, matching case or not, in the name, the extension or both; a pattern is compiled with a 1 MiB size limit), then the case (unchanged, lowercase, UPPERCASE, Title Case, Sentence case), then the prefix and the suffix before the extension. A live preview lists each item's name and new name, muted when unchanged, in the accent colour when changed and in the error colour with the reason when the name is not valid, shared by two items, or taken by another item of the folder; a name the batch gives up is free (a.txt and b.txt may swap). Rename is disabled while there is a conflict, a bad template or pattern, or nothing to change. The renames never overwrite, run in an order that frees each name first and move one item of a cycle to a private staging name, select the renamed items, and Undo renames the whole batch back as one step."
+origin = ["openxplorer"]
+priority = "could"
+openxplorer = "missing"
+sources = [
+  "https://learn.microsoft.com/en-us/windows/powertoys/powerrename (the bulk rename tool Windows 11 File Explorer lacks)",
+]
+python_tests = []
+bridge = []
+native = "done"
+native_note = "native/crates/ox-core/src/ops/bulk_rename.rs (BulkRenamePlan, rename_bulk; tested there: the_template_fills_in_names_numbers_and_dates, find_and_replace_takes_capture_groups_and_refuses_a_bad_pattern, the_case_changes_in_the_chosen_part_and_prefix_and_suffix_frame_the_name, the_preview_marks_taken_shared_and_invalid_names_but_not_swaps, a_swap_and_a_chain_are_renamed_and_undone_in_one_step, a_name_taken_on_disk_is_reported_and_the_rest_are_renamed) and native/crates/ox-app/src/window/file_ops/bulk_rename.rs (the dialog). Tested in native/crates/ox-app/src/window/tests/bulk_rename.rs (the_bulk_rename_preview_refuses_conflicts_and_renames_with_one_undo, pure_windows_mode_hides_bulk_rename_and_turns_off_its_key). A case-only clash on a case-blind drive is caught by the never-overwriting rename, not the preview."
+
+[[feature]]
 id = "XFER-001"
 area = "XFER"
 title = "Copies are staged and published atomically"

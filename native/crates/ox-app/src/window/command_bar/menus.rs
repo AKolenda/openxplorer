@@ -654,6 +654,9 @@ pub(in crate::window) struct MoreMenuState {
     /// Whether "…" has the app's own "Command palette…" (Settings'
     /// "Command palette", `commandPalette`).
     pub command_palette: bool,
+    /// Whether "…" offers Bulk rename…: several items are selected in a
+    /// folder and Settings offers it (OPS-053).
+    pub bulk_rename: bool,
 }
 
 impl Default for MoreMenuState {
@@ -670,6 +673,7 @@ impl Default for MoreMenuState {
             settings_item: false,
             select_matching: true,
             command_palette: true,
+            bulk_rename: false,
         }
     }
 }
@@ -682,7 +686,8 @@ const NO_NETWORK_DRIVE: &str = crate::i18n::message_id("No network drive is conn
 /// In a folder: Undo and Redo while each can run, named plainly as
 /// Windows names them (the folder's own menu names the step); Pin to Quick access, even in a
 /// pinned folder, as Windows' never offers Unpin there; Select all, Select none, Invert selection and the app's
-/// Select items matching… (unless the menus list Windows' commands only);
+/// Select items matching… (unless the menus list Windows' commands only)
+/// and, with several items selected, the app's Bulk rename… (OPS-053);
 /// then Properties, of the selection or the folder, and Options. In This PC and Network, in Windows' order: Add a
 /// network location (the connect dialog with a Type list, at a web
 /// address, as Windows' wizard adds websites and FTP sites), Map network
@@ -731,6 +736,15 @@ pub(super) fn more_menu(state: &MoreMenuState) -> Vec<MenuEntry> {
             &gettext("Select items matching…"),
             Icon::Search,
             WindowAction::SelectMatching,
+        ));
+    }
+    // Bulk rename, another power tool Windows lacks, for the selection,
+    // with the app's own commands (CMD-041).
+    if state.own_commands && state.bulk_rename && state.place == MorePlace::Folder {
+        entries.push(item(
+            &gettext("Bulk rename…"),
+            Icon::Rename,
+            WindowAction::BulkRename,
         ));
     }
     entries.push(MenuEntry::Divider);

@@ -10,7 +10,8 @@
 //! pasted as a new file (CLIP-015) and the paths copied as text beside the
 //! files (CLIP-004). Windows 11's Compact view (VIEW-067) is built here and
 //! shown on the Appearance page. The Power tools group, for the app's own
-//! tools beyond Windows', hides while it has no rows. Each switch saves its
+//! tools beyond Windows' such as Bulk rename (OPS-053), hides while it has
+//! no rows. Each switch saves its
 //! preference or the folder views' options at once, and every window
 //! follows.
 
@@ -99,6 +100,16 @@ const LINUX_NAME_CHARACTERS: RowText = RowText {
                   share or a USB drive as it is. Off, these are refused as in Windows.",
     keywords: "rename name characters colon asterisk question mark quote pipe forbidden invalid \
                linux windows balloon",
+};
+
+const BULK_RENAME: RowText = RowText {
+    title: "Offer Bulk Rename for multiple selected items",
+    description: "With several items selected, the right-click menu and … offer Bulk rename…, and \
+                  Ctrl+Shift+F2 opens it: a template with numbers and dates, find and replace with \
+                  regular expressions, a case change and a live preview. F2 still gives them one \
+                  numbered name, as in Windows. Off, Bulk rename is gone, as in Windows.",
+    keywords: "bulk rename batch multiple several items template regex regular expression find \
+               replace case number counter date prefix suffix preview power tools",
 };
 
 const EXPANDABLE_FOLDERS: RowText = RowText {
@@ -598,10 +609,21 @@ fn clipboard_group(page: &SettingsPage) -> SettingsGroup {
     group
 }
 
-/// The app's own tools beyond Windows 11 File Explorer, none yet: the
-/// group hides while it has none.
-fn power_tools_group(_page: &SettingsPage) -> SettingsGroup {
+/// The app's own tools beyond Windows 11 File Explorer, each off in Pure
+/// Windows mode: Bulk rename for several selected items (OPS-053), on by
+/// default, the owner's choice. The group hides while it has no rows.
+fn power_tools_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Power tools"));
+    group.add_row(&page.switch_row(
+        BULK_RENAME,
+        PreferenceBinding {
+            read: |preferences| preferences.advanced_bulk_rename,
+            write: |on| PreferencesUpdate {
+                advanced_bulk_rename: Some(on),
+                ..PreferencesUpdate::default()
+            },
+        },
+    ));
     group.hidden_while_empty()
 }
 

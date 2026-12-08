@@ -31,7 +31,7 @@ use crate::window::BrowserWindow;
 
 /// Each file command and its keys, as GTK parses them, handled after the
 /// focused widget.
-const FILE_SHORTCUTS: [(WindowAction, &str); 12] = [
+const FILE_SHORTCUTS: [(WindowAction, &str); 13] = [
     (WindowAction::SelectNone, "Escape"),
     (WindowAction::Cut, "<Primary>x"),
     // Ctrl+Insert and Shift+Insert are Windows' other Copy and Paste keys
@@ -40,6 +40,9 @@ const FILE_SHORTCUTS: [(WindowAction, &str); 12] = [
     (WindowAction::Paste, "<Primary>v|<Shift>Insert"),
     (WindowAction::CopyPath, "<Primary><Shift>c|<Primary><Alt>c"),
     (WindowAction::Rename, "F2"),
+    // Bulk rename, a power tool Windows lacks (OPS-053); F2 stays
+    // Windows' numbered rename.
+    (WindowAction::BulkRename, "<Primary><Shift>F2"),
     // Ctrl+D is Explorer's other Delete key (CMD-036).
     (WindowAction::Trash, "Delete|KP_Delete|<Primary>d"),
     (WindowAction::DeletePermanently, "<Shift>Delete|<Shift>KP_Delete"),
@@ -78,6 +81,11 @@ impl BrowserWindow {
         // Ctrl+Alt+N is no key at all while the setting leaves New folder
         // with selection out (OPS-052).
         if action == WindowAction::NewFolderWithSelection && !self.linux_file_manager_commands() {
+            return glib::Propagation::Proceed;
+        }
+        // Ctrl+Shift+F2 likewise while Settings does not offer Bulk
+        // rename, as in Pure Windows mode (OPS-053).
+        if action == WindowAction::BulkRename && !self.offers_bulk_rename() {
             return glib::Propagation::Proceed;
         }
         // Any file key cancels a rename a slow click scheduled, also those
@@ -127,7 +135,7 @@ impl BrowserWindow {
 
 /// A controller that runs each of `shortcuts`' commands for its keys in
 /// `phase`, where [`BrowserWindow::run_file_shortcut`] lets it;
-/// Ctrl+Shift+Z, Ctrl+Alt+C and Ctrl+Alt+N only while Settings keeps the
+/// Ctrl+Shift+Z, Ctrl+Alt+C, Ctrl+Alt+N and Ctrl+Shift+F2 only while Settings keeps the
 /// extra keys ([`crate::window::extra_keys`]).
 fn file_shortcuts(
     phase: gtk::PropagationPhase,

@@ -514,6 +514,12 @@ pub struct Preferences {
     /// `allowLinuxNameCharacters`, only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub allow_linux_name_characters: bool,
+    /// Several selected items offer "Bulk rename…" in the right-click menu
+    /// and "…", and Ctrl+Shift+F2 opens it (OPS-053), a power tool Windows
+    /// lacks. On by default; stored as `advancedBulkRename` only when off,
+    /// which leaves Windows' F2 alone, as Pure Windows mode does.
+    #[serde(skip_serializing_if = "is_true")]
+    pub advanced_bulk_rename: bool,
     /// Explicitly enabled installed service actions, keyed by definition digest.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub enabled_service_actions: Vec<String>,
@@ -1061,6 +1067,7 @@ impl Default for Preferences {
             connect_external_shares: false,
             modal_dialogs_on_gnome: false,
             allow_linux_name_characters: false,
+            advanced_bulk_rename: true,
             enabled_service_actions: Vec::new(),
             desktop_font: false,
             sharp_text: false,
@@ -1255,6 +1262,7 @@ impl Preferences {
             &mut self.allow_linux_name_characters,
             update.allow_linux_name_characters,
         );
+        replace_if_some(&mut self.advanced_bulk_rename, update.advanced_bulk_rename);
         replace_if_some(&mut self.confirm_close_tabs, update.confirm_close_tabs);
         replace_if_some(&mut self.ask_to_run_programs, update.ask_to_run_programs);
         replace_if_some(&mut self.run_installed_launchers, update.run_installed_launchers);
@@ -1756,6 +1764,8 @@ pub struct PreferencesUpdate {
     pub modal_dialogs_on_gnome: Option<bool>,
     /// See [`Preferences::allow_linux_name_characters`].
     pub allow_linux_name_characters: Option<bool>,
+    /// See [`Preferences::advanced_bulk_rename`].
+    pub advanced_bulk_rename: Option<bool>,
     /// Ask before closing a window with several tabs.
     pub confirm_close_tabs: Option<bool>,
     /// Ask whether to run a program or script that is opened.
@@ -2025,6 +2035,7 @@ impl PreferencesUpdate {
             connect_external_shares: flag("connectExternalShares"),
             modal_dialogs_on_gnome: flag("modalDialogsOnGnome"),
             allow_linux_name_characters: flag("allowLinuxNameCharacters"),
+            advanced_bulk_rename: flag("advancedBulkRename"),
             confirm_close_tabs: flag("confirmCloseTabs"),
             ask_to_run_programs: flag("askToRunPrograms"),
             run_installed_launchers: flag("runInstalledLaunchers"),

@@ -292,6 +292,10 @@ pub(crate) enum WindowAction {
     /// Rename items…: renames several selected items with the "Rename
     /// items" dialog's `#` template (OPS-014).
     RenameItems,
+    /// Bulk rename…: the "Bulk rename" dialog for several selected items,
+    /// with a template, find and replace, a case change and a preview
+    /// (OPS-053), while Settings offers it.
+    BulkRename,
     /// Delete: moves the selection to the Recycle Bin, or deletes it
     /// permanently after asking where the folder has no Trash.
     Trash,
@@ -737,6 +741,7 @@ impl WindowAction {
             WindowAction::PasteInto => "paste-into",
             WindowAction::Rename => "rename",
             WindowAction::RenameItems => "rename-items",
+            WindowAction::BulkRename => "bulk-rename",
             WindowAction::Trash => "trash",
             WindowAction::DeletePermanently => "delete-permanently",
             WindowAction::Duplicate => "duplicate",

@@ -147,6 +147,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("systemWindowDecorations", system_window_decorations, false, "Use system window decorations"),
     like_windows!("absoluteDates", absolute_dates, true, "Relative dates (Today, Yesterday)"),
     like_windows!("allowLinuxNameCharacters", allow_linux_name_characters, false, "Allow Linux file name characters when renaming"),
+    like_windows!("advancedBulkRename", advanced_bulk_rename, false, "Offer Bulk Rename for multiple selected items"),
     like_windows!("expandableFolders", expandable_folders, false, "Expandable folders in Details"),
     like_windows!("recycleReplacedFiles", recycle_replaced_files, false, "When replacing a file, move the old one to the Recycle Bin"),
     like_windows!("copyVerify", copy_verify, CopyVerify::Off, "Verify copied files"),

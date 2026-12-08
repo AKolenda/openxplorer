@@ -445,6 +445,7 @@ impl BrowserWindow {
             is_recent: is_recent_row(entry),
             own_commands: self.own_menu_commands(),
             linux_file_manager_commands: self.linux_file_manager_commands(),
+            bulk_rename: self.offers_bulk_rename(),
         }
     }
 

@@ -109,10 +109,16 @@ fn numbered(pattern: &str, number: u32) -> String {
 /// The extension `item` keeps, with its dot: none for a folder, a name
 /// that starts with its only dot (".bashrc"), or a name without one.
 fn extension_of(item: &BatchItem) -> &str {
-    if item.is_dir {
+    extension_in(&item.name, item.is_dir)
+}
+
+/// The extension of `name`, with its dot, as [`extension_of`] finds it:
+/// none for a folder (`is_dir`), a name that starts with its only dot, or a
+/// name without one; a compound one such as ".tar.gz" whole.
+pub(super) fn extension_in(name: &str, is_dir: bool) -> &str {
+    if is_dir {
         return "";
     }
-    let name = item.name.as_str();
     let lower = name.to_lowercase();
     if let Some(compound) = COMPOUND_EXTENSIONS
         .iter()

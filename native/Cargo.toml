@@ -63,6 +63,9 @@ sevenz-rust2 = { version = "=0.20.2", default-features = false, features = ["com
 # Zstandard decompression for .tar.zst archives (ARC-024), pure Rust like the
 # decoders above.
 ruzstd = { version = "0.9", default-features = false, features = ["std"] }
+# Bulk rename's find and replace (OPS-053). Pure Rust, MIT or Apache-2.0; every
+# pattern is compiled with a size limit, so a pathological one is refused.
+regex = "1"
 # The CRC-32 every extracted or previewed ZIP member is checked against.
 crc32fast = "1.5"
 # The BLAKE3 digests that "Verify copied files" compares when it reads a copy

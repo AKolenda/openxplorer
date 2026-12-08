@@ -305,7 +305,7 @@ fn undo_rename(original_uri: &str, renamed_uri: &str, context: &OperationContext
 /// Renames each of `items` back, the last renamed first, so a name the
 /// batch freed is free again when an earlier item takes it back. Each
 /// failure is asked about in the progress window.
-fn undo_batch_rename(items: &[RenamedPair], context: &OperationContext) -> TransferResult {
+pub(super) fn undo_batch_rename(items: &[RenamedPair], context: &OperationContext) -> TransferResult {
     let mut total = TransferResult::default();
     let mut questions = ItemQuestions::new(context, TransferMode::Move);
     for (index, item) in items.iter().rev().enumerate() {

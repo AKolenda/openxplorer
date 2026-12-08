@@ -12,6 +12,7 @@ mod address_bar;
 mod address_input;
 mod archive_passwords;
 mod archives;
+mod bulk_rename;
 mod captures;
 mod choose_details;
 mod chrome;
