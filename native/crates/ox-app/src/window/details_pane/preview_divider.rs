@@ -120,6 +120,11 @@ impl DetailsPane {
             move |gesture, presses, _, _| {
                 if presses == 2 {
                     gesture.set_state(gtk::EventSequenceState::Claimed);
+                    // The second press began a drag too: a few pixels'
+                    // shake must not give the preview a height again.
+                    let imp = pane.imp();
+                    imp.divider_drag.set(None);
+                    imp.preview_handle.remove_css_class("dragging");
                     pane.reset_preview_height();
                 }
             }
@@ -338,16 +343,16 @@ impl DetailsPane {
         let imp = self.imp();
         let saved = saved.and_then(|height| i32::try_from(height).ok());
         imp.saved_preview_height.set(saved);
-        if imp.divider_drag.get().is_some() || imp.preview_height_save.borrow().is_some() {
-            return;
-        }
         // The settings answer with each change saved; one this pane made
         // and has since changed again is not put back.
-        if imp.awaits_preview_height.get() {
-            if imp.sent_preview_height.get() != saved {
-                return;
-            }
+        if imp.awaits_preview_height.get() && imp.sent_preview_height.get() == saved {
             imp.awaits_preview_height.set(false);
+        }
+        if imp.awaits_preview_height.get()
+            || imp.divider_drag.get().is_some()
+            || imp.preview_height_save.borrow().is_some()
+        {
+            return;
         }
         if imp.chosen_preview_height.replace(saved) != saved {
             self.fit_preview();
@@ -428,6 +433,8 @@ impl DetailsPane {
             if let Some(pane) = pane.upgrade() {
                 pane.imp().preview_fit.replace(None);
                 pane.fit_preview();
+                // A taller pane may leave the picture more room.
+                pane.read_picture_again();
             }
         });
         imp.preview_fit.replace(Some(source));
@@ -435,11 +442,9 @@ impl DetailsPane {
 
     /// Tells screen readers the preview's height and its limits.
     fn announce_preview_height(&self) {
-        self.imp().preview_handle.set_values(
-            LEAST_HEIGHT,
-            self.tallest_preview(),
-            self.shown_preview_height(),
-        );
+        let tallest = self.tallest_preview();
+        let shown = self.shown_preview_height().clamp(LEAST_HEIGHT, tallest);
+        self.imp().preview_handle.set_values(LEAST_HEIGHT, tallest, shown);
     }
 
     /// Stops the waits of the divider, as the pane goes.

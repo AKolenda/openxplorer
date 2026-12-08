@@ -323,6 +323,9 @@ impl DetailsPane {
                 "Preview",
             ))]);
             pane.set_preview_widget(Some(picture.upcast_ref()));
+            // The divider moved while it was decoded: read it again for
+            // the room it has now.
+            pane.read_picture_again();
         });
     }
 
