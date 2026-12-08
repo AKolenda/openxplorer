@@ -292,7 +292,7 @@ impl<'a> DiskUsageScan<'a> {
 /// A folder's contents as they are listed: its subfolders, still to
 /// measure, its biggest files so far, and the smaller files folded into a
 /// running total, so a folder of millions of files holds no more than
-/// `cap` of them at a time.
+/// `cap` of them at a time, also while its subfolders are walked.
 struct Listing {
     subfolders: Vec<DiskUsageNode>,
     /// The biggest files so far, the smallest on top, at most `cap`.
@@ -433,14 +433,10 @@ impl TreeWalk<'_> {
         folder.partial |= listing.partial;
         folder.bytes = folder.bytes.saturating_add(listing.file_bytes);
         folder.items = folder.items.saturating_add(listing.file_count);
-        // The files are settled before the subfolders are walked, so their
-        // candidates are not held while the walk goes deeper.
-        if keep {
-            self.keep_files(folder, listing.biggest, listing.folded);
-        } else if listing.file_count > 0 {
-            folder.pruned = true;
-        }
-        let subfolders = listing.subfolders;
+        // Only the bounded heap of candidates is held while the walk goes
+        // deeper; the files are settled after the subfolders, which take
+        // their nodes first, as the folder's contents are kept.
+        let subfolders = std::mem::take(&mut listing.subfolders);
         let keeps_subfolders = keep && self.nodes + subfolders.len() <= self.limits.max_nodes;
         if keeps_subfolders {
             self.nodes += subfolders.len();
@@ -470,6 +466,11 @@ impl TreeWalk<'_> {
             } else {
                 folder.pruned = true;
             }
+        }
+        if keep {
+            self.keep_files(folder, listing.biggest, listing.folded);
+        } else if listing.file_count > 0 {
+            folder.pruned = true;
         }
         folder.sort_children();
         self.publish();
@@ -912,6 +913,39 @@ mod tests {
         assert_eq!(tree.status, ScanStatus::Partial(PartialReason::ScanLimitReached));
         assert_eq!(tree.entries, 2);
         assert_eq!(tree.root.bytes, 2);
+    }
+
+    /// Near the node bound a folder's subfolders keep their nodes before
+    /// its own files do, so their space stays in the list and treemap.
+    #[test]
+    fn subfolders_take_their_nodes_before_the_folders_own_files() {
+        let folder = tempfile::tempdir().unwrap();
+        for file in 0..8 {
+            fs::write(folder.path().join(format!("file{file}")), vec![0; 10]).unwrap();
+        }
+        for name in ["a", "b", "c", "d", "e"] {
+            fs::create_dir(folder.path().join(name)).unwrap();
+            fs::write(folder.path().join(name).join("inside"), vec![0; 100]).unwrap();
+        }
+        let provider = LocalSizeProvider::with_mount_points([]);
+        let limits = TreeLimits {
+            max_nodes: 10,
+            ..TreeLimits::default()
+        };
+
+        let tree = scan(&provider, folder.path(), limits);
+
+        assert_eq!(tree.root.bytes, 580);
+        assert!(!tree.root.pruned, "every subfolder is kept");
+        let folders = tree.root.children.iter().filter(|node| node.is_folder()).count();
+        assert_eq!(folders, 5);
+        assert!(
+            tree.root
+                .children
+                .iter()
+                .any(|node| node.kind == DiskUsageKind::OtherFiles),
+            "the folder's own files are folded"
+        );
     }
 
     #[test]
