@@ -62,8 +62,8 @@ impl CompressionMethod {
         }
     }
 
-    /// The method's number in the ZIP specification; `None` for a 7z
-    /// member, which has none.
+    /// The method's number in the ZIP specification; `None` for a 7z or
+    /// RAR member, which has none.
     pub(crate) fn number(self) -> Option<u16> {
         match self {
             CompressionMethod::Stored => Some(0),
@@ -71,7 +71,7 @@ impl CompressionMethod {
             CompressionMethod::Bzip2 => Some(12),
             CompressionMethod::Lzma => Some(14),
             CompressionMethod::Other(number) => Some(number),
-            CompressionMethod::SevenZip(_) => None,
+            CompressionMethod::SevenZip(_) | CompressionMethod::Rar => None,
         }
     }
 

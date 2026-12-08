@@ -492,7 +492,10 @@ impl Format {
                 Ok(Self::Tar(tar.compression()))
             }
             OpenedArchive::SevenZip(_) => Ok(Self::SevenZip),
-            OpenedArchive::Tar(_) => Err(ArchiveError::EditNotSupported),
+            // A `.tar.zst`, a RAR and an ISO image stay read-only.
+            OpenedArchive::Tar(_) | OpenedArchive::Rar(_) | OpenedArchive::Iso(_) => {
+                Err(ArchiveError::EditNotSupported)
+            }
         }
     }
 }
@@ -984,7 +987,9 @@ fn exact_modified(archive: &OpenedArchive, index: usize, member: &ZipMember) -> 
     match archive {
         OpenedArchive::Tar(tar) => tar.modified_seconds(index),
         OpenedArchive::SevenZip(seven_zip) => seven_zip.modified_seconds(index).unwrap_or(0),
-        OpenedArchive::Zip(_) => member.modified.to_unix_seconds().unwrap_or(0),
+        OpenedArchive::Zip(_) | OpenedArchive::Rar(_) | OpenedArchive::Iso(_) => {
+            member.modified.to_unix_seconds().unwrap_or(0)
+        }
     }
 }
 
