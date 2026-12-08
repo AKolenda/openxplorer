@@ -104,12 +104,14 @@ pub enum Column {
     Owner,
     /// The permission bits.
     Permissions,
+    /// What Git says of the item, shown in Git repositories.
+    GitStatus,
 }
 
 impl Column {
     /// Every column: the Python app's, in the order it stores them, then
     /// the native app's own.
-    pub const ALL: [Column; 9] = [
+    pub const ALL: [Column; 10] = [
         Column::Name,
         Column::Modified,
         Column::ParentUri,
@@ -119,6 +121,7 @@ impl Column {
         Column::Extension,
         Column::Owner,
         Column::Permissions,
+        Column::GitStatus,
     ];
 
     /// The key used in `columnWidths` and by the UI (`parentUri`, ...).
@@ -133,6 +136,7 @@ impl Column {
             Column::Extension => "extension",
             Column::Owner => "owner",
             Column::Permissions => "permissions",
+            Column::GitStatus => "gitStatus",
         }
     }
 
@@ -142,7 +146,7 @@ impl Column {
             Column::Name | Column::ParentUri => 140..=1600,
             Column::Modified | Column::Created => 100..=1000,
             Column::Type | Column::Owner | Column::Permissions => 80..=1000,
-            Column::Size | Column::Extension => 70..=600,
+            Column::Size | Column::Extension | Column::GitStatus => 70..=600,
         }
     }
 }
@@ -188,6 +192,9 @@ pub struct ColumnWidths {
     /// Width of [`Column::Permissions`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permissions: Option<u32>,
+    /// Width of [`Column::GitStatus`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub git_status: Option<u32>,
 }
 
 impl ColumnWidths {
@@ -203,6 +210,7 @@ impl ColumnWidths {
             Column::Extension => self.extension,
             Column::Owner => self.owner,
             Column::Permissions => self.permissions,
+            Column::GitStatus => self.git_status,
         }
     }
 
@@ -234,6 +242,7 @@ impl ColumnWidths {
             Column::Extension => &mut self.extension,
             Column::Owner => &mut self.owner,
             Column::Permissions => &mut self.permissions,
+            Column::GitStatus => &mut self.git_status,
         }
     }
 }
@@ -614,6 +623,11 @@ pub struct Preferences {
     /// Windows 11.
     #[serde(skip_serializing_if = "is_true")]
     pub lock_emblems: bool,
+    /// Folders in a Git repository show each item's Git status in the
+    /// Details view and the branch in the status bar, which Windows 11
+    /// has not. On by default; stored only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub show_git_status: bool,
     /// The View menu lists Folder tree and Terminal (SIDE-028, OPEN-022),
     /// which Windows 11's has not. On by default; stored only when off.
     #[serde(skip_serializing_if = "is_true")]
@@ -1061,6 +1075,7 @@ impl Default for Preferences {
             show_settings_button: true,
             status_bar_notes: true,
             lock_emblems: true,
+            show_git_status: true,
             folder_tree_and_terminal_in_view_menu: true,
             text_size_in_view_menu: true,
             more_sort_and_column_items: true,
@@ -1515,6 +1530,7 @@ impl Preferences {
         replace_if_some(&mut self.show_settings_button, update.show_settings_button);
         replace_if_some(&mut self.status_bar_notes, update.status_bar_notes);
         replace_if_some(&mut self.lock_emblems, update.lock_emblems);
+        replace_if_some(&mut self.show_git_status, update.show_git_status);
     }
 
     /// Takes the view options of `update`; true when their details columns
@@ -1782,6 +1798,8 @@ pub struct PreferencesUpdate {
     pub status_bar_notes: Option<bool>,
     /// Mark items the user cannot change with a lock, or not.
     pub lock_emblems: Option<bool>,
+    /// Show Git status and the branch in repositories, or not.
+    pub show_git_status: Option<bool>,
     /// List Folder tree and Terminal in the View menu, or not.
     pub folder_tree_and_terminal_in_view_menu: Option<bool>,
     /// List the text size in the View menu, or not.
@@ -2021,6 +2039,7 @@ impl PreferencesUpdate {
             show_settings_button: flag("showSettingsButton"),
             status_bar_notes: flag("statusBarNotes"),
             lock_emblems: flag("lockEmblems"),
+            show_git_status: flag("showGitStatus"),
             folder_tree_and_terminal_in_view_menu: flag("folderTreeAndTerminalInViewMenu"),
             text_size_in_view_menu: flag("textSizeInViewMenu"),
             more_sort_and_column_items: flag("moreSortAndColumnItems"),

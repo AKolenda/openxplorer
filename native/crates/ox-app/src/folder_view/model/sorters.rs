@@ -41,6 +41,8 @@ pub(super) fn compare_column(column: SortColumn, a: &FileItem, b: &FileItem) -> 
         SortColumn::Extension => SortRole::Extension.compare(a, b),
         SortColumn::Owner => SortRole::Owner.compare(a, b),
         SortColumn::Permissions => SortRole::Permissions.compare(a, b),
+        // Clean items first, then from ignored to conflicted.
+        SortColumn::GitStatus => a.git_status().cmp(&b.git_status()),
     }
 }
 

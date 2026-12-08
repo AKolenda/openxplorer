@@ -440,6 +440,7 @@ impl BrowserWindow {
             self.render_landing_in(side, &uri, &self.places());
         }
         self.show_pane_captions();
+        self.show_git_state();
     }
 
     /// Writes where each pane of a split tab is above it.

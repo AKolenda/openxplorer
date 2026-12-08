@@ -13,6 +13,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::format::{self, DateStyle};
+use ox_core::git::GitStatus;
 use ox_core::search::display_path;
 
 use crate::folder_view::cells::{CellOwners, CellTooltip};
@@ -76,6 +77,11 @@ pub(crate) fn cell_text(column: SortColumn, item: &FileItem, dates: DateStyle) -
                 )
             })
             .unwrap_or_default(),
+        SortColumn::GitStatus => item
+            .git_status()
+            .map(git_status_text)
+            .unwrap_or_default()
+            .to_owned(),
     }
 }
 
@@ -123,6 +129,20 @@ pub(super) fn cell_tooltip(column: SortColumn) -> CellTooltip {
                 .map(|path| path.display().to_string())
         },
         _ => |_| None,
+    }
+}
+
+/// What the Git status column says of an item with `status`.
+pub(crate) fn git_status_text(status: GitStatus) -> &'static str {
+    use ox_core::i18n::gettext_static;
+    match status {
+        GitStatus::Ignored => gettext_static("Ignored"),
+        GitStatus::Untracked => gettext_static("Untracked"),
+        GitStatus::Added => gettext_static("Added"),
+        GitStatus::Renamed => gettext_static("Renamed"),
+        GitStatus::Deleted => gettext_static("Deleted"),
+        GitStatus::Modified => gettext_static("Modified"),
+        GitStatus::Conflicted => gettext_static("Conflicted"),
     }
 }
 

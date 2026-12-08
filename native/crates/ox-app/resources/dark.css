@@ -97,6 +97,7 @@
 @define-color ox_folder_picture_edge #ffffff;      /* a folder picture's photo edge */
 @define-color ox_success #6ccb5f;                  /* C34 connected */
 @define-color ox_caution #fce100;                  /* WinUI SystemFillColorCaution */
+@define-color ox_critical #ff99a4;                 /* WinUI SystemFillColorCritical */
 /* This PC's capacity bar, measured on Windows 11's dark capture (ref-25) */
 @define-color ox_capacity_track #e6e6e6;           /* (230,230,230) */
 @define-color ox_capacity_border #bcbcbc;          /* (188,188,188) */

@@ -223,6 +223,16 @@ columnview.files > listview > row > cell:last-child { padding-right: 4px; }
    pixel down. */
 columnview.files .row-icon { margin-top: 1px; }
 .files .cell-dim { color: @ox_muted; }
+/* The Git status column (Settings › Files & folders › "Show Git status and
+   branch in repositories"), in WinUI's status colours; Untracked is muted
+   and Ignored drawn as dividers are. */
+.files .cell-dim.git-modified { color: @ox_caution; }
+.files .cell-dim.git-added { color: @ox_success; }
+.files .cell-dim.git-untracked { color: @ox_muted; }
+.files .cell-dim.git-deleted { color: @ox_critical; }
+.files .cell-dim.git-renamed { color: @ox_accent; }
+.files .cell-dim.git-conflicted { color: @ox_critical; font-weight: 600; }
+.files .cell-dim.git-ignored { color: @ox_text_tertiary; }
 /* Items a cut put on the clipboard, until they are pasted or the
    clipboard changes (ui-spec.md §4.5 row states, CLIP-002): only the
    icon fades, as in Windows 11 File Explorer, whose cut items keep their

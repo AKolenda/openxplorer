@@ -41,7 +41,11 @@ window.ox .statusbar button.active {
   margin-top: 1px;
   background-color: @ox_text;
 }
-/* A newer release, or a restart into an installed one, waits for the user. */
+/* The Git branch of a folder in a repository: a flat button with the
+   branch glyph, its name and how far it is from its upstream, which copies
+   the name when clicked. */
+window.ox .statusbar button.git-branch { padding: 0 6px; margin: 1px 6px 0 0; color: @ox_text; }
+window.ox .statusbar button.git-branch image { color: @ox_muted; }
 /* A newer release, or a restart into an installed one, waits for the user:
    the glyph and "Update available" in the accent colour. */
 window.ox .statusbar button.update-available { color: @ox_accent; padding: 0 6px; }

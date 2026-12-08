@@ -37,6 +37,7 @@ pub(crate) const fn settings_column(column: SortColumn) -> Column {
         SortColumn::Extension => Column::Extension,
         SortColumn::Owner => Column::Owner,
         SortColumn::Permissions => Column::Permissions,
+        SortColumn::GitStatus => Column::GitStatus,
     }
 }
 
@@ -71,6 +72,7 @@ const fn default_width(column: SortColumn) -> Option<u32> {
         SortColumn::FolderPath | SortColumn::OriginalLocation => Some(330),
         SortColumn::Type => Some(135),
         SortColumn::Size | SortColumn::Extension => Some(90),
+        SortColumn::GitStatus => Some(100),
         SortColumn::Owner | SortColumn::Permissions => Some(110),
     }
 }

@@ -190,6 +190,8 @@ pub(super) struct Tab {
     /// The folder pane that shows this tab: the start pane, or the end
     /// pane of a split tab.
     pub side: PaneSide,
+    /// What Git says of the tab's folder, when it is in a repository.
+    pub git: super::git_status::TabGit,
     /// The other pane of a split tab (VIEW-059), while this pane is the
     /// active one; see [`split`].
     beside: Option<Box<Tab>>,
@@ -224,6 +226,7 @@ impl Tab {
             opening: None,
             busy_clock: BusyClock::default(),
             side: PaneSide::Start,
+            git: super::git_status::TabGit::default(),
             beside: None,
         }
     }
