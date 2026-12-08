@@ -596,19 +596,18 @@ const PROPERTIES_ACCELERATORS: &[&str] = &["<Alt>Return", "<Alt>KP_Enter"];
 /// The dialog may sit on another dialog, so the first window up the chain
 /// of transient parents that has the actions runs them; a Properties
 /// window, which has no parent, passes them to the browser window that
-/// opened it.
+/// opened it. The keys are those the text size has when the dialog opens,
+/// the user's own where they gave it some
+/// ([`super::shortcut_registry`]).
 pub(crate) fn follow_text_size_keys(dialog: &impl IsA<gtk::Window>) {
     let shortcuts = gtk::ShortcutController::new();
     shortcuts.set_propagation_phase(gtk::PropagationPhase::Capture);
     for step in Step::ALL {
-        for accelerator in step.accelerators() {
-            let trigger = gtk::ShortcutTrigger::parse_string(&accelerator);
-            let name = WindowAction::TextSize(step).detailed_name();
-            let run = gtk::CallbackAction::new(move |dialog, _| {
-                // A key the setting turned off does nothing here either.
-                if !MAIN_PLUS_MINUS_ON.get() && Step::is_main_plus_minus(&accelerator) {
-                    return glib::Propagation::Proceed;
-                }
+        let name = WindowAction::TextSize(step).detailed_name();
+        let run = gtk::CallbackAction::new(glib::clone!(
+            #[strong]
+            name,
+            move |dialog, _| {
                 let mut owner = dialog.downcast_ref::<gtk::Window>().and_then(owner_of);
                 while let Some(window) = owner {
                     if window.activate_action(&name, None).is_ok() {
@@ -617,11 +616,24 @@ pub(crate) fn follow_text_size_keys(dialog: &impl IsA<gtk::Window>) {
                     owner = owner_of(&window);
                 }
                 glib::Propagation::Stop
-            });
-            shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(run)));
-        }
+            }
+        ));
+        // The keys the step has now, which follow the custom keys and the
+        // setting of Ctrl+plus and Ctrl+minus while the dialog is open.
+        let keys = move || text_size_keys(step, &name);
+        super::shortcut_registry::add_live_shortcuts(&shortcuts, keys, &run);
     }
     dialog.as_ref().add_controller(shortcuts);
+}
+
+/// The keys of the text-size `step`, whose action is `name`: the user's,
+/// or its own, without Ctrl+plus and Ctrl+minus on the main keyboard while
+/// the setting turned them off.
+fn text_size_keys(step: Step, name: &str) -> Vec<String> {
+    super::shortcut_registry::custom_keys(name).map_or_else(
+        || step.accelerators_with(MAIN_PLUS_MINUS_ON.get()),
+        |custom| super::shortcut_registry::installed_forms(&custom),
+    )
 }
 
 /// The window `window` belongs to: its transient parent, or for a
@@ -646,12 +658,15 @@ thread_local! {
 /// on the main keyboard only when `main_plus_minus`, as Settings >
 /// Appearance > "Ctrl+plus and Ctrl+minus change text size" says.
 pub(crate) fn set_text_size_keys(app: &gtk::Application, main_plus_minus: bool) {
-    MAIN_PLUS_MINUS_ON.set(main_plus_minus);
-    for step in Step::ALL {
-        let keys = step.accelerators_with(main_plus_minus);
-        let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
-        app.set_accels_for_action(&WindowAction::TextSize(step).detailed_name(), &keys);
+    let changed = MAIN_PLUS_MINUS_ON.replace(main_plus_minus) != main_plus_minus;
+    if changed {
+        super::shortcut_registry::refresh_live_shortcuts();
     }
+    let text_size: Vec<String> = Step::ALL
+        .iter()
+        .map(|step| WindowAction::TextSize(*step).detailed_name())
+        .collect();
+    apply_accelerators_of(app, |command| text_size.iter().any(|name| name == command));
 }
 
 /// Turns the app's extra keys on or off, as Settings > Menus & shortcuts >
@@ -661,26 +676,8 @@ pub(crate) fn set_text_size_keys(app: &gtk::Application, main_plus_minus: bool) 
 /// ([`super::extra_keys`]).
 pub(crate) fn set_extra_keys(app: &gtk::Application, on: bool) {
     super::extra_keys::set_on(on);
-    let palette_keys = if super::command_palette::is_on() {
-        COMMAND_PALETTE_ACCELERATORS
-    } else {
-        &[]
-    };
-    let accelerators = WINDOW_ACCELERATORS
-        .iter()
-        .map(|(action, keys)| (action.detailed_name(), *keys))
-        .chain([
-            (AppAction::Quit.detailed_name(), QUIT_ACCELERATORS),
-            (WindowAction::CommandPalette.detailed_name(), palette_keys),
-        ]);
-    for (action, keys) in accelerators {
-        let working: Vec<&str> = keys
-            .iter()
-            .copied()
-            .filter(|key| super::extra_keys::works(key))
-            .collect();
-        app.set_accels_for_action(&action, &working);
-    }
+    apply_accelerators(app);
+    super::shortcut_registry::refresh_live_shortcuts();
 }
 
 /// Turns the command palette on or off, as Settings' "Command palette"
@@ -688,19 +685,83 @@ pub(crate) fn set_extra_keys(app: &gtk::Application, on: bool) {
 /// the palette opens only then ([`super::command_palette`]).
 pub(crate) fn set_command_palette(app: &gtk::Application, on: bool) {
     super::command_palette::set_on(on);
-    set_extra_keys(app, super::extra_keys::on());
+    apply_accelerators(app);
+}
+
+/// Every application accelerator's command and its own keys, split at
+/// `|`, for the registry ([`super::shortcut_registry`]): the window's keys
+/// that work from text fields too, Quit, the command palette, Properties,
+/// the text size and the views.
+pub(super) fn default_accelerators() -> Vec<(String, String)> {
+    let mut accelerators: Vec<(String, String)> = WINDOW_ACCELERATORS
+        .iter()
+        .map(|(action, keys)| (action.detailed_name(), keys.join("|")))
+        .collect();
+    accelerators.push((AppAction::Quit.detailed_name(), QUIT_ACCELERATORS.join("|")));
+    accelerators.push((
+        WindowAction::CommandPalette.detailed_name(),
+        COMMAND_PALETTE_ACCELERATORS.join("|"),
+    ));
+    accelerators.push((
+        WindowAction::Properties.detailed_name(),
+        PROPERTIES_ACCELERATORS.join("|"),
+    ));
+    for step in Step::ALL {
+        accelerators.push((
+            WindowAction::TextSize(step).detailed_name(),
+            step.accelerators().join("|"),
+        ));
+    }
+    let action = WindowAction::View.detailed_name();
+    for view in FolderView::NAMED {
+        if let Some((accelerator, _)) = view.shortcut() {
+            accelerators.push((format!("{action}::{}", view.as_str()), accelerator.to_owned()));
+        }
+    }
+    accelerators
+}
+
+/// The keys the application gives `command`, whose own keys are
+/// `defaults`: the user's, or its own that work now. The command palette
+/// has none while Settings leaves it out; of its own keys, an extra key
+/// works only while Settings keeps them, and Ctrl+plus and Ctrl+minus on
+/// the main keyboard only while they change the text size.
+fn accelerator_keys(command: &str, defaults: &str) -> Vec<String> {
+    if command == WindowAction::CommandPalette.detailed_name() && !super::command_palette::is_on() {
+        return Vec::new();
+    }
+    if let Some(custom) = super::shortcut_registry::custom_keys(command) {
+        return super::shortcut_registry::installed_forms(&custom);
+    }
+    let is_text_size = command.starts_with("win.text-");
+    defaults
+        .split('|')
+        .filter(|key| super::extra_keys::works(key))
+        .filter(|key| !is_text_size || MAIN_PLUS_MINUS_ON.get() || !Step::is_main_plus_minus(key))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Gives every application accelerator the keys it has now
+/// ([`accelerator_keys`]).
+pub(crate) fn apply_accelerators(app: &gtk::Application) {
+    apply_accelerators_of(app, |_| true);
+}
+
+/// [`apply_accelerators`] for the commands `wanted` names.
+fn apply_accelerators_of(app: &gtk::Application, wanted: impl Fn(&str) -> bool) {
+    for (command, defaults) in default_accelerators() {
+        if !wanted(&command) {
+            continue;
+        }
+        let keys = accelerator_keys(&command, &defaults);
+        let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+        app.set_accels_for_action(&command, &keys);
+    }
 }
 
 /// Installs the keyboard shortcuts of the window actions that work from
 /// any focus.
 pub(crate) fn install_accelerators(app: &gtk::Application) {
-    set_extra_keys(app, super::extra_keys::on());
-    app.set_accels_for_action(&WindowAction::Properties.detailed_name(), PROPERTIES_ACCELERATORS);
-    set_text_size_keys(app, true);
-    let action = WindowAction::View.detailed_name();
-    for view in FolderView::NAMED {
-        if let Some((accelerator, _)) = view.shortcut() {
-            app.set_accels_for_action(&format!("{action}::{}", view.as_str()), &[accelerator]);
-        }
-    }
+    apply_accelerators(app);
 }

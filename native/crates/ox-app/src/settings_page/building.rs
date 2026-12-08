@@ -18,7 +18,7 @@ use super::section::SettingsSection;
 use super::SettingsPage;
 use super::{
     about, appearance, archives, confirmations, default_apps, files_folders, general, indexed_folders,
-    indexing, menus_shortcuts, troubleshooting,
+    indexing, keyboard_shortcuts, menus_shortcuts, troubleshooting,
 };
 
 impl SettingsPage {
@@ -70,6 +70,7 @@ impl SettingsPage {
             (Subpage::IndexedFolders, indexed_page),
             (Subpage::FolderSizes, files_folders::build_folder_sizes()),
             (Subpage::Troubleshooting, troubleshooting::build()),
+            (Subpage::KeyboardShortcuts, keyboard_shortcuts::build(self)),
         ];
         for (subpage, section) in subpages {
             if let Some(back) = section.back_button() {

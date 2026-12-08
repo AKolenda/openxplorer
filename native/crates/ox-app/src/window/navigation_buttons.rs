@@ -121,17 +121,22 @@ impl BrowserWindow {
     fn install_navigation_keys(&self) {
         let shortcuts = gtk::ShortcutController::new();
         shortcuts.set_propagation_phase(gtk::PropagationPhase::Bubble);
-        for (action, keys) in NAVIGATION_KEYS {
-            let trigger = gtk::ShortcutTrigger::parse_string(keys);
-            let run = gtk::CallbackAction::new(move |widget, _| {
-                let Some(window) = widget.downcast_ref::<BrowserWindow>() else {
-                    return glib::Propagation::Proceed;
-                };
-                window.run_navigation_key(action)
-            });
-            shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(run)));
-        }
-        self.add_controller(shortcuts);
+        self.add_shortcut_table(&shortcuts, |shortcuts| {
+            let entries = NAVIGATION_KEYS
+                .into_iter()
+                .map(|(action, keys)| (action, action.detailed_name(), keys.to_owned()));
+            for bound in super::shortcut_registry::table_keys(entries) {
+                let action = bound.entry;
+                let trigger = gtk::ShortcutTrigger::parse_string(&bound.keys);
+                let run = gtk::CallbackAction::new(move |widget, _| {
+                    let Some(window) = widget.downcast_ref::<BrowserWindow>() else {
+                        return glib::Propagation::Proceed;
+                    };
+                    window.run_navigation_key(action)
+                });
+                shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(run)));
+            }
+        });
     }
 
     /// Runs `action` for its key, unless a text field other than a file

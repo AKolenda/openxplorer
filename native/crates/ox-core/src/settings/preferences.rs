@@ -14,6 +14,7 @@ use serde_json::{Map, Value};
 use super::choices::{ColumnHeaderStyle, ContextMenu, StripPosition, Theme, View, ZipOpening};
 use super::file_icons::{canonical_file_icons, read_file_icons, FileIcons};
 use super::pane_options::DetailsPaneOptions;
+use super::shortcuts::{canonical_custom_shortcuts, read_custom_shortcuts, CustomShortcuts};
 use super::tree_options::FolderTreeOptions;
 use super::view_options::ViewOptions;
 use super::view_properties::{read_folder_views, FolderView, ViewProperties};
@@ -976,6 +977,19 @@ pub struct Preferences {
     /// item, as in Windows.
     #[serde(skip_serializing_if = "is_true")]
     pub command_palette: bool,
+    /// The keys the user gave commands in Settings > Menus & shortcuts >
+    /// "Customize keyboard shortcuts", which replace each command's own
+    /// keys (`ox-app`'s `window::shortcut_registry`); see
+    /// [`super::shortcuts`]. Stored as `customShortcuts`, only when there
+    /// is one.
+    #[serde(rename = "customShortcuts", skip_serializing_if = "CustomShortcuts::is_empty")]
+    pub custom_shortcuts: CustomShortcuts,
+    /// The custom keys of [`Self::custom_shortcuts`] work. On by default,
+    /// the owner's choice; off, as in Pure Windows mode, every command has
+    /// its own keys again and the custom keys stay stored. Stored as
+    /// `useCustomShortcuts`, only when off.
+    #[serde(rename = "useCustomShortcuts", skip_serializing_if = "is_true")]
+    pub use_custom_shortcuts: bool,
     /// Settings > General > "Pure Windows mode" is on
     /// ([`windows_mode`]): what each of its settings was before it was
     /// turned on, by key, which turning it off puts back. Off by default,
@@ -1197,6 +1211,8 @@ impl Default for Preferences {
             ctrl_plus_minus_text_size: true,
             extra_keyboard_shortcuts: true,
             command_palette: true,
+            custom_shortcuts: CustomShortcuts::new(),
+            use_custom_shortcuts: true,
             windows_mode_before: None,
             view_defaults: None,
             folder_views: Vec::new(),
@@ -1277,6 +1293,10 @@ impl Preferences {
             update.extra_keyboard_shortcuts,
         );
         replace_if_some(&mut self.command_palette, update.command_palette);
+        if let Some(shortcuts) = &update.custom_shortcuts {
+            self.custom_shortcuts = canonical_custom_shortcuts(shortcuts);
+        }
+        replace_if_some(&mut self.use_custom_shortcuts, update.use_custom_shortcuts);
         match &update.windows_mode {
             Some(windows_mode::WindowsModeChange::On(before)) => {
                 self.windows_mode_before = Some(before.clone());
@@ -2012,6 +2032,11 @@ pub struct PreferencesUpdate {
     pub extra_keyboard_shortcuts: Option<bool>,
     /// See [`Preferences::command_palette`].
     pub command_palette: Option<bool>,
+    /// Replaces the custom keyboard shortcuts; commands and keys that do
+    /// not read as such are dropped. See [`Preferences::custom_shortcuts`].
+    pub custom_shortcuts: Option<CustomShortcuts>,
+    /// See [`Preferences::use_custom_shortcuts`].
+    pub use_custom_shortcuts: Option<bool>,
     /// Turns "Pure Windows mode" on with the earlier values, or
     /// off; see [`Preferences::windows_mode_before`].
     pub windows_mode: Option<windows_mode::WindowsModeChange>,
@@ -2217,6 +2242,8 @@ impl PreferencesUpdate {
             ctrl_plus_minus_text_size: flag("ctrlPlusMinusTextSize"),
             extra_keyboard_shortcuts: flag("extraKeyboardShortcuts"),
             command_palette: flag("commandPalette"),
+            custom_shortcuts: values.get("customShortcuts").and_then(read_custom_shortcuts),
+            use_custom_shortcuts: flag("useCustomShortcuts"),
             windows_mode: values.get(WINDOWS_MODE_KEY).and_then(read_windows_mode),
             view_defaults: values.get("viewDefaults").and_then(ViewProperties::from_json),
             folder_views: values.get("folderViews").and_then(read_folder_views),

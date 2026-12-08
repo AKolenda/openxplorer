@@ -374,6 +374,10 @@ pub(crate) struct BrowserWindow {
     pub(super) tooltips_off: Cell<super::quiet_tooltips::TooltipsOff>,
     /// The widgets whose tooltips were turned off, to turn them on again.
     pub(super) muted_tooltips: RefCell<Vec<glib::WeakRef<gtk::Widget>>>,
+    /// The shortcut controllers of the window's key tables and how each is
+    /// filled, to fill them again when the custom keys change
+    /// ([`super::shortcut_registry`]).
+    pub(super) shortcut_tables: RefCell<Vec<super::shortcut_registry::ShortcutTable>>,
     /// Where the pointer was last seen over the window, in its
     /// coordinates (VIEW-073).
     pub(super) pointer_now: Cell<Option<(f64, f64)>>,

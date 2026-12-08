@@ -904,9 +904,13 @@ fn connect_keys(flow: &gtk::FlowBox, tiles: &Rc<Vec<Tile>>) {
         let trigger = gtk::ShortcutTrigger::parse_string(key);
         shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(menu)));
     }
+    // Held weakly: the registry keeps this action while the view lives,
+    // and the Menu key's own actions keep `tiles` as long as the view.
     let properties = gtk::CallbackAction::new(glib::clone!(
-        #[strong]
+        #[weak]
         tiles,
+        #[upgrade_or]
+        glib::Propagation::Proceed,
         move |flow, _| {
             let Some(flow) = flow.downcast_ref::<gtk::FlowBox>() else {
                 return glib::Propagation::Proceed;
@@ -920,10 +924,9 @@ fn connect_keys(flow: &gtk::FlowBox, tiles: &Rc<Vec<Tile>>) {
             glib::Propagation::Stop
         }
     ));
-    for key in ["<Alt>Return", "<Alt>KP_Enter"] {
-        let trigger = gtk::ShortcutTrigger::parse_string(key);
-        shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(properties.clone())));
-    }
+    // Alt+Enter, or the keys the user gave Properties.
+    let keys = || super::shortcut_registry::command_keys("win.properties", &["<Alt>Return", "<Alt>KP_Enter"]);
+    super::shortcut_registry::add_live_shortcuts(&shortcuts, keys, &properties);
     flow.add_controller(shortcuts);
 }
 

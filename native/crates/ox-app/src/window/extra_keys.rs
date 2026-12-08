@@ -135,10 +135,12 @@ pub(super) fn working(keys: &str) -> Option<String> {
 
 /// Adds each alternative of `keys` to `controller`, running `run` on the
 /// widget the controller belongs to while the key [`works`], and letting
-/// the key go on to the focused widget while it does not.
+/// the key go on to the focused widget while it does not. A key the user
+/// gave the command (`custom`, [`super::shortcut_registry`]) always works.
 pub(crate) fn add_shortcuts(
     controller: &gtk::ShortcutController,
     keys: &str,
+    custom: bool,
     run: impl Fn(&gtk::Widget) -> glib::Propagation + Clone + 'static,
 ) {
     for key in keys.split('|') {
@@ -146,7 +148,7 @@ pub(crate) fn add_shortcuts(
         let key = key.to_owned();
         let run = run.clone();
         let action = gtk::CallbackAction::new(move |widget, _| {
-            if !works(&key) {
+            if !custom && !works(&key) {
                 return glib::Propagation::Proceed;
             }
             run(widget)

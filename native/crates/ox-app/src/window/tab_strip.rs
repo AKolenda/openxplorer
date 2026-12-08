@@ -906,8 +906,9 @@ fn close_the_menus_tab_on_ctrl_w() -> gtk::ShortcutController {
         );
         glib::Propagation::Stop
     });
-    let trigger = gtk::ShortcutTrigger::parse_string("<Primary>w");
-    shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(close)));
+    // Ctrl+W, or the keys the user gave Close tab.
+    let keys = || super::shortcut_registry::command_keys("win.close-tab", &["<Primary>w"]);
+    super::shortcut_registry::add_live_shortcuts(&shortcuts, keys, &close);
     shortcuts
 }
 

@@ -358,6 +358,10 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Colour tags",
         // Space's quick preview, kept in Pure Windows mode (ui-spec §1.2).
         "Press Space to quick-preview files",
+        // The custom keyboard shortcuts' page, and whether they work, off
+        // in Pure Windows mode.
+        "Customize keyboard shortcuts",
+        "Use custom keyboard shortcuts",
     ];
     for title in added_since {
         settings.row(title);

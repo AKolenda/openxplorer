@@ -39,6 +39,7 @@ mod group;
 mod indexed_folders;
 mod indexing;
 mod info_bubble;
+mod keyboard_shortcuts;
 mod menus_shortcuts;
 mod navigation;
 mod pages;

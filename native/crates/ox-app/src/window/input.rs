@@ -30,6 +30,20 @@ use super::BrowserWindow;
 /// shortcuts window lists it beside Alt+Left.
 pub(super) const BACK_KEY: &str = "BackSpace";
 
+/// Escape, which clears the selection in the file list.
+const CLEAR_KEY: &str = "Escape";
+
+/// The file list's own keys and the commands they run, by detailed name,
+/// for the registry ([`super::shortcut_registry`]): Backspace goes back
+/// and Escape clears the selection, unless the user gave those commands
+/// other keys. A typed prefix and an Open or Save dialog keep both.
+pub(super) fn file_list_key_bindings() -> [(String, &'static str); 2] {
+    [
+        (WindowAction::Back.detailed_name(), BACK_KEY),
+        (WindowAction::SelectNone.detailed_name(), CLEAR_KEY),
+    ]
+}
+
 /// Whether a press on blank space with `modifiers` held keeps the
 /// selection: Ctrl and Shift do, for the rubber band that may follow, which
 /// toggles its items with Ctrl and adds them with Shift (SEL-012).
@@ -614,10 +628,23 @@ impl BrowserWindow {
             // In an Open or Save dialog Escape cancels, as in Windows,
             // even with items selected.
             gdk::Key::Escape if self.is_picking() => self.cancel_picking(),
-            gdk::Key::Escape => self.clear_selection(),
+            gdk::Key::Escape
+                if super::shortcut_registry::file_list_keeps(
+                    &WindowAction::SelectNone.detailed_name(),
+                    CLEAR_KEY,
+                ) =>
+            {
+                self.clear_selection();
+            }
             // BACK_KEY, as the keyboard shortcuts window lists it.
             gdk::Key::BackSpace if prefix_active => self.erase_typed_character(now),
-            gdk::Key::BackSpace => {
+            gdk::Key::BackSpace
+                if self.is_picking()
+                    || super::shortcut_registry::file_list_keeps(
+                        &WindowAction::Back.detailed_name(),
+                        BACK_KEY,
+                    ) =>
+            {
                 let composing = controller
                     .current_event()
                     .is_some_and(|event| input.filter_keypress(&event));

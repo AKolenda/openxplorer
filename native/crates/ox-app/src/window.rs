@@ -172,6 +172,7 @@ mod this_pc_views;
 pub(crate) use session_restore::{save_front_session, save_windows_for_quit};
 mod settings_tab;
 mod share;
+mod shortcut_registry;
 mod shortcuts_window;
 mod sidebar;
 mod sidebar_hiding;
@@ -261,6 +262,13 @@ pub(crate) use menu_popover::SUBMENU_DELAY;
 pub(crate) use picker::fuzz_quoted_names;
 pub(crate) use progress_window::ProgressWindow;
 pub(crate) use search_box::{show_bundled_clear_icon, show_bundled_magnifier};
+pub(crate) use shortcut_registry::{
+    check_key as check_shortcut_key, commands as shortcut_commands, keys_with as shortcut_keys_with,
+    labels_of as shortcut_labels, pressed_key as pressed_shortcut_key,
+    reset_conflict as shortcut_reset_conflict, same_key as same_shortcut_key, set_custom_shortcuts,
+    ShortcutCommand,
+};
+pub(crate) use shortcuts_window::{query_matches as shortcut_query_matches, Group as ShortcutGroup};
 pub(crate) use title_bar::list_open_windows_on_click;
 pub(crate) use widget_tree::children;
 pub(crate) use window_action::WindowAction;

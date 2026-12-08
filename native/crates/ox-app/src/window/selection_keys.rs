@@ -67,17 +67,23 @@ impl BrowserWindow {
     pub(super) fn install_selection_keys(&self) {
         let shortcuts = gtk::ShortcutController::new();
         shortcuts.set_propagation_phase(gtk::PropagationPhase::Bubble);
-        for (key, trigger) in WindowKey::ALL {
-            let trigger = gtk::ShortcutTrigger::parse_string(trigger);
-            let run = gtk::CallbackAction::new(move |widget, _| {
-                let Some(window) = widget.downcast_ref::<BrowserWindow>() else {
-                    return glib::Propagation::Proceed;
-                };
-                window.run_selection_key(key)
-            });
-            shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(run)));
-        }
-        self.add_controller(shortcuts);
+        self.add_shortcut_table(&shortcuts, |shortcuts| {
+            let entries = WindowKey::ALL
+                .into_iter()
+                .zip(selection_key_bindings())
+                .map(|((key, _), (name, keys))| (key, name, keys.to_owned()));
+            for bound in super::shortcut_registry::table_keys(entries) {
+                let key = bound.entry;
+                let trigger = gtk::ShortcutTrigger::parse_string(&bound.keys);
+                let run = gtk::CallbackAction::new(move |widget, _| {
+                    let Some(window) = widget.downcast_ref::<BrowserWindow>() else {
+                        return glib::Propagation::Proceed;
+                    };
+                    window.run_selection_key(key)
+                });
+                shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(run)));
+            }
+        });
         self.add_controller(self.prefix_reset_on_any_press());
     }
 
