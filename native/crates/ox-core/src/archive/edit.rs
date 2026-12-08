@@ -489,6 +489,11 @@ impl Format {
 
 /// Refuses an archive the rewritten one could not hold entirely.
 fn check_keepable(archive: &OpenedArchive, format: Format) -> Result<(), ArchiveError> {
+    if let OpenedArchive::Tar(tar) = archive {
+        if tar.has_sparse_members() {
+            return Err(ArchiveError::EditWouldLoseItems);
+        }
+    }
     let link_targets = archive.link_targets();
     for (index, member) in archive.members().iter().enumerate() {
         let is_encrypted = member.encryption() != Encryption::None
@@ -997,7 +1002,7 @@ impl Read for MemberRead<'_, '_> {
 struct Staging {
     path: PathBuf,
     /// The device and inode of the file this edit created.
-    identity: Option<(u64, u64)>,
+    identity: (u64, u64),
 }
 
 impl Staging {
@@ -1011,9 +1016,13 @@ impl Staging {
         let output = gio::File::for_path(&path)
             .create(gio::FileCreateFlags::PRIVATE, Some(cancel.cancellable()))
             .map_err(|error| ArchiveError::from(error).unless_cancelled(cancel))?;
-        let identity = std::fs::symlink_metadata(&path)
-            .ok()
-            .map(|metadata| (metadata.dev(), metadata.ino()));
+        // Without its identity the file could not be told apart from
+        // another later, so the edit stops before writing anything.
+        let Some(identity) = identity_at(&path) else {
+            drop(output);
+            let _ = std::fs::remove_file(&path);
+            return Err(ArchiveError::ArchiveChangedDuringEdit);
+        };
         Ok((Self { path, identity }, output))
     }
 
@@ -1025,7 +1034,7 @@ impl Staging {
             .kernel_flags(OFlags::NOFOLLOW | OFlags::NONBLOCK)
             .open(&self.path)?;
         let metadata = file.metadata()?;
-        if Some((metadata.dev(), metadata.ino())) != self.identity {
+        if (metadata.dev(), metadata.ino()) != self.identity {
             return Err(ArchiveError::ArchiveChangedDuringEdit);
         }
         Ok(file)
@@ -1046,7 +1055,7 @@ impl Staging {
     fn discard(&self, cause: ArchiveError) -> ArchiveError {
         match std::fs::symlink_metadata(&self.path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return cause,
-            Ok(metadata) if Some((metadata.dev(), metadata.ino())) != self.identity => return cause,
+            Ok(metadata) if (metadata.dev(), metadata.ino()) != self.identity => return cause,
             _ => {}
         }
         match std::fs::remove_file(&self.path) {
@@ -1072,10 +1081,17 @@ fn publish(staging: &Staging, path: &Path, original: Fingerprint) -> Result<Opti
                 .ok()
                 .filter(|metadata| metadata.file_type().is_file())
                 .map(|metadata| Fingerprint::of(&metadata));
-            if !previous.is_some_and(|previous| previous.is_same(&original)) {
+            let is_previous_original = previous.is_some_and(|previous| previous.is_same(&original));
+            let is_new_archive = identity_at(path) == Some(staging.identity);
+            if !is_previous_original || !is_new_archive {
                 // Another program's change goes back under its name.
-                renameat_with(CWD, &staging.path, CWD, path, RenameFlags::EXCHANGE)
-                    .map_err(io::Error::from)?;
+                if let Err(error) = renameat_with(CWD, &staging.path, CWD, path, RenameFlags::EXCHANGE) {
+                    return Err(ArchiveError::ArchiveLeftBehind {
+                        cause: Box::new(ArchiveError::ArchiveChangedDuringEdit),
+                        staging_uri: file_uri(&staging.path),
+                        cleanup: io::Error::from(error).into(),
+                    });
+                }
                 return Err(staging.discard(ArchiveError::ArchiveChangedDuringEdit));
             }
             match std::fs::remove_file(&staging.path) {
@@ -1087,7 +1103,8 @@ fn publish(staging: &Staging, path: &Path, original: Fingerprint) -> Result<Opti
         // just before the rename replaces it.
         Err(error) if is_unsupported(error) => {
             let current = Fingerprint::at(path);
-            if !current.is_ok_and(|current| current.is_same(&original)) {
+            let is_ours = identity_at(&staging.path) == Some(staging.identity);
+            if !is_ours || !current.is_ok_and(|current| current.is_same(&original)) {
                 return Err(staging.discard(ArchiveError::ArchiveChangedDuringEdit));
             }
             std::fs::rename(&staging.path, path).map_err(|error| staging.discard(error.into()))?;
@@ -1095,6 +1112,13 @@ fn publish(staging: &Staging, path: &Path, original: Fingerprint) -> Result<Opti
         }
         Err(error) => Err(staging.discard(io::Error::from(error).into())),
     }
+}
+
+/// The device and inode of the item at `path`, never following a link.
+fn identity_at(path: &Path) -> Option<(u64, u64)> {
+    std::fs::symlink_metadata(path)
+        .ok()
+        .map(|metadata| (metadata.dev(), metadata.ino()))
 }
 
 /// Whether a rename failed only because the file system cannot exchange.

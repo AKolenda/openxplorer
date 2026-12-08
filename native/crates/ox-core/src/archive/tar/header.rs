@@ -104,11 +104,15 @@ pub(super) struct PaxRecords {
     pub(super) size: Option<u64>,
     /// A link's target (`linkpath`).
     pub(super) link: Option<String>,
+    /// The member is a sparse file (`GNU.sparse.*` or `SCHILY.sparse.*`):
+    /// its stored data is a map and the regions it lists, not the file.
+    pub(super) is_sparse: bool,
 }
 
 /// The `path`, `size` and `linkpath` of a pax record set.
 pub(super) fn pax_records(records: &[u8]) -> PaxRecords {
     let (mut path, mut size, mut link) = (None, None, None);
+    let mut is_sparse = false;
     let mut rest = records;
     while let Some(space) = rest.iter().position(|&byte| byte == b' ') {
         let Some(length) = std::str::from_utf8(&rest[..space])
@@ -121,6 +125,7 @@ pub(super) fn pax_records(records: &[u8]) -> PaxRecords {
             break;
         }
         let record = &rest[space + 1..length - 1];
+        is_sparse |= record.starts_with(b"GNU.sparse.") || record.starts_with(b"SCHILY.sparse.");
         if let Some(value) = record.strip_prefix(b"path=") {
             path = Some(String::from_utf8_lossy(value).into_owned());
         } else if let Some(value) = record.strip_prefix(b"linkpath=") {
@@ -132,7 +137,12 @@ pub(super) fn pax_records(records: &[u8]) -> PaxRecords {
         }
         rest = &rest[length..];
     }
-    PaxRecords { path, size, link }
+    PaxRecords {
+        path,
+        size,
+        link,
+        is_sparse,
+    }
 }
 
 /// A NUL-terminated field as text.
@@ -206,6 +216,7 @@ mod tests {
                 path: Some("a/very/long/name.txt".to_owned()),
                 size: Some(99_999_999),
                 link: Some("../lib/x.so".to_owned()),
+                is_sparse: false,
             }
         );
     }

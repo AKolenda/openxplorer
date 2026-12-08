@@ -156,6 +156,9 @@ pub(crate) struct TarArchive {
     /// Each member's modification time as its header records it, in
     /// seconds since the Unix epoch, which an edited archive keeps.
     modified_seconds: Vec<u64>,
+    /// Some member is a pax sparse file, whose stored data is not the
+    /// file itself, so an edited archive could not keep it.
+    has_sparse_members: bool,
     /// The decompressed stream and how far it has been read.
     reader: Box<dyn Read>,
     position: u64,
@@ -196,6 +199,7 @@ impl TarArchive {
             link_targets: HashMap::new(),
             data_offsets: Vec::new(),
             modified_seconds: Vec::new(),
+            has_sparse_members: false,
             reader,
             position: 0,
             cancel: cancel.clone(),
@@ -213,6 +217,11 @@ impl TarArchive {
     /// The targets of the symbolic links among the members, by index.
     pub(crate) fn link_targets(&self) -> &HashMap<usize, String> {
         &self.link_targets
+    }
+
+    /// Whether some member is a pax sparse file.
+    pub(crate) fn has_sparse_members(&self) -> bool {
+        self.has_sparse_members
     }
 
     /// How the archive is compressed.
@@ -337,6 +346,7 @@ impl TarArchive {
                         long_name = records.path.or(long_name);
                         long_link = records.link.or(long_link);
                         pax_size = records.size;
+                        self.has_sparse_members |= records.is_sparse;
                     }
                     continue;
                 }

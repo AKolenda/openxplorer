@@ -433,4 +433,25 @@ fn a_tars_links_are_kept_and_its_special_files_refuse_the_edit() {
         Err(ArchiveError::EditWouldLoseItems)
     );
     assert_eq!(fs::read(&special).unwrap(), before);
+
+    // A pax sparse file stores a map and data regions, not the file.
+    let sparse = root.path().join("Sparse.tar");
+    let pax: &[u8] = b"22 GNU.sparse.major=1\n";
+    let entries: [(&str, u8, &[u8]); 2] = [
+        ("PaxHeader", b'x', pax),
+        ("GNUSparseFile.0/disk.img", b'0', b"map"),
+    ];
+    fs::write(&sparse, crate::archive::tar::tests::tar_of(&entries)).unwrap();
+    let before = fs::read(&sparse).unwrap();
+    assert_eq!(
+        edit(
+            &sparse,
+            &ArchiveEdit::CreateFolder {
+                folder: String::new(),
+                name: "Docs".to_owned(),
+            },
+        ),
+        Err(ArchiveError::EditWouldLoseItems)
+    );
+    assert_eq!(fs::read(&sparse).unwrap(), before);
 }
