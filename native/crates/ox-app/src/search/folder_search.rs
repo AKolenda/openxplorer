@@ -109,7 +109,12 @@ impl FolderSearch {
     /// Settings' "Colour tags" makes `tag:red` a colour tag or a word, and
     /// takes the Tag option off while colour tags are off.
     pub(crate) fn read_query_again(&mut self) {
-        self.typed = TypedQuery::parse(&self.query);
+        let typed = TypedQuery::parse(&self.query);
+        if typed != self.typed {
+            // Another search now: the rows found for the old one go.
+            self.results = None;
+            self.typed = typed;
+        }
         if !ox_core::tags::enabled() {
             self.facets.tag = None;
         }
