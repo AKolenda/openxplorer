@@ -739,14 +739,7 @@ fn rename_bulk_blocking(
                     renamed_uri: done.uri,
                 });
             } else {
-                give_back_name(
-                    &item,
-                    &mut steps,
-                    context,
-                    &mut questions,
-                    &mut outcome.result,
-                    count,
-                );
+                give_back_name(&item, &mut steps, context, &mut questions, &mut outcome.result);
                 if outcome.result.cancelled {
                     break 'batch;
                 }
@@ -783,14 +776,7 @@ fn rename_bulk_blocking(
     }
     // Cancelled: an item still under a staging name gets its own back.
     for item in &pending {
-        give_back_name(
-            item,
-            &mut steps,
-            context,
-            &mut questions,
-            &mut outcome.result,
-            count,
-        );
+        give_back_name(item, &mut steps, context, &mut questions, &mut outcome.result);
     }
     if !steps.is_empty() {
         outcome.undo = Some(UndoRecord::BatchRename { items: steps });
@@ -818,7 +804,6 @@ fn give_back_name(
     context: &OperationContext,
     questions: &mut ItemQuestions,
     result: &mut TransferResult,
-    count: usize,
 ) {
     if item.name == item.original_name {
         return;
@@ -833,19 +818,20 @@ fn give_back_name(
         Err(error) => {
             let kept = gio::File::for_uri(&item.uri).parse_name().to_string();
             let message = crate::i18n::format_message(
-                "{name}: It was left as {kept}, as its name was taken: {reason} Undo or rename it by hand.",
-                &[
-                    ("name", &item.original_name),
-                    ("kept", &kept),
-                    ("reason", &error.to_string()),
-                ],
+                "It was left as {kept}, as its name was taken: {reason} Undo or rename it by hand.",
+                &[("kept", &kept), ("reason", &error.to_string())],
             );
-            questions.tell(
-                result,
-                asked_item(item, count),
-                &OpsError::failed(message.clone()),
-            );
-            result.recovery.push(message);
+            // The question describes the staged item that is left, not the
+            // item that has taken its name.
+            let asked = AskedItem {
+                name: &item.original_name,
+                uri: &item.uri,
+                more_items: false,
+            };
+            questions.tell(result, asked, &OpsError::failed(message));
+            if let Some(told) = result.errors.last().cloned() {
+                result.recovery.push(told);
+            }
         }
     }
 }
@@ -1157,7 +1143,15 @@ mod tests {
             "{:?}",
             outcome.result.recovery
         );
-        assert!(outcome.result.errors.iter().any(|error| error.contains(&kept[0])));
+        assert_eq!(
+            outcome.result.errors, outcome.result.recovery,
+            "told once, as needing recovery"
+        );
+        assert!(
+            outcome.result.recovery[0].starts_with("a.txt: It was left as "),
+            "{:?}",
+            outcome.result.recovery
+        );
         let Some(UndoRecord::BatchRename { items }) = outcome.undo else {
             panic!("Undo can still put both back");
         };
