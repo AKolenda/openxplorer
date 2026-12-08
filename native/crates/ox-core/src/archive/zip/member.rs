@@ -62,6 +62,19 @@ impl CompressionMethod {
         }
     }
 
+    /// The method's number in the ZIP specification; `None` for a 7z or
+    /// RAR member, which has none.
+    pub(crate) fn number(self) -> Option<u16> {
+        match self {
+            CompressionMethod::Stored => Some(0),
+            CompressionMethod::Deflated => Some(8),
+            CompressionMethod::Bzip2 => Some(12),
+            CompressionMethod::Lzma => Some(14),
+            CompressionMethod::Other(number) => Some(number),
+            CompressionMethod::SevenZip(_) | CompressionMethod::Rar => None,
+        }
+    }
+
     /// True for the four methods Python's `zipfile` can read.
     pub(crate) fn is_supported(self) -> bool {
         !matches!(
@@ -130,6 +143,11 @@ impl DosDateTime {
         }
     }
 
+    /// The date and time fields exactly as stored: `(date, time)`.
+    pub(crate) fn fields(self) -> (u16, u16) {
+        (self.date, self.time)
+    }
+
     /// Seconds since the Unix epoch, reading the time as local time like
     /// `datetime(*date_time).timestamp()` in `v2.0.0:desktop/archives.py`; `None`
     /// for an impossible date or time, where Python reported 0.
@@ -172,6 +190,10 @@ pub(crate) struct ZipMember {
     pub(crate) data_limit: u64,
     /// Unix mode and MS-DOS attributes.
     pub(crate) external_attributes: u32,
+    /// The central directory's "version made by": its host (the high
+    /// byte) says whether the external attributes hold a Unix mode, so a
+    /// member copied into another ZIP keeps it. 0 outside ZIPs.
+    pub(crate) version_made_by: u16,
     /// The modification time.
     pub(crate) modified: DosDateTime,
 }
@@ -274,6 +296,7 @@ mod tests {
             header_offset: 0,
             data_limit: 0,
             external_attributes,
+            version_made_by: 0,
             modified: DosDateTime { date: 0, time: 0 },
         }
     }

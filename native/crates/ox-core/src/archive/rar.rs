@@ -629,6 +629,7 @@ fn lsar_members(
             header_offset: 0,
             data_limit: 0,
             external_attributes: (file_type | permissions) << 16,
+            version_made_by: 0,
             modified: entry
                 .get("XADLastModificationDate")
                 .and_then(serde_json::Value::as_str)

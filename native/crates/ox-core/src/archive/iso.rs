@@ -584,6 +584,7 @@ fn member_of(
         header_offset: 0,
         data_limit: 0,
         external_attributes: (file_type | permissions.unwrap_or(default_mode)) << 16,
+        version_made_by: 0,
         modified: record
             .recorded
             .map_or(DosDateTime::UNKNOWN, DosDateTime::from_unix_seconds),

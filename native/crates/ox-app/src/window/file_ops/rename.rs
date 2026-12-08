@@ -227,8 +227,37 @@ impl BrowserWindow {
 
     /// Asks for `entry`'s new name in the Rename dialog and renames it.
     async fn rename_with_dialog(&self, entry: &Entry) {
+        if ox_core::location::is_archive_location(&entry.uri) {
+            self.rename_archive_member_with_dialog(entry).await;
+            return;
+        }
         if let Some(renamed) = self.ask_and_rename(entry).await {
             self.finish_rename(renamed);
+        }
+    }
+
+    /// Asks for the new name of `entry`, a member of an archive, in the
+    /// Rename dialog, and renames it inside the archive (ARC-030).
+    async fn rename_archive_member_with_dialog(&self, entry: &Entry) {
+        let selection = name_selection(entry);
+        let folder = parent_location(&entry.uri).unwrap_or_default();
+        let request = NameRequest {
+            title: "Rename",
+            initial_name: &entry.name,
+            selection,
+            folder: &folder,
+        };
+        let renamed = ask_for_name(self, request, |name, _cancel| {
+            let uri = entry.uri.clone();
+            let window = self.downgrade();
+            async move {
+                let window = window.upgrade().ok_or_else(Self::not_renamed_message)?;
+                window.rename_archive_member(&uri, &name).await
+            }
+        })
+        .await;
+        if let Some(uri) = renamed {
+            self.reload_archive_selecting(vec![uri]);
         }
     }
 

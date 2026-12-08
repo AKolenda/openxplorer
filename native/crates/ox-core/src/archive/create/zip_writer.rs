@@ -63,7 +63,7 @@ const CHUNK_BYTES: usize = 64 * 1024;
 
 /// An MS-DOS date and time, as ZIP headers store them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct DosTime {
+pub(in crate::archive) struct DosTime {
     /// `(year - 1980) << 9 | month << 5 | day`.
     pub date: u16,
     /// `hour << 11 | minute << 5 | second / 2`.
@@ -72,14 +72,14 @@ pub(super) struct DosTime {
 
 impl DosTime {
     /// 1 January 1980, the earliest time a ZIP can store.
-    pub(super) const EARLIEST: DosTime = DosTime {
+    pub(in crate::archive) const EARLIEST: DosTime = DosTime {
         date: (1 << 5) | 1,
         time: 0,
     };
 
     /// The local time `unix_seconds`, or [`Self::EARLIEST`] for a time a
     /// ZIP cannot store.
-    pub(super) fn from_unix_seconds(unix_seconds: Option<u64>) -> Self {
+    pub(in crate::archive) fn from_unix_seconds(unix_seconds: Option<u64>) -> Self {
         let local = unix_seconds
             .and_then(|seconds| i64::try_from(seconds).ok())
             .and_then(|seconds| glib::DateTime::from_unix_local(seconds).ok());
@@ -105,6 +105,11 @@ impl DosTime {
 #[derive(Debug)]
 struct CentralRecord {
     name: String,
+    /// The version and host that made it, which say how its external
+    /// attributes are read.
+    version_made_by: u16,
+    /// The version needed to extract it, before ZIP64 raises it.
+    version_needed: u16,
     flags: u16,
     method: u16,
     modified: DosTime,
@@ -115,8 +120,38 @@ struct CentralRecord {
     local_header_offset: u64,
 }
 
+/// The general purpose flags a copied member keeps: bits 1 and 2, which
+/// describe how its data was compressed.
+const RAW_KEPT_FLAGS: u16 = 0b0110;
+
+/// A member copied unchanged from another ZIP ([`ZipWriter::add_raw`]).
+#[derive(Debug, Clone)]
+pub(in crate::archive) struct RawMember {
+    /// Its name, which may differ from the one it had.
+    pub(in crate::archive) name: String,
+    /// The general purpose flags it had.
+    pub(in crate::archive) flags: u16,
+    /// Its compression method's number.
+    pub(in crate::archive) method: u16,
+    /// The version needed to extract it.
+    pub(in crate::archive) version_needed: u16,
+    /// Its modification time, as stored.
+    pub(in crate::archive) modified: DosTime,
+    /// The CRC-32 of its uncompressed data.
+    pub(in crate::archive) crc: u32,
+    /// The size of its data as stored.
+    pub(in crate::archive) compressed_size: u64,
+    /// The size of its data uncompressed.
+    pub(in crate::archive) size: u64,
+    /// Its Unix mode and MS-DOS attributes.
+    pub(in crate::archive) external_attributes: u32,
+    /// The version and host that made it, which say how its external
+    /// attributes are read: a Windows-made member keeps MS-DOS ones.
+    pub(in crate::archive) version_made_by: u16,
+}
+
 /// Writes one ZIP archive to `W`, entry by entry.
-pub(super) struct ZipWriter<W: Write> {
+pub(in crate::archive) struct ZipWriter<W: Write> {
     output: CountingWriter<W>,
     central: Vec<CentralRecord>,
     /// The deflate level, 1 (faster) to 9 (smaller).
@@ -128,7 +163,7 @@ pub(super) struct ZipWriter<W: Write> {
 
 impl<W: Write> ZipWriter<W> {
     /// A writer at the start of an empty archive.
-    pub(super) fn new(output: W) -> Self {
+    pub(in crate::archive) fn new(output: W) -> Self {
         Self {
             output: CountingWriter {
                 inner: output,
@@ -154,7 +189,7 @@ impl<W: Write> ZipWriter<W> {
     }
 
     /// The same writer deflating at `level`, 1 (faster) to 9 (smaller).
-    pub(super) fn with_level(mut self, level: u32) -> Self {
+    pub(in crate::archive) fn with_level(mut self, level: u32) -> Self {
         self.level = Compression::new(level.clamp(1, 9));
         self
     }
@@ -165,9 +200,15 @@ impl<W: Write> ZipWriter<W> {
     ///
     /// [`ArchiveError::TooLargeToCompress`] for a name over 65,535 bytes,
     /// or the output's error.
-    pub(super) fn add_folder(&mut self, name: &str, modified: DosTime) -> Result<(), ArchiveError> {
+    pub(in crate::archive) fn add_folder(
+        &mut self,
+        name: &str,
+        modified: DosTime,
+    ) -> Result<(), ArchiveError> {
         let record = CentralRecord {
             name: name.to_owned(),
+            version_made_by: VERSION_MADE_BY,
+            version_needed: VERSION_NEEDED,
             flags: FOLDER_FLAGS,
             method: STORED,
             modified,
@@ -193,7 +234,7 @@ impl<W: Write> ZipWriter<W> {
     /// [`ArchiveError::TooLargeToCompress`] for a name over 65,535 bytes or
     /// a file that grew past 4 GiB after it was planned smaller, or the
     /// error of reading `content` or writing the output.
-    pub(super) fn add_file(
+    pub(in crate::archive) fn add_file(
         &mut self,
         name: &str,
         (modified, expected_size): (DosTime, u64),
@@ -203,6 +244,8 @@ impl<W: Write> ZipWriter<W> {
     ) -> Result<(), ArchiveError> {
         let mut record = CentralRecord {
             name: name.to_owned(),
+            version_made_by: VERSION_MADE_BY,
+            version_needed: VERSION_NEEDED,
             flags: FILE_FLAGS,
             method: DEFLATED,
             modified,
@@ -229,6 +272,108 @@ impl<W: Write> ZipWriter<W> {
         Ok(())
     }
 
+    /// Adds a member copied unchanged from another ZIP: `data` yields its
+    /// `raw.compressed_size` bytes exactly as stored, which are written
+    /// without being decompressed or compressed again, so the member keeps
+    /// its method, data and CRC-32. Its local header holds the CRC and
+    /// sizes, so no data descriptor follows. `progress` hears the bytes
+    /// copied after each chunk.
+    ///
+    /// # Errors
+    ///
+    /// [`ArchiveError::TruncatedMember`] when `data` ends early,
+    /// [`ArchiveError::TooLargeToCompress`] for a name over 65,535 bytes,
+    /// [`ArchiveError::Cancelled`], or the error of reading or writing.
+    pub(in crate::archive) fn add_raw(
+        &mut self,
+        raw: &RawMember,
+        data: &mut dyn Read,
+        cancel: &Cancellation,
+        progress: &mut dyn FnMut(u64),
+    ) -> Result<(), ArchiveError> {
+        let record = CentralRecord {
+            name: raw.name.clone(),
+            version_made_by: raw.version_made_by,
+            version_needed: raw.version_needed.max(VERSION_NEEDED),
+            // Bits 1 and 2 describe the compressed data and stay; the
+            // sizes are now in the local header and the name is UTF-8.
+            flags: (raw.flags & RAW_KEPT_FLAGS) | FOLDER_FLAGS,
+            method: raw.method,
+            modified: raw.modified,
+            crc: raw.crc,
+            compressed_size: raw.compressed_size,
+            size: raw.size,
+            external_attributes: raw.external_attributes,
+            local_header_offset: self.output.written,
+        };
+        self.write_raw_local_header(&record)?;
+        let mut buffer = vec![0u8; CHUNK_BYTES];
+        let mut copied = 0u64;
+        while copied < record.compressed_size {
+            cancel.check()?;
+            let wanted = usize::try_from((record.compressed_size - copied).min(CHUNK_BYTES as u64))
+                .unwrap_or(CHUNK_BYTES);
+            let count = read_some(data, &mut buffer[..wanted])?;
+            if count == 0 {
+                return Err(ArchiveError::TruncatedMember);
+            }
+            self.output.write_all(&buffer[..count])?;
+            copied += count as u64;
+            progress(copied);
+        }
+        self.central.push(record);
+        Ok(())
+    }
+
+    /// The local header of a copied member, with its CRC and sizes; sizes
+    /// past the ZIP64 threshold go into a ZIP64 extra field.
+    fn write_raw_local_header(&mut self, record: &CentralRecord) -> Result<(), ArchiveError> {
+        let name_length = name_length(&record.name)?;
+        let is_zip64 = self.needs_zip64(record.size) || self.needs_zip64(record.compressed_size);
+        let mut header = Vec::with_capacity(50 + record.name.len());
+        push_u32(&mut header, LOCAL_HEADER_SIGNATURE);
+        push_u16(
+            &mut header,
+            if is_zip64 {
+                record.version_needed.max(ZIP64_VERSION_NEEDED)
+            } else {
+                record.version_needed
+            },
+        );
+        push_u16(&mut header, record.flags);
+        push_u16(&mut header, record.method);
+        push_u16(&mut header, record.modified.time);
+        push_u16(&mut header, record.modified.date);
+        push_u32(&mut header, record.crc);
+        push_u32(
+            &mut header,
+            if is_zip64 {
+                MARKER_32
+            } else {
+                fits_in_u32(record.compressed_size)?
+            },
+        );
+        push_u32(
+            &mut header,
+            if is_zip64 {
+                MARKER_32
+            } else {
+                fits_in_u32(record.size)?
+            },
+        );
+        push_u16(&mut header, name_length);
+        push_u16(&mut header, if is_zip64 { 20 } else { 0 });
+        header.extend_from_slice(record.name.as_bytes());
+        if is_zip64 {
+            push_u16(&mut header, ZIP64_EXTRA_ID);
+            push_u16(&mut header, 16);
+            push_u64(&mut header, record.size);
+            push_u64(&mut header, record.compressed_size);
+        }
+        self.output.write_all(&header)?;
+        Ok(())
+    }
+
     /// Writes the central directory and its end records, and returns the
     /// output.
     ///
@@ -236,7 +381,7 @@ impl<W: Write> ZipWriter<W> {
     ///
     /// [`ArchiveError::TooLargeToCompress`] for a name over 65,535 bytes,
     /// or the output's error.
-    pub(super) fn finish(mut self) -> Result<W, ArchiveError> {
+    pub(in crate::archive) fn finish(mut self) -> Result<W, ArchiveError> {
         let entry_count = self.central.len() as u64;
         let directory_offset = self.output.written;
         let records = std::mem::take(&mut self.central);
@@ -346,9 +491,9 @@ impl<W: Write> ZipWriter<W> {
         push_u16(
             &mut header,
             if is_zip64 {
-                ZIP64_VERSION_NEEDED
+                record.version_needed.max(ZIP64_VERSION_NEEDED)
             } else {
-                VERSION_NEEDED
+                record.version_needed
             },
         );
         push_u16(&mut header, record.flags);
@@ -408,13 +553,13 @@ impl<W: Write> ZipWriter<W> {
             zip64_extra.extend_from_slice(&extra);
         }
         let version_needed = if zip64_extra.is_empty() {
-            VERSION_NEEDED
+            record.version_needed
         } else {
-            ZIP64_VERSION_NEEDED
+            record.version_needed.max(ZIP64_VERSION_NEEDED)
         };
         let mut header = Vec::with_capacity(46 + record.name.len() + zip64_extra.len());
         push_u32(&mut header, CENTRAL_HEADER_SIGNATURE);
-        push_u16(&mut header, VERSION_MADE_BY);
+        push_u16(&mut header, record.version_made_by);
         push_u16(&mut header, version_needed);
         push_u16(&mut header, record.flags);
         push_u16(&mut header, record.method);

@@ -92,6 +92,22 @@ impl BrowserWindow {
         let Some(destination_folder) = into.or_else(|| self.current_uri()) else {
             return;
         };
+        // Inside an archive the items are copied into it (ARC-030).
+        if crate::window::archive_edit::is_editable_archive_folder(&destination_folder) {
+            match content {
+                ClipboardContent::Files(files) => {
+                    self.add_to_archive(files.uris().to_vec(), &destination_folder)
+                        .await;
+                }
+                ClipboardContent::Image(_) | ClipboardContent::TooLarge => {
+                    self.show_message(ox_core::i18n::gettext_static(
+                        "Only files and folders can be pasted into an archive.",
+                    ));
+                }
+                ClipboardContent::Nothing => {}
+            }
+            return;
+        }
         self.paste_content(content, destination_folder).await;
     }
 

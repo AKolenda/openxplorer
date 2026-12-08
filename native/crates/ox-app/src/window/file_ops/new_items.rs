@@ -103,6 +103,11 @@ impl BrowserWindow {
         if !self.allows(FileCommand::New) {
             return;
         }
+        // Inside an archive the folder is added to it (ARC-030).
+        if let Some(inside) = self.shown_editable_archive() {
+            self.create_archive_folder(inside).await;
+            return;
+        }
         let Some(folder) = self.current_uri() else {
             return;
         };

@@ -43,6 +43,10 @@ pub(super) fn fixture_with_zip() -> Fixture {
     ZipCompressor::new()
         .compress(&request, &Cancellation::new())
         .expect("the fixture ZIP is written");
+    // Read-only on disk, so the app browses it without changing it
+    // (ARC-026); a writable one takes changes (ARC-030).
+    let read_only = std::os::unix::fs::PermissionsExt::from_mode(0o444);
+    fs::set_permissions(fixture.path("Bundle.zip"), read_only).expect("the fixture ZIP is read-only");
     fixture
 }
 
@@ -246,6 +250,15 @@ fn extract_all_unpacks_into_a_new_folder_and_shows_it() {
     super::file_ops_support::assert_ended_without_a_message(&test);
 }
 
+/// Replaces the read-only fixture ZIP at `path` with `bytes`, read-only
+/// again.
+fn rewrite_read_only(path: &Path, bytes: &[u8]) {
+    fs::remove_file(path).expect("the ZIP removed");
+    fs::write(path, bytes).expect("the ZIP rewritten");
+    let read_only = std::os::unix::fs::PermissionsExt::from_mode(0o444);
+    fs::set_permissions(path, read_only).expect("the ZIP is read-only");
+}
+
 /// Marks every member of the ZIP at `path` as encrypted, in its local
 /// header and in the central directory (general purpose flag bit 0).
 pub(super) fn mark_encrypted(path: &Path) {
@@ -258,7 +271,7 @@ pub(super) fn mark_encrypted(path: &Path) {
         };
         bytes[flags] |= 1;
     }
-    fs::write(path, bytes).expect("the ZIP rewritten");
+    rewrite_read_only(path, &bytes);
 }
 
 /// Marks every member of the ZIP at `path` as AES-encrypted (method 99 of
@@ -274,7 +287,7 @@ fn mark_aes_encrypted(path: &Path) {
         bytes[flags] |= 1;
         bytes[flags + 2..flags + 4].copy_from_slice(&99u16.to_le_bytes());
     }
-    fs::write(path, bytes).expect("the ZIP rewritten");
+    rewrite_read_only(path, &bytes);
 }
 
 /// An AES-encrypted ZIP, which the app cannot decrypt, says so under the

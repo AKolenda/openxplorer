@@ -1473,9 +1473,20 @@ fn open_with_application(application: &ApplicationChoice) -> MenuItem {
 /// Open (in bold, from [`classic_look`]); Cut and Copy, with the app's
 /// Copy as path; Delete; the app's Extract all…; Properties. The app
 /// reads a ZIP without changing it, so its Cut and Delete actions are off
-/// there and the rows show grayed (ARC-026).
-pub(crate) fn zip_item_menu() -> Vec<MenuEntry> {
-    vec![
+/// there and the rows show grayed (ARC-026). In an archive the app can
+/// change (`editable`), Delete removes the items and Rename follows it,
+/// as in Windows' zipped folder (ARC-030).
+pub(crate) fn zip_item_menu(editable: bool) -> Vec<MenuEntry> {
+    let rename = editable.then(|| {
+        item(
+            ox_core::i18n::gettext_static("Rename"),
+            Icon::Rename,
+            WindowAction::Rename,
+        )
+        .with_shortcut("F2")
+        .into()
+    });
+    let mut entries = vec![
         item(
             ox_core::i18n::gettext_static("Open"),
             Icon::Open,
@@ -1503,6 +1514,9 @@ pub(crate) fn zip_item_menu() -> Vec<MenuEntry> {
         )
         .with_shortcut("Delete")
         .into(),
+    ];
+    entries.extend(rename);
+    entries.extend([
         MenuEntry::Divider,
         item(
             ox_core::i18n::gettext_static("Extract all…"),
@@ -1512,6 +1526,28 @@ pub(crate) fn zip_item_menu() -> Vec<MenuEntry> {
         .into(),
         MenuEntry::Divider,
         properties_item(),
+    ]);
+    entries
+}
+
+/// The rows an archive the app can change adds to its blank space's
+/// menus: Paste, and New folder (ARC-030).
+fn archive_adding_items() -> Vec<MenuEntry> {
+    vec![
+        item(
+            ox_core::i18n::gettext_static("Paste"),
+            Icon::ClipboardPaste,
+            WindowAction::Paste,
+        )
+        .with_shortcut("Ctrl+V")
+        .into(),
+        item(
+            ox_core::i18n::gettext_static("New folder"),
+            Icon::FolderAdd,
+            WindowAction::NewFolder,
+        )
+        .with_shortcut("Ctrl+Shift+N")
+        .into(),
     ]
 }
 
@@ -1569,7 +1605,11 @@ fn grouped(groups: Vec<Vec<MenuEntry>>) -> Vec<MenuEntry> {
 /// Windows 11's (build 26200): View, Sort by, Group by (and the app's
 /// Refresh); Extract all… and Undo while it can run; "Show more options",
 /// which opens [`zip_background_menu`].
-pub(crate) fn compact_zip_background_menu(steps: &UndoRedo, submenus: BackgroundSubmenus) -> Vec<MenuEntry> {
+pub(crate) fn compact_zip_background_menu(
+    steps: &UndoRedo,
+    submenus: BackgroundSubmenus,
+    editable: bool,
+) -> Vec<MenuEntry> {
     let [view, sort, group, _] = background_submenu_items(submenus);
     let extract = item(
         ox_core::i18n::gettext_static("Extract all…"),
@@ -1583,11 +1623,12 @@ pub(crate) fn compact_zip_background_menu(steps: &UndoRedo, submenus: Background
     };
     let mut second = vec![extract];
     second.extend(undo.rows());
-    grouped(vec![
-        vec![view, sort, group, refresh_item()],
-        second,
-        vec![show_more_options_item()],
-    ])
+    let mut groups = vec![vec![view, sort, group, refresh_item()]];
+    if editable {
+        groups.push(archive_adding_items());
+    }
+    groups.extend([second, vec![show_more_options_item()]]);
+    grouped(groups)
 }
 
 /// The menu of a page's blank space, as Windows 11 lists it (build
@@ -1716,9 +1757,10 @@ pub(crate) fn compact_recycle_bin_background_menu(
 }
 
 /// The menu of blank space inside a ZIP opened like a folder: Extract
-/// all and Refresh (ARC-026).
-pub(crate) fn zip_background_menu() -> Vec<MenuEntry> {
-    vec![
+/// all and Refresh (ARC-026), then Paste and New folder in an archive the
+/// app can change (ARC-030).
+pub(crate) fn zip_background_menu(editable: bool) -> Vec<MenuEntry> {
+    let mut entries = vec![
         item(
             ox_core::i18n::gettext_static("Extract all…"),
             Icon::ExtractAll,
@@ -1732,7 +1774,12 @@ pub(crate) fn zip_background_menu() -> Vec<MenuEntry> {
         )
         .with_shortcut("F5")
         .into(),
-    ]
+    ];
+    if editable {
+        entries.push(MenuEntry::Divider);
+        entries.extend(archive_adding_items());
+    }
+    entries
 }
 
 /// The classic menu of items in the Recycle Bin, as Windows' (OPS-040):
