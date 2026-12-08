@@ -19,7 +19,8 @@
 //! [`TreeLimits::max_nodes`] nodes, later folders keep only their totals
 //! ([`DiskUsageNode::pruned`]).
 
-use std::collections::HashSet;
+use std::cmp::{Ordering, Reverse};
+use std::collections::{BinaryHeap, HashSet};
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
@@ -288,6 +289,93 @@ impl<'a> DiskUsageScan<'a> {
     }
 }
 
+/// A folder's contents as they are listed: its subfolders, still to
+/// measure, its biggest files so far, and the smaller files folded into a
+/// running total, so a folder of millions of files holds no more than
+/// `cap` of them at a time.
+struct Listing {
+    subfolders: Vec<DiskUsageNode>,
+    /// The biggest files so far, the smallest on top, at most `cap`.
+    biggest: BinaryHeap<Reverse<BySize>>,
+    cap: usize,
+    /// The files not among the biggest.
+    folded: Folded,
+    /// Every counted file's bytes, and how many there are.
+    file_bytes: u64,
+    file_count: u64,
+    /// Items taken from the listing.
+    taken: u64,
+    /// Something listed was left out or could not be read.
+    partial: bool,
+}
+
+impl Listing {
+    fn new(cap: usize) -> Self {
+        Self {
+            subfolders: Vec::new(),
+            biggest: BinaryHeap::with_capacity(cap.saturating_add(1).min(1024)),
+            cap,
+            folded: Folded::default(),
+            file_bytes: 0,
+            file_count: 0,
+            taken: 0,
+            partial: false,
+        }
+    }
+
+    /// Counts a file, keeping it while it is among the `cap` biggest.
+    fn add_file(&mut self, file: DiskUsageNode) {
+        self.file_bytes = self.file_bytes.saturating_add(file.bytes);
+        self.file_count += 1;
+        self.biggest.push(Reverse(BySize(file)));
+        if self.biggest.len() > self.cap {
+            if let Some(Reverse(BySize(smallest))) = self.biggest.pop() {
+                self.folded.add(smallest.bytes);
+            }
+        }
+    }
+}
+
+/// Files folded into one "other files" node.
+#[derive(Debug, Clone, Copy, Default)]
+struct Folded {
+    bytes: u64,
+    count: u64,
+}
+
+impl Folded {
+    fn add(&mut self, bytes: u64) {
+        self.bytes = self.bytes.saturating_add(bytes);
+        self.count += 1;
+    }
+}
+
+/// A file node ordered by its size, then its name.
+struct BySize(DiskUsageNode);
+
+impl PartialEq for BySize {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for BySize {}
+
+impl PartialOrd for BySize {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for BySize {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0
+            .bytes
+            .cmp(&other.0.bytes)
+            .then_with(|| other.0.name.cmp(&self.0.name))
+    }
+}
+
 /// How a regular file counts in a disk-usage scan.
 enum FileCount {
     /// Its node, with its bytes.
@@ -326,45 +414,33 @@ impl TreeWalk<'_> {
     /// mark the folder partial. When `keep` is false the folder is
     /// totalled without keeping its contents as nodes.
     fn measure(&mut self, folder: &mut DiskUsageNode, depth: usize, keep: bool) -> Result<(), EntryError> {
-        let mut listed = Vec::new();
+        // A folder past the node bound keeps no files of its own.
+        let mut listing = Listing::new(if keep { self.limits.max_files_per_folder } else { 0 });
         let provider = self.provider;
         let cancel = self.cancel;
         let outcome =
-            provider.visit_children(&folder.uri, cancel, &mut |entry| self.take(entry, &mut listed));
+            provider.visit_children(&folder.uri, cancel, &mut |entry| self.take(&entry, &mut listing));
         if let Err(error) = outcome {
             if cancel.is_cancelled() {
                 self.status = ScanStatus::Cancelled;
-            } else if depth == 0 && listed.is_empty() {
+            } else if depth == 0 && listing.taken == 0 {
                 return Err(error);
             } else {
                 self.errors += 1;
             }
             folder.partial = true;
         }
-        let mut files = Vec::new();
-        let mut subfolders = Vec::new();
-        for entry in listed {
-            match entry.kind {
-                SizeEntryKind::Unreadable => {
-                    self.errors += 1;
-                    folder.partial = true;
-                }
-                SizeEntryKind::Folder if self.is_excluded_folder(&entry) => {
-                    self.skipped += 1;
-                    folder.partial = true;
-                }
-                SizeEntryKind::Folder => subfolders.push(DiskUsageNode::folder(&entry)),
-                SizeEntryKind::File => match self.file_node(&entry) {
-                    FileCount::Counted(node) => files.push(node),
-                    FileCount::AlreadyCounted => {}
-                    FileCount::UnknownSize => folder.partial = true,
-                },
-                SizeEntryKind::Symlink | SizeEntryKind::Other => {
-                    self.skipped += 1;
-                    folder.partial = true;
-                }
-            }
+        folder.partial |= listing.partial;
+        folder.bytes = folder.bytes.saturating_add(listing.file_bytes);
+        folder.items = folder.items.saturating_add(listing.file_count);
+        // The files are settled before the subfolders are walked, so their
+        // candidates are not held while the walk goes deeper.
+        if keep {
+            self.keep_files(folder, listing.biggest, listing.folded);
+        } else if listing.file_count > 0 {
+            folder.pruned = true;
         }
+        let subfolders = listing.subfolders;
         let keeps_subfolders = keep && self.nodes + subfolders.len() <= self.limits.max_nodes;
         if keeps_subfolders {
             self.nodes += subfolders.len();
@@ -395,22 +471,14 @@ impl TreeWalk<'_> {
                 folder.pruned = true;
             }
         }
-        for file in &files {
-            folder.bytes = folder.bytes.saturating_add(file.bytes);
-            folder.items = folder.items.saturating_add(1);
-        }
-        if keep {
-            self.keep_files(folder, files);
-        } else if !files.is_empty() {
-            folder.pruned = true;
-        }
         folder.sort_children();
         self.publish();
         Ok(())
     }
 
-    /// Takes one listed item, unless the scan must stop first.
-    fn take(&mut self, entry: SizeEntry, listed: &mut Vec<SizeEntry>) -> ControlFlow<()> {
+    /// Takes one listed item into `listing`, unless the scan must stop
+    /// first.
+    fn take(&mut self, entry: &SizeEntry, listing: &mut Listing) -> ControlFlow<()> {
         if self.cancel.is_cancelled() {
             self.status = ScanStatus::Cancelled;
             return ControlFlow::Break(());
@@ -420,7 +488,29 @@ impl TreeWalk<'_> {
             return ControlFlow::Break(());
         }
         self.entries += 1;
-        listed.push(entry);
+        listing.taken += 1;
+        match entry.kind {
+            SizeEntryKind::Unreadable => {
+                self.errors += 1;
+                listing.partial = true;
+            }
+            SizeEntryKind::Folder if self.is_excluded_folder(entry) => {
+                self.skipped += 1;
+                listing.partial = true;
+            }
+            SizeEntryKind::Folder => listing.subfolders.push(DiskUsageNode::folder(entry)),
+            SizeEntryKind::File => match self.file_node(entry) {
+                FileCount::Counted(node) => listing.add_file(node),
+                FileCount::AlreadyCounted => {}
+                FileCount::UnknownSize => listing.partial = true,
+            },
+            // Safety rule PROP-028: links are never followed and special
+            // files never opened.
+            SizeEntryKind::Symlink | SizeEntryKind::Other => {
+                self.skipped += 1;
+                listing.partial = true;
+            }
+        }
         ControlFlow::Continue(())
     }
 
@@ -459,25 +549,38 @@ impl TreeWalk<'_> {
         })
     }
 
-    /// Adds `files` to `folder`'s children: the biggest ones as their own
-    /// nodes, while the tree has room, and the rest as one "other files"
-    /// node.
-    fn keep_files(&mut self, folder: &mut DiskUsageNode, mut files: Vec<DiskUsageNode>) {
-        files.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    /// Adds `biggest` to `folder`'s children, biggest first, while the tree
+    /// has room, and the rest with the `folded` smaller files as one "other
+    /// files" node.
+    fn keep_files(
+        &mut self,
+        folder: &mut DiskUsageNode,
+        biggest: BinaryHeap<Reverse<BySize>>,
+        folded: Folded,
+    ) {
+        // Ascending order of `Reverse` is descending order of size.
+        let mut files: Vec<DiskUsageNode> = biggest
+            .into_sorted_vec()
+            .into_iter()
+            .map(|file| file.0 .0)
+            .collect();
         // One node stays free for the folded rest.
         let room = self.limits.max_nodes.saturating_sub(self.nodes + 1);
-        let kept = files.len().min(self.limits.max_files_per_folder).min(room);
-        let rest = files.split_off(kept);
+        let rest = files.split_off(files.len().min(room));
+        let mut folded = folded;
+        for file in &rest {
+            folded.add(file.bytes);
+        }
         self.nodes += files.len();
         folder.children.extend(files);
-        if !rest.is_empty() {
+        if folded.count > 0 {
             self.nodes += 1;
             folder.children.push(DiskUsageNode {
                 name: String::new(),
                 uri: String::new(),
                 kind: DiskUsageKind::OtherFiles,
-                bytes: rest.iter().map(|file| file.bytes).fold(0, u64::saturating_add),
-                items: rest.len() as u64,
+                bytes: folded.bytes,
+                items: folded.count,
                 children: Vec::new(),
                 partial: false,
                 pruned: false,
@@ -735,6 +838,37 @@ mod tests {
             ]
         );
         assert_eq!(tree.root.children[0].items, 3);
+    }
+
+    #[test]
+    fn a_listing_holds_no_more_than_its_cap_of_files() {
+        let mut listing = Listing::new(3);
+        for bytes in 1..=1000_u64 {
+            listing.add_file(DiskUsageNode {
+                name: format!("f{bytes}"),
+                uri: String::new(),
+                kind: DiskUsageKind::File,
+                bytes,
+                items: 1,
+                children: Vec::new(),
+                partial: false,
+                pruned: false,
+            });
+            assert!(listing.biggest.len() <= 3);
+        }
+
+        assert_eq!((listing.file_count, listing.file_bytes), (1000, 500_500));
+        assert_eq!(
+            (listing.folded.count, listing.folded.bytes),
+            (997, 500_500 - 999 - 998 - 1000)
+        );
+        let kept: Vec<u64> = listing
+            .biggest
+            .into_sorted_vec()
+            .into_iter()
+            .map(|file| file.0 .0.bytes)
+            .collect();
+        assert_eq!(kept, [1000, 999, 998]);
     }
 
     #[test]

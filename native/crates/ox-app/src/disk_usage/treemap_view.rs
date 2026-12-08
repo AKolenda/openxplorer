@@ -180,6 +180,10 @@ pub(super) fn render(
     let edge = (scale.round() as usize).max(1);
     for tile in tiles {
         let (x0, y0, x1, y1) = to_pixels(&tile.rect);
+        // A tile too small for a whole pixel draws nothing.
+        if x0 >= x1 || y0 >= y1 {
+            continue;
+        }
         let fill = shade(palette.fill(tile.category), tile.path.len());
         fill_rect(&mut image, width, (x0, y0, x1, y1), fill);
         // A line at the right and the bottom keeps neighbours apart.
@@ -202,11 +206,17 @@ pub(super) fn render(
             continue;
         };
         let (x0, y0, x1, y1) = to_pixels(&tile.rect);
+        if x0 >= x1 || y0 >= y1 {
+            continue;
+        }
+        // The outline stays inside the tile, however thin it is.
         let band = outline.min((x1 - x0) / 2).min((y1 - y0) / 2).max(1);
-        fill_rect(&mut image, width, (x0, y0, x1, y0 + band), colour);
-        fill_rect(&mut image, width, (x0, y1.saturating_sub(band), x1, y1), colour);
-        fill_rect(&mut image, width, (x0, y0, x0 + band, y1), colour);
-        fill_rect(&mut image, width, (x1.saturating_sub(band), y0, x1, y1), colour);
+        let (right, bottom) = ((x0 + band).min(x1), (y0 + band).min(y1));
+        let (left, top) = (x1.saturating_sub(band).max(x0), y1.saturating_sub(band).max(y0));
+        fill_rect(&mut image, width, (x0, y0, x1, bottom), colour);
+        fill_rect(&mut image, width, (x0, top, x1, y1), colour);
+        fill_rect(&mut image, width, (x0, y0, right, y1), colour);
+        fill_rect(&mut image, width, (left, y0, x1, y1), colour);
     }
     image
 }
@@ -832,6 +842,35 @@ mod tests {
         assert_eq!(pixel(&image, 100, 0, 20), PALETTE.selected);
         assert_eq!(pixel(&image, 100, 51, 20), PALETTE.hover);
         assert_eq!(pixel(&image, 100, 75, 25), PALETTE.fills[7], "inside is filled");
+    }
+
+    /// An item a billion times smaller than its neighbour rounds to no
+    /// pixels at the picture's right or bottom edge; selected and hovered,
+    /// it draws nothing rather than writing past the picture.
+    #[test]
+    fn a_tile_too_thin_for_a_pixel_is_drawn_safely_when_selected() {
+        let sizes = [1_000_000_000, 1];
+        for (width, height) in [(600, 400), (400, 600)] {
+            #[expect(clippy::cast_precision_loss, reason = "small picture sizes")]
+            let bounds = Rect::new(0.0, 0.0, width as f64, height as f64);
+            let tiles: Vec<Tile> = ox_core::sizes::squarify(&sizes, bounds)
+                .into_iter()
+                .map(|placed| tile(&[placed.index], placed.rect, Category::Other))
+                .collect();
+            let marks = Marks {
+                hovered: Some(&[1]),
+                selected: Some(&[1]),
+            };
+
+            let image = render(&tiles, width, height, 1.0, &PALETTE, marks);
+
+            assert_eq!(image.len(), width * height * 4);
+            assert_eq!(
+                pixel(&image, width, 10, 10),
+                PALETTE.fills[7],
+                "the big tile is drawn"
+            );
+        }
     }
 
     #[test]
