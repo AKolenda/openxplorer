@@ -1935,7 +1935,7 @@ impl PreferencesUpdate {
         };
         let text = |key: &str| values.get(key).and_then(Value::as_str);
         let flag = |key: &str| values.get(key).and_then(Value::as_bool);
-        Ok(Self {
+        let mut update = Self {
             theme: text("theme").and_then(Theme::from_key),
             view: text("view").and_then(View::from_key),
             show_details_pane: flag("details"),
@@ -2081,7 +2081,26 @@ impl PreferencesUpdate {
             star_prompt_dismissed: flag("starPromptDismissed"),
             ask_to_make_default: flag("askToMakeDefault"),
             default_prompt_snooze_until: values.get("defaultPromptSnoozeUntil").and_then(Value::as_u64),
-        })
+        };
+        update.ask_nothing_in_earlier_windows_mode();
+        Ok(update)
+    }
+
+    /// Pure Windows mode turned on by a build without "Ask to make
+    /// `OpenXplorer` the default file explorer" remembers nothing of it:
+    /// read so, asking is off, its Windows value, and on is remembered for
+    /// when the mode is turned off, as if the mode had set it.
+    fn ask_nothing_in_earlier_windows_mode(&mut self) {
+        const KEY: &str = "askToMakeDefault";
+        if self.ask_to_make_default.is_some() {
+            return;
+        }
+        if let Some(windows_mode::WindowsModeChange::On(before)) = &mut self.windows_mode {
+            if !before.contains_key(KEY) {
+                before.insert(KEY.to_owned(), Value::Bool(true));
+                self.ask_to_make_default = Some(false);
+            }
+        }
     }
 }
 
