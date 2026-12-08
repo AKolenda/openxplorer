@@ -51,9 +51,11 @@ CALLS = (
     (re.compile(_FUNCTION + r'message_id\(\s*' + _STRING, re.DOTALL), None, 1, None),
     (re.compile(_FUNCTION + r'format_message\(\s*' + _STRING, re.DOTALL), None, 1, None),
     (re.compile(_FUNCTION + r'gettext(?:_static)?\(\s*' + _STRING, re.DOTALL), None, 1, None),
-    (re.compile(_FUNCTION + r'pgettext\(\s*' + _STRING + _GAP + _STRING, re.DOTALL), 1, 2, None),
+    (re.compile(_FUNCTION + r'pgettext(?:_static|_if_translated)?\(\s*' + _STRING + _GAP + _STRING, re.DOTALL), 1, 2, None),
     (re.compile(_FUNCTION + r'ngettext\(\s*' + _STRING + _GAP + _STRING, re.DOTALL), None, 1, 2),
 )
+# A message that is a strftime-style date pattern, such as "%B %-d, %Y".
+DATE_PATTERN = re.compile(r'[\s,./-]*(?:%[-_0^#]*[OE]?[A-Za-z][\s,./-]*)+')
 RUST_ESCAPES = {'n': '\n', 't': '\t', 'r': '\r', '0': '\0', '\\': '\\', '"': '"', "'": "'"}
 PO_ESCAPES = {'\\': '\\\\', '"': '\\"', '\n': '\\n', '\t': '\\t', '\r': '\\r'}
 
@@ -123,11 +125,13 @@ def messages_in(text: str, place: str) -> Iterator[Message]:
                 yield Message(None, message, None, [place])
 
 
-def template_properties(text: str) -> Iterator[tuple[str, str, bool, str]]:
-    """Yield only marked object properties, with exact builder IDs.
+def template_properties(text: str) -> Iterator[tuple[str, str, bool, str | None, str]]:
+    """Yield only marked object properties, with exact builder IDs and context.
 
     Runtime entry values, file labels and action identifiers are never marked.
-    XML parsing decodes message entities before catalogue lookup.
+    XML parsing decodes message entities before catalogue lookup. A
+    `context` attribute, as GtkBuilder reads it, tells apart one English
+    text that languages word differently in different places.
     """
     root = ET.fromstring(text)
     for owner in root.iter():
@@ -137,35 +141,37 @@ def template_properties(text: str) -> Iterator[tuple[str, str, bool, str]]:
             for prop in container.findall('property'):
                 if prop.get('translatable') != 'yes':
                     continue
-                if list(prop) or not prop.text or prop.get('context'):
-                    raise ValueError('Marked template properties must be plain text without context')
+                if list(prop) or not prop.text:
+                    raise ValueError('Marked template properties must be plain text')
                 identifier = '.' if owner.tag == 'template' else owner.get('id')
                 if not identifier:
                     raise ValueError('Objects with marked template text need an explicit ID')
-                yield identifier, prop.attrib['name'], accessible, prop.text
+                yield identifier, prop.attrib['name'], accessible, prop.get('context'), prop.text
 
 
-def ui_properties() -> Iterator[tuple[str, str, str, bool, str]]:
+def ui_properties() -> Iterator[tuple[str, str, str, bool, str | None, str]]:
     """Yield template messages together with their source paths."""
     for path in sorted(UI_FOLDER.glob('*.ui')):
-        for identifier, prop, accessible, message in template_properties(path.read_text(encoding='utf-8')):
-            yield path.relative_to(NATIVE).as_posix(), identifier, prop, accessible, message
+        for identifier, prop, accessible, context, message in template_properties(
+                path.read_text(encoding='utf-8')):
+            yield path.relative_to(NATIVE).as_posix(), identifier, prop, accessible, context, message
 
 
 def template_messages_source() -> str:
     """Generate the exact properties translated when a template is constructed."""
-    rows = sorted({(Path(place).name, identifier, prop, accessible, message)
-                   for place, identifier, prop, accessible, message in ui_properties()})
+    rows = sorted({(Path(place).name, identifier, prop, accessible, context or '', message)
+                   for place, identifier, prop, accessible, context, message in ui_properties()})
     lines = [
         '// SPDX-License-Identifier: AGPL-3.0-only',
         '// Written by native/tools/i18n.py extract; do not edit by hand.',
-        '// (template file, builder object ID, property, accessibility property, message id).',
+        '// (template file, builder object ID, property, accessibility property,',
+        '// message context or "" for none, message id).',
         '#[rustfmt::skip]',
-        'pub(super) const MESSAGES: &[(&str, &str, &str, bool, &str)] = &[',
+        'pub(super) const MESSAGES: &[(&str, &str, &str, bool, &str, &str)] = &[',
     ]
-    for template, identifier, prop, accessible, message in rows:
+    for template, identifier, prop, accessible, context, message in rows:
         values = [po_string(template), po_string(identifier), po_string(prop),
-                  str(accessible).lower(), po_string(message)]
+                  str(accessible).lower(), po_string(context), po_string(message)]
         lines.append('    (' + ', '.join(values) + '),')
     return '\n'.join([*lines, '];', ''])
 
@@ -195,13 +201,13 @@ def extract() -> list[Message]:
                     merged[key].places.append(place)
             else:
                 merged[key] = message
-    for place, _, _, _, message in ui_properties():
-        key = (None, message)
+    for place, _, _, _, context, message in ui_properties():
+        key = (context, message)
         if key in merged:
             if place not in merged[key].places:
                 merged[key].places.append(place)
         else:
-            merged[key] = Message(None, message, None, [place])
+            merged[key] = Message(context, message, None, [place])
     for path in sorted((NATIVE / 'packaging/data').glob('*')):
         if path.suffix != '.desktop' and not path.name.endswith('.metainfo.xml'):
             continue
@@ -222,7 +228,7 @@ def extract() -> list[Message]:
                 merged[key].places.append(place)
         else:
             merged[key] = Message(None, message, None, [place])
-    return sorted(merged.values(), key=lambda message: (message.places[0], message.msgid))
+    return sorted(merged.values(), key=lambda message: (message.places[0], message.msgid, message.context or ''))
 
 
 def po_string(text: str) -> str:
@@ -237,6 +243,10 @@ def template_text(messages: list[Message]) -> str:
         lines = []
         if '{' in message.msgid:
             lines.append('#. Keep each {name} as it is: the app puts a value there.')
+        if DATE_PATTERN.fullmatch(message.msgid):
+            lines.append('#. A date pattern: keep each %-conversion, in your order. %B is a month inside a date,')
+            lines.append('#. %OB a month on its own, %b an abbreviated month, %A a weekday; all take their')
+            lines.append('#. names from this catalogue.')
         lines.append(f'#: {" ".join(sorted(message.places))}')
         if message.context is not None:
             lines.append(f'msgctxt {po_string(message.context)}')

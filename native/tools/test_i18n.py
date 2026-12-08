@@ -55,7 +55,7 @@ class I18nTest(unittest.TestCase):
                     <property name="text">A user's Settings filename</property>
                     </object></interface>'''
         properties = list(i18n.template_properties(source))
-        self.assertEqual(properties, [('label', 'label', False, 'Windows & tabs')])
+        self.assertEqual(properties, [('label', 'label', False, None, 'Windows & tabs')])
 
     def test_messages_are_extracted_and_a_compiled_catalogue_reads_as_gettext_reads_it(self) -> None:
         messages = list(i18n.messages_in(SOURCE, 'example.rs'))

@@ -129,6 +129,11 @@ msgstr ""
 msgid "Use this Downloads folder in Brave"
 msgstr ""
 
+#: crates/ox-app/resources/ui/command-bar.ui crates/ox-app/resources/ui/details-pane.ui
+msgctxt "details pane"
+msgid "Details"
+msgstr ""
+
 #: crates/ox-app/resources/ui/command-bar.ui
 msgid "File commands"
 msgstr ""
@@ -512,13 +517,29 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/archive_view/extract_dialog.rs
-msgid "{files} {file_word} · {folders} {folder_word} · {bytes} unpacked"
+msgid "{count} file"
+msgid_plural "{count} files"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/archive_view/extract_dialog.rs
+msgid "{count} folder"
+msgid_plural "{count} folders"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/archive_view/extract_dialog.rs
+msgid "{files} · {folders} · {bytes} unpacked"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/archive_view/extraction.rs
-msgid "Extracted {file_count} files into {name}."
-msgstr ""
+msgid "Extracted {count} file into {name}."
+msgid_plural "Extracted {count} files into {name}."
+msgstr[0] ""
+msgstr[1] ""
 
 #: crates/ox-app/src/archive_view/extraction.rs
 msgid "Extraction stopped"
@@ -1029,9 +1050,11 @@ msgid "Untracked"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/window/sidebar/entries.rs
-msgid "{count} items"
-msgstr ""
+#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/search/report.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/status_bar.rs
+msgid "{count} item"
+msgid_plural "{count} items"
+msgstr[0] ""
+msgstr[1] ""
 
 #: crates/ox-app/src/folder_view/details/select_all.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Select all"
@@ -1047,6 +1070,13 @@ msgstr ""
 
 #: crates/ox-app/src/folder_view/gallery_scrubber.rs
 msgid "Scroll up"
+msgstr ""
+
+#. A date pattern: keep each %-conversion, in your order. %B is a month inside a date,
+#. %OB a month on its own, %b an abbreviated month, %A a weekday; all take their
+#. names from this catalogue.
+#: crates/ox-app/src/folder_view/gallery_view.rs
+msgid "%OB %Y"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -1322,8 +1352,10 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/integration/brave_dialog.rs
-msgid "Brave Downloads updated for {len} profile(s)."
-msgstr ""
+msgid "Brave Downloads updated for {count} profile."
+msgid_plural "Brave Downloads updated for {count} profiles."
+msgstr[0] ""
+msgstr[1] ""
 
 #: crates/ox-app/src/integration/brave_dialog.rs
 msgid "Brave is closed. Select the profiles to update."
@@ -2280,7 +2312,8 @@ msgstr ""
 msgid "{width} x {height}"
 msgstr ""
 
-#: crates/ox-app/resources/ui/command-bar.ui crates/ox-app/resources/ui/details-pane.ui crates/ox-app/src/properties.rs crates/ox-app/src/properties/details_tab.rs crates/ox-app/src/properties/drive_tab.rs crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/empty_page.rs crates/ox-app/src/window/shortcuts_window.rs
+#: crates/ox-app/src/properties.rs crates/ox-app/src/properties/details_tab.rs
+msgctxt "properties tab"
 msgid "Details"
 msgstr ""
 
@@ -2311,6 +2344,11 @@ msgstr ""
 
 #: crates/ox-app/src/properties/drive_facts.rs
 msgid "Removable Disk"
+msgstr ""
+
+#: crates/ox-app/src/properties/drive_tab.rs
+msgctxt "drive properties button"
+msgid "Details"
 msgstr ""
 
 #: crates/ox-app/src/properties/drive_tab.rs
@@ -2353,6 +2391,31 @@ msgstr ""
 
 #: crates/ox-app/src/properties/folder_sizes.rs
 msgid "Logical file bytes"
+msgstr ""
+
+#: crates/ox-app/src/properties/folder_sizes.rs
+msgctxt "folder size scan"
+msgid "cancelled"
+msgstr ""
+
+#: crates/ox-app/src/properties/folder_sizes.rs
+msgctxt "folder size scan"
+msgid "complete"
+msgstr ""
+
+#: crates/ox-app/src/properties/folder_sizes.rs
+msgctxt "folder size scan"
+msgid "error"
+msgstr ""
+
+#: crates/ox-app/src/properties/folder_sizes.rs
+msgctxt "folder size scan"
+msgid "partial"
+msgstr ""
+
+#: crates/ox-app/src/properties/folder_sizes.rs
+msgctxt "folder size scan"
+msgid "scanning"
 msgstr ""
 
 #: crates/ox-app/src/properties/general_tab.rs
@@ -3032,6 +3095,13 @@ msgstr ""
 msgid "Snapshot layout"
 msgstr ""
 
+#. A date pattern: keep each %-conversion, in your order. %B is a month inside a date,
+#. %OB a month on its own, %b an abbreviated month, %A a weekday; all take their
+#. names from this catalogue.
+#: crates/ox-app/src/properties/version_row.rs
+msgid "%-d %b %Y"
+msgstr ""
+
 #: crates/ox-app/src/properties/version_row.rs crates/ox-core/src/grouping.rs
 msgid "A long time ago"
 msgstr ""
@@ -3180,13 +3250,6 @@ msgstr ""
 #: crates/ox-app/src/search/report.rs
 msgid "Searching…"
 msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/search/report.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/status_bar.rs
-msgid "{count} item"
-msgid_plural "{count} items"
-msgstr[0] ""
-msgstr[1] ""
 
 #: crates/ox-app/src/search/source.rs
 msgid "All cached folders"
@@ -4612,6 +4675,11 @@ msgid "Delete on a USB stick or SD card asks, then deletes for good. Off: the it
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "settings group"
+msgid "Details"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Details pane options menu"
 msgstr ""
 
@@ -5343,7 +5411,7 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/settings_page/indexed_folders/root_row.rs
-msgid "{names} names · {as_str}"
+msgid "{names} names · {updates}"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -6672,6 +6740,11 @@ msgstr ""
 msgid "Descending"
 msgstr ""
 
+#: crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/shortcuts_window.rs
+msgctxt "view"
+msgid "Details"
+msgstr ""
+
 #: crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Details pane"
 msgstr ""
@@ -7370,6 +7443,11 @@ msgstr ""
 
 #: crates/ox-app/src/window/empty_page.rs
 msgid "Create a folder or paste files here."
+msgstr ""
+
+#: crates/ox-app/src/window/empty_page.rs
+msgctxt "error"
+msgid "Details"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -9841,12 +9919,22 @@ msgstr ""
 msgid "Saved · connect on open"
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/sidebar/entries.rs
+msgid "{count} items"
+msgstr ""
+
 #: crates/ox-app/src/window/sidebar/menu.rs
 msgid "Add entry…"
 msgstr ""
 
 #: crates/ox-app/src/window/sidebar/menu.rs
 msgid "Automatic icon size"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/sidebar/menu.rs
+msgid "Hide section “{name}”"
 msgstr ""
 
 #: crates/ox-app/src/window/sidebar/menu.rs
@@ -9877,13 +9965,13 @@ msgstr ""
 msgid "Show all folders"
 msgstr ""
 
-#: crates/ox-app/src/window/sidebar/menu.rs
-msgid "Unpin from Quick access"
-msgstr ""
-
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/sidebar/menu.rs
-msgid "{verb} section “{name}”"
+msgid "Show section “{name}”"
+msgstr ""
+
+#: crates/ox-app/src/window/sidebar/menu.rs
+msgid "Unpin from Quick access"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -10734,17 +10822,27 @@ msgstr ""
 msgid "{path} is where a drive or share is mounted, so it was not deleted. Unmount it first."
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/archive/create.rs
+msgid "Compressed {name}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/archive/create.rs
+msgid "Compressing {name} ({number}/{count})"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/archive/create.rs crates/ox-core/src/archive/edit.rs
+msgid "Preparing {name}…"
+msgstr ""
+
 #: crates/ox-core/src/archive/create.rs
 msgid "The new archive could not be told apart from another item, so it was left in place."
 msgstr ""
 
 #: crates/ox-core/src/archive/create.rs
 msgid "The new archive was moved or replaced while it was written. Nothing was removed."
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/archive/edit.rs
-msgid "Preparing {name}…"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -11002,6 +11100,24 @@ msgstr ""
 msgid "“{name}” is a link, and links are only extracted into a new folder. Nothing was extracted."
 msgstr ""
 
+#: crates/ox-core/src/archive/extract.rs
+msgid "Checking the archive…"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/archive/extract.rs
+msgid "Extracted {count} file into {name}"
+msgid_plural "Extracted {count} files into {name}"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/archive/extract/unpack.rs
+msgid "Extracting {name} · {number}/{count} file"
+msgid_plural "Extracting {name} · {number}/{count} files"
+msgstr[0] ""
+msgstr[1] ""
+
 #: crates/ox-core/src/archive/zip/error.rs
 msgid "A file name in this ZIP is marked as UTF-8 but is not valid UTF-8."
 msgstr ""
@@ -11253,6 +11369,259 @@ msgstr ""
 msgid "{whole}.{fraction} {unit}"
 msgstr ""
 
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Apr"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "April"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "April"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Aug"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "August"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "August"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Dec"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "December"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "December"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Feb"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "February"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "February"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated weekday"
+msgid "Fri"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "weekday"
+msgid "Friday"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Jan"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "January"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "January"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Jul"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "July"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "July"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Jun"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "June"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "June"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Mar"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "March"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "March"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "May"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "May"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "May"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated weekday"
+msgid "Mon"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "weekday"
+msgid "Monday"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Nov"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "November"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "November"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Oct"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "October"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "October"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated weekday"
+msgid "Sat"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "weekday"
+msgid "Saturday"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Sep"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "September"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "September"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated weekday"
+msgid "Sun"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "weekday"
+msgid "Sunday"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated weekday"
+msgid "Thu"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "weekday"
+msgid "Thursday"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated weekday"
+msgid "Tue"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "weekday"
+msgid "Tuesday"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated weekday"
+msgid "Wed"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "weekday"
+msgid "Wednesday"
+msgstr ""
+
+#. A date pattern: keep each %-conversion, in your order. %B is a month inside a date,
+#. %OB a month on its own, %b an abbreviated month, %A a weekday; all take their
+#. names from this catalogue.
 #: crates/ox-core/src/format/explorer_text.rs
 msgid "%B %-d, %Y"
 msgstr ""
@@ -12876,6 +13245,65 @@ msgstr ""
 
 #: crates/ox-core/src/search/facets.rs
 msgid "This year"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgctxt "index status"
+msgid "Disabled"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgctxt "index status"
+msgid "Incomplete / offline"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgid "Incremental network checks (not push)"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgctxt "index status"
+msgid "Indexing"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgctxt "index status"
+msgid "Interrupted"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgid "Live + timed fallback"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgid "Live local events"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgctxt "index status"
+msgid "Not indexed"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgid "Not watching"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgid "Offline / incomplete checks"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgid "Paused"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgctxt "index status"
+msgid "Queued"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgctxt "index status"
+msgid "Ready"
 msgstr ""
 
 #: crates/ox-core/src/search/root.rs

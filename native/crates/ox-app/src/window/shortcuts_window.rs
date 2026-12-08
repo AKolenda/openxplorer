@@ -71,7 +71,7 @@ impl Group {
 fn describe_view(name: &str) -> Option<(Group, String)> {
     if let Some(view) = name.strip_prefix("win.view::") {
         let label = match view {
-            "details" => ox_core::i18n::gettext_static("Details"),
+            "details" => ox_core::i18n::pgettext_static("view", "Details"),
             "compact" => ox_core::i18n::gettext_static("List"),
             "tiles" => ox_core::i18n::gettext_static("Tiles"),
             "content" => ox_core::i18n::gettext_static("Content"),

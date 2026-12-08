@@ -725,12 +725,18 @@ fn hide_place_item(entry: &SidebarEntry) -> Option<MenuEntry> {
 /// "Hide section" for a shown section, or "Show section" for a hidden
 /// one, named `name` and saved as `key`.
 fn section_item(key: &str, name: &str, hidden: bool) -> MenuEntry {
-    let (verb, action) = if hidden {
-        (ox_core::i18n::gettext_static("Show"), WindowAction::ShowSection)
+    let (pattern, action) = if hidden {
+        (
+            ox_core::i18n::gettext("Show section “{name}”"),
+            WindowAction::ShowSection,
+        )
     } else {
-        (ox_core::i18n::gettext_static("Hide"), WindowAction::HideSection)
+        (
+            ox_core::i18n::gettext("Hide section “{name}”"),
+            WindowAction::HideSection,
+        )
     };
-    let label = ox_core::i18n::format_message("{verb} section “{name}”", &[("verb", verb), ("name", name)]);
+    let label = ox_core::i18n::format_message(&pattern, &[("name", name)]);
     MenuItem::with_text_target(&label, Icon::Eye, action, key).into()
 }
 

@@ -1411,7 +1411,9 @@ mod translation_tests {
         std::fs::create_dir_all(&locale).expect("the test locale");
         let message = "Details";
         let translated = "Locale <&> details";
-        let bytes = one_message_catalogue(message, translated);
+        // The Details pane's button has its own context: the Details view
+        // and the Properties tab are worded differently in many languages.
+        let bytes = one_message_catalogue(&format!("details pane\u{4}{message}"), translated);
         std::fs::write(locale.join(format!("{DOMAIN}.mo")), bytes).expect("the test catalogue");
         let catalog = Catalog::find(DOMAIN, &[temporary.path().to_owned()], &["test".to_owned()])
             .expect("the requested locale is found");
@@ -1419,9 +1421,14 @@ mod translation_tests {
         let entry = gtk::Entry::new();
         entry.set_text(message);
         bar.append(&entry);
-        translate_properties(bar.upcast_ref(), "command-bar.ui", &|message| {
-            catalog.gettext(message)
-        });
+        translate_properties(
+            bar.upcast_ref(),
+            "command-bar.ui",
+            &|context, message| match context {
+                Some(context) => catalog.pgettext(context, message),
+                None => catalog.gettext(message),
+            },
+        );
         let label = label(bar.upcast_ref()).expect("the actual template label");
         assert_eq!(label.text(), translated);
         assert_eq!(entry.text(), message, "entry contents are never translated");

@@ -170,7 +170,7 @@ impl PropertiesTab {
             PropertiesTab::Sharing => ox_core::i18n::gettext_static("Sharing"),
             PropertiesTab::Security => ox_core::i18n::gettext_static("Security"),
             PropertiesTab::Location => ox_core::i18n::gettext_static("Location"),
-            PropertiesTab::Details => ox_core::i18n::gettext_static("Details"),
+            PropertiesTab::Details => ox_core::i18n::pgettext_static("properties tab", "Details"),
             PropertiesTab::PreviousVersions => ox_core::i18n::gettext_static("Previous Versions"),
             PropertiesTab::Customize => ox_core::i18n::gettext_static("Customize"),
         }

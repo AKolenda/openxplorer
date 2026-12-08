@@ -32,6 +32,7 @@
 //! show a date the same way. Matching the browser exactly would need CLDR
 //! data from ICU.
 
+mod calendar_names;
 mod explorer_text;
 mod locale_pattern;
 mod relative_date;
@@ -41,6 +42,7 @@ use std::sync::OnceLock;
 
 use glib::DateTime;
 
+pub use calendar_names::format_time;
 pub use explorer_text::{contents_text, exact_bytes, exact_size_text, free_of_text, grouped, short_size};
 pub use locale_pattern::ClockFormat;
 use locale_pattern::LocalePatterns;

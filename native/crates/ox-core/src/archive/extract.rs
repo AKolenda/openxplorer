@@ -274,7 +274,7 @@ impl ZipExtractor {
             .prepare_destination(&destination_uri, &request.folder_name, cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
         let name = request.folder_name.clone();
-        self.report("Checking the archive…".to_owned(), 0.0);
+        self.report(crate::i18n::gettext("Checking the archive…"), 0.0);
         let mut archive = open_archive(&self.opener, &archive_uri, cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
         // ARC-026: a copy out of the archive checks only what it copies.
@@ -314,7 +314,13 @@ impl ZipExtractor {
             files_total: unpack::count(files),
             ..JobProgress::default()
         };
-        self.emit(finished.finished_report(format!("Extracted {files} files into {name}")));
+        let label = crate::i18n::ngettext(
+            "Extracted {count} file into {name}",
+            "Extracted {count} files into {name}",
+            unpack::count(files),
+        );
+        let label = crate::i18n::format_message(&label, &[("count", &files.to_string()), ("name", &name)]);
+        self.emit(finished.finished_report(label));
         Ok(ExtractedFolder {
             uri: destination.new_folder.uri(),
             name,

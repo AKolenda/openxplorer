@@ -442,7 +442,7 @@ fn folder_views_group(page: &SettingsPage) -> SettingsGroup {
 
 /// What the views show of each item, and folder sizes.
 fn details_group(page: &SettingsPage) -> SettingsGroup {
-    let group = SettingsGroup::new(&ox_core::i18n::gettext("Details"));
+    let group = SettingsGroup::new(&ox_core::i18n::pgettext("settings group", "Details"));
     let relative_dates = SettingRow::new(RELATIVE_DATES);
     let binding = PreferenceBinding {
         read: |preferences| !preferences.absolute_dates,

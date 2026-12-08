@@ -256,7 +256,10 @@ impl ZipCompressor {
         let destination_uri = normalise(&request.destination_uri)?;
         let name = validate_name(&request.archive_name)?.to_owned();
         let destination = self.prepare_destination(&destination_uri, &name, cancel)?;
-        self.report(format!("Preparing {name}…"), 0.0);
+        self.report(
+            crate::i18n::format_message("Preparing {name}…", &[("name", &name)]),
+            0.0,
+        );
         let mut plan = plan(&request.uris, cancel)?;
         if is_local(destination.archive.as_ref()) {
             self.compress_in_place(&plan, destination.archive.as_ref(), &name, cancel)?;
@@ -267,7 +270,10 @@ impl ZipCompressor {
             files_total: plan.file_count(),
             ..JobProgress::default()
         };
-        (self.emit)(finished.finished_report(format!("Compressed {name}")));
+        (self.emit)(finished.finished_report(crate::i18n::format_message(
+            "Compressed {name}",
+            &[("name", &name)],
+        )));
         Ok(CreatedArchive {
             uri: destination.archive.uri(),
             name,
@@ -412,11 +418,13 @@ impl ZipCompressor {
         };
         for (index, entry) in plan.entries.iter().enumerate() {
             cancel.check()?;
-            let label = format!(
-                "Compressing {} ({}/{})",
-                entry.name,
-                index + 1,
-                plan.entries.len()
+            let label = crate::i18n::format_message(
+                "Compressing {name} ({number}/{count})",
+                &[
+                    ("name", &entry.name),
+                    ("number", &(index + 1).to_string()),
+                    ("count", &plan.entries.len().to_string()),
+                ],
             );
             let Some(source) = &entry.source else {
                 self.report(label, fraction(job.bytes_done, plan.total_bytes));

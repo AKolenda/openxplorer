@@ -431,7 +431,7 @@ pub(in crate::window) fn view_menu(extras: MenuExtras) -> Vec<MenuEntry> {
             FolderView::Compact,
         ),
         view_item(
-            &gettext("Details"),
+            &ox_core::i18n::pgettext("view", "Details"),
             view_glyph(FolderView::Details),
             FolderView::Details,
         ),
