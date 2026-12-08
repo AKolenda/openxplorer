@@ -32,6 +32,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
+use gio::prelude::*;
 use regex::{NoExpand, Regex, RegexBuilder};
 
 use super::batch_rename::extension_in;
@@ -43,7 +44,7 @@ use super::run_transfer::TransferOutcome;
 use super::undo::{RenamedPair, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{has_windows_forbidden_character, parent_location, validate_name};
-use crate::transfer::{staging_name, Cancellation, Node, TransferMode};
+use crate::transfer::{staging_name, Cancellation, Node, TransferMode, TransferResult};
 
 /// The template that leaves every name as it is.
 pub const DEFAULT_BULK_TEMPLATE: &str = "{name}{ext}";
@@ -668,11 +669,9 @@ struct Pending {
     target: String,
 }
 
-/// [`rename_bulk`] on the calling thread.
-fn rename_bulk_blocking(
-    renames: &[BulkRename],
-    context: &OperationContext,
-) -> Result<TransferOutcome, OpsError> {
+/// Refuses `renames` when a new name is not valid or two give one folder
+/// the same name, before anything is renamed.
+fn check_new_names(renames: &[BulkRename]) -> Result<(), OpsError> {
     let mut targets = HashSet::new();
     for rename in renames {
         validate_name(&rename.new_name)?;
@@ -682,6 +681,15 @@ fn rename_bulk_blocking(
             )));
         }
     }
+    Ok(())
+}
+
+/// [`rename_bulk`] on the calling thread.
+fn rename_bulk_blocking(
+    renames: &[BulkRename],
+    context: &OperationContext,
+) -> Result<TransferOutcome, OpsError> {
+    check_new_names(renames)?;
     let mut pending: Vec<Pending> = renames
         .iter()
         .enumerate()
@@ -731,7 +739,14 @@ fn rename_bulk_blocking(
                     renamed_uri: done.uri,
                 });
             } else {
-                give_back_name(&item, &mut steps, context);
+                give_back_name(
+                    &item,
+                    &mut steps,
+                    context,
+                    &mut questions,
+                    &mut outcome.result,
+                    count,
+                );
                 if outcome.result.cancelled {
                     break 'batch;
                 }
@@ -768,7 +783,14 @@ fn rename_bulk_blocking(
     }
     // Cancelled: an item still under a staging name gets its own back.
     for item in &pending {
-        give_back_name(item, &mut steps, context);
+        give_back_name(
+            item,
+            &mut steps,
+            context,
+            &mut questions,
+            &mut outcome.result,
+            count,
+        );
     }
     if !steps.is_empty() {
         outcome.undo = Some(UndoRecord::BatchRename { items: steps });
@@ -786,10 +808,18 @@ fn asked_item(item: &Pending, count: usize) -> AskedItem<'_> {
 }
 
 /// Gives `item`, left under a staging name, its original name back, also
-/// after Cancel, and drops the step that took it away; a staging name it
-/// keeps stays in the Undo step and is reported as a leftover, never
-/// deleted (OPS-038).
-fn give_back_name(item: &Pending, steps: &mut Vec<RenamedPair>, context: &OperationContext) {
+/// after Cancel, and drops the step that took it away. A staging name it
+/// keeps, because its name was taken meanwhile, stays in the Undo step,
+/// is never deleted (OPS-038), and is told in the progress window and
+/// recorded in `result` as needing recovery by hand.
+fn give_back_name(
+    item: &Pending,
+    steps: &mut Vec<RenamedPair>,
+    context: &OperationContext,
+    questions: &mut ItemQuestions,
+    result: &mut TransferResult,
+    count: usize,
+) {
     if item.name == item.original_name {
         return;
     }
@@ -798,8 +828,25 @@ fn give_back_name(item: &Pending, steps: &mut Vec<RenamedPair>, context: &Operat
         cancel: Cancellation::new(),
         ..context.clone()
     };
-    if rename_item_blocking(&item.uri, &item.original_name, &uncancelled).is_ok() {
-        steps.retain(|step| step.renamed_uri != item.uri);
+    match rename_item_blocking(&item.uri, &item.original_name, &uncancelled) {
+        Ok(_) => steps.retain(|step| step.renamed_uri != item.uri),
+        Err(error) => {
+            let kept = gio::File::for_uri(&item.uri).parse_name().to_string();
+            let message = crate::i18n::format_message(
+                "{name}: It was left as {kept}, as its name was taken: {reason} Undo or rename it by hand.",
+                &[
+                    ("name", &item.original_name),
+                    ("kept", &kept),
+                    ("reason", &error.to_string()),
+                ],
+            );
+            questions.tell(
+                result,
+                asked_item(item, count),
+                &OpsError::failed(message.clone()),
+            );
+            result.recovery.push(message);
+        }
     }
 }
 
@@ -1051,6 +1098,70 @@ mod tests {
             assert_eq!(read(name), name);
         }
         assert!(!folder.path().join("e.txt").exists());
+    }
+
+    /// parity: OPS-053
+    #[test]
+    fn a_staged_item_that_cannot_get_its_name_back_after_cancel_is_reported() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+
+        let folder = temporary_folder();
+        for name in ["a.txt", "b.txt"] {
+            std::fs::write(folder.path().join(name), name).expect("fixture file");
+        }
+        let rename = |name: &str, new_name: &str| BulkRename {
+            uri: file_uri(&folder.path().join(name)),
+            name: name.to_owned(),
+            new_name: new_name.to_owned(),
+        };
+        // a.txt moves to a staging name, b.txt takes a.txt, and Cancel
+        // comes before the staged item takes b.txt: a.txt is no longer free.
+        let cancel = Cancellation::new();
+        let fired = Arc::new(AtomicBool::new(false));
+        let protection = {
+            let (cancel, fired) = (cancel.clone(), fired.clone());
+            WriteProtection::new(move |uri| {
+                // Once the staged item exists: its own rename, not the one
+                // that makes it.
+                let staged = gio::File::for_uri(uri).path().is_some_and(|path| path.exists());
+                if uri.contains(".winspace-transfer-") && staged && !fired.swap(true, Ordering::SeqCst) {
+                    cancel.cancel();
+                }
+                Ok(())
+            })
+        };
+        let context = OperationContext {
+            cancel,
+            ..OperationContext::new(protection)
+        };
+
+        let outcome = rename_bulk_blocking(&[rename("a.txt", "b.txt"), rename("b.txt", "a.txt")], &context)
+            .expect("valid renames");
+
+        assert!(outcome.result.cancelled);
+        assert_eq!(
+            std::fs::read_to_string(folder.path().join("a.txt")).expect("b.txt"),
+            "b.txt"
+        );
+        let kept: Vec<String> = std::fs::read_dir(folder.path())
+            .expect("listed")
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with(".winspace-transfer-"))
+            .collect();
+        assert_eq!(kept.len(), 1, "the staged item is kept, never deleted");
+        assert_eq!(outcome.result.recovery.len(), 1, "{:?}", outcome.result);
+        assert!(
+            outcome.result.recovery[0].contains(&kept[0]),
+            "{:?}",
+            outcome.result.recovery
+        );
+        assert!(outcome.result.errors.iter().any(|error| error.contains(&kept[0])));
+        let Some(UndoRecord::BatchRename { items }) = outcome.undo else {
+            panic!("Undo can still put both back");
+        };
+        assert_eq!(items.len(), 2, "the staging step and b.txt → a.txt");
     }
 
     /// parity: OPS-053

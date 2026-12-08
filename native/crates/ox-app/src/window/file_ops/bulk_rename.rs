@@ -184,17 +184,23 @@ impl Previewer {
 
 /// "3 conflicts", or "5 items will be renamed".
 fn summary_text(conflicts: usize, changed: usize) -> String {
-    let (singular, plural, count) = if conflicts > 0 {
-        ("{count} conflict", "{count} conflicts", conflicts)
-    } else {
+    // Literal messages in each branch, so tools/i18n.py extracts both pairs.
+    let (text, count) = if conflicts > 0 {
+        let count = u64::try_from(conflicts).unwrap_or(u64::MAX);
         (
+            ox_core::i18n::ngettext("{count} conflict", "{count} conflicts", count),
+            count,
+        )
+    } else {
+        let count = u64::try_from(changed).unwrap_or(u64::MAX);
+        let text = ox_core::i18n::ngettext(
             "{count} item will be renamed",
             "{count} items will be renamed",
-            changed,
-        )
+            count,
+        );
+        (text, count)
     };
-    let count = u64::try_from(count).unwrap_or(u64::MAX);
-    ox_core::i18n::ngettext(singular, plural, count).replace("{count}", &count.to_string())
+    text.replace("{count}", &count.to_string())
 }
 
 impl BrowserWindow {

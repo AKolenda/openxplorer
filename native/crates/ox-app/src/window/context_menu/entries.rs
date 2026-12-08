@@ -1280,11 +1280,12 @@ fn rename_items_item(facts: &ItemFacts) -> Option<MenuEntry> {
 }
 
 /// Bulk rename…, with the app's own commands while several items are
-/// selected and Settings offers it (OPS-053): the "Bulk rename" dialog.
+/// selected, the menus list the app's own commands (CMD-041) and Settings
+/// offers it (OPS-053): the "Bulk rename" dialog.
 /// Disabled, saying why, in a previous version; its action is off
 /// wherever Rename is. Its key, Ctrl+Shift+F2, shows beside it.
 fn bulk_rename_item(facts: &ItemFacts) -> Option<MenuEntry> {
-    if facts.is_single || !facts.bulk_rename || facts.is_recent {
+    if facts.is_single || !facts.own_commands || !facts.bulk_rename || facts.is_recent {
         return None;
     }
     let bulk_rename = item(
@@ -2946,6 +2947,7 @@ mod tests {
             "Cache this folder for search",
             "Sign out of server…",
             "Rename items…",
+            "Bulk rename…",
             "Open folder with…",
         ];
         let archive = ItemFacts {

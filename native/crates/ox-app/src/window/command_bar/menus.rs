@@ -738,8 +738,9 @@ pub(super) fn more_menu(state: &MoreMenuState) -> Vec<MenuEntry> {
             WindowAction::SelectMatching,
         ));
     }
-    // Bulk rename, another power tool Windows lacks, for the selection.
-    if state.bulk_rename && state.place == MorePlace::Folder {
+    // Bulk rename, another power tool Windows lacks, for the selection,
+    // with the app's own commands (CMD-041).
+    if state.own_commands && state.bulk_rename && state.place == MorePlace::Folder {
         entries.push(item(
             &gettext("Bulk rename…"),
             Icon::Rename,
