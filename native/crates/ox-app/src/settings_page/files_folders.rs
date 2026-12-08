@@ -418,17 +418,6 @@ fn folder_views_group(page: &SettingsPage) -> SettingsGroup {
                 },
             },
         ),
-        // Power tools, until Settings gives them a group of their own.
-        (
-            COLOUR_TAGS,
-            PreferenceBinding {
-                read: |preferences| preferences.colour_tags,
-                write: |on| PreferencesUpdate {
-                    colour_tags: Some(on),
-                    ..PreferencesUpdate::default()
-                },
-            },
-        ),
     ];
     for (text, binding) in rows {
         let row = SettingRow::new(text);
@@ -649,8 +638,9 @@ fn clipboard_group(page: &SettingsPage) -> SettingsGroup {
 
 /// The app's own tools beyond Windows 11 File Explorer, each on by default,
 /// the owner's choice, and off in Pure Windows mode: Bulk rename for
-/// several selected items (OPS-053), the file organizer (ORG-001) and
-/// Analyze disk usage… (PROP-039). The group hides while it has no rows.
+/// several selected items (OPS-053), colour tags, the file organizer
+/// (ORG-001) and Analyze disk usage… (PROP-039). The group hides while it
+/// has no rows.
 fn power_tools_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Power tools"));
     group.add_row(&page.switch_row(
@@ -663,6 +653,14 @@ fn power_tools_group(page: &SettingsPage) -> SettingsGroup {
             },
         },
     ));
+    let colour_tags = PreferenceBinding {
+        read: |preferences| preferences.colour_tags,
+        write: |on| PreferencesUpdate {
+            colour_tags: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    group.add_row(&page.switch_row(COLOUR_TAGS, colour_tags));
     group.add_row(&page.switch_row(
         FILE_ORGANIZER,
         PreferenceBinding {
