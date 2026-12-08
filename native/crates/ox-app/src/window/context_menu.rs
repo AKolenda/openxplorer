@@ -252,10 +252,13 @@ impl BrowserWindow {
         let facts = self.command_facts();
         let compact = style == MenuStyle::Compact;
         let entries = if facts.folder.is_zip {
+            let editable = facts.folder.is_editable_archive;
             match (items.is_empty(), compact) {
-                (false, _) => zip_item_menu(),
-                (true, true) => compact_zip_background_menu(&self.undo_redo(), self.background_submenus()),
-                (true, false) => zip_background_menu(),
+                (false, _) => zip_item_menu(editable),
+                (true, true) => {
+                    compact_zip_background_menu(&self.undo_redo(), self.background_submenus(), editable)
+                }
+                (true, false) => zip_background_menu(editable),
             }
         } else if let Some(page) = self.page_shown().filter(|_| items.is_empty()) {
             let properties = page == Page::ThisPc && integration::system_information().is_some();

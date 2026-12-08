@@ -462,6 +462,68 @@ pub enum ArchiveError {
         /// Why it could not be removed.
         cleanup: TransferError,
     },
+
+    // Editing an archive in place: new in the native app (ARC-030).
+    /// ARC-030: the archive is not a ZIP, TAR or 7z file on this PC, a
+    /// format the editor writes, or is a link to one.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "OpenXplorer can change only ZIP, TAR and 7z archives stored on this PC. Extract this archive to change its contents."
+        )
+    )]
+    EditNotSupported,
+    /// ARC-030: the archive's file or its folder may not be written.
+    #[error(
+        "{}",
+        crate::i18n::gettext("This archive is read-only, so OpenXplorer cannot change it.")
+    )]
+    ArchiveReadOnly,
+    /// ARC-030: the archive holds encrypted items, which it cannot be
+    /// rewritten without.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This archive is password-protected, so OpenXplorer cannot change it. Use an archive manager."
+        )
+    )]
+    EditEncrypted,
+    /// ARC-030: the archive holds hard links, special files or items with
+    /// altered names, which a rewritten archive could not keep.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This archive holds items that OpenXplorer cannot keep when it changes the archive. Use an archive manager."
+        )
+    )]
+    EditWouldLoseItems,
+    /// ARC-030: another program changed, moved or replaced the archive
+    /// while it was being rewritten; the edit was not saved.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "Another program changed the archive while OpenXplorer was updating it. Your change was not saved."
+        )
+    )]
+    ArchiveChangedDuringEdit,
+    /// ARC-030: an item inside the archive already has the name.
+    #[error(
+        "{}",
+        crate::i18n::format_message(
+            "This archive already holds an item named {name}. Nothing was changed.",
+            &[("name", name)]
+        )
+    )]
+    MemberExists {
+        /// The name that is taken.
+        name: String,
+    },
+    /// ARC-030: an item the edit names is no longer in the archive.
+    #[error(
+        "{}",
+        crate::i18n::gettext("An item is no longer in this archive. Refresh the folder and try again.")
+    )]
+    MemberMissing,
 }
 
 impl ArchiveError {

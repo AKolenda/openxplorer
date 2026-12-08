@@ -153,6 +153,9 @@ pub(crate) struct TarArchive {
     link_targets: HashMap<usize, String>,
     /// Where each member's data starts in the decompressed stream.
     data_offsets: Vec<u64>,
+    /// Each member's modification time as its header records it, in
+    /// seconds since the Unix epoch, which an edited archive keeps.
+    modified_seconds: Vec<u64>,
     /// The decompressed stream and how far it has been read.
     reader: Box<dyn Read>,
     position: u64,
@@ -192,6 +195,7 @@ impl TarArchive {
             members: Vec::new(),
             link_targets: HashMap::new(),
             data_offsets: Vec::new(),
+            modified_seconds: Vec::new(),
             reader,
             position: 0,
             cancel: cancel.clone(),
@@ -209,6 +213,18 @@ impl TarArchive {
     /// The targets of the symbolic links among the members, by index.
     pub(crate) fn link_targets(&self) -> &HashMap<usize, String> {
         &self.link_targets
+    }
+
+    /// How the archive is compressed.
+    pub(crate) fn compression(&self) -> TarCompression {
+        self.compression
+    }
+
+    /// The modification time the header of the member at `index` records,
+    /// in seconds since the Unix epoch, without the MS-DOS rounding of
+    /// [`ZipMember::modified`].
+    pub(crate) fn modified_seconds(&self, index: usize) -> u64 {
+        self.modified_seconds.get(index).copied().unwrap_or(0)
     }
 
     /// Starts reading the data of the member at `index`.
@@ -360,6 +376,7 @@ impl TarArchive {
                 }
                 self.members.push(member);
                 self.data_offsets.push(self.position);
+                self.modified_seconds.push(header.modified);
             }
             self.skip(padded(size)?)?;
         }

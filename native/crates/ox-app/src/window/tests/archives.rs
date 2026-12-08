@@ -43,6 +43,10 @@ pub(super) fn fixture_with_zip() -> Fixture {
     ZipCompressor::new()
         .compress(&request, &Cancellation::new())
         .expect("the fixture ZIP is written");
+    // Read-only on disk, so the app browses it without changing it
+    // (ARC-026); a writable one takes changes (ARC-030).
+    let read_only = std::os::unix::fs::PermissionsExt::from_mode(0o444);
+    fs::set_permissions(fixture.path("Bundle.zip"), read_only).expect("the fixture ZIP is read-only");
     fixture
 }
 

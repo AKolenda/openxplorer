@@ -1019,6 +1019,9 @@ fn the_folder_tree_drop_outline_and_the_open_zip_note_are_captured() {
     ox_core::archive::ZipCompressor::new()
         .compress(&request, &ox_core::transfer::Cancellation::new())
         .expect("the fixture ZIP is written");
+    // A read-only ZIP takes no drop (ARC-026); a writable one does (ARC-030).
+    let read_only = std::os::unix::fs::PermissionsExt::from_mode(0o444);
+    std::fs::set_permissions(fixture.path("Bundle.zip"), read_only).expect("the fixture ZIP is read-only");
     let test = TestWindow::open(&fixture.uri_of("Documents"));
     test.window.imp().locations.borrow_mut().home = fixture.root().parent().map(Into::into);
     test.activate("folder-tree", None);

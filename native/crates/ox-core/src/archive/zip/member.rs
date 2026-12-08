@@ -62,6 +62,19 @@ impl CompressionMethod {
         }
     }
 
+    /// The method's number in the ZIP specification; `None` for a 7z
+    /// member, which has none.
+    pub(crate) fn number(self) -> Option<u16> {
+        match self {
+            CompressionMethod::Stored => Some(0),
+            CompressionMethod::Deflated => Some(8),
+            CompressionMethod::Bzip2 => Some(12),
+            CompressionMethod::Lzma => Some(14),
+            CompressionMethod::Other(number) => Some(number),
+            CompressionMethod::SevenZip(_) => None,
+        }
+    }
+
     /// True for the four methods Python's `zipfile` can read.
     pub(crate) fn is_supported(self) -> bool {
         !matches!(
@@ -128,6 +141,11 @@ impl DosDateTime {
             date: field(year - 1980) << 9 | field(local.month()) << 5 | field(local.day_of_month()),
             time: field(local.hour()) << 11 | field(local.minute()) << 5 | field(local.second() / 2),
         }
+    }
+
+    /// The date and time fields exactly as stored: `(date, time)`.
+    pub(crate) fn fields(self) -> (u16, u16) {
+        (self.date, self.time)
     }
 
     /// Seconds since the Unix epoch, reading the time as local time like

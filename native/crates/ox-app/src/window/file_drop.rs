@@ -558,6 +558,16 @@ impl BrowserWindow {
         if uris.iter().any(|uri| same_location(uri, &folder)) {
             return Err(DropRefusal::IntoItself);
         }
+        // Into an archive, items are copied, whatever the drop asked:
+        // the archive takes copies, and the dropped items stay (ARC-030).
+        if crate::window::archive_edit::is_editable_archive_folder(&folder) {
+            glib::spawn_future_local(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                async move { window.add_to_archive(uris, &folder).await }
+            ));
+            return Ok(());
+        }
         // Safety rule "a drive is never copied whole": a dropped drive
         // becomes a shortcut, whatever the drop's action, as a drive's
         // drop effect in Windows Explorer is a link; the other items

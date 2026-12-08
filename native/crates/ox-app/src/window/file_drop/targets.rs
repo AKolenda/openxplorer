@@ -231,7 +231,9 @@ impl BrowserWindow {
     /// that takes none, so the window says it while the drag hovers. A
     /// drag of the ZIP's own items, which starts over it, says nothing.
     fn explain_refused_drop(&self, drop: &impl OfferedDrop) {
-        let shows_zip = self.current_uri().is_some_and(|uri| is_archive_location(&uri));
+        let shows_zip = self.current_uri().is_some_and(|uri| {
+            is_archive_location(&uri) && !crate::window::archive_edit::is_editable_archive_folder(&uri)
+        });
         if !shows_zip || drop.carries_archive_items() {
             return;
         }

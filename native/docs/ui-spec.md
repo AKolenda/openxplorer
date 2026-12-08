@@ -90,6 +90,15 @@ and does not "improve" them away.
      be missing and asks for udisks or privileges, so "Mount disk image"
      stays in the right-click menu beside "Extract all…" instead (the
      director's WS5 archive-read decision, 2026-12-08).
+   - Changing an archive in place (ARC-030) is not a setting: Windows 11
+     adds, renames, removes and makes folders in a ZIP opened like a folder,
+     and OpenXplorer does the same for TAR (plain, gzip, bzip2, XZ) and 7z
+     archives too, in Pure Windows mode as well, as a common-sense extension
+     of what Windows does for ZIP (the owner's decision, 2026-12-08). RAR,
+     ISO and `.tar.zst` archives, and archives on shares and devices, stay
+     read-only. Every change writes the archive again under a private
+     staging name and replaces it in one rename, and Delete always asks
+     first, as nothing removed from an archive goes to the Recycle Bin.
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).

@@ -51,13 +51,13 @@ impl<W: Write> Write for TarOutput<W> {
 }
 
 /// Writes TAR entries, plain or into an XZ stream.
-pub(super) struct TarWriter<W: Write> {
+pub(in crate::archive) struct TarWriter<W: Write> {
     output: TarOutput<W>,
 }
 
 impl<W: Write> TarWriter<W> {
     /// A writer storing the TAR uncompressed into `output`.
-    pub(super) fn plain(output: W) -> Self {
+    pub(in crate::archive) fn plain(output: W) -> Self {
         Self {
             output: TarOutput::Plain(output),
         }
@@ -65,7 +65,7 @@ impl<W: Write> TarWriter<W> {
 
     /// A writer compressing into `output` with gzip at `level`, 1
     /// (faster) to 9 (smaller), or gzip's default.
-    pub(super) fn gzip(output: W, level: Option<u32>) -> Self {
+    pub(in crate::archive) fn gzip(output: W, level: Option<u32>) -> Self {
         let level = level.map_or_else(flate2::Compression::default, |level| {
             flate2::Compression::new(level.clamp(1, 9))
         });
@@ -76,7 +76,7 @@ impl<W: Write> TarWriter<W> {
 
     /// A writer compressing into `output` with bzip2 at `level`, 1
     /// (faster) to 9 (smaller), or bzip2's default.
-    pub(super) fn bzip2(output: W, level: Option<u32>) -> Self {
+    pub(in crate::archive) fn bzip2(output: W, level: Option<u32>) -> Self {
         let level = level.map_or_else(bzip2::Compression::default, |level| {
             bzip2::Compression::new(level.clamp(1, 9))
         });
@@ -91,7 +91,7 @@ impl<W: Write> TarWriter<W> {
     /// # Errors
     ///
     /// The XZ encoder's error.
-    pub(super) fn xz(output: W, level: Option<u32>) -> Result<Self, ArchiveError> {
+    pub(in crate::archive) fn xz(output: W, level: Option<u32>) -> Result<Self, ArchiveError> {
         let preset = level.map_or(XZ_PRESET, |level| level.clamp(1, 9));
         let output = XzWriter::new(output, XzOptions::with_preset(preset))?;
         Ok(Self {
@@ -105,7 +105,12 @@ impl<W: Write> TarWriter<W> {
     /// # Errors
     ///
     /// The output's error.
-    pub(super) fn add_folder(&mut self, name: &str, modified: u64, mode: u32) -> Result<(), ArchiveError> {
+    pub(in crate::archive) fn add_folder(
+        &mut self,
+        name: &str,
+        modified: u64,
+        mode: u32,
+    ) -> Result<(), ArchiveError> {
         self.write_header(name, b'5', mode & 0o777, 0, modified)
     }
 
@@ -118,7 +123,7 @@ impl<W: Write> TarWriter<W> {
     /// [`ArchiveError::SourceChanged`] when `content` holds more or fewer
     /// bytes than `size`, [`ArchiveError::Cancelled`], or the error of
     /// reading or writing.
-    pub(super) fn add_file(
+    pub(in crate::archive) fn add_file(
         &mut self,
         name: &str,
         (modified, mode): (u64, u32),
@@ -148,13 +153,54 @@ impl<W: Write> TarWriter<W> {
         self.pad(size)
     }
 
+    /// Adds the symbolic link `name` pointing at `target`, with the `rwx`
+    /// bits `mode`; a target over 100 bytes goes into a GNU long-link
+    /// entry first, as `tar` writes it.
+    ///
+    /// # Errors
+    ///
+    /// The output's error.
+    pub(in crate::archive) fn add_link(
+        &mut self,
+        name: &str,
+        target: &str,
+        modified: u64,
+        mode: u32,
+    ) -> Result<(), ArchiveError> {
+        let target = target.as_bytes();
+        if target.len() > NAME_FIELD {
+            let long = [target, b"\0"].concat();
+            let length = long.len() as u64;
+            self.output
+                .write_all(&header(b"././@LongLink", b'K', 0o644, length, 0))?;
+            self.output.write_all(&long)?;
+            self.pad(length)?;
+        }
+        let bytes = name.as_bytes();
+        if bytes.len() > NAME_FIELD {
+            let long = [bytes, b"\0"].concat();
+            let length = long.len() as u64;
+            self.output
+                .write_all(&header(b"././@LongLink", b'L', 0o644, length, 0))?;
+            self.output.write_all(&long)?;
+            self.pad(length)?;
+        }
+        let short = &bytes[..bytes.len().min(NAME_FIELD)];
+        let mut block = header(short, b'2', mode & 0o777, 0, modified);
+        let link = &target[..target.len().min(NAME_FIELD)];
+        block[157..157 + link.len()].copy_from_slice(link);
+        rewrite_checksum(&mut block);
+        self.output.write_all(&block)?;
+        Ok(())
+    }
+
     /// Writes the two empty blocks that end a TAR and finishes the XZ
     /// stream, if any.
     ///
     /// # Errors
     ///
     /// The output's error.
-    pub(super) fn finish(mut self) -> Result<W, ArchiveError> {
+    pub(in crate::archive) fn finish(mut self) -> Result<W, ArchiveError> {
         self.output.write_all(&[0u8; 2 * BLOCK])?;
         match self.output {
             TarOutput::Plain(mut output) => {
@@ -214,10 +260,15 @@ fn header(name: &[u8], kind: u8, mode: u32, size: u64, modified: u64) -> [u8; BL
     block[156] = kind;
     block[257..263].copy_from_slice(b"ustar\0");
     block[263..265].copy_from_slice(b"00");
+    rewrite_checksum(&mut block);
+    block
+}
+
+/// Fills in the checksum of a header whose other fields are written.
+fn rewrite_checksum(block: &mut [u8; BLOCK]) {
     block[148..156].copy_from_slice(b"        ");
     let sum: u32 = block.iter().map(|&byte| u32::from(byte)).sum();
     block[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
-    block
 }
 
 /// `value` as 11 octal digits, or in base-256 when it does not fit.

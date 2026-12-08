@@ -139,6 +139,16 @@ impl SevenZipArchive {
         &self.members
     }
 
+    /// The modification time of the member at `index` in seconds since
+    /// the Unix epoch, without the MS-DOS rounding of
+    /// [`ZipMember::modified`]; `None` when the archive records none.
+    pub(crate) fn modified_seconds(&self, index: usize) -> Option<u64> {
+        let file = &self.parsed.headers.files[*self.member_files.get(index)?];
+        file.modified
+            .and_then(|time| time.checked_sub(NT_UNIX_EPOCH))
+            .map(|time| time / NT_TICKS_PER_SECOND)
+    }
+
     /// Starts reading the data of the member at `index`, decoding its
     /// block from where the last member read left it, or from its start.
     ///

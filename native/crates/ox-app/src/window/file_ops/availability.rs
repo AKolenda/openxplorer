@@ -164,6 +164,9 @@ pub(crate) struct FolderFacts {
     pub(crate) has_items: bool,
     /// It is inside a ZIP opened like a folder, read-only (ARC-026).
     pub(crate) is_zip: bool,
+    /// It is inside an archive the app can change: a ZIP, TAR or 7z on
+    /// this PC (ARC-030).
+    pub(crate) is_editable_archive: bool,
     /// Its drive's file system may not be written, as a write-protected
     /// USB stick's.
     pub(crate) is_on_read_only_drive: bool,
@@ -216,6 +219,9 @@ impl CommandFacts {
         let busy = self.is_busy || selection.has_inoperable;
         let can_copy = selection.count > 0 && !busy && !folder.is_recycle_bin;
         let can_change = selection.count > 0 && !busy && !selection.has_read_only;
+        if folder.is_zip && folder.is_editable_archive {
+            return self.allows_in_archive(command);
+        }
         match command {
             FileCommand::New => {
                 !folder.is_searching && !self.is_busy && folder.is_writable && !folder.is_on_read_only_drive
@@ -262,6 +268,35 @@ impl CommandFacts {
         }
     }
 
+    /// Whether `command` is enabled inside an archive the app can change
+    /// (ARC-030): New ▸ Folder, Paste, Rename of one item and Delete, as
+    /// Windows 11 offers them in a zipped folder; Cut, Duplicate and the
+    /// app's extra commands stay off, as its items are not files on disk.
+    fn allows_in_archive(&self, command: FileCommand) -> bool {
+        let selection = self.selection;
+        let idle = !self.is_busy && !selection.has_inoperable;
+        match command {
+            FileCommand::New => !self.is_busy && !self.folder.is_searching,
+            FileCommand::Paste => {
+                self.clipboard == ClipboardKind::Files && !self.is_busy && !self.folder.is_searching
+            }
+            FileCommand::Copy | FileCommand::Delete | FileCommand::DeletePermanently => {
+                selection.count > 0 && idle
+            }
+            FileCommand::Rename => selection.count == 1 && idle,
+            FileCommand::Undo => self.can_undo && !self.is_busy,
+            FileCommand::Redo => self.can_redo && !self.is_busy,
+            FileCommand::CancelOperation => self.is_busy,
+            FileCommand::Cut
+            | FileCommand::Duplicate
+            | FileCommand::NewFolderWithSelection
+            | FileCommand::PasteInto
+            | FileCommand::Restore
+            | FileCommand::RestoreAll
+            | FileCommand::EmptyRecycleBin => false,
+        }
+    }
+
     /// Why `command` is disabled, in the words a menu item's accessible
     /// description or a command bar button's tooltip gives; `None` while
     /// it is enabled.
@@ -305,7 +340,12 @@ impl CommandFacts {
             {
                 ox_core::i18n::gettext_static("Clear the search to add items to this folder.")
             }
-            FileCommand::New | FileCommand::NewFolderWithSelection | FileCommand::Paste if folder.is_zip => {
+            FileCommand::Paste if folder.is_zip && folder.is_editable_archive => {
+                ox_core::i18n::gettext_static("Only files and folders can be pasted into an archive.")
+            }
+            FileCommand::New | FileCommand::NewFolderWithSelection | FileCommand::Paste
+                if folder.is_zip && !folder.is_editable_archive =>
+            {
                 ox_core::i18n::gettext_static("An archive is read-only. Extract it to add items.")
             }
             FileCommand::New | FileCommand::NewFolderWithSelection | FileCommand::Paste
@@ -347,6 +387,12 @@ impl CommandFacts {
             {
                 ox_core::i18n::gettext_static("Items in the Recycle Bin can only be restored or deleted.")
             }
+            FileCommand::Rename if folder.is_zip && folder.is_editable_archive && selection.count > 1 => {
+                ox_core::i18n::gettext_static("Rename one item at a time.")
+            }
+            _ if folder.is_zip && folder.is_editable_archive => ox_core::i18n::gettext_static(
+                "Items in an archive can be copied, renamed or deleted. Extract them to do more.",
+            ),
             _ if selection.has_read_only && folder.is_zip => ox_core::i18n::gettext_static(
                 "Items in an archive are read-only. Copy them out or use Extract all.",
             ),
@@ -449,6 +495,7 @@ impl BrowserWindow {
             has_items: model.n_items() > 0
                 || (is_recycle_bin && self.is_searching() && self.imp().trash_items.get() > 0),
             is_zip: is_archive_location(&folder_uri),
+            is_editable_archive: crate::window::archive_edit::is_editable_archive_folder(&folder_uri),
             is_on_read_only_drive: {
                 let known = self.imp().read_only_drive.borrow();
                 known.1 && known.0 == folder_uri
@@ -571,6 +618,19 @@ impl BrowserWindow {
             let enabled = self.allows(command);
             for &action in command.actions() {
                 self.set_action_enabled(action, enabled);
+            }
+        }
+        // Inside an archive, New makes a folder only (ARC-030).
+        if self
+            .current_uri()
+            .is_some_and(|uri| crate::window::archive_edit::is_editable_archive_folder(&uri))
+        {
+            let only_folders = FileCommand::New
+                .actions()
+                .iter()
+                .filter(|action| !matches!(action, WindowAction::NewFolder | WindowAction::ShowNewMenu));
+            for &action in only_folders {
+                self.set_action_enabled(action, false);
             }
         }
         self.command_bar().set_new_enabled(self.allows(FileCommand::New));

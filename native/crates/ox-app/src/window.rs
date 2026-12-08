@@ -54,6 +54,7 @@ mod address_protocols;
 mod administrator;
 mod appearance;
 mod archive_actions;
+mod archive_edit;
 mod archive_password;
 mod breakpoints;
 mod button_style;

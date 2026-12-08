@@ -411,6 +411,22 @@ impl BrowserWindow {
             editor.grab_focus();
             return;
         }
+        // A member of an archive is renamed inside it (ARC-030).
+        if ox_core::location::is_archive_location(&target.uri) {
+            self.take_rename_next();
+            match self.rename_archive_member(&target.uri, name).await {
+                Ok(uri) => {
+                    self.close_name_editor(cell);
+                    self.reload_archive_selecting(vec![uri]);
+                }
+                Err(message) => {
+                    editor.set_sensitive(true);
+                    editor.grab_focus();
+                    self.show_message(&message);
+                }
+            }
+            return;
+        }
         let Some(mut renamed) = self.rename_or_offer_number(cell, editor, target, name).await else {
             return;
         };
