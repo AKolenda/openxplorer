@@ -447,6 +447,11 @@ impl BrowserWindow {
             disk_usage: entry.is_dir && self.offers_disk_usage(entry.opened_uri()),
             linux_file_manager_commands: self.linux_file_manager_commands(),
             bulk_rename: self.offers_bulk_rename(),
+            colour_tags: if is_recent_row(entry) {
+                None
+            } else {
+                self.colour_tags_for_menu(entry)
+            },
         }
     }
 

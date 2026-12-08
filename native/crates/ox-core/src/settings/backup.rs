@@ -455,6 +455,7 @@ mod tests {
             "doubleClickDuplicatesTab": false, "namedTabSessions": false, "markPreviousVersions": false,
             "showPlacesButton": false, "showSettingsButton": false, "statusBarNotes": false,
             "lockEmblems": false, "showGitStatus": false,
+            "lockEmblems": false, "colourTags": false,
             "hiddenSidebarSections": ["network"],
             "hiddenSidebarPlaces": ["file:///media/demo/USB"], "openTabsAtEnd": true,
             "homeQuickAccess": true, "favorites": ["file:///home/demo/Plans/q3.txt"],

@@ -13,11 +13,12 @@
 
 use ox_core::integration::DiskTool;
 use ox_core::search::Caching;
+use ox_core::tags::{ColourTags, TagColour};
 
 use crate::icons::Icon;
 use crate::integration::{ApplicationChoice, EditorShortcut};
 use crate::window::cache_folder::cache_item;
-use crate::window::menu_popover::{MenuAction, MenuEntry, MenuItem, MenuStyle};
+use crate::window::menu_popover::{ItemCheck, MenuAction, MenuEntry, MenuItem, MenuStyle};
 use crate::window::window_action::WindowAction;
 
 /// What the right-clicked item is, as far as its menu cares.
@@ -122,6 +123,10 @@ pub(crate) struct ItemFacts {
     /// Settings offers Bulk rename for several selected items (the switch
     /// `advancedBulkRename`, OPS-053), a power tool Windows lacks.
     pub(crate) bulk_rename: bool,
+    /// While colour tags are on and every selected item is on this
+    /// computer, the colours they all carry, which the menus' Tags
+    /// checks; `None` offers no Tags.
+    pub(crate) colour_tags: Option<ColourTags>,
 }
 
 /// A drive or network location Send to copies to, named as This PC
@@ -744,6 +749,40 @@ fn compress_submenu() -> MenuEntry {
     .into()
 }
 
+/// "Tags", colour tags (`ox_core::tags`), which Windows 11 has not: a
+/// submenu of the seven colours, each with its dot and checked while
+/// every selected item carries it; choosing one adds it to them all, or
+/// takes it off when each has it. Only while colour tags are on and the
+/// items are on this computer.
+fn tags_submenu(facts: &ItemFacts) -> Option<MenuEntry> {
+    let colours = facts.colour_tags?;
+    let entries = TagColour::ALL
+        .into_iter()
+        .map(|colour| {
+            MenuItem {
+                check: ItemCheck::Fixed(colours.contains(colour)),
+                swatch: Some(colour),
+                ..MenuItem::with_text_target(
+                    colour.label(),
+                    Icon::Tag,
+                    WindowAction::ToggleColourTag,
+                    colour.key(),
+                )
+            }
+            .into()
+        })
+        .collect();
+    Some(
+        MenuItem::submenu(
+            ox_core::i18n::gettext_static("Tags"),
+            Icon::Tag,
+            WindowAction::ToggleColourTag,
+            entries,
+        )
+        .into(),
+    )
+}
+
 /// "Restore previous versions", the item's earlier versions from the
 /// file system's snapshots (Windows' wording for its Previous Versions).
 fn previous_versions_item(facts: &ItemFacts) -> MenuEntry {
@@ -1211,6 +1250,7 @@ fn compact_item_menu(facts: &ItemFacts) -> ContextMenu {
     entries.extend(other_open_items(facts));
     entries.push(compress_submenu());
     entries.push(copy_path_item());
+    entries.extend(tags_submenu(facts));
     // Properties describe several items together (PROP-002).
     entries.push(properties_item());
     let mut own: Vec<MenuEntry> = editor_items(facts);
@@ -1379,6 +1419,9 @@ fn classic_item_menu(facts: &ItemFacts) -> ContextMenu {
             entries.push(terminal_item(facts));
         }
         entries.extend(tool_items(facts));
+    }
+    if let Some(tags) = tags_submenu(facts) {
+        entries.extend([MenuEntry::Divider, tags]);
     }
     entries.push(MenuEntry::Divider);
     // Properties describe several items together (PROP-002).
@@ -1917,6 +1960,7 @@ mod tests {
             disk_usage: false,
             linux_file_manager_commands: true,
             bulk_rename: true,
+            colour_tags: None,
         }
     }
 

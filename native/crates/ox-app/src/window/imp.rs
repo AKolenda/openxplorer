@@ -116,6 +116,9 @@ pub(crate) struct BrowserWindow {
     /// The generation of the icons chosen in File icons (LOOK-029) the
     /// details pane last showed.
     pub(super) file_icons_shown: Cell<u32>,
+    /// Whether colour tags were on when the window last followed the
+    /// settings; `None` before it first did.
+    pub(super) colour_tags_shown: Cell<Option<bool>>,
     /// Watches the Recycle Bin for its sidebar row.
     pub(super) recycle_bin_watch: RecycleBinWatch,
     /// The Places button shown in the navigation row while the navigation

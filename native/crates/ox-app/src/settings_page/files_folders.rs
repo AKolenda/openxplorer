@@ -65,6 +65,16 @@ const LOCK_EMBLEMS: RowText = RowText {
     keywords: "lock emblem overlay read-only readonly permissions write protected icon badge windows",
 };
 
+const COLOUR_TAGS: RowText = RowText {
+    title: "Colour tags",
+    description: "Mark files and folders on this computer with a colour: a dot by the name, the \
+                  Tags column, Tags in the right-click menu and the navigation pane, and tag:red in \
+                  searches. Tags are kept with the file, as KDE's Dolphin keeps them. Off, as in \
+                  Windows 11, no tag shows.",
+    keywords: "colour color tags tag label labels mark dot red orange yellow green blue purple gray \
+               grey xattr baloo dolphin power tools",
+};
+
 const FOLDER_OPTIONS: RowText = RowText {
     title: "Folder Options",
     description: "The rest of File Explorer's folder options: browsing folders in one window or \
@@ -404,6 +414,17 @@ fn folder_views_group(page: &SettingsPage) -> SettingsGroup {
                 read: |preferences| preferences.lock_emblems,
                 write: |on| PreferencesUpdate {
                     lock_emblems: Some(on),
+                    ..PreferencesUpdate::default()
+                },
+            },
+        ),
+        // Power tools, until Settings gives them a group of their own.
+        (
+            COLOUR_TAGS,
+            PreferenceBinding {
+                read: |preferences| preferences.colour_tags,
+                write: |on| PreferencesUpdate {
+                    colour_tags: Some(on),
                     ..PreferencesUpdate::default()
                 },
             },

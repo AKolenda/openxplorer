@@ -598,7 +598,11 @@ impl Sidebar {
         let entries = self.imp().entries.borrow();
         match &entries.get(index)?.target {
             RowTarget::Location(uri) => Some(uri.clone()),
-            RowTarget::MountVolume(_) | RowTarget::PinDropTail | RowTarget::SavedSearch(_) => None,
+            RowTarget::MountVolume(_)
+            | RowTarget::PinDropTail
+            | RowTarget::SavedSearch(_)
+            | RowTarget::TagSearch(_)
+            | RowTarget::ToggleSection(_) => None,
         }
     }
 
@@ -818,7 +822,11 @@ fn tab_action_for_click(modifiers: gdk::ModifierType) -> Option<WindowAction> {
 fn closest_place(entries: &[SidebarEntry], uri: &str) -> Option<usize> {
     let location = |entry: &SidebarEntry| match &entry.target {
         RowTarget::Location(candidate) => Some(candidate.clone()),
-        RowTarget::MountVolume(_) | RowTarget::PinDropTail | RowTarget::SavedSearch(_) => None,
+        RowTarget::MountVolume(_)
+        | RowTarget::PinDropTail
+        | RowTarget::SavedSearch(_)
+        | RowTarget::TagSearch(_)
+        | RowTarget::ToggleSection(_) => None,
     };
     let exact = entries
         .iter()

@@ -62,6 +62,13 @@ pub(crate) fn cell_text(column: SortColumn, item: &FileItem, dates: DateStyle) -
         },
         SortColumn::Extension => extension_of(item).to_owned(),
         SortColumn::Owner => entry.meta.owner.clone().unwrap_or_default(),
+        // The colours by name, as Windows' Tags column lists tags.
+        SortColumn::Tags => entry
+            .meta
+            .colour_tags
+            .filter(|_| ox_core::tags::enabled())
+            .map(ox_core::tags::ColourTags::labels)
+            .unwrap_or_default(),
         SortColumn::Permissions => entry
             .meta
             .permissions

@@ -30,7 +30,12 @@ pub fn entry_from_info(file: &gio::File, info: &gio::FileInfo) -> Entry {
     ROWS_BUILT_HERE.with(|built| built.set(built.get() + 1));
     let uri = file.uri();
     let base_name = || file.basename().map(|name| name.to_string_lossy().into_owned());
-    let entry = build_entry(&uri, info, base_name);
+    let mut entry = build_entry(&uri, info, base_name);
+    // Only while colour tags are on, and only for an item on this
+    // computer: otherwise no attribute is read.
+    if crate::tags::enabled() && uri.starts_with("file:") {
+        entry.meta.colour_tags = file.path().and_then(|path| crate::tags::load_path(&path));
+    }
     // Google Drive names items by ID in their addresses; titles and
     // breadcrumbs show the names its listings gave (DEV-013).
     remember_cloud_name(&entry.uri, &entry.name);

@@ -418,6 +418,9 @@ mod imp {
         pub(super) image: ArtImage,
         /// The item's name.
         pub(super) label: gtk::Label,
+        /// The dots of the item's colour tags (`ox_core::tags`), by the
+        /// name in a row, in the icon's corner on a tile.
+        pub(super) tag_dots_slot: RefCell<Option<gtk::Box>>,
         /// Icon edge in logical pixels.
         pub(super) icon_size: Cell<i32>,
         /// The text field in the name's place while the item is renamed.
@@ -603,7 +606,31 @@ impl FileCell {
             CellLayout::Tile => cell.lay_out_with_lines(false),
             CellLayout::ContentRow => cell.lay_out_with_lines(true),
         }
+        cell.place_tag_dots(layout);
         cell
+    }
+
+    /// Puts the dots of the item's colour tags after the name of a row,
+    /// or in the bottom right corner of a tile's icon.
+    fn place_tag_dots(&self, layout: CellLayout) {
+        let imp = self.imp();
+        let dots = crate::folder_view::tag_dots_box();
+        match layout {
+            CellLayout::DetailsRow | CellLayout::CompactItem | CellLayout::SmallIconItem => {
+                self.append(&dots);
+            }
+            CellLayout::IconTile | CellLayout::Tile | CellLayout::ContentRow => {
+                dots.set_halign(gtk::Align::End);
+                dots.set_valign(gtk::Align::End);
+                imp.icon_frame.add_overlay(&dots);
+            }
+        }
+        imp.tag_dots_slot.replace(Some(dots));
+    }
+
+    /// The dots of the item's colour tags, once placed.
+    fn tag_dots(&self) -> Option<gtk::Box> {
+        self.imp().tag_dots_slot.borrow().clone()
     }
 
     /// Shows `slot` of a grouped grid in place of an item: a group's
@@ -1078,6 +1105,9 @@ impl FileCell {
         }
         self.show_art(item);
         imp.label.set_text(&item.entry().name);
+        if let Some(dots) = self.tag_dots() {
+            crate::folder_view::show_tag_dots(&dots, item.entry().meta.colour_tags);
+        }
         if imp.shows_item_lines.get() {
             let mut lines = ItemLines::of(item);
             let folder_like = opens_as_folder(item);

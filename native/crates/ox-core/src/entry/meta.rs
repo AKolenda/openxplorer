@@ -45,6 +45,10 @@ pub struct EntryMeta {
     /// it is shown, after its EXIF orientation; `None` everywhere else,
     /// and for a picture whose size could not be read.
     pub pixel_size: Option<(u32, u32)>,
+    /// The colours the item is tagged with ([`crate::tags`]), read while
+    /// colour tags are on and the item is on this computer; `None` when
+    /// they were not read.
+    pub colour_tags: Option<crate::tags::ColourTags>,
 }
 
 impl EntryMeta {
@@ -70,6 +74,7 @@ impl EntryMeta {
             web_target: None,
             taken: None,
             pixel_size: None,
+            colour_tags: None,
         }
     }
 

@@ -27,9 +27,10 @@ use crate::thumbnails::PreviewPolicy;
 
 /// The columns the titles' menu shows and hides, in its order: Windows
 /// 11 File Explorer's Name, Date modified, Type, Size and Date created,
-/// then the app's own columns ([`APP_MENU_COLUMNS`]). Windows' Authors,
-/// Tags and Title are left out, as the listing does not read them.
-const MENU_COLUMNS: [SortColumn; 8] = [
+/// then the app's own columns ([`APP_MENU_COLUMNS`]), with Tags, the
+/// colour tags, only while they are on. Windows' Authors and Title are
+/// left out, as the listing does not read them.
+const MENU_COLUMNS: [SortColumn; 9] = [
     SortColumn::Name,
     SortColumn::Modified,
     SortColumn::Type,
@@ -38,12 +39,18 @@ const MENU_COLUMNS: [SortColumn; 8] = [
     SortColumn::Extension,
     SortColumn::Owner,
     SortColumn::Permissions,
+    SortColumn::Tags,
 ];
 
 /// The columns of [`MENU_COLUMNS`] Windows 11's titles' menu does not
 /// list: Settings' "Show more items in the Sort and column menus" adds
 /// them. Windows offers File extension and Owner under More... only.
-const APP_MENU_COLUMNS: [SortColumn; 3] = [SortColumn::Extension, SortColumn::Owner, SortColumn::Permissions];
+const APP_MENU_COLUMNS: [SortColumn; 4] = [
+    SortColumn::Extension,
+    SortColumn::Owner,
+    SortColumn::Permissions,
+    SortColumn::Tags,
+];
 
 /// The columns the titles' menu lists for `listing`, in its order: those
 /// of [`MENU_COLUMNS`] the listing has, with its own columns (Folder path

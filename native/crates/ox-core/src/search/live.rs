@@ -369,6 +369,40 @@ mod tests {
         assert!(!walks_subfolders("smb://server/share/Work"));
     }
 
+    /// `tag:blue` typed alone walks the folder and its subfolders for the
+    /// items tagged blue; with colour tags off nothing is read or shown.
+    #[test]
+    fn a_walk_finds_items_by_their_colour_tag() {
+        use crate::search::TypedQuery;
+        use crate::tags::{self, TagColour};
+
+        let _switch = tags::test_switch();
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path();
+        if !tags::keeps_user_attributes(root) {
+            return;
+        }
+        fs::create_dir_all(root.join("Work")).unwrap();
+        for name in ["plan.txt", "Work/budget.ods", "Work/notes.txt"] {
+            fs::write(root.join(name), "x").unwrap();
+        }
+        tags::set_colour(&root.join("plan.txt"), TagColour::Blue, true).unwrap();
+        tags::set_colour(&root.join("Work/budget.ods"), TagColour::Blue, true).unwrap();
+        tags::set_colour(&root.join("Work/notes.txt"), TagColour::Red, true).unwrap();
+        let before = tags::set_enabled(true);
+        let typed = TypedQuery::parse("tag:blue");
+        assert!(typed.words.is_empty(), "the option alone");
+        let mut search = search_of(root, &typed.words, 500);
+        search.filter = typed.facets.matcher(&glib::DateTime::now_local().unwrap());
+        let (names, _) = names_found(&search);
+        assert_eq!(names, ["budget.ods", "plan.txt"]);
+
+        tags::set_enabled(false);
+        let (names, _) = names_found(&search);
+        tags::set_enabled(before);
+        assert!(names.is_empty(), "off, no item carries a tag: {names:?}");
+    }
+
     /// Gallery's walk reads each folder's subfolders newest first, by
     /// date modified; a search keeps the folder's own order.
     ///

@@ -35,12 +35,18 @@
 //! `datemodified:this week` or `size:medium`, in the documented keywords
 //! and values above, so the box reads back what was chosen.
 //!
+//! While colour tags are on ([`crate::tags`]), `tag:` (or `tags:`)
+//! followed by a colour, such as `tag:red`, shows only items tagged with
+//! it, as the strip's Tag list does; Windows has no colour tags, so with
+//! them off `tag:red` is a word like any other.
+//!
 //! Any other value, such as `next month`, stays a word to search for, as
 //! does every other `name:value`. Quoted text is never an option, and an
 //! option after `NOT` or next to `OR` stays a word too, since the options
 //! narrow every result and cannot be left out or offered as one choice.
 
 use super::facets::{CalendarDay, DateFacet, KindFacet, SearchFacets, SizeFacet};
+use crate::tags::TagColour;
 
 /// The search box's text, read as words and typed options.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -63,6 +69,7 @@ impl TypedQuery {
                 Some(TypedOption::Kind(kind)) => facets.kind = kind,
                 Some(TypedOption::Date(date)) => facets.date = date,
                 Some(TypedOption::Size(size)) => facets.size = size,
+                Some(TypedOption::Tag(tag)) => facets.tag = tag,
                 None => words.extend(tokens),
             }
         }
@@ -95,6 +102,8 @@ impl TypedQuery {
             (TypedOption::Date(_), false) => facets.date = DateFacet::Any,
             (TypedOption::Size(size), true) => facets.size = size,
             (TypedOption::Size(_), false) => facets.size = SizeFacet::Any,
+            (TypedOption::Tag(tag), true) => facets.tag = tag,
+            (TypedOption::Tag(_), false) => facets.tag = None,
         }
         let pieces = read_pieces(text);
         let of_kind: Vec<usize> = pieces
@@ -198,6 +207,9 @@ pub enum TypedOption {
     Date(DateFacet),
     /// `size:`
     Size(SizeFacet),
+    /// `tag:`, a colour tag, read only while colour tags are on; `None`
+    /// for any.
+    Tag(Option<TagColour>),
 }
 
 impl TypedOption {
@@ -247,6 +259,7 @@ impl TypedOption {
                     SizeFacet::Gigantic => "gigantic",
                 },
             ),
+            TypedOption::Tag(tag) => ("tag", tag?.key()),
         };
         Some(format!("{keyword}:{value}"))
     }
@@ -260,6 +273,11 @@ fn read_option(token: &str, next: Option<&str>) -> Option<(TypedOption, usize)> 
     match keyword.to_lowercase().as_str() {
         "kind" => kind(&value).map(|kind| (TypedOption::Kind(kind), 1)),
         "size" => size(&value).map(|size| (TypedOption::Size(size), 1)),
+        // A colour tag, only while colour tags are on: otherwise, as in
+        // Windows, `tag:red` is searched for as it is typed.
+        "tag" | "tags" if crate::tags::enabled() => {
+            TagColour::from_name(&value).map(|colour| (TypedOption::Tag(Some(colour)), 1))
+        }
         "datemodified" | "modified" | "date" => {
             let two_words = |first: &str| {
                 let second = next?.to_lowercase();
@@ -458,6 +476,34 @@ mod tests {
         (query.words, query.facets)
     }
 
+    /// `tag:` names a colour tag while colour tags are on, and Search
+    /// options write the Tag list's choice back as `tag:<colour>`; off, it
+    /// is a word to search for.
+    #[test]
+    fn a_colour_tag_is_typed_only_while_colour_tags_are_on() {
+        use crate::tags::{self, TagColour};
+
+        let _switch = tags::test_switch();
+        let before = tags::set_enabled(true);
+        let (words, facets) = parsed("budget TAG:Blue");
+        assert_eq!(words, "budget");
+        assert_eq!(facets.tag, Some(TagColour::Blue));
+        assert_eq!(parsed("tags:grey").1.tag, Some(TagColour::Gray));
+        assert_eq!(parsed("tag:teal").0, "tag:teal", "not a colour");
+        let written = TypedQuery::with_option("budget", TypedOption::Tag(Some(TagColour::Green)));
+        assert_eq!(written, "budget tag:green");
+        assert_eq!(
+            TypedQuery::with_option(&written, TypedOption::Tag(None)),
+            "budget",
+            "Any tag takes it out"
+        );
+        tags::set_enabled(false);
+        let (words, facets) = parsed("budget tag:blue");
+        tags::set_enabled(before);
+        assert_eq!(words, "budget tag:blue");
+        assert_eq!(facets.tag, None);
+    }
+
     /// `kind:`, `datemodified:` (or `modified:`) and `size:` choose the
     /// same options as the strip's lists; the other words are searched
     /// for as before.
@@ -588,6 +634,7 @@ mod tests {
                     kind: KindFacet::Images,
                     date: DateFacet::Today,
                     size: SizeFacet::Tiny,
+                    tag: None,
                 }
             )
         );

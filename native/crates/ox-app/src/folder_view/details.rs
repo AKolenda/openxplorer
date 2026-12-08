@@ -249,8 +249,10 @@ pub(crate) enum DetailsListing {
 }
 
 /// Whether `listing` has `column` at all, whatever the room.
-pub(crate) const fn lists_column(listing: DetailsListing, column: SortColumn) -> bool {
+pub(crate) fn lists_column(listing: DetailsListing, column: SortColumn) -> bool {
     match column {
+        // Colour tags, only while they are on.
+        SortColumn::Tags => ox_core::tags::enabled(),
         // The Recycle Bin shows Date modified too, after its own columns,
         // as Windows 11 does.
         SortColumn::Modified => matches!(listing, DetailsListing::Folder | DetailsListing::RecycleBin),

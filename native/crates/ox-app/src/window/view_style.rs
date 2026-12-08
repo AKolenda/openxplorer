@@ -406,6 +406,7 @@ impl BrowserWindow {
         crate::icons::file_icons::follow(&preferences.file_icons);
         crate::icons::follow_lock_emblems(preferences.lock_emblems);
         self.follow_git_status_preference();
+        self.follow_colour_tags(preferences.colour_tags);
         for pane in self.folder_panes() {
             pane.details().set_date_style(date_style(&preferences));
             self.update_expandability_for(pane);

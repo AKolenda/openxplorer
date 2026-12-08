@@ -2359,23 +2359,38 @@ fn item_content(item: &MenuItem, check: CheckMark, marks: MarkColumn, glyphs: Gl
     if marks == MarkColumn::Shown {
         content.append(&mark_slot(item, check));
     }
-    let glyph = application_icon.map(gtk::Image::upcast).or_else(|| {
-        item.shows_glyph.then(|| {
-            // Windows' two-tone glyph, unless the row draws its glyph
-            // mirrored or in the accent colour already.
-            if !item.glyph_look.mirrored && !item.glyph_look.accent {
-                return icons::accented_image_at(item.glyph, ROW_ICON, explorer_spot(item));
-            }
-            let image = icons::command_image_at(item.glyph, ROW_ICON, explorer_spot(item));
-            if item.glyph_look.mirrored {
-                image.add_css_class("mirrored");
-            }
-            if item.glyph_look.accent {
-                image.add_css_class("accent-glyph");
-            }
-            image.upcast()
-        })
+    let swatch = item.swatch.map(|colour| {
+        let frame = gtk::Box::builder()
+            .width_request(ROW_ICON)
+            .height_request(ROW_ICON)
+            .halign(gtk::Align::Center)
+            .valign(gtk::Align::Center)
+            .build();
+        let dot = crate::folder_view::tag_dot(colour);
+        dot.set_hexpand(true);
+        dot.set_halign(gtk::Align::Center);
+        frame.append(&dot);
+        frame.upcast::<gtk::Widget>()
     });
+    let glyph = swatch
+        .or_else(|| application_icon.map(gtk::Image::upcast))
+        .or_else(|| {
+            item.shows_glyph.then(|| {
+                // Windows' two-tone glyph, unless the row draws its glyph
+                // mirrored or in the accent colour already.
+                if !item.glyph_look.mirrored && !item.glyph_look.accent {
+                    return icons::accented_image_at(item.glyph, ROW_ICON, explorer_spot(item));
+                }
+                let image = icons::command_image_at(item.glyph, ROW_ICON, explorer_spot(item));
+                if item.glyph_look.mirrored {
+                    image.add_css_class("mirrored");
+                }
+                if item.glyph_look.accent {
+                    image.add_css_class("accent-glyph");
+                }
+                image.upcast()
+            })
+        });
     if let Some(glyph) = glyph {
         content.append(&glyph);
     } else if marks == MarkColumn::None || glyphs == GlyphColumn::Shown {

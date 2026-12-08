@@ -153,6 +153,8 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         Icon::Star => glyph(0xE734, "FavoriteStar"),
         Icon::StarFilled => glyph(0xE735, "FavoriteStarFill"),
         Icon::Subtract => glyph(0xE921, "ChromeMinimize"),
+        // Colour tags, which Windows has not; Segoe's own Tag glyph.
+        Icon::Tag => glyph(0xE8EC, "Tag"),
         Icon::TextBulletList => glyph(0xE8FD, "BulletedList"),
         Icon::TextColumnTwo => glyph(0xEA37, "List"),
         Icon::Video => glyph(0xE714, "Video"),

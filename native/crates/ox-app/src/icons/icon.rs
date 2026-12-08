@@ -339,6 +339,9 @@ pub(crate) enum Icon {
     /// Search options in the command bar while searching, as Windows 11
     /// File Explorer shows it (SRCH-046).
     SearchSettings,
+    /// `tag_20_regular`: colour tags, the item menu's Tags and the
+    /// navigation pane's Tags.
+    Tag,
     /// Select all in the "…" menu: an original icon
     /// made for `OpenXplorer` to match Windows 11's command-bar glyph
     /// (`native/icon-sources`).
@@ -547,6 +550,7 @@ impl Icon {
             Icon::Star => "ox-star-20-symbolic",
             Icon::StarFilled => "ox-star-20-filled-symbolic",
             Icon::Subtract => "ox-subtract-20-symbolic",
+            Icon::Tag => "ox-tag-20-symbolic",
             Icon::Table => "ox-table-20-symbolic",
             Icon::TableColor20 => "ox-table-20-color",
             Icon::TableColor32 => "ox-table-32-color",
@@ -722,6 +726,7 @@ pub(crate) const ALL_ICONS: [Icon; 137] = [
     Icon::Star,
     Icon::StarFilled,
     Icon::Subtract,
+    Icon::Tag,
     Icon::Table,
     Icon::TableColor20,
     Icon::TableColor32,
