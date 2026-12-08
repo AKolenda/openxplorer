@@ -64,10 +64,16 @@ impl FileDialogsStatus {
     /// The row's status line, translated sentence by sentence.
     pub(crate) fn text(&self) -> String {
         if !self.is_available {
-            return ox_core::i18n::gettext_static(
-                "Open and Save dialogs: available in the installed package, not the Flatpak.",
-            )
-            .to_owned();
+            let unavailable = if ox_core::integration::running_from_appimage() {
+                ox_core::i18n::gettext_static(
+                    "Open and Save dialogs: available in the installed package, not the AppImage.",
+                )
+            } else {
+                ox_core::i18n::gettext_static(
+                    "Open and Save dialogs: available in the installed package, not the Flatpak.",
+                )
+            };
+            return unavailable.to_owned();
         }
         if self.is_enabled {
             let mut sentences = vec![ox_core::i18n::gettext_static(

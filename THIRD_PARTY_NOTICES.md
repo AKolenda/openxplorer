@@ -8,6 +8,8 @@ The desktop is based on the Winspace 0.7.0 source supplied in this conversation.
 
 GTK, GLib/GIO, GStreamer, WebKitGTK, GVfs, libsecret and other APT-provided libraries are not vendored or relicensed by this repository. Obtain their source/notices from the relevant distribution packages. The package declares the libraries it needs.
 
+The AppImage is the one release file that carries such libraries: GTK 4 and the libraries it and the app need that a desktop may lack, unmodified from Ubuntu 24.04's packages, and dynamically linked, so each can be replaced. GLib, GIO, gdk-pixbuf and GStreamer still come from the system it runs on. Each library keeps its own licence (LGPL, MIT, BSD and others); the image holds each package's copyright file under `usr/share/doc/`, and `usr/share/licenses/openxplorer/bundled-libraries.txt` names the Ubuntu source package and version each library was built from, whose source is in Ubuntu's archive.
+
 ## Rust crates of the native app
 
 The native app compiles in third-party Rust crates from crates.io, unmodified. Each package installs every crate's own licence files under `rust-crates/` beside the AGPL, with `rust-crates/INDEX.txt` naming each crate's licence. Most are MIT, Apache-2.0 or both; the EXIF reader of the Details tab, `kamadak-exif`, and its dependency `mutate_once` are BSD-2-Clause, whose notice they ship and the packages install.

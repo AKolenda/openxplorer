@@ -55,6 +55,14 @@ jobs:
             family: arch
             format: arch
             optional: true
+          # Built on the oldest supported base, as the .deb is, so the
+          # image runs on Ubuntu 24.04, Debian 13 and newer
+          # (native/tools/build_appimage.py).
+          - name: AppImage
+            image: ubuntu:24.04
+            family: debian
+            format: appimage
+            optional: true
     env:
       CARGO_TERM_COLOR: always
       # Skips the few tests whose results depend on the distribution's
@@ -78,7 +86,10 @@ jobs:
         run: sh native/packaging/ci/prepare-container.sh "${{ matrix.family }}"
       - name: Install Rust 1.92.0 and stable with rustup
         run: runuser -u builder -- sh native/packaging/ci/install-rust.sh
+      # The AppImage is built from the same sources on the same image as
+      # the Debian package, whose leg runs the checks.
       - name: Run the native check driver
+        if: matrix.format != 'appimage'
         run: runuser -u builder -- sh native/packaging/ci/run-checks.sh
       - name: Build and verify the stable ${{ matrix.format }} package
         run: >-
@@ -247,6 +258,7 @@ jobs:
           check "Fedora RPM" '\.fc[0-9]+\.[^ ]+\.rpm$'
           check "openSUSE RPM" '\.opensuse_[^ ]+\.rpm$'
           check "Arch package" '\.pkg\.tar\.zst$'
+          check "AppImage" '\.AppImage$'
       - name: Audit complete release
         run: /usr/bin/python3 tools/audit-public-data.py
       - name: Publish a new desktop version

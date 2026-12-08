@@ -158,7 +158,7 @@ pub use reveal::{
     DisabledReveal, RevealError, RevealPaths, RevealRegistration, AUTOSTART_FILE, FLATPAK_OPT_IN_FILE,
     MANAGED_MARKER, SERVICE_FILE,
 };
-pub use sandbox::Sandbox;
+pub use sandbox::{running_from_appimage, Sandbox};
 pub use terminal::{
     checked_directory, command_in_terminal, desktop_entries_of, desktop_terminals, find_command_terminal,
     find_terminal, launch_terminal, open_terminal_in_background, prepare_directory, session_command_terminal,

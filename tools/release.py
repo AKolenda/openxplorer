@@ -58,7 +58,7 @@ OMITTED_DIRECTORIES = frozenset({
 OMITTED_NAMES = (
     '.env*', '.dev.vars*', '.private-demo-terms*', 'private-terms.json',
     '.ds_store', '.coverage*', '*.py[cod]', '*.tsbuildinfo', '*.deb', '*.zip',
-    '*.rpm', '*.pkg.tar.zst', '*.flatpak',
+    '*.rpm', '*.pkg.tar.zst', '*.flatpak', '*.appimage',
     '*.log', '*.log.*', '*.sqlite', '*.sqlite-*', '*.sqlite3', '*.sqlite3-*',
     '*.db', '*.db-*', '*.pem', '*.key', '*.p12', '*.pfx', '*.credentials',
     'credentials.json', 'credentials.toml', 'credentials.yaml', 'credentials.yml',
@@ -85,15 +85,16 @@ FLATPAK_REMOTE = 'https://dl.flathub.org/repo/flathub.flatpakrepo'
 FLATPAK_WORK = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / \
     'openxplorer-flatpak-build'
 # The file names of the release's packages besides the Debian one, as the
-# RPM spec, the PKGBUILD and the Flatpak manifest name them for the version
-# in {version}: the Fedora and openSUSE RPMs, which differ in their
-# distribution tag (.fc44, .opensuse_tumbleweed), the Arch package and the
-# Flatpak bundle. The preview's names (openxplorer-native...,
-# ...Development.Native.flatpak) and packages of another version never match.
+# RPM spec, the PKGBUILD, the Flatpak manifest and build_appimage.py name
+# them for the version in {version}: the Fedora and openSUSE RPMs, which
+# differ in their distribution tag (.fc44, .opensuse_tumbleweed), the Arch
+# package, the Flatpak bundle and the AppImage. The preview's names
+# (openxplorer-native..., ...Development.Native.flatpak,
+# OpenXplorer-Native-...) and packages of another version never match.
 EXTRA_PACKAGE_PATTERNS = ('openxplorer-{version}-*.rpm', 'openxplorer-{version}-*.pkg.tar.zst',
-                          FLATPAK_BUNDLE)
+                          FLATPAK_BUNDLE, 'OpenXplorer-{version}-*.AppImage')
 # Suffixes of the artifacts an earlier build left in dist/.
-ARTIFACT_SUFFIXES = ('.zip', '.deb', '.rpm', '.zst', '.flatpak')
+ARTIFACT_SUFFIXES = ('.zip', '.deb', '.rpm', '.zst', '.flatpak', '.AppImage')
 
 # Download folders in the website trees, removed by every release.
 WEBSITE_DOWNLOADS = (
@@ -246,7 +247,7 @@ def verify_debian_package(package: Path) -> None:
 
 
 def copy_extra_packages(version: str, packages: Path | None) -> list[Path]:
-    """Copy the release's RPMs, Arch packages and Flatpak bundle from packages into dist/."""
+    """Copy the release's RPMs, Arch packages, Flatpak bundle and AppImage from packages into dist/."""
     if packages is None:
         return []
     copied = []
