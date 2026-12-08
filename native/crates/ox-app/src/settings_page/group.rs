@@ -46,6 +46,8 @@ mod imp {
         pub(super) fold: OnceCell<(gtk::Button, gtk::Image)>,
         /// Whether a folded group is open, as the user left it.
         pub(super) is_open: Cell<bool>,
+        /// Whether the group hides while it has no setting rows.
+        pub(super) hides_while_empty: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -130,6 +132,21 @@ impl SettingsGroup {
         group
     }
 
+    /// The group, hidden while it has no setting rows: a group that other
+    /// features fill, which shows once one adds a row.
+    pub(crate) fn hidden_while_empty(self) -> Self {
+        self.imp().hides_while_empty.set(true);
+        self.show_while_it_has_rows();
+        self
+    }
+
+    /// Shows a group that hides while empty once it has a setting row.
+    fn show_while_it_has_rows(&self) {
+        if self.imp().hides_while_empty.get() {
+            self.set_visible(!self.rows().is_empty());
+        }
+    }
+
     /// Whether the group folds.
     #[cfg(test)]
     pub(crate) fn is_folded(&self) -> bool {
@@ -183,6 +200,7 @@ impl SettingsGroup {
     /// Adds `row` at the end.
     pub(crate) fn add_row(&self, row: &SettingRow) {
         self.imp().rows.append(row);
+        self.show_while_it_has_rows();
     }
 
     /// Adds a row that is not a setting, such as a folder the search
@@ -197,6 +215,7 @@ impl SettingsGroup {
         while let Some(row) = rows.first_child() {
             rows.remove(&row);
         }
+        self.show_while_it_has_rows();
     }
 
     /// Puts `action` at the right of the heading.

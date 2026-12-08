@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Settings > Appearance > Layout > "Hide expand arrows" (SIDE-032), as
+//! Settings > Appearance > Navigation pane > "Hide expand arrows" (SIDE-032), as
 //! Windows Explorer draws the navigation pane: the chevrons of This PC and
 //! Network and the folder tree's arrows show only while the pointer is
 //! over the pane or keyboard focus is in it. Off by default. The file

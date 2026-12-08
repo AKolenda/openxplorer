@@ -16,6 +16,8 @@ use ox_core::settings::{Preferences, PreferencesUpdate};
 
 use super::choice_list::ChoiceButton;
 use super::parts;
+use super::row::{ControlName, SettingRow};
+use super::search::RowText;
 use super::{SettingsPage, SharedHandler, FINISHED, MESSAGE};
 
 /// One option of a drop-down: the value it stands for and its label.
@@ -170,6 +172,15 @@ impl SettingsPage {
             }
         ));
         switch
+    }
+
+    /// A row of `text` with a switch for the preference `binding` reads
+    /// and saves: all a page needs for one more on/off setting, as
+    /// `group.add_row(&page.switch_row(TEXT, binding))`.
+    pub(super) fn switch_row(&self, text: RowText, binding: PreferenceBinding<bool>) -> SettingRow {
+        let row = SettingRow::new(text);
+        row.add_control(&self.preference_switch(binding), ControlName::RowTitle);
+        row
     }
 
     /// A drop-down of `choices` showing the preference `binding` reads,

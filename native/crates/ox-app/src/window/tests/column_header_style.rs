@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Settings > Appearance > Layout > "Column header style" in a real
+//! Settings > Appearance > Columns > "Column header style" in a real
 //! window (VIEW-014). The app's own style stays the default; Windows'
 //! draws the sorted column as Windows 11 File Explorer does: only a small
 //! gray chevron centered over the column, above its title, which keeps

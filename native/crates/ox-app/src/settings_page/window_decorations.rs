@@ -18,7 +18,7 @@ const SYSTEM_WINDOW_DECORATIONS: RowText = RowText {
                decorations KDE KWin GNOME Wayland X11 CSD SSD minimize maximize close",
 };
 
-/// The searchable, keyboard-accessible Appearance > Layout switch.
+/// The searchable, keyboard-accessible Appearance > Window and layout switch.
 pub(super) fn row(page: &SettingsPage) -> SettingRow {
     let row = SettingRow::new(SYSTEM_WINDOW_DECORATIONS);
     let switch = page.preference_switch(PreferenceBinding {

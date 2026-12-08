@@ -1388,7 +1388,7 @@ mod tests {
         );
         assert_eq!(keys_of("Expand every folder under the selected one"), ["Num *"]);
 
-        // Settings > Appearance > "Keep OpenXplorer's extra keyboard
+        // Settings > Menus & shortcuts > "Keep OpenXplorer's extra keyboard
         // shortcuts" off: Windows' keys stay, the extras go, and a command
         // with no other key drops out of the list. Ctrl+comma still opens
         // Settings.

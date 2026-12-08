@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The app's own keyboard and mouse shortcuts, which Windows 11 File
-//! Explorer lacks, and Settings > Appearance > "Keep … extra keyboard
+//! Explorer lacks, and Settings > Menus & shortcuts > "Keep … extra keyboard
 //! shortcuts" (`extraKeyboardShortcuts`), which turns them off (SET-020).
 //!
 //! Every extra key is listed once, here ([`EXTRA_KEYS`]), whichever table

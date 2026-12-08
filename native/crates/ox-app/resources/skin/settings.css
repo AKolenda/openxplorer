@@ -52,6 +52,7 @@ list.settings-categories > row:selected .pill { background-color: @ox_accent; }
 /* Each category's glyph in the mockup's colour. */
 .settings-categories image.category-general { color: @ox_category_general; }
 .settings-categories image.category-appearance { color: @ox_category_appearance; }
+.settings-categories image.category-menus-shortcuts { color: @ox_category_menus_shortcuts; }
 .settings-categories image.category-files { color: @ox_category_files; }
 .settings-categories image.category-archives { color: @ox_category_archives; }
 .settings-categories image.category-confirmations { color: @ox_category_confirmations; }
