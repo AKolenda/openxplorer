@@ -412,7 +412,7 @@ fn copy_small_file(job: &FileJob, cancel: &Cancellation, copying: &Copying) -> R
         )
     } else {
         job.source.copy_file(job.target.as_ref(), cancel, &mut |_, _| {
-            cancel.wait_while_paused()
+            cancel.wait_while_paused();
         })
     }
 }
