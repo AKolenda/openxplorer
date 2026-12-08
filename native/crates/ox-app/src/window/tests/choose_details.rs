@@ -261,7 +261,8 @@ fn more_opens_choose_details_as_windows_draws_it() {
     shown.select(4);
     assert_eq!(sensitive(&shown), [true, true, true, false], "Date created");
     shown.select(7);
-    assert_eq!(sensitive(&shown), [true, false, true, false], "Permissions");
+    // Tags, of colour tags (on by default), follows Permissions.
+    assert_eq!(sensitive(&shown), [true, true, true, false], "Permissions");
     let size = test
         .window
         .folder_pane()

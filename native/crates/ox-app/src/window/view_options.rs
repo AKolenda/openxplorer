@@ -388,6 +388,8 @@ mod tests {
     /// parity: VIEW-033, VIEW-072
     #[test]
     fn the_titles_menu_is_windows_11s_with_check_marks_only() {
+        // Colour tags on, as by default: Tags is listed after Permissions.
+        ox_core::tags::set_enabled(true);
         let chosen = chosen_from_keys(&ViewOptions::default().details_columns);
         let entries = column_menu_entries(&chosen, DetailsListing::Folder, Some(SortColumn::Size), None);
         let item = |label: &str, checked: bool, disabled: bool| {
@@ -408,6 +410,7 @@ mod tests {
                 item("File extension", false, false),
                 item("Owner", false, false),
                 item("Permissions", false, false),
+                item("Tags", false, false),
                 None,
                 command("More..."),
             ]
@@ -458,6 +461,7 @@ mod tests {
     /// parity: VIEW-033, VIEW-042, VIEW-062
     #[test]
     fn the_titles_menu_lists_a_search_s_and_the_recycle_bin_s_columns() {
+        ox_core::tags::set_enabled(true);
         let chosen = chosen_from_keys(&ViewOptions::default().details_columns);
         let item = |label: &str, checked: bool, disabled: bool| {
             Some((label.to_owned(), ItemCheck::Fixed(checked), disabled))
@@ -469,6 +473,7 @@ mod tests {
             item("File extension", false, false),
             item("Owner", false, false),
             item("Permissions", false, false),
+            item("Tags", false, false),
         ];
         let search = shown(&column_toggle_entries(
             &chosen,

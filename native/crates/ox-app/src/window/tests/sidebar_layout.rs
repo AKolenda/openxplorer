@@ -91,7 +91,12 @@ fn pinned_rows_line_up_with_home_on_the_32_pixel_pitch() {
     let this_pc = bounds(&test, &row_named(&test, "This PC"));
     let local_disk = bounds(&test, &row_named(&test, "Local Disk"));
     let network = bounds(&test, &row_named(&test, "Network"));
-    assert_eq!(this_pc.y, last.y + 31 + divider + 1, "a divider after the pins");
+    // Colour tags, on by default: Tags and its seven colours, in a group
+    // of their own between the pins and This PC.
+    let tags = bounds(&test, &row_named(&test, "Tags"));
+    assert_eq!(tags.y, last.y + 31 + divider + 1, "a divider after the pins");
+    let last_tag = tags.y + 7 * 32;
+    assert_eq!(this_pc.y, last_tag + 31 + divider + 1, "a divider after Tags");
     assert_eq!(local_disk.y - this_pc.y, 32, "32 apart as in Windows 11");
     assert_eq!(
         network.y - local_disk.y,
