@@ -43,6 +43,11 @@ pub const SIDEBAR_WIDTHS: RangeInclusive<u32> = 140..=560;
 /// large window's row leaves it (LOOK-012).
 pub const SEARCH_BOX_WIDTHS: RangeInclusive<u32> = 173..=1200;
 
+/// The details pane's preview heights kept, in pixels, once the divider
+/// under it was dragged; a short window shows less of a tall one, so the
+/// name and Details under it keep their room.
+pub const DETAILS_PREVIEW_HEIGHTS: RangeInclusive<u32> = 96..=640;
+
 /// Accepted window widths, in pixels: from the window's minimum up.
 pub const WINDOW_WIDTHS: RangeInclusive<u32> = 670..=16_384;
 
@@ -365,6 +370,12 @@ pub struct Preferences {
     /// then Windows 11's default. Stored as `searchBoxWidth`.
     #[serde(rename = "searchBoxWidth", skip_serializing_if = "Option::is_none")]
     pub search_box_width: Option<u32>,
+    /// The height of the details pane's preview in pixels, once the user
+    /// dragged the divider under it; until then, and again after a
+    /// double-click on the divider or a layout reset, the height the
+    /// preview's content needs. Stored as `detailsPreviewHeight`.
+    #[serde(rename = "detailsPreviewHeight", skip_serializing_if = "Option::is_none")]
+    pub details_preview_height: Option<u32>,
     /// Details-view column widths, once the user resized or reset them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub column_widths: Option<ColumnWidths>,
@@ -1075,6 +1086,7 @@ impl Default for Preferences {
             text_size: DEFAULT_TEXT_SIZE,
             sidebar_width: None,
             search_box_width: None,
+            details_preview_height: None,
             column_widths: None,
             window_size: None,
             dialog_size: None,
@@ -1430,6 +1442,9 @@ impl Preferences {
         let search_box_width = update
             .search_box_width
             .and_then(|width| bounded_width(width, SEARCH_BOX_WIDTHS));
+        let details_preview_height = update
+            .details_preview_height
+            .map(|height| height.map(|height| bounded_width(height, DETAILS_PREVIEW_HEIGHTS)));
         let column_widths = update.column_widths.as_deref().map(ColumnWidths::from_values);
 
         replace_if_some(&mut self.theme, update.theme);
@@ -1505,6 +1520,11 @@ impl Preferences {
         self.apply_hidden_sidebar_items(update);
         if let Some(width) = search_box_width {
             self.search_box_width = Some(width);
+        }
+        match details_preview_height {
+            Some(None) => self.details_preview_height = None,
+            Some(Some(Some(height))) => self.details_preview_height = Some(height),
+            Some(Some(None)) | None => {}
         }
         if let Some(width) = sidebar_width {
             self.sidebar_width = Some(width);
@@ -1738,6 +1758,10 @@ pub struct PreferencesUpdate {
     pub sidebar_width: Option<f64>,
     /// New search box width in pixels; rounded when saved.
     pub search_box_width: Option<f64>,
+    /// New height of the details pane's preview in pixels, rounded when
+    /// saved; `Some(None)`, stored as `null`, returns it to the height its
+    /// content needs.
+    pub details_preview_height: Option<Option<f64>>,
     /// Replaces all column widths; an empty list resets them.
     pub column_widths: Option<Vec<ColumnWidth>>,
     /// New context menu style.
@@ -2019,6 +2043,17 @@ pub struct PreferencesUpdate {
 }
 
 impl PreferencesUpdate {
+    /// Settings' "Sidebar and column widths" reset (`resetLayout` in
+    /// `v2.0.0:desktop/ui/app.js`): the sidebar `sidebar_width` pixels
+    /// wide, every column at its default width, and the details pane's
+    /// preview back at the height its content needs.
+    pub fn reset_layout(&mut self, sidebar_width: f64) {
+        self.sidebar_width = Some(sidebar_width);
+        // An empty list clears every saved column width.
+        self.column_widths = Some(Vec::new());
+        self.details_preview_height = Some(None);
+    }
+
     /// Reads a preferences object from untrusted JSON (the file, or a
     /// request from another window). Values of the wrong JSON type and
     /// unknown choices are dropped here; numeric ranges are checked in
@@ -2048,6 +2083,13 @@ impl PreferencesUpdate {
             text_size: values.get("textSize").and_then(read_text_size),
             sidebar_width: values.get("sidebarWidth").and_then(Value::as_f64),
             search_box_width: values.get("searchBoxWidth").and_then(Value::as_f64),
+            details_preview_height: values.get("detailsPreviewHeight").and_then(|height| {
+                if height.is_null() {
+                    Some(None)
+                } else {
+                    height.as_f64().map(Some)
+                }
+            }),
             column_widths: values.get("columnWidths").and_then(read_column_widths),
             context_menu: text("contextMenu").and_then(ContextMenu::from_key),
             strip_position: text("menuStripPosition").and_then(StripPosition::from_key),

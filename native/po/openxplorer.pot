@@ -6749,6 +6749,10 @@ msgstr ""
 msgid "Show the item under the pointer"
 msgstr ""
 
+#: crates/ox-app/src/window/details_pane/preview_divider.rs
+msgid "Resize preview"
+msgstr ""
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "No preview available."
 msgstr ""
