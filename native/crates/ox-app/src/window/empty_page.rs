@@ -10,7 +10,7 @@
 use gtk::glib;
 use gtk::prelude::*;
 use ox_core::entry::EntryError;
-use ox_core::i18n::{format_message, gettext};
+use ox_core::i18n::{format_message, pgettext};
 use ox_core::location::{is_server_location, is_smb_location, is_smb_server, split_location};
 use ox_core::system_error::SystemError;
 
@@ -333,7 +333,7 @@ impl EmptyPage {
             .build();
         keep_unselected_on_focus(&details_text);
         let details = gtk::Expander::builder()
-            .label(gettext("Details"))
+            .label(pgettext("error", "Details"))
             .child(&details_text)
             .halign(gtk::Align::Center)
             .visible(false)

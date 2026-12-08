@@ -5,7 +5,7 @@
 mod template_messages;
 
 use gtk::prelude::*;
-use ox_core::i18n::gettext;
+use ox_core::i18n::{gettext, pgettext};
 
 /// Marks English held in a static UI table; its display constructor translates it.
 pub(crate) const fn message_id(message: &'static str) -> &'static str {
@@ -13,11 +13,18 @@ pub(crate) const fn message_id(message: &'static str) -> &'static str {
 }
 
 pub(crate) fn translate_template(root: &impl IsA<gtk::Widget>, template: &str) {
-    translate_properties(root.as_ref(), template, &gettext);
+    translate_properties(root.as_ref(), template, &|context, message| match context {
+        Some(context) => pgettext(context, message),
+        None => gettext(message),
+    });
 }
 
-pub(crate) fn translate_properties(root: &gtk::Widget, template: &str, translate: &impl Fn(&str) -> String) {
-    fn visit(widget: &gtk::Widget, template: &str, is_root: bool, translate: &impl Fn(&str) -> String) {
+/// The function that translates a message, given its context (the
+/// property's `context` attribute) if it has one.
+pub(crate) type Translate<'a> = dyn Fn(Option<&str>, &str) -> String + 'a;
+
+pub(crate) fn translate_properties(root: &gtk::Widget, template: &str, translate: &Translate<'_>) {
+    fn visit(widget: &gtk::Widget, template: &str, is_root: bool, translate: &Translate<'_>) {
         // Nested custom widgets translate their own template while being
         // constructed; builder IDs are local to each template.
         if !is_root && widget.type_().name().starts_with("Ox") {
@@ -29,11 +36,11 @@ pub(crate) fn translate_properties(root: &gtk::Widget, template: &str, translate
         } else {
             identifier.as_deref().unwrap_or("")
         };
-        for &(file, object, property, accessible, message) in template_messages::MESSAGES {
+        for &(file, object, property, accessible, context, message) in template_messages::MESSAGES {
             if file != template || object != identifier {
                 continue;
             }
-            let text = translate(message);
+            let text = translate((!context.is_empty()).then_some(context), message);
             if accessible {
                 match property {
                     "label" => widget.update_property(&[gtk::accessible::Property::Label(&text)]),

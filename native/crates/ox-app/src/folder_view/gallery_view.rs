@@ -101,8 +101,14 @@ fn aspect_of(item: Option<&FileItem>) -> Option<f64> {
 /// A month's name and year, as Gallery's heading and scrubber name it
 /// ("November 2026").
 pub(crate) fn month_text(seconds: Option<i64>) -> Option<String> {
-    let date = glib::DateTime::from_unix_local(seconds?).ok()?;
-    date.format("%B %Y").ok().map(|text| text.to_string())
+    month_heading(&glib::DateTime::from_unix_local(seconds?).ok()?)
+}
+
+/// The month and year of `date` in the interface's language and order:
+/// "November 2026", "listopad 2026", "2026年11月".
+pub(crate) fn month_heading(date: &glib::DateTime) -> Option<String> {
+    // `%OB` is the month's name on its own, not inside a date.
+    ox_core::format::format_time(date, &ox_core::i18n::gettext("%OB %Y"))
 }
 
 /// The heading for photos dated `newest` to `oldest`: one month, or the

@@ -155,12 +155,9 @@ pub(crate) fn git_status_text(status: GitStatus) -> &'static str {
 
 /// "1 item" or "12 items".
 pub(crate) fn item_count_text(count: u32) -> String {
-    if count == 1 {
-        "1 item".to_owned()
-    } else {
-        let count = ox_core::format::group_digits(u64::from(count));
-        ox_core::i18n::format_message("{count} items", &[("count", &count)])
-    }
+    let pattern = ox_core::i18n::ngettext("{count} item", "{count} items", u64::from(count));
+    let count = ox_core::format::group_digits(u64::from(count));
+    ox_core::i18n::format_message(&pattern, &[("count", &count)])
 }
 
 /// A file's extension without the dot, as typed; empty for a folder, a
