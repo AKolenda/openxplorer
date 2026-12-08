@@ -40,7 +40,7 @@ struct Faulty {
 }
 
 impl Faulty {
-    fn wrap(&self, node: Box<dyn Node>) -> Box<dyn Node> {
+    fn wrap(&self, node: &dyn Node) -> Box<dyn Node> {
         Box::new(Faulty {
             inner: GioNode::new(&node.uri()),
             fault: self.fault.clone(),
@@ -68,7 +68,10 @@ impl Write for FaultyWriter {
         let mut block = buffer.to_vec();
         match self.fault {
             WriterFault::FlipBit(at) => {
-                if let Some(index) = at.checked_sub(start).and_then(|index| usize::try_from(index).ok()) {
+                if let Some(index) = at
+                    .checked_sub(start)
+                    .and_then(|index| usize::try_from(index).ok())
+                {
                     if let Some(byte) = block.get_mut(index) {
                         *byte ^= 0b0001_0000;
                     }
@@ -106,10 +109,10 @@ impl Node for Faulty {
         self.inner.path()
     }
     fn child(&self, name: &std::ffi::OsStr) -> Box<dyn Node> {
-        self.wrap(self.inner.child(name))
+        self.wrap(self.inner.child(name).as_ref())
     }
     fn parent(&self) -> Option<Box<dyn Node>> {
-        self.inner.parent().map(|parent| self.wrap(parent))
+        self.inner.parent().map(|parent| self.wrap(parent.as_ref()))
     }
     fn exists(&self, cancel: Option<&Cancellation>) -> bool {
         self.inner.exists(cancel)
@@ -122,7 +125,10 @@ impl Node for Faulty {
     }
     fn children(&self, cancel: Option<&Cancellation>) -> Result<Vec<Box<dyn Node>>, TransferError> {
         let children = self.inner.children(cancel)?;
-        Ok(children.into_iter().map(|child| self.wrap(child)).collect())
+        Ok(children
+            .into_iter()
+            .map(|child| self.wrap(child.as_ref()))
+            .collect())
     }
     fn create_directory(&self, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
         self.inner.create_directory(cancel)
@@ -253,7 +259,9 @@ fn a_full_check_publishes_an_exact_copy_with_the_originals_mode_and_date() {
     let copy = fixture.destination_folder.join("photo.raw");
     assert_eq!(fs::read(&copy).expect("the copy"), bytes);
     assert_eq!(mode_of(&copy), 0o640);
-    let copied = fs::metadata(&copy).and_then(|metadata| metadata.modified()).expect("date");
+    let copied = fs::metadata(&copy)
+        .and_then(|metadata| metadata.modified())
+        .expect("date");
     let difference = copied
         .duration_since(modified)
         .or_else(|_| modified.duration_since(copied))
@@ -278,8 +286,15 @@ fn a_full_check_finds_a_flipped_bit_and_publishes_nothing() {
         result.errors[0].contains("does not match the original"),
         "{result:?}"
     );
-    assert!(list(&fixture.destination_folder).is_empty(), "nothing published, no staging");
-    assert_eq!(fs::read(&source).expect("the source"), bytes, "the source is kept");
+    assert!(
+        list(&fixture.destination_folder).is_empty(),
+        "nothing published, no staging"
+    );
+    assert_eq!(
+        fs::read(&source).expect("the source"),
+        bytes,
+        "the source is kept"
+    );
 }
 
 #[test]
@@ -295,8 +310,14 @@ fn a_quick_check_refuses_a_copy_of_another_size() {
 
     assert!(result.done.is_empty(), "{result:?}");
     assert_eq!(result.errors.len(), 1, "{result:?}");
-    assert!(result.errors[0].contains("bytes, but the original is"), "{result:?}");
-    assert!(list(&fixture.destination_folder).is_empty(), "nothing published, no staging");
+    assert!(
+        result.errors[0].contains("bytes, but the original is"),
+        "{result:?}"
+    );
+    assert!(
+        list(&fixture.destination_folder).is_empty(),
+        "nothing published, no staging"
+    );
 }
 
 #[test]
@@ -312,7 +333,10 @@ fn cancel_while_a_copy_is_checked_publishes_nothing() {
 
     assert!(result.cancelled, "{result:?}");
     assert!(result.done.is_empty(), "{result:?}");
-    assert!(list(&fixture.destination_folder).is_empty(), "nothing published, no staging");
+    assert!(
+        list(&fixture.destination_folder).is_empty(),
+        "nothing published, no staging"
+    );
 }
 
 #[test]
@@ -336,7 +360,14 @@ fn cancel_stops_a_copy_held_to_the_speed_limit_at_once() {
         )
     });
 
-    assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        started.elapsed()
+    );
     assert!(result.cancelled, "{result:?}");
-    assert!(list(&fixture.destination_folder).is_empty(), "nothing published, no staging");
+    assert!(
+        list(&fixture.destination_folder).is_empty(),
+        "nothing published, no staging"
+    );
 }

@@ -52,7 +52,10 @@ impl GioNode {
     }
 
     /// See [`Node::create_stream`].
-    pub(super) fn create_for_writing(&self, cancel: &Cancellation) -> Result<Box<dyn WriteStream>, TransferError> {
+    pub(super) fn create_for_writing(
+        &self,
+        cancel: &Cancellation,
+    ) -> Result<Box<dyn WriteStream>, TransferError> {
         cancel.check()?;
         if !self.streams() {
             return Err(not_streamed());
@@ -76,7 +79,11 @@ impl GioNode {
     /// See [`Node::copy_metadata_to`]: GIO copies the attributes its own
     /// copy gives a copy (permissions and times), and, as there, a
     /// destination that cannot store one is no error.
-    pub(super) fn copy_metadata(&self, target: &dyn Node, cancel: &Cancellation) -> Result<bool, TransferError> {
+    pub(super) fn copy_metadata(
+        &self,
+        target: &dyn Node,
+        cancel: &Cancellation,
+    ) -> Result<bool, TransferError> {
         cancel.check()?;
         let target = gio::File::for_uri(&target.uri());
         let copied = self.file.copy_attributes(
@@ -127,7 +134,9 @@ struct GioReader {
 
 impl Read for GioReader {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        self.stream.read(buffer, Some(&self.cancellable)).map_err(io_error)
+        self.stream
+            .read(buffer, Some(&self.cancellable))
+            .map_err(io_error)
     }
 }
 

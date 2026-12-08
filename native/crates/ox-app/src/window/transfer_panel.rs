@@ -444,8 +444,7 @@ impl TransferPanel {
         }
         let note = parts.join(" · ");
         imp.note_label.set_text(&note);
-        imp.note_label
-            .set_visible(!note.is_empty() && !self.is_asking());
+        imp.note_label.set_visible(!note.is_empty() && !self.is_asking());
     }
 
     /// Says what the action does, from now until it ends.

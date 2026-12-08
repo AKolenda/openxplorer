@@ -21,8 +21,8 @@ use super::windows_mode;
 use super::windows_mode::{read_before as read_windows_mode, STORED_KEY as WINDOWS_MODE_KEY};
 use super::SettingsError;
 use crate::grouping::GroupBy;
-use crate::transfer::{CopyVerify, COPY_SPEED_LIMITS};
 use crate::location;
+use crate::transfer::{CopyVerify, COPY_SPEED_LIMITS};
 
 /// Text sizes offered in Settings, in percent.
 pub const TEXT_SIZES: [u32; 8] = [80, 90, 100, 110, 125, 150, 175, 200];

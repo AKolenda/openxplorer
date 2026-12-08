@@ -15,8 +15,8 @@ use std::sync::Arc;
 use super::error::OpsError;
 use crate::transfer::{
     check_write_tree, check_write_tree_reading, Cancellation, CopyOptions, FailedItem, FailureAnswer,
-    MoveByCopyingItem, Node, SourceChange, TransferEngine, TransferError, Unreadable, UnstorableAnswer, UnstorableItem,
-    WriteGuard,
+    MoveByCopyingItem, Node, SourceChange, TransferEngine, TransferError, Unreadable, UnstorableAnswer,
+    UnstorableItem, WriteGuard,
 };
 
 /// Locations that must never change, such as previous versions
@@ -275,7 +275,10 @@ impl OperationContext {
     /// `engine` with this context's write protection and questions
     /// installed.
     pub(crate) fn install(&self, engine: TransferEngine) -> TransferEngine {
-        let mut engine = self.protection.install(engine).with_copy_options(self.copy_options);
+        let mut engine = self
+            .protection
+            .install(engine)
+            .with_copy_options(self.copy_options);
         if let Some(asker) = self.unstorable.clone() {
             engine = engine.with_unstorable_question(move |item: &UnstorableItem| asker.ask(item));
         }

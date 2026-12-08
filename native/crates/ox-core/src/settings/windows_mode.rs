@@ -444,14 +444,20 @@ mod tests {
     fn on_copies_as_windows_does_and_off_brings_back_the_checks_and_limit() {
         let mut mine = with(&Preferences::default(), "copyVerify", &json!("full"));
         mine = with(&mine, "copySpeedLimitMib", &json!(50));
-        assert_eq!((mine.copy_verify, mine.copy_speed_limit_mib), (CopyVerify::Full, 50));
+        assert_eq!(
+            (mine.copy_verify, mine.copy_speed_limit_mib),
+            (CopyVerify::Full, 50)
+        );
 
         let on = after(&mine, &turn_on(&mine));
         assert_eq!((on.copy_verify, on.copy_speed_limit_mib), (CopyVerify::Off, 0));
         assert_eq!(windows_mode(&on), WindowsMode::On);
 
         let off = after(&on, &turn_off(&on));
-        assert_eq!((off.copy_verify, off.copy_speed_limit_mib), (CopyVerify::Full, 50));
+        assert_eq!(
+            (off.copy_verify, off.copy_speed_limit_mib),
+            (CopyVerify::Full, 50)
+        );
     }
 
     /// Off → on → one setting changed on its own row → the switch reads

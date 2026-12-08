@@ -116,10 +116,10 @@ pub(crate) use names::staging_name;
 pub use names::{is_own_backup_name, is_own_staging_name};
 pub use node::{ItemIdentity, Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
 pub use options::{CopyOptions, CopyVerify, COPY_SPEED_LIMITS, QUICK_TIME_TOLERANCE};
-pub use stream_copy::{ReadStream, WriteStream, CHUNK_SIZE};
 pub use request::MAX_ITEMS;
 pub(crate) use staged_name::StagedName;
 pub(crate) use staging::{already_removed, clean_staging, STAGING_LEVELS};
+pub use stream_copy::{ReadStream, WriteStream, CHUNK_SIZE};
 pub(crate) use types::progress_fraction;
 pub use types::{
     ByteProgress, ConflictPolicy, ItemCount, Landed, Operation, Progress, ProgressScope, TransferMode,

@@ -59,10 +59,6 @@ impl CopyVerify {
     }
 
     /// True for [`CopyVerify::Off`], the default, which is not stored.
-    #[expect(
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde passes the field by reference"
-    )]
     pub fn is_off(&self) -> bool {
         *self == CopyVerify::Off
     }
@@ -117,7 +113,9 @@ impl Copying {
     pub(crate) fn new(options: CopyOptions) -> Self {
         Self {
             options,
-            throttle: options.bytes_per_second().map(|rate| Arc::new(Throttle::new(rate))),
+            throttle: options
+                .bytes_per_second()
+                .map(|rate| Arc::new(Throttle::new(rate))),
         }
     }
 

@@ -264,13 +264,16 @@ struct Copied {
     streamed: bool,
 }
 
+/// An original opened for reading and its copy created for writing.
+type Streams = (ReadStream, Box<dyn WriteStream>);
+
 /// The original opened for reading and the copy created for writing, or
 /// `None` when either backend cannot stream.
 fn open_streams(
     source: &dyn Node,
     target: &dyn Node,
     cancel: &Cancellation,
-) -> Result<Option<(ReadStream, Box<dyn WriteStream>)>, TransferError> {
+) -> Result<Option<Streams>, TransferError> {
     let reader = match source.read_stream(cancel) {
         Ok(reader) => reader,
         Err(TransferError::NotSupported(_)) => return Ok(None),
@@ -344,13 +347,12 @@ impl ContentCheck<'_> {
         report: &mut dyn FnMut(FileStep),
     ) -> Result<(), TransferError> {
         let copier = StreamCopier::new(cancel, self.throttle, true);
-        let original = match self.copied.digest {
-            Some(digest) => digest,
+        let original = if let Some(digest) = self.copied.digest {
+            digest
+        } else {
             // The backend copied by itself: read the original for its digest.
-            None => {
-                let mut reader = source.read_stream(cancel).map_err(unreadable)?;
-                copier.read_through(reader.as_mut(), &mut |_| {})?.1
-            }
+            let mut reader = source.read_stream(cancel).map_err(unreadable)?;
+            copier.read_through(reader.as_mut(), &mut |_| {})?.1
         };
         // What the drive holds, not what is still in memory.
         target.drop_cached_pages(cancel)?;
@@ -431,7 +433,9 @@ mod tests {
 
     /// A file of `size` bytes that is not all one value.
     fn pattern(size: usize) -> Vec<u8> {
-        (0..size).map(|index| u8::try_from(index % 251).expect("below 251")).collect()
+        (0..size)
+            .map(|index| u8::try_from(index % 251).expect("below 251"))
+            .collect()
     }
 
     #[test]
@@ -456,11 +460,9 @@ mod tests {
         let original = pattern(CHUNK_SIZE * 4);
         let mut copy = Vec::new();
 
-        let copied = StreamCopier::new(&cancel, None, false).copy(
-            &mut Cursor::new(&original),
-            &mut copy,
-            &mut |_| cancel.cancel(),
-        );
+        let copied =
+            StreamCopier::new(&cancel, None, false)
+                .copy(&mut Cursor::new(&original), &mut copy, &mut |_| cancel.cancel());
 
         assert_eq!(copied, Err(TransferError::Cancelled));
         assert_eq!(copy.len(), CHUNK_SIZE);
