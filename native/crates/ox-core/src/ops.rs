@@ -44,6 +44,7 @@
 //! | `pasted_file` | A picture on the clipboard pasted as a new file, with the free-space check (CLIP-015) |
 //! | `rename` | Rename, and renaming back for Undo |
 //! | `batch_rename` | The "Rename items" dialog's `#` template for several items |
+//! | `bulk_rename` | The "Bulk rename" dialog's template, find and replace, case and prefix and suffix for several items |
 //! | `numbered_rename` | F2 on several items: one name with (1), (2) as in Windows Explorer |
 //! | `conflicts` | The name-conflict check before a paste or drop |
 //! | `delete_plan` | Trash support, and the Delete and Shift+Delete confirmations |
@@ -75,6 +76,7 @@
 //! Properties and Open with services.
 
 mod batch_rename;
+mod bulk_rename;
 mod changed_copies;
 mod conflicts;
 mod context;
@@ -110,6 +112,10 @@ mod undo_apply;
 mod unfinished;
 
 pub use batch_rename::{rename_batch, BatchItem, BatchRename, DEFAULT_BATCH_NAME, NUMBER_PLACEHOLDER};
+pub use bulk_rename::{
+    folder_names, folder_of, rename_bulk, BulkConflict, BulkItem, BulkPreview, BulkPreviewRow, BulkRename,
+    BulkRenamePlan, CaseChange, CompiledPlan, FolderNames, NamePart, DEFAULT_BULK_TEMPLATE,
+};
 pub use changed_copies::{changed_copies, changed_copies_except};
 pub use conflicts::{scan_name_conflicts, ConflictScan, ItemFacts, NameConflict, PlannedItem, PlannedKind};
 pub use context::{

@@ -114,6 +114,9 @@ pub(crate) struct ItemFacts {
     /// Settings' "Commands from other Linux file managers" is on, so the
     /// classic menu offers New folder with selection (OPS-052).
     pub(crate) linux_file_manager_commands: bool,
+    /// Settings offers Bulk rename for several selected items (the switch
+    /// `advancedBulkRename`, OPS-053), a power tool Windows lacks.
+    pub(crate) bulk_rename: bool,
 }
 
 /// A drive or network location Send to copies to, named as This PC
@@ -1196,6 +1199,7 @@ fn compact_item_menu(facts: &ItemFacts) -> ContextMenu {
     if facts.shape == ItemShape::Folder {
         own.push(terminal_item(facts));
     }
+    own.extend(bulk_rename_item(facts));
     if !own.is_empty() {
         entries.push(MenuEntry::Divider);
         entries.extend(own);
@@ -1275,6 +1279,27 @@ fn rename_items_item(facts: &ItemFacts) -> Option<MenuEntry> {
     Some(rename_items.into())
 }
 
+/// Bulk rename…, with the app's own commands while several items are
+/// selected and Settings offers it (OPS-053): the "Bulk rename" dialog.
+/// Disabled, saying why, in a previous version; its action is off
+/// wherever Rename is. Its key, Ctrl+Shift+F2, shows beside it.
+fn bulk_rename_item(facts: &ItemFacts) -> Option<MenuEntry> {
+    if facts.is_single || !facts.bulk_rename || facts.is_recent {
+        return None;
+    }
+    let bulk_rename = item(
+        ox_core::i18n::gettext_static("Bulk rename…"),
+        Icon::Rename,
+        WindowAction::BulkRename,
+    )
+    .with_extra_shortcut("Ctrl+Shift+F2")
+    .disabled_because(
+        facts.is_read_only,
+        ox_core::i18n::gettext_static(READ_ONLY_VERSION),
+    );
+    Some(bulk_rename.into())
+}
+
 /// The Windows 10 style ("Show more options", Shift+F10), in the order of
 /// Explorer's classic menu: Open (in bold), the editors (as "Edit in
 /// Notepad"), a folder's tab, window and pin commands, Open in Terminal,
@@ -1319,6 +1344,7 @@ fn classic_item_menu(facts: &ItemFacts) -> ContextMenu {
         rename.into(),
     ]);
     entries.extend(rename_items_item(facts));
+    entries.extend(bulk_rename_item(facts));
     // The app's own commands, which Windows does not have, above
     // Properties: Duplicate, a file's Terminal entry and the tools.
     if facts.own_commands {
@@ -1867,6 +1893,7 @@ mod tests {
             is_recent: false,
             own_commands: true,
             linux_file_manager_commands: true,
+            bulk_rename: true,
         }
     }
 

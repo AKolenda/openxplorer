@@ -206,3 +206,29 @@ ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-buttons > button
   border-radius: 4px;
   padding: 1px 6px;
 }
+
+/* Bulk rename (OPS-053): the controls beside a preview of every new
+   name, unchanged ones muted, new ones in the accent colour and those
+   that cannot be given in the error colour. */
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-controls .field-label { margin-top: 6px; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-tokens { margin-top: 4px; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-token {
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
+  border: 1px solid @ox_control_stroke;
+  background-color: @ox_control_fill;
+  font-family: monospace;
+  font-size: smaller;
+}
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-token:hover { background-color: @ox_control_fill_hover; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-preview-scroller {
+  border: 1px solid @ox_control_stroke;
+  border-radius: 4px;
+  background-color: @ox_field_bg;
+}
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-preview > listview > row > cell { padding: 3px 8px; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-unchanged { color: @ox_muted; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-changed { color: @ox_accent; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-conflict { color: @ox_error; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-summary { font-weight: 600; }

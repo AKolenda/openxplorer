@@ -116,7 +116,11 @@ impl FileCommand {
             FileCommand::Copy => &[WindowAction::Copy],
             FileCommand::Paste => &[WindowAction::Paste],
             FileCommand::PasteInto => &[WindowAction::PasteInto],
-            FileCommand::Rename => &[WindowAction::Rename, WindowAction::RenameItems],
+            FileCommand::Rename => &[
+                WindowAction::Rename,
+                WindowAction::RenameItems,
+                WindowAction::BulkRename,
+            ],
             FileCommand::Delete => &[WindowAction::Trash],
             FileCommand::DeletePermanently => &[WindowAction::DeletePermanently],
             FileCommand::Duplicate => &[WindowAction::Duplicate],

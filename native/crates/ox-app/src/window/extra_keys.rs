@@ -80,6 +80,8 @@ const EXTRA_KEYS: &[&str] = &[
     "<Primary><Shift>z",
     // New folder with selection (OPS-052), a command Explorer lacks.
     "<Primary><Alt>n",
+    // Bulk rename (OPS-053), another; Explorer's F2 stays.
+    "<Primary><Shift>F2",
     // The keyboard shortcuts window (CMD-032); Settings > About still
     // opens it.
     "<Primary>question",
