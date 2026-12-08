@@ -69,10 +69,10 @@ const COLOUR_TAGS: RowText = RowText {
     title: "Colour tags",
     description: "Mark files and folders on this computer with a colour: a dot by the name, the \
                   Tags column, Tags in the right-click menu and the navigation pane, and tag:red in \
-                  searches. Tags are kept with the file, as KDE's Dolphin keeps them. Off, as in \
+                  searches. Tags are kept with the file, as KDE keeps them. Off, as in \
                   Windows 11, no tag shows.",
     keywords: "colour color tags tag label labels mark dot red orange yellow green blue purple gray \
-               grey xattr baloo dolphin power tools",
+               grey xattr baloo power tools",
 };
 
 const FOLDER_OPTIONS: RowText = RowText {

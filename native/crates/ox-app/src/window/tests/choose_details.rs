@@ -237,6 +237,8 @@ fn more_opens_choose_details_as_windows_draws_it() {
             ("File extension".to_owned(), false, true),
             ("Owner".to_owned(), false, true),
             ("Permissions".to_owned(), false, true),
+            // Colour tags, on by default (`ox_core::tags`).
+            ("Tags".to_owned(), false, true),
         ]
     );
     assert_eq!(shown.selected_index(), Some(0));

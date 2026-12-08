@@ -354,6 +354,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "File organizer rules",
         // The app's own Analyze disk usage… (PROP-039).
         "Show Analyze disk usage in menus",
+        // Colour tags (`ox_core::tags`).
+        "Colour tags",
     ];
     for title in added_since {
         settings.row(title);
