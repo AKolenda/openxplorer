@@ -556,15 +556,22 @@ impl BrowserWindow {
         else {
             return false;
         };
-        let inside = GtkWindowExt::focus(self).is_some_and(|focus| focus.is_ancestor(&card) || focus == card);
-        if inside && card.child_focus(direction) {
-            return true;
+        // The card itself takes the keyboard when it opens, so its keys
+        // reach it, but it is no stop of the Tab ring: while it is
+        // focusable GTK would land on it again and never reach its
+        // controls.
+        card.set_focusable(false);
+        let inside = GtkWindowExt::focus(self).is_some_and(|focus| focus != card && focus.is_ancestor(&card));
+        let moved = inside && card.child_focus(direction);
+        if !moved {
+            // Start again from the card's first control (its last).
+            GtkWindowExt::set_focus(self, None::<&gtk::Widget>);
+            if !card.child_focus(direction) {
+                card.set_focusable(true);
+                card.grab_focus();
+            }
         }
-        // Start again from the card's first control (its last).
-        GtkWindowExt::set_focus(self, None::<&gtk::Widget>);
-        if !card.child_focus(direction) {
-            card.grab_focus();
-        }
+        card.set_focusable(true);
         true
     }
 

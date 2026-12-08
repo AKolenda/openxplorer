@@ -8,7 +8,7 @@ use gtk::prelude::*;
 use gtk::{gdk, glib};
 
 use super::selection::press_key;
-use crate::test_support::harness::{wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::window::quick_preview::Shows;
 
 /// Presses `key` on the quick preview, as its own key handling takes it.
@@ -313,23 +313,34 @@ fn enter_on_a_focused_close_closes_without_opening() {
     space(&test);
     assert_eq!(test.window.quick_preview_name().as_deref(), Some("Documents"));
     let close = test.window.quick_preview_close_button().expect("a Close button");
+    // Tab follows the controls' places on the screen: the card is laid
+    // out first, as it is before anyone presses Tab.
+    wait_for_frames(&test.window, 3);
+    let focus = || gtk::prelude::GtkWindowExt::focus(&test.window);
+    let mut visited = Vec::new();
     for _ in 0..4 {
-        if close.has_focus() {
+        if focus().as_ref() == Some(close.upcast_ref()) {
             break;
         }
         test.window
             .tab_round_quick_preview(gtk::DirectionType::TabForward);
+        visited.push(focus().map(|widget| widget.type_().name().to_owned()));
     }
-    assert!(close.has_focus(), "Tab reaches Close");
+    assert_eq!(
+        focus().as_ref(),
+        Some(close.upcast_ref()),
+        "Tab reaches Close: {visited:?}"
+    );
 
     assert!(
         !press_in_preview(&test, gdk::Key::Return),
         "the card leaves Enter to the focused button"
     );
-    // What GTK does next with Enter on a focused button.
+    // What GTK does next with Enter on a focused button: it clicks it
+    // once its pressed look has shown.
     close.activate();
 
-    assert!(!test.window.shows_quick_preview(), "Close closed the card");
+    wait_until("Close to close the card", || !test.window.shows_quick_preview());
     assert_eq!(
         test.window.current_uri().as_deref(),
         Some(fixture.uri().as_str()),
