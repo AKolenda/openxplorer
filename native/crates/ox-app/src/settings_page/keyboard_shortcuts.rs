@@ -89,6 +89,7 @@ pub(super) fn build(page: &SettingsPage) -> SettingsSection {
 
     let toolbar = gtk::Box::builder()
         .spacing(8)
+        .margin_bottom(12)
         .css_classes(["shortcuts-toolbar"])
         .build();
     let search = gtk::SearchEntry::builder()
@@ -164,6 +165,9 @@ fn command_line(page: &SettingsPage, command: &ShortcutCommand) -> CommandLine {
     let keys = parts::value_label("");
     keys.set_ellipsize(gtk::pango::EllipsizeMode::None);
     keys.set_wrap(true);
+    // Room for a few keys on one line, and more lines for a longer list.
+    keys.set_width_chars(12);
+    keys.set_max_width_chars(32);
     keys.add_css_class("shortcut-keys");
     row.append(&keys);
     let change = parts::button(&ox_core::i18n::gettext("Change…"), ButtonStyle::Bordered);

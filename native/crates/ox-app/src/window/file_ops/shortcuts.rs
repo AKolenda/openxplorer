@@ -70,12 +70,12 @@ impl BrowserWindow {
         let bubble = gtk::ShortcutController::new();
         bubble.set_propagation_phase(gtk::PropagationPhase::Bubble);
         self.add_shortcut_table(&bubble, |controller| {
-            fill_file_shortcuts(controller, &FILE_SHORTCUTS)
+            fill_file_shortcuts(controller, &FILE_SHORTCUTS);
         });
         let capture = gtk::ShortcutController::new();
         capture.set_propagation_phase(gtk::PropagationPhase::Capture);
         self.add_shortcut_table(&capture, |controller| {
-            fill_file_shortcuts(controller, &SELECT_ALL)
+            fill_file_shortcuts(controller, &SELECT_ALL);
         });
     }
 
