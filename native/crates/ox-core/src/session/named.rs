@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use super::saved::shorten_histories;
+use super::tab::keeps_selected;
 use super::SavedSession;
 use crate::location::has_control_character;
 use crate::private_storage::{
@@ -85,6 +86,9 @@ pub enum TabSessionsError {
     /// No session has this id: another window deleted it meanwhile.
     #[error("{}", crate::i18n::gettext("This session no longer exists."))]
     NotFound,
+    /// The tabs could not be put in the file's form.
+    #[error("{}", crate::i18n::gettext("These tabs cannot be saved as a session."))]
+    InvalidTabs,
     /// The file is there but is not a sessions file, so it is left alone.
     #[error("{}", crate::i18n::gettext("The saved sessions could not be read."))]
     Unreadable,
@@ -325,9 +329,14 @@ fn file_contents(sessions: &[NamedSession]) -> String {
 
 /// `session` as the file keeps it, without account names or
 /// administrator access, so the sessions a change returns open what the
-/// file would.
+/// file would. Selected items a saved tab cannot hold, such as a Recycle
+/// Bin or Recent item, are left out rather than the whole session.
 fn as_persisted(session: &SavedSession) -> Result<SavedSession, TabSessionsError> {
-    SavedSession::from_json(&session.to_json()).map_err(|_| TabSessionsError::Unreadable)
+    let mut session = session.clone();
+    for pane in session.tabs.iter_mut().flat_map(|tab| tab.panes.iter_mut()) {
+        pane.selection.retain(|uri| keeps_selected(uri));
+    }
+    SavedSession::from_json(&session.to_json()).map_err(|_| TabSessionsError::InvalidTabs)
 }
 
 /// The index of the session `id` in `sessions`.
@@ -578,6 +587,16 @@ mod tests {
         assert_eq!(returned[2].session.tabs[0].panes[0].uri, "file:///srv");
         let returned = store.update("a1", &live, 7).expect("updated");
         assert_eq!(returned[0].session.tabs[0].panes[0].uri, "file:///srv");
+
+        // A selected item a saved tab cannot hold is left out, not the tabs.
+        let mut selected = tabs(&["file:///srv/demo"]);
+        selected.tabs[0].panes[0].selection =
+            vec!["trash:///old.txt".to_owned(), "file:///srv/demo/a.txt".to_owned()];
+        let returned = store.update("a1", &selected, 8).expect("updated");
+        assert_eq!(
+            returned[0].session.tabs[0].panes[0].selection,
+            ["file:///srv/demo/a.txt"]
+        );
 
         store.rename("a2", "System").expect("renamed");
         let written = fs::read_to_string(&path).expect("the file");
