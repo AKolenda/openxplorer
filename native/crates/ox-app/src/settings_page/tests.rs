@@ -2040,6 +2040,12 @@ fn the_new_switches_start_at_the_owners_defaults_and_save_their_keys() {
             key: "itemChecksOnCtrl",
             default: true,
         },
+        NewSwitch {
+            category: Category::FilesAndFolders,
+            title: "File organizer rules",
+            key: "fileOrganizer",
+            default: true,
+        },
     ];
     let settings = SettingsTest::open();
     let stored = || {

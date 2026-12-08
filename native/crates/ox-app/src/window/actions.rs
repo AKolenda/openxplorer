@@ -283,6 +283,15 @@ impl BrowserWindow {
                 WindowAction::SelectMatching,
                 BrowserWindow::ask_to_select_matching,
             ),
+            plain_action(WindowAction::OrganizeFolder, BrowserWindow::organize_folder),
+            plain_action(
+                WindowAction::ReviewOrganizerSuggestion,
+                BrowserWindow::organize_folder,
+            ),
+            plain_action(
+                WindowAction::DismissOrganizerSuggestion,
+                BrowserWindow::dismiss_organizer_suggestion,
+            ),
             plain_action(WindowAction::PinSelected, BrowserWindow::pin_selected),
             plain_action(WindowAction::PinFolder, BrowserWindow::pin_folder),
             text_action(WindowAction::PinLocation, BrowserWindow::pin_location),

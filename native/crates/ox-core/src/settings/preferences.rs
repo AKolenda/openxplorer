@@ -674,6 +674,13 @@ pub struct Preferences {
     /// `addressHistoryButton`.
     #[serde(rename = "addressHistoryButton", skip_serializing_if = "is_true")]
     pub address_history_button: bool,
+    /// The file organizer (`ops::organizer`): "…" offers Organize folder…
+    /// in local folders, and rules that ask may suggest a run when their
+    /// folder opens. Windows 11 has no organizer. On by default; stored
+    /// only when off, which Pure Windows mode sets. Stored as
+    /// `fileOrganizer`.
+    #[serde(rename = "fileOrganizer", skip_serializing_if = "is_true")]
+    pub file_organizer: bool,
     /// The sidebar's icon size in pixels (16, 22, 32 or 48), or 0 for the
     /// automatic size (Dolphin's Places panel Icon Size). Stored only when
     /// chosen.
@@ -1096,6 +1103,7 @@ impl Default for Preferences {
             linux_file_manager_commands: false,
             select_matching_in_more_menu: true,
             address_history_button: true,
+            file_organizer: true,
             sidebar_icon_size: 0,
             hidden_sidebar_sections: Vec::new(),
             hidden_sidebar_places: Vec::new(),
@@ -1453,6 +1461,7 @@ impl Preferences {
             update.select_matching_in_more_menu,
         );
         replace_if_some(&mut self.address_history_button, update.address_history_button);
+        replace_if_some(&mut self.file_organizer, update.file_organizer);
         let icon_size = update
             .sidebar_icon_size
             .filter(|size| SIDEBAR_ICON_SIZES.contains(size));
@@ -1833,6 +1842,8 @@ pub struct PreferencesUpdate {
     pub select_matching_in_more_menu: Option<bool>,
     /// Show the address bar's history button, or Windows' address bar.
     pub address_history_button: Option<bool>,
+    /// Offer the file organizer, or leave it out as Windows does.
+    pub file_organizer: Option<bool>,
     /// New sidebar icon size; one of [`SIDEBAR_ICON_SIZES`] or ignored.
     pub sidebar_icon_size: Option<u32>,
     /// Replaces the hidden sidebar sections; up to 16 short ASCII keys,
@@ -2068,6 +2079,7 @@ impl PreferencesUpdate {
             linux_file_manager_commands: flag("linuxFileManagerCommands"),
             select_matching_in_more_menu: flag("selectMatchingInMoreMenu"),
             address_history_button: flag("addressHistoryButton"),
+            file_organizer: flag("fileOrganizer"),
             sidebar_icon_size: values
                 .get("sidebarIconSize")
                 .and_then(Value::as_u64)

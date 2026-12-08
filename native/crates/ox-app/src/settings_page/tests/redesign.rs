@@ -350,6 +350,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Named tab sessions",
         // Bulk rename, a power tool Windows lacks (OPS-053).
         "Offer Bulk Rename for multiple selected items",
+        // The file organizer, a power tool Windows lacks (SET-020).
+        "File organizer rules",
     ];
     for title in added_since {
         settings.row(title);

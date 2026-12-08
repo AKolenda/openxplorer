@@ -154,6 +154,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("copySpeedLimitMib", copy_speed_limit_mib, 0_u32, "Copy speed limit"),
     like_windows!("deleteRemovablePermanently", delete_removable_permanently, true, "Delete files on removable drives permanently (like Windows)"),
     like_windows!("restoreOverOriginal", restore_over_original, true, "Restore over the original (Windows)"),
+    like_windows!("fileOrganizer", file_organizer, false, "File organizer rules"),
     like_windows!("pastePicturesAsFiles", paste_pictures_as_files, false, "Paste pictures as new files"),
     like_windows!("copyPathsAsText", copy_paths_as_text, false, "Also copy paths as text"),
     like_windows!("extraKeyboardShortcuts", extra_keyboard_shortcuts, false, "Keep OpenXplorer's extra keyboard shortcuts"),

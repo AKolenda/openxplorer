@@ -66,6 +66,7 @@
 //! | `undo_apply` | Carrying out an Undo or a Redo |
 //! | `unfinished` | Marks of running copies, and what a crashed run left |
 //! | `tab_transfer` | Moving a tab to another window |
+//! | `organizer` | The file organizer's rules, preview and run, with one Undo |
 //!
 //! The tests of this service in `v2.0.0:desktop/tests` are ported to
 //! `tests/ops_*.rs`, each naming the test it comes from;
@@ -90,6 +91,7 @@ mod links;
 mod new_from_template;
 mod numbered_rename;
 mod opendocument;
+pub mod organizer;
 #[cfg(test)]
 pub(crate) use opendocument::stored_zip;
 mod pasted_file;

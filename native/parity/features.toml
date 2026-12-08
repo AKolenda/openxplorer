@@ -18732,3 +18732,17 @@ bridge = []
 gnome = "metadata::trusted on the launcher, set by Allow Launching and Trust and Launch"
 native = "done"
 native_note = "native/crates/ox-app/src/window/file_drop/launcher.rs (is_marked_trusted, mark_trusted) and native/crates/ox-app/src/window/file_drop/program.rs (run_program, confirm_trust). Tested in native/crates/ox-app/src/window/file_drop/targets/tests.rs (items_dropped_on_a_trusted_launcher_start_its_application, a_downloaded_launcher_asks_before_it_runs)."
+
+[[feature]]
+id = "ORG-001"
+area = "ORG"
+title = "File organizer rules with a preview, one Undo and an opt-in suggestion"
+behaviour = "In a local folder, \"…\" > Organize folder… opens a 740 by 520 dialog. Preview & Run lists every file the folder's rules would move or copy (file → destination, its rule, and what happens when its name is taken there); Run organizer, disabled while nothing would run, carries it out through the transfer engine as one operation that one Undo reverses, Redo included. Rules lists the folder's rules in the order they are tried: each can be turned off, edited, moved up or down, deleted, or set to suggest a run when the folder opens (off by default). A rule matches all or any of its conditions (extension, name contains, name pattern, size over or under, modified more than N days ago, kind) and moves, copies or moves into YYYY/MM folders, skipping or keeping both on a taken name; it never replaces. Unfinished downloads (.part, .crdownload, .tmp) and files changed in the last 10 seconds are left out, and nothing ever moves in the background. Settings > Files & folders > 'File organizer rules' (fileOrganizer, on by default) offers it; Pure Windows mode turns it off, as Windows 11 has no organizer."
+origin = ["openxplorer"]
+priority = "could"
+openxplorer = "missing"
+sources = ["owner request 2026-12-08 (RustyFiles parity, WS13 organizer-rules); director plan: preview and undoable manual run instead of silent background moves"]
+python_tests = []
+bridge = []
+native = "done"
+native_note = "Rules, store, preview and run: native/crates/ox-core/src/ops/organizer/ (organizer-rules.json in the settings folder, at most 100 rules, saved privately and atomically and read back as untrusted input; patterns compiled by the regex crate with a size limit, so matching stays linear). Tests: native/crates/ox-core/src/ops/organizer/{rules,store,plan,run}.rs; native/crates/ox-core/tests/ops_organizer.rs (a_previewed_run_is_undone_and_redone_as_one_step_with_its_date_folders, keep_both_copies_beside_a_taken_name_and_never_replaces_it, a_file_changed_after_the_preview_is_left_where_it_is). Window: native/crates/ox-app/src/window/{organizer_dialog.rs,organizer_bar.rs,file_ops/organize.rs}; GTK test native/crates/ox-app/src/window/tests/organizer.rs (the_organizer_is_offered_and_suggested_only_where_asked_and_never_in_pure_windows_mode)."

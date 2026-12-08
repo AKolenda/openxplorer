@@ -125,7 +125,9 @@ mod service_tests;
 pub use contents::SearchIn;
 pub use crawl::UNREADABLE_PREFIX;
 pub use error::SearchError;
-pub use facets::{CalendarDay, DateFacet, FacetMatcher, KindFacet, SearchFacets, SizeFacet};
+pub use facets::{
+    is_document_type, CalendarDay, DateFacet, FacetMatcher, KindFacet, SearchFacets, SizeFacet,
+};
 pub use frequent::FrequentIndexing;
 pub use index::SearchIndex;
 pub use live::{matches_by_contents, walk_search, walks_subfolders, LiveSearch, LiveSearchEnd};

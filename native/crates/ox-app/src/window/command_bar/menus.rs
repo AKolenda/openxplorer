@@ -657,6 +657,9 @@ pub(in crate::window) struct MoreMenuState {
     /// Whether "…" offers Bulk rename…: several items are selected in a
     /// folder and Settings offers it (OPS-053).
     pub bulk_rename: bool,
+    /// Whether "…" has the file organizer's Organize folder…: a local
+    /// folder is shown and Settings' "File organizer rules" is on.
+    pub organize: bool,
 }
 
 impl Default for MoreMenuState {
@@ -674,6 +677,7 @@ impl Default for MoreMenuState {
             select_matching: true,
             command_palette: true,
             bulk_rename: false,
+            organize: false,
         }
     }
 }
@@ -745,6 +749,15 @@ pub(super) fn more_menu(state: &MoreMenuState) -> Vec<MenuEntry> {
             &gettext("Bulk rename…"),
             Icon::Rename,
             WindowAction::BulkRename,
+        ));
+    }
+    // The file organizer, which Windows 11 lacks: a local folder only,
+    // and never while the menus list Windows' commands alone.
+    if state.own_commands && state.organize && state.place == MorePlace::Folder {
+        entries.push(item(
+            &gettext("Organize folder…"),
+            Icon::ArrowSwap,
+            WindowAction::OrganizeFolder,
         ));
     }
     entries.push(MenuEntry::Divider);

@@ -195,6 +195,9 @@ mod imp {
         /// The addresses typed into every window's address bar, read from
         /// the settings folder when first asked for (NAV-043).
         pub(super) typed_addresses: RefCell<Option<ox_core::typed_addresses::TypedAddresses>>,
+        /// The file organizer's rules, read from the settings folder when
+        /// first asked for.
+        pub(super) organizer_rules: RefCell<Option<ox_core::ops::organizer::OrganizerRules>>,
         /// In tests, the files that would have been opened.
         #[cfg(test)]
         pub(super) recorded_launches: RefCell<Option<Vec<String>>>,
@@ -722,6 +725,38 @@ impl AppContext {
             ox_core::typed_addresses::TypedAddresses::open(&self.settings_directory())
         });
         use_history(history)
+    }
+
+    /// The file organizer's rules, read again from the settings folder,
+    /// so rules another window or instance saved count.
+    pub(crate) fn organizer_rules(&self) -> Vec<ox_core::ops::organizer::OrganizerRule> {
+        self.with_organizer_rules(|rules| {
+            rules.reload();
+            rules.rules().to_vec()
+        })
+    }
+
+    /// Replaces the file organizer's rules and saves them.
+    ///
+    /// # Errors
+    ///
+    /// Why the rules cannot be saved, in the user's words.
+    pub(crate) fn save_organizer_rules(
+        &self,
+        rules: Vec<ox_core::ops::organizer::OrganizerRule>,
+    ) -> Result<(), String> {
+        self.with_organizer_rules(|stored| stored.replace(rules).map_err(|error| error.to_string()))
+    }
+
+    /// Runs `use_rules` on the organizer's rules, reading them first.
+    fn with_organizer_rules<T>(
+        &self,
+        use_rules: impl FnOnce(&mut ox_core::ops::organizer::OrganizerRules) -> T,
+    ) -> T {
+        let mut slot = self.imp().organizer_rules.borrow_mut();
+        let rules = slot
+            .get_or_insert_with(|| ox_core::ops::organizer::OrganizerRules::open(&self.settings_directory()));
+        use_rules(rules)
     }
 
     /// Records `recent` at the top of the recently opened files.

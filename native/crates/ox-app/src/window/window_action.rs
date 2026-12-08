@@ -143,6 +143,13 @@ pub(crate) enum WindowAction {
     InvertSelection,
     /// Asks for a wildcard pattern and selects the items it matches.
     SelectMatching,
+    /// Opens the file organizer's preview of the folder shown ("…" >
+    /// Organize folder…).
+    OrganizeFolder,
+    /// Opens the organizer's preview from its suggestion bar.
+    ReviewOrganizerSuggestion,
+    /// Hides the organizer's suggestion bar for the folder shown.
+    DismissOrganizerSuggestion,
     /// Pins the one selected folder to Quick access.
     PinSelected,
     /// Pins the current folder to Quick access.
@@ -681,6 +688,9 @@ impl WindowAction {
             WindowAction::SelectNone => "select-none",
             WindowAction::InvertSelection => "invert-selection",
             WindowAction::SelectMatching => "select-matching",
+            WindowAction::OrganizeFolder => "organize-folder",
+            WindowAction::ReviewOrganizerSuggestion => "review-organizer-suggestion",
+            WindowAction::DismissOrganizerSuggestion => "dismiss-organizer-suggestion",
             WindowAction::PinSelected => "pin-selected",
             WindowAction::PinFolder => "pin-folder",
             WindowAction::PinLocation => "pin-location",

@@ -135,6 +135,8 @@ mod network_session;
 mod network_sign_out;
 mod notice_card;
 mod open_several;
+mod organizer_bar;
+mod organizer_dialog;
 mod pane_content;
 mod pane_folders;
 mod picker;
@@ -282,6 +284,7 @@ impl BrowserWindow {
         window.install_size_scans();
         window.install_item_dialogs();
         window.install_network_info_bar();
+        window.install_organizer_bar();
         window.install_archive_actions();
         window.install_send_to_actions();
         window.install_input();

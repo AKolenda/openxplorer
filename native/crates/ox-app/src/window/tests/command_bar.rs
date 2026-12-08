@@ -277,15 +277,16 @@ fn the_sort_menu_has_no_glyphs_and_dots_its_choices_as_windows_does() {
 
 /// The "…" menu in a folder with nothing to undo, as Windows 11 File
 /// Explorer's: Pin, the selection commands with the app's Select items
-/// matching…, the app's Command palette…, then Properties and Options
-/// (CMD-007, CMD-042).
-const MORE_MENU: [&str; 10] = [
+/// matching… and Organize folder… (ORG-001), the app's Command palette…,
+/// then Properties and Options (CMD-007, CMD-042).
+const MORE_MENU: [&str; 11] = [
     "Pin to Quick access",
     "-",
     "Select all",
     "Select none",
     "Invert selection",
     "Select items matching…",
+    "Organize folder…",
     "-",
     "Command palette…",
     "Properties",

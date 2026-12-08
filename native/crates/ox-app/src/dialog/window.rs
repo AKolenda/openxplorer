@@ -450,6 +450,12 @@ impl Dialog {
         answer
     }
 
+    /// The button that answers `answer`, so a dialog can enable it only
+    /// while it can be pressed, as Run organizer waits for its preview.
+    pub(crate) fn button(&self, answer: DialogButton) -> Option<gtk::Button> {
+        self.imp().buttons.borrow().get(answer.0).cloned()
+    }
+
     /// Lets Alt with `letter` press `answer`'s button too, as Windows'
     /// translated message boxes keep the English key ("是(Y)").
     pub(crate) fn also_press_with(&self, answer: DialogButton, letter: char) {
