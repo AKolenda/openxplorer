@@ -43,13 +43,13 @@ flatpak install --user https://openxplorer.app/openxplorer.flatpakref
 
 ## Run the AppImage
 
-Download OpenXplorer-<version>-x86_64.AppImage from the release, make it executable and run it; nothing is installed and no administrator password is needed. It needs GVfs and GStreamer from your distribution, which every desktop installs. To add it to the app menu, use a tool such as Gear Lever or AppImageLauncher.
+Releases after 2.0.31 include OpenXplorer-<version>-x86_64.AppImage. Download it, make it executable and run it; nothing is installed and no administrator password is needed. It needs GVfs and GStreamer from your distribution, which every desktop installs. To add it to the app menu, use a tool such as Gear Lever or AppImageLauncher.
 
 The AppImage does not update itself: download the new file from GitHub Releases when OpenXplorer says a new version is out. It cannot make OpenXplorer your default file explorer, handle Show in folder or other apps' Open and Save dialogs, or delete a whole folder as administrator; install the .deb, .rpm, Arch package or Flatpak for those. It shares its settings and saved passwords with an installed package.
 
 ```sh
-chmod +x OpenXplorer-2.0.31-x86_64.AppImage
-./OpenXplorer-2.0.31-x86_64.AppImage
+chmod +x OpenXplorer-*-x86_64.AppImage
+./OpenXplorer-*-x86_64.AppImage
 ```
 
 ## Update from inside the app

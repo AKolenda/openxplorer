@@ -100,6 +100,9 @@ EXCLUDED_LIBRARIES = (
 GTK_SCHEMAS = Path('/usr/share/glib-2.0/schemas')
 GTK_SCHEMA_PATTERN = 'org.gtk.gtk4.*.gschema.xml'
 
+# Debian's full licence texts, which the bundled packages' copyright files cite.
+COMMON_LICENCES = Path('/usr/share/common-licenses')
+
 
 @dataclass(frozen=True)
 class AppImageBuild:
@@ -233,6 +236,10 @@ def write_library_sources(appdir: Path, channel: Channel) -> None:
                                  '${source:Package} ${source:Version}', package],
                                 capture_output=True, text=True, check=True).stdout
         lines.append(f'{library.name}: {package}, built from the source package {source}')
+    # The copyright files refer to the full licence texts in
+    # /usr/share/common-licenses rather than repeating them.
+    shutil.copytree(COMMON_LICENCES, appdir / COMMON_LICENCES.relative_to('/'),
+                    dirs_exist_ok=True)
     licences = package_data.installed_paths(channel, Layout.APPIMAGE).licences
     target = appdir / licences.relative_to('/') / 'bundled-libraries.txt'
     target.write_text('\n'.join(lines) + '\n', encoding='utf-8')
@@ -327,7 +334,8 @@ def build(request: AppImageBuild) -> Path:
 
 def missing_tools() -> list[str]:
     """Return the build tools that are not on PATH."""
-    tools = ('cargo', 'rustc', 'glib-compile-schemas', 'readelf', 'dpkg', 'dpkg-query',
+    # appimagetool runs file on the AppDir's programs.
+    tools = ('cargo', 'rustc', 'glib-compile-schemas', 'readelf', 'dpkg', 'dpkg-query', 'file',
              'desktop-file-validate', 'appstreamcli')
     return [tool for tool in tools if shutil.which(tool) is None]
 

@@ -132,9 +132,16 @@ impl DefaultAppsView {
         view.connect_show_in_folder(controls);
         view.connect_file_dialogs(controls);
         view.connect_super_e(controls);
-        // Show in folder's session files start this program by a path the
+        // Disabled from the start, not only once the status is read. Show
+        // in folder's session files start this program by a path the
         // AppImage does not install.
-        controls.enable_show_in_folder.set_sensitive(!view.is_appimage);
+        if view.is_appimage {
+            controls.make_default.set_sensitive(false);
+            controls.use_for_zips.set_sensitive(false);
+            controls.include_show_in_folder.set_sensitive(false);
+            controls.include_zip.set_sensitive(false);
+            controls.enable_show_in_folder.set_sensitive(false);
+        }
         view
     }
 
