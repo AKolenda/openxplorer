@@ -43,7 +43,7 @@ export function Home(){
    <div><h2>Open source.<br/>Open for contributions.</h2><p>Read the code, build the package, or report something that needs attention. The app, this website, the documentation and the build tools share one public repository.</p></div>
    <div className="source-links"><a href={site.repository}>Browse the source <External/></a><a href="/docs/development/">Build it yourself <span aria-hidden="true">→</span></a><a href={issuesUrl}>Report an issue <External/></a></div>
   </section>
- </main><Footer/></div>;
+ </main><Footer/><div className="toast" id="site-toast" role="status" aria-live="polite"/></div>;
 }
 export function DocsSidebar({current}:{current:string}){return <aside className="docs-sidebar"><div className="docs-label"><Icon name="book" size={15}/><span>Documentation</span><code>{site.version}</code></div><button className="docs-sidebar-search" data-search-open=""><Icon name="search" size={14}/> Search docs </button><nav aria-label="Documentation topics">{groups.map(group=><div key={group} className="docs-nav-group"><span>{group}</span>{docs.filter(d=>d.group===group).map(d=><a href={'/docs/'+d.slug+'/'} className={d.slug===current?'selected':''} aria-current={d.slug===current?'page':undefined} key={d.slug}>{d.title}</a>)}</div>)}</nav><a className="docs-source-link" href={site.repository}>Browse on GitHub <External/></a></aside>;}
 export function DocPage({slug='introduction'}:{slug?:string}){
