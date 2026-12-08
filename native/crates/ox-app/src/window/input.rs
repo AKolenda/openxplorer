@@ -631,9 +631,13 @@ impl BrowserWindow {
                     self.go_history(Direction::Backward);
                 }
             }
-            // Space selects the current item, unless a prefix is typed. As
-            // in Windows Explorer, it never opens a previewer.
-            gdk::Key::space if !prefix_active => self.select_current_item(),
+            // Space selects the current item, unless a prefix is typed, as
+            // in Windows Explorer; with Settings' quick preview on (the
+            // default), it also shows the item in the quick preview.
+            gdk::Key::space if !prefix_active => {
+                self.select_current_item();
+                self.quick_preview_with_space();
+            }
             _ => return None,
         }
         Some(glib::Propagation::Stop)

@@ -468,6 +468,25 @@ mod tests {
         );
     }
 
+    /// Space's quick preview is an everyday convenience the owner keeps in
+    /// Pure Windows mode (`native/docs/ui-spec.md` §1.2, rule 2): it is
+    /// no line of the registry, so turning the mode on leaves it on, and
+    /// turning it off leaves the user's own choice.
+    #[test]
+    fn pure_windows_mode_keeps_space_quick_preview() {
+        assert!(WINDOWS_SETTINGS.iter().all(|setting| setting.key != "spaceQuickPreview"));
+        let mine = Preferences::default();
+        assert!(mine.space_quick_preview, "on by default");
+        let on = after(&mine, &turn_on(&mine));
+        assert!(on.space_quick_preview, "Pure Windows mode keeps it on");
+        assert_eq!(windows_mode(&on), WindowsMode::On);
+
+        let chosen_off = with(&on, "spaceQuickPreview", &json!(false));
+        assert_eq!(windows_mode(&chosen_off), WindowsMode::On, "not a Windows setting");
+        let off = after(&chosen_off, &turn_off(&chosen_off));
+        assert!(!off.space_quick_preview, "the user's own choice stays");
+    }
+
     /// Off → on → one setting changed on its own row → the switch reads
     /// Custom, not off; off then restores what came before the switch,
     /// that setting too.
