@@ -21,7 +21,7 @@
 %global debug_package %{nil}
 
 Name:           %{package_name}
-Version:        2.0.31
+Version:        2.1.0
 Release:        1%{?dist}
 Summary:        %{summary_text}
 # The program is AGPL-3.0-only; the Rust crates compiled into it are MIT,
@@ -158,6 +158,14 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 %endif
 
 %changelog
+* Tue Dec 08 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.0-1
+- OpenXplorer 2.1.0: Space previews a file, a command palette, custom keyboard
+  shortcuts, nine Settings pages, RAR and ISO browsing, editing inside ZIP,
+  TAR and 7z archives, bulk rename, colour tags, Git status, Analyze disk
+  usage, folder organizer rules, named tab sessions, verified, limited,
+  resumable and parallel copies, 13 new interface languages and an
+  AppImage.
+
 * Tue Dec 08 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.0.31-1
 - OpenXplorer 2.0.31: a search of an indexed folder shows each match once;
   a file whose name holds brackets, commas or apostrophes was listed twice.

@@ -13873,6 +13873,10 @@ msgid "Clipboard reads no longer leave a transfer open while GNOME Shell waits o
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Copies can verify the files they copied and keep to a speed limit, a copy the app never finished can be resumed at the next start, and a folder of small files copies several files at a time between solid-state drives. The details pane's preview can be made taller or shorter by dragging the line under it, the app asks once whether to become the default file explorer, and the interface is translated into German, French, Spanish, Italian, Brazilian Portuguese, Dutch, Polish, Japanese, Korean, Traditional Chinese, Russian, Ukrainian and Turkish. Pure Windows mode turns off the features Windows 11 File Explorer doesn't have, such as the command palette, Git status and colour tags; the quick preview and resuming a copy stay on. OpenXplorer also ships as an AppImage, and the website publishes the app's benchmark results."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Copies to USB sticks and FUSE drives work, and a move keeps its originals until the copy is on the drive. Right-click menus, \"Show more options\", the address bar, Network, views, Tiles, the Details pane, Open with, New, shortcuts, the clipboard, tabs, error messages and drives behave as in Windows 11. Screen readers, the keyboard and high contrast are better supported. Office and OpenDocument files show in the Preview pane. Settings can be exported and imported, and one switch, \"Behave like Windows Explorer\", sets every setting that has a Windows behavior."
 msgstr ""
 
@@ -13986,6 +13990,10 @@ msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Settings › Appearance › File icons chooses the icon of folders, ZIP archives, each file type and files whose names end a certain way, such as .iso: one of the app's own pictures, including a document with a zipper so a ZIP archive no longer looks like a folder, or a picture of your own. Folder views and the details pane change at once, and screen readers name the chosen icon."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Space shows a quick preview of the file with keyboard focus, Ctrl+Shift+P opens a command palette, and any command's keyboard shortcut can be changed in Settings, which now has nine pages, a new Menus & shortcuts among them. RAR archives and ISO disc images open like folders, and items can be added, renamed and removed inside ZIP, TAR and 7z archives. Several items can be renamed at once with a template, find and replace and a change of case, with a live preview. Files and folders can carry colour tags, a folder in a Git repository shows each item's Git status and the branch, Analyze disk usage… lists what takes the most space beside a treemap, Organize folder… sorts a folder's files by rules after a preview, with one Undo, and a window's tabs can be saved as a named session to open again later."
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml

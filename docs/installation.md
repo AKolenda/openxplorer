@@ -95,4 +95,4 @@ The Flatpak repository is such a signed repository with an AppStream catalog: GN
 
 ---
 
-OpenXplorer 2.0.31. Project-authored documentation: AGPL-3.0-only.
+OpenXplorer 2.1.0. Project-authored documentation: AGPL-3.0-only.
