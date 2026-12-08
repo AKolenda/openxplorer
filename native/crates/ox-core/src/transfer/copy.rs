@@ -28,6 +28,10 @@
 //! - XFER-013: for a move finished by copying, every copied source item is
 //!   recorded with what it was before its copy, so only those are removed
 //!   afterwards, and only while they are unchanged.
+//! - A run with [`CopyOptions`](super::CopyOptions) (a check of each copy,
+//!   a speed limit) copies regular files through the engine's own streams
+//!   and checks each before it is published ([`copy_checked`]); without
+//!   them, the backend copies each file by itself.
 
 use std::ffi::OsString;
 
@@ -36,16 +40,18 @@ use super::engine::{Accounting, SharedAccounting};
 use super::error::TransferError;
 use super::guard::{nesting_error, MAX_DEPTH};
 use super::item_failure::{EntryDecision, ItemFailures};
-use super::labels::copy_label;
+use super::labels::{copy_label, verify_label};
 use super::modes::{
     is_admin, path_for_unix_modes, secure_local_staging, DirectoryModes, ModeTarget, ADMIN_MODE_MASK,
     PRIVATE_DIRECTORY_MODE,
 };
 use super::names::child_node;
 use super::node::{Node, NodeInfo, NodeKind, WriteGuard};
+use super::options::Copying;
 use super::source_removal::CopiedItem;
 use super::staged_name::StagedName;
 use super::staging::clean_staging;
+use super::stream_copy::{copy_checked, FileStep};
 use super::types::{progress_fraction, ByteProgress, Progress, ProgressScope};
 use super::unstorable::{Fix, Unstorable};
 
@@ -60,6 +66,8 @@ pub(crate) struct Copier<'a> {
     /// What the destination cannot store, and the user's answers about it.
     unstorable: &'a mut Unstorable,
     emit: &'a mut dyn FnMut(Progress),
+    /// How files are copied and checked, and the run's speed limit.
+    copying: &'a Copying,
     /// Receives each source item below the top once it is copied, children
     /// before their folder, when the copy finishes a move (XFER-013).
     copied: Option<&'a mut Vec<CopiedItem>>,
@@ -82,13 +90,15 @@ pub(crate) struct Copier<'a> {
 }
 
 impl<'a> Copier<'a> {
-    /// A copier building into the staging `name`.
+    /// A copier building into the staging `name`, copying files as
+    /// `copying` says.
     pub(crate) fn new(
         cancel: &'a Cancellation,
         name: &'a StagedName,
         modes: &'a mut DirectoryModes,
         unstorable: &'a mut Unstorable,
         emit: &'a mut dyn FnMut(Progress),
+        copying: &'a Copying,
     ) -> Self {
         Self {
             cancel,
@@ -96,6 +106,7 @@ impl<'a> Copier<'a> {
             modes,
             unstorable,
             emit,
+            copying,
             copied: None,
             failures: None,
             accounting: None,
@@ -192,9 +203,10 @@ impl<'a> Copier<'a> {
                 // XFER-028: FAT stores files up to 4 GiB only.
                 let rules = self.unstorable.rules;
                 rules.check_file_size(&source.display_name(), info.size)?;
-                self.copy_file(source, target)?;
+                self.copy_file(source, target, Some(info))?;
             }
-            NodeKind::Symlink => self.copy_file(source, target)?,
+            // A link is copied as a link, by the backend.
+            NodeKind::Symlink => self.copy_file(source, target, None)?,
             NodeKind::Special => {
                 return Err(TransferError::failed(crate::i18n::gettext(
                     "Sockets, devices and other special files are not copied.",
@@ -383,28 +395,47 @@ impl<'a> Copier<'a> {
     }
 
     /// Copies one file, or one link as a link, reporting its byte progress.
-    /// While the user pauses, the copy waits between blocks (OPS-021).
-    fn copy_file(&mut self, source: &dyn Node, target: &dyn Node) -> Result<(), TransferError> {
+    /// While the user pauses, the copy waits between blocks (OPS-021). A
+    /// regular file, which `regular` describes, is copied and checked as
+    /// the run's copy options say; without options the backend copies it.
+    fn copy_file(
+        &mut self,
+        source: &dyn Node,
+        target: &dyn Node,
+        regular: Option<&NodeInfo>,
+    ) -> Result<(), TransferError> {
         let name = source.display_name();
         let cancel = self.cancel;
+        let copying = self.copying;
+        let speed_limit_mib = copying.options.speed_limit_mib;
         let emit = &mut *self.emit;
-        let mut report = |current: u64, total: u64, file_started: bool| {
+        let mut report = |step: FileStep, file_started: bool| {
             cancel.wait_while_paused();
             // Nothing more is reported once the user cancelled.
             if cancel.is_cancelled() {
                 return;
             }
+            // Reading a copy back writes nothing more: the bytes written
+            // stay where they are, and the label says what happens.
+            let (label, done, written, total, verifying) = match step {
+                FileStep::Writing { written, total } => {
+                    (copy_label(&name, written, total), written, written, total, false)
+                }
+                FileStep::Verifying { read, total } => (verify_label(&name), read, total, total, true),
+            };
             emit(Progress {
-                label: copy_label(&name, current, total),
-                fraction: progress_fraction(current, total),
+                label,
+                fraction: progress_fraction(done, total),
                 scope: ProgressScope::File,
                 bytes: Some(ByteProgress {
-                    file_written: current,
+                    file_written: written,
                     file_size: total,
                     // The engine fills in what the batch writes.
                     batch_size: None,
                     batch_written: 0,
                     file_started,
+                    verifying,
+                    speed_limit_mib,
                 }),
                 items: None,
                 name: Some(name.clone()),
@@ -413,9 +444,14 @@ impl<'a> Copier<'a> {
         // An explicit boundary lets the engine accumulate bytes even when
         // adjacent files have the same size, and count the files. It is
         // throttled after accounting.
-        report(0, 0, true);
-        source.copy_file(target, cancel, &mut |current, total| {
-            report(current, total, false);
-        })
+        report(FileStep::Writing { written: 0, total: 0 }, true);
+        match regular.filter(|_| copying.options.streams()) {
+            Some(info) => copy_checked(source, info, target, copying, cancel, &mut |step| {
+                report(step, false);
+            }),
+            None => source.copy_file(target, cancel, &mut |written, total| {
+                report(FileStep::Writing { written, total }, false);
+            }),
+        }
     }
 }

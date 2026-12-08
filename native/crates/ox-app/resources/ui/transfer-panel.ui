@@ -11,8 +11,12 @@
   the bar and the details, as Windows' "Replace or Skip Files" does: what
   it found ("The destination already has a file named "report.png"") in
   the percentage's place, beside Cancel, and three command rows, Replace, Skip and Compare (or
-  "Let me decide for each file"). src/window/transfer_panel.rs fills it
-  in and handles the buttons and links.
+  "Let me decide for each file"). Under the percentage, a note Windows
+  lacks says "Verifying…" while a copy is read back to check it, and
+  "Limited to 10 MB/s" while copies keep to a speed limit; it shows only
+  with Settings' "Verify copied files" or "Copy speed limit" on.
+  src/window/transfer_panel.rs fills it in and handles the buttons and
+  links.
 -->
 <interface>
   <requires lib="gtk" version="4.14"/>
@@ -84,6 +88,16 @@
             </child>
           </object>
         </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkLabel" id="note_label">
+        <property name="xalign">0</property>
+        <property name="ellipsize">end</property>
+        <property name="visible">false</property>
+        <style>
+          <class name="progress-note"/>
+        </style>
       </object>
     </child>
     <child>

@@ -21,7 +21,7 @@ use ox_core::ops::{
     run_transfer, starting_label, OperationContext, OpsError, ReplacedFiles, TransferOutcome,
     TransferRequest, UndoRecord, STOPPED_TITLE,
 };
-use ox_core::transfer::{Cancellation, Progress};
+use ox_core::transfer::{Cancellation, CopyOptions, Progress};
 
 use crate::app_context::WriteHold;
 
@@ -140,6 +140,17 @@ impl BrowserWindow {
         }
     }
 
+    /// Whether copied files are checked before they are published, and
+    /// the copy speed limit: Settings > Files & folders' "Verify copied
+    /// files" and "Copy speed limit", both off by default, as in Windows.
+    pub(crate) fn copy_options(&self) -> CopyOptions {
+        let preferences = &self.context().settings_data().preferences;
+        CopyOptions {
+            verify: preferences.copy_verify,
+            speed_limit_mib: preferences.copy_speed_limit_mib,
+        }
+    }
+
     /// Starts an exclusive operation whose panel reads `label` until the first
     /// progress report. Returns its context, or `None` while another
     /// operation runs (OPS-024: `if(state.operation)return` in app.js),
@@ -163,6 +174,7 @@ impl BrowserWindow {
         // cancel.
         context.item_failure = Some(self.failure_asker(&context.cancel));
         context.replaced_files = self.replaced_files();
+        context.copy_options = self.copy_options();
         if !self.claim_transfer_panel(TransferKind::Files, label, &context.cancel) {
             return None;
         }

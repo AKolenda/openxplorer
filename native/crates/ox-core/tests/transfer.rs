@@ -24,6 +24,7 @@
 //! | `gio_engine` | File names that are not valid UTF-8 through GIO |
 //! | `staging_cleanup` | Local staging cleanup through GIO |
 //! | `limits` | Free space, file size, names and links the destination cannot hold |
+//! | `copy_verify` | Verified and speed-limited copies, with faults injected into what they write |
 
 mod transfer_support;
 
@@ -31,6 +32,8 @@ mod transfer_support;
 mod conflicts;
 #[path = "transfer_cases/containment.rs"]
 mod containment;
+#[path = "transfer_cases/copy_verify.rs"]
+mod copy_verify;
 #[path = "transfer_cases/cross_moves.rs"]
 mod cross_moves;
 #[path = "transfer_cases/device_cleanup.rs"]

@@ -334,6 +334,9 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Commands from other Linux file managers",
         // Menus that slide and fade in, off as in Windows 11 (LOOK-019).
         "Animate menus when they open",
+        // Checked copies and the copy speed limit, which Windows lacks.
+        "Verify copied files",
+        "Copy speed limit",
     ];
     for title in added_since {
         settings.row(title);

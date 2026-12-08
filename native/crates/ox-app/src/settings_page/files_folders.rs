@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Files & folders: Dolphin's view options, item counts in a folder's Size
 //! (VIEW-037), as its "Number of items", folder sizes (the Python "Folder
-//! sizes" section, SET-008), what Replace does with the file it replaces
+//! sizes" section, SET-008), whether copied files are verified and how fast
+//! copies may write, which Windows lacks, both off by default and in Pure
+//! Windows mode, what Replace does with the file it replaces
 //! (OPS-028), and previews (VIEW-058), as Dolphin's Previews settings offer
 //! them, folded away, and two clipboard extras that Windows 11 File Explorer
 //! lacks, both on by default and each one able to be turned off: a picture
@@ -12,9 +14,9 @@
 
 use gtk::glib;
 use gtk::prelude::*;
-use ox_core::settings::{PreferencesUpdate, ViewOptions};
+use ox_core::settings::{CopyVerify, PreferencesUpdate, ViewOptions};
 
-use super::bindings::PreferenceBinding;
+use super::bindings::{Choice, PreferenceBinding};
 use super::group::SettingsGroup;
 use super::pages::{Category, SettingsView, Subpage};
 use super::parts;
@@ -102,6 +104,68 @@ const EXPANDABLE_FOLDERS: RowText = RowText {
     description: "In the details view, a folder's arrow lists its contents beneath it.",
     keywords: "expandable folders tree expand collapse arrow chevron details subfolders nested",
 };
+
+const VERIFY_COPIES: RowText = RowText {
+    title: "Verify copied files",
+    description: "Checks each copied file before it takes its name. Quick compares its size and date \
+                  with the original's; Full reads it back from the destination and compares every \
+                  byte. A copy that does not match is not kept, and you can try again. Off, as in \
+                  Windows.",
+    keywords: "verify check checksum hash blake3 integrity compare read back corrupt corruption \
+               copy move paste size date contents",
+};
+
+/// How copied files are checked.
+const COPY_VERIFICATIONS: [Choice<CopyVerify>; 3] = [
+    Choice {
+        value: CopyVerify::Off,
+        label: crate::i18n::message_id("Off (default)"),
+    },
+    Choice {
+        value: CopyVerify::Quick,
+        label: crate::i18n::message_id("Quick (size and date)"),
+    },
+    Choice {
+        value: CopyVerify::Full,
+        label: crate::i18n::message_id("Full (read back and check contents)"),
+    },
+];
+
+const COPY_SPEED_LIMIT: RowText = RowText {
+    title: "Copy speed limit",
+    description: "Copies, and moves to another drive, write at most this fast, so a slow network \
+                  or drive stays usable meanwhile. Unlimited, as in Windows.",
+    keywords: "copy speed limit throttle bandwidth rate mb/s slow network nas share drive move \
+               paste background",
+};
+
+/// The copy speed limits, in MiB per second (`COPY_SPEED_LIMITS`).
+const COPY_SPEED_LIMITS: [Choice<u32>; 6] = [
+    Choice {
+        value: 0,
+        label: crate::i18n::message_id("Unlimited (default)"),
+    },
+    Choice {
+        value: 10,
+        label: crate::i18n::message_id("10 MB/s"),
+    },
+    Choice {
+        value: 25,
+        label: crate::i18n::message_id("25 MB/s"),
+    },
+    Choice {
+        value: 50,
+        label: crate::i18n::message_id("50 MB/s"),
+    },
+    Choice {
+        value: 100,
+        label: crate::i18n::message_id("100 MB/s"),
+    },
+    Choice {
+        value: 250,
+        label: crate::i18n::message_id("250 MB/s"),
+    },
+];
 
 const RECYCLE_REPLACED: RowText = RowText {
     title: "When replacing a file, move the old one to the Recycle Bin",
@@ -396,6 +460,7 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
 /// Versions' Restore copies back over the item, as Windows' does.
 fn replacing_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Copying and moving"));
+    add_copy_option_rows(page, &group);
     let row = SettingRow::new(RECYCLE_REPLACED);
     let binding = PreferenceBinding {
         read: |preferences| preferences.recycle_replaced_files,
@@ -429,6 +494,37 @@ fn replacing_group(page: &SettingsPage) -> SettingsGroup {
     row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&row);
     group
+}
+
+/// "Verify copied files" and "Copy speed limit", which Windows lacks:
+/// off by default, and in Pure Windows mode.
+fn add_copy_option_rows(page: &SettingsPage, group: &SettingsGroup) {
+    let row = SettingRow::new(VERIFY_COPIES);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.copy_verify,
+        write: |verify| PreferencesUpdate {
+            copy_verify: Some(verify),
+            ..PreferencesUpdate::default()
+        },
+    };
+    row.add_control(
+        &page.preference_choice(&COPY_VERIFICATIONS, binding),
+        ControlName::RowTitle,
+    );
+    group.add_row(&row);
+    let row = SettingRow::new(COPY_SPEED_LIMIT);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.copy_speed_limit_mib,
+        write: |limit| PreferencesUpdate {
+            copy_speed_limit_mib: Some(limit),
+            ..PreferencesUpdate::default()
+        },
+    };
+    row.add_control(
+        &page.preference_choice(&COPY_SPEED_LIMITS, binding),
+        ControlName::RowTitle,
+    );
+    group.add_row(&row);
 }
 
 /// What Delete does on a removable drive: the drive's own Recycle Bin by
