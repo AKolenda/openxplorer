@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! A small ISO 9660 writer for the tests: a primary volume with plain
 //! names and, when asked, Rock Ridge entries, and a Joliet volume over the
-//! same files. Every folder takes one sector, so a test folder holds a
-//! few dozen entries at most.
+//! same files. A folder takes as many sectors as its records need, and
+//! no record crosses a sector, as ISO 9660 requires.
 
 /// The size of a sector and a logical block.
 const SECTOR: usize = 2048;
@@ -68,6 +68,9 @@ struct Node {
     sector: usize,
     /// The sector of a folder's Joliet records.
     joliet_sector: usize,
+    /// How many sectors a folder's primary and Joliet records take.
+    sectors: usize,
+    joliet_sectors: usize,
 }
 
 impl Node {
@@ -78,6 +81,8 @@ impl Node {
             kind: Kind::Folder(Vec::new()),
             sector: 0,
             joliet_sector: 0,
+            sectors: 0,
+            joliet_sectors: 0,
         }
     }
 
@@ -118,6 +123,8 @@ impl Node {
             kind,
             sector: 0,
             joliet_sector: 0,
+            sectors: 0,
+            joliet_sectors: 0,
         });
     }
 }
@@ -181,10 +188,11 @@ pub fn iso_image(entries: &[IsoEntry], naming: IsoNaming) -> Vec<u8> {
     }
     let descriptors = if naming.joliet { 3 } else { 2 };
     let mut next = 16 + descriptors;
+    size(&mut root, true, naming);
     allocate(&mut root, &mut next, naming.joliet);
     let mut image = vec![0u8; next * SECTOR];
-    let root_length = SECTOR;
     write_tree(&mut image, &root, &root, naming, false);
+    let root_length = root.sectors * SECTOR;
     write_descriptor(
         &mut image,
         16,
@@ -194,7 +202,8 @@ pub fn iso_image(entries: &[IsoEntry], naming: IsoNaming) -> Vec<u8> {
     );
     if naming.joliet {
         write_tree(&mut image, &root, &root, naming, true);
-        let descriptor = record(&[0], root.joliet_sector, root_length, 0x02, &[]);
+        let joliet_length = root.joliet_sectors * SECTOR;
+        let descriptor = record(&[0], root.joliet_sector, joliet_length, 0x02, &[]);
         write_descriptor(&mut image, 17, 2, &descriptor, next);
         image[17 * SECTOR + 88..17 * SECTOR + 91].copy_from_slice(b"%/E");
     }
@@ -205,15 +214,29 @@ pub fn iso_image(entries: &[IsoEntry], naming: IsoNaming) -> Vec<u8> {
     image
 }
 
-/// Gives every folder its sectors and every file its data's.
+/// Counts the sectors of every folder's records, which do not depend on
+/// where anything is.
+fn size(node: &mut Node, is_root: bool, naming: IsoNaming) {
+    let Kind::Folder(children) = &mut node.kind else {
+        return;
+    };
+    for child in children.iter_mut() {
+        size(child, false, naming);
+    }
+    node.sectors = pack(&folder_records(node, (0, 0), is_root, naming, false)).len() / SECTOR;
+    node.joliet_sectors = pack(&folder_records(node, (0, 0), is_root, naming, true)).len() / SECTOR;
+}
+
+/// Gives every folder its sectors and every file its data's; an empty file
+/// takes none.
 fn allocate(node: &mut Node, next: &mut usize, joliet: bool) {
     match &mut node.kind {
         Kind::Folder(children) => {
             node.sector = *next;
-            *next += 1;
+            *next += node.sectors;
             if joliet {
                 node.joliet_sector = *next;
-                *next += 1;
+                *next += node.joliet_sectors;
             }
             for child in children {
                 allocate(child, next, joliet);
@@ -221,7 +244,9 @@ fn allocate(node: &mut Node, next: &mut usize, joliet: bool) {
         }
         Kind::File { data, .. } => {
             node.sector = *next;
-            *next += data.len().div_ceil(SECTOR).max(1) + 1;
+            if !data.is_empty() {
+                *next += data.len().div_ceil(SECTOR) + 1;
+            }
         }
         Kind::Link(_) | Kind::Loop => {}
     }
@@ -233,18 +258,67 @@ fn write_tree(image: &mut [u8], node: &Node, root: &Node, naming: IsoNaming, jol
     let Kind::Folder(children) = &node.kind else {
         return;
     };
+    let root_place = if joliet {
+        (root.joliet_sector, root.joliet_sectors * SECTOR)
+    } else {
+        (root.sector, root.sectors * SECTOR)
+    };
+    let records = pack(&folder_records(
+        node,
+        root_place,
+        std::ptr::eq(node, root),
+        naming,
+        joliet,
+    ));
+    let start = if joliet { node.joliet_sector } else { node.sector } * SECTOR;
+    image[start..start + records.len()].copy_from_slice(&records);
+    for child in children {
+        if let Kind::File { data, split } = &child.kind {
+            let start = child.sector * SECTOR;
+            let half = if *split { data.len() / 2 } else { data.len() };
+            image[start..start + half].copy_from_slice(&data[..half]);
+            if *split {
+                // The second half starts on the sector after the first's.
+                let second = (child.sector + half.div_ceil(SECTOR).max(1)) * SECTOR;
+                image[second..second + data.len() - half].copy_from_slice(&data[half..]);
+            }
+        }
+        write_tree(image, child, root, naming, joliet);
+    }
+}
+
+/// The records of the folder `node`, the root being at `root` (sector,
+/// length).
+fn folder_records(
+    node: &Node,
+    root: (usize, usize),
+    is_root: bool,
+    naming: IsoNaming,
+    joliet: bool,
+) -> Vec<Vec<u8>> {
+    let Kind::Folder(children) = &node.kind else {
+        return Vec::new();
+    };
     let rock_ridge = naming.rock_ridge && !joliet;
-    let sector_of = |node: &Node| if joliet { node.joliet_sector } else { node.sector };
-    let mut records = Vec::new();
+    let place = |node: &Node| {
+        if joliet {
+            (node.joliet_sector, node.joliet_sectors * SECTOR)
+        } else {
+            (node.sector, node.sectors * SECTOR)
+        }
+    };
     let mut dot_use = Vec::new();
-    if rock_ridge && std::ptr::eq(node, root) {
+    if rock_ridge && is_root {
         dot_use.extend(entry(*b"SP", &[0xbe, 0xef, 0]));
     }
     if rock_ridge {
         dot_use.extend(px(0o040_755));
     }
-    records.extend(record(&[0], sector_of(node), SECTOR, 0x02, &dot_use));
-    records.extend(record(&[1], sector_of(root), SECTOR, 0x02, &[]));
+    let (sector, length) = place(node);
+    let mut records = vec![
+        record(&[0], sector, length, 0x02, &dot_use),
+        record(&[1], root.0, root.1, 0x02, &[]),
+    ];
     for child in children {
         let identifier = if joliet {
             joliet_identifier(&child.name, !matches!(child.kind, Kind::Folder(_) | Kind::Loop))
@@ -262,46 +336,45 @@ fn write_tree(image: &mut [u8], node: &Node, root: &Node, naming: IsoNaming, jol
                 if rock_ridge {
                     system_use.extend(px(0o040_755));
                 }
-                records.extend(record(&identifier, sector_of(child), SECTOR, 0x02, &system_use));
+                let (sector, length) = place(child);
+                records.push(record(&identifier, sector, length, 0x02, &system_use));
             }
-            Kind::Loop => {
-                records.extend(record(&identifier, sector_of(root), SECTOR, 0x02, &system_use));
-            }
+            Kind::Loop => records.push(record(&identifier, root.0, root.1, 0x02, &system_use)),
             Kind::File { data, split } => {
                 if rock_ridge {
                     system_use.extend(px(0o100_640));
                 }
-                let start = child.sector * SECTOR;
-                image[start..start + data.len()].copy_from_slice(data);
                 if *split {
-                    // The second half goes one sector after the first's
-                    // sectors, so its extent starts on a sector.
                     let half = data.len() / 2;
-                    let first_sectors = half.div_ceil(SECTOR).max(1);
-                    let second = child.sector + first_sectors;
-                    image[start..start + data.len()].fill(0);
-                    image[start..start + half].copy_from_slice(&data[..half]);
-                    image[second * SECTOR..second * SECTOR + data.len() - half]
-                        .copy_from_slice(&data[half..]);
-                    records.extend(record(&identifier, child.sector, half, 0x80, &system_use));
-                    records.extend(record(&identifier, second, data.len() - half, 0, &system_use));
+                    let second = child.sector + half.div_ceil(SECTOR).max(1);
+                    records.push(record(&identifier, child.sector, half, 0x80, &system_use));
+                    records.push(record(&identifier, second, data.len() - half, 0, &system_use));
                 } else {
-                    records.extend(record(&identifier, child.sector, data.len(), 0, &system_use));
+                    records.push(record(&identifier, child.sector, data.len(), 0, &system_use));
                 }
             }
             Kind::Link(target) => {
                 system_use.extend(px(0o120_777));
                 system_use.extend(entry(*b"SL", &link_components(target)));
-                records.extend(record(&identifier, 0, 0, 0, &system_use));
+                records.push(record(&identifier, 0, 0, 0, &system_use));
             }
         }
     }
-    assert!(records.len() <= SECTOR, "a test folder fits in one sector");
-    let start = sector_of(node) * SECTOR;
-    image[start..start + records.len()].copy_from_slice(&records);
-    for child in children {
-        write_tree(image, child, root, naming, joliet);
+    records
+}
+
+/// `records` laid out in whole sectors, none crossing a sector.
+fn pack(records: &[Vec<u8>]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for record in records {
+        let used = bytes.len() % SECTOR;
+        if used + record.len() > SECTOR {
+            bytes.resize(bytes.len() + SECTOR - used, 0);
+        }
+        bytes.extend_from_slice(record);
     }
+    bytes.resize(bytes.len().div_ceil(SECTOR).max(1) * SECTOR, 0);
+    bytes
 }
 
 /// The data of an `SL` entry for the relative `target`.

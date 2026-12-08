@@ -47,6 +47,10 @@ const JOLIET_ESCAPES: [&[u8; 3]; 3] = [b"%/@", b"%/C", b"%/E"];
 /// ARC-005: the most bytes of folder records read, as many as the largest
 /// ZIP directory the viewer reads.
 const MAX_DIRECTORY_BYTES: u64 = 32 * 1024 * 1024;
+/// ARC-005: the most bytes of expanded member paths, link targets and
+/// folder paths waiting to be read that are kept, as for a TAR: a small,
+/// deeply nested image names every member by its whole path.
+const MAX_NAME_BYTES: usize = 32 * 1024 * 1024;
 /// The most folders deep the tree is read; extraction refuses deeper
 /// paths anyway (ARC-017).
 const MAX_DEPTH: usize = 256;
@@ -157,6 +161,9 @@ struct RockRidge {
     mode: Option<u32>,
     /// The target of a symbolic link, from its `SL` entries.
     link: Option<String>,
+    /// Whether the last `SL` component continues in the next one, which
+    /// then joins it without a slash.
+    link_continues: bool,
     /// An `RE` entry: a relocated folder, listed where its `CL` points.
     is_relocated: bool,
     /// A `CL` entry: the block of the folder relocated from here.
@@ -186,7 +193,10 @@ impl std::fmt::Debug for IsoArchive {
 
 /// A folder waiting to be read.
 struct Pending {
-    /// Its member path, ending with `/`, or empty for the root.
+    /// Its member path as shown and as recorded, each ending with `/`, or
+    /// empty for the root. They differ below a folder whose own name shows
+    /// otherwise than recorded, so everything in it is left out too.
+    shown: String,
     prefix: String,
     block: u64,
     length: u64,
@@ -308,6 +318,7 @@ impl IsoArchive {
     /// Reads every folder from `root`, breadth first.
     fn read_tree(&mut self, root: &Record, naming: Naming, max_members: usize) -> Result<(), ArchiveError> {
         let mut pending = VecDeque::from([Pending {
+            shown: String::new(),
             prefix: String::new(),
             block: root.block,
             length: root.length,
@@ -315,6 +326,7 @@ impl IsoArchive {
         }]);
         let mut visited = HashSet::new();
         let mut directory_bytes = 0u64;
+        let mut name_bytes = 0usize;
         while let Some(folder) = pending.pop_front() {
             self.cancel.check()?;
             // A folder reached twice, through a record pointing back up
@@ -365,14 +377,26 @@ impl IsoArchive {
                 if self.members.len() >= max_members {
                     return Err(ArchiveError::TooManyMembers);
                 }
-                let name = member_name(&folder.prefix, &raw_name, is_directory);
+                let name = member_name(&folder, &raw_name, is_directory);
                 let member = member_of(name, &record, &rock_ridge, is_directory, length);
-                if let (Some(target), false) = (&rock_ridge.link, is_directory) {
-                    self.link_targets.insert(self.members.len(), target.clone());
+                let link = rock_ridge.link.filter(|_| !is_directory);
+                let descends = is_directory && folder.depth < MAX_DEPTH;
+                // ARC-005: both paths, the link's target, and the folder's
+                // paths again while it waits to be read.
+                let paths = member.name.len() + member.original_name.len();
+                let copies = if descends { 2 } else { 1 };
+                let kept = paths * copies + link.as_ref().map_or(0, String::len);
+                name_bytes = name_bytes.saturating_add(kept);
+                if name_bytes > MAX_NAME_BYTES {
+                    return Err(ArchiveError::TarNamesTooLarge);
+                }
+                if let Some(target) = link {
+                    self.link_targets.insert(self.members.len(), target);
                 }
                 if is_directory {
-                    if folder.depth < MAX_DEPTH {
+                    if descends {
                         pending.push_back(Pending {
+                            shown: member.name.clone(),
                             prefix: member.original_name.clone(),
                             block,
                             length,
@@ -443,7 +467,13 @@ impl IsoArchive {
                             .get(..4)
                             .map(|mode| u32::from_le_bytes(mode.try_into().unwrap_or_default()));
                     }
-                    b"SL" => link_components(data, found.link.get_or_insert_with(String::new)),
+                    b"SL" => {
+                        if found.link.is_none() {
+                            found.link_continues = true;
+                        }
+                        let target = found.link.get_or_insert_with(String::new);
+                        link_components(data, target, &mut found.link_continues);
+                    }
                     b"RE" => found.is_relocated = true,
                     b"CL" => found.child = both_endian_u32(data.get(..8).unwrap_or_default()).map(u64::from),
                     b"CE" if continuations < MAX_CONTINUATIONS => {
@@ -560,11 +590,13 @@ fn member_of(
     }
 }
 
-/// The member path of the entry `raw_name` in the folder `prefix`: its
-/// shown name and the name as recorded. A name that is not UTF-8, or
-/// that holds a slash or a NUL and so would name another path, shows
-/// otherwise than recorded, which leaves it out (ARC-004).
-fn member_name(prefix: &str, raw_name: &[u8], is_directory: bool) -> (String, String) {
+/// The member path of the entry `raw_name` in `folder`: its shown name
+/// and the name as recorded. A name that is not UTF-8, or that holds a
+/// slash or a NUL and so would name another path, shows otherwise than
+/// recorded, which leaves it out (ARC-004), and so does everything in a
+/// folder named so.
+fn member_name(folder: &Pending, raw_name: &[u8], is_directory: bool) -> (String, String) {
+    let prefix = &folder.prefix;
     let recorded = String::from_utf8_lossy(raw_name);
     let shown: String = recorded
         .chars()
@@ -583,23 +615,24 @@ fn member_name(prefix: &str, raw_name: &[u8], is_directory: bool) -> (String, St
         // Not UTF-8: recorded under a name no member shows.
         format!("{prefix}{}{slash}", raw_name.escape_ascii())
     };
-    (format!("{prefix}{shown}{slash}"), original)
+    (format!("{}{shown}{slash}", folder.shown), original)
 }
 
 /// Adds the components of the data of one `SL` entry to `target`: after
 /// its flags, records of a flag byte, a length and the text, the flag
 /// naming `.`, `..` or the root instead; a record continuing a component
-/// joins the next without a slash.
-fn link_components(data: &[u8], target: &mut String) {
+/// joins the next without a slash, in this entry or the next. `joins`
+/// says whether the next component joins the last, and is carried from
+/// one entry to the next.
+fn link_components(data: &[u8], target: &mut String, joins: &mut bool) {
     let mut position = 1;
-    let mut joins = target.is_empty() || target.ends_with('/');
     while position + 2 <= data.len() {
         let flags = data[position];
         let length = usize::from(data[position + 1]);
         let Some(text) = data.get(position + 2..position + 2 + length) else {
             break;
         };
-        if !joins {
+        if !*joins {
             target.push('/');
         }
         match flags {
@@ -609,7 +642,7 @@ fn link_components(data: &[u8], target: &mut String) {
             flags if flags & 0x08 != 0 => target.push('/'),
             _ => target.push_str(&String::from_utf8_lossy(text)),
         }
-        joins = flags & 0x01 != 0 || flags & 0x08 != 0;
+        *joins = flags & 0x01 != 0 || flags & 0x08 != 0;
         position += 2 + length;
     }
 }
@@ -752,31 +785,63 @@ mod tests {
 
     #[test]
     fn names_with_slashes_or_other_bytes_show_otherwise_than_recorded() {
-        let (shown, recorded) = member_name("Docs/", b"a/../../b", false);
+        let folder = |shown: &str, prefix: &str| Pending {
+            shown: shown.to_owned(),
+            prefix: prefix.to_owned(),
+            block: 0,
+            length: 0,
+            depth: 0,
+        };
+        let docs = folder("Docs/", "Docs/");
+        let (shown, recorded) = member_name(&docs, b"a/../../b", false);
         assert_ne!(shown, recorded);
-        let (shown, recorded) = member_name("", b"caf\xe9", false);
+        let (shown, recorded) = member_name(&folder("", ""), b"caf\xe9", false);
         assert_ne!(shown, recorded);
-        let (shown, recorded) = member_name("Docs/", b"Deep", true);
+        let (shown, recorded) = member_name(&docs, b"Deep", true);
         assert_eq!((shown.as_str(), recorded.as_str()), ("Docs/Deep/", "Docs/Deep/"));
+        // Everything in a folder whose name shows otherwise shows
+        // otherwise too, so it is left out with the folder.
+        let (folder_shown, folder_recorded) = member_name(&docs, b"x/y", true);
+        let inside = folder(&folder_shown, &folder_recorded);
+        let (shown, recorded) = member_name(&inside, b"evil.txt", false);
+        assert_eq!(recorded, "Docs/x/y/evil.txt");
+        assert_ne!(shown, recorded);
     }
 
     #[test]
     fn link_components_join_into_a_target() {
-        let mut target = String::new();
+        let link = |entries: &[&[u8]]| {
+            let (mut target, mut joins) = (String::new(), true);
+            for entry in entries {
+                link_components(entry, &mut target, &mut joins);
+            }
+            target
+        };
         // `../lib/libx.so`, the last name split over two records.
+        let split: &[u8] = &[
+            0, 4, 0, 0, 3, b'l', b'i', b'b', 1, 3, b'l', b'i', b'b', 0, 4, b'x', b'.', b's', b'o',
+        ];
+        assert_eq!(link(&[split]), "../lib/libx.so");
+        assert_eq!(link(&[&[0, 8, 0, 0, 3, b'e', b't', b'c']]), "/etc");
+        assert_eq!(link(&[&[0, 2, 0]]), ".");
+    }
+
+    /// A component continued in the next `SL` entry, as a long name is
+    /// split, joins it without a slash; a whole component does not.
+    #[test]
+    fn link_components_continue_across_sl_entries() {
+        let (mut target, mut joins) = (String::new(), true);
         link_components(
-            &[
-                0, 4, 0, 0, 3, b'l', b'i', b'b', 1, 3, b'l', b'i', b'b', 0, 4, b'x', b'.', b's', b'o',
-            ],
+            &[1, 0, 3, b'l', b'i', b'b', 1, 3, b'l', b'o', b'n'],
             &mut target,
+            &mut joins,
         );
-        assert_eq!(target, "../lib/libx.so");
-        let mut root = String::new();
-        link_components(&[0, 8, 0, 0, 3, b'e', b't', b'c'], &mut root);
-        assert_eq!(root, "/etc");
-        let mut dot = String::new();
-        link_components(&[0, 2, 0], &mut dot);
-        assert_eq!(dot, ".");
+        link_components(
+            &[0, 0, 4, b'g', b'.', b's', b'o', 0, 1, b'x'],
+            &mut target,
+            &mut joins,
+        );
+        assert_eq!(target, "lib/long.so/x");
     }
 
     #[test]

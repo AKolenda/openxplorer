@@ -462,7 +462,13 @@ impl UnarArchive {
             .stdout
             .take()
             .map(|stdout| stdout.take(MAX_LISTING_BYTES + 1).read_to_end(&mut listing));
-        let _ = child.kill();
+        // At the end of its output `lsar` is ending: it is stopped only when
+        // it wrote too much or could not be read, so a listing that ends
+        // well is never cut short by a kill.
+        let is_whole = matches!(read, Some(Ok(_))) && listing.len() as u64 <= MAX_LISTING_BYTES;
+        if !is_whole {
+            let _ = child.kill();
+        }
         let status = child.wait()?;
         cancel.check()?;
         read.transpose()?;

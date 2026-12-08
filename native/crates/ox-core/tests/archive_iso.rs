@@ -267,6 +267,35 @@ fn a_folder_pointing_back_up_the_tree_is_read_once() {
     assert_eq!(listed(&browser, "Again/"), Vec::new());
 }
 
+/// A small image of deeply nested folders with long names, whose members'
+/// whole paths add up to more than 32 MiB, is refused before they are all
+/// kept, as a TAR with that much in names is (ARC-005).
+///
+/// parity: ARC-005
+#[test]
+fn an_image_whose_paths_add_up_to_too_much_is_refused() {
+    let deep = (0..100).fold(String::new(), |mut path, level| {
+        path.push_str(&level.to_string());
+        path.push_str(&"n".repeat(99));
+        path.push('/');
+        path
+    });
+    let entries: Vec<IsoEntry> = (0..1700)
+        .map(|leaf| IsoEntry::file(&format!("{deep}f{leaf}"), b""))
+        .collect();
+    let image = iso_image(&entries, JOLIET);
+    assert!(
+        image.len() < 1024 * 1024,
+        "the image is small: {} bytes",
+        image.len()
+    );
+    let root = tempfile::tempdir().expect("a folder");
+
+    let listed = browser_of(image, root.path()).list(URI, "", &Cancellation::new());
+
+    assert_eq!(listed.map(|_| ()), Err(ArchiveError::TarNamesTooLarge));
+}
+
 /// A file named `.iso` that holds no ISO 9660 volume, or one cut short,
 /// says so, and is not read as a ZIP.
 ///
