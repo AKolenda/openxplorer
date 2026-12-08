@@ -1515,6 +1515,10 @@ msgid "Open and Save dialogs: OpenXplorer. Apps that use the desktop portal show
 msgstr "열기 및 저장 대화 상자: OpenXplorer. 데스크톱 포털을 사용하는 앱은 지금 적용을 누르거나 다음에 로그인하면 여기에 파일 대화 상자를 표시합니다."
 
 #: crates/ox-app/src/integration/file_dialog_service.rs
+msgid "Open and Save dialogs: available in the installed package, not the AppImage."
+msgstr "열기 및 저장 대화 상자: AppImage가 아닌 설치된 패키지에서 사용할 수 있습니다."
+
+#: crates/ox-app/src/integration/file_dialog_service.rs
 msgid "Open and Save dialogs: available in the installed package, not the Flatpak."
 msgstr "열기 및 저장 대화 상자: Flatpak이 아닌 설치된 패키지에서 사용할 수 있습니다."
 
@@ -4350,6 +4354,10 @@ msgstr "OpenXplorer가 기본 파일 탐색기입니다(열기 및 저장 대화
 #: crates/ox-app/src/settings_page/default_apps/view.rs
 msgid "OpenXplorer isn't your default file explorer yet"
 msgstr "OpenXplorer가 아직 기본 파일 탐색기가 아닙니다"
+
+#: crates/ox-app/src/settings_page/default_apps/view.rs
+msgid "To make OpenXplorer your default file explorer, install its distribution package or the Flatpak. The AppImage does not register itself with the desktop."
+msgstr "OpenXplorer를 기본 파일 탐색기로 만들려면 배포판 패키지나 Flatpak을 설치하세요. AppImage는 데스크톱에 등록되지 않습니다."
 
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid ".mp3, .flac, .ogg, .wav and other audio files."

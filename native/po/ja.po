@@ -1515,6 +1515,10 @@ msgid "Open and Save dialogs: OpenXplorer. Apps that use the desktop portal show
 msgstr "「開く」/「保存」ダイアログ: OpenXplorer。デスクトップ ポータルを使用するアプリでは、「今すぐ適用」の後または次回のログイン後に、ここにファイル ダイアログが表示されます。"
 
 #: crates/ox-app/src/integration/file_dialog_service.rs
+msgid "Open and Save dialogs: available in the installed package, not the AppImage."
+msgstr "「開く」/「保存」ダイアログ: インストール済みパッケージでは使用できますが、AppImage では使用できません。"
+
+#: crates/ox-app/src/integration/file_dialog_service.rs
 msgid "Open and Save dialogs: available in the installed package, not the Flatpak."
 msgstr "「開く」/「保存」ダイアログ: インストール済みパッケージでは使用できますが、Flatpak では使用できません。"
 
@@ -4350,6 +4354,10 @@ msgstr "OpenXplorer は既定のファイル エクスプローラーです (「
 #: crates/ox-app/src/settings_page/default_apps/view.rs
 msgid "OpenXplorer isn't your default file explorer yet"
 msgstr "OpenXplorer はまだ既定のファイル エクスプローラーではありません"
+
+#: crates/ox-app/src/settings_page/default_apps/view.rs
+msgid "To make OpenXplorer your default file explorer, install its distribution package or the Flatpak. The AppImage does not register itself with the desktop."
+msgstr "OpenXplorer を既定のファイル エクスプローラーにするには、ディストリビューションのパッケージまたは Flatpak をインストールしてください。AppImage はデスクトップに登録されません。"
 
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid ".mp3, .flac, .ogg, .wav and other audio files."

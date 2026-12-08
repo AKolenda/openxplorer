@@ -1513,6 +1513,10 @@ msgid "Open and Save dialogs: OpenXplorer. Apps that use the desktop portal show
 msgstr ""
 
 #: crates/ox-app/src/integration/file_dialog_service.rs
+msgid "Open and Save dialogs: available in the installed package, not the AppImage."
+msgstr ""
+
+#: crates/ox-app/src/integration/file_dialog_service.rs
 msgid "Open and Save dialogs: available in the installed package, not the Flatpak."
 msgstr ""
 
@@ -4350,6 +4354,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps/view.rs
 msgid "OpenXplorer isn't your default file explorer yet"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/default_apps/view.rs
+msgid "To make OpenXplorer your default file explorer, install its distribution package or the Flatpak. The AppImage does not register itself with the desktop."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs

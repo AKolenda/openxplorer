@@ -406,9 +406,10 @@ impl FileDialogRegistration {
         }
     }
 
-    /// Whether the opt-in can work here: not inside Flatpak.
+    /// Whether the opt-in can work here: not inside Flatpak, and not in an
+    /// AppImage, which installs no `.portal` file for the portal to find.
     pub fn is_available(&self) -> bool {
-        !self.sandbox.is_flatpak()
+        !self.sandbox.is_flatpak() && !super::running_from_appimage()
     }
 
     /// The configuration file enabling changes: the one the portal reads

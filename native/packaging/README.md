@@ -1,7 +1,7 @@
 # Packaging the native app
 
-The native app ships as a Debian package, an RPM, an Arch package and a
-Flatpak. Every format installs the same files through
+The native app ships as a Debian package, an RPM, an Arch package, a
+Flatpak and an AppImage. Every format installs the same files through
 [`tools/package_data.py`](../tools/package_data.py), and
 [`tools/verify_layout.py`](../tools/verify_layout.py) checks them, so a desktop
 entry, icon or licence cannot go missing from one format only.
@@ -12,6 +12,7 @@ entry, icon or licence cannot go missing from one format only.
 | RPM | Fedora, openSUSE Tumbleweed | [`rpm/openxplorer.spec`](rpm/openxplorer.spec) | `openxplorer[-native]-<version>-1.<dist>.<arch>.rpm` |
 | Arch package | Arch Linux and its derivatives | [`arch/PKGBUILD`](arch/PKGBUILD) | `openxplorer[-native]-<version>-1-<arch>.pkg.tar.zst` |
 | Flatpak | every distribution with Flatpak | [`flatpak/`](flatpak/) | `io.winspace.Development[.Native].flatpak` |
+| AppImage | x86-64 distributions as new as Ubuntu 24.04 or Debian 13 | [`tools/build_appimage.py`](../tools/build_appimage.py) | `OpenXplorer[-Native]-<version>-x86_64.AppImage` |
 
 The distribution packages need GTK 4.14 or newer. **Debian 12** has GTK 4.8, so
 its users install the Flatpak; the `.deb` refuses to install there because it
@@ -542,6 +543,70 @@ Only the owner can:
   go through the host's GVfs, not this permission. If Flathub asks to drop
   it, the Flatpak build must hide the update check first.
 
+## AppImage
+
+```sh
+python3 native/tools/build_appimage.py --app-id io.winspace.Development
+```
+
+builds `dist/native/OpenXplorer-<version>-x86_64.AppImage` (the preview's is
+`OpenXplorer-Native-…`). It needs what the Debian package needs, on Ubuntu
+24.04: an image runs only where the C library is at least as new as the
+one it was built against, so Ubuntu 24.04 (Zorin OS 18), Debian 13 and
+anything newer, and not Debian 12, whose users install the Flatpak.
+
+`package_data.py` installs the app's files into an AppDir with the
+`appimage` layout (`/usr/bin` and `/usr/share` inside the image, no
+helpers), [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy) copies in
+the libraries the program links and points its RUNPATH at them, and
+[appimagetool](https://github.com/AppImage/appimagetool) packs the folder
+behind the static [type 2 runtime](https://github.com/AppImage/type2-runtime),
+which needs no libfuse on the host. The script downloads the three tools
+once into `~/.cache/openxplorer-appimage-tools` and refuses any whose SHA-256
+digest is not the one pinned in it; they run unpacked, so the build works in
+a container without FUSE. `verify_layout.py` checks the AppDir as it checks
+every other format, and the script then starts the packed image.
+
+- **Bundled and host libraries.** The image bundles GTK 4.14 and the
+  libraries it and the app need that a desktop may lack (Pango, Cairo,
+  libsoup 3, SQLite and so on), and takes GLib, GIO, gdk-pixbuf and
+  GStreamer from the host. GIO loads the host's own modules, GVfs for
+  network places and the Recycle Bin, glib-networking for TLS and dconf for
+  settings, and gdk-pixbuf and GStreamer load their plug-ins, the codecs
+  included; each is built against the host's copy of its library and would
+  not load into an older one from the image. Libraries only those link are
+  left out too, and the script checks that the program loads every library
+  the image bundles.
+- **Environment.** `AppRun` ([`appimage/AppRun.in`](appimage/AppRun.in))
+  only appends the image's `share` folder to `XDG_DATA_DIRS`, for the app's
+  translations and icon and for GTK's settings schemas on a system without
+  GTK 4; the host's come first. It sets no `LD_LIBRARY_PATH` and no plug-in
+  path, so the programs the app opens files with run as they would from
+  any other file manager.
+- **Desktop entry.** The image's top-level entry, which tools such as
+  Gear Lever and AppImageLauncher copy into the app menu, has no `TryExec`:
+  the command is not on `PATH`. The entry in `usr/share/applications` keeps
+  it, so the app's own GIO never offers that entry, which could not start.
+
+### Differences in the AppImage
+
+The AppImage runs on the host but installs nothing there, and its program
+disappears when the image is unmounted
+(`ox_core::integration::running_from_appimage`):
+
+- Settings › Default apps says to install the distribution package or the
+  Flatpak to make OpenXplorer the default, and Make default, its options,
+  Show in folder's Enable, Use OpenXplorer for ZIPs, Super+E on KDE Plasma
+  and Apps' Open and Save dialogs are disabled. Each points the desktop at
+  an installed desktop entry, D-Bus service, `.portal` file or
+  `/usr/bin/winspace`, none of which the image provides.
+- Deleting a whole folder under `admin://` is refused, as in the Flatpak:
+  there is no permanent-delete helper for `pkexec` to start.
+- The app never updates itself: Check for updates says to download the new
+  release from GitHub.
+- Settings live in `~/.config/winspace`, as for the distribution packages,
+  so the AppImage and an installed package share them.
+
 ## RPM
 
 ```sh
@@ -575,8 +640,9 @@ offline build.
 runs, in Fedora, openSUSE Tumbleweed, Arch Linux, Ubuntu 24.04 and Debian 13
 containers, the check driver (`tools/check.py`) against each distribution's own
 GTK, GLib and GVfs, then builds and verifies the preview package of that
-distribution's format and publishes it as an artifact; a separate job builds
-the Flatpak bundle. The scripts in [`ci/`](ci/) are its steps:
+distribution's format and publishes it as an artifact; one more Ubuntu 24.04
+leg builds the preview AppImage, and a separate job builds the Flatpak
+bundle. The scripts in [`ci/`](ci/) are its steps:
 `prepare-container.sh` installs the distribution's packages and adds the
 unprivileged user the checks run as, `install-rust.sh` installs Rust 1.92.0
 (the minimum supported version) and stable, `run-checks.sh` runs the driver
@@ -586,8 +652,11 @@ The `native-package` job of
 [`.github/workflows/checks.yml`](../../.github/workflows/checks.yml) runs the
 same steps for the release on every push to `main`, building the stable app:
 the `.deb` on Ubuntu 24.04, an RPM on Fedora and on openSUSE Tumbleweed, and
-the Arch package; `native-flatpak` builds the stable Flatpak bundle. The
-release needs the `.deb` (the 1.1.x updater installs it) and the Flatpak. An
-RPM or Arch build that fails is marked as allowed to fail, so the release
+the Arch package, and the AppImage on Ubuntu 24.04; `native-flatpak` builds
+the stable Flatpak bundle. The AppImage legs of both workflows skip the
+check driver, which the Ubuntu 24.04 leg runs on the same image and
+sources. The release needs the `.deb` (the 1.1.x updater installs it) and
+the Flatpak. An RPM, Arch or AppImage build that fails is marked as allowed
+to fail, so the release
 goes ahead without that package, and `tools/release.py --packages` stages and
 checksums the packages that were built.

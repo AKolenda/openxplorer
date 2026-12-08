@@ -4,10 +4,10 @@
 # for .github/workflows/native-distros.yml (the preview) and checks.yml (the
 # stable release) to publish. Run it as the unprivileged user from the
 # repository root.
-# Usage: build-package.sh deb|rpm|arch [io.winspace.Development.Native|io.winspace.Development]
+# Usage: build-package.sh deb|rpm|arch|appimage [io.winspace.Development.Native|io.winspace.Development]
 set -eu
 
-format=${1:?usage: build-package.sh deb|rpm|arch [application ID]}
+format=${1:?usage: build-package.sh deb|rpm|arch|appimage [application ID]}
 app_id=${2:-io.winspace.Development.Native}
 case "$app_id" in
     io.winspace.Development.Native) package_name=openxplorer-native ;;
@@ -39,6 +39,12 @@ case "$format" in
         export PATH="$HOME/.cargo/bin:$PATH"
         package=$(python3 native/tools/build_deb.py --app-id "$app_id" --output-directory "$output")
         python3 native/tools/verify_deb.py "$package"
+        ;;
+    appimage)
+        # build_appimage.py verifies the AppDir before packing it and
+        # starts the packed image.
+        export PATH="$HOME/.cargo/bin:$PATH"
+        python3 native/tools/build_appimage.py --app-id "$app_id" --output-directory "$output"
         ;;
     rpm)
         # The distribution's own Rust builds the RPM, as its build service

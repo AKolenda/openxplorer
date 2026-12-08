@@ -61,7 +61,7 @@ case "$family" in
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base xvfb \
             xauth dbus-x11 gvfs gvfs-backends python3-gi gir1.2-glib-2.0 gnome-keyring \
             gir1.2-secret-1 fonts-dejavu-core adwaita-icon-theme nodejs desktop-file-utils \
-            appstream dpkg-dev
+            appstream dpkg-dev file
         ;;
     *)
         echo "Unknown distribution family: $family" >&2

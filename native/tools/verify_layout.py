@@ -3,7 +3,8 @@
 """Verify the files a native package installs, whatever its format.
 
 A .deb, RPM or Arch package is unpacked into a folder, which stands for '/'
-of the installed system; a Flatpak's files folder stands for /app.
+of the installed system; a Flatpak's files folder stands for /app, and an
+AppImage's AppDir for '/' while the image is mounted.
 This checks that every file package_data.py promises is there, that the
 desktop entry, D-Bus service file and AppStream metainfo name the program,
 icon and application ID the channel requires, that the desktop's own

@@ -451,9 +451,12 @@ impl<G: GlobalShortcuts> LaunchShortcut<G> {
         &self.shortcuts
     }
 
-    /// True on KDE Plasma outside the Flatpak.
+    /// True on KDE Plasma outside the Flatpak and the AppImage, whose
+    /// desktop entry the shortcut could not start.
     pub fn is_available(&self) -> bool {
-        !self.sandbox.is_flatpak() && self.desktops.iter().any(|desktop| desktop == "kde")
+        !self.sandbox.is_flatpak()
+            && !super::running_from_appimage()
+            && self.desktops.iter().any(|desktop| desktop == "kde")
     }
 
     /// What Super+E does now. Reading changes nothing.

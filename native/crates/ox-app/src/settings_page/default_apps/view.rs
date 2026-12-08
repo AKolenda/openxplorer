@@ -52,6 +52,16 @@ pub(super) fn card_text(dialogs_available: bool) -> &'static str {
     }
 }
 
+/// The line under the card's title in an AppImage, which installs no
+/// desktop entry for the desktop to open folders with, so Make default is
+/// unavailable there ([`ox_core::integration::running_from_appimage`]).
+fn appimage_card_text() -> &'static str {
+    ox_core::i18n::gettext_static(
+        "To make OpenXplorer your default file explorer, install its distribution package or the \
+         Flatpak. The AppImage does not register itself with the desktop.",
+    )
+}
+
 /// The page's controls, held weakly: the page owns them.
 #[derive(Debug, Clone)]
 pub(super) struct DefaultAppsView {
@@ -84,6 +94,9 @@ pub(super) struct DefaultAppsView {
     status_turn: Rc<Cell<u64>>,
     /// True while a change runs; reads that end meanwhile are not shown.
     is_changing: Rc<Cell<bool>>,
+    /// True in an AppImage, where Make default, its options and "Use
+    /// `OpenXplorer` for ZIPs" stay disabled ([`appimage_card_text`]).
+    is_appimage: bool,
 }
 
 impl DefaultAppsView {
@@ -113,11 +126,25 @@ impl DefaultAppsView {
             showing_super_e: Rc::new(Cell::new(false)),
             status_turn: Rc::new(Cell::new(0)),
             is_changing: Rc::new(Cell::new(false)),
+            is_appimage: ox_core::integration::running_from_appimage(),
         };
         view.connect_changes(controls);
         view.connect_show_in_folder(controls);
         view.connect_file_dialogs(controls);
         view.connect_super_e(controls);
+        // Disabled from the start, not only once the status is read. Show
+        // in folder's session files start this program by a path the
+        // AppImage does not install.
+        if view.is_appimage {
+            controls.make_default.set_sensitive(false);
+            controls.use_for_zips.set_sensitive(false);
+            controls.include_show_in_folder.set_sensitive(false);
+            controls.include_zip.set_sensitive(false);
+            controls.enable_show_in_folder.set_sensitive(false);
+            controls.include_file_dialogs.set_sensitive(false);
+            controls.enable_file_dialogs.set_sensitive(false);
+            controls.apply_file_dialogs.set_sensitive(false);
+        }
         view
     }
 
@@ -334,8 +361,8 @@ impl DefaultAppsView {
     }
 
     fn set_requests_enabled(&self, enabled: bool) {
+        set_sensitive(&self.make_default, enabled && !self.is_appimage);
         for button in [
-            &self.make_default,
             &self.restore_previous,
             &self.enable_file_dialogs,
             &self.apply_file_dialogs,
@@ -374,7 +401,11 @@ impl DefaultAppsView {
             switch.set_sensitive(dialogs.is_available);
         }
         if let Some(card) = self.card.upgrade() {
-            card.set_text(card_text(dialogs.is_available));
+            card.set_text(if self.is_appimage {
+                appimage_card_text()
+            } else {
+                card_text(dialogs.is_available)
+            });
         }
         let shortcut = &status.launch_shortcut;
         if let Some(row) = self.super_e_row.upgrade() {
@@ -386,8 +417,11 @@ impl DefaultAppsView {
             self.showing_super_e.set(false);
             switch.set_sensitive(shortcut.is_available());
         }
-        if let Some(button) = self.make_default.upgrade() {
-            button.set_sensitive(true);
+        set_sensitive(&self.make_default, !self.is_appimage);
+        for switch in [&self.include_show_in_folder, &self.include_zip] {
+            if let Some(switch) = switch.upgrade() {
+                switch.set_sensitive(!self.is_appimage);
+            }
         }
         let dialogs_left_out = dialogs.is_available && !dialogs.is_enabled;
         match &status.defaults {
@@ -410,7 +444,10 @@ impl DefaultAppsView {
         if let Some(row) = self.zip_row.upgrade() {
             row.set_description(&report.zip_text());
         }
-        set_sensitive(&self.use_for_zips, !defaults.is_zip_default());
+        set_sensitive(
+            &self.use_for_zips,
+            !defaults.is_zip_default() && !self.is_appimage,
+        );
         set_sensitive(&self.restore_previous, defaults.can_restore);
         set_sensitive(&self.restore_zip, defaults.can_restore_zip);
     }

@@ -1152,6 +1152,10 @@ msgid "Open and Save dialogs: OpenXplorer. Apps that use the desktop portal show
 msgstr "打开和保存对话框：OpenXplorer。使用桌面门户的应用会在点击“立即应用”后或下次登录时在此显示其文件对话框。"
 
 #: crates/ox-app/src/integration/file_dialog_service.rs
+msgid "Open and Save dialogs: available in the installed package, not the AppImage."
+msgstr "打开和保存对话框：安装包中可用，AppImage 版本不支持。"
+
+#: crates/ox-app/src/integration/file_dialog_service.rs
 msgid "Open and Save dialogs: available in the installed package, not the Flatpak."
 msgstr "打开和保存对话框：安装包中可用，Flatpak 版本不支持。"
 
@@ -2542,6 +2546,10 @@ msgstr "OpenXplorer 是你的默认文件管理器，但不处理打开和保存
 #: crates/ox-app/src/settings_page/default_apps/view.rs
 msgid "OpenXplorer isn't your default file explorer yet"
 msgstr "OpenXplorer 还不是你的默认文件管理器"
+
+#: crates/ox-app/src/settings_page/default_apps/view.rs
+msgid "To make OpenXplorer your default file explorer, install its distribution package or the Flatpak. The AppImage does not register itself with the desktop."
+msgstr "要将 OpenXplorer 设为默认文件管理器，请安装发行版软件包或 Flatpak 版本。AppImage 版本不会在桌面中注册自身。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "A frame of each video, made by the desktop's thumbnailer."

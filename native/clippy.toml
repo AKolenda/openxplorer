@@ -5,6 +5,7 @@
 # minimum supported Rust that CI checks with, does not yet know "SQLite";
 # newer versions do. "WebDAV" is the protocol's own spelling, "UDisks"
 # the disk service's, "OpenDocument" the file format's, "LibreOffice"
-# the office suite's, "WordPad" the editor's and "GSConnect" the GNOME
-# Shell extension's. ".." keeps Clippy's own list.
-doc-valid-idents = ["SQLite", "WebDAV", "UDisks", "OpenDocument", "LibreOffice", "WordPad", "GSConnect", ".."]
+# the office suite's, "WordPad" the editor's, "GSConnect" the GNOME
+# Shell extension's and "AppImage" the package format's. ".." keeps Clippy's
+# own list.
+doc-valid-idents = ["SQLite", "WebDAV", "UDisks", "OpenDocument", "LibreOffice", "WordPad", "GSConnect", "AppImage", ".."]

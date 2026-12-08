@@ -1472,6 +1472,10 @@ msgid "Open and Save dialogs: OpenXplorer. Apps that use the desktop portal show
 msgstr "Boîtes de dialogue Ouvrir et Enregistrer : OpenXplorer. Les applications qui utilisent le portail du bureau affichent leurs boîtes de dialogue de fichiers ici après Appliquer maintenant ou à la prochaine connexion."
 
 #: crates/ox-app/src/integration/file_dialog_service.rs
+msgid "Open and Save dialogs: available in the installed package, not the AppImage."
+msgstr "Boîtes de dialogue Ouvrir et Enregistrer : disponibles dans le paquet installé, pas dans l’AppImage."
+
+#: crates/ox-app/src/integration/file_dialog_service.rs
 msgid "Open and Save dialogs: available in the installed package, not the Flatpak."
 msgstr "Boîtes de dialogue Ouvrir et Enregistrer : disponibles dans le paquet installé, pas dans le Flatpak."
 
@@ -4241,6 +4245,10 @@ msgstr "OpenXplorer est votre explorateur de fichiers par défaut, sauf pour les
 #: crates/ox-app/src/settings_page/default_apps/view.rs
 msgid "OpenXplorer isn't your default file explorer yet"
 msgstr "OpenXplorer n’est pas encore votre explorateur de fichiers par défaut"
+
+#: crates/ox-app/src/settings_page/default_apps/view.rs
+msgid "To make OpenXplorer your default file explorer, install its distribution package or the Flatpak. The AppImage does not register itself with the desktop."
+msgstr "Pour faire d’OpenXplorer votre explorateur de fichiers par défaut, installez le paquet de votre distribution ou le Flatpak. L’AppImage ne s’enregistre pas auprès du bureau."
 
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid ".mp3, .flac, .ogg, .wav and other audio files."
