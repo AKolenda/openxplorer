@@ -33,6 +33,8 @@ const MIB: u64 = 1024 * 1024;
 struct Appended {
     offsets: Vec<u64>,
     bytes: u64,
+    /// A resumed copy panics once it has appended this many bytes.
+    crash_after: Option<u64>,
 }
 
 /// The production adapter, with a crash in the copy of one file and a log
@@ -86,7 +88,13 @@ struct Counting {
 impl Write for Counting {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
         let written = self.inner.write(buffer)?;
-        self.appended.lock().expect("the log").bytes += written as u64;
+        let mut appended = self.appended.lock().expect("the log");
+        appended.bytes += written as u64;
+        if appended.crash_after.is_some_and(|at| appended.bytes >= at) {
+            appended.crash_after = None;
+            drop(appended);
+            panic!("simulated crash while continuing the copy");
+        }
         Ok(written)
     }
 
@@ -312,6 +320,19 @@ impl Scene {
         (result, point)
     }
 
+    /// Resumes `transfer` until the continued copy has appended `at`
+    /// bytes, then panics, as the app stopping again; returns the journal
+    /// the next start finds.
+    fn crash_while_resuming(&self, transfer: UnfinishedTransfer, at: u64) -> UnfinishedTransfer {
+        self.appended.lock().expect("the log").crash_after = Some(at);
+        let crashed = catch_unwind(AssertUnwindSafe(|| self.resume(transfer)));
+        assert!(crashed.is_err(), "the resumed copy crashed");
+        *self.appended.lock().expect("the log") = Appended::default();
+        let mut unfinished = self.journals.collect();
+        assert_eq!(unfinished.len(), 1, "the journal survives the second crash");
+        unfinished.remove(0)
+    }
+
     fn appended(&self) -> (Vec<u64>, u64) {
         let appended = self.appended.lock().expect("the log");
         (appended.offsets.clone(), appended.bytes)
@@ -397,6 +418,30 @@ fn a_resumed_copy_continues_a_big_file_from_its_checkpoint() {
     assert_eq!(offsets, [checkpoint], "continued from the last checkpoint");
     assert_eq!(bytes, size - checkpoint, "the first half is not written again");
     assert!(point.is_some_and(|point| point.was_adopted()));
+    scene.fixture.assert_no_staging();
+}
+
+#[test]
+fn a_second_crash_while_continuing_keeps_the_checkpoint() {
+    let scene = Scene::new();
+    let video = scene.source("video.mkv", 32 * MIB);
+    let transfer = scene.crash(&[&video], ("video.mkv", 20 * MIB));
+    // Stopped again 4 MiB into the continued copy, before a new checkpoint.
+    let transfer = scene.crash_while_resuming(transfer, 4 * MIB);
+
+    let (result, _) = scene.resume(transfer);
+
+    assert_eq!(result.done, uris(&[&video]), "{result:?}");
+    let copy = scene.fixture.destination_folder.join("video.mkv");
+    assert_eq!(
+        fs::read(&copy).expect("the copy"),
+        fs::read(&video).expect("the original")
+    );
+    assert_eq!(
+        scene.appended().0,
+        [2 * CHECKPOINT_BYTES],
+        "continued from the first crash's checkpoint"
+    );
     scene.fixture.assert_no_staging();
 }
 

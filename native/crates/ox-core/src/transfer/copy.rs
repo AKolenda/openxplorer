@@ -774,7 +774,7 @@ impl<'a> Copier<'a> {
             .filter(|_| depth == 0 && target.resumes_partial_files())
             .zip(regular);
         if let Some((journal, info)) = journal {
-            journal.file_started(info);
+            journal.file_started(info, resume.is_some());
         }
         let accounting = self.accounting;
         let emit = &mut *self.emit;
@@ -805,6 +805,11 @@ impl<'a> Copier<'a> {
                 return Ok(());
             }
             remove_partial(target)?;
+            // Copied again from its start: the old checkpoint no longer
+            // describes what is in staging.
+            if let Some((journal, info)) = journal {
+                journal.file_started(info, false);
+            }
         }
         match regular.filter(|_| copying.options.streams()) {
             Some(info) => copy_checked(source, info, target, copying, cancel, &mut |step| {

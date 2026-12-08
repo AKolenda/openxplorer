@@ -658,14 +658,15 @@ impl TransferJournal {
         let Some(index) = index else {
             return;
         };
-        // The staging an earlier attempt left for this very item stays
-        // recorded until this attempt makes or takes over its own.
-        if state
+        // The staging and checkpoint an earlier attempt left stay recorded
+        // until that item ends: an item a resumed run copies first never
+        // takes their place, so a second crash still finds them.
+        let keeps_earlier = state
             .record
             .active
             .as_ref()
-            .is_none_or(|active| active.item != index)
-        {
+            .is_some_and(|active| active.item == index || active.staging.is_some());
+        if !keeps_earlier {
             state.record.active = Some(ActiveRecord {
                 item: index,
                 staging: None,
@@ -696,16 +697,21 @@ impl TransferJournal {
         let Some(active) = Self::current_active(&mut state) else {
             return;
         };
+        // Taken over by a resumed run: its file and checkpoint stay.
+        if active.staging.as_deref() != Some(uri.as_str()) {
+            active.file = None;
+        }
         active.staging = Some(uri);
         active.staging_identity = identity.map(IdentityRecord::from);
-        active.file = None;
         state.save(false);
     }
 
     /// The engine starts copying the current item, the regular file
     /// `info` describes, into the payload of its staging. Only a file of
-    /// [`RESUMABLE_SIZE`] or more is recorded.
-    pub(crate) fn file_started(&self, info: &NodeInfo) {
+    /// [`RESUMABLE_SIZE`] or more is recorded. When `continuing` an
+    /// interrupted copy of the same file, its checkpoint stays until a
+    /// later one replaces it; a copy that starts over clears it.
+    pub(crate) fn file_started(&self, info: &NodeInfo, continuing: bool) {
         if info.kind != NodeKind::File || info.size < RESUMABLE_SIZE {
             return;
         }
@@ -713,11 +719,16 @@ impl TransferJournal {
         let Some(active) = Self::current_active(&mut state).filter(|active| active.staging.is_some()) else {
             return;
         };
+        let checkpoint = active
+            .file
+            .take()
+            .filter(|file| continuing && file.info().still_describes(info))
+            .and_then(|file| file.checkpoint);
         active.file = Some(FileRecord {
             size: info.size,
             modified: info.modified.and_then(TimeRecord::of),
             identity: info.identity.map(IdentityRecord::from),
-            checkpoint: None,
+            checkpoint,
         });
         state.checkpointed_at = None;
         state.save(true);

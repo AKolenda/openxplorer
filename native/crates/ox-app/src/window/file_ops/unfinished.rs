@@ -17,7 +17,8 @@
 //!   while it is still the app's own, and forgets the run. After an
 //!   interrupted move it is unavailable, because that staging may hold the
 //!   only copy of an item; Inspect folder opens the destination instead.
-//! - Later, Escape and closing keep the journal for the next start.
+//! - Later, Escape, closing and Inspect folder keep the journal for the
+//!   next start.
 //!
 //! The staging and backup items that runs left without a journal to say
 //! so are then listed, as before, and nothing of them is deleted.
@@ -132,8 +133,10 @@ impl BrowserWindow {
                 }
             }
             Answer::Inspect => {
+                // Kept, as Later keeps it: the question comes back until
+                // the move is resumed.
                 let destination = transfer.destination().to_owned();
-                forget_unfinished(transfer).await;
+                drop(transfer);
                 // A destination that cannot be opened stays where the
                 // window is; the folder is named in the question.
                 let _ = self.navigate(&destination);
