@@ -644,11 +644,11 @@ fn clipboard_group(page: &SettingsPage) -> SettingsGroup {
     group
 }
 
-/// The app's own tools beyond Windows 11 File Explorer, each on by default,
-/// the owner's choice, and off in Pure Windows mode: Bulk rename for
-/// several selected items (OPS-053), colour tags, the file organizer
-/// (ORG-001) and Analyze disk usage… (PROP-039). The group hides while it
-/// has no rows.
+/// The app's own tools beyond Windows 11 File Explorer, off in Pure
+/// Windows mode: Bulk rename for several selected items (OPS-053), colour
+/// tags (off by default, the owner's choice), the file organizer
+/// (ORG-001) and Analyze disk usage… (PROP-039), the others on by
+/// default. The group hides while it has no rows.
 fn power_tools_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Power tools"));
     group.add_row(&page.switch_row(

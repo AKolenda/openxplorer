@@ -26,10 +26,10 @@ fn menu_rows(test: &TestWindow, name: &str) -> Vec<String> {
     rows
 }
 
-/// On by default, a tagged file's colours are read with the listing and
-/// the menus, the navigation pane and Search options offer Tags. Pure
-/// Windows mode turns colour tags off, as Windows 11 has none: the
-/// listing reads no attribute, and every one of them goes.
+/// Off by default, as Windows 11 has none. Turned on, a tagged file's
+/// colours are read with the listing and the menus, the navigation pane
+/// and Search options offer Tags. Pure Windows mode turns colour tags off
+/// again: the listing reads no attribute, and every one of them goes.
 #[gtk::test]
 fn pure_windows_mode_hides_every_tag_and_reads_no_attribute() {
     let fixture = Fixture::standard();
@@ -39,8 +39,17 @@ fn pure_windows_mode_hides_every_tag_and_reads_no_attribute() {
         return;
     }
     let test = TestWindow::open(&fixture.uri());
+    // Off by default, as in Windows; Settings › Files & folders turns
+    // them on.
+    assert!(!test.window.sidebar().labels().contains(&"Tags".to_owned()));
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        colour_tags: Some(true),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
     let blue = ColourTags::NONE.with(TagColour::Blue, true);
-    assert_eq!(colours_of(&test, "Notes 2.txt"), Some(blue));
+    wait_until("the folder to be listed again with tags", || {
+        colours_of(&test, "Notes 2.txt") == Some(blue)
+    });
     assert!(test.window.sidebar().labels().contains(&"Tags".to_owned()));
     assert!(menu_rows(&test, "Notes 2.txt").contains(&"Tags".to_owned()));
 

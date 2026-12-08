@@ -142,9 +142,6 @@ fn right_clicking_a_file_selects_it_and_opens_the_classic_menu() {
             "Open containing folder in Terminal",
             "Compress to…",
             "-",
-            // Colour tags, on by default (`ox_core::tags`).
-            "Tags",
-            "-",
             "Configure service actions…",
             "-",
             "Properties",

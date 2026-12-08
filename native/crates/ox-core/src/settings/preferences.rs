@@ -664,9 +664,9 @@ pub struct Preferences {
     /// Items can be marked with colour tags kept in their `user.xdg.tags`
     /// attribute ([`crate::tags`]): a dot by the name, the Tags column,
     /// the item menu's Tags, the navigation pane's Tags and `tag:` in
-    /// searches. On by default; stored only when off, which leaves no tag
-    /// anywhere and reads no attribute, as Windows 11 has no colour tags.
-    #[serde(skip_serializing_if = "is_true")]
+    /// searches. Off by default, which leaves no tag anywhere and reads no
+    /// attribute, as Windows 11 has no colour tags; stored only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub colour_tags: bool,
     /// The View menu lists Folder tree and Terminal (SIDE-028, OPEN-022),
     /// which Windows 11's has not. On by default; stored only when off.
@@ -1154,7 +1154,7 @@ impl Default for Preferences {
             status_bar_notes: true,
             lock_emblems: true,
             show_git_status: true,
-            colour_tags: true,
+            colour_tags: false,
             folder_tree_and_terminal_in_view_menu: true,
             text_size_in_view_menu: true,
             more_sort_and_column_items: true,
