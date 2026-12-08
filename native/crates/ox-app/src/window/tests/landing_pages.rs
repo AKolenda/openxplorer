@@ -589,9 +589,11 @@ fn close_menu(menu: &MenuPopover) {
 /// style, with Windows 11's drive items in Windows' order: Copy and Rename
 /// in the strip, Copy enabled and Rename greyed out, then Open, Open in
 /// new tab, Open in new window, what the drive allows (Disconnect here),
-/// Pin to Quick access and Properties, and Show more options, which opens the classic menu
-/// in its place with Open in Terminal and the cache item. Pin to Quick
-/// access pins the drive, and its menu then offers Unpin.
+/// Pin to Quick access, the app's own Analyze disk usage… (on by default;
+/// Pure Windows mode leaves it out) and Properties, and Show more options,
+/// which opens the classic menu in its place with Open in Terminal and the
+/// cache item. Pin to Quick access pins the drive, and its menu then offers
+/// Unpin.
 ///
 /// parity: HOME-003, SIDE-017
 #[gtk::test]
@@ -615,6 +617,7 @@ fn a_drive_tile_menu_is_the_file_menu_with_windows_drive_items() {
             "Open in new window",
             "Disconnect",
             "Pin to Quick access",
+            "Analyze disk usage…",
             "Properties",
             "-",
             "Show more options",
