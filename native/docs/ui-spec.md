@@ -83,6 +83,13 @@ and does not "improve" them away.
      by default for safety, so Pure Windows mode leaves the setting as the user
      chose it (the owner's decision, 2026-12-01). A binary or AppImage asks
      "Run this program?" whatever the setting, and never runs without Run.
+   - Disc images (`.iso`) open as a read-only folder in the tab while "Open
+     archives as folders" (`browseArchives`) is on, which is also its Windows
+     value, as RAR, 7z and TAR do. Windows mounts an ISO as a drive on a
+     double-click; Linux mounts one only through a disk-image tool that may
+     be missing and asks for udisks or privileges, so "Mount disk image"
+     stays in the right-click menu beside "Extract all…" instead (the
+     director's WS5 archive-read decision, 2026-12-08).
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).

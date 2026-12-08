@@ -13,7 +13,9 @@ use std::sync::Arc;
 use rustix::fs::OFlags;
 
 use super::gio_reader::GioArchiveReader;
-use super::member_names::{has_seven_zip_name, has_tar_name};
+use super::iso::{IsoArchive, IsoMemberReader};
+use super::member_names::{has_iso_name, has_rar_name, has_seven_zip_name, has_tar_name};
+use super::rar::{RarArchive, RarMemberReader, SIGNATURE as RAR_SIGNATURE};
 use super::seven_zip::{SevenZipArchive, SevenZipMemberReader, SIGNATURE as SEVEN_ZIP_SIGNATURE};
 use super::tar::{TarArchive, TarCompression, TarMemberReader};
 use super::zip::{MemberReader, ZipArchive, ZipMember};
@@ -85,12 +87,15 @@ impl ArchiveOpener for GioArchiveOpener {
     }
 }
 
-/// An open ZIP, TAR or 7z archive (ARC-022, ARC-024). All are read into
-/// the same member records, so every rule applies to all of them.
+/// An open ZIP, TAR, 7z, RAR or ISO archive (ARC-022, ARC-024). All are
+/// read into the same member records, so every rule applies to all of
+/// them.
 pub(super) enum OpenedArchive {
     Zip(ZipArchive<Box<dyn ArchiveStream>>),
     Tar(TarArchive),
     SevenZip(SevenZipArchive),
+    Rar(RarArchive),
+    Iso(IsoArchive),
 }
 
 impl OpenedArchive {
@@ -100,16 +105,20 @@ impl OpenedArchive {
             Self::Zip(archive) => archive.members(),
             Self::Tar(archive) => archive.members(),
             Self::SevenZip(archive) => archive.members(),
+            Self::Rar(archive) => archive.members(),
+            Self::Iso(archive) => archive.members(),
         }
     }
 
     /// The targets of the members that are symbolic links, by index: a
-    /// TAR's, which may be extracted (ARC-016); `None` for a ZIP or a 7z,
-    /// whose links are all refused.
+    /// TAR's, a RAR's or an ISO's, which may be extracted (ARC-016);
+    /// `None` for a ZIP or a 7z, whose links are all refused.
     pub(super) fn link_targets(&self) -> Option<&std::collections::HashMap<usize, String>> {
         match self {
             Self::Zip(_) | Self::SevenZip(_) => None,
             Self::Tar(archive) => Some(archive.link_targets()),
+            Self::Rar(archive) => archive.link_targets(),
+            Self::Iso(archive) => Some(archive.link_targets()),
         }
     }
 
@@ -129,6 +138,8 @@ impl OpenedArchive {
             Self::Zip(archive) => MemberData::Zip(archive.open_member(index, password)?),
             Self::Tar(archive) => MemberData::Tar(archive.open_member(index)?),
             Self::SevenZip(archive) => MemberData::SevenZip(archive.open_member(index)?),
+            Self::Rar(archive) => MemberData::Rar(archive.open_member(index)?),
+            Self::Iso(archive) => MemberData::Iso(archive.open_member(index)?),
         })
     }
 }
@@ -138,6 +149,8 @@ pub(super) enum MemberData<'a> {
     Zip(MemberReader<'a>),
     Tar(TarMemberReader<'a>),
     SevenZip(SevenZipMemberReader<'a>),
+    Rar(RarMemberReader<'a>),
+    Iso(IsoMemberReader<'a>),
 }
 
 impl MemberData<'_> {
@@ -151,6 +164,8 @@ impl MemberData<'_> {
             Self::Zip(reader) => reader.read_chunk(buffer),
             Self::Tar(reader) => reader.read_chunk(buffer),
             Self::SevenZip(reader) => reader.read_chunk(buffer),
+            Self::Rar(reader) => reader.read_chunk(buffer),
+            Self::Iso(reader) => reader.read_chunk(buffer),
         }
     }
 }
@@ -180,6 +195,9 @@ pub(super) fn open_archive(
     if has_seven_zip_name(name) {
         return Err(ArchiveError::DamagedSevenZip);
     }
+    if let Some(opened) = open_rar_or_iso(opener, uri, name, &start, &mut stream, cancel)? {
+        return Ok(opened);
+    }
     if let Some(compression) = TarCompression::detect(&start) {
         let archive = TarArchive::open(stream, compression, MAX_MEMBERS, cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
@@ -196,6 +214,37 @@ pub(super) fn open_archive(
         return Err(ArchiveError::TooManyMembers);
     }
     Ok(OpenedArchive::Zip(archive))
+}
+
+/// A RAR, by its signature, or an ISO 9660 image, by its first volume
+/// descriptor; a file named as either that is none is not read as a ZIP.
+fn open_rar_or_iso(
+    opener: &Arc<dyn ArchiveOpener>,
+    uri: &str,
+    name: &str,
+    start: &[u8],
+    stream: &mut Box<dyn ArchiveStream>,
+    cancel: &Cancellation,
+) -> Result<Option<OpenedArchive>, ArchiveError> {
+    if start.starts_with(RAR_SIGNATURE) {
+        let packed = stream.seek(SeekFrom::End(0))?;
+        let archive = RarArchive::open(Arc::clone(opener), uri, packed, MAX_MEMBERS, cancel)
+            .map_err(|error| error.unless_cancelled(cancel))?;
+        return Ok(Some(OpenedArchive::Rar(archive)));
+    }
+    if has_rar_name(name) {
+        return Err(ArchiveError::DamagedRar);
+    }
+    if super::iso::has_signature(stream.as_mut())? {
+        let stream = std::mem::replace(stream, Box::new(std::io::Cursor::new(Vec::new())));
+        let archive =
+            IsoArchive::open(stream, MAX_MEMBERS, cancel).map_err(|error| error.unless_cancelled(cancel))?;
+        return Ok(Some(OpenedArchive::Iso(archive)));
+    }
+    if has_iso_name(name) {
+        return Err(ArchiveError::DamagedIso);
+    }
+    Ok(None)
 }
 
 /// The first bytes of `stream`, enough to tell a 7z or a TAR's

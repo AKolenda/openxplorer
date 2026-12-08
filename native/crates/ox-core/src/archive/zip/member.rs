@@ -32,6 +32,8 @@ pub(crate) enum CompressionMethod {
     Other(u16),
     /// A 7z member, and whether the built-in reader decodes its block.
     SevenZip(SevenZipCoding),
+    /// A RAR member, which a program of the system decodes.
+    Rar,
 }
 
 /// How the block of a 7z member is coded, as far as the built-in reader
@@ -209,6 +211,7 @@ impl ZipMember {
         use crate::archive::ArchiveError;
         let refusal = match self.method {
             CompressionMethod::SevenZip(_) => ArchiveError::SevenZipEncryption,
+            CompressionMethod::Rar => ArchiveError::RarEncryption,
             _ => ArchiveError::UnsupportedEncryption,
         };
         (self.encryption() == Encryption::Unsupported).then_some(refusal)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Seeded mutation fuzzing of the archive readers: ZIP, 7z and tar (plain,
-//! gzip, bzip2 and XZ) archives made in the test are cut short, flipped,
+//! Seeded mutation fuzzing of the archive readers: ZIP, 7z, tar (plain,
+//! gzip, bzip2 and XZ) and ISO 9660 archives made in the test are cut short, flipped,
 //! grown and shrunk, then listed and previewed. Every one must be listed,
 //! refused with an error, or stopped by its limits: none may panic, hang
 //! or allocate without end. The seeds are fixed, so a failure repeats.
@@ -15,7 +15,10 @@ use std::time::{Duration, Instant};
 use ox_core::archive::ArchiveBrowser;
 use ox_core::transfer::Cancellation;
 
-use archive_support::{memory_opener, seven_zip_bytes, zip_bytes, Compression, SevenEntry, TestMember};
+use archive_support::{
+    iso_image, memory_opener, seven_zip_bytes, zip_bytes, Compression, IsoEntry, IsoNaming, SevenEntry,
+    TestMember,
+};
 
 /// How long one mutated archive may take to list and preview.
 const PER_ARCHIVE: Duration = Duration::from_secs(10);
@@ -170,5 +173,42 @@ fn mutated_tars_are_listed_or_refused() {
         ("w:xz", 0x5EED_0007),
     ] {
         fuzz(mode, seed, &sample_tar(mode));
+    }
+}
+
+/// parity: ARC-022
+#[test]
+fn mutated_iso_images_are_listed_or_refused() {
+    let entries = [
+        IsoEntry::folder("Docs"),
+        IsoEntry::file("Docs/Guide.txt", &b"hello world ".repeat(40)),
+        IsoEntry::Split("Docs/Split.txt".to_owned(), b"split in two extents".to_vec()),
+        IsoEntry::Link("Docs/link".to_owned(), "Guide.txt".to_owned()),
+        IsoEntry::file("readme.txt", b"hello"),
+    ];
+    for (naming, seed) in [
+        (
+            IsoNaming {
+                rock_ridge: true,
+                joliet: true,
+            },
+            0x5EED_0008,
+        ),
+        (
+            IsoNaming {
+                rock_ridge: false,
+                joliet: true,
+            },
+            0x5EED_0009,
+        ),
+        (
+            IsoNaming {
+                rock_ridge: false,
+                joliet: false,
+            },
+            0x5EED_000A,
+        ),
+    ] {
+        fuzz(&format!("{naming:?}"), seed, &iso_image(&entries, naming));
     }
 }

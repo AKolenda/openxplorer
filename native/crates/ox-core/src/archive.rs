@@ -45,6 +45,9 @@
 //! | `gio_reader` | Reading archives on shares in place | `native_opening.py` |
 //! | `password` | The password of a password-protected ZIP | new (Explorer) |
 //! | `zip` | The ZIP format, as Python's `zipfile` reads it | `zipfile` |
+//! | `seven_zip`, `tar` | The 7z and TAR formats, read into ZIP member records | new (Explorer) |
+//! | `rar` | RAR, read by the system's `bsdtar` or `unar` in a sandbox | new (Explorer) |
+//! | `iso` | ISO 9660 disc images with Joliet and Rock Ridge | new (Explorer) |
 //! | `progress` | Progress reports in the terms of a copy | new (Explorer) |
 //! | `worker` | Running operations on a worker thread | `winspace.py` |
 //! | `error` | [`ArchiveError`] with the app's messages | all of them |
@@ -55,10 +58,12 @@ mod create;
 mod error;
 mod extract;
 mod gio_reader;
+mod iso;
 mod member_names;
 mod password;
 mod preview;
 mod progress;
+mod rar;
 mod seven_zip;
 mod source;
 mod tar;
