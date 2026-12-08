@@ -162,7 +162,7 @@ impl BrowserWindow {
         let resume = dialog.add_button(&ox_core::i18n::gettext("Resume"), ButtonStyle::Accent);
         let discard = dialog.add_button(&ox_core::i18n::gettext("Discard staging"), ButtonStyle::Bordered);
         if let Some(button) = dialog.button(discard) {
-            button.set_sensitive(transfer.can_discard());
+            gtk::prelude::WidgetExt::set_sensitive(&button, transfer.can_discard());
         }
         let inspect = is_move
             .then(|| dialog.add_button(&ox_core::i18n::gettext("Inspect folder"), ButtonStyle::Bordered));
