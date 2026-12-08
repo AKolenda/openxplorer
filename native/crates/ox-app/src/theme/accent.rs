@@ -217,7 +217,7 @@ mod tests {
             assert!(contrast(light, "#ffffff") >= 4.5, "{accent:?} in light: {light}");
             assert!(contrast(dark, "#000000") >= 4.5, "{accent:?} in dark: {dark}");
             assert!(
-                contrast(dark, "#202020") >= 4.5,
+                contrast(dark, "#191919") >= 4.5,
                 "{accent:?} on the dark background"
             );
         }

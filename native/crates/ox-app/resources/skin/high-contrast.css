@@ -13,7 +13,7 @@
 
 .sidebar list.places > row:selected { outline: 1px solid @ox_accent; outline-offset: -1px; }
 /* A selected item is ringed 1px in the text color: Windows 11's
-   selection fill alone is #3d3d3d on #202020 in dark (1.5 to 1) and
+   selection fill alone is #3d3d3d on #191919 in dark (1.7 to 1) and
    #cce8ff on white in light (1.2 to 1), close to the fill under the
    pointer. The keyboard's ring below draws over it on the focused item. */
 columnview.files > listview > row:selected,

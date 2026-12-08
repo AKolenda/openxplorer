@@ -15589,7 +15589,7 @@ sources = ["v2.0.0:desktop/ui/style.css:3-4"]
 python_tests = ["v2.0.0:desktop/tests/ui_release.py::Dark appearance is available"]
 bridge = []
 native = "done"
-native_note = "Tokens in resources/light.css and dark.css (native/docs/ui-spec.md §3), refined toward WinUI 3 where the spec says so (chrome #f9f9f9/#282828, the tab strip #f3f3f3/#202020 as a flat Mica Alt since 2026-11-06, text #1b1b1b, disabled text colour instead of 34% opacity). native/crates/ox-app/src/window/tests/look.rs (each_appearance_paints_the_surfaces_in_its_tokens) checks the painted title, bar, sidebar and content colours and both accents."
+native_note = "Tokens in resources/light.css and dark.css (native/docs/ui-spec.md §3), refined toward WinUI 3 where the spec says so (chrome #f9f9f9/#282828, the tab strip #f3f3f3/#202020 as a flat Mica Alt since 2026-11-06, the dark content and navigation pane #191919 as Windows 11 File Explorer draws them since 2026-12-08 (issue #526), text #1b1b1b, disabled text colour instead of 34% opacity). native/crates/ox-app/src/window/tests/look.rs (each_appearance_paints_the_surfaces_in_its_tokens) checks the painted title, bar, sidebar and content colours and both accents."
 
 [[feature]]
 id = "LOOK-003"
@@ -15877,7 +15877,7 @@ python_tests = [
 ]
 bridge = []
 native = "done"
-native_note = "Rule 5: Fluent UI System Icons and Fluent colour icons stand in for the hand-drawn line icons and badges, bundled as resources. Type art per extension (icons/file_type.rs, icons/art_image.rs), yellow folder, tinted standard-folder glyphs (icons/tint.rs, window/tests/icons.rs), zip badge (icons/composition.rs), phone and network art for tabs (window/location_view.rs tabs_and_the_address_bar_show_the_current_apps_icons)."
+native_note = "Rule 5: Fluent UI System Icons and Fluent colour icons stand in for the hand-drawn line icons and badges, bundled as resources. Type art per extension (icons/file_type.rs, icons/art_image.rs), yellow folder, standard folders, Home, Gallery, This PC and Network in colour pictures where Windows 11 draws them in colour, the navigation pane and tabs (issue #526; Icon::in_colour in icons/icon.rs, icons/composition.rs), other place glyphs tinted (icons/tint.rs, window/tests/icons.rs), zip badge (icons/composition.rs), phone and network art for tabs (window/location_view.rs tabs_and_the_address_bar_show_the_current_apps_icons)."
 
 [[feature]]
 id = "LOOK-016"
@@ -15902,7 +15902,7 @@ python_tests = [
 ]
 bridge = ["environment"]
 native = "done"
-native_note = "Folder, server or standard-folder glyph on a stem and the green network bar, for SMB tabs, sidebar pins, shares and network rows: native/crates/ox-app/src/icons/composition.rs, icons/art.rs, icons/art_image.rs, window/tests/icons.rs, window/tests/landing_pages.rs and window/location_view.rs; badge classification in native/crates/ox-core/tests/places_composition.rs."
+native_note = "Folder, server or standard folder (in its colour picture) on a stem and the green network bar, for SMB tabs, sidebar pins, shares and network rows: native/crates/ox-app/src/icons/composition.rs, icons/art.rs, icons/art_image.rs, window/tests/icons.rs, window/tests/landing_pages.rs and window/location_view.rs; badge classification in native/crates/ox-core/tests/places_composition.rs."
 
 [[feature]]
 id = "LOOK-017"

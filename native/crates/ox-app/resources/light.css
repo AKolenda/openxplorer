@@ -152,8 +152,8 @@
 @define-color ox_preview_light_sidebar #fafafa;
 @define-color ox_preview_light_content #ffffff;
 @define-color ox_preview_dark_title #202020;
-@define-color ox_preview_dark_sidebar #252525;
-@define-color ox_preview_dark_content #202020;
+@define-color ox_preview_dark_sidebar #191919;
+@define-color ox_preview_dark_content #191919;
 @define-color ox_preview_accent #0067c0;
 @define-color ox_preview_line alpha(#888888, .4);
 

@@ -10,8 +10,10 @@
 @define-color ox_title #202020;                    /* C01 tab strip: Mica Alt, flat */
 @define-color ox_title_backdrop @ox_title;         /* C02 */
 @define-color ox_chrome #282828;                   /* C04 active tab, bars */
-@define-color ox_bg #202020;                       /* C05 content */
-@define-color ox_sidebar #252525;                  /* C06 */
+/* C05, C06: Windows 11 File Explorer's content and navigation pane share
+   one surface, #191919 in dark (reference ref-01; issue #526). */
+@define-color ox_bg #191919;                       /* C05 content */
+@define-color ox_sidebar #191919;                  /* C06 */
 @define-color ox_flyout #2c2c2c;                   /* C07, D-A13 menus */
 @define-color ox_tooltip #2c2c2c;                  /* C08 */
 @define-color ox_card #202020;                     /* C09 visible: #2b2b2b */
@@ -155,8 +157,8 @@
 @define-color ox_preview_light_sidebar #fafafa;
 @define-color ox_preview_light_content #ffffff;
 @define-color ox_preview_dark_title #202020;
-@define-color ox_preview_dark_sidebar #252525;
-@define-color ox_preview_dark_content #202020;
+@define-color ox_preview_dark_sidebar #191919;
+@define-color ox_preview_dark_content #191919;
 @define-color ox_preview_accent #0067c0;
 @define-color ox_preview_line alpha(#888888, .4);
 

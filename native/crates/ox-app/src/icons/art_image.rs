@@ -535,8 +535,9 @@ mod tests {
             !badge_pieces(&image).plate.is_visible(),
             "the zip badge has no disc"
         );
-        image.set_art(Art::TintedGlyph(Icon::Home, Tint::Home), 18);
-        assert_eq!(Shown::of(&image), Shown::alone(Icon::Home, 18));
+        // The full Recycle Bin: a place glyph without a colour picture.
+        image.set_art(Art::TintedGlyph(Icon::Delete, Tint::Home), 18);
+        assert_eq!(Shown::of(&image), Shown::alone(Icon::Delete, 18));
         assert!(image.imp().picture.has_css_class("tint-home"));
         image.set_art(Art::Glyph(Icon::HardDrive), 18);
         assert!(
