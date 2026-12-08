@@ -48,7 +48,7 @@ use super::create::zip_writer::{DosTime, RawMember, ZipWriter};
 use super::create::{fraction, open_source, plan as plan_items, CompressionPlan, LeftOutItem, PlannedEntry};
 use super::progress::JobProgress;
 use super::source::{open_archive, ArchiveOpener, ArchiveStream, MemberData, OpenedArchive};
-use super::tar::TarCompression;
+use super::tar::{TarCompression, TarOwner};
 use super::worker::on_worker;
 use super::zip::{CompressionMethod, Encryption, MemberFileType, SevenZipCoding, ZipMember};
 use super::ArchiveError;
@@ -65,6 +65,8 @@ const STAGING_SUFFIX: &str = ".part";
 const EDITABLE_ENDINGS: [&str; 10] = [
     ".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tbz", ".tar.xz", ".txz", ".7z",
 ];
+/// The longest user or group name a ustar header holds.
+const OWNER_NAME_BYTES: usize = 32;
 /// The buffer between the writers and the staging file.
 const OUTPUT_BUFFER_BYTES: usize = 256 * 1024;
 /// The mode a kept folder or file gets when the archive records none.
@@ -270,12 +272,17 @@ impl ArchiveEditor {
             });
         }
         let (staging, output) = Staging::create(&folder, cancel)?;
+        // A Cancel at any point before the archive is replaced keeps it:
+        // it is checked after the writing, after the file reaches the
+        // disk and just before the replacement, which cannot be undone.
         let written = self
             .write(&mut archive, format, &plan, &output, (&name, cancel))
-            .and_then(|()| staging.finish(original.mode));
+            .and_then(|()| Ok(cancel.check()?))
+            .and_then(|()| staging.finish(original.mode))
+            .and_then(|()| Ok(cancel.check()?));
         // The archive's file is closed before it is replaced.
         drop(archive);
-        if let Err(error) = written {
+        if let Err(error) = written.and_then(|()| Ok(cancel.check()?)) {
             return Err(staging.discard(error.unless_cancelled(cancel)));
         }
         let previous_left_at = publish(&staging, &path, original)?;
@@ -356,6 +363,9 @@ impl ArchiveEditor {
             if is_file {
                 report(0);
             }
+            // Only a kept TAR member keeps its owner; anything new is
+            // root's, as a new TAR's items are.
+            sink.set_owner(None);
             match entry {
                 Output::Keep { index, name } => {
                     keep_member(
@@ -490,7 +500,14 @@ impl Format {
 /// Refuses an archive the rewritten one could not hold entirely.
 fn check_keepable(archive: &OpenedArchive, format: Format) -> Result<(), ArchiveError> {
     if let OpenedArchive::Tar(tar) = archive {
-        if tar.has_sparse_members() {
+        // A sparse file, or an owner's name longer than a ustar field,
+        // could not be written back as it is.
+        let has_long_owner = (0..tar.members().len()).any(|index| {
+            tar.owner(index).is_some_and(|owner| {
+                owner.uname.len() > OWNER_NAME_BYTES || owner.gname.len() > OWNER_NAME_BYTES
+            })
+        });
+        if tar.has_sparse_members() || has_long_owner {
             return Err(ArchiveError::EditWouldLoseItems);
         }
     }
@@ -847,6 +864,13 @@ impl Sink {
         })
     }
 
+    /// Has a TAR's next entries owned by `owner`; nothing for the others.
+    fn set_owner(&mut self, owner: Option<TarOwner>) {
+        if let Self::Tar(writer) = self {
+            writer.set_owner(owner);
+        }
+    }
+
     /// Adds the folder `name`.
     fn folder(&mut self, name: &str, modified: u64, mode: u32) -> Result<(), ArchiveError> {
         match self {
@@ -915,9 +939,13 @@ fn keep_member(
             compressed_size: member.compressed_size,
             size: member.size,
             external_attributes: member.external_attributes,
+            version_made_by: member.version_made_by,
         };
         let mut data = zip.open_raw(index)?;
         return writer.add_raw(&raw, &mut data, cancel, progress);
+    }
+    if let OpenedArchive::Tar(tar) = &*archive {
+        sink.set_owner(tar.owner(index).cloned());
     }
     let modified = exact_modified(archive, index, member);
     let recorded = (member.external_attributes >> 16) & 0o7777;

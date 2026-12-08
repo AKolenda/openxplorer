@@ -28,6 +28,17 @@ pub(super) enum HeaderKind {
     GlobalPax,
 }
 
+/// Who owns a member, as its header and its pax records say.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct TarOwner {
+    pub(crate) uid: u64,
+    pub(crate) gid: u64,
+    /// The owner's user name; empty when the archive records none.
+    pub(crate) uname: String,
+    /// The owner's group name; empty when the archive records none.
+    pub(crate) gname: String,
+}
+
 /// One parsed header.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Header {
@@ -42,6 +53,8 @@ pub(super) struct Header {
     pub(super) modified: u64,
     /// A link's target, as the header records it.
     pub(super) link: String,
+    /// Who owns the member.
+    pub(super) owner: TarOwner,
 }
 
 /// Why a header could not be read.
@@ -93,6 +106,20 @@ pub(super) fn parse(block: &[u8; BLOCK]) -> Result<Header, BadHeader> {
         size: number(&block[124..136]).ok_or(BadHeader)?,
         modified: number(&block[136..148]).unwrap_or(0),
         link: text(&block[157..257]),
+        owner: TarOwner {
+            uid: number(&block[108..116]).unwrap_or(0),
+            gid: number(&block[116..124]).unwrap_or(0),
+            uname: if is_ustar {
+                text(&block[265..297])
+            } else {
+                String::new()
+            },
+            gname: if is_ustar {
+                text(&block[297..329])
+            } else {
+                String::new()
+            },
+        },
     })
 }
 
@@ -107,12 +134,31 @@ pub(super) struct PaxRecords {
     /// The member is a sparse file (`GNU.sparse.*` or `SCHILY.sparse.*`):
     /// its stored data is a map and the regions it lists, not the file.
     pub(super) is_sparse: bool,
+    /// The owner's `uid`, `gid`, `uname` and `gname`, which replace the
+    /// header's.
+    pub(super) uid: Option<u64>,
+    pub(super) gid: Option<u64>,
+    pub(super) uname: Option<String>,
+    pub(super) gname: Option<String>,
+}
+
+impl PaxRecords {
+    /// `owner`, with what these records say about it instead.
+    pub(super) fn owning(&self, owner: TarOwner) -> TarOwner {
+        TarOwner {
+            uid: self.uid.unwrap_or(owner.uid),
+            gid: self.gid.unwrap_or(owner.gid),
+            uname: self.uname.clone().unwrap_or(owner.uname),
+            gname: self.gname.clone().unwrap_or(owner.gname),
+        }
+    }
 }
 
 /// The `path`, `size` and `linkpath` of a pax record set.
 pub(super) fn pax_records(records: &[u8]) -> PaxRecords {
     let (mut path, mut size, mut link) = (None, None, None);
     let mut is_sparse = false;
+    let (mut uid, mut gid, mut uname, mut gname) = (None, None, None, None);
     let mut rest = records;
     while let Some(space) = rest.iter().position(|&byte| byte == b' ') {
         let Some(length) = std::str::from_utf8(&rest[..space])
@@ -134,6 +180,18 @@ pub(super) fn pax_records(records: &[u8]) -> PaxRecords {
             size = std::str::from_utf8(value)
                 .ok()
                 .and_then(|value| value.parse().ok());
+        } else if let Some(value) = record.strip_prefix(b"uid=") {
+            uid = std::str::from_utf8(value)
+                .ok()
+                .and_then(|value| value.parse().ok());
+        } else if let Some(value) = record.strip_prefix(b"gid=") {
+            gid = std::str::from_utf8(value)
+                .ok()
+                .and_then(|value| value.parse().ok());
+        } else if let Some(value) = record.strip_prefix(b"uname=") {
+            uname = Some(String::from_utf8_lossy(value).into_owned());
+        } else if let Some(value) = record.strip_prefix(b"gname=") {
+            gname = Some(String::from_utf8_lossy(value).into_owned());
         }
         rest = &rest[length..];
     }
@@ -142,6 +200,10 @@ pub(super) fn pax_records(records: &[u8]) -> PaxRecords {
         size,
         link,
         is_sparse,
+        uid,
+        gid,
+        uname,
+        gname,
     }
 }
 
@@ -216,7 +278,7 @@ mod tests {
                 path: Some("a/very/long/name.txt".to_owned()),
                 size: Some(99_999_999),
                 link: Some("../lib/x.so".to_owned()),
-                is_sparse: false,
+                ..PaxRecords::default()
             }
         );
     }

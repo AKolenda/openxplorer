@@ -363,6 +363,7 @@ mod tests {
             header_offset: 0,
             data_limit: 14,
             external_attributes: 0,
+            version_made_by: 0,
             modified: DosDateTime { date: 0x21, time: 0 },
         }
     }

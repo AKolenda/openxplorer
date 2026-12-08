@@ -382,10 +382,17 @@ fn a_tars_links_are_kept_and_its_special_files_refuse_the_edit() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("Links.tar");
     let mut writer = TarWriter::plain(Vec::new());
+    let owner = crate::archive::tar::TarOwner {
+        uid: 1000,
+        gid: 100,
+        uname: "ana".to_owned(),
+        gname: "users".to_owned(),
+    };
+    writer.set_owner(Some(owner.clone()));
     writer
         .add_file(
             "a.txt",
-            (1_700_000_000, 0o640),
+            (1_700_000_000, 0o4750),
             1,
             &mut &b"a"[..],
             &Cancellation::new(),
@@ -413,7 +420,13 @@ fn a_tars_links_are_kept_and_its_special_files_refuse_the_edit() {
     assert_eq!(names, ["a.txt", "to-a", "Docs/"]);
     assert_eq!(tar.link_targets().get(&1).map(String::as_str), Some("a.txt"));
     assert_eq!(tar.modified_seconds(0), 1_700_000_000, "the exact time stays");
-    assert_eq!((tar.members()[0].external_attributes >> 16) & 0o777, 0o640);
+    assert_eq!(
+        (tar.members()[0].external_attributes >> 16) & 0o7777,
+        0o4750,
+        "setuid stays"
+    );
+    assert_eq!(tar.owner(0), Some(&owner), "the owner stays");
+    assert_eq!(tar.owner(2).map(|new| new.uid), Some(0), "a new folder is root's");
 
     let special = root.path().join("Device.tar");
     fs::write(
@@ -454,4 +467,51 @@ fn a_tars_links_are_kept_and_its_special_files_refuse_the_edit() {
         Err(ArchiveError::EditWouldLoseItems)
     );
     assert_eq!(fs::read(&sparse).unwrap(), before);
+}
+
+/// parity: ARC-030
+#[test]
+fn a_windows_made_zips_kept_members_keep_their_attributes() {
+    let root = tempfile::tempdir().unwrap();
+    let path = archive(root.path(), "Bundle.zip");
+    // Made on MS-DOS/Windows (host 0, version 2.0), with only the DOS
+    // archive bit in the external attributes, as Windows writes them.
+    let mut bytes = fs::read(&path).unwrap();
+    let signature = 0x0201_4b50u32.to_le_bytes();
+    let mut position = 0;
+    while let Some(found) = bytes[position..]
+        .windows(4)
+        .position(|window| window == signature)
+    {
+        let at = position + found;
+        bytes[at + 4..at + 6].copy_from_slice(&20u16.to_le_bytes());
+        bytes[at + 38..at + 42].copy_from_slice(&0x20u32.to_le_bytes());
+        position = at + 4;
+    }
+    fs::write(&path, &bytes).unwrap();
+
+    edit(
+        &path,
+        &ArchiveEdit::CreateFolder {
+            folder: String::new(),
+            name: "Later".to_owned(),
+        },
+    )
+    .unwrap();
+
+    let opener: Arc<dyn ArchiveOpener> = Arc::new(GioArchiveOpener);
+    let archive = open_archive(&opener, &file_uri(&path), &Cancellation::new()).unwrap();
+    for member in archive.members() {
+        if member.name == "Later/" {
+            assert_eq!(member.version_made_by >> 8, 3, "a new folder is made on Unix");
+        } else {
+            assert_eq!(
+                (member.version_made_by, member.external_attributes),
+                (20, 0x20),
+                "{} is still read as a Windows member",
+                member.name
+            );
+        }
+    }
+    assert_eq!(contents(&path).len(), 5);
 }

@@ -27,6 +27,11 @@ use crate::window::ButtonStyle;
 /// The title of the message that says an edit failed.
 const NOT_CHANGED: &str = crate::i18n::message_id("The archive was not changed");
 
+/// Said when a drive is pasted or dropped into an archive.
+const DRIVE_REFUSED: &str = crate::i18n::message_id(
+    "A whole drive cannot be added to an archive. Open the drive and choose its items.",
+);
+
 /// The name a new folder starts with, as in any folder.
 const NEW_FOLDER_NAME: &str = crate::i18n::message_id("New folder");
 
@@ -95,6 +100,13 @@ impl BrowserWindow {
             return;
         };
         if uris.is_empty() {
+            return;
+        }
+        // Safety rule "a drive is never copied whole": a drive root is
+        // refused before anything is written, as no shortcut can stand
+        // for it inside an archive.
+        if !self.split_drives(&uris).drives.is_empty() {
+            self.show_message(ox_core::i18n::gettext_static(DRIVE_REFUSED));
             return;
         }
         let edit = ArchiveEdit::AddItems {

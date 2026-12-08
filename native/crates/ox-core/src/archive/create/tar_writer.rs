@@ -10,6 +10,7 @@ use std::io::{self, Read, Write};
 
 use lzma_rust2::{XzOptions, XzWriter};
 
+use crate::archive::tar::TarOwner;
 use crate::archive::ArchiveError;
 use crate::transfer::Cancellation;
 
@@ -53,6 +54,8 @@ impl<W: Write> Write for TarOutput<W> {
 /// Writes TAR entries, plain or into an XZ stream.
 pub(in crate::archive) struct TarWriter<W: Write> {
     output: TarOutput<W>,
+    /// Who owns the entries written next; root (0, 0) without one.
+    owner: Option<TarOwner>,
 }
 
 impl<W: Write> TarWriter<W> {
@@ -60,6 +63,7 @@ impl<W: Write> TarWriter<W> {
     pub(in crate::archive) fn plain(output: W) -> Self {
         Self {
             output: TarOutput::Plain(output),
+            owner: None,
         }
     }
 
@@ -71,6 +75,7 @@ impl<W: Write> TarWriter<W> {
         });
         Self {
             output: TarOutput::Gzip(flate2::write::GzEncoder::new(output, level)),
+            owner: None,
         }
     }
 
@@ -82,6 +87,7 @@ impl<W: Write> TarWriter<W> {
         });
         Self {
             output: TarOutput::Bzip2(bzip2::write::BzEncoder::new(output, level)),
+            owner: None,
         }
     }
 
@@ -96,7 +102,14 @@ impl<W: Write> TarWriter<W> {
         let output = XzWriter::new(output, XzOptions::with_preset(preset))?;
         Ok(Self {
             output: TarOutput::Xz(Box::new(output)),
+            owner: None,
         })
+    }
+
+    /// Has the entries written next owned by `owner`, as the archive they
+    /// come from records them; root (0, 0) with `None`.
+    pub(in crate::archive) fn set_owner(&mut self, owner: Option<TarOwner>) {
+        self.owner = owner;
     }
 
     /// Adds the folder `name` (ending with `/`) with the `rwx` bits
@@ -111,7 +124,7 @@ impl<W: Write> TarWriter<W> {
         modified: u64,
         mode: u32,
     ) -> Result<(), ArchiveError> {
-        self.write_header(name, b'5', mode & 0o777, 0, modified)
+        self.write_header(name, b'5', mode & 0o7777, 0, modified)
     }
 
     /// Adds the file `name`, modified and with the `rwx` bits as
@@ -132,7 +145,7 @@ impl<W: Write> TarWriter<W> {
         cancel: &Cancellation,
         progress: &mut dyn FnMut(u64),
     ) -> Result<(), ArchiveError> {
-        self.write_header(name, b'0', mode & 0o777, size, modified)?;
+        self.write_header(name, b'0', mode & 0o7777, size, modified)?;
         let mut left = size;
         let mut block = vec![0u8; COPY_BYTES];
         while left > 0 {
@@ -172,7 +185,7 @@ impl<W: Write> TarWriter<W> {
             let long = [target, b"\0"].concat();
             let length = long.len() as u64;
             self.output
-                .write_all(&header(b"././@LongLink", b'K', 0o644, length, 0))?;
+                .write_all(&header(b"././@LongLink", b'K', 0o644, length, 0, None))?;
             self.output.write_all(&long)?;
             self.pad(length)?;
         }
@@ -181,12 +194,12 @@ impl<W: Write> TarWriter<W> {
             let long = [bytes, b"\0"].concat();
             let length = long.len() as u64;
             self.output
-                .write_all(&header(b"././@LongLink", b'L', 0o644, length, 0))?;
+                .write_all(&header(b"././@LongLink", b'L', 0o644, length, 0, None))?;
             self.output.write_all(&long)?;
             self.pad(length)?;
         }
         let short = &bytes[..bytes.len().min(NAME_FIELD)];
-        let mut block = header(short, b'2', mode & 0o777, 0, modified);
+        let mut block = header(short, b'2', mode & 0o7777, 0, modified, self.owner.as_ref());
         let link = &target[..target.len().min(NAME_FIELD)];
         block[157..157 + link.len()].copy_from_slice(link);
         rewrite_checksum(&mut block);
@@ -228,13 +241,13 @@ impl<W: Write> TarWriter<W> {
             let long = [bytes, b"\0"].concat();
             let length = long.len() as u64;
             self.output
-                .write_all(&header(b"././@LongLink", b'L', 0o644, length, 0))?;
+                .write_all(&header(b"././@LongLink", b'L', 0o644, length, 0, None))?;
             self.output.write_all(&long)?;
             self.pad(length)?;
         }
         let short = &bytes[..bytes.len().min(NAME_FIELD)];
         self.output
-            .write_all(&header(short, kind, mode, size, modified))?;
+            .write_all(&header(short, kind, mode, size, modified, self.owner.as_ref()))?;
         Ok(())
     }
 
@@ -249,12 +262,28 @@ impl<W: Write> TarWriter<W> {
 }
 
 /// A ustar header.
-fn header(name: &[u8], kind: u8, mode: u32, size: u64, modified: u64) -> [u8; BLOCK] {
+fn header(
+    name: &[u8],
+    kind: u8,
+    mode: u32,
+    size: u64,
+    modified: u64,
+    owner: Option<&TarOwner>,
+) -> [u8; BLOCK] {
     let mut block = [0u8; BLOCK];
     block[..name.len()].copy_from_slice(name);
     block[100..108].copy_from_slice(format!("{mode:07o}\0").as_bytes());
     block[108..116].copy_from_slice(b"0000000\0");
     block[116..124].copy_from_slice(b"0000000\0");
+    if let Some(owner) = owner {
+        write_number(&mut block[108..116], owner.uid);
+        write_number(&mut block[116..124], owner.gid);
+        // An edit refuses names longer than their fields before writing.
+        let uname = &owner.uname.as_bytes()[..owner.uname.len().min(32)];
+        block[265..265 + uname.len()].copy_from_slice(uname);
+        let gname = &owner.gname.as_bytes()[..owner.gname.len().min(32)];
+        block[297..297 + gname.len()].copy_from_slice(gname);
+    }
     write_number(&mut block[124..136], size);
     write_number(&mut block[136..148], modified);
     block[156] = kind;

@@ -235,6 +235,7 @@ fn member_from(header: &CentralHeader, raw_name: &[u8], extra: &[u8]) -> Result<
         header_offset: u64::from(header.header_offset),
         data_limit: 0,
         external_attributes: header.external_attributes,
+        version_made_by: header.version_made_by,
         modified: DosDateTime {
             date: header.date,
             time: header.time,

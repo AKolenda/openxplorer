@@ -105,6 +105,9 @@ impl DosTime {
 #[derive(Debug)]
 struct CentralRecord {
     name: String,
+    /// The version and host that made it, which say how its external
+    /// attributes are read.
+    version_made_by: u16,
     /// The version needed to extract it, before ZIP64 raises it.
     version_needed: u16,
     flags: u16,
@@ -142,6 +145,9 @@ pub(in crate::archive) struct RawMember {
     pub(in crate::archive) size: u64,
     /// Its Unix mode and MS-DOS attributes.
     pub(in crate::archive) external_attributes: u32,
+    /// The version and host that made it, which say how its external
+    /// attributes are read: a Windows-made member keeps MS-DOS ones.
+    pub(in crate::archive) version_made_by: u16,
 }
 
 /// Writes one ZIP archive to `W`, entry by entry.
@@ -201,6 +207,7 @@ impl<W: Write> ZipWriter<W> {
     ) -> Result<(), ArchiveError> {
         let record = CentralRecord {
             name: name.to_owned(),
+            version_made_by: VERSION_MADE_BY,
             version_needed: VERSION_NEEDED,
             flags: FOLDER_FLAGS,
             method: STORED,
@@ -237,6 +244,7 @@ impl<W: Write> ZipWriter<W> {
     ) -> Result<(), ArchiveError> {
         let mut record = CentralRecord {
             name: name.to_owned(),
+            version_made_by: VERSION_MADE_BY,
             version_needed: VERSION_NEEDED,
             flags: FILE_FLAGS,
             method: DEFLATED,
@@ -285,6 +293,7 @@ impl<W: Write> ZipWriter<W> {
     ) -> Result<(), ArchiveError> {
         let record = CentralRecord {
             name: raw.name.clone(),
+            version_made_by: raw.version_made_by,
             version_needed: raw.version_needed.max(VERSION_NEEDED),
             // Bits 1 and 2 describe the compressed data and stay; the
             // sizes are now in the local header and the name is UTF-8.
@@ -550,7 +559,7 @@ impl<W: Write> ZipWriter<W> {
         };
         let mut header = Vec::with_capacity(46 + record.name.len() + zip64_extra.len());
         push_u32(&mut header, CENTRAL_HEADER_SIGNATURE);
-        push_u16(&mut header, VERSION_MADE_BY);
+        push_u16(&mut header, record.version_made_by);
         push_u16(&mut header, version_needed);
         push_u16(&mut header, record.flags);
         push_u16(&mut header, record.method);

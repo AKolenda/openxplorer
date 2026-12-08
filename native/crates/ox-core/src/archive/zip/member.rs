@@ -190,6 +190,10 @@ pub(crate) struct ZipMember {
     pub(crate) data_limit: u64,
     /// Unix mode and MS-DOS attributes.
     pub(crate) external_attributes: u32,
+    /// The central directory's "version made by": its host (the high
+    /// byte) says whether the external attributes hold a Unix mode, so a
+    /// member copied into another ZIP keeps it. 0 outside ZIPs.
+    pub(crate) version_made_by: u16,
     /// The modification time.
     pub(crate) modified: DosDateTime,
 }
@@ -292,6 +296,7 @@ mod tests {
             header_offset: 0,
             data_limit: 0,
             external_attributes,
+            version_made_by: 0,
             modified: DosDateTime { date: 0, time: 0 },
         }
     }

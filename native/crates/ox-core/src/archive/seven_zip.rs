@@ -334,6 +334,7 @@ fn members(headers: &Headers) -> (Vec<ZipMember>, Vec<usize>) {
                 header_offset: 0,
                 data_limit: 0,
                 external_attributes: file_type(file) << 16,
+                version_made_by: 0,
                 modified: file
                     .modified
                     .and_then(|time| time.checked_sub(NT_UNIX_EPOCH))

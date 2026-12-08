@@ -22,7 +22,8 @@ use super::source::ArchiveStream;
 use super::zip::{CompressionMethod, DosDateTime, ZipMember};
 use super::ArchiveError;
 use crate::transfer::Cancellation;
-use header::{is_end, parse, pax_records, HeaderKind, BLOCK};
+pub(crate) use header::TarOwner;
+use header::{is_end, parse, pax_records, HeaderKind, PaxRecords, BLOCK};
 
 /// The most bytes of a GNU long name or pax record set.
 const MAX_METADATA_BYTES: u64 = 1024 * 1024;
@@ -159,6 +160,8 @@ pub(crate) struct TarArchive {
     /// Some member is a pax sparse file, whose stored data is not the
     /// file itself, so an edited archive could not keep it.
     has_sparse_members: bool,
+    /// Who owns each member, which an edited archive keeps.
+    owners: Vec<TarOwner>,
     /// The decompressed stream and how far it has been read.
     reader: Box<dyn Read>,
     position: u64,
@@ -200,6 +203,7 @@ impl TarArchive {
             data_offsets: Vec::new(),
             modified_seconds: Vec::new(),
             has_sparse_members: false,
+            owners: Vec::new(),
             reader,
             position: 0,
             cancel: cancel.clone(),
@@ -217,6 +221,11 @@ impl TarArchive {
     /// The targets of the symbolic links among the members, by index.
     pub(crate) fn link_targets(&self) -> &HashMap<usize, String> {
         &self.link_targets
+    }
+
+    /// Who owns the member at `index`.
+    pub(crate) fn owner(&self, index: usize) -> Option<&TarOwner> {
+        self.owners.get(index)
     }
 
     /// Whether some member is a pax sparse file.
@@ -319,6 +328,7 @@ impl TarArchive {
         let mut long_name: Option<String> = None;
         let mut long_link: Option<String> = None;
         let mut pax_size: Option<u64> = None;
+        let mut pax_owner: Option<PaxRecords> = None;
         let mut name_bytes = 0usize;
         loop {
             self.cancel.check()?;
@@ -343,10 +353,11 @@ impl TarArchive {
                         long_name = Some(header::text(&data));
                     } else {
                         let records = pax_records(&data);
-                        long_name = records.path.or(long_name);
-                        long_link = records.link.or(long_link);
+                        long_name = records.path.clone().or(long_name);
+                        long_link = records.link.clone().or(long_link);
                         pax_size = records.size;
                         self.has_sparse_members |= records.is_sparse;
+                        pax_owner = Some(records);
                     }
                     continue;
                 }
@@ -365,6 +376,10 @@ impl TarArchive {
                 HeaderKind::File | HeaderKind::Folder | HeaderKind::SymbolicLink | HeaderKind::Special => {}
             }
             let size = pax_size.take().unwrap_or(header.size);
+            let owner = match pax_owner.take() {
+                Some(records) => records.owning(header.owner.clone()),
+                None => header.owner.clone(),
+            };
             let name = long_name.take().unwrap_or(header.name);
             let link = long_link.take().unwrap_or(header.link);
             if let Some(member) = member(&name, header.kind, header.mode, size, header.modified) {
@@ -377,7 +392,8 @@ impl TarArchive {
                 let link_bytes = kept_link.as_ref().map_or(0, String::len);
                 name_bytes = name_bytes
                     .saturating_add(member.name.len())
-                    .saturating_add(link_bytes);
+                    .saturating_add(link_bytes)
+                    .saturating_add(owner.uname.len() + owner.gname.len());
                 if name_bytes > MAX_NAME_BYTES {
                     return Err(ArchiveError::TarNamesTooLarge);
                 }
@@ -387,6 +403,7 @@ impl TarArchive {
                 self.members.push(member);
                 self.data_offsets.push(self.position);
                 self.modified_seconds.push(header.modified);
+                self.owners.push(owner);
             }
             self.skip(padded(size)?)?;
         }
@@ -515,6 +532,7 @@ fn member(name: &str, kind: HeaderKind, mode: u32, size: u64, modified: u64) -> 
         header_offset: 0,
         data_limit: 0,
         external_attributes: (type_bits | mode) << 16,
+        version_made_by: 0,
         // A time of 0 is a time stripped from the archive, not a date it
         // recorded: no Date modified, rather than the 1980 the MS-DOS
         // form would clamp it to.
