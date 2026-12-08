@@ -53,7 +53,12 @@ impl AppContext {
     /// it is due and the preferences let it ask at `now`.
     pub(crate) fn take_default_prompt(&self, now: u64) -> bool {
         let due = self.imp().default_prompt_due.replace(false);
-        due && may_ask(&self.settings_data().preferences, now)
+        due && self.may_ask_to_make_default(now)
+    }
+
+    /// Whether the preferences let the prompt ask at `now`.
+    pub(crate) fn may_ask_to_make_default(&self, now: u64) -> bool {
+        may_ask(&self.settings_data().preferences, now)
     }
 
     /// "Remind me later", Escape or closing the prompt: it waits

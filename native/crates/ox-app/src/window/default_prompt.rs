@@ -157,7 +157,14 @@ impl BrowserWindow {
                 return;
             };
             match window.upgrade() {
-                Some(window) if !status.is_default && !window.has_open_question() => {
+                // Asking may have been turned off while the read ran.
+                Some(window)
+                    if !status.is_default
+                        && !window.has_open_question()
+                        && window
+                            .context()
+                            .may_ask_to_make_default(crate::app_context::default_prompt_now()) =>
+                {
                     window.ask_to_make_default(status);
                 }
                 _ => {}
