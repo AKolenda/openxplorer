@@ -232,3 +232,18 @@ ox-dialog-layer .ox-dialog.bulk-rename .bulk-unchanged { color: @ox_muted; }
 ox-dialog-layer .ox-dialog.bulk-rename .bulk-changed { color: @ox_accent; }
 ox-dialog-layer .ox-dialog.bulk-rename .bulk-conflict { color: @ox_error; }
 ox-dialog-layer .ox-dialog.bulk-rename .bulk-summary { font-weight: 600; }
+/* Its drop-downs as the Create archive dialog's: Windows' combo boxes. */
+ox-dialog-layer .ox-dialog.bulk-rename dropdown > button {
+  min-height: 30px;
+  padding: 0 8px 0 10px;
+  border-radius: 4px;
+  border: 1px solid @ox_control_stroke;
+  border-bottom-color: @ox_control_stroke_bottom;
+  background-color: @ox_control_fill;
+  color: @ox_text;
+  box-shadow: none;
+}
+ox-dialog-layer .ox-dialog.bulk-rename dropdown > button:hover { background-color: @ox_control_fill_hover; }
+ox-dialog-layer .ox-dialog.bulk-rename dropdown > button:checked,
+ox-dialog-layer .ox-dialog.bulk-rename dropdown > button:active { background-color: @ox_control_fill_pressed; }
+ox-dialog-layer .ox-dialog.bulk-rename dropdown > button arrow { -gtk-icon-size: 12px; color: @ox_muted; }

@@ -134,6 +134,9 @@ pub(in crate::window) struct BulkRenameDialog {
 struct Previewer {
     items: Vec<BulkItem>,
     existing: RefCell<FolderNames>,
+    /// Whether `existing` has been listed: until then Rename waits, so no
+    /// name the listing would refuse is given.
+    listed: std::cell::Cell<bool>,
     windows_names: bool,
     preview: Rc<RefCell<BulkPreview>>,
     rows: gtk::StringList,
@@ -160,7 +163,8 @@ impl Previewer {
                 } else {
                     &["bulk-summary"]
                 });
-                self.rename.set_sensitive(conflicts == 0 && changed > 0);
+                self.rename
+                    .set_sensitive(self.listed.get() && conflicts == 0 && changed > 0);
                 self.preview.replace(preview);
             }
             Err(refusal) => {
@@ -170,7 +174,11 @@ impl Previewer {
                 self.rename.set_sensitive(false);
             }
         }
-        self.rows.items_changed(0, count, count);
+        // New row objects, so the view binds every row again: told that
+        // the same objects changed, it keeps the rows it shows.
+        let numbers: Vec<String> = (0..count).map(|index| index.to_string()).collect();
+        let numbers: Vec<&str> = numbers.iter().map(String::as_str).collect();
+        self.rows.splice(0, count, &numbers);
     }
 }
 
@@ -252,6 +260,7 @@ impl BrowserWindow {
         let previewer = Rc::new(Previewer {
             items,
             existing: RefCell::default(),
+            listed: std::cell::Cell::new(false),
             windows_names: !self
                 .context()
                 .settings_data()
@@ -283,6 +292,7 @@ impl BrowserWindow {
             async move {
                 let names = folder_names(folders, cancel_listing).await;
                 previewer.existing.replace(names);
+                previewer.listed.set(true);
                 previewer.refresh();
             }
         ));
@@ -443,6 +453,8 @@ fn token_chips(template: &gtk::Entry) -> gtk::Box {
 fn controls_column() -> (gtk::Box, BulkRenameControls) {
     let column = gtk::Box::new(gtk::Orientation::Vertical, 4);
     column.set_size_request(CONTROLS_WIDTH, -1);
+    // Its fields would widen it; the preview takes the rest.
+    column.set_hexpand(false);
     column.add_css_class("bulk-controls");
     let template = text_field(
         &column,

@@ -785,14 +785,20 @@ fn asked_item(item: &Pending, count: usize) -> AskedItem<'_> {
     }
 }
 
-/// Gives `item`, left under a staging name, its original name back, and
-/// drops the step that took it away; a staging name it keeps is reported
-/// as a leftover, never deleted (OPS-038).
+/// Gives `item`, left under a staging name, its original name back, also
+/// after Cancel, and drops the step that took it away; a staging name it
+/// keeps stays in the Undo step and is reported as a leftover, never
+/// deleted (OPS-038).
 fn give_back_name(item: &Pending, steps: &mut Vec<RenamedPair>, context: &OperationContext) {
     if item.name == item.original_name {
         return;
     }
-    if rename_item_blocking(&item.uri, &item.original_name, context).is_ok() {
+    // Cancel stops the batch, not the step that undoes its staging name.
+    let uncancelled = OperationContext {
+        cancel: Cancellation::new(),
+        ..context.clone()
+    };
+    if rename_item_blocking(&item.uri, &item.original_name, &uncancelled).is_ok() {
         steps.retain(|step| step.renamed_uri != item.uri);
     }
 }

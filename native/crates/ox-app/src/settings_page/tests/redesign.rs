@@ -348,6 +348,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Show Git status and branch in repositories",
         // Tabs saved under a name, off in Pure Windows mode (TAB-061).
         "Named tab sessions",
+        // Bulk rename, a power tool Windows lacks (OPS-053).
+        "Offer Bulk Rename for multiple selected items",
     ];
     for title in added_since {
         settings.row(title);
