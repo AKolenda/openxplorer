@@ -9799,8 +9799,8 @@ msgstr "Renommer la session"
 #: crates/ox-app/src/window/tab_sessions.rs
 msgid "Replace the tabs saved in “{name}” with the tab open in this window?"
 msgid_plural "Replace the tabs saved in “{name}” with the {count} tabs open in this window?"
-msgstr[0] "Remplacer les onglets enregistrés dans « {name} » par {count} onglet ouvert dans cette fenêtre ?"
-msgstr[1] "Remplacer les onglets enregistrés dans « {name} » par les {count} onglets ouverts dans cette fenêtre ?"
+msgstr[0] "Remplacer les onglets enregistrés dans « {name} » par l’onglet ouvert dans cette fenêtre ?"
+msgstr[1] "Remplacer les onglets enregistrés dans « {name} » par les {count} onglets ouverts dans cette fenêtre ?"
 
 #: crates/ox-app/src/window/tab_sessions.rs
 msgid "Save current tabs as session"
@@ -9817,7 +9817,7 @@ msgstr "Enregistrer les onglets de cette fenêtre dans la session"
 #: crates/ox-app/src/window/tab_sessions.rs
 msgid "Saves the open tab under a name, to open it again later."
 msgid_plural "Saves the {count} open tabs under a name, to open them again later."
-msgstr[0] "Enregistre {count} onglet ouvert sous un nom, pour le rouvrir plus tard."
+msgstr[0] "Enregistre l’onglet ouvert sous un nom, pour le rouvrir plus tard."
 msgstr[1] "Enregistre les {count} onglets ouverts sous un nom, pour les rouvrir plus tard."
 
 #: crates/ox-app/src/window/tab_sessions.rs

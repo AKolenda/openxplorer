@@ -9799,7 +9799,7 @@ msgstr "Renomear a sessão"
 #: crates/ox-app/src/window/tab_sessions.rs
 msgid "Replace the tabs saved in “{name}” with the tab open in this window?"
 msgid_plural "Replace the tabs saved in “{name}” with the {count} tabs open in this window?"
-msgstr[0] "Substituir as guias salvas em “{name}” pela {count} guia aberta nesta janela?"
+msgstr[0] "Substituir as guias salvas em “{name}” pela guia aberta nesta janela?"
 msgstr[1] "Substituir as guias salvas em “{name}” pelas {count} guias abertas nesta janela?"
 
 #: crates/ox-app/src/window/tab_sessions.rs
@@ -9817,7 +9817,7 @@ msgstr "Salvar as guias desta janela na sessão"
 #: crates/ox-app/src/window/tab_sessions.rs
 msgid "Saves the open tab under a name, to open it again later."
 msgid_plural "Saves the {count} open tabs under a name, to open them again later."
-msgstr[0] "Salva a {count} guia aberta com um nome, para abri-la novamente mais tarde."
+msgstr[0] "Salva a guia aberta com um nome, para abri-la novamente mais tarde."
 msgstr[1] "Salva as {count} guias abertas com um nome, para abri-las novamente mais tarde."
 
 #: crates/ox-app/src/window/tab_sessions.rs

@@ -631,7 +631,7 @@ msgstr "ATTENZIONE: la formattazione cancellerà TUTTI i dati su questo disco.\n
 
 #: crates/ox-app/src/dialogs/format_drive.rs
 msgid "{size} bytes"
-msgstr "{size} bytes"
+msgstr "{size} byte"
 
 #: crates/ox-app/src/dialogs/format_drive.rs
 msgid "{size} kilobytes"
@@ -10885,7 +10885,7 @@ msgstr "."
 msgid "{bytes} byte"
 msgid_plural "{bytes} bytes"
 msgstr[0] "{bytes} byte"
-msgstr[1] "{bytes} bytes"
+msgstr[1] "{bytes} byte"
 
 #: crates/ox-core/src/format/explorer_text.rs
 msgid "{day}, {date}, {clock}"
@@ -10903,7 +10903,7 @@ msgstr "{free} disponibili su {size}"
 msgid "{short} ({bytes} byte)"
 msgid_plural "{short} ({bytes} bytes)"
 msgstr[0] "{short} ({bytes} byte)"
-msgstr[1] "{short} ({bytes} bytes)"
+msgstr[1] "{short} ({bytes} byte)"
 
 #: crates/ox-core/src/format.rs crates/ox-core/src/format/explorer_text.rs
 msgid "{value} {unit}"
@@ -12927,7 +12927,7 @@ msgstr "Copia: {name} ({position}/{total})"
 
 #: crates/ox-core/src/transfer/labels.rs
 msgid "Copying {name} · {current} / {total} bytes"
-msgstr "Copia di {name} · {current} / {total} bytes"
+msgstr "Copia di {name} · {current} / {total} byte"
 
 #: crates/ox-core/src/transfer/labels.rs
 msgid "Delete: {name} ({position}/{total})"
@@ -13033,7 +13033,7 @@ msgstr "Non è stato possibile rileggere la copia per verificarla, quindi non è
 
 #: crates/ox-core/src/transfer/stream_copy.rs
 msgid "The copy is {copied} bytes, but the original is {original} bytes, so it was not kept. Nothing was published."
-msgstr "La copia è di {copied} bytes, ma l'originale è di {original} bytes, quindi non è stata mantenuta. Non è stato pubblicato nulla."
+msgstr "La copia è di {copied} byte, ma l'originale è di {original} byte, quindi non è stata mantenuta. Non è stato pubblicato nulla."
 
 #: crates/ox-core/src/transfer/stream_copy.rs
 msgid "The copy read back from the destination does not match the original, so it was not kept. Nothing was published."

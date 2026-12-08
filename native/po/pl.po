@@ -53,7 +53,7 @@ msgstr "- Zgłoś problem (w tym oknie Pomocy i w oknie Informacje o tej kompila
 
 #: crates/ox-app/resources/manual.md
 msgid "- This PC lists drives, USB sticks and connected phones. Click one to open it; it is mounted when needed.\n- Use Eject or Safely remove on a drive's menu before unplugging it.\n- Copy a drive and paste it into a folder, or drag it there, to make a shortcut to it, such as Local Disk - Shortcut. The drive's files are not copied."
-msgstr "- Ten komputer wyświetla dyski, pamięci USB i podłączone telefony. Kliknij jeden z nich, aby go otworzyć; jest instalowany w razie potrzeby.\n- Przed odłączeniem dysku użyj polecenia Wysuń lub Bezpiecznie usuń w jego menu.\n- Skopiuj dysk i wklej go do folderu lub przeciągnij go tam, aby utworzyć do niego skrót, taki jak Dysk lokalny — skrót. Pliki dysku nie są kopiowane."
+msgstr "- Ten komputer wyświetla dyski, pamięci USB i podłączone telefony. Kliknij jeden z nich, aby go otworzyć; jest montowany w razie potrzeby.\n- Przed odłączeniem dysku użyj polecenia Wysuń lub Bezpiecznie usuń w jego menu.\n- Skopiuj dysk i wklej go do folderu lub przeciągnij go tam, aby utworzyć do niego skrót, taki jak Dysk lokalny — skrót. Pliki dysku nie są kopiowane."
 
 #: crates/ox-app/resources/manual.md
 msgid "- View switches between Details, Compact list and icon sizes; its slider and Ctrl+mouse wheel adjust the size.\n- View > Split view toggles two panes in one tab. Click the pane you want to work in; the address bar and commands follow it.\n- View can show a folder tree, enable previews and group items. Folder views can keep their own layout and sorting, or share the default selected in Settings.\n- Sort offers name, modified and created dates, type, extension, size and further metadata. In Details, click a column heading to sort; the heading menu chooses visible columns and has Size Column to Fit, Size All Columns to Fit and More..., which opens Choose Details to show, hide, order and size the columns, and headings can be reordered. Ctrl+plus on the number pad also sizes all columns to fit.\n- In Details, expand a folder to browse its contents in place. Preview settings control network files and the maximum file size.\n- Right-click empty space in a folder for View, Sort by, New, Paste and the folder's other commands.\n- Ctrl+H, or View > Show > Hidden items, shows or hides hidden files. Alt+Shift+P shows the details pane and Alt+P the preview pane, which take turns in one place; F9 shows the navigation pane.\n- As in Windows, the extensions of known file types are hidden: Notes.txt shows as Notes. View > Show > File name extensions shows them. Renaming keeps the extension.\n- F11 shows the window full screen; press it again to get the window back as it was.\n- Ctrl+plus, Ctrl+minus and Ctrl+0 on the main keyboard change the text size.\n- While the navigation pane is shown, Ctrl+Shift+E opens it down to the folder you are in and moves to it there. In the navigation pane, the keypad's plus (+) opens the selected folder, its minus (-) closes it and its asterisk (*) opens every folder below it.\n- Ctrl+F5 refreshes like F5. Ctrl+Insert copies and Shift+Insert pastes, like Ctrl+C and Ctrl+V."
@@ -796,7 +796,7 @@ msgstr "Wylogować się z {host}?"
 
 #: crates/ox-app/src/dialogs/network_sign_out.rs
 msgid "This disconnects all SMB mounts for this server in your desktop session, including other applications. Close files on this server first."
-msgstr "Spowoduje to odłączenie wszystkich zainstalowanych udziałów SMB tego serwera w sesji pulpitu, również w innych aplikacjach. Najpierw zamknij pliki na tym serwerze."
+msgstr "Spowoduje to odłączenie wszystkich zamontowanych udziałów SMB tego serwera w sesji pulpitu, również w innych aplikacjach. Najpierw zamknij pliki na tym serwerze."
 
 #: crates/ox-app/src/disk_usage.rs
 msgid "<1%"
@@ -1265,7 +1265,7 @@ msgstr "Najpierw otwórz obiekt docelowy linku, aby wybrać aplikację."
 
 #: crates/ox-app/src/integration/applications.rs
 msgid "Requires a local mount"
-msgstr "Wymaga lokalnie zainstalowanego woluminu"
+msgstr "Wymaga lokalnie zamontowanego woluminu"
 
 #: crates/ox-app/src/integration/applications.rs
 msgid "That app launcher is not installed."
@@ -1413,7 +1413,7 @@ msgstr "Nie można uruchomić polecenia: {error}"
 
 #: crates/ox-app/src/integration/custom_command.rs
 msgid "This item has no local path for %f. Use %u, or mount its share first."
-msgstr "Ten element nie ma ścieżki lokalnej dla %f. Użyj %u lub najpierw zainstaluj jego udział."
+msgstr "Ten element nie ma ścieżki lokalnej dla %f. Użyj %u lub najpierw zamontuj jego udział."
 
 #: crates/ox-app/src/integration/custom_command.rs
 msgid "Type a command to run."
@@ -2256,11 +2256,11 @@ msgstr "Wolne miejsce"
 
 #: crates/ox-app/src/properties/drive_tab.rs
 msgid "Mounted from"
-msgstr "Zainstalowano z"
+msgstr "Zamontowano z"
 
 #: crates/ox-app/src/properties/drive_tab.rs
 msgid "Mounted on"
-msgstr "Zainstalowano w"
+msgstr "Zamontowano w"
 
 #: crates/ox-app/src/properties/drive_tab.rs
 msgid "Opens the disk usage analyser on this drive"
@@ -2320,7 +2320,7 @@ msgstr "Lokalizacja"
 
 #: crates/ox-app/src/properties/general_tab.rs
 msgid "Mounted Volume"
-msgstr "Zainstalowany wolumin"
+msgstr "Zamontowany wolumin"
 
 #: crates/ox-app/src/properties/general_tab.rs
 msgid "No default application"
@@ -2336,7 +2336,7 @@ msgstr "Właściwości"
 
 #: crates/ox-app/src/properties/general_tab.rs
 msgid "Properties of the mounted volume"
-msgstr "Właściwości zainstalowanego woluminu"
+msgstr "Właściwości zamontowanego woluminu"
 
 #: crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/selection_attributes.rs
 msgid "Read-only"
@@ -2376,7 +2376,7 @@ msgstr "Nie można odczytać metadanych."
 
 #: crates/ox-app/src/properties/location_panel.rs
 msgid "After mounting, click Check location."
-msgstr "Po zainstalowaniu kliknij Sprawdź lokalizację."
+msgstr "Po zamontowaniu kliknij Sprawdź lokalizację."
 
 #: crates/ox-app/src/properties/location_panel.rs
 msgid "Also update Brave’s download directory (choose profiles after Apply)."
@@ -2416,7 +2416,7 @@ msgstr "Sprawdź ten folder, a następnie kliknij Zastosuj. Istniejące pliki po
 
 #: crates/ox-app/src/properties/location_panel.rs
 msgid "Choose a mounted network drive…"
-msgstr "Wybierz zainstalowany dysk sieciowy…"
+msgstr "Wybierz zamontowany dysk sieciowy…"
 
 #: crates/ox-app/src/properties/location_panel.rs
 msgid "Choose where {label} is stored. Applications that honor Linux’s standard-folder settings will use this location."
@@ -2428,7 +2428,7 @@ msgstr "Lokalizacja folderu"
 
 #: crates/ox-app/src/properties/location_panel.rs
 msgid "Mounted network drives"
-msgstr "Zainstalowane dyski sieciowe"
+msgstr "Zamontowane dyski sieciowe"
 
 #: crates/ox-app/src/properties/location_panel.rs
 msgid "Restore default"
@@ -2476,7 +2476,7 @@ msgstr "1. W razie potrzeby zainstaluj cifs-utils. 2. Przejrzyj polecenie i uruc
 
 #: crates/ox-app/src/properties/mount_assistant.rs
 msgid "An SMB bookmark is not a permanent Linux path. This assistant prepares a command for an on-demand CIFS mount; it does not run it. Administrator approval is required in your terminal."
-msgstr "Zakładka SMB nie jest trwałą ścieżką systemu Linux. Ten asystent przygotowuje polecenie dla instalacji CIFS na żądanie; nie uruchamia go. W terminalu wymagana jest zgoda administratora."
+msgstr "Zakładka SMB nie jest trwałą ścieżką systemu Linux. Ten asystent przygotowuje polecenie montowania CIFS na żądanie; nie uruchamia go. W terminalu wymagana jest zgoda administratora."
 
 #: crates/ox-app/src/properties/mount_assistant.rs
 msgid "Copy command"
@@ -2488,7 +2488,7 @@ msgstr "Folder systemu Linux: {target}"
 
 #: crates/ox-app/src/properties/mount_assistant.rs
 msgid "Mount setup command"
-msgstr "Polecenie konfiguracji instalacji"
+msgstr "Polecenie konfiguracji montowania"
 
 #: crates/ox-app/src/properties/mount_assistant.rs
 msgid "Network folder"
@@ -2504,11 +2504,11 @@ msgstr "Polecenie usuwania (po przywróceniu lokalizacji folderów)"
 
 #: crates/ox-app/src/properties/mount_assistant.rs
 msgid "Set up network mount (SMB)"
-msgstr "Skonfiguruj instalację sieciową (SMB)"
+msgstr "Skonfiguruj montowanie sieciowe (SMB)"
 
 #: crates/ox-app/src/properties/mount_assistant.rs
 msgid "The helper creates two systemd units and a root-only plaintext SMB credential file. It uses SMB 3.0, prompts before changes, does not edit fstab, and refuses to overwrite existing configuration. This system mount is separate from your GVfs/keyring session; “Sign out of server” does not remove it."
-msgstr "Pomocnik tworzy dwie jednostki systemd i plik poświadczeń SMB w postaci zwykłego tekstu dostępny tylko dla użytkownika root. Używa protokołu SMB 3.0, pyta przed wprowadzeniem zmian, nie edytuje pliku fstab i odmawia zastąpienia istniejącej konfiguracji. Ta instalacja systemowa jest niezależna od sesji GVfs/pęku kluczy; polecenie „Wyloguj się z serwera” jej nie usuwa."
+msgstr "Pomocnik tworzy dwie jednostki systemd i plik poświadczeń SMB w postaci zwykłego tekstu dostępny tylko dla użytkownika root. Używa protokołu SMB 3.0, pyta przed wprowadzeniem zmian, nie edytuje pliku fstab i odmawia zastąpienia istniejącej konfiguracji. To montowanie systemowe jest niezależne od sesji GVfs/pęku kluczy; polecenie „Wyloguj się z serwera” go nie usuwa."
 
 #: crates/ox-app/src/properties/mount_assistant.rs
 msgid "Use this path"
@@ -3851,7 +3851,7 @@ msgstr "Brave zapisuje w moim folderze Pobrane systemu Linux"
 
 #: crates/ox-app/src/settings_page/brave.rs
 msgid "Flatpak/Snap, custom profiles, or managed browsers: open brave://settings/downloads and choose the same mounted Linux directory manually. SMB bookmarks are not persistent download paths."
-msgstr "Flatpak/Snap, profile niestandardowe lub zarządzane przeglądarki: otwórz brave://settings/downloads i ręcznie wybierz ten sam zainstalowany katalog systemu Linux. Zakładki SMB nie są trwałymi ścieżkami pobierania."
+msgstr "Flatpak/Snap, profile niestandardowe lub zarządzane przeglądarki: otwórz brave://settings/downloads i ręcznie wybierz ten sam zamontowany katalog systemu Linux. Zakładki SMB nie są trwałymi ścieżkami pobierania."
 
 #: crates/ox-app/src/settings_page/brave.rs
 msgid "Fully quit Brave first, including background processes. OpenXplorer backs up Preferences and changes only the download and Save as directories and, if you choose, whether Brave asks where to save each file. This is a one-time sync, not a managed browser policy."
@@ -4171,7 +4171,7 @@ msgstr "brave i inne aplikacje pokaż w folderze z przeglądarek uwzględnij int
 
 #: crates/ox-app/src/settings_page/default_apps.rs
 msgid "connect share smb network mount other apps show folders show items d-bus request automatically windows"
-msgstr "połącz udział smb sieć instalacja inne aplikacje pokaż foldery pokaż elementy d-bus żądanie automatycznie windows"
+msgstr "połącz udział smb sieć montowanie zamontuj inne aplikacje pokaż foldery pokaż elementy d-bus żądanie automatycznie windows"
 
 #: crates/ox-app/src/settings_page/default_apps.rs
 msgid "default file explorer manager nautilus dolphin zorin"
@@ -10312,7 +10312,7 @@ msgstr "{path} nie jest folderem, więc nie można tam kopiować elementów jako
 
 #: crates/ox-core/src/admin_copy.rs
 msgid "{path} is on a removable drive or in a place where other users can mount drives, so items there can't be safely changed as administrator."
-msgstr "{path} znajduje się na dysku wymiennym lub w miejscu, w którym inni użytkownicy mogą instalować dyski, więc nie można bezpiecznie zmieniać tam elementów jako administrator."
+msgstr "{path} znajduje się na dysku wymiennym lub w miejscu, w którym inni użytkownicy mogą montować dyski, więc nie można bezpiecznie zmieniać tam elementów jako administrator."
 
 #: crates/ox-core/src/admin_copy.rs
 msgid "{uri} is not on this computer, so it can't be changed as administrator."
@@ -10412,7 +10412,7 @@ msgstr "{path} nie jest folderem, więc nie można usunąć elementu, który ma 
 
 #: crates/ox-core/src/admin_delete/walk.rs crates/ox-core/src/gio_node/local_delete.rs
 msgid "{path} is where a drive or share is mounted, so it was not deleted. Unmount it first."
-msgstr "W lokalizacji {path} jest zainstalowany dysk lub udział, więc nie została ona usunięta. Najpierw go odinstaluj."
+msgstr "W lokalizacji {path} jest zamontowany dysk lub udział, więc nie została ona usunięta. Najpierw go odmontuj."
 
 #: crates/ox-core/src/archive/create.rs
 msgid "The new archive could not be told apart from another item, so it was left in place."
@@ -10636,7 +10636,7 @@ msgstr "To archiwum wymaga zbyt dużo pamięci dekodera. Użyj menedżera archiw
 
 #: crates/ox-core/src/archive/error.rs
 msgid "This disc image is damaged or has no ISO 9660 file system. To open it, mount it instead."
-msgstr "Ten obraz dysku jest uszkodzony lub nie zawiera systemu plików ISO 9660. Aby go otworzyć, zainstaluj go."
+msgstr "Ten obraz dysku jest uszkodzony lub nie zawiera systemu plików ISO 9660. Aby go otworzyć, zamontuj go."
 
 #: crates/ox-core/src/archive/error.rs
 msgid "This file type cannot be previewed safely. Use an archive manager to extract it intentionally."
@@ -10644,7 +10644,7 @@ msgstr "Nie można bezpiecznie wyświetlić podglądu tego typu pliku. Użyj men
 
 #: crates/ox-core/src/archive/error.rs
 msgid "This share does not support seekable ZIP reading. Mount it locally or use an archive manager."
-msgstr "Ten udział nie obsługuje odczytu ZIP z dostępem swobodnym. Zainstaluj go lokalnie lub użyj menedżera archiwów."
+msgstr "Ten udział nie obsługuje odczytu ZIP z dostępem swobodnym. Zamontuj go lokalnie lub użyj menedżera archiwów."
 
 #: crates/ox-core/src/archive/error.rs
 msgid "To open RAR archives on a network location, install libarchive-tools (bsdtar), or copy the archive to this computer."
@@ -10872,7 +10872,7 @@ msgstr "Konfiguracja folderów nie zachowała żądanej ścieżki. Zapisano kopi
 
 #: crates/ox-core/src/folder_locations.rs
 msgid "The mount table could not be read: {error}."
-msgstr "Nie można odczytać tabeli instalacji: {error}."
+msgstr "Nie można odczytać tabeli montowań: {error}."
 
 #: crates/ox-core/src/folder_locations.rs
 msgid "The new location could not be read: {error}."
@@ -10884,7 +10884,7 @@ msgstr "Nowa lokalizacja musi być istniejącym folderem."
 
 #: crates/ox-core/src/folder_locations.rs
 msgid "This SMB folder is not mounted at a stable Linux path. Use “Set up network mount”, or mount it with CIFS first. A sidebar bookmark alone is not enough."
-msgstr "Ten folder SMB nie jest zainstalowany w stałej ścieżce systemu Linux. Użyj opcji „Skonfiguruj instalację sieciową” lub najpierw zainstaluj go za pomocą CIFS. Sama zakładka na pasku bocznym nie wystarczy."
+msgstr "Ten folder SMB nie jest zamontowany w stałej ścieżce systemu Linux. Użyj opcji „Skonfiguruj montowanie sieciowe” lub najpierw zamontuj go za pomocą CIFS. Sama zakładka na pasku bocznym nie wystarczy."
 
 #: crates/ox-core/src/folder_locations.rs
 msgid "Use a persistent location, not a temporary or per-login GVfs path."
@@ -10975,11 +10975,11 @@ msgstr "Jako administrator można kopiować tylko pliki, foldery i łącza."
 
 #: crates/ox-core/src/gio_node/local_delete.rs
 msgid "A drive or share is mounted at {path}, inside the item being deleted. Nothing was deleted. Unmount it first."
-msgstr "W lokalizacji {path}, wewnątrz usuwanego elementu, jest zainstalowany dysk lub udział. Nic nie zostało usunięte. Najpierw go odinstaluj."
+msgstr "W lokalizacji {path}, wewnątrz usuwanego elementu, jest zamontowany dysk lub udział. Nic nie zostało usunięte. Najpierw go odmontuj."
 
 #: crates/ox-core/src/gio_node/local_delete.rs
 msgid "A drive or share is mounted at {path}. Deleting never goes into another drive, so it stopped there. Unmount it first."
-msgstr "W lokalizacji {path} jest zainstalowany dysk lub udział. Usuwanie nigdy nie przechodzi na inny dysk, więc zatrzymało się w tym miejscu. Najpierw go odinstaluj."
+msgstr "W lokalizacji {path} jest zamontowany dysk lub udział. Usuwanie nigdy nie przechodzi na inny dysk, więc zatrzymało się w tym miejscu. Najpierw go odmontuj."
 
 #: crates/ox-core/src/gio_node/local_delete.rs
 msgid "Another item now has the staging folder's name. It was left in place."
@@ -11087,7 +11087,7 @@ msgstr "Nie zainstalowano aplikacji dla tego typu pliku. Użyj polecenia Otwórz
 
 #: crates/ox-core/src/integration/activation.rs
 msgid "This application needs a local path. Install gvfs-fuse or mount the share with CIFS, then reopen it; or choose a URI-capable application with Open with…"
-msgstr "Ta aplikacja wymaga ścieżki lokalnej. Zainstaluj gvfs-fuse lub zainstaluj udział za pomocą CIFS, a następnie otwórz go ponownie albo wybierz aplikację obsługującą identyfikatory URI za pomocą polecenia Otwórz za pomocą…"
+msgstr "Ta aplikacja wymaga ścieżki lokalnej. Zainstaluj gvfs-fuse lub zamontuj udział za pomocą CIFS, a następnie otwórz go ponownie albo wybierz aplikację obsługującą identyfikatory URI za pomocą polecenia Otwórz za pomocą…"
 
 #: crates/ox-core/src/integration/activation.rs
 msgid "This item is a folder."
@@ -11139,7 +11139,7 @@ msgstr "Potwierdź aktualizację wybranych profili Brave."
 
 #: crates/ox-core/src/integration/brave/error.rs
 msgid "Downloads must be an existing writable local or persistent-mount path."
-msgstr "Folder Pobrane musi być istniejącą, zapisywalną ścieżką lokalną lub ścieżką trwałej instalacji."
+msgstr "Folder Pobrane musi być istniejącą, zapisywalną ścieżką lokalną lub ścieżką w trwałym punkcie montowania."
 
 #: crates/ox-core/src/integration/brave/error.rs
 msgid "Fully quit Brave before restoring."
@@ -11243,7 +11243,7 @@ msgstr "Nie masz uprawnień do formatowania tego dysku."
 
 #: crates/ox-core/src/integration/drive_format.rs
 msgid "{error} The drive could not be mounted again."
-msgstr "{error} Nie można ponownie zainstalować dysku."
+msgstr "{error} Nie można ponownie zamontować dysku."
 
 #: crates/ox-core/src/integration/email_portal.rs
 msgid "No email app is set up, so the email could not be written. Choose an email app in your desktop's settings, then share again."
@@ -11391,7 +11391,7 @@ msgstr "Terminal wymaga prawidłowego bezwzględnego katalogu lokalnego."
 
 #: crates/ox-core/src/integration/terminal/error.rs
 msgid "This SMB folder needs a local mount before Terminal can use it. Connect to the share and install gvfs-fuse, or use a persistent CIFS mount. This does not open an SSH session."
-msgstr "Ten folder SMB wymaga lokalnej instalacji, zanim terminal będzie mógł go używać. Połącz się z udziałem i zainstaluj gvfs-fuse lub użyj trwałej instalacji CIFS. Nie powoduje to otwarcia sesji SSH."
+msgstr "Ten folder SMB wymaga lokalnego zamontowania, zanim terminal będzie mógł go używać. Połącz się z udziałem i zainstaluj gvfs-fuse lub użyj trwałego punktu montowania CIFS. Nie powoduje to otwarcia sesji SSH."
 
 #: crates/ox-core/src/integration/terminal/error.rs
 msgid "Unsupported terminal executable."
@@ -11599,15 +11599,15 @@ msgstr "Trwa wylogowywanie. Połącz się ponownie po jego zakończeniu."
 
 #: crates/ox-core/src/network/error.rs
 msgid "The system cannot disconnect one of this server’s mounts. Close other applications using it and try again."
-msgstr "System nie może odłączyć jednego z zainstalowanych woluminów tego serwera. Zamknij inne aplikacje, które go używają, i spróbuj ponownie."
+msgstr "System nie może odłączyć jednego z punktów montowania tego serwera. Zamknij inne aplikacje, które go używają, i spróbuj ponownie."
 
 #: crates/ox-core/src/network/error.rs
 msgid "The system did not return a mount for this volume."
-msgstr "System nie zwrócił zainstalowanego woluminu dla tego woluminu."
+msgstr "System nie zwrócił punktu montowania dla tego woluminu."
 
 #: crates/ox-core/src/network/error.rs
 msgid "The system does not permit unmounting this location."
-msgstr "System nie zezwala na odinstalowanie tej lokalizacji."
+msgstr "System nie zezwala na odmontowanie tej lokalizacji."
 
 #: crates/ox-core/src/network/error.rs
 msgid "This device cannot be ejected."
@@ -11619,7 +11619,7 @@ msgstr "Nie można bezpiecznie usunąć tego dysku."
 
 #: crates/ox-core/src/network/error.rs
 msgid "This location has no active user-session mount."
-msgstr "Ta lokalizacja nie ma aktywnego zainstalowania w sesji użytkownika."
+msgstr "Ta lokalizacja nie ma aktywnego punktu montowania w sesji użytkownika."
 
 #: crates/ox-core/src/network/error.rs
 msgid "This location is not a folder."
@@ -11655,7 +11655,7 @@ msgstr "Ścieżki administracyjne muszą być bezwzględne, bez przechodzenia do
 
 #: crates/ox-core/src/network/mount_helper.rs
 msgid "Another mount setup or removal is in progress. Finish it before trying again."
-msgstr "Trwa inna konfiguracja lub usuwanie instalacji. Zakończ ją przed ponowną próbą."
+msgstr "Trwa konfigurowanie lub usuwanie innego punktu montowania. Zakończ je przed ponowną próbą."
 
 #: crates/ox-core/src/network/mount_helper.rs
 msgid "Enter a username after the domain."
@@ -11691,7 +11691,7 @@ msgstr "Uruchom za pomocą sudo ze swojego zwykłego konta pulpitu, a nie po zal
 
 #: crates/ox-core/src/network/mount_helper.rs
 msgid "This mount already exists or a path is in use. Nothing was overwritten.\nRemoval command: {command}"
-msgstr "Ta instalacja już istnieje lub ścieżka jest używana. Nic nie zostało zastąpione.\nPolecenie usuwania: {command}"
+msgstr "Ten punkt montowania już istnieje lub ścieżka jest używana. Nic nie zostało zastąpione.\nPolecenie usuwania: {command}"
 
 #: crates/ox-core/src/network/mount_helper.rs
 msgid "This operation requires sudo. The GUI itself must stay unprivileged."
@@ -11719,19 +11719,19 @@ msgstr "nierozpoznane argumenty: {arguments}"
 
 #: crates/ox-core/src/network/mount_plan.rs
 msgid "Invalid mount destination or user identity."
-msgstr "Nieprawidłowe miejsce docelowe instalacji lub tożsamość użytkownika."
+msgstr "Nieprawidłowe miejsce docelowe montowania lub tożsamość użytkownika."
 
 #: crates/ox-core/src/network/mount_plan.rs
 msgid "The persistent mount assistant supports SMB shares only."
-msgstr "Asystent trwałej instalacji obsługuje tylko udziały SMB."
+msgstr "Asystent trwałego montowania obsługuje tylko udziały SMB."
 
 #: crates/ox-core/src/network/mount_plan.rs
 msgid "The persistent mount assistant supports a hostname or IPv4 address without a port."
-msgstr "Asystent trwałej instalacji obsługuje nazwę hosta lub adres IPv4 bez portu."
+msgstr "Asystent trwałego montowania obsługuje nazwę hosta lub adres IPv4 bez portu."
 
 #: crates/ox-core/src/network/mount_plan.rs
 msgid "This share name needs manual mounting. The assistant allows letters, numbers, spaces, dots, _, $, and hyphens."
-msgstr "Ta nazwa udziału wymaga ręcznej instalacji. Asystent dopuszcza litery, cyfry, spacje, kropki, _, $ i łączniki."
+msgstr "Ta nazwa udziału wymaga ręcznego zamontowania. Asystent dopuszcza litery, cyfry, spacje, kropki, _, $ i łączniki."
 
 #: crates/ox-core/src/network/mount_table.rs
 msgid "Enter an SMB shared folder."
@@ -12107,7 +12107,7 @@ msgstr "Otwórz udział sieciowy przed wklejeniem plików."
 
 #: crates/ox-core/src/ops/shortcuts.rs
 msgid "A shortcut can only point to an item on this computer or on a mounted share."
-msgstr "Skrót może wskazywać tylko element na tym komputerze lub w zainstalowanym udziale."
+msgstr "Skrót może wskazywać tylko element na tym komputerze lub w zamontowanym udziale."
 
 #: crates/ox-core/src/ops/shortcuts.rs
 msgid "Every name for this shortcut is taken. Nothing was replaced."
@@ -12657,7 +12657,7 @@ msgstr "Osiągnięto limit skanowania"
 
 #: crates/ox-core/src/sizes/result.rs
 msgid "Some links, mounts, snapshot collections or unreadable entries were excluded"
-msgstr "Pominięto niektóre łącza, punkty instalacji, kolekcje migawek lub nieczytelne wpisy"
+msgstr "Pominięto niektóre łącza, punkty montowania, kolekcje migawek lub nieczytelne wpisy"
 
 #: crates/ox-core/src/sizes/result.rs
 msgid "Time limit reached"
@@ -13418,7 +13418,7 @@ msgstr "Okno Właściwości elementu można teraz powiększać, przeciągając j
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Brave's downloads, its Save page as and Save as PDF, and its upload dialogs can open OpenXplorer's own Open and Save dialogs, also when the desktop portal reads its settings from a different folder, and the Brave sync can make Brave ask where to save each download. A Save dialog names the file for the type chosen in it. By default, an unselected item's check box shows on hover only while Ctrl is held, as in Windows Explorer, and an experimental, off-by-default option indexes frequently opened folders for instant search. Compressed archives, launcher previews during a drag and search results now have memory limits, and the share mount helper only rolls back what its own setup changed. Large cached folders, fast file operations and custom folder icons take less time."
-msgstr "Pobieranie w przeglądarce Brave, jej polecenia Zapisz stronę jako i Zapisz jako PDF oraz okna dialogowe przekazywania plików mogą otwierać własne okna dialogowe Otwórz i Zapisz OpenXplorer, również wtedy, gdy portal pulpitu odczytuje swoje ustawienia z innego folderu, a synchronizacja z Brave może sprawić, że Brave będzie pytać, gdzie zapisać każdy pobierany plik. Okno dialogowe Zapisz nadaje plikowi nazwę zgodną z wybranym w nim typem. Domyślnie pole wyboru niezaznaczonego elementu pojawia się po wskazaniu tylko przy przytrzymanym klawiszu Ctrl, jak w Eksploratorze Windows, a eksperymentalna, domyślnie wyłączona opcja indeksuje często otwierane foldery na potrzeby natychmiastowego wyszukiwania. Archiwa skompresowane, podglądy programów uruchamiających podczas przeciągania i wyniki wyszukiwania mają teraz limity pamięci, a pomocnik instalacji udziałów cofa tylko to, co zmieniła jego własna konfiguracja. Duże zbuforowane foldery, szybkie operacje na plikach i niestandardowe ikony folderów zajmują mniej czasu."
+msgstr "Pobieranie w przeglądarce Brave, jej polecenia Zapisz stronę jako i Zapisz jako PDF oraz okna dialogowe przekazywania plików mogą otwierać własne okna dialogowe Otwórz i Zapisz OpenXplorer, również wtedy, gdy portal pulpitu odczytuje swoje ustawienia z innego folderu, a synchronizacja z Brave może sprawić, że Brave będzie pytać, gdzie zapisać każdy pobierany plik. Okno dialogowe Zapisz nadaje plikowi nazwę zgodną z wybranym w nim typem. Domyślnie pole wyboru niezaznaczonego elementu pojawia się po wskazaniu tylko przy przytrzymanym klawiszu Ctrl, jak w Eksploratorze Windows, a eksperymentalna, domyślnie wyłączona opcja indeksuje często otwierane foldery na potrzeby natychmiastowego wyszukiwania. Archiwa skompresowane, podglądy programów uruchamiających podczas przeciągania i wyniki wyszukiwania mają teraz limity pamięci, a pomocnik montowania udziałów cofa tylko to, co zmieniła jego własna konfiguracja. Duże zbuforowane foldery, szybkie operacje na plikach i niestandardowe ikony folderów zajmują mniej czasu."
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Clipboard reads no longer leave a transfer open while GNOME Shell waits on it: a stalled one is closed after 5 seconds, so a Wayland desktop waits at most that long instead of freezing. The room between and under icons is the folder's blank space, as in Windows, so a right-click there opens the folder's menu. Long names in the icon views stop at two lines with an ellipsis and show whole when selected and focused, and document thumbnails carry the icon of the app that opens them. Opening an item with an app shows no message, as in Windows, and other messages hide once the pointer leaves them. New folder with selection, Sharper text and custom Service actions are new."
@@ -13434,7 +13434,7 @@ msgstr "Kopiowanie, przeciąganie i nowe foldery działają jak w Eksploratorze 
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Deleting a folder permanently under Open as administrator is now also refused on drives an ordinary user can mount or plug in: drives that /etc/fstab lets users mount, drives a user mounted, and removable, USB, SD card, FireWire, Thunderbolt and loop devices."
-msgstr "Trwałe usuwanie folderu w trybie Otwórz jako administrator jest teraz odrzucane również na dyskach, które zwykły użytkownik może zainstalować lub podłączyć: na dyskach, które /etc/fstab pozwala instalować użytkownikom, na dyskach zainstalowanych przez użytkownika oraz na urządzeniach wymiennych, USB, kartach SD, urządzeniach FireWire, Thunderbolt i urządzeniach pętli."
+msgstr "Trwałe usuwanie folderu w trybie Otwórz jako administrator jest teraz odrzucane również na dyskach, które zwykły użytkownik może zamontować lub podłączyć: na dyskach, które /etc/fstab pozwala montować użytkownikom, na dyskach zamontowanych przez użytkownika oraz na urządzeniach wymiennych, USB, kartach SD, urządzeniach FireWire, Thunderbolt i urządzeniach pętli."
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Double-clicking a program or AppImage you may execute asks whether to run it instead of offering Open with. Send to can send files to a phone paired with KDE Connect or GSConnect. Menus open at once by default and match Windows 11's compact and Compress to menus, and the address bar, search box, status bar and command pictures look more as in Windows 11."
@@ -13490,7 +13490,7 @@ msgstr "OpenXplorer wygląda i działa teraz znacznie bardziej jak Eksplorator p
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Permanently deleting a folder, as on a network share, counts down the items inside it instead of standing at 0% until it is gone. Shares the kernel mounted at a folder (CIFS in /etc/fstab) are listed under This PC again, and in Details a selection band selects only the rows it touches, not the ones beside it."
-msgstr "Trwałe usuwanie folderu, na przykład w udziale sieciowym, odlicza elementy znajdujące się w nim, zamiast stać na 0% aż do jego usunięcia. Udziały zainstalowane przez jądro w folderze (CIFS w /etc/fstab) znowu są wyświetlane w widoku Ten komputer, a w widoku Szczegóły prostokąt zaznaczenia zaznacza tylko wiersze, których dotyka, a nie sąsiednie."
+msgstr "Trwałe usuwanie folderu, na przykład w udziale sieciowym, odlicza elementy znajdujące się w nim, zamiast stać na 0% aż do jego usunięcia. Udziały zamontowane przez jądro w folderze (CIFS w /etc/fstab) znowu są wyświetlane w widoku Ten komputer, a w widoku Szczegóły prostokąt zaznaczenia zaznacza tylko wiersze, których dotyka, a nie sąsiednie."
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Pictures and videos on network shares show thumbnails by default, as in Windows, and videos keep their thumbnail whatever their size. Moves across drives keep their originals more safely, icon files are checked more strictly, and grouped List, sessions, the clipboard and screen reader support get many smaller fixes."
@@ -13558,7 +13558,7 @@ msgstr "Okienko nawigacji rozwija dyski, udziały i foldery jako drzewo, widok T
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml
 msgid "The preview is incomplete and runs beside the current OpenXplorer without replacing it. It never changes file associations, browser preferences or network mounts."
-msgstr "Wersja zapoznawcza jest niekompletna i działa obok bieżącego OpenXplorer, nie zastępując go. Nigdy nie zmienia skojarzeń plików, preferencji przeglądarki ani instalacji sieciowych."
+msgstr "Wersja zapoznawcza jest niekompletna i działa obok bieżącego OpenXplorer, nie zastępując go. Nigdy nie zmienia skojarzeń plików, preferencji przeglądarki ani sieciowych punktów montowania."
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Two folders side by side in split panes"
@@ -13614,7 +13614,7 @@ msgstr "Poprawiono przeciąganie nazw plików zawierających nawiasy i uproszczo
 
 #: packaging/data/io.winspace.Development.metainfo.xml
 msgid "Installation does not change file associations, browser preferences or network mounts. Making OpenXplorer the default file manager, handling Show in folder requests and the other desktop integrations stay off until you turn them on in Settings."
-msgstr "Instalacja nie zmienia skojarzeń plików, preferencji przeglądarki ani instalacji sieciowych. Ustawienie OpenXplorer jako domyślnego menedżera plików, obsługa żądań Pokaż w folderze i inne integracje z pulpitem pozostają wyłączone, dopóki nie włączysz ich w Ustawieniach."
+msgstr "Instalacja nie zmienia skojarzeń plików, preferencji przeglądarki ani sieciowych punktów montowania. Ustawienie OpenXplorer jako domyślnego menedżera plików, obsługa żądań Pokaż w folderze i inne integracje z pulpitem pozostają wyłączone, dopóki nie włączysz ich w Ustawieniach."
 
 #: packaging/data/io.winspace.Development.metainfo.xml
 msgid "Keep in-app updates working after the repository moves to the openxplorer GitHub organization."
