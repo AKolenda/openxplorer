@@ -1339,10 +1339,9 @@ fn connect_item_keys(flow: &gtk::FlowBox, items: &Rc<Vec<Item>>) {
             glib::Propagation::Stop
         }
     ));
-    for key in ["<Alt>Return", "<Alt>KP_Enter"] {
-        let trigger = gtk::ShortcutTrigger::parse_string(key);
-        shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(properties.clone())));
-    }
+    // Alt+Enter, or the keys the user gave Properties.
+    let keys = || super::shortcut_registry::command_keys("win.properties", &["<Alt>Return", "<Alt>KP_Enter"]);
+    super::shortcut_registry::add_live_shortcuts(&shortcuts, keys, &properties);
     // Ctrl+Shift+C copies the item's path, as its menu's Copy as path
     // says, as in Windows 11's Home.
     let copy_path = gtk::CallbackAction::new(glib::clone!(
@@ -1359,29 +1358,38 @@ fn connect_item_keys(flow: &gtk::FlowBox, items: &Rc<Vec<Item>>) {
             glib::Propagation::Stop
         }
     ));
-    let trigger = gtk::ShortcutTrigger::parse_string("<Control><Shift>c");
-    shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(copy_path)));
+    let keys = || super::shortcut_registry::command_keys("win.copy-path", &["<Control><Shift>c"]);
+    super::shortcut_registry::add_live_shortcuts(&shortcuts, keys, &copy_path);
     // Ctrl+C copies a Quick access tile's folder, as its menu's Copy
     // says, and a row's file; a share's root has no Copy, and is left to
     // the window.
-    add_item_shortcut(&shortcuts, items, &["<Control>c", "<Control>Insert"], |item| {
-        if !item.is_file_row() && ox_core::location::is_smb_share_root(&item.properties) {
-            return false;
-        }
-        WindowAction::CopyFolder.activate_from(&item.child, Some(&item.properties.to_variant()));
-        true
-    });
+    add_item_shortcut(
+        &shortcuts,
+        items,
+        ("win.copy", &["<Control>c", "<Control>Insert"]),
+        |item| {
+            if !item.is_file_row() && ox_core::location::is_smb_share_root(&item.properties) {
+                return false;
+            }
+            WindowAction::CopyFolder.activate_from(&item.child, Some(&item.properties.to_variant()));
+            true
+        },
+    );
     // A Favorites row stands for its file, which Ctrl+X cuts, F2 renames
     // and Delete moves to the Recycle Bin (Shift+Delete deletes for good,
     // after its question), as in the file's folder (HOME-036). On a Recent
     // row the keys do nothing, as in Windows 11's Home (checked on Windows
     // 11, 2026-11-22), and go no further, where the window's own Cut,
     // Rename and Delete would act. A tile's folder is left alone.
-    let file_keys: [(&[&str], WindowAction); 4] = [
-        (&["<Control>x"], WindowAction::CutFolder),
-        (&["F2"], WindowAction::RenameFolder),
-        (&["Delete", "KP_Delete"], WindowAction::TrashFolder),
-        (&["<Shift>Delete", "<Shift>KP_Delete"], WindowAction::DeleteFolder),
+    // Each with the command whose keys the user may have changed.
+    let file_keys: [(ItemKeys, WindowAction); 4] = [
+        (("win.cut", &["<Control>x"]), WindowAction::CutFolder),
+        (("win.rename", &["F2"]), WindowAction::RenameFolder),
+        (("win.trash", &["Delete", "KP_Delete"]), WindowAction::TrashFolder),
+        (
+            ("win.delete-permanently", &["<Shift>Delete", "<Shift>KP_Delete"]),
+            WindowAction::DeleteFolder,
+        ),
     ];
     for (keys, action) in file_keys {
         add_item_shortcut(&shortcuts, items, keys, move |item| {
@@ -1397,13 +1405,17 @@ fn connect_item_keys(flow: &gtk::FlowBox, items: &Rc<Vec<Item>>) {
     flow.add_controller(shortcuts);
 }
 
-/// Adds to `shortcuts` an action for `keys` that runs `run` on the item
-/// selected among `items`, and lets the key go on when nothing is
-/// selected or `run` declines it.
+/// A command, by its detailed name, and its own keys on Home.
+type ItemKeys = (&'static str, &'static [&'static str]);
+
+/// Adds to `shortcuts` an action for `keys`, the keys of a command, that
+/// runs `run` on the item selected among `items`, and lets the key go on
+/// when nothing is selected or `run` declines it. The keys follow those
+/// the user gives the command ([`super::shortcut_registry`]).
 fn add_item_shortcut(
     shortcuts: &gtk::ShortcutController,
     items: &Rc<Vec<Item>>,
-    keys: &[&str],
+    keys: ItemKeys,
     run: impl Fn(&Item) -> bool + 'static,
 ) {
     let action = gtk::CallbackAction::new(glib::clone!(
@@ -1421,10 +1433,9 @@ fn add_item_shortcut(
             }
         }
     ));
-    for key in keys {
-        let trigger = gtk::ShortcutTrigger::parse_string(key);
-        shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(action.clone())));
-    }
+    let (command, own) = keys;
+    let keys = move || super::shortcut_registry::command_keys(command, own);
+    super::shortcut_registry::add_live_shortcuts(shortcuts, keys, &action);
 }
 
 /// Pixels from one Quick access tile to the next across, as Windows 11's

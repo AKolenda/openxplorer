@@ -192,16 +192,11 @@ fn command_line(page: &SettingsPage, command: &ShortcutCommand) -> CommandLine {
         page,
         move |_| capture_key(&page, &name_for_change)
     ));
-    let name_for_reset = command.name.clone();
+    let to_reset = command.clone();
     reset.connect_clicked(glib::clone!(
         #[weak]
         page,
-        move |_| {
-            let mut custom = page.context().settings_data().preferences.custom_shortcuts;
-            if custom.remove(&name_for_reset).is_some() {
-                save_custom(&page, custom);
-            }
-        }
+        move |_| reset_command(&page, &to_reset)
     ));
     CommandLine {
         command: command.clone(),
@@ -211,6 +206,28 @@ fn command_line(page: &SettingsPage, command: &ShortcutCommand) -> CommandLine {
         reset,
         shown_keys: RefCell::default(),
     }
+}
+
+/// Gives `command` its own keys back, unless another command has one of
+/// them now: then says which, as the capture dialog does, and changes
+/// nothing.
+fn reset_command(page: &SettingsPage, command: &ShortcutCommand) {
+    let mut custom = page.context().settings_data().preferences.custom_shortcuts;
+    if !custom.contains_key(&command.name) {
+        return;
+    }
+    if let Some(refusal) = crate::window::shortcut_reset_conflict(command, &custom) {
+        let Some(window) = page.root().and_downcast::<gtk::Window>() else {
+            return;
+        };
+        let title = command.label.clone();
+        glib::spawn_future_local(async move {
+            crate::dialog::show_message(&window, &title, &refusal.message()).await;
+        });
+        return;
+    }
+    custom.remove(&command.name);
+    save_custom(page, custom);
 }
 
 /// Shows `preferences` on the page: each command's keys now, whether it
@@ -315,8 +332,13 @@ fn capture_key(page: &SettingsPage, command: &ShortcutCommand) {
                 dialog.finish();
                 return glib::Propagation::Stop;
             }
+            // The modifiers the layout used to make the key, such as the
+            // Shift of Ctrl+? on a US keyboard, are part of the key.
+            let consumed = event
+                .as_ref()
+                .map_or(gdk::ModifierType::empty(), gdk::KeyEvent::consumed_modifiers);
             let (key, modifiers) = digit_with_shift(keys, keycode, key, modifiers);
-            let (key, modifiers) = crate::window::pressed_shortcut_key(key, modifiers);
+            let (key, modifiers) = crate::window::pressed_shortcut_key(key, modifiers, consumed);
             match crate::window::check_shortcut_key(&command.name, key, modifiers, Some(&custom)) {
                 Ok(accelerator) => {
                     let own = command.defaults.len() == 1

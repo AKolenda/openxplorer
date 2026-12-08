@@ -44,8 +44,8 @@ const MAX_KEY: usize = 64;
 const MAX_KEY_NAME: usize = 32;
 
 /// The modifiers a key may hold, as GTK spells them.
-const MODIFIERS: [&str; 10] = [
-    "Primary", "Control", "Ctrl", "Ctl", "Shift", "Shft", "Alt", "Mod1", "Super", "Meta",
+const MODIFIERS: [&str; 11] = [
+    "Primary", "Control", "Ctrl", "Ctl", "Shift", "Shft", "Alt", "Mod1", "Super", "Meta", "Hyper",
 ];
 
 /// Whether `command` is a name `customShortcuts` may hold: lower-case
@@ -148,6 +148,10 @@ mod tests {
         assert!(is_shortcut_key("<Alt>Left"));
         assert!(!is_shortcut_key(""));
         assert!(!is_shortcut_key("<Control>"));
+        assert!(
+            is_shortcut_key("<Hyper>a"),
+            "every modifier the app takes is kept"
+        );
         assert!(!is_shortcut_key("<Hyperspace>a"));
         assert!(!is_shortcut_key("<Control>a b"));
         assert!(!is_shortcut_key("<Control"));

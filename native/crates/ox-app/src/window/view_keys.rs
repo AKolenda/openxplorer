@@ -34,16 +34,18 @@ const US_SHIFTED: [&str; 10] = [
     "parenright",
 ];
 
-/// The keys of `view`'s command now: the user's, or its own Ctrl+Shift
-/// key ([`super::shortcut_registry`]).
+/// The own Ctrl+Shift key of `view`, while the user gave its command
+/// none; their keys are given their shifted symbols with the accelerator
+/// itself ([`super::shortcut_registry::installed_forms`]).
 fn view_keys_of(view: FolderView) -> Vec<String> {
     let command = format!("{}::{}", WindowAction::View.detailed_name(), view.as_str());
-    super::shortcut_registry::custom_keys(&command).unwrap_or_else(|| {
-        view.shortcut()
-            .map(|(accelerator, _)| accelerator.to_owned())
-            .into_iter()
-            .collect()
-    })
+    if super::shortcut_registry::custom_keys(&command).is_some() {
+        return Vec::new();
+    }
+    view.shortcut()
+        .map(|(accelerator, _)| accelerator.to_owned())
+        .into_iter()
+        .collect()
 }
 
 /// The digit of a key with Shift held, 0 to 9, with its modifiers.
@@ -61,7 +63,7 @@ fn shifted_digit(accelerator: &str) -> Option<(usize, gdk::ModifierType)> {
 /// layout types the digit only with Shift, as AZERTY does, the
 /// accelerator matches as typed and there is none. Without a display, the
 /// US symbol.
-fn shifted_key_names(display: Option<&gdk::Display>, digit: usize) -> Vec<String> {
+pub(super) fn shifted_key_names(display: Option<&gdk::Display>, digit: usize) -> Vec<String> {
     let mut names = Vec::new();
     let digit_key = gdk::Key::from_name(digit.to_string());
     if let (Some(display), Some(digit_key)) = (display, digit_key) {

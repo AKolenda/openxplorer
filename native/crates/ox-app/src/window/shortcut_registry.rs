@@ -32,12 +32,13 @@
 //! shortcuts window, the command palette and the menus read the keys
 //! from here too.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
-use gtk::gdk;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
+use gtk::{gdk, glib};
 use ox_core::settings::CustomShortcuts;
 
 use super::shortcuts_window::{describe, key_labels, Group};
@@ -154,12 +155,42 @@ fn custom_now() -> Option<Rc<CustomShortcuts>> {
     CUSTOM.with(|custom| custom.borrow().clone())
 }
 
+/// Each command's own keys, from every table, as [`commands`] lists them,
+/// read once.
+fn own_keys_of(command: &str) -> Vec<String> {
+    thread_local! {
+        static OWN: OnceCell<HashMap<String, Vec<String>>> = const { OnceCell::new() };
+    }
+    OWN.with(|own| {
+        own.get_or_init(|| {
+            let mut keys: HashMap<String, Vec<String>> = HashMap::new();
+            for binding in default_bindings() {
+                let known = keys.entry(binding.command).or_default();
+                for key in binding.keys.split('|') {
+                    if !known.iter().any(|other| same_key(other, key)) {
+                        known.push(key.to_owned());
+                    }
+                }
+            }
+            keys
+        })
+        .get(command)
+        .cloned()
+        .unwrap_or_default()
+    })
+}
+
 /// The keys of `keys` the app binds for `command`: those GTK reads as a
-/// key, and bare Backspace only for Back, which the file list alone takes
-/// (as it erases a typed prefix there first).
+/// key that [`key_allowed`] lets `command` have, so a key written by hand
+/// in `settings.json`, such as a bare letter, binds nothing. Bare
+/// Backspace stays Back's alone, which the file list takes (as it erases a
+/// typed prefix there first).
 fn usable_keys(command: &str, keys: &[String]) -> Vec<String> {
     keys.iter()
-        .filter(|key| gtk::accelerator_parse(key.as_str()).is_some())
+        .filter(|key| {
+            gtk::accelerator_parse(key.as_str())
+                .is_some_and(|(key, modifiers)| key_allowed(command, key, modifiers).is_ok())
+        })
         .filter(|key| command == "win.back" || !is_bare_backspace(key))
         .cloned()
         .collect()
@@ -171,12 +202,16 @@ fn is_bare_backspace(key: &str) -> bool {
 }
 
 /// The keys the user gave `command` in `custom`, when it has some there;
-/// a fixed command keeps its own.
+/// a fixed command keeps its own. Only a list left empty on purpose clears
+/// the command's keys: when none of the keys stored can be used, the
+/// command keeps its own.
 fn custom_keys_in(custom: Option<&CustomShortcuts>, command: &str) -> Option<Vec<String>> {
     if is_fixed_command(command) {
         return None;
     }
-    custom?.get(command).map(|keys| usable_keys(command, keys))
+    let stored = custom?.get(command)?;
+    let usable = usable_keys(command, stored);
+    (stored.is_empty() || !usable.is_empty()).then_some(usable)
 }
 
 /// The custom keys of `command` working now, if it has any.
@@ -216,7 +251,7 @@ pub(crate) fn table_keys<T>(entries: impl IntoIterator<Item = (T, String, String
                 given.push(command);
                 // The file list alone takes Backspace ([`usable_keys`]).
                 let keys: Vec<String> = keys.into_iter().filter(|key| !is_bare_backspace(key)).collect();
-                (keys.join("|"), true)
+                (installed_forms(&keys).join("|"), true)
             }
             None => (defaults, false),
         };
@@ -361,6 +396,8 @@ pub(crate) enum Refusal {
     NeedsModifier,
     /// A key another command has, named by its label.
     Taken(String),
+    /// A key text fields use to edit text, such as Ctrl+C or Delete.
+    EditsText,
 }
 
 impl Refusal {
@@ -375,6 +412,10 @@ impl Refusal {
                 "Already assigned to {command}. Clear that shortcut first.",
                 &[("command", command)],
             ),
+            Refusal::EditsText => {
+                ox_core::i18n::gettext_static("Text fields use this key to edit text. Choose another key.")
+                    .to_owned()
+            }
         }
     }
 }
@@ -408,18 +449,86 @@ fn works_alone(key: gdk::Key) -> bool {
 }
 
 /// The keys the window takes where the keyboard is, with no binding, that
-/// no command may have: Ctrl+Spacebar and Ctrl with an arrow, which move
-/// and select in the file list, with their names.
-fn keys_taken_by_lists() -> Vec<(&'static str, &'static str)> {
+/// no command may have, with their names: Ctrl+Spacebar and Ctrl with an
+/// arrow, which move and select in the file list, and Alt+Spacebar, which
+/// opens the window menu.
+fn reserved_keys() -> Vec<(&'static str, &'static str)> {
     let select = ox_core::i18n::gettext_static("Select or clear the item the keyboard is on");
     let move_to = ox_core::i18n::gettext_static("Move to an item without selecting it");
+    let window_menu = ox_core::i18n::gettext_static("Window menu");
     vec![
         ("<Control>space", select),
         ("<Control>Left", move_to),
         ("<Control>Right", move_to),
         ("<Control>Up", move_to),
         ("<Control>Down", move_to),
+        ("<Alt>space", window_menu),
     ]
+}
+
+/// Whether `key` with `modifiers` edits text in a text field (the address
+/// bar, the search box, a name being renamed): Delete, Backspace and
+/// Insert with or without Ctrl and Shift, Ctrl or Shift with an arrow,
+/// Home or End, and Ctrl with A, C, V, X, Y or Z (Ctrl+Shift+Z too).
+fn edits_text(key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
+    let others = gdk::ModifierType::ALT_MASK
+        | gdk::ModifierType::SUPER_MASK
+        | gdk::ModifierType::META_MASK
+        | gdk::ModifierType::HYPER_MASK;
+    if modifiers.intersects(others) {
+        return false;
+    }
+    let ctrl = modifiers.contains(gdk::ModifierType::CONTROL_MASK);
+    let shift = modifiers.contains(gdk::ModifierType::SHIFT_MASK);
+    match key.to_lower() {
+        gdk::Key::Delete
+        | gdk::Key::KP_Delete
+        | gdk::Key::BackSpace
+        | gdk::Key::Insert
+        | gdk::Key::KP_Insert => true,
+        gdk::Key::Left
+        | gdk::Key::Right
+        | gdk::Key::Up
+        | gdk::Key::Down
+        | gdk::Key::Home
+        | gdk::Key::End
+        | gdk::Key::KP_Left
+        | gdk::Key::KP_Right
+        | gdk::Key::KP_Up
+        | gdk::Key::KP_Down
+        | gdk::Key::KP_Home
+        | gdk::Key::KP_End => ctrl || shift,
+        gdk::Key::a | gdk::Key::c | gdk::Key::v | gdk::Key::x | gdk::Key::y => ctrl && !shift,
+        gdk::Key::z => ctrl,
+        _ => false,
+    }
+}
+
+/// Whether `command` may have `key` with `modifiers` at all, whoever else
+/// has it: a key that types or moves needs Ctrl, Alt or Super (F1 to F12,
+/// Delete, Insert and Backspace work alone), a key text fields edit with
+/// is the commands' own that have it, and the keys of
+/// [`reserved_keys`] are no command's. A command's own key is always its
+/// own again.
+fn key_allowed(command: &str, key: gdk::Key, modifiers: gdk::ModifierType) -> Result<(), Refusal> {
+    let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
+    let accelerator = gtk::accelerator_name(key.to_lower(), modifiers).to_string();
+    if own_keys_of(command).iter().any(|own| same_key(own, &accelerator)) {
+        return Ok(());
+    }
+    if !modifiers.intersects(shortcut_modifiers()) && !works_alone(key) {
+        return Err(Refusal::NeedsModifier);
+    }
+    if let Some((_, label)) = reserved_keys()
+        .into_iter()
+        .find(|(reserved, _)| same_key(reserved, &accelerator))
+    {
+        return Err(Refusal::Taken(label.to_owned()));
+    }
+    if edits_text(key, modifiers) {
+        return Err(Refusal::EditsText);
+    }
+    Ok(())
 }
 
 /// The modifiers that make a key a shortcut.
@@ -432,10 +541,8 @@ fn shortcut_modifiers() -> gdk::ModifierType {
 }
 
 /// `key` with `modifiers` as `customShortcuts` stores it, when `command`
-/// may have it with the custom keys `custom`: a key that types or moves
-/// needs Ctrl, Alt or Super (F1 to F12, Delete, Insert and Backspace work
-/// alone), and no other command may have it, nor the file list's own
-/// keys.
+/// may have it with the custom keys `custom`: [`key_allowed`] lets it, and
+/// no other command has it.
 pub(crate) fn check_key(
     command: &str,
     key: gdk::Key,
@@ -443,35 +550,100 @@ pub(crate) fn check_key(
     custom: Option<&CustomShortcuts>,
 ) -> Result<String, Refusal> {
     let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
-    if !modifiers.intersects(shortcut_modifiers()) && !works_alone(key) {
-        return Err(Refusal::NeedsModifier);
-    }
+    key_allowed(command, key, modifiers)?;
     let accelerator = gtk::accelerator_name(key.to_lower(), modifiers).to_string();
-    for (taken, label) in keys_taken_by_lists() {
-        if same_key(taken, &accelerator) {
-            return Err(Refusal::Taken(label.to_owned()));
-        }
-    }
-    for other in commands().iter().filter(|other| other.name != command) {
-        if keys_with(other, custom)
-            .iter()
-            .any(|key| same_key(key, &accelerator))
-        {
-            return Err(Refusal::Taken(other.label.clone()));
-        }
-    }
-    Ok(accelerator)
+    taken_by_another(command, std::slice::from_ref(&accelerator), custom).map_or(Ok(accelerator), Err)
+}
+
+/// Why `command` may not have `keys` back while the other commands have
+/// the keys `custom` gives them: the first other command that has one.
+pub(crate) fn taken_by_another(
+    command: &str,
+    keys: &[String],
+    custom: Option<&CustomShortcuts>,
+) -> Option<Refusal> {
+    commands()
+        .into_iter()
+        .filter(|other| other.name != command)
+        .find(|other| {
+            keys_with(other, custom)
+                .iter()
+                .any(|theirs| keys.iter().any(|key| same_key(key, theirs)))
+        })
+        .map(|other| Refusal::Taken(other.label))
+}
+
+/// Why resetting `command` to its own keys would give a key to two
+/// commands, with the custom keys `custom` (which still hold `command`'s).
+pub(crate) fn reset_conflict(command: &ShortcutCommand, custom: &CustomShortcuts) -> Option<Refusal> {
+    let mut others = custom.clone();
+    others.remove(&command.name);
+    taken_by_another(&command.name, &command.defaults, Some(&others))
 }
 
 /// The key a key press with `key` and `modifiers` is, as a shortcut reads
-/// it: a letter in lower case, and Shift+Tab as Tab, as GTK writes it.
-pub(crate) fn pressed_key(key: gdk::Key, modifiers: gdk::ModifierType) -> (gdk::Key, gdk::ModifierType) {
-    let key = if key == gdk::Key::ISO_Left_Tab {
-        gdk::Key::Tab
-    } else {
-        key.to_lower()
-    };
-    (key, modifiers & gtk::accelerator_get_default_mod_mask())
+/// it, `consumed` being the modifiers the keyboard layout used to make
+/// `key`: a letter in lower case and a digit, each with its Shift, and
+/// Shift+Tab as Tab, as GTK writes them; any other key without the
+/// modifiers that made it, so Ctrl+Shift+/ reads as Ctrl+?, as
+/// `<Primary>question` is written.
+pub(crate) fn pressed_key(
+    key: gdk::Key,
+    modifiers: gdk::ModifierType,
+    consumed: gdk::ModifierType,
+) -> (gdk::Key, gdk::ModifierType) {
+    let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
+    if key == gdk::Key::ISO_Left_Tab {
+        return (gdk::Key::Tab, modifiers);
+    }
+    let lower = key.to_lower();
+    let has_case = lower != key.to_upper();
+    let is_digit = key
+        .to_unicode()
+        .is_some_and(|character| character.is_ascii_digit());
+    if has_case || is_digit {
+        return (lower, modifiers);
+    }
+    (key, modifiers & !consumed)
+}
+
+/// The forms of `keys` a shortcut is given so each works as typed: Shift
+/// with Tab as GTK also receives it, `ISO_Left_Tab`, and Shift with a
+/// digit as the keyboard layout sends it, its shifted symbol (Shift+5 is
+/// `%` on a US layout).
+pub(crate) fn installed_forms(keys: &[String]) -> Vec<String> {
+    let display = gdk::Display::default();
+    let mut forms: Vec<String> = Vec::new();
+    for key in keys {
+        forms.push(key.clone());
+        let Some((parsed, modifiers)) = gtk::accelerator_parse(key) else {
+            continue;
+        };
+        if !modifiers.contains(gdk::ModifierType::SHIFT_MASK) {
+            continue;
+        }
+        // GTK reads Shift+Tab as either, and a press may send either.
+        if matches!(parsed, gdk::Key::Tab | gdk::Key::ISO_Left_Tab) {
+            for tab in [gdk::Key::Tab, gdk::Key::ISO_Left_Tab] {
+                let form = gtk::accelerator_name(tab, modifiers).to_string();
+                if !forms.contains(&form) {
+                    forms.push(form);
+                }
+            }
+        }
+        let digit = parsed
+            .to_unicode()
+            .and_then(|character| character.to_digit(10))
+            .and_then(|digit| usize::try_from(digit).ok());
+        if let Some(digit) = digit {
+            for name in super::view_keys::shifted_key_names(display.as_ref(), digit) {
+                if let Some(symbol) = gdk::Key::from_name(name) {
+                    forms.push(gtk::accelerator_name(symbol, modifiers).to_string());
+                }
+            }
+        }
+    }
+    forms
 }
 
 /// The shortcut a menu shows for the command `command`, whose own shortcut
@@ -484,8 +656,9 @@ pub(crate) fn menu_shortcut(command: &str, own: &'static str) -> Option<String> 
     }
 }
 
-/// Gives the application's accelerators and every window's tables the
-/// custom keys `shortcuts`, or none while `on` is false, as Settings says.
+/// Gives the application's accelerators, every window's tables and every
+/// live shortcut the custom keys `shortcuts`, or none while `on` is false,
+/// as Settings says.
 pub(crate) fn set_custom_shortcuts(app: &gtk::Application, on: bool, shortcuts: &CustomShortcuts) {
     if !set_custom(on.then_some(shortcuts)) {
         return;
@@ -496,6 +669,99 @@ pub(crate) fn set_custom_shortcuts(app: &gtk::Application, on: bool, shortcuts: 
             window.refill_shortcut_tables();
         }
     }
+    refresh_live_shortcuts();
+}
+
+/// Where a live table's keys come from.
+type KeySource = Rc<dyn Fn() -> Vec<String>>;
+
+/// Keys a sub-view's or a dialog's controller binds to one action, which
+/// follow the custom keys while the controller lives.
+struct LiveKeys {
+    controller: glib::WeakRef<gtk::ShortcutController>,
+    shortcuts: Vec<glib::WeakRef<gtk::Shortcut>>,
+    keys: KeySource,
+    action: gtk::ShortcutAction,
+}
+
+thread_local! {
+    /// The live keys of every sub-view and dialog, their controllers held
+    /// weakly: an entry goes with the widget its controller belongs to.
+    static LIVE: RefCell<Vec<LiveKeys>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Adds to `controller` one shortcut running `action` for each key `keys`
+/// gives now, and replaces them with the keys `keys` gives whenever they
+/// may have changed: the custom keys, the app's extra keys or the
+/// text-size keys ([`refresh_live_shortcuts`]). For the keys of a sub-view
+/// or a dialog, whose controllers the window's tables do not hold.
+pub(crate) fn add_live_shortcuts(
+    controller: &gtk::ShortcutController,
+    keys: impl Fn() -> Vec<String> + 'static,
+    action: &impl IsA<gtk::ShortcutAction>,
+) {
+    let action: gtk::ShortcutAction = action.clone().upcast();
+    let shortcuts = add_shortcuts_for(controller, &keys(), &action);
+    LIVE.with(|live| {
+        live.borrow_mut().push(LiveKeys {
+            controller: controller.downgrade(),
+            shortcuts,
+            keys: Rc::new(keys),
+            action,
+        });
+    });
+}
+
+/// Adds to `controller` a shortcut running `action` for each of `keys`.
+fn add_shortcuts_for(
+    controller: &gtk::ShortcutController,
+    keys: &[String],
+    action: &gtk::ShortcutAction,
+) -> Vec<glib::WeakRef<gtk::Shortcut>> {
+    keys.iter()
+        .filter_map(|key| gtk::ShortcutTrigger::parse_string(key))
+        .map(|trigger| {
+            let shortcut = gtk::Shortcut::new(Some(trigger), Some(action.clone()));
+            controller.add_shortcut(shortcut.clone());
+            shortcut.downgrade()
+        })
+        .collect()
+}
+
+/// The keys `command` has where a sub-view binds it with its own keys
+/// `own`: the user's, as they are typed, or `own`.
+pub(crate) fn command_keys(command: &str, own: &[&str]) -> Vec<String> {
+    custom_keys(command).map_or_else(
+        || own.iter().map(|key| (*key).to_owned()).collect(),
+        |custom| installed_forms(&custom),
+    )
+}
+
+/// Gives every live controller's shortcuts their keys now, and forgets
+/// the controllers gone.
+pub(crate) fn refresh_live_shortcuts() {
+    // Taken out while the keys are read, so a key source may look up the
+    // registry; put back afterwards.
+    let mut live = LIVE.with(RefCell::take);
+    live.retain(|entry| entry.controller.upgrade().is_some());
+    for entry in &mut live {
+        let Some(controller) = entry.controller.upgrade() else {
+            continue;
+        };
+        for shortcut in entry
+            .shortcuts
+            .drain(..)
+            .filter_map(|shortcut| shortcut.upgrade())
+        {
+            controller.remove_shortcut(&shortcut);
+        }
+        entry.shortcuts = add_shortcuts_for(&controller, &(entry.keys)(), &entry.action);
+    }
+    LIVE.with(|current| {
+        let mut current = current.borrow_mut();
+        live.append(&mut current);
+        *current = live;
+    });
 }
 
 /// A shortcut controller of the window and what fills it with its

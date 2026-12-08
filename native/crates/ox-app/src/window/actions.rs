@@ -604,16 +604,10 @@ pub(crate) fn follow_text_size_keys(dialog: &impl IsA<gtk::Window>) {
     shortcuts.set_propagation_phase(gtk::PropagationPhase::Capture);
     for step in Step::ALL {
         let name = WindowAction::TextSize(step).detailed_name();
-        let custom = super::shortcut_registry::custom_keys(&name);
-        let is_custom = custom.is_some();
-        for accelerator in custom.unwrap_or_else(|| step.accelerators()) {
-            let trigger = gtk::ShortcutTrigger::parse_string(&accelerator);
-            let name = name.clone();
-            let run = gtk::CallbackAction::new(move |dialog, _| {
-                // A key the setting turned off does nothing here either.
-                if !is_custom && !MAIN_PLUS_MINUS_ON.get() && Step::is_main_plus_minus(&accelerator) {
-                    return glib::Propagation::Proceed;
-                }
+        let run = gtk::CallbackAction::new(glib::clone!(
+            #[strong]
+            name,
+            move |dialog, _| {
                 let mut owner = dialog.downcast_ref::<gtk::Window>().and_then(owner_of);
                 while let Some(window) = owner {
                     if window.activate_action(&name, None).is_ok() {
@@ -622,11 +616,24 @@ pub(crate) fn follow_text_size_keys(dialog: &impl IsA<gtk::Window>) {
                     owner = owner_of(&window);
                 }
                 glib::Propagation::Stop
-            });
-            shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(run)));
-        }
+            }
+        ));
+        // The keys the step has now, which follow the custom keys and the
+        // setting of Ctrl+plus and Ctrl+minus while the dialog is open.
+        let keys = move || text_size_keys(step, &name);
+        super::shortcut_registry::add_live_shortcuts(&shortcuts, keys, &run);
     }
     dialog.as_ref().add_controller(shortcuts);
+}
+
+/// The keys of the text-size `step`, whose action is `name`: the user's,
+/// or its own, without Ctrl+plus and Ctrl+minus on the main keyboard while
+/// the setting turned them off.
+fn text_size_keys(step: Step, name: &str) -> Vec<String> {
+    super::shortcut_registry::custom_keys(name).map_or_else(
+        || step.accelerators_with(MAIN_PLUS_MINUS_ON.get()),
+        |custom| super::shortcut_registry::installed_forms(&custom),
+    )
 }
 
 /// The window `window` belongs to: its transient parent, or for a
@@ -651,7 +658,10 @@ thread_local! {
 /// on the main keyboard only when `main_plus_minus`, as Settings >
 /// Appearance > "Ctrl+plus and Ctrl+minus change text size" says.
 pub(crate) fn set_text_size_keys(app: &gtk::Application, main_plus_minus: bool) {
-    MAIN_PLUS_MINUS_ON.set(main_plus_minus);
+    let changed = MAIN_PLUS_MINUS_ON.replace(main_plus_minus) != main_plus_minus;
+    if changed {
+        super::shortcut_registry::refresh_live_shortcuts();
+    }
     let text_size: Vec<String> = Step::ALL
         .iter()
         .map(|step| WindowAction::TextSize(*step).detailed_name())
@@ -667,6 +677,7 @@ pub(crate) fn set_text_size_keys(app: &gtk::Application, main_plus_minus: bool) 
 pub(crate) fn set_extra_keys(app: &gtk::Application, on: bool) {
     super::extra_keys::set_on(on);
     apply_accelerators(app);
+    super::shortcut_registry::refresh_live_shortcuts();
 }
 
 /// Turns the command palette on or off, as Settings' "Command palette"
@@ -720,7 +731,7 @@ fn accelerator_keys(command: &str, defaults: &str) -> Vec<String> {
         return Vec::new();
     }
     if let Some(custom) = super::shortcut_registry::custom_keys(command) {
-        return custom;
+        return super::shortcut_registry::installed_forms(&custom);
     }
     let is_text_size = command.starts_with("win.text-");
     defaults

@@ -264,7 +264,8 @@ pub(crate) use progress_window::ProgressWindow;
 pub(crate) use search_box::{show_bundled_clear_icon, show_bundled_magnifier};
 pub(crate) use shortcut_registry::{
     check_key as check_shortcut_key, commands as shortcut_commands, keys_with as shortcut_keys_with,
-    labels_of as shortcut_labels, pressed_key as pressed_shortcut_key, set_custom_shortcuts, ShortcutCommand,
+    labels_of as shortcut_labels, pressed_key as pressed_shortcut_key,
+    reset_conflict as shortcut_reset_conflict, set_custom_shortcuts, ShortcutCommand,
 };
 pub(crate) use shortcuts_window::{query_matches as shortcut_query_matches, Group as ShortcutGroup};
 pub(crate) use title_bar::list_open_windows_on_click;

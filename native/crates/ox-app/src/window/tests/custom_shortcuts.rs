@@ -11,7 +11,10 @@ use ox_core::settings::CustomShortcuts;
 
 use super::file_ops_support::{is_triggered_by, shortcuts_of};
 use crate::test_support::harness::{wait_until, Fixture, TestWindow};
-use crate::window::shortcut_registry::{check_key, set_custom_shortcuts, CustomShortcutsOn, Refusal};
+use crate::window::shortcut_registry::{
+    add_live_shortcuts, check_key, command_keys, commands, custom_keys, pressed_key, reset_conflict,
+    set_custom_shortcuts, CustomShortcutsOn, Refusal,
+};
 
 /// Runs the window's capture-phase shortcut for `keyval` with
 /// `modifiers`, as GTK would before the focused widget; whether one ran.
@@ -140,4 +143,117 @@ fn a_key_another_command_has_is_refused() {
         ),
         Err(Refusal::Taken("New tab".to_owned()))
     );
+}
+
+/// A key the window menu, or text fields, use is no command's, unless it
+/// is the command's own; a key typed with the Shift that makes its symbol
+/// reads as its symbol, so Ctrl+? is Keyboard shortcuts' own; and resetting
+/// a command whose own key another command took is refused, naming it.
+///
+/// parity: CMD-043
+#[gtk::test]
+fn keys_of_the_window_menu_and_text_fields_and_resets_that_clash_are_refused() {
+    let ctrl = gdk::ModifierType::CONTROL_MASK;
+    let shift = gdk::ModifierType::SHIFT_MASK;
+    assert_eq!(
+        check_key("win.refresh", gdk::Key::space, gdk::ModifierType::ALT_MASK, None),
+        Err(Refusal::Taken("Window menu".to_owned()))
+    );
+    assert_eq!(
+        check_key("win.refresh", gdk::Key::Delete, gdk::ModifierType::empty(), None),
+        Err(Refusal::EditsText)
+    );
+    let cleared: CustomShortcuts = [("win.copy".to_owned(), Vec::new())].into();
+    assert_eq!(
+        check_key("win.refresh", gdk::Key::c, ctrl, Some(&cleared)),
+        Err(Refusal::EditsText),
+        "Ctrl+C stays the text fields' Copy"
+    );
+    assert!(
+        check_key("win.copy", gdk::Key::c, ctrl, Some(&cleared)).is_ok(),
+        "Copy's own"
+    );
+
+    let (key, modifiers) = pressed_key(gdk::Key::question, ctrl | shift, shift);
+    assert_eq!((key, modifiers), (gdk::Key::question, ctrl));
+    assert_eq!(
+        check_key("win.refresh", key, modifiers, None),
+        Err(Refusal::Taken("Keyboard shortcuts".to_owned()))
+    );
+    assert_eq!(
+        pressed_key(gdk::Key::N, ctrl | shift, shift),
+        (gdk::Key::n, ctrl | shift)
+    );
+    assert_eq!(
+        pressed_key(gdk::Key::ISO_Left_Tab, ctrl | shift, shift),
+        (gdk::Key::Tab, ctrl | shift)
+    );
+
+    let taken: CustomShortcuts = [
+        ("win.new-tab".to_owned(), Vec::new()),
+        ("win.refresh".to_owned(), vec!["<Control>t".to_owned()]),
+    ]
+    .into();
+    let new_tab = commands()
+        .into_iter()
+        .find(|command| command.name == "win.new-tab")
+        .expect("New tab is listed");
+    assert_eq!(
+        reset_conflict(&new_tab, &taken),
+        Some(Refusal::Taken("Refresh".to_owned()))
+    );
+    let free: CustomShortcuts = [("win.new-tab".to_owned(), Vec::new())].into();
+    assert_eq!(reset_conflict(&new_tab, &free), None);
+}
+
+/// A key written by hand in the settings file that the dialog would
+/// refuse binds nothing, and the command keeps its own; an empty list
+/// clears them. A sub-view's or a dialog's shortcut follows the custom
+/// keys while it is open.
+///
+/// parity: CMD-043
+#[gtk::test]
+fn hand_written_keys_are_checked_and_live_shortcuts_follow_the_custom_keys() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let app = test.window.application().expect("the window's application");
+    let ctrl = gdk::ModifierType::CONTROL_MASK;
+    let action = gtk::CallbackAction::new(|_, _| gtk::glib::Propagation::Stop);
+    let controller = gtk::ShortcutController::new();
+    add_live_shortcuts(
+        &controller,
+        || command_keys("win.close-tab", &["<Primary>w"]),
+        &action,
+    );
+    let fires = |keyval, modifiers| {
+        controller
+            .iter::<gtk::glib::Object>()
+            .filter_map(Result::ok)
+            .filter_map(|shortcut| shortcut.downcast::<gtk::Shortcut>().ok())
+            .any(|shortcut| {
+                shortcut
+                    .trigger()
+                    .is_some_and(|trigger| is_triggered_by(&trigger, keyval, modifiers))
+            })
+    };
+    assert!(fires(gdk::Key::w, ctrl));
+
+    let custom = CustomShortcutsOn::new(
+        &app,
+        &[
+            ("win.refresh", &["a"]),
+            ("win.help", &[]),
+            ("win.close-tab", &["<Control><Shift>Tab"]),
+        ],
+    );
+    assert_eq!(custom_keys("win.refresh"), None, "a bare letter binds nothing");
+    assert!(app.accels_for_action("win.refresh").iter().any(|key| key == "F5"));
+    assert_eq!(custom_keys("win.help"), Some(Vec::new()));
+    assert!(app.accels_for_action("win.help").is_empty());
+    assert!(!fires(gdk::Key::w, ctrl), "the open tab menu's Ctrl+W follows");
+    let ctrl_shift = ctrl | gdk::ModifierType::SHIFT_MASK;
+    assert!(fires(gdk::Key::Tab, ctrl_shift));
+
+    drop(custom);
+    assert!(fires(gdk::Key::w, ctrl));
 }
