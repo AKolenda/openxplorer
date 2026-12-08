@@ -241,6 +241,15 @@ pub(crate) fn is_fixed_command(command: &str) -> bool {
 /// whether or not Settings keeps the app's extra keys. An entry left
 /// without keys is left out.
 pub(crate) fn table_keys<T>(entries: impl IntoIterator<Item = (T, String, String)>) -> Vec<TableKeys<T>> {
+    table_keys_as(entries, true)
+}
+
+/// [`table_keys`], with each custom key in every form GTK may send it
+/// when `installed` ([`installed_forms`]), or as the user gave it, to show.
+fn table_keys_as<T>(
+    entries: impl IntoIterator<Item = (T, String, String)>,
+    installed: bool,
+) -> Vec<TableKeys<T>> {
     let custom = custom_now();
     let mut given: Vec<String> = Vec::new();
     let mut table = Vec::new();
@@ -251,7 +260,8 @@ pub(crate) fn table_keys<T>(entries: impl IntoIterator<Item = (T, String, String
                 given.push(command);
                 // The file list alone takes Backspace ([`usable_keys`]).
                 let keys: Vec<String> = keys.into_iter().filter(|key| !is_bare_backspace(key)).collect();
-                (installed_forms(&keys).join("|"), true)
+                let keys = if installed { installed_forms(&keys) } else { keys };
+                (keys.join("|"), true)
             }
             None => (defaults, false),
         };
@@ -284,14 +294,15 @@ pub(crate) fn file_list_keeps(command: &str, key: &str) -> bool {
 }
 
 /// Every binding of the window's tables, not the application's
-/// accelerators, with the keys it binds now and whether they are the
-/// user's, for the keyboard shortcuts window and the command palette.
+/// accelerators, with the keys it binds now, the user's as they gave them,
+/// and whether they are the user's, for the keyboard shortcuts window and
+/// the command palette.
 pub(crate) fn table_bindings() -> Vec<(String, String, bool)> {
     let entries = default_bindings()
         .into_iter()
         .filter(|binding| binding.table != Table::Accelerators)
         .map(|binding| (binding.command.clone(), binding.command, binding.keys));
-    table_keys(entries)
+    table_keys_as(entries, false)
         .into_iter()
         .map(|TableKeys { entry, keys, custom }| (entry, keys, custom))
         .collect()
@@ -702,14 +713,24 @@ pub(crate) fn add_live_shortcuts(
 ) {
     let action: gtk::ShortcutAction = action.clone().upcast();
     let shortcuts = add_shortcuts_for(controller, &keys(), &action);
-    LIVE.with(|live| {
-        live.borrow_mut().push(LiveKeys {
+    let gone = LIVE.with(|live| {
+        let mut live = live.borrow_mut();
+        // The entries of controllers gone with their widgets, taken out
+        // here and dropped below, outside the borrow: dropping an action
+        // lets go of what its closure owns.
+        let (gone, kept): (Vec<LiveKeys>, Vec<LiveKeys>) = std::mem::take(&mut *live)
+            .into_iter()
+            .partition(|entry| entry.controller.upgrade().is_none());
+        *live = kept;
+        live.push(LiveKeys {
             controller: controller.downgrade(),
             shortcuts,
             keys: Rc::new(keys),
             action,
         });
+        gone
     });
+    drop(gone);
 }
 
 /// Adds to `controller` a shortcut running `action` for each of `keys`.
@@ -743,6 +764,7 @@ pub(crate) fn refresh_live_shortcuts() {
     // Taken out while the keys are read, so a key source may look up the
     // registry; put back afterwards.
     let mut live = LIVE.with(RefCell::take);
+    // Dropped here, while LIVE is taken out and not borrowed.
     live.retain(|entry| entry.controller.upgrade().is_some());
     for entry in &mut live {
         let Some(controller) = entry.controller.upgrade() else {
@@ -808,6 +830,13 @@ impl BrowserWindow {
             fill(&controller);
         }
     }
+}
+
+/// How many sub-views' and dialogs' live keys the registry holds, for
+/// tests.
+#[cfg(test)]
+pub(super) fn live_entries() -> usize {
+    LIVE.with(|live| live.borrow().len())
 }
 
 /// Uses the custom keys `shortcuts` until dropped, for tests.

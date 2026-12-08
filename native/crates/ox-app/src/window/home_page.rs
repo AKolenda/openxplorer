@@ -1325,9 +1325,13 @@ fn connect_item_keys(flow: &gtk::FlowBox, items: &Rc<Vec<Item>>) {
         let trigger = gtk::ShortcutTrigger::parse_string(key);
         shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(menu)));
     }
+    // Held weakly: the registry keeps this action while the view lives,
+    // and the Menu key's own actions keep `items` as long as the view.
     let properties = gtk::CallbackAction::new(glib::clone!(
-        #[strong]
+        #[weak]
         items,
+        #[upgrade_or]
+        glib::Propagation::Proceed,
         move |flow, _| {
             let Some(item) = flow
                 .downcast_ref::<gtk::FlowBox>()
@@ -1344,9 +1348,13 @@ fn connect_item_keys(flow: &gtk::FlowBox, items: &Rc<Vec<Item>>) {
     super::shortcut_registry::add_live_shortcuts(&shortcuts, keys, &properties);
     // Ctrl+Shift+C copies the item's path, as its menu's Copy as path
     // says, as in Windows 11's Home.
+    // Held weakly: the registry keeps this action while the view lives,
+    // and the Menu key's own actions keep `items` as long as the view.
     let copy_path = gtk::CallbackAction::new(glib::clone!(
-        #[strong]
+        #[weak]
         items,
+        #[upgrade_or]
+        glib::Propagation::Proceed,
         move |flow, _| {
             let Some(item) = flow
                 .downcast_ref::<gtk::FlowBox>()
@@ -1418,9 +1426,12 @@ fn add_item_shortcut(
     keys: ItemKeys,
     run: impl Fn(&Item) -> bool + 'static,
 ) {
+    // Held weakly, as Alt+Enter's action is.
     let action = gtk::CallbackAction::new(glib::clone!(
-        #[strong]
+        #[weak]
         items,
+        #[upgrade_or]
+        glib::Propagation::Proceed,
         move |flow, _| {
             let ran = flow
                 .downcast_ref::<gtk::FlowBox>()

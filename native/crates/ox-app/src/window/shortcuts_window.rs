@@ -261,11 +261,14 @@ fn key_label(key: gdk::Key, modifiers: gdk::ModifierType) -> String {
 }
 
 /// The modifiers in the order Windows writes them.
-const WINDOWS_MODIFIER_ORDER: [gdk::ModifierType; 4] = [
+const WINDOWS_MODIFIER_ORDER: [gdk::ModifierType; 6] = [
     gdk::ModifierType::CONTROL_MASK,
     gdk::ModifierType::ALT_MASK,
     gdk::ModifierType::SHIFT_MASK,
     gdk::ModifierType::SUPER_MASK,
+    // Keys a user may give a command, which Windows has no names for.
+    gdk::ModifierType::META_MASK,
+    gdk::ModifierType::HYPER_MASK,
 ];
 
 /// A key's name where Microsoft's list names it otherwise than GTK
@@ -426,7 +429,18 @@ fn mouse_keys() -> [(Group, &'static str, String); 5] {
 pub(super) fn bindings(app: &gtk::Application) -> Vec<(String, String)> {
     let mut bindings: Vec<(String, String)> = Vec::new();
     for name in app.list_action_descriptions() {
-        for keys in app.accels_for_action(&name) {
+        let accelerators = app.accels_for_action(&name);
+        if accelerators.is_empty() {
+            continue;
+        }
+        // The user's keys as they gave them, not the forms the
+        // accelerator was also given so each works as typed
+        // ([`super::shortcut_registry::installed_forms`]).
+        if let Some(custom) = super::shortcut_registry::custom_keys(&name) {
+            bindings.extend(custom.into_iter().map(|keys| (name.to_string(), keys)));
+            continue;
+        }
+        for keys in accelerators {
             bindings.push((name.to_string(), keys.to_string()));
         }
     }

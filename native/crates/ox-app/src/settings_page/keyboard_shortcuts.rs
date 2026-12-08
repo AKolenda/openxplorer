@@ -342,8 +342,7 @@ fn capture_key(page: &SettingsPage, command: &ShortcutCommand) {
             match crate::window::check_shortcut_key(&command.name, key, modifiers, Some(&custom)) {
                 Ok(accelerator) => {
                     let own = command.defaults.len() == 1
-                        && crate::window::shortcut_labels(&command.defaults)
-                            == crate::window::shortcut_labels(std::slice::from_ref(&accelerator));
+                        && crate::window::same_shortcut_key(&command.defaults[0], &accelerator);
                     if own {
                         custom.remove(&command.name);
                     } else {

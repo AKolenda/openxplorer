@@ -12,8 +12,8 @@ use ox_core::settings::CustomShortcuts;
 use super::file_ops_support::{is_triggered_by, shortcuts_of};
 use crate::test_support::harness::{wait_until, Fixture, TestWindow};
 use crate::window::shortcut_registry::{
-    add_live_shortcuts, check_key, command_keys, commands, custom_keys, pressed_key, reset_conflict,
-    set_custom_shortcuts, CustomShortcutsOn, Refusal,
+    add_live_shortcuts, check_key, command_keys, commands, custom_keys, live_entries, pressed_key,
+    reset_conflict, set_custom_shortcuts, CustomShortcutsOn, Refusal,
 };
 
 /// Runs the window's capture-phase shortcut for `keyval` with
@@ -256,4 +256,45 @@ fn hand_written_keys_are_checked_and_live_shortcuts_follow_the_custom_keys() {
 
     drop(custom);
     assert!(fires(gdk::Key::w, ctrl));
+}
+
+/// A key with Hyper or Meta reads with it; a command given Ctrl+Shift+5
+/// is listed with that key alone, not the shifted symbol it is also given
+/// so it works as typed; and the live keys of a view that is gone are
+/// let go of when the next view adds its own.
+///
+/// parity: CMD-043
+#[gtk::test]
+fn keys_read_as_given_and_gone_views_are_let_go_of() {
+    let hyper = crate::window::shortcuts_window::key_labels(["<Hyper>a"]);
+    assert_ne!(hyper, ["A".to_owned()], "{hyper:?}");
+    assert!(!crate::window::same_shortcut_key("<Hyper>F1", "F1"));
+
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let app = test.window.application().expect("the window's application");
+    let custom = CustomShortcutsOn::new(&app, &[("win.refresh", &["<Control><Shift>5"])]);
+    let (rows, _) = test.window.shortcut_rows();
+    let refresh = rows
+        .iter()
+        .find(|row| row.label == "Refresh")
+        .expect("Refresh is listed");
+    assert_eq!(refresh.keys, ["Ctrl+Shift+5"]);
+    drop(custom);
+
+    let action = gtk::CallbackAction::new(|_, _| gtk::glib::Propagation::Stop);
+    let add_gone_view = || {
+        let controller = gtk::ShortcutController::new();
+        add_live_shortcuts(&controller, || vec!["F12".to_owned()], &action);
+    };
+    add_gone_view();
+    let before = live_entries();
+    for _ in 0..10 {
+        add_gone_view();
+    }
+    assert!(
+        live_entries() <= before,
+        "{} entries after {before}",
+        live_entries()
+    );
 }
