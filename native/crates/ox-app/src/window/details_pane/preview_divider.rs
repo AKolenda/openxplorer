@@ -120,9 +120,11 @@ impl DetailsPane {
             move |gesture, presses, _, _| {
                 if presses == 2 {
                     gesture.set_state(gtk::EventSequenceState::Claimed);
-                    // The second press began a drag too: a few pixels'
-                    // shake must not give the preview a height again.
+                    // The second press begins a drag too, before or after
+                    // this: a few pixels' shake must not give the preview
+                    // a height again.
                     let imp = pane.imp();
+                    imp.resetting_preview.set(true);
                     imp.divider_drag.set(None);
                     imp.preview_handle.remove_css_class("dragging");
                     pane.reset_preview_height();
@@ -187,6 +189,9 @@ impl DetailsPane {
             move |gesture, x, y| {
                 gesture.set_state(gtk::EventSequenceState::Claimed);
                 let imp = pane.imp();
+                if imp.resetting_preview.get() {
+                    return;
+                }
                 // Where the drag started in the pane, which does not move
                 // as the divider does.
                 let start = pane.pane_y(x, y).unwrap_or_default();
@@ -228,6 +233,7 @@ impl DetailsPane {
                     None,
                     move |_| {
                         let imp = pane.imp();
+                        imp.resetting_preview.set(false);
                         imp.preview_handle.remove_css_class("dragging");
                         // A click that moved nothing keeps the height the
                         // content needs, and saves nothing.

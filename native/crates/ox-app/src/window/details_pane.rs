@@ -154,6 +154,9 @@ mod imp {
         /// While the divider is dragged: where in the pane the drag began
         /// and the preview's height then.
         pub(super) divider_drag: Cell<Option<(f64, i32)>>,
+        /// The press under way is a double-click's second, which returned
+        /// the preview to its content's height: its drag moves nothing.
+        pub(super) resetting_preview: Cell<bool>,
         /// The wait before a height the keys moved to is saved.
         pub(super) preview_height_save: RefCell<Option<glib::SourceId>>,
         /// The wait before the preview is fitted to a new pane height.
