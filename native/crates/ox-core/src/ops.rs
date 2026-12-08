@@ -64,7 +64,7 @@
 //! | `undo` | What reverses each operation, and what reverses a reversal |
 //! | `journal` | The Undo and Redo stacks |
 //! | `undo_apply` | Carrying out an Undo or a Redo |
-//! | `unfinished` | Marks of running copies, and what a crashed run left |
+//! | `unfinished` | Marks of running copies, what a crashed run left, and the question about resuming it |
 //! | `tab_transfer` | Moving a tab to another window |
 //! | `organizer` | The file organizer's rules, preview and run, with one Undo |
 //!
@@ -174,4 +174,8 @@ pub use templates::{
 };
 pub use undo::{MovedItem, Operation, RenamedPair, UndoRecord};
 pub use undo_apply::{removed_by_undo, reverse, reverse_deleting, undo, Reversal};
-pub use unfinished::{leftovers_message, UnfinishedMark, UnfinishedMarks, UNFINISHED_TITLE};
+pub use unfinished::{
+    clean_up_resumed, collect_unfinished_transfers, discard_unfinished, forget_unfinished, items_to_resume,
+    leftovers_message, unfinished_transfer_message, UnfinishedMark, UnfinishedMarks, UNFINISHED_MOVE_NOTE,
+    UNFINISHED_TITLE, UNFINISHED_TRANSFER_TITLE,
+};

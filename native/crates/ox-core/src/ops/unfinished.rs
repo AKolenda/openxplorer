@@ -13,6 +13,12 @@
 //! searched for the engine's private staging and backup items, and the
 //! user is told where they are. Nothing is deleted, because the staging
 //! item of an interrupted move may hold the only copy.
+//!
+//! A copy or move also keeps a transfer journal
+//! ([`crate::transfer::JournalFolder`]): the first window then offers to
+//! resume a run that never finished ("Unfinished file operation"), and
+//! this report leaves out the staging the journal names, which that
+//! question covers.
 
 use std::fs;
 use std::io::{self, Read, Write};
@@ -23,7 +29,10 @@ use gio::prelude::*;
 use super::context::on_worker;
 use super::error::OpsError;
 use crate::random::random_hex;
-use crate::transfer::{is_own_backup_name, is_own_staging_name};
+use crate::transfer::{
+    is_own_backup_name, is_own_staging_name, JournalFolder, ResumePoint, TransferError, TransferMode,
+    UnfinishedTransfer,
+};
 
 /// The random bytes that keep two marks apart.
 const MARK_BYTES: usize = 16;
@@ -96,6 +105,26 @@ impl UnfinishedMarks {
         on_worker(move || Ok(marks.collect_leftovers_blocking())).await
     }
 
+    /// [`Self::collect_leftovers`] without the staging items in
+    /// `journalled`, which the question about an unfinished copy covers.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::collect_leftovers`].
+    pub async fn collect_leftovers_besides(&self, journalled: Vec<String>) -> Result<Vec<String>, OpsError> {
+        let marks = self.clone();
+        on_worker(move || {
+            let journalled: Vec<gio::File> = journalled.iter().map(|uri| gio::File::for_uri(uri)).collect();
+            let mut leftovers = marks.collect_leftovers_blocking();
+            leftovers.retain(|uri| {
+                let item = gio::File::for_uri(uri);
+                !journalled.iter().any(|staging| staging.equal(&item))
+            });
+            Ok(leftovers)
+        })
+        .await
+    }
+
     /// [`Self::collect_leftovers`] on the calling thread.
     fn collect_leftovers_blocking(&self) -> Vec<String> {
         let Ok(entries) = fs::read_dir(&self.folder) else {
@@ -126,6 +155,162 @@ impl UnfinishedMarks {
         leftovers
     }
 }
+
+/// The journals of copies and moves that never finished, each claimed
+/// until it is dropped ([`JournalFolder::collect`]).
+///
+/// # Errors
+///
+/// Only when the worker stops; unreadable journals are skipped.
+pub async fn collect_unfinished_transfers(
+    folder: JournalFolder,
+) -> Result<Vec<UnfinishedTransfer>, OpsError> {
+    on_worker(move || Ok(folder.collect())).await
+}
+
+/// Of `uris`, the items a resumed `mode` run still has to copy or move: a
+/// move leaves out the items that are gone, which it moved before the
+/// journal could record it; a copy keeps them all, so a missing one is
+/// reported.
+///
+/// # Errors
+///
+/// Only when the worker stops.
+pub async fn items_to_resume(mode: TransferMode, uris: Vec<String>) -> Result<Vec<String>, OpsError> {
+    if mode != TransferMode::Move {
+        return Ok(uris);
+    }
+    on_worker(move || {
+        Ok(uris
+            .into_iter()
+            .filter(|uri| {
+                let item = gio::File::for_uri(uri);
+                let query = item.query_info(
+                    gio::FILE_ATTRIBUTE_STANDARD_TYPE,
+                    gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+                    gio::Cancellable::NONE,
+                );
+                !query.is_err_and(|error| error.matches(gio::IOErrorEnum::NotFound))
+            })
+            .collect())
+    })
+    .await
+}
+
+/// "Discard staging": removes the staging `transfer` names, only while it
+/// is still the engine's own, then its journal
+/// ([`UnfinishedTransfer::discard_staging`]).
+///
+/// # Errors
+///
+/// For a move, and when the staging cannot be removed; the journal is
+/// then kept for the next start.
+pub async fn discard_unfinished(transfer: UnfinishedTransfer) -> Result<(), OpsError> {
+    on_worker(move || transfer.discard_staging().map_err(OpsError::from)).await
+}
+
+/// Removes the journal of `transfer` without touching anything it names.
+pub async fn forget_unfinished(transfer: UnfinishedTransfer) {
+    let _ = on_worker(move || {
+        transfer.forget();
+        Ok(())
+    })
+    .await;
+}
+
+/// Once a resumed run ended: removes the interrupted item's staging when
+/// the run did not take it over ([`ResumePoint::clean_up`]).
+///
+/// # Errors
+///
+/// What to tell the user about staging that was kept, with its location.
+pub async fn clean_up_resumed(point: ResumePoint) -> Result<(), String> {
+    let mode = point.mode();
+    let cleaned = on_worker(move || Ok(point.clean_up())).await;
+    match cleaned {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err((uri, error))) => Err(kept_staging_message(mode, &uri, &error)),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// What to tell the user about the staging `uri` a resumed `mode` run
+/// kept, for `error`: a move's staging whose original is gone is kept on
+/// purpose; any other was not removed for the reason `error` gives.
+fn kept_staging_message(mode: TransferMode, uri: &str, error: &TransferError) -> String {
+    let file = gio::File::for_uri(uri);
+    let shown = file
+        .path()
+        .map_or_else(|| uri.to_owned(), |path| path.display().to_string());
+    let kept_on_purpose = matches!(error, TransferError::RecoveryRequired(_));
+    let message = match mode {
+        TransferMode::Move if kept_on_purpose => {
+            crate::i18n::message_id("The interrupted move left an incomplete staging folder at {location}. Inspect it before removing it.")
+        }
+        TransferMode::Move => {
+            crate::i18n::message_id("The interrupted move left an incomplete staging folder at {location}, and it could not be removed. {error}")
+        }
+        _ => crate::i18n::message_id("The interrupted copy left an incomplete staging folder at {location}, and it could not be removed. {error}"),
+    };
+    crate::i18n::format_message(
+        crate::i18n::gettext_static(message),
+        &[("location", &shown), ("error", &error.to_string())],
+    )
+}
+
+/// The title of the question about a copy or move that never finished.
+pub const UNFINISHED_TRANSFER_TITLE: &str = crate::i18n::message_id("Unfinished file operation");
+
+/// What the question says about `transfer`, whose destination folder is
+/// called `folder`, such as that the app stopped while copying 12 items
+/// to Backup (1.4 GB of 3.2 GB copied).
+pub fn unfinished_transfer_message(transfer: &UnfinishedTransfer, folder: &str) -> String {
+    let count = u64::try_from(transfer.item_count()).unwrap_or(u64::MAX);
+    let pattern = match transfer.mode() {
+        TransferMode::Move => crate::i18n::ngettext(
+            "OpenXplorer stopped while moving {count} item to {folder}",
+            "OpenXplorer stopped while moving {count} items to {folder}",
+            count,
+        ),
+        _ => crate::i18n::ngettext(
+            "OpenXplorer stopped while copying {count} item to {folder}",
+            "OpenXplorer stopped while copying {count} items to {folder}",
+            count,
+        ),
+    };
+    let sentence = crate::i18n::format_message(
+        &pattern,
+        &[("count", &crate::format::group_digits(count)), ("folder", folder)],
+    );
+    let copied = transfer.copied_bytes();
+    let progress = match transfer.total_bytes() {
+        Some(total) if total > 0 => Some(crate::i18n::format_message(
+            "{copied} of {total} copied",
+            &[
+                ("copied", &crate::format::pretty_bytes(copied.min(total))),
+                ("total", &crate::format::pretty_bytes(total)),
+            ],
+        )),
+        _ if copied > 0 => Some(crate::i18n::format_message(
+            "{copied} copied",
+            &[("copied", &crate::format::pretty_bytes(copied))],
+        )),
+        _ => None,
+    };
+    match progress {
+        Some(progress) => crate::i18n::format_message(
+            "{sentence} ({progress}).",
+            &[("sentence", &sentence), ("progress", &progress)],
+        ),
+        None => crate::i18n::format_message("{sentence}.", &[("sentence", &sentence)]),
+    }
+}
+
+/// The note under the question about an interrupted move, whose staging
+/// is never discarded.
+pub const UNFINISHED_MOVE_NOTE: &str = crate::i18n::message_id(
+    "Discard staging is not available after an interrupted move: its staging may hold the only copy of an item. Inspect the folder instead.",
+);
 
 /// The title of the dialog that reports leftovers.
 pub const UNFINISHED_TITLE: &str = crate::i18n::message_id("File operations did not finish");

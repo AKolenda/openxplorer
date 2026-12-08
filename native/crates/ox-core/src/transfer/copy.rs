@@ -36,6 +36,10 @@
 //!   copied several at a time by a [`FilePool`]; everything else, and
 //!   every question, report and check above, stays on this thread in the
 //!   folder's order ([`super::parallel`]).
+//! - A big regular file copied as the item itself is checkpointed in the
+//!   transfer journal while it is copied, and a resumed run continues it
+//!   from its checkpoint where everything still matches
+//!   ([`copy_resumed`]); else it is copied again from its start.
 
 use std::ffi::OsString;
 
@@ -44,6 +48,7 @@ use super::engine::{Accounting, Checkpoint, SharedAccounting};
 use super::error::TransferError;
 use super::guard::{nesting_error, MAX_DEPTH};
 use super::item_failure::{EntryDecision, ItemFailures};
+use super::journal::{ResumableFile, TransferJournal};
 use super::labels::{copy_label, verify_label};
 use super::limits::StorageRules;
 use super::modes::{
@@ -57,7 +62,7 @@ use super::parallel::{FileJob, FilePool, Finished, MIN_SMALL_FILES, SMALL_FILE};
 use super::source_removal::CopiedItem;
 use super::staged_name::StagedName;
 use super::staging::clean_staging;
-use super::stream_copy::{copy_checked, FileStep};
+use super::stream_copy::{copy_checked, copy_resumed, FileStep};
 use super::types::{progress_fraction, ByteProgress, Progress, ProgressScope};
 use super::unstorable::{Fix, Unstorable};
 
@@ -96,6 +101,12 @@ pub(crate) struct Copier<'a> {
     /// How many small files of a folder are copied at once; 1 copies
     /// one file at a time.
     workers: usize,
+    /// Records the item's file and its checkpoints, when the run keeps a
+    /// transfer journal.
+    journal: Option<&'a TransferJournal>,
+    /// The checkpoint an interrupted run left for the item's file, which
+    /// the copy continues from where it can.
+    resume: Option<&'a ResumableFile>,
 }
 
 impl<'a> Copier<'a> {
@@ -123,6 +134,8 @@ impl<'a> Copier<'a> {
             entry_path: Vec::new(),
             stopped: false,
             workers: 1,
+            journal: None,
+            resume: None,
         }
     }
 
@@ -130,6 +143,21 @@ impl<'a> Copier<'a> {
     /// ([`super::parallel::copy_workers`]).
     pub(crate) fn parallel(mut self, workers: usize) -> Self {
         self.workers = workers.max(1);
+        self
+    }
+
+    /// Records the item's file, when it is a big regular file, and its
+    /// checkpoints in `journal`.
+    pub(crate) fn journaled(mut self, journal: Option<&'a TransferJournal>) -> Self {
+        self.journal = journal;
+        self
+    }
+
+    /// Continues the item's file from `resume`, the checkpoint of the
+    /// partial copy already at the target, where everything still
+    /// matches; else that copy is removed and the file copied again.
+    pub(crate) fn resuming(mut self, resume: Option<&'a ResumableFile>) -> Self {
+        self.resume = resume;
         self
     }
 
@@ -183,6 +211,12 @@ impl<'a> Copier<'a> {
         self.check_item(source, depth)?;
         // XFER-017: inspected without following a symbolic link.
         let info = source.info(Some(self.cancel))?;
+        if self.resume.is_some() && info.kind != NodeKind::File {
+            // No longer a file: the partial copy goes, and it is copied
+            // afresh.
+            self.resume = None;
+            remove_partial(target)?;
+        }
         self.copy_inspected(source, target, &info, depth)
     }
 
@@ -220,10 +254,10 @@ impl<'a> Copier<'a> {
                 // XFER-028: FAT stores files up to 4 GiB only.
                 let rules = self.unstorable.rules;
                 rules.check_file_size(&source.display_name(), info.size)?;
-                self.copy_file(source, target, Some(info))?;
+                self.copy_file(source, target, Some(info), depth)?;
             }
             // A link is copied as a link, by the backend.
-            NodeKind::Symlink => self.copy_file(source, target, None)?,
+            NodeKind::Symlink => self.copy_file(source, target, None, depth)?,
             NodeKind::Special => {
                 return Err(TransferError::failed(crate::i18n::gettext(
                     "Sockets, devices and other special files are not copied.",
@@ -720,16 +754,29 @@ impl<'a> Copier<'a> {
     /// While the user pauses, the copy waits between blocks (OPS-021). A
     /// regular file, which `regular` describes, is copied and checked as
     /// the run's copy options say; without options the backend copies it.
+    /// The item itself (`depth` 0), a big regular file, is checkpointed in
+    /// the run's journal, and continued from an interrupted run's
+    /// checkpoint where it can be.
     fn copy_file(
         &mut self,
         source: &dyn Node,
         target: &dyn Node,
         regular: Option<&NodeInfo>,
+        depth: usize,
     ) -> Result<(), TransferError> {
         let name = source.display_name();
         let cancel = self.cancel;
         let copying = self.copying;
         let speed_limit_mib = copying.options.speed_limit_mib;
+        let resume = self.resume.take().filter(|_| depth == 0 && regular.is_some());
+        let journal = self
+            .journal
+            .filter(|_| depth == 0 && target.resumes_partial_files())
+            .zip(regular);
+        if let Some((journal, info)) = journal {
+            journal.file_started(info, resume.is_some());
+        }
+        let accounting = self.accounting;
         let emit = &mut *self.emit;
         let mut report = |step: FileStep, file_started: bool| {
             cancel.wait_while_paused();
@@ -738,11 +785,32 @@ impl<'a> Copier<'a> {
                 return;
             }
             emit(file_progress(&name, step, file_started, speed_limit_mib));
+            if let (Some((journal, _)), FileStep::Writing { written, .. }) = (journal, step) {
+                // After the copy's bytes are reported: the run's count
+                // includes them. A cancellation stops the copy itself.
+                let run_written = accounting.map_or(0, |counts| Accounting::checkpoint(counts).written());
+                let _ = journal.checkpoint(target, written, run_written, cancel);
+            }
         };
         // An explicit boundary lets the engine accumulate bytes even when
         // adjacent files have the same size, and count the files. It is
         // throttled after accounting.
         report(FileStep::Writing { written: 0, total: 0 }, true);
+        if let Some(file) = resume {
+            let info = regular.unwrap_or(&file.info);
+            let resumed = copy_resumed(source, info, target, file, copying, cancel, &mut |step| {
+                report(step, false);
+            })?;
+            if resumed {
+                return Ok(());
+            }
+            remove_partial(target)?;
+            // Copied again from its start: the old checkpoint no longer
+            // describes what is in staging.
+            if let Some((journal, info)) = journal {
+                journal.file_started(info, false);
+            }
+        }
         match regular.filter(|_| copying.options.streams()) {
             Some(info) => copy_checked(source, info, target, copying, cancel, &mut |step| {
                 report(step, false);
@@ -787,5 +855,16 @@ fn file_progress(name: &str, step: FileStep, file_started: bool, speed_limit_mib
         }),
         items: None,
         name: Some(name.to_owned()),
+    }
+}
+
+/// Removes the partial copy `target` an interrupted run left in staging
+/// the engine took over, before the item is copied again from its start;
+/// nothing to do when there is none.
+fn remove_partial(target: &dyn Node) -> Result<(), TransferError> {
+    match target.info(None) {
+        Ok(_) => clean_staging(target),
+        Err(error) if error.is_not_found() => Ok(()),
+        Err(error) => Err(error),
     }
 }

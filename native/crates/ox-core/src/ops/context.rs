@@ -15,8 +15,8 @@ use std::sync::Arc;
 use super::error::OpsError;
 use crate::transfer::{
     check_write_tree, check_write_tree_reading, Cancellation, CopyOptions, FailedItem, FailureAnswer,
-    MoveByCopyingItem, Node, SourceChange, TransferEngine, TransferError, Unreadable, UnstorableAnswer,
-    UnstorableItem, WriteGuard,
+    MoveByCopyingItem, Node, ResumePoint, SourceChange, TransferEngine, TransferError, TransferJournal,
+    Unreadable, UnstorableAnswer, UnstorableItem, WriteGuard,
 };
 
 /// Locations that must never change, such as previous versions
@@ -256,6 +256,12 @@ pub struct OperationContext {
     /// Whether copied files are checked before they are published, and
     /// the copy speed limit; the default copies as Windows does.
     pub copy_options: CopyOptions,
+    /// Records what a copy or move does, so one the app never finished
+    /// can be resumed; without it nothing is recorded.
+    pub journal: Option<TransferJournal>,
+    /// The item an interrupted copy or move was copying, which this one
+    /// resumes.
+    pub resume: Option<ResumePoint>,
 }
 
 impl OperationContext {
@@ -269,6 +275,8 @@ impl OperationContext {
             item_failure: None,
             replaced_files: ReplacedFiles::default(),
             copy_options: CopyOptions::default(),
+            journal: None,
+            resume: None,
         }
     }
 
@@ -278,7 +286,9 @@ impl OperationContext {
         let mut engine = self
             .protection
             .install(engine)
-            .with_copy_options(self.copy_options);
+            .with_copy_options(self.copy_options)
+            .with_journal(self.journal.clone())
+            .with_resume(self.resume.clone());
         if let Some(asker) = self.unstorable.clone() {
             engine = engine.with_unstorable_question(move |item: &UnstorableItem| asker.ask(item));
         }
