@@ -300,7 +300,7 @@ impl Scene {
         let remaining = transfer.remaining();
         let point = transfer.resume_point();
         let destination = self.destination_uri();
-        let mut run = transfer.resume();
+        let mut run = transfer.resume(&remaining);
         run.remove_when_dropped();
         let mut engine = self
             .engine(None)

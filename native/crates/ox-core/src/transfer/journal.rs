@@ -974,6 +974,11 @@ impl ResumePoint {
         self.file.as_ref()
     }
 
+    /// Copy or move.
+    pub fn mode(&self) -> TransferMode {
+        self.mode
+    }
+
     /// Records that the resumed run took the staging over: its own
     /// cleanup removes it from now on.
     pub(crate) fn adopt(&self) {
@@ -996,6 +1001,12 @@ impl ResumePoint {
     /// The staging that could not be removed, with the reason.
     pub fn clean_up(&self) -> Result<(), (String, TransferError)> {
         if self.was_adopted() {
+            return Ok(());
+        }
+        // Gone already: the item ended before the crash, and its staging
+        // went with it.
+        let staging = GioNode::new(&self.staging);
+        if staging.info(None).is_err_and(|error| error.is_not_found()) {
             return Ok(());
         }
         if self.mode == TransferMode::Move {
@@ -1103,10 +1114,12 @@ impl UnfinishedTransfer {
         self.record.active.as_ref()?.staging.as_deref()
     }
 
-    /// Whether "Discard staging" may remove the staging: for a copy that
-    /// has one. A move's staging may hold the only copy of an item.
+    /// Whether "Discard staging" may forget the run, removing its staging
+    /// when it has one: for a copy, also one that stopped between items,
+    /// at a question, or on a device, which records no staging. A move's
+    /// staging may hold the only copy of an item.
     pub fn can_discard(&self) -> bool {
-        self.mode() == TransferMode::Copy && self.staging().is_some()
+        self.mode() == TransferMode::Copy
     }
 
     /// The point a resumed run continues the interrupted item from, when
@@ -1133,12 +1146,26 @@ impl UnfinishedTransfer {
         })
     }
 
-    /// Continues the journal for the resumed run, which leaves out the
-    /// items that ended. Until [`JournalRun::remove_when_dropped`] says
-    /// the run started, dropping it keeps the journal, so a run that could
-    /// not start (its destination is unavailable, another job holds its
-    /// files) is offered again on the next start.
-    pub fn resume(self) -> JournalRun {
+    /// Continues the journal for the resumed run of `remaining`, the items
+    /// it still copies or moves. The record of the item an interrupted
+    /// run was on goes when `remaining` leaves that item out (a move that
+    /// finished it before the crash), so the items the run copies record
+    /// their own staging and checkpoints. Until
+    /// [`JournalRun::remove_when_dropped`] says the run started, dropping
+    /// it keeps the journal, so a run that could not start (its
+    /// destination is unavailable, another job holds its files) is offered
+    /// again on the next start.
+    pub fn resume(mut self, remaining: &[String]) -> JournalRun {
+        let left: std::collections::HashSet<String> = remaining.iter().map(|uri| key(uri)).collect();
+        let active_left = self.record.active.as_ref().is_some_and(|active| {
+            usize::try_from(active.item)
+                .ok()
+                .and_then(|index| self.record.items.get(index))
+                .is_some_and(|item| left.contains(&key(item)))
+        });
+        if !active_left {
+            self.record.active = None;
+        }
         let carried = self.record.settled_bytes;
         let mut run = JournalRun::new(self.paths, self.lock, self.record, carried, self.interval);
         run.keep = true;
@@ -1201,6 +1228,97 @@ mod tests {
             .expect("the folder")
             .count();
         assert_eq!(left, 0, "a finished run leaves nothing");
+    }
+
+    /// Starts a journal of `items` into `destination`, runs `steps` on it,
+    /// then stops as a crash would; returns what the next start finds.
+    fn crashed(
+        folder: &JournalFolder,
+        mode: TransferMode,
+        destination: &str,
+        items: &[String],
+        steps: impl FnOnce(&TransferJournal),
+    ) -> UnfinishedTransfer {
+        let crashed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let run = folder.start(mode, destination, items).expect("a journal");
+            steps(&run.journal());
+            panic!("simulated crash");
+        }));
+        assert!(crashed.is_err());
+        let mut unfinished = folder.collect();
+        assert_eq!(unfinished.len(), 1, "the crashed run's journal is found");
+        unfinished.remove(0)
+    }
+
+    #[test]
+    fn a_copy_that_stopped_between_items_can_be_discarded() {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let folder = JournalFolder::new(temp.path().join("journal")).saving_every(Duration::ZERO);
+        let items = vec![uri(&temp.path().join("a.txt")), uri(&temp.path().join("b.txt"))];
+        let transfer = crashed(
+            &folder,
+            TransferMode::Copy,
+            &uri(temp.path()),
+            &items,
+            |journal| {
+                journal.item_started(&items[0]);
+                journal.item_settled(&items[0], 0);
+            },
+        );
+
+        assert!(transfer.staging().is_none(), "it stopped between items");
+        assert!(transfer.can_discard(), "Discard still forgets it");
+        transfer.discard_staging().expect("forgotten");
+
+        assert!(folder.collect().is_empty(), "the journal is gone");
+    }
+
+    #[test]
+    fn a_resumed_move_forgets_the_item_it_finished_before_the_crash() {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let destination = temp.path().join("Backup");
+        fs::create_dir(&destination).expect("the destination");
+        let folder = JournalFolder::new(temp.path().join("journal")).saving_every(SAVE_INTERVAL);
+        let items = vec![uri(&temp.path().join("a.txt")), uri(&temp.path().join("b.txt"))];
+        let finished = destination.join(format!(".winspace-transfer-{}.part", "a".repeat(32)));
+        let transfer = crashed(
+            &folder,
+            TransferMode::Move,
+            &uri(&destination),
+            &items,
+            |journal| {
+                journal.item_started(&items[0]);
+                fs::create_dir(&finished).expect("a's staging");
+                journal.staging_created(&GioNode::new(&uri(&finished)), None);
+                // a is moved, and its staging removed, within the save
+                // interval: the journal still names them when the app stops.
+                fs::remove_dir(&finished).expect("a's staging goes");
+                journal.item_settled(&items[0], 0);
+            },
+        );
+        let point = transfer.resume_point().expect("the journal names a's staging");
+        // The source of a is gone, so the resumed move leaves it out.
+        let remaining = vec![items[1].clone()];
+
+        let b_staging = destination.join(format!(".winspace-transfer-{}.part", "b".repeat(32)));
+        let resumed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let run = transfer.resume(&remaining);
+            let journal = run.journal();
+            journal.item_started(&remaining[0]);
+            fs::create_dir(&b_staging).expect("b's staging");
+            journal.staging_created(&GioNode::new(&uri(&b_staging)), None);
+            panic!("simulated second crash");
+        }));
+        assert!(resumed.is_err());
+
+        assert_eq!(point.clean_up(), Ok(()), "staging that is gone needs no report");
+        let again = folder.collect();
+        assert_eq!(again.len(), 1);
+        assert_eq!(
+            again[0].staging(),
+            Some(uri(&b_staging).as_str()),
+            "b records its own staging"
+        );
     }
 
     #[test]

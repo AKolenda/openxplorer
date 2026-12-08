@@ -160,7 +160,13 @@ impl BrowserWindow {
             dialog.add_note(ox_core::i18n::gettext_static(UNFINISHED_MOVE_NOTE));
         }
         let resume = dialog.add_button(&ox_core::i18n::gettext("Resume"), ButtonStyle::Accent);
-        let discard = dialog.add_button(&ox_core::i18n::gettext("Discard staging"), ButtonStyle::Bordered);
+        // A copy that stopped between items has no staging to discard:
+        // the button only forgets it.
+        let discard_label = match transfer.staging() {
+            Some(_) => ox_core::i18n::gettext("Discard staging"),
+            None => ox_core::i18n::gettext("Discard"),
+        };
+        let discard = dialog.add_button(&discard_label, ButtonStyle::Bordered);
         if let Some(button) = dialog.button(discard) {
             gtk::prelude::WidgetExt::set_sensitive(&button, transfer.can_discard());
         }
@@ -190,7 +196,7 @@ impl BrowserWindow {
             uris: remaining,
             destination_folder: transfer.destination().to_owned(),
         };
-        let run = transfer.resume();
+        let run = transfer.resume(&incoming.uris);
         let started = self.transfer_resumed(incoming, run, point.clone()).await;
         // A run that could not start keeps the journal, and its staging,
         // for the next start.

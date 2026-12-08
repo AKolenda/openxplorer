@@ -30,7 +30,8 @@ use super::context::on_worker;
 use super::error::OpsError;
 use crate::random::random_hex;
 use crate::transfer::{
-    is_own_backup_name, is_own_staging_name, JournalFolder, ResumePoint, TransferMode, UnfinishedTransfer,
+    is_own_backup_name, is_own_staging_name, JournalFolder, ResumePoint, TransferError, TransferMode,
+    UnfinishedTransfer,
 };
 
 /// The random bytes that keep two marks apart.
@@ -224,19 +225,37 @@ pub async fn forget_unfinished(transfer: UnfinishedTransfer) {
 ///
 /// What to tell the user about staging that was kept, with its location.
 pub async fn clean_up_resumed(point: ResumePoint) -> Result<(), String> {
+    let mode = point.mode();
     let cleaned = on_worker(move || Ok(point.clean_up())).await;
     match cleaned {
         Ok(Ok(())) => Ok(()),
-        Ok(Err((uri, error))) => {
-            let file = gio::File::for_uri(&uri);
-            let shown = file.path().map_or(uri, |path| path.display().to_string());
-            Err(crate::i18n::format_message(
-                "The interrupted copy left an incomplete staging folder at {location}. Inspect it before removing it. {error}",
-                &[("location", &shown), ("error", &error.to_string())],
-            ))
-        }
+        Ok(Err((uri, error))) => Err(kept_staging_message(mode, &uri, &error)),
         Err(error) => Err(error.to_string()),
     }
+}
+
+/// What to tell the user about the staging `uri` a resumed `mode` run
+/// kept, for `error`: a move's staging whose original is gone is kept on
+/// purpose; any other was not removed for the reason `error` gives.
+fn kept_staging_message(mode: TransferMode, uri: &str, error: &TransferError) -> String {
+    let file = gio::File::for_uri(uri);
+    let shown = file
+        .path()
+        .map_or_else(|| uri.to_owned(), |path| path.display().to_string());
+    let kept_on_purpose = matches!(error, TransferError::RecoveryRequired(_));
+    let message = match mode {
+        TransferMode::Move if kept_on_purpose => {
+            crate::i18n::message_id("The interrupted move left an incomplete staging folder at {location}. Inspect it before removing it.")
+        }
+        TransferMode::Move => {
+            crate::i18n::message_id("The interrupted move left an incomplete staging folder at {location}, and it could not be removed. {error}")
+        }
+        _ => crate::i18n::message_id("The interrupted copy left an incomplete staging folder at {location}, and it could not be removed. {error}"),
+    };
+    crate::i18n::format_message(
+        crate::i18n::gettext_static(message),
+        &[("location", &shown), ("error", &error.to_string())],
+    )
 }
 
 /// The title of the question about a copy or move that never finished.
