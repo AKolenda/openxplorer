@@ -38,7 +38,7 @@ use std::thread::Scope;
 
 use super::cancellation::Cancellation;
 use super::error::TransferError;
-use super::node::{Node, NodeInfo};
+use super::node::{Node, NodeInfo, NodeKind};
 use super::options::Copying;
 use super::stream_copy::copy_checked;
 
@@ -271,7 +271,9 @@ pub(crate) struct FileJob {
     pub(crate) index: usize,
     /// The file.
     pub(crate) source: Box<dyn Node>,
-    /// What it was when read (XFER-017).
+    /// What it was when handed out (XFER-017); the worker reads it again
+    /// as it starts copying it, so the check of the copy, its report and
+    /// a move's record of it describe the file the copy was made from.
     pub(crate) info: NodeInfo,
     /// Its new name in staging, which the write guard allowed.
     pub(crate) target: Box<dyn Node>,
@@ -280,7 +282,18 @@ pub(crate) struct FileJob {
 /// A file a worker has copied, or failed to.
 pub(crate) struct Finished {
     pub(crate) job: FileJob,
-    pub(crate) result: Result<(), TransferError>,
+    pub(crate) result: Result<Handled, TransferError>,
+}
+
+/// What a worker did with a file it took.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Handled {
+    /// It is copied.
+    Copied,
+    /// It was no longer a regular file when the worker started, so
+    /// nothing was made of it: the copy copies it by itself, as what it
+    /// is now.
+    NotAFile,
 }
 
 /// The workers of one folder, and the files handed to them.
@@ -388,13 +401,13 @@ fn spawn_worker<'scope>(
     scope.spawn(move || loop {
         // One worker waits on the queue at a time; the others wait for it.
         let job = queue.lock().unwrap_or_else(PoisonError::into_inner).recv();
-        let Ok(job) = job else {
+        let Ok(mut job) = job else {
             return;
         };
         if abandoned.load(Ordering::Acquire) {
             return;
         }
-        let result = panic::catch_unwind(AssertUnwindSafe(|| copy_small_file(&job, cancel, copying)));
+        let result = panic::catch_unwind(AssertUnwindSafe(|| copy_small_file(&mut job, cancel, copying)));
         match result {
             Ok(result) => {
                 if done.send(Finished { job, result }).is_err() {
@@ -415,10 +428,26 @@ fn spawn_worker<'scope>(
 /// Copies one small file as one file copy does, without progress reports
 /// of its own: the copy reports it once it is done. Waits while the user
 /// pauses.
-fn copy_small_file(job: &FileJob, cancel: &Cancellation, copying: &Copying) -> Result<(), TransferError> {
+///
+/// The file is read again first, as a copy made one at a time reads it
+/// right before copying it: it may have been listed or handed out long
+/// before, and changed since. What it is now is what the copy is checked
+/// against (a change while it is copied then fails the check, as it does
+/// one at a time) and what a move records of it (XFER-013).
+fn copy_small_file(
+    job: &mut FileJob,
+    cancel: &Cancellation,
+    copying: &Copying,
+) -> Result<Handled, TransferError> {
     cancel.wait_while_paused();
     cancel.check()?;
-    if copying.options.streams() {
+    // XFER-017: inspected without following a symbolic link.
+    let info = job.source.info(Some(cancel))?;
+    if info.kind != NodeKind::File {
+        return Ok(Handled::NotAFile);
+    }
+    job.info = info;
+    let copied = if copying.options.streams() {
         copy_checked(
             job.source.as_ref(),
             &job.info,
@@ -433,7 +462,8 @@ fn copy_small_file(job: &FileJob, cancel: &Cancellation, copying: &Copying) -> R
         job.source.copy_file(job.target.as_ref(), cancel, &mut |_, _| {
             cancel.wait_while_paused();
         })
-    }
+    };
+    copied.map(|()| Handled::Copied)
 }
 
 /// The error of a copy whose worker stopped unexpectedly (a panic).

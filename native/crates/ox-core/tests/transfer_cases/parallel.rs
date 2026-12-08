@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -624,4 +624,186 @@ fn a_copy_whose_workers_all_stop_ends_instead_of_waiting() {
         .recv_timeout(Duration::from_secs(60))
         .expect("the copy ended instead of waiting forever");
     assert!(panicked, "the workers' panic is passed on");
+}
+
+/// The local double, which edits one file of the folder while the folder
+/// is copied: as the first file's copy starts, or as its own copy starts.
+struct Editing {
+    /// The file edited.
+    file: PathBuf,
+    /// The edit.
+    edit: Box<dyn Fn(&Path) + Send + Sync>,
+    /// Edited as its own copy starts, after the copy read what it is;
+    /// else as the first file's copy starts, long after the folder was
+    /// listed and before this file is copied.
+    during_its_copy: bool,
+    edited: AtomicBool,
+    base: Arc<dyn Provider>,
+}
+
+impl Editing {
+    /// Appends `appended` to `file`.
+    fn new(file: PathBuf, appended: &'static [u8], during_its_copy: bool) -> Arc<Self> {
+        Self::with(file, during_its_copy, move |file| {
+            let mut contents = fs::read(file).expect("the file");
+            contents.extend_from_slice(appended);
+            fs::write(file, contents).expect("edit the file");
+        })
+    }
+
+    /// Edits `file` with `edit`.
+    fn with(file: PathBuf, during_its_copy: bool, edit: impl Fn(&Path) + Send + Sync + 'static) -> Arc<Self> {
+        Arc::new(Self {
+            file,
+            edit: Box::new(edit),
+            during_its_copy,
+            edited: AtomicBool::new(false),
+            base: local(),
+        })
+    }
+}
+
+impl Provider for Editing {
+    fn base(&self) -> Option<&dyn Provider> {
+        Some(self.base.as_ref())
+    }
+
+    fn copy_file(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: &Cancellation,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(), TransferError> {
+        let now = !self.during_its_copy || node.local_path() == self.file;
+        if now && !self.edited.swap(true, Ordering::SeqCst) {
+            (self.edit)(&self.file);
+        }
+        self.base.copy_file(node, target, cancel, progress)
+    }
+}
+
+/// An engine over `provider` copying `workers` files at once, each
+/// checked by its size and date.
+fn quick_checking_engine(fixture: &Fixture, provider: Arc<Editing>, workers: usize) -> TransferEngine {
+    use ox_core::transfer::{CopyOptions, CopyVerify};
+
+    fixture
+        .engine(provider)
+        .with_copy_options(CopyOptions {
+            verify: CopyVerify::Quick,
+            speed_limit_mib: 0,
+        })
+        .with_copy_workers(workers)
+}
+
+/// A file edited after its folder was listed, before a worker copies it,
+/// is copied, checked and counted as it is when its copy starts, exactly
+/// as when copied one at a time: its check never compares the copy with
+/// what it was when listed.
+///
+/// parity: OPS-021, XFER-017
+#[test]
+fn a_file_edited_after_it_was_listed_is_copied_and_checked_as_it_is_then() {
+    let appended = b", and a line added after the folder was listed";
+    let mut runs = Vec::new();
+    for workers in [1, 4] {
+        let fixture = Fixture::new();
+        let folder = small_files(&fixture.source_folder, 20);
+        // The last listed is handed out long after the first copy starts.
+        let last = folder.join(listing_order(&folder).pop().expect("a file"));
+        let provider = Editing::new(last.clone(), appended, false);
+        let written = Arc::new(Mutex::new(0_u64));
+        let log = Arc::clone(&written);
+        let mut engine = quick_checking_engine(&fixture, provider, workers).with_progress(move |progress| {
+            if let Some(bytes) = progress.bytes {
+                *log.lock().expect("bytes") = bytes.batch_written;
+            }
+        });
+
+        let result = fixture.run(&mut engine, &[&folder], Request::Copy(ConflictPolicy::Skip));
+
+        assert!(result.errors.is_empty(), "{workers}: {result:?}");
+        let copy = fixture
+            .destination_folder
+            .join("documents")
+            .join(last.file_name().expect("a name"));
+        assert_eq!(
+            fs::read(&copy).expect("the copy"),
+            fs::read(&last).expect("the edited file")
+        );
+        let total: u64 = list(&folder)
+            .iter()
+            .map(|name| fs::metadata(folder.join(name)).expect("a file").len())
+            .sum();
+        assert_eq!(
+            *written.lock().expect("bytes"),
+            total,
+            "{workers}: the bytes copied"
+        );
+        runs.push(snapshot(&fixture.destination_folder.join("documents")));
+    }
+    assert_eq!(runs[0], runs[1]);
+}
+
+/// A file edited while a worker copies it fails its check and is not
+/// kept, exactly as when copied one at a time.
+///
+/// parity: OPS-047
+#[test]
+fn a_file_edited_while_copied_side_by_side_fails_its_check_as_one_at_a_time() {
+    let fixture = Fixture::new();
+    let folder = small_files(&fixture.source_folder, 20);
+    let edited = folder.join("file-05");
+    let mut runs = Vec::new();
+    for (workers, into) in [(1, "one-at-a-time"), (4, "four-at-a-time")] {
+        write(&edited, "contents 5");
+        let destination = fixture.root.join(into);
+        fs::create_dir(&destination).expect("destination");
+        let provider = Editing::new(edited.clone(), b" and more", true);
+        let mut engine = quick_checking_engine(&fixture, provider, workers);
+
+        let result = fixture.run(
+            &mut engine,
+            &[&folder],
+            Request::CopyInto(&destination, ConflictPolicy::Skip),
+        );
+
+        assert_eq!(result.errors.len(), 1, "{workers}: {result:?}");
+        assert!(
+            result.errors[0].contains("bytes, but the original is"),
+            "{workers}: {result:?}"
+        );
+        runs.push((result.errors, result.done.len(), snapshot(&destination)));
+    }
+    assert_eq!(runs[0], runs[1]);
+}
+
+/// A file replaced by a folder after its folder was listed, before a
+/// worker copies it, is copied as the folder it is now, exactly as when
+/// copied one at a time.
+///
+/// parity: XFER-017
+#[test]
+fn a_file_replaced_by_a_folder_after_it_was_listed_is_copied_as_a_folder() {
+    let mut runs = Vec::new();
+    for workers in [1, 4] {
+        let fixture = Fixture::new();
+        let folder = small_files(&fixture.source_folder, 20);
+        let last = folder.join(listing_order(&folder).pop().expect("a file"));
+        let provider = Editing::with(last.clone(), false, |file| {
+            fs::remove_file(file).expect("remove the file");
+            fs::create_dir(file).expect("a folder in its place");
+            fs::write(file.join("inside.txt"), "inside").expect("a file in it");
+        });
+        let mut engine = quick_checking_engine(&fixture, provider, workers);
+
+        let result = fixture.run(&mut engine, &[&folder], Request::Copy(ConflictPolicy::Skip));
+
+        assert!(result.errors.is_empty(), "{workers}: {result:?}");
+        let copied = fixture.destination_folder.join("documents");
+        assert_eq!(snapshot(&copied), snapshot(&folder), "{workers}");
+        runs.push(snapshot(&copied));
+    }
+    assert_eq!(runs[0], runs[1]);
 }

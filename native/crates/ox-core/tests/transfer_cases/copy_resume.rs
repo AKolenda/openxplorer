@@ -11,6 +11,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -37,14 +38,23 @@ struct Appended {
     crash_after: Option<u64>,
 }
 
-/// The production adapter, with a crash in the copy of one file and a log
-/// of what a resumed copy appends.
+/// How many files the backend copies at once, at most.
+#[derive(Debug, Default)]
+struct Copies {
+    running: AtomicUsize,
+    most: AtomicUsize,
+}
+
+/// The production adapter, with a crash in the copy of one file, a log
+/// of what a resumed copy appends, and a count of the files it copies at
+/// once.
 #[derive(Clone)]
 struct Probe {
     inner: GioNode,
     /// The name of the file whose copy crashes, and after how many bytes.
     crash: Option<(String, u64)>,
     appended: Arc<Mutex<Appended>>,
+    copies: Arc<Copies>,
 }
 
 impl Probe {
@@ -53,6 +63,7 @@ impl Probe {
             inner: GioNode::new(&node.uri()),
             crash: self.crash.clone(),
             appended: Arc::clone(&self.appended),
+            copies: Arc::clone(&self.copies),
         })
     }
 
@@ -155,7 +166,13 @@ impl Node for Probe {
                 self.crash_while_copying(target, *at, progress);
             }
         }
-        self.inner.copy_file(target, cancel, progress)
+        let running = self.copies.running.fetch_add(1, Ordering::SeqCst) + 1;
+        self.copies.most.fetch_max(running, Ordering::SeqCst);
+        // Long enough for other copies to start beside this one.
+        std::thread::sleep(Duration::from_millis(5));
+        let copied = self.inner.copy_file(target, cancel, progress);
+        self.copies.running.fetch_sub(1, Ordering::SeqCst);
+        copied
     }
     fn read_stream(&self, cancel: &Cancellation) -> Result<ReadStream, TransferError> {
         self.inner.read_stream(cancel)
@@ -234,6 +251,10 @@ struct Scene {
     fixture: Fixture,
     journals: JournalFolder,
     appended: Arc<Mutex<Appended>>,
+    copies: Arc<Copies>,
+    /// How many small files of a folder a resumed run copies at once,
+    /// when the test says.
+    resumed_workers: Option<usize>,
 }
 
 impl Scene {
@@ -244,6 +265,8 @@ impl Scene {
             fixture,
             journals,
             appended: Arc::default(),
+            copies: Arc::default(),
+            resumed_workers: None,
         }
     }
 
@@ -264,6 +287,7 @@ impl Scene {
             inner: GioNode::new("file:///"),
             crash: crash.map(|(name, at)| (name.to_owned(), at)),
             appended: Arc::clone(&self.appended),
+            copies: Arc::clone(&self.copies),
         };
         TransferEngine::new(Arc::new(move |uri: &str| {
             Ok(probe.wrap(&GioNode::new(uri)) as Box<dyn Node>)
@@ -306,6 +330,9 @@ impl Scene {
             .engine(None)
             .with_journal(Some(run.journal()))
             .with_resume(point.clone());
+        if let Some(workers) = self.resumed_workers {
+            engine = engine.with_copy_workers(workers);
+        }
         let operation = Operation::Copy {
             destination_folder: &destination,
             policy: ConflictPolicy::Skip,
@@ -385,6 +412,58 @@ fn a_resumed_copy_leaves_out_the_items_that_ended() {
         after.modified().expect("a date"),
         "the items that ended are not copied again"
     );
+    assert!(
+        point.is_some_and(|point| point.was_adopted()),
+        "the staging was taken over"
+    );
+    scene.fixture.assert_no_staging();
+    assert!(
+        scene.journals.collect().is_empty(),
+        "the resumed run removed the journal"
+    );
+}
+
+/// A folder the crash stopped in is copied again from its start as a new
+/// one is: its small files several at a time, into the staging the
+/// interrupted run made, and the items that ended are left out.
+///
+/// parity: XFER-001, XFER-002
+#[test]
+fn a_resumed_folder_copies_its_small_files_side_by_side() {
+    let mut scene = Scene::new();
+    let first = scene.source("first.txt", 4096);
+    let folder = scene.fixture.source_folder.join("documents");
+    fs::create_dir(&folder).expect("a folder");
+    for index in 0..24 {
+        fs::write(
+            folder.join(format!("file-{index:02}")),
+            random_bytes(1000 + index),
+        )
+        .expect("a file");
+    }
+    let transfer = scene.crash(&[&first, &folder], ("file-10", 0));
+    assert_eq!(transfer.remaining(), uris(&[&folder]));
+    assert!(
+        staging_of(&transfer).is_dir(),
+        "the crash left the folder's staging"
+    );
+    scene.copies.most.store(0, Ordering::SeqCst);
+    scene.resumed_workers = Some(4);
+
+    let (result, point) = scene.resume(transfer);
+
+    assert_eq!(result.done, uris(&[&folder]), "{result:?}");
+    assert!(result.errors.is_empty(), "{result:?}");
+    let copied = scene.fixture.destination_folder.join("documents");
+    assert_eq!(list(&copied), list(&folder));
+    for name in list(&folder) {
+        assert_eq!(
+            fs::read(copied.join(&name)).expect("a copy"),
+            fs::read(folder.join(&name)).expect("an original")
+        );
+    }
+    let most = scene.copies.most.load(Ordering::SeqCst);
+    assert!((2..=4).contains(&most), "{most} files were copied at once");
     assert!(
         point.is_some_and(|point| point.was_adopted()),
         "the staging was taken over"
