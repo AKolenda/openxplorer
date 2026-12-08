@@ -130,14 +130,15 @@ impl BrowserWindow {
             (tab.git.run, uri, folder, cancel)
         };
         let (run, uri, folder, cancel) = start;
-        glib::spawn_future_local(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            async move {
-                let read = gio::spawn_blocking(move || ox_core::git::folder_status(&folder, &cancel)).await;
+        // Held weakly while Git reads, and taken only once it answers: a
+        // window closed meanwhile goes, and its tab cancels the read.
+        let window = self.downgrade();
+        glib::spawn_future_local(async move {
+            let read = gio::spawn_blocking(move || ox_core::git::folder_status(&folder, &cancel)).await;
+            if let Some(window) = window.upgrade() {
                 window.receive_git_status(id, run, &uri, read.ok().flatten());
             }
-        ));
+        });
     }
 
     /// Keeps what Git said of tab `id`'s folder at `uri`, when it answers

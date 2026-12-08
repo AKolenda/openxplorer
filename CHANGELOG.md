@@ -1,3 +1,50 @@
+# 2.1.0 — 2026-12-08
+
+Space shows a quick preview of the file with keyboard focus, Ctrl+Shift+P opens a command palette, and any command's keyboard shortcut can be changed in Settings, which now has nine pages, a new Menus & shortcuts among them. RAR archives and ISO disc images open like folders, and items can be added, renamed and removed inside ZIP, TAR and 7z archives. Several items can be renamed at once with a template, find and replace and a change of case, with a live preview. Files and folders can carry colour tags, a folder in a Git repository shows each item's Git status and the branch, Analyze disk usage… lists what takes the most space beside a treemap, Organize folder… sorts a folder's files by rules after a preview, with one Undo, and a window's tabs can be saved as a named session to open again later.
+
+Copies can verify the files they copied and keep to a speed limit, a copy the app never finished can be resumed at the next start, and a folder of small files copies several files at a time between solid-state drives. The details pane's preview can be made taller or shorter by dragging the line under it, the app asks once whether to become the default file explorer, and the interface is translated into German, French, Spanish, Italian, Brazilian Portuguese, Dutch, Polish, Japanese, Korean, Traditional Chinese, Russian, Ukrainian and Turkish. Pure Windows mode turns off the features Windows 11 File Explorer doesn't have, such as the command palette, Git status and colour tags; the quick preview and resuming a copy stay on. OpenXplorer also ships as an AppImage, and the website publishes the app's benchmark results.
+
+## What's Changed
+* docs(github): Ask issue reporters to open a pull request when they can by @AKolenda in https://github.com/AKolenda/openxplorer/pull/509
+* feat(bench): WS17 benchmark: Measure start-up, big folders, copies, search and extraction by @AKolenda in https://github.com/AKolenda/openxplorer/pull/510
+* feat(transfers): WS1 copy-verify: Verify copied files and limit copy speed by @AKolenda in https://github.com/AKolenda/openxplorer/pull/515
+* feat(default-apps): WS19 default-prompt: Ask once to make OpenXplorer the default file explorer by @AKolenda in https://github.com/AKolenda/openxplorer/pull/516
+* feat(archive): WS5 archive-read: Browse RAR archives and ISO disc images as folders by @AKolenda in https://github.com/AKolenda/openxplorer/pull/512
+* feat(archives): WS6 archive-edit: Add, rename and remove items inside ZIP, TAR and 7z archives by @AKolenda in https://github.com/AKolenda/openxplorer/pull/511
+* feat(command-palette): WS7 command-palette: Open a command palette with Ctrl+Shift+P by @AKolenda in https://github.com/AKolenda/openxplorer/pull/521
+* feat(git): WS11 git-status: Show Git status and the branch in repositories by @AKolenda in https://github.com/AKolenda/openxplorer/pull/519
+* feat(settings): WS18 settings-layout: Regroup Settings into nine pages with Menus & shortcuts by @AKolenda in https://github.com/AKolenda/openxplorer/pull/513
+* feat(tabs): WS14 tab-sessions: Save tabs as named sessions to reopen later by @AKolenda in https://github.com/AKolenda/openxplorer/pull/520
+* feat(rename): WS9 bulk-rename: Rename several items with a template, find and replace, case and a live preview by @AKolenda in https://github.com/AKolenda/openxplorer/pull/518
+* feat(organizer): WS13 organizer-rules: Organize a folder by rules, after a preview, with one Undo by @AKolenda in https://github.com/AKolenda/openxplorer/pull/523
+* feat(disk-usage): WS12 disk-usage: Analyze a folder's or drive's disk usage in a list and treemap by @AKolenda in https://github.com/AKolenda/openxplorer/pull/517
+* feat(tags): WS10 colour-tags: Mark files and folders with colour tags by @AKolenda in https://github.com/AKolenda/openxplorer/pull/514
+* perf(transfers): WS3 copy-parallel: Copy a folder's small files several at a time on SSDs by @AKolenda in https://github.com/AKolenda/openxplorer/pull/525
+* feat(transfers): WS2 copy-resume: Resume a copy the app never finished by @AKolenda in https://github.com/AKolenda/openxplorer/pull/524
+* feat(previews): WS4 space-preview: Quick-preview the focused file with Space by @AKolenda in https://github.com/AKolenda/openxplorer/pull/522
+* feat(details-pane): Resize the preview by dragging the line under it by @AKolenda in https://github.com/AKolenda/openxplorer/pull/527
+* feat(shortcuts): WS8 rebindable-shortcuts: Change any command's keyboard shortcut in Settings by @AKolenda in https://github.com/AKolenda/openxplorer/pull/528
+* feat(web): Publish the benchmark results by @AKolenda in https://github.com/AKolenda/openxplorer/pull/529
+* feat(i18n): Translate the interface into Japanese, Korean, Traditional Chinese, Russian, Ukrainian and Turkish by @AKolenda in https://github.com/AKolenda/openxplorer/pull/531
+* feat(i18n): Translate the interface into German, French, Spanish, Italian, Portuguese, Dutch and Polish by @AKolenda in https://github.com/AKolenda/openxplorer/pull/530
+* feat(packaging): Ship an AppImage by @AKolenda in https://github.com/AKolenda/openxplorer/pull/535
+
+## Packages
+Download them from the assets below.
+
+| Package | For |
+| --- | --- |
+| `openxplorer_2.1.0_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.1.0-1.fc*.x86_64.rpm` | Fedora |
+| `openxplorer-2.1.0-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.1.0-1-x86_64.pkg.tar.zst` | Arch Linux |
+| `io.winspace.Development.flatpak` | Any distribution with Flatpak |
+| `OpenXplorer-2.1.0-x86_64.AppImage` | x86-64 distributions as new as Ubuntu 24.04 or Debian 13 |
+| `openxplorer-2.1.0-source.zip` | Corresponding source (AGPL-3.0-only) |
+| `SHA256SUMS` | Checksums of every file above |
+
+**Full Changelog**: https://github.com/AKolenda/openxplorer/compare/v2.0.31...v2.1.0
+
 # 2.0.31 — 2026-12-08
 
 A search of an indexed folder, such as Downloads, shows each match once. A file whose name holds brackets, commas or apostrophes, such as a second download named "(1)", was listed twice.
