@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The bundled icons as the window paints them: glyphs in the text colour
-//! of each appearance, the places' glyphs in their own colours, and those
+//! of each appearance, the places in their colour pictures, and as glyphs
 //! in the text colour while the desktop asks for high contrast; the green
 //! network bar and the red cross in theirs.
 
@@ -198,42 +198,63 @@ fn glyphs_are_painted_in_the_text_colour_of_each_appearance() {
     }
 }
 
-/// Home and the standard folders keep the current app's glyph colours
-/// (`im.style.color` in `renderSidebar`), the same in both appearances.
+/// The sidebar's image named `icon_name`, if it shows one.
+fn sidebar_image_named(test: &TestWindow, icon_name: &str) -> Option<gtk::Image> {
+    descendants::<gtk::Image>(test.window.sidebar())
+        .into_iter()
+        .find(|image| image.icon_name().as_deref() == Some(icon_name))
+}
+
+/// Home and the standard folders are drawn in colour, as Windows 11 File
+/// Explorer's navigation pane draws them (issue #526), the same in both
+/// appearances: Home's orange house, not a glyph in the text colour.
 ///
 /// parity: LOOK-015
 #[gtk::test]
-fn the_sidebar_glyphs_keep_their_places_colours_in_both_appearances() {
+fn the_sidebar_draws_its_places_in_colour_in_both_appearances() {
     let _theme = ThemeGuard::keep();
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    let home_blue = css_colour("#0078d4");
     for theme in ["light", "dark"] {
         test.activate("theme", Some(theme));
         wait_for(TRANSITION_TIME);
         wait_for_frames(&test.window, 2);
-        let home = sidebar_glyph(&test, "tint-home");
-        assert_same_colour(home.color(), home_blue, theme);
-        assert_same_colour(painted_ink(&home), home_blue, theme);
+        let home = sidebar_image_named(&test, "ox-home-20-color")
+            .unwrap_or_else(|| panic!("{theme}: Home in colour"));
+        assert!(!home.has_css_class("tinted"), "{theme}: its own colours");
+        let ink = painted_ink(&home);
+        assert!(
+            ink.red() > ink.blue() + 0.3,
+            "{theme}: an orange house, not {ink}"
+        );
     }
 }
 
-/// With high contrast, a place's glyph takes the text colour, which always
-/// stands out from the sidebar.
+/// With high contrast, a place is drawn as its glyph in the text colour,
+/// which always stands out from the sidebar, as Windows 11 draws its
+/// icons in one colour in high contrast.
 #[gtk::test]
 fn high_contrast_paints_the_place_glyphs_in_the_text_colour() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    let home = sidebar_glyph(&test, "tint-home");
-    let tinted = home.color();
+    assert!(
+        sidebar_image_named(&test, "ox-home-20-color").is_some(),
+        "Home in colour"
+    );
     let _contrast = ContrastGuard::raise();
     wait_for(TRANSITION_TIME);
+    wait_for_frames(&test.window, 2);
+    assert!(
+        sidebar_image_named(&test, "ox-home-20-color").is_none(),
+        "the colour gives way"
+    );
+    let home = sidebar_glyph(&test, "tint-home");
     let row_text = home
         .ancestor(gtk::ListBoxRow::static_type())
         .and_then(|row| descendants::<gtk::Label>(&row).into_iter().next())
         .expect("the Home row has a name");
     assert_same_colour(home.color(), row_text.color(), "high contrast");
-    assert_ne!(home.color(), tinted, "the tint gives way");
+    assert_same_colour(painted_ink(&home), row_text.color(), "high contrast ink");
 }
 
 /// The network bar and the red cross are boxes and a glyph the skin

@@ -130,13 +130,19 @@
     <file>scalable/mimetypes/ox-video-32-color.svg</file>
     <file>scalable/mimetypes/ox-video-48-color.svg</file>
     <file>scalable/places/ox-arrow-download-20-symbolic.svg</file>
+    <file>scalable/places/ox-desktop-20-color.svg</file>
     <file>scalable/places/ox-desktop-20-symbolic.svg</file>
     <file>scalable/places/ox-document-20-symbolic.svg</file>
+    <file>scalable/places/ox-downloads-20-color.svg</file>
     <file>scalable/places/ox-file-folder-flat.svg</file>
     <file>scalable/places/ox-folder-20-symbolic.svg</file>
+    <file>scalable/places/ox-home-20-color.svg</file>
     <file>scalable/places/ox-home-20-symbolic.svg</file>
     <file>scalable/places/ox-image-20-symbolic.svg</file>
+    <file>scalable/places/ox-laptop-20-color.svg</file>
+    <file>scalable/places/ox-music-20-color.svg</file>
     <file>scalable/places/ox-music-note-2-20-symbolic.svg</file>
+    <file>scalable/places/ox-network-20-color.svg</file>
     <file>scalable/places/ox-organization-20-symbolic.svg</file>
     <file>scalable/places/ox-video-20-symbolic.svg</file>
     <file>scalable/status/ox-clock-20-symbolic.svg</file>

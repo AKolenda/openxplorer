@@ -77,7 +77,10 @@ and does not "improve" them away.
    - No Segoe fonts, Segoe Fluent Icons or Explorer artwork ship (rule 5,
      §7): the font stack falls back to Noto Sans where Segoe UI is not
      installed, icons are the bundled Fluent files, and folder and file art
-     is the project's own.
+     is the project's own. The navigation pane's places take Fluent's colour
+     icons, and the project's own colour icons in their style for Desktop,
+     Downloads, Music and Network, which Fluent has no colour design of,
+     in place of Explorer's shell icons (issue #526).
    - Running programs and scripts (`askToRunPrograms`) is not set: Windows
      runs a program or script on a double-click, which OpenXplorer does not do
      by default for safety, so Pure Windows mode leaves the setting as the user
@@ -241,8 +244,8 @@ flattened onto the named surface. Native targets are written as GTK 4.14
 | C02 | `title_backdrop`: tab strip, inactive window | same as C01 | When the window deactivates, Mica falls back to SolidBackgroundFillColorBase and **Mica Alt to SolidBackgroundFillColorBaseAlt** (L-MICA). The tab strip is Mica Alt (C01), so its fallback is `#DADADA` / `#0A0A0A` (CT#L279 / CT#L75). | `@ox_title` (`#f3f3f3` / `#202020`) | Keep, for the same reason as C01. The inactive state shows through the labels instead (§4.1). |
 | C03 | `title_hover`: inactive tab, caption and new-tab buttons | `#ffffff55` / `#ffffff0c` on tabs; `#f0f0f0` / `#343434` on caption buttons | TabViewItemHeaderBackgroundPointerOver = LayerOnMicaBaseAltFillColorSecondary `#0A000000` / `#0FFFFFFF` (TV#L9 / TV#L87; CT#L269 / CT#L65) | `alpha(black, .04)` / `alpha(white, .06)` | Applied, tabs too (2026-11-06: `ox_tab_hover`): hover darkens in light instead of lightening. Fixes the caption hover, which was nearly invisible (`#f0f0f0` on `#eff1f4`). |
 | C04 | `chrome`: active tab, navigation row, command bar | `#f7f7f7` / `#262626` | TabViewItemHeaderBackgroundSelected = SolidBackgroundFillColorTertiary `#F9F9F9` / `#282828` (TV#L7 / TV#L85; CT#L274 / CT#L70) | `#f9f9f9` / `#282828` | safe |
-| C05 | `bg`: content, details pane, status bar | `#ffffff` / `#202020` | LayerFillColorAlt `#FFFFFF` (CT#L265); SolidBackgroundFillColorBase `#202020` (CT#L68). Explorer content is white, and near `#191919` in dark (observed, unverified). | `#ffffff` / `#202020` | Keep. |
-| C06 | `sidebar` | `#fafafa` / `#252525` | Explorer's navigation pane shares the content surface (observed, unverified); LayerFillColorDefault `#80FFFFFF` on Mica ≈ `#f9f9f9` (CT#L264) | `#fafafa` / `#252525` | Keep. |
+| C05 | `bg`: content, details pane, status bar | `#ffffff` / `#202020` | LayerFillColorAlt `#FFFFFF` (CT#L265); SolidBackgroundFillColorBase `#202020` (CT#L68). Explorer content is white, and `#191919` in dark (measured on reference ref-01). | `#ffffff` / `#191919` | Applied (2026-12-08, issue #526): the dark content takes Explorer's `#191919`, so text stands out as it does in Windows. |
+| C06 | `sidebar` | `#fafafa` / `#252525` | Explorer's navigation pane shares the content surface, `#191919` in dark (reference ref-01); LayerFillColorDefault `#80FFFFFF` on Mica ≈ `#f9f9f9` (CT#L264) | `#fafafa` / `#191919` | Applied in dark (2026-12-08, issue #526), as C05; light keeps `#fafafa`. |
 | C07 | `flyout`: menus and popovers (new; currently `chrome`) | `#f7f7f7` / `#262626` | Acrylic fallback AcrylicBackgroundFillColorDefault `#F9F9F9` / `#2C2C2C` (AC#L95 / AC#L43); MenuFlyoutPresenterBackground is desktop acrylic (MF#L202) | `#f9f9f9` / `#2c2c2c` | visible in dark: menus lift off the content. |
 | C08 | `tooltip` (new) | desktop tooltip (not styled); native `@ox_chrome` | The default ToolTip style paints ToolTipBackgroundBrush (TT#L44) = AcrylicInAppFillColorDefaultBrush, fallback `#F9F9F9` / `#2C2C2C` (TT#L38 / TT#L14; AC#L96 / AC#L44). The `ToolTipBackground` key (SystemChromeMediumLowColor, TT#L32) is not used by that style. | `#f9f9f9` / `#2c2c2c` (same as `flyout`) | safe |
 | C09 | `card`: drive cards, settings sections | drive card `#ffffff` / `#202020` | CardBackgroundFillColorDefault `#B3FFFFFF` / `#0DFFFFFF` → `#ffffff` on white / `#2b2b2b` on `#202020` (CT#L260 / CT#L56) | `#ffffff` / `#2b2b2b` | visible in dark, P3 |
@@ -470,8 +473,8 @@ names.
 @define-color ox_title_backdrop @ox_title;
 @define-color ox_title_hover alpha(white, .06);
 @define-color ox_chrome #282828;
-@define-color ox_bg #202020;
-@define-color ox_sidebar #252525;
+@define-color ox_bg #191919;
+@define-color ox_sidebar #191919;
 @define-color ox_flyout #2c2c2c;
 @define-color ox_tooltip #2c2c2c;
 @define-color ox_card #2b2b2b;

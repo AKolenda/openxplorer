@@ -216,10 +216,9 @@ impl Skin {
     /// Has Windows Explorer's own pictures drawn in the copy for the
     /// appearance and contrast drawn now (LOOK-034).
     fn draw_explorer_icons(&self) {
-        crate::icons::explorer_icons::set_look(
-            self.appearance() == Appearance::Dark,
-            self.imp().contrast.get() == Contrast::High,
-        );
+        let high_contrast = self.imp().contrast.get() == Contrast::High;
+        crate::icons::explorer_icons::set_look(self.appearance() == Appearance::Dark, high_contrast);
+        crate::icons::set_high_contrast(high_contrast);
     }
 
     /// The text size the user chose, which Ctrl+plus steps from and

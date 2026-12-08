@@ -211,6 +211,7 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         | Icon::Table => WindowsSource::None(UNUSED),
         Icon::CodeColor20
         | Icon::CodeColor24
+        | Icon::DesktopColor20
         | Icon::DismissCircleColor32
         | Icon::DocumentColor20
         | Icon::DocumentColor32
@@ -218,14 +219,19 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         | Icon::DocumentTextColor20
         | Icon::DocumentTextColor32
         | Icon::DocumentTextColor48
+        | Icon::DownloadsColor20
         | Icon::FileFolder
         | Icon::HeadphonesColor20
         | Icon::HeadphonesColor32
         | Icon::HeadphonesColor48
+        | Icon::HomeColor20
         | Icon::ImageColor20
         | Icon::ImageColor32
         | Icon::ImageColor48
+        | Icon::LaptopColor20
         | Icon::MailColor20
+        | Icon::MusicColor20
+        | Icon::NetworkColor20
         | Icon::TableColor20
         | Icon::TableColor32
         | Icon::TableColor48
