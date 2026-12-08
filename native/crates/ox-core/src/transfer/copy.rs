@@ -45,6 +45,7 @@ use super::error::TransferError;
 use super::guard::{nesting_error, MAX_DEPTH};
 use super::item_failure::{EntryDecision, ItemFailures};
 use super::labels::{copy_label, verify_label};
+use super::limits::StorageRules;
 use super::modes::{
     is_admin, path_for_unix_modes, secure_local_staging, DirectoryModes, ModeTarget, ADMIN_MODE_MASK,
     PRIVATE_DIRECTORY_MODE,
@@ -282,7 +283,10 @@ impl<'a> Copier<'a> {
         depth: usize,
     ) -> Result<(), TransferError> {
         let children = source.children(Some(self.cancel))?;
-        if self.workers > 1 {
+        // XFER-028: on a drive that renames names it cannot store, or
+        // folds case, two entries can take one name; one at a time, the
+        // second finds it taken and stops the item.
+        if self.workers > 1 && self.unstorable.rules == StorageRules::default() {
             return self.copy_children_in_parallel(children, target, depth);
         }
         for child in children {
@@ -361,7 +365,9 @@ impl<'a> Copier<'a> {
     /// is done. A file that failed is asked about here, in the folder's
     /// order, once the files before it are done, and is copied again one
     /// at a time. With `reread`, each file's metadata is read again first,
-    /// and one that is no longer a small file is copied one at a time.
+    /// and one that is no longer a small file is copied one at a time. At
+    /// most two files per worker are handed out ahead, none while the user
+    /// pauses, and none once one failed until it is asked about.
     fn copy_small_files(
         &mut self,
         run: Vec<(usize, Box<dyn Node>, NodeInfo)>,
@@ -374,10 +380,9 @@ impl<'a> Copier<'a> {
         FilePool::run(workers, cancel, copying, |pool| {
             let mut failed = Vec::new();
             for (index, child, info) in run {
+                self.cancel.wait_while_paused();
                 self.check_item(child.as_ref(), depth)?;
-                while let Some(finished) = pool.try_finished() {
-                    self.finish_small_file(finished, &mut failed);
-                }
+                self.make_room(pool, &mut failed, workers * 2, target, depth)?;
                 let info = if reread {
                     match child.info(Some(self.cancel)) {
                         Ok(info) if is_small_file(&info) => info,
@@ -403,6 +408,12 @@ impl<'a> Copier<'a> {
                     Ok(None) => {}
                     Err(error) => {
                         let error = self.name.apply(error);
+                        // A safety stop (XFER-020) or the user's
+                        // cancellation stops the item with its own error,
+                        // as `check_item` does.
+                        if self.stopped || self.cancel.is_cancelled() {
+                            return Err(error);
+                        }
                         // The files before it are asked about first, as
                         // when copied one at a time.
                         self.settle(pool, &mut failed, target, depth)?;
@@ -415,6 +426,33 @@ impl<'a> Copier<'a> {
             }
             self.settle(pool, &mut failed, target, depth)
         })
+    }
+
+    /// Takes in the files workers finished, until fewer than `limit` are
+    /// handed out; once one of them failed, waits for the rest and asks
+    /// about it ([`Copier::settle`]) before handing out more.
+    fn make_room(
+        &mut self,
+        pool: &mut FilePool<'_>,
+        failed: &mut Vec<Finished>,
+        limit: usize,
+        target: &dyn Node,
+        depth: usize,
+    ) -> Result<(), TransferError> {
+        loop {
+            while let Some(finished) = pool.try_finished() {
+                self.finish_small_file(finished, failed);
+            }
+            if !failed.is_empty() {
+                return self.settle(pool, failed, target, depth);
+            }
+            if pool.in_flight() < limit {
+                return Ok(());
+            }
+            if let Some(finished) = pool.wait_finished() {
+                self.finish_small_file(finished, failed);
+            }
+        }
     }
 
     /// Takes in a file a worker finished: a copied one is reported and
@@ -612,6 +650,15 @@ impl<'a> Copier<'a> {
         };
         let child_target = child_node(target, &name)?;
         self.check_guard(child_target.as_ref())?;
+        // XFER-028: a name made storable, or one the drive folds to another's
+        // case, may be an earlier entry's. It stops the item, as a copy onto
+        // it would, and is never taken for this entry's to remove.
+        if self.unstorable.rules != StorageRules::default() && child_target.exists(Some(self.cancel)) {
+            return Err(TransferError::Exists(crate::i18n::format_message(
+                "An item named “{name}” already exists. Nothing was overwritten.",
+                &[("name", &child_target.display_name())],
+            )));
+        }
         *made = Some(name);
         Ok(Some(child_target))
     }

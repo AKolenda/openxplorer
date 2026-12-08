@@ -15,8 +15,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ox_core::transfer::{
-    Cancellation, ConflictPolicy, FailedItem, FailureAnswer, Node, TransferEngine, TransferError,
-    TransferResult,
+    Cancellation, ConflictPolicy, FailedItem, FailureAnswer, FilesystemInfo, Node, TransferEngine,
+    TransferError, TransferResult, UnstorableAnswer,
 };
 
 use crate::transfer_support::local::{local, local_path_of, LocalNode, Provider};
@@ -153,35 +153,60 @@ fn a_checked_parallel_copy_is_the_same_as_its_original() {
 
 /// The local double, whose file copies fail for the names in `failing`
 /// (once each when `once`), and which counts how many copies run at once.
+#[derive(Default)]
 struct Workers {
     failing: HashSet<String>,
+    /// Every file copy fails.
+    all_fail: bool,
     once: bool,
     failed: Mutex<HashSet<String>>,
+    /// Files whose copy takes long before it ends.
+    slow: HashSet<String>,
+    /// The destination's file system type, as GIO names it.
+    fs_kind: Option<String>,
     running: AtomicUsize,
     most: AtomicUsize,
-    base: Arc<dyn Provider>,
+    attempts: AtomicUsize,
+    base: Option<Arc<dyn Provider>>,
 }
 
 impl Workers {
     fn new(failing: &[&str], once: bool) -> Arc<Self> {
-        Arc::new(Self {
+        Arc::new(Self::with(failing, once))
+    }
+
+    fn with(failing: &[&str], once: bool) -> Self {
+        Self {
             failing: failing.iter().map(|name| (*name).to_owned()).collect(),
             once,
-            failed: Mutex::default(),
-            running: AtomicUsize::new(0),
-            most: AtomicUsize::new(0),
-            base: local(),
-        })
+            base: Some(local()),
+            ..Self::default()
+        }
     }
 
     fn most_at_once(&self) -> usize {
         self.most.load(Ordering::SeqCst)
     }
+
+    fn base(&self) -> &dyn Provider {
+        self.base.as_deref().expect("a base")
+    }
 }
 
 impl Provider for Workers {
     fn base(&self) -> Option<&dyn Provider> {
-        Some(self.base.as_ref())
+        self.base.as_deref()
+    }
+
+    fn filesystem(&self, node: &LocalNode) -> Option<FilesystemInfo> {
+        match &self.fs_kind {
+            Some(kind) => Some(FilesystemInfo {
+                kind: Some(kind.clone()),
+                free: None,
+                id: None,
+            }),
+            None => Workers::base(self).filesystem(node),
+        }
     }
 
     fn copy_file(
@@ -193,23 +218,26 @@ impl Provider for Workers {
     ) -> Result<(), TransferError> {
         let running = self.running.fetch_add(1, Ordering::SeqCst) + 1;
         self.most.fetch_max(running, Ordering::SeqCst);
-        // Long enough for the other workers to start theirs.
-        std::thread::sleep(Duration::from_millis(5));
+        self.attempts.fetch_add(1, Ordering::SeqCst);
         let name = node
             .local_path()
             .file_name()
             .expect("a name")
             .to_string_lossy()
             .into_owned();
-        let fails = self.failing.contains(&name)
-            && (!self.once || self.failed.lock().expect("failed").insert(name.clone()));
+        // Long enough for the other workers to start theirs.
+        let delay = if self.slow.contains(&name) { 300 } else { 5 };
+        std::thread::sleep(Duration::from_millis(delay));
+        let fails = self.all_fail
+            || self.failing.contains(&name)
+                && (!self.once || self.failed.lock().expect("failed").insert(name.clone()));
         let result = if fails {
             // Part of the file is written before it fails, as a pulled
             // cable leaves it.
             fs::write(local_path_of(target), b"part").expect("part");
             Err(TransferError::failed(format!("{name} could not be read")))
         } else {
-            self.base.copy_file(node, target, cancel, progress)
+            Workers::base(self).copy_file(node, target, cancel, progress)
         };
         self.running.fetch_sub(1, Ordering::SeqCst);
         result
@@ -432,4 +460,139 @@ fn a_move_by_copying_removes_the_files_copied_side_by_side() {
     assert!(result.errors.is_empty(), "{result:?}");
     assert_eq!(list(&fixture.destination_folder.join("documents")).len(), 20);
     assert!(!folder.exists(), "the original is removed");
+}
+
+/// The names in `folder`, in the order the local double lists them.
+fn listing_order(folder: &Path) -> Vec<String> {
+    fs::read_dir(folder)
+        .expect("list")
+        .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// On a drive that renames names it cannot store (FAT, exFAT, NTFS), two
+/// entries can take one name, so files are copied one at a time.
+///
+/// parity: XFER-028
+#[test]
+fn a_drive_that_renames_names_is_copied_one_file_at_a_time() {
+    let fixture = Fixture::new();
+    let folder = small_files(&fixture.source_folder, 20);
+    let provider = Arc::new(Workers {
+        fs_kind: Some("msdos".into()),
+        ..Workers::with(&[], false)
+    });
+    let mut engine = fixture
+        .engine(Arc::clone(&provider) as Arc<dyn Provider>)
+        .with_copy_workers(4);
+
+    let result = fixture.run(&mut engine, &[&folder], Request::Copy(ConflictPolicy::Skip));
+
+    assert!(result.errors.is_empty(), "{result:?}");
+    assert_eq!(provider.most_at_once(), 1);
+}
+
+/// A name made storable that is another entry's name (`a:b.txt` becomes
+/// `a_b.txt` beside `a_b.txt`) never removes the file that had it: when
+/// the renamed entry fails and is skipped, the folder is either not
+/// published or published with the original `a_b.txt`.
+///
+/// parity: XFER-028, OPS-047
+#[test]
+fn a_name_made_storable_never_removes_the_file_that_had_it() {
+    for workers in [1, 4] {
+        let fixture = Fixture::new();
+        let folder = fixture.source_folder.join("documents");
+        fs::create_dir(&folder).expect("folder");
+        // tmpfs lists the newest first, so `a_b.txt` comes first there.
+        write(&folder.join("a:b.txt"), "renamed");
+        for index in 0..10 {
+            write(&folder.join(format!("file-{index:02}")), "small");
+        }
+        write(&folder.join("a_b.txt"), "kept");
+        let provider = Arc::new(Workers {
+            fs_kind: Some("msdos".into()),
+            ..Workers::with(&["a:b.txt"], false)
+        });
+        let (engine, _) = asking_engine(&fixture, provider, workers, FailureAnswer::Skip);
+        let mut engine = engine.with_unstorable_question(|_| UnstorableAnswer::ReplaceAll);
+
+        let result = fixture.run(&mut engine, &[&folder], Request::Copy(ConflictPolicy::Skip));
+
+        let published = fixture.destination_folder.join("documents");
+        if published.exists() {
+            assert_eq!(read(&published.join("a_b.txt")), "kept", "{workers}: {result:?}");
+        } else {
+            assert!(!result.errors.is_empty(), "{workers}: {result:?}");
+        }
+        assert_eq!(read(&folder.join("a_b.txt")), "kept");
+        fixture.assert_no_staging();
+    }
+}
+
+/// Once a file fails, no more files are handed out until it is asked
+/// about: a drive that refuses every file is asked about once, and
+/// Cancel stops the copy after a few files, not after every file of the
+/// folder.
+///
+/// parity: OPS-047
+#[test]
+fn a_failure_stops_handing_out_files_until_it_is_asked_about() {
+    let fixture = Fixture::new();
+    let folder = small_files(&fixture.source_folder, 200);
+    let provider = Arc::new(Workers {
+        all_fail: true,
+        ..Workers::with(&[], false)
+    });
+    let (mut engine, asked) = asking_engine(&fixture, Arc::clone(&provider), 4, FailureAnswer::Cancel);
+
+    let result = fixture.run(&mut engine, &[&folder], Request::Copy(ConflictPolicy::Skip));
+
+    assert!(result.cancelled, "{result:?}");
+    assert_eq!(asked.lock().expect("asked").len(), 1);
+    let attempts = provider.attempts.load(Ordering::SeqCst);
+    // At most two files per worker ahead, and the four being copied.
+    assert!(attempts <= 12, "{attempts} files were tried");
+    fixture.assert_no_staging();
+}
+
+/// A protected location met while an earlier file's failure is still on
+/// its way stops the item with the write guard's own error, without
+/// asking about that file (XFER-020).
+///
+/// parity: XFER-020, OPS-047
+#[test]
+fn a_write_guard_refusal_stops_the_item_before_earlier_failures_are_asked() {
+    let fixture = Fixture::new();
+    let folder = small_files(&fixture.source_folder, 9);
+    let order = listing_order(&folder);
+    let (first, second) = (order[0].clone(), order[1].clone());
+    let provider = Arc::new(Workers {
+        slow: HashSet::from([first.clone()]),
+        ..Workers::with(&[first.as_str()], false)
+    });
+    let (engine, asked) = asking_engine(&fixture, provider, 4, FailureAnswer::Skip);
+    // The check before the copy allows it; the copy finds it protected,
+    // as when the location changed meanwhile.
+    let seen = Mutex::new(0_usize);
+    let protected = format!("/documents/{second}");
+    let mut engine = engine.with_write_guard(move |uri: &str| {
+        if uri.ends_with(&protected) {
+            let mut seen = seen.lock().expect("seen");
+            *seen += 1;
+            if *seen > 1 {
+                return Err(TransferError::failed("This location is protected."));
+            }
+        }
+        Ok(())
+    });
+
+    let result = fixture.run(&mut engine, &[&folder], Request::Copy(ConflictPolicy::Skip));
+
+    assert_eq!(result.errors.len(), 1, "{result:?}");
+    assert!(result.errors[0].contains("protected"), "{result:?}");
+    // Only the stopped item itself is asked about, never the file.
+    let asked = asked.lock().expect("asked");
+    assert!(asked.iter().all(|name| !name.ends_with(&first)), "{asked:?}");
+    assert!(list(&fixture.destination_folder).is_empty());
 }

@@ -131,6 +131,14 @@ impl System {
         let device = fs::metadata(path).ok()?.dev();
         let (major, minor) = (rustix::fs::major(device), rustix::fs::minor(device));
         if major != 0 {
+            // A FUSE file system on a disk (ntfs-3g's `fuseblk`) reports the
+            // disk's numbers, but serves files through a daemon.
+            if self
+                .mount_of(path, device)
+                .is_some_and(|mount| mount.fs_type.starts_with("fuse"))
+            {
+                return None;
+            }
             return self.block_rotational(major, minor);
         }
         // Device 0 is the kernel's numbering for file systems without one
@@ -147,6 +155,8 @@ impl System {
     fn mount_rotational(&self, mount: &Mount) -> Option<bool> {
         match mount.fs_type.as_str() {
             "tmpfs" | "ramfs" => Some(false),
+            // FUSE serves files through a daemon, whatever it is mounted from.
+            fs_type if fs_type.starts_with("fuse") => None,
             _ if mount.source.starts_with("/dev/") => {
                 let device = fs::metadata(&mount.source).ok()?.rdev();
                 let major = rustix::fs::major(device);
@@ -324,6 +334,11 @@ impl FilePool<'_> {
                 self.in_flight += 1;
             }
         }
+    }
+
+    /// Files handed out whose result has not been taken.
+    pub(crate) fn in_flight(&self) -> usize {
+        self.in_flight
     }
 
     /// A finished file, without waiting for one.
@@ -574,6 +589,11 @@ mod tests {
             system.mount_rotational(&mount("btrfs", "/dev/not-a-device")),
             None
         );
+        // ntfs-3g on a disk: FUSE, whatever the disk says.
+        let null = fs::metadata("/dev/null").expect("/dev/null").rdev();
+        fake.disk(rustix::fs::major(null), rustix::fs::minor(null), "0");
+        assert_eq!(system.mount_rotational(&mount("fuseblk", "/dev/null")), None);
+        assert_eq!(system.mount_rotational(&mount("ext4", "/dev/null")), Some(false));
     }
 
     #[test]
