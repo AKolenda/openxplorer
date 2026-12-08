@@ -16,7 +16,8 @@ gettext:
 Translations live in native/po/<language>.po; package_data.py installs each
 one compiled, under the catalogue name of the channel it packages
 (Channel.domain), so the preview and the stable app never install one file
-both packages own. Machine translations are not accepted.
+both packages own. Translations the maintainer has reviewed or requested
+are accepted, machine-made ones included.
 """
 from __future__ import annotations
 
