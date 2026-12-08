@@ -133,6 +133,8 @@ pub(super) fn table_view(table: Table) -> gtk::Widget {
             .title(column_title(index))
             .factory(&factory)
             .resizable(true)
+            // The last column takes the room left, so the table fills the card.
+            .expand(index + 1 == table.columns)
             .build();
         view.append_column(&column);
     }
