@@ -31,6 +31,7 @@ use ox_core::location::{is_archive_location, location_kind, LocationKind};
 use super::session::TabId;
 use super::BrowserWindow;
 use crate::folder_view::item::FileItem;
+use crate::folder_view::sorting::SortColumn;
 
 /// What a tab knows of its folder's Git status.
 #[derive(Debug, Default)]
@@ -158,12 +159,21 @@ impl BrowserWindow {
     /// Gives each item of tab `id` the status its folder's Git status
     /// says, or none, and has the views draw and sort the items that
     /// changed again.
+    /// A row GTK already drew keeps its cells through `items_changed` of
+    /// the same item, so the pane showing the tab draws the column again,
+    /// as a measured Size is.
     fn apply_git_status(&self, id: TabId) {
-        let (store, status) = {
+        let (store, status, shown_on) = {
             let session = self.imp().session.borrow();
             let Some(tab) = session.tab(id) else { return };
-            (tab.store.clone(), tab.git.status_for(tab.uri()).cloned())
+            let is_shown = session.is_active(id) || session.beside_active() == Some(id);
+            (
+                tab.store.clone(),
+                tab.git.status_for(tab.uri()).cloned(),
+                is_shown.then_some(tab.side),
+            )
         };
+        let mut changed = false;
         for position in 0..store.n_items() {
             let Some(item) = store.item(position).and_downcast::<FileItem>() else {
                 continue;
@@ -173,7 +183,11 @@ impl BrowserWindow {
                 .and_then(|status| status.status_of(&file_name(&item)?));
             if item.set_git_status(shown) {
                 store.items_changed(position, 1, 1);
+                changed = true;
             }
+        }
+        if let Some(side) = shown_on.filter(|_| changed) {
+            self.pane_on(side).details().redraw_column(SortColumn::GitStatus);
         }
     }
 
