@@ -264,8 +264,10 @@ def launch_traced(app: Path, folder: Path, environment: dict[str, str],
     reader = threading.Thread(target=read, daemon=True)
     reader.start()
     finished = seen.wait(RUN_LIMIT)
-    if process.poll() is None:
+    try:
         os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass  # Everything in its session has exited already.
     try:
         _, memory = wait_with_usage(process, 30)
     except SystemExit:
@@ -464,7 +466,7 @@ def inner(arguments: argparse.Namespace) -> int:
                                    ('listed', 'list-painted'))
             add(f'open-{count}', 'Open a folder', f'{count:,} files listed', f'One folder of {count:,} small files',
                 opened['listed'])
-            add(f'open-{count}-painted', 'Open a folder', f'{count:,} files on screen',
+            add(f'open-{count}-painted', 'Open a folder', f'{count:,} files, first frame after listing',
                 f'One folder of {count:,} small files', opened['list-painted'])
 
         destination = root / 'Copies'

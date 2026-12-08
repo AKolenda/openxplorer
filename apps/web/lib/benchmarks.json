@@ -92,7 +92,7 @@
     {
       "id": "open-1000-painted",
       "group": "Open a folder",
-      "label": "1,000 files on screen",
+      "label": "1,000 files, first frame after listing",
       "fixture": "One folder of 1,000 small files",
       "median_ms": 426.3,
       "p95_ms": 481.1,
@@ -118,7 +118,7 @@
     {
       "id": "open-10000-painted",
       "group": "Open a folder",
-      "label": "10,000 files on screen",
+      "label": "10,000 files, first frame after listing",
       "fixture": "One folder of 10,000 small files",
       "median_ms": 686.7,
       "p95_ms": 930.3,
