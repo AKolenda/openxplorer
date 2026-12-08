@@ -284,6 +284,15 @@ fn describe_command(name: &str) -> Option<(Group, String)> {
     Some((group, label.to_owned()))
 }
 
+/// The detailed name that runs the catalogue's command `name`: a tab
+/// number's target is a `u32`, which `name::<n>` would give as a string.
+fn runnable(name: &str) -> String {
+    match name.strip_prefix("win.show-tab-number::") {
+        Some(number) => format!("win.show-tab-number(uint32 {number})"),
+        None => name.to_owned(),
+    }
+}
+
 /// The palette's widgets and what it lists.
 #[derive(Debug)]
 pub(super) struct CommandPalette {
@@ -699,6 +708,16 @@ impl BrowserWindow {
                             .iter()
                             .map(|view| format!("win.view::{}", view.as_str())),
                     );
+                } else if prefix == "win" && action == WindowAction::ShowTabNumber.name() {
+                    // Go to tab 1 to 9, as far as there are tabs, and Go to
+                    // the last tab (0), as the keyboard shortcuts window
+                    // names them.
+                    let tabs = u32::try_from(self.tab_count()).unwrap_or(u32::MAX).min(9);
+                    names.extend(
+                        (1..=tabs)
+                            .chain([0])
+                            .map(|number| format!("win.show-tab-number::{number}")),
+                    );
                 }
             }
         }
@@ -722,7 +741,7 @@ impl BrowserWindow {
                     detail: group.label().to_owned(),
                     shortcut,
                     icon: Icon::ChevronRight16,
-                    target: Target::Command(name),
+                    target: Target::Command(runnable(&name)),
                 },
             ));
         }
@@ -796,7 +815,9 @@ fn palette_area(overlay: &gtk::Overlay, root: &gtk::Box) -> gdk::Rectangle {
     let width = WIDTH.min(room_width).max(minimum);
     let natural = root.measure(gtk::Orientation::Vertical, width).1;
     let height = natural.min(MAX_HEIGHT).min(room_height);
-    gdk::Rectangle::new((overlay.width() - width) / 2, MARGIN, width, height)
+    // Never left of the content, should its least width be wider.
+    let x = ((overlay.width() - width) / 2).max(0);
+    gdk::Rectangle::new(x, MARGIN, width, height)
 }
 
 #[cfg(test)]
@@ -949,5 +970,14 @@ mod tests {
             Some((Group::View, "Folder Options".to_owned()))
         );
         assert_eq!(describe_command("win.close-window"), None);
+        assert_eq!(
+            runnable("win.show-tab-number::2"),
+            "win.show-tab-number(uint32 2)"
+        );
+        assert_eq!(runnable("win.view::details"), "win.view::details");
+        let (action, target) =
+            gio::Action::parse_detailed_name(&runnable("win.show-tab-number::2")).expect("a detailed name");
+        assert_eq!(action, "win.show-tab-number");
+        assert_eq!(target.and_then(|target| target.get::<u32>()), Some(2));
     }
 }

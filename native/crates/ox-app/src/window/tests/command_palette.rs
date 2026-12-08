@@ -50,7 +50,7 @@ fn titles(test: &TestWindow) -> Vec<String> {
 fn palette_keys(app: &gtk::Application) -> Vec<(gtk::gdk::Key, gtk::gdk::ModifierType)> {
     app.accels_for_action("win.command-palette")
         .iter()
-        .filter_map(|keys| gtk::accelerator_parse(keys))
+        .filter_map(gtk::accelerator_parse)
         .collect()
 }
 
@@ -149,6 +149,11 @@ fn the_arrows_move_escape_closes_and_a_view_command_runs_with_its_target() {
     assert!(!palette.is_open());
     assert_eq!(gtk::prelude::GtkWindowExt::focus(&test.window), Some(focus));
 
+    // From another view, so the Details view is the palette's doing.
+    test.activate("view", Some("compact"));
+    wait_until("the List view", || {
+        test.action_state("view").as_deref() == Some("compact")
+    });
     test.activate("command-palette", None);
     assert!(palette.entry().text().is_empty(), "it opens with nothing typed");
     palette.entry().set_text("details");
@@ -163,6 +168,20 @@ fn the_arrows_move_escape_closes_and_a_view_command_runs_with_its_target() {
     palette.entry().emit_activate();
     wait_until("the Details view", || {
         test.action_state("view").as_deref() == Some("details")
+    });
+
+    // The tab numbers, whose target is a number, run too.
+    test.window
+        .add_tab(&fixture.uri_of("Documents"))
+        .expect("a second tab");
+    test.wait_for_listing("the second tab");
+    test.activate("command-palette", None);
+    palette.entry().set_text("go to tab 1");
+    let first = palette.shown().into_iter().next().expect("a match");
+    assert_eq!(first.candidate.title, "Go to tab 1");
+    palette.entry().emit_activate();
+    wait_until("the first tab", || {
+        test.window.current_uri() == Some(fixture.uri())
     });
 }
 
