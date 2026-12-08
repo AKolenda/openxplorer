@@ -36,6 +36,7 @@ use crate::folder_view::model::SelectionSummary;
 use crate::icons::{self, Icon};
 use crate::search::SearchCount;
 use crate::update::UpdateState;
+use ox_core::git::GitBranch;
 use ox_core::windows_icons::IconRole;
 
 use super::folder_pane::FolderView;
@@ -44,6 +45,9 @@ use super::window_action::WindowAction;
 /// The glyph of the status bar's buttons (ui-spec.md I09; the web app's
 /// were 15).
 const BUTTON_GLYPH: i32 = 18;
+
+/// The branch glyph beside the branch's name, as tall as the text.
+const BRANCH_GLYPH: i32 = 16;
 
 /// The class that mutes a hint for typed text no name starts with.
 const MISS_CLASS: &str = "miss";
@@ -156,6 +160,17 @@ mod imp {
         /// "Update available" or "Restart to finish updating".
         #[template_child]
         pub(super) update_label: TemplateChild<gtk::Label>,
+        /// The Git branch of a folder in a repository.
+        #[template_child]
+        pub(super) git_branch_button: TemplateChild<gtk::Button>,
+        /// The branch glyph of [`Self::git_branch_button`].
+        #[template_child]
+        pub(super) git_branch_glyph: TemplateChild<gtk::Image>,
+        /// The branch's name and how far it is from its upstream.
+        #[template_child]
+        pub(super) git_branch_label: TemplateChild<gtk::Label>,
+        /// The name a click on the branch button copies.
+        pub(super) git_branch_name: std::cell::RefCell<Option<String>>,
         /// Shows the details view.
         #[template_child]
         pub(super) details_view_button: TemplateChild<gtk::Button>,
@@ -208,6 +223,7 @@ impl StatusBar {
         // About does.
         imp.build.set_visible(false);
         self.finish_check_updates_button();
+        self.finish_git_branch_button();
         let large_icons = FolderView::Icons(IconSize::LARGE);
         show_view_on(
             &imp.details_view_button,
@@ -221,6 +237,65 @@ impl StatusBar {
             Icon::Grid,
             large_icons,
         );
+    }
+
+    /// The branch button copies the branch's name it shows.
+    fn finish_git_branch_button(&self) {
+        let imp = self.imp();
+        icons::set_icon(&imp.git_branch_glyph, Icon::Branch, BRANCH_GLYPH);
+        imp.git_branch_button.connect_clicked(glib::clone!(
+            #[weak(rename_to = bar)]
+            self,
+            move |button| bar.copy_git_branch(button)
+        ));
+    }
+
+    /// Copies the branch's name the button shows.
+    fn copy_git_branch(&self, button: &gtk::Button) {
+        let name = self.imp().git_branch_name.borrow().clone();
+        if let Some(name) = name {
+            button.clipboard().set_text(&name);
+            announce(
+                button,
+                &ox_core::i18n::format_message("Copied {branch}", &[("branch", &name)]),
+                gtk::AccessibleAnnouncementPriority::Medium,
+            );
+        }
+    }
+
+    /// Shows the Git `branch` of the repository at `root` the folder is
+    /// in, or hides the button for `None`.
+    pub(super) fn show_git_branch(&self, branch: Option<(&GitBranch, &std::path::Path)>) {
+        let imp = self.imp();
+        let button = &*imp.git_branch_button;
+        let shown = branch.and_then(|(branch, root)| Some((branch.shown_name()?, branch, root)));
+        let Some((name, branch, root)) = shown else {
+            button.set_visible(false);
+            imp.git_branch_name.replace(None);
+            return;
+        };
+        imp.git_branch_label.set_text(&branch_text(&name, branch));
+        let root = root.display().to_string();
+        let tooltip = branch_tooltip(&name, branch, &root);
+        button.set_tooltip_text(Some(&tooltip));
+        button.update_property(&[
+            gtk::accessible::Property::Label(&ox_core::i18n::format_message(
+                "Git branch {branch}",
+                &[("branch", &name)],
+            )),
+            gtk::accessible::Property::Description(&tooltip),
+        ]);
+        imp.git_branch_name.replace(Some(name));
+        button.set_visible(true);
+    }
+
+    /// The branch button's text, or `None` while it is hidden, for tests.
+    #[cfg(test)]
+    pub(super) fn git_branch_text(&self) -> Option<String> {
+        let imp = self.imp();
+        imp.git_branch_button
+            .is_visible()
+            .then(|| imp.git_branch_label.text().to_string())
     }
 
     /// "Check for updates" opens the Software updates dialog.
@@ -391,6 +466,50 @@ impl StatusBar {
             .filter_map(|button| button.tooltip_text().map(|text| text.to_string()))
             .collect()
     }
+}
+
+/// The branch button's text: the name, then "↑2 ↓5" for commits ahead of
+/// and behind the upstream, each only when not 0.
+fn branch_text(name: &str, branch: &GitBranch) -> String {
+    let mut text = name.to_owned();
+    if branch.ahead > 0 {
+        text.push_str(" \u{2191}");
+        text.push_str(&branch.ahead.to_string());
+    }
+    if branch.behind > 0 {
+        text.push_str(" \u{2193}");
+        text.push_str(&branch.behind.to_string());
+    }
+    text
+}
+
+/// The branch button's tooltip: the repository's folder, how far the
+/// branch is from its upstream and what a click does.
+fn branch_tooltip(name: &str, branch: &GitBranch, root: &str) -> String {
+    let mut lines = vec![ox_core::i18n::format_message(
+        "Git repository: {folder}",
+        &[("folder", root)],
+    )];
+    if branch.name.is_none() {
+        lines.push(ox_core::i18n::format_message(
+            "Detached at commit {commit}",
+            &[("commit", name)],
+        ));
+    }
+    if branch.ahead > 0 {
+        lines.push(
+            ngettext("{count} commit ahead", "{count} commits ahead", branch.ahead)
+                .replace("{count}", &format::group_digits(branch.ahead)),
+        );
+    }
+    if branch.behind > 0 {
+        lines.push(
+            ngettext("{count} commit behind", "{count} commits behind", branch.behind)
+                .replace("{count}", &format::group_digits(branch.behind)),
+        );
+    }
+    lines.push(gettext("Click to copy the branch name"));
+    lines.join("\n")
 }
 
 /// Shows `view`'s toggle on `button`: Windows' old-style shell32 picture

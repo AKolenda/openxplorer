@@ -453,7 +453,7 @@ mod tests {
             "detailsPaneOptionsMenu": false, "searchOptionsInBox": true, "openWithSearchField": false,
             "doubleClickDuplicatesTab": false, "markPreviousVersions": false,
             "showPlacesButton": false, "showSettingsButton": false, "statusBarNotes": false,
-            "lockEmblems": false,
+            "lockEmblems": false, "showGitStatus": false,
             "hiddenSidebarSections": ["network"],
             "hiddenSidebarPlaces": ["file:///media/demo/USB"], "openTabsAtEnd": true,
             "homeQuickAccess": true, "favorites": ["file:///home/demo/Plans/q3.txt"],

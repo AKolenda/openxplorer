@@ -259,6 +259,16 @@ const COMPACT_DENSITY: RowText = RowText {
     keywords: "density spacing padding rows tight dense smaller",
 };
 
+const GIT_STATUS: RowText = RowText {
+    title: "Show Git status and branch in repositories",
+    description: "In a folder of a Git repository on this computer, the Details view adds a Git \
+                  status column (Modified, Added, Untracked, Deleted, Renamed, Conflicted or \
+                  Ignored) and the status bar shows the branch; click the branch to copy its name. \
+                  Uses the installed git program. Off, as in Windows, git never runs.",
+    keywords: "git repository branch status modified untracked staged ignored conflict commit \
+               version control developer column",
+};
+
 const ITEM_COUNTS: RowText = RowText {
     title: "Show the number of items in folders",
     description: "The Size column says how many items a folder on this computer holds.",
@@ -450,6 +460,17 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
     };
     pane_menu.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&pane_menu);
+    // On by default, the owner's choice; off, as Windows, which has no Git.
+    let git_status = SettingRow::new(GIT_STATUS);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.show_git_status,
+        write: |on| PreferencesUpdate {
+            show_git_status: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    git_status.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&git_status);
     add_folder_size_rows(page, &group);
     group
 }

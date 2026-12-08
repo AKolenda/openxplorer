@@ -105,6 +105,7 @@ mod full_screen;
 pub(crate) mod gallery;
 pub(crate) mod gallery_locations;
 mod gestures;
+mod git_status;
 mod grid_keys;
 mod group_day;
 mod group_headings;

@@ -38,6 +38,9 @@ pub(crate) enum SortColumn {
     Owner,
     /// The permission bits.
     Permissions,
+    /// What Git says of the item; shown, after the others, only in a
+    /// folder of a Git repository while Settings shows Git status.
+    GitStatus,
 }
 
 impl SortColumn {
@@ -45,7 +48,7 @@ impl SortColumn {
     /// search Folder path (`columnFields` in app.js) and the Recycle Bin
     /// Original location and Date deleted, in the same place, as Windows
     /// File Explorer and Dolphin do.
-    pub(crate) const ALL: [SortColumn; 11] = [
+    pub(crate) const ALL: [SortColumn; 12] = [
         SortColumn::Name,
         SortColumn::Modified,
         SortColumn::FolderPath,
@@ -57,6 +60,7 @@ impl SortColumn {
         SortColumn::Extension,
         SortColumn::Owner,
         SortColumn::Permissions,
+        SortColumn::GitStatus,
     ];
 
     /// The columns the header's menu shows and hides; Name and Folder
@@ -94,6 +98,7 @@ impl SortColumn {
             SortColumn::Extension => "extension",
             SortColumn::Owner => "owner",
             SortColumn::Permissions => "permissions",
+            SortColumn::GitStatus => "gitStatus",
         }
     }
 
@@ -116,6 +121,7 @@ impl SortColumn {
             SortColumn::Extension => ox_core::i18n::gettext_static("File extension"),
             SortColumn::Owner => ox_core::i18n::gettext_static("Owner"),
             SortColumn::Permissions => ox_core::i18n::gettext_static("Permissions"),
+            SortColumn::GitStatus => ox_core::i18n::gettext_static("Git status"),
         }
     }
 }

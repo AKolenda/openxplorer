@@ -160,6 +160,8 @@ pub(crate) enum Icon {
     /// `circle_small_20_filled`: the dot a menu shows beside the chosen view or sort, and the open
     /// Details pane, as Windows 11 marks a choice.
     CircleSmallFilled,
+    /// `branch_20_regular`: the Git branch in the status bar.
+    Branch,
     /// `clipboard_paste_20_regular`: Paste.
     ClipboardPaste,
     /// `clock_20_regular`: Previous versions, and the banner of a tab that
@@ -456,6 +458,7 @@ impl Icon {
             Icon::ChevronRight16 => "ox-chevron-right-16-symbolic",
             Icon::ChevronUp16 => "ox-chevron-up-16-symbolic",
             Icon::CircleSmallFilled => "ox-circle-small-20-filled-symbolic",
+            Icon::Branch => "ox-branch-20-symbolic",
             Icon::ClipboardPaste => "ox-clipboard-paste-20-symbolic",
             Icon::Clock => "ox-clock-20-symbolic",
             Icon::Cloud => "ox-cloud-20-symbolic",
@@ -602,7 +605,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 136] = [
+pub(crate) const ALL_ICONS: [Icon; 137] = [
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -635,6 +638,7 @@ pub(crate) const ALL_ICONS: [Icon; 136] = [
     Icon::ChevronRight16,
     Icon::ChevronUp16,
     Icon::CircleSmallFilled,
+    Icon::Branch,
     Icon::ClipboardPaste,
     Icon::Clock,
     Icon::Cloud,
