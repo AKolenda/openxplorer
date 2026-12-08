@@ -293,6 +293,35 @@ pub(crate) fn file_list_keeps(command: &str, key: &str) -> bool {
     custom_keys(command).is_none_or(|keys| keys.iter().any(|custom| same_key(custom, key)))
 }
 
+/// GTK's own select keys of every list (`GtkListBase`): Ctrl+A and Ctrl+/
+/// select every item, Ctrl+Shift+A and Ctrl+\ select none.
+const LIST_SELECT_KEYS: [&str; 4] = [
+    "<Control>a",
+    "<Control>slash",
+    "<Control><Shift>a",
+    "<Control>backslash",
+];
+
+/// Whether a list's own select keys ([`LIST_SELECT_KEYS`]) work now:
+/// not while the user gave Select all keys of their own, so a Ctrl+A they
+/// took from it selects nothing in the file list either (only text fields
+/// keep it, see [`edits_text`]), nor while they gave a command one of
+/// those keys, which the list would otherwise take before the window.
+pub(crate) fn list_select_keys_work() -> bool {
+    let Some(custom) = custom_now() else {
+        return true;
+    };
+    if custom_keys_in(Some(&custom), "win.select-all").is_some() {
+        return false;
+    }
+    !custom.keys().any(|command| {
+        custom_keys_in(Some(&custom), command).is_some_and(|keys| {
+            keys.iter()
+                .any(|key| LIST_SELECT_KEYS.iter().any(|list| same_key(list, key)))
+        })
+    })
+}
+
 /// Every binding of the window's tables, not the application's
 /// accelerators, with the keys it binds now, the user's as they gave them,
 /// and whether they are the user's, for the keyboard shortcuts window and

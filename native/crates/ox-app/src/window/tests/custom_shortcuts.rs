@@ -3,18 +3,22 @@
 //! command runs it at once and its old key stops, a key another command
 //! has is refused, and turning "Use custom keyboard shortcuts" off, as
 //! Pure Windows mode does, gives every command its own keys back without
-//! forgetting the custom ones.
+//! forgetting the custom ones. The tests that press real keys, with the
+//! X server's XTEST extension, run only in check.py's isolated session.
 
 use gtk::gdk;
 use gtk::prelude::*;
 use ox_core::settings::CustomShortcuts;
 
 use super::file_ops_support::{is_triggered_by, shortcuts_of};
-use crate::test_support::harness::{wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::pointer::{screen_point, Pointer};
+use crate::window::folder_pane::FolderView;
 use crate::window::shortcut_registry::{
     add_live_shortcuts, check_key, command_keys, commands, custom_keys, live_entries, pressed_key,
     reset_conflict, set_custom_shortcuts, CustomShortcutsOn, Refusal,
 };
+use crate::window::window_action::WindowAction;
 
 /// Runs the window's capture-phase shortcut for `keyval` with
 /// `modifiers`, as GTK would before the focused widget; whether one ran.
@@ -297,4 +301,229 @@ fn keys_read_as_given_and_gone_views_are_let_go_of() {
         "{} entries after {before}",
         live_entries()
     );
+}
+
+/// How long GTK gets to handle a key from the X server.
+const SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// Presses `key` on the private display's keyboard with `modifiers` held,
+/// then lets the window handle it.
+fn press_real(test: &TestWindow, pointer: &mut Pointer, modifiers: &[gdk::Key], key: gdk::Key) {
+    for modifier in modifiers {
+        pointer.hold_key(*modifier);
+    }
+    pointer.tap_key(key);
+    for modifier in modifiers.iter().rev() {
+        pointer.let_go_key(*modifier);
+    }
+    wait_for(SETTLE);
+    wait_for_frames(&test.window, 2);
+}
+
+/// Opens a window on the standard fixture with the keyboard on its file
+/// list and the pointer over it, which the private display's keyboard
+/// follows.
+fn window_for_real_keys(fixture: &Fixture) -> (TestWindow, Pointer) {
+    // Before the window opens, which a new pointer would put away.
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    test.window.set_default_size(1280, 800);
+    test.window.present();
+    test.wait_for_listing("the fixture");
+    let (x, y) = screen_point(&mut pointer, &test.window, (640.0, 400.0), (640, 400));
+    pointer.move_to(x, y);
+    test.window.folder_pane().focus_view();
+    wait_for(SETTLE);
+    (test, pointer)
+}
+
+/// Real keys in the file list: with Select all moved to Ctrl+Alt+A, or
+/// cleared, Ctrl+A selects nothing there, where GTK's own list key would
+/// otherwise still select every item, and a search box keeps its Ctrl+A;
+/// Ctrl+Shift+A, which the list takes for itself, reaches Rename once the
+/// user gives it to Rename. With the custom keys off, as Pure Windows mode
+/// turns them, or Select all back on its own key, Ctrl+A selects every
+/// item again and the list's Ctrl+Shift+A selects none again.
+///
+/// parity: CMD-043, SEL-004
+#[gtk::test]
+fn a_ctrl_a_taken_from_select_all_selects_nothing_in_the_file_list() {
+    let fixture = Fixture::standard();
+    let (test, mut pointer) = window_for_real_keys(&fixture);
+    let app = test.window.application().expect("the window's application");
+    let count = test.names().len();
+    assert!(count > 1, "the fixture lists several items");
+    let ctrl = [gdk::Key::Control_L];
+    let ctrl_alt = [gdk::Key::Control_L, gdk::Key::Alt_L];
+    let ctrl_shift = [gdk::Key::Control_L, gdk::Key::Shift_L];
+    let selected = || test.selected_names().len();
+    let first = test.names()[0].clone();
+
+    let moved = CustomShortcutsOn::new(&app, &[("win.select-all", &["<Control><Alt>a"])]);
+    test.select_named(&first);
+    press_real(&test, &mut pointer, &ctrl, gdk::Key::a);
+    assert_eq!(selected(), 1, "Ctrl+A no longer selects every item");
+    press_real(&test, &mut pointer, &ctrl_alt, gdk::Key::a);
+    assert_eq!(selected(), count, "Ctrl+Alt+A does");
+    drop(moved);
+
+    let cleared = CustomShortcutsOn::new(&app, &[("win.select-all", &[])]);
+    test.select_named(&first);
+    test.window.folder_pane().focus_view();
+    press_real(&test, &mut pointer, &ctrl, gdk::Key::a);
+    assert_eq!(selected(), 1, "a cleared Select all leaves Ctrl+A doing nothing");
+    press_real(&test, &mut pointer, &ctrl_shift, gdk::Key::a);
+    assert_eq!(selected(), 1, "the list's own Ctrl+Shift+A is off too");
+    drop(cleared);
+
+    let rename = CustomShortcutsOn::new(&app, &[("win.rename", &["<Control><Shift>a"])]);
+    test.window.folder_pane().focus_view();
+    test.select_named(&first);
+    press_real(&test, &mut pointer, &ctrl_shift, gdk::Key::a);
+    assert!(
+        test.window.focus_is_in_text_field(),
+        "Ctrl+Shift+A renames, rather than the list selecting none"
+    );
+    press_real(&test, &mut pointer, &[], gdk::Key::Escape);
+    drop(rename);
+
+    let unrelated = CustomShortcutsOn::new(&app, &[("win.refresh", &["<Control>F12"])]);
+    test.window.folder_pane().focus_view();
+    test.select_named(&first);
+    press_real(&test, &mut pointer, &ctrl, gdk::Key::a);
+    assert_eq!(selected(), count, "Select all on its own key selects every item");
+    press_real(&test, &mut pointer, &ctrl_shift, gdk::Key::a);
+    assert_eq!(selected(), 0, "and the list's Ctrl+Shift+A selects none");
+    drop(unrelated);
+
+    let shortcuts: CustomShortcuts = [("win.select-all".to_owned(), Vec::new())].into();
+    set_custom_shortcuts(&app, false, &shortcuts);
+    test.window.folder_pane().focus_view();
+    test.select_named(&first);
+    press_real(&test, &mut pointer, &ctrl, gdk::Key::a);
+    assert_eq!(selected(), count, "off, Ctrl+A selects every item again");
+    press_real(&test, &mut pointer, &ctrl_shift, gdk::Key::a);
+    assert_eq!(selected(), 0, "and the list's Ctrl+Shift+A selects none again");
+
+    set_custom_shortcuts(&app, true, &shortcuts);
+    let search = test.window.search_box().entry();
+    search.grab_focus();
+    search.set_text("report");
+    search.select_region(0, 0);
+    press_real(&test, &mut pointer, &ctrl, gdk::Key::a);
+    assert_eq!(
+        search.selection_bounds(),
+        Some((0, 6)),
+        "the search box keeps its Ctrl+A"
+    );
+    search.set_text("");
+    set_custom_shortcuts(&app, false, &shortcuts);
+}
+
+/// Real keys: a digit with Shift and Ctrl, Ctrl and Alt, Alt or Super,
+/// which the keyboard sends as the digit's shifted symbol (Shift+5 is `%`
+/// on the private display's US layout), runs the command it was given in
+/// every table: an application accelerator (Details pane), a window key
+/// before the focused widget (New tab), F6's table (Next region), and the
+/// file keys before (Select all) and after the focused widget (Rename).
+///
+/// parity: CMD-043
+#[gtk::test]
+fn a_digit_with_shift_runs_its_command_in_every_table() {
+    let fixture = Fixture::standard();
+    let (test, mut pointer) = window_for_real_keys(&fixture);
+    let app = test.window.application().expect("the window's application");
+    let first = test.names()[0].clone();
+    let views: Vec<String> = FolderView::NAMED
+        .iter()
+        .map(|view| format!("{}::{}", WindowAction::View.detailed_name(), view.as_str()))
+        .collect();
+    let combinations: [(&str, &[gdk::Key]); 4] = [
+        ("<Control><Shift>", &[gdk::Key::Control_L, gdk::Key::Shift_L]),
+        (
+            "<Control><Alt><Shift>",
+            &[gdk::Key::Control_L, gdk::Key::Alt_L, gdk::Key::Shift_L],
+        ),
+        ("<Alt><Shift>", &[gdk::Key::Alt_L, gdk::Key::Shift_L]),
+        ("<Super><Shift>", &[gdk::Key::Super_L, gdk::Key::Shift_L]),
+    ];
+    for (modifiers, held) in combinations {
+        let keys: Vec<String> = ["5", "6", "7", "8", "9"]
+            .iter()
+            .map(|digit| format!("{modifiers}{digit}"))
+            .collect();
+        // Ctrl+Shift+1 to Ctrl+Shift+8 are the views' own keys, cleared
+        // first, as the dialog asks.
+        let mut given: Vec<(&str, &[&str])> = views.iter().map(|view| (view.as_str(), &[][..])).collect();
+        let commands = [
+            "win.new-tab",
+            "win.select-all",
+            "win.rename",
+            "region-next",
+            "win.details-pane",
+        ];
+        let cleared: CustomShortcuts = given
+            .iter()
+            .map(|(view, _)| ((*view).to_owned(), Vec::new()))
+            .collect();
+        for (command, key) in commands.iter().zip(&keys) {
+            let (keyval, held) = gtk::accelerator_parse(key).expect("GTK reads the key");
+            assert_eq!(
+                check_key(command, keyval, held, Some(&cleared)).as_deref(),
+                Ok(gtk::accelerator_name(keyval, held).as_str()),
+                "the dialog gives {command} {key}"
+            );
+        }
+        let singles: Vec<[&str; 1]> = keys.iter().map(|key| [key.as_str()]).collect();
+        given.extend(
+            commands
+                .iter()
+                .zip(&singles)
+                .map(|(command, key)| (*command, &key[..])),
+        );
+        let custom = CustomShortcutsOn::new(&app, &given);
+        test.window.folder_pane().focus_view();
+        test.select_named(&first);
+        wait_for(SETTLE);
+
+        press_real(&test, &mut pointer, held, gdk::Key::_6);
+        assert_eq!(
+            test.selected_names().len(),
+            test.names().len(),
+            "{modifiers}6 selects all"
+        );
+
+        test.select_named(&first);
+        press_real(&test, &mut pointer, held, gdk::Key::_7);
+        assert!(test.window.focus_is_in_text_field(), "{modifiers}7 renames");
+        press_real(&test, &mut pointer, &[], gdk::Key::Escape);
+        test.window.folder_pane().focus_view();
+        wait_for(SETTLE);
+
+        let before = GtkWindowExt::focus(&test.window);
+        press_real(&test, &mut pointer, held, gdk::Key::_8);
+        assert_ne!(
+            GtkWindowExt::focus(&test.window),
+            before,
+            "{modifiers}8 moves to the next region"
+        );
+
+        let shown = || {
+            test.window
+                .lookup_action("details-pane")
+                .and_then(|action| action.state())
+                .and_then(|state| state.get::<bool>())
+        };
+        let before = shown();
+        press_real(&test, &mut pointer, held, gdk::Key::_9);
+        assert_ne!(shown(), before, "{modifiers}9 toggles the Details pane");
+
+        let tabs = test.window.tab_count();
+        press_real(&test, &mut pointer, held, gdk::Key::_5);
+        assert_eq!(test.window.tab_count(), tabs + 1, "{modifiers}5 opens a tab");
+        test.activate("close-tab", None);
+        wait_until("the fixture's tab again", || test.window.tab_count() == tabs);
+        test.wait_for_listing("the fixture");
+        drop(custom);
+    }
 }
