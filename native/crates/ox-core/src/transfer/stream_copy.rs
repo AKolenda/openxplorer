@@ -347,17 +347,23 @@ impl ContentCheck<'_> {
         report: &mut dyn FnMut(FileStep),
     ) -> Result<(), TransferError> {
         let copier = StreamCopier::new(cancel, self.throttle, true);
+        let total = self.copied.bytes.unwrap_or(self.total);
         let original = if let Some(digest) = self.copied.digest {
             digest
         } else {
-            // The backend copied by itself: read the original for its digest.
+            // The backend copied by itself: read the original for its
+            // digest, reported as checking, so Pause holds it too.
             let mut reader = source.read_stream(cancel).map_err(unreadable)?;
-            copier.read_through(reader.as_mut(), &mut |_| {})?.1
+            report(FileStep::Verifying { read: 0, total });
+            copier
+                .read_through(reader.as_mut(), &mut |read| {
+                    report(FileStep::Verifying { read, total });
+                })?
+                .1
         };
         // What the drive holds, not what is still in memory.
         target.drop_cached_pages(cancel)?;
         let mut reader = target.read_stream(cancel).map_err(unreadable)?;
-        let total = self.copied.bytes.unwrap_or(self.total);
         report(FileStep::Verifying { read: 0, total });
         let (read, digest) = copier.read_through(reader.as_mut(), &mut |read| {
             report(FileStep::Verifying { read, total });

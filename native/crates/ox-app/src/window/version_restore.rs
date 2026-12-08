@@ -104,6 +104,8 @@ impl BrowserWindow {
         // OPS-047: an item that fails is asked about in the progress
         // window, as for any copy.
         operation.item_failure = Some(self.failure_asker(&operation.cancel));
+        // Checked and held to the speed limit as any copy is.
+        operation.copy_options = self.copy_options();
         if !self.claim_transfer_panel(
             TransferKind::Files,
             starting_label(TransferMode::Copy),
