@@ -352,6 +352,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Offer Bulk Rename for multiple selected items",
         // The file organizer, a power tool Windows lacks (SET-020).
         "File organizer rules",
+        // The app's own Analyze disk usage… (PROP-039).
+        "Show Analyze disk usage in menus",
     ];
     for title in added_since {
         settings.row(title);

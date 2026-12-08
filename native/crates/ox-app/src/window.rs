@@ -80,6 +80,7 @@ mod details_hover;
 mod details_pane;
 mod disabled_reasons;
 mod disk_tools;
+mod disk_usage;
 mod drag_surface;
 mod drive_shortcuts;
 mod empty_page;
@@ -247,6 +248,9 @@ pub(crate) use desktop_link::fuzz_link;
 #[cfg(feature = "fuzzing")]
 pub(crate) use details_pane::{fuzz_rtf, fuzz_text};
 pub(crate) use disk_tools::is_installed as is_disk_tool_installed;
+pub(crate) use disk_usage::{
+    popup_item_menu as popup_disk_usage_menu, ITEM_MENU_ACTIONS as DISK_USAGE_MENU_ACTIONS,
+};
 pub(crate) use file_ops::{allow_linux_name_characters, refuse_forbidden_characters, trim_typed_name};
 pub(crate) use folder_pane::FolderView;
 pub(crate) use menu_popover::OPENING_MOTION as MENU_OPENING_MOTION;

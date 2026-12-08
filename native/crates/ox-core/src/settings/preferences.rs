@@ -667,6 +667,12 @@ pub struct Preferences {
     /// gives Windows 11's "…" menu. Stored as `selectMatchingInMoreMenu`.
     #[serde(rename = "selectMatchingInMoreMenu", skip_serializing_if = "is_true")]
     pub select_matching_in_more_menu: bool,
+    /// Menus offer the app's own Analyze disk usage…, a biggest-first list
+    /// and treemap of a folder's or drive's contents, which Windows 11
+    /// File Explorer lacks. On by default; stored only when off, which
+    /// gives Windows 11's menus. Stored as `diskUsageAnalyzer`.
+    #[serde(skip_serializing_if = "is_true")]
+    pub disk_usage_analyzer: bool,
     /// The address bar shows its history button at its right end, which
     /// lists the typed addresses (NAV-043), as the owner's 2.0.0 release
     /// has it. On by default; stored only when off, which gives Windows
@@ -1102,6 +1108,7 @@ impl Default for Preferences {
             more_sort_and_column_items: true,
             linux_file_manager_commands: false,
             select_matching_in_more_menu: true,
+            disk_usage_analyzer: true,
             address_history_button: true,
             file_organizer: true,
             sidebar_icon_size: 0,
@@ -1460,6 +1467,7 @@ impl Preferences {
             &mut self.select_matching_in_more_menu,
             update.select_matching_in_more_menu,
         );
+        replace_if_some(&mut self.disk_usage_analyzer, update.disk_usage_analyzer);
         replace_if_some(&mut self.address_history_button, update.address_history_button);
         replace_if_some(&mut self.file_organizer, update.file_organizer);
         let icon_size = update
@@ -1840,6 +1848,8 @@ pub struct PreferencesUpdate {
     pub linux_file_manager_commands: Option<bool>,
     /// Show Select items matching… in the "…" menu.
     pub select_matching_in_more_menu: Option<bool>,
+    /// Offer Analyze disk usage… in menus.
+    pub disk_usage_analyzer: Option<bool>,
     /// Show the address bar's history button, or Windows' address bar.
     pub address_history_button: Option<bool>,
     /// Offer the file organizer, or leave it out as Windows does.
@@ -2078,6 +2088,7 @@ impl PreferencesUpdate {
             more_sort_and_column_items: flag("moreSortAndColumnItems"),
             linux_file_manager_commands: flag("linuxFileManagerCommands"),
             select_matching_in_more_menu: flag("selectMatchingInMoreMenu"),
+            disk_usage_analyzer: flag("diskUsageAnalyzer"),
             address_history_button: flag("addressHistoryButton"),
             file_organizer: flag("fileOrganizer"),
             sidebar_icon_size: values
@@ -3112,6 +3123,23 @@ mod tests {
         assert!(!preferences.select_matching_in_more_menu);
         let stored = serde_json::to_value(&preferences).expect("serializable preferences");
         assert_eq!(stored.get("selectMatchingInMoreMenu"), Some(&json!(false)));
+    }
+
+    /// Analyze disk usage… in menus, the owner's addition, starts on and is
+    /// not stored then; turned off, as Pure Windows mode does, it is saved
+    /// and read back.
+    #[test]
+    fn the_disk_usage_analyzer_starts_on_and_is_stored_when_off() {
+        let mut preferences = Preferences::default();
+        assert!(preferences.disk_usage_analyzer);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert!(stored.get("diskUsageAnalyzer").is_none());
+        let off =
+            PreferencesUpdate::from_json(&json!({"diskUsageAnalyzer": false})).expect("valid preferences");
+        preferences.apply(&off);
+        assert!(!preferences.disk_usage_analyzer);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert_eq!(stored.get("diskUsageAnalyzer"), Some(&json!(false)));
     }
 
     /// The app's extras beyond Windows 11's tab menu and navigation pane

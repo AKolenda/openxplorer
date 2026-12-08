@@ -14555,6 +14555,20 @@ bridge = []
 native = "done"
 native_note = "format::weekday_date_time_text (native/crates/ox-core/src/format.rs, explorer_text.rs), used by native/crates/ox-app/src/properties/general_tab.rs; Accessed keeps format::long_date_time_text. A folder's General tab shows only Created, and several items' none of these dates. Tests: explorer_text.rs (created_and_modified_always_name_the_weekday, long_dates_read_as_explorer_writes_them). When Windows writes Accessed as 'N minutes ago' is still to be checked in Windows. The owner approved this as the default on 2026-11-10."
 [[feature]]
+id = "PROP-039"
+area = "PROP"
+title = "Analyze disk usage in the app's own window"
+behaviour = "Analyze disk usage… opens a window of its own (920 x 620, resizable, closed with the window that opened it) for a folder or drive: a bar with Up, a breadcrumb, the shown folder's total, and Rescan or Cancel while scanning; under it the folder's contents biggest first (Name, Size, a bar and percent of the folder, Items) beside a squarified treemap coloured by kind, with selection kept in step between the two. Double-click or Enter opens a folder in both; Backspace or Alt+Up goes back up. A right-click, Shift+F10 or the Menu key offers Open in new tab, Show in folder, Move to Recycle Bin and Properties. The scan follows the folder-size rules (PROP-028): no links followed, no other filesystems or snapshot collections entered, hard links counted once, bounded and cancellable. The command is in the '…' menu of a folder, a folder's right-click menus and a drive's menus (This PC and the navigation pane), while Settings > Files & folders > 'Show Analyze disk usage in menus' and the app's own commands are on; in the classic menu it takes the place of an installed analyser's Analyse disk usage (PROP-015). Windows 11 File Explorer has no analyzer, so Pure Windows mode turns the setting off."
+origin = ["openxplorer"]
+priority = "could"
+openxplorer = "missing"
+sources = ["Owner request (WS12 disk-usage, 2026-12-08)"]
+python_tests = []
+bridge = []
+native = "done"
+native_note = "native/crates/ox-core/src/sizes/tree.rs (DiskUsageScan; tests folders_total_their_contents_biggest_first, a_hard_linked_file_counts_once, a_mount_point_below_the_folder_is_not_entered, cancelling_part_way_marks_the_tree_cancelled, the_node_bound_keeps_totals_and_drops_contents), native/crates/ox-core/src/sizes/treemap.rs (squarify, nested_layout; rectangles_fill_the_bounds_without_overlapping, areas_follow_the_sizes_biggest_first, nested_tiles_sit_inside_their_folder_and_hit_the_innermost), native/crates/ox-app/src/disk_usage/ (DiskUsageWindow, TreemapView drawn into a gdk::MemoryTexture), native/crates/ox-app/src/window/disk_usage.rs; menus in context_menu/entries.rs (folders_offer_analyze_disk_usage_while_settings_offer_it), command_bar/menus.rs (analyze_disk_usage_is_in_the_more_menu_of_a_folder), place_menus/tests.rs (a_drive_offers_analyze_disk_usage_while_settings_offer_it); window/tests/disk_usage.rs (the_treemap_selects_and_opens_what_is_under_the_pointer, opening_a_folder_in_the_list_shows_its_treemap, the_setting_takes_analyze_disk_usage_out_of_the_menus). Setting diskUsageAnalyzer, Windows value false in WINDOWS_SETTINGS."
+
+[[feature]]
 id = "PROP-017"
 area = "PROP"
 title = "Location tab: relocate a standard XDG folder safely"

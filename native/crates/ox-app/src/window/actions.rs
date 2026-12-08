@@ -164,6 +164,7 @@ impl BrowserWindow {
         self.install_settings_actions();
         self.install_network_actions();
         self.install_disk_tool_actions();
+        self.install_disk_usage_actions();
         self.install_search_actions();
         self.install_search_layout_actions();
         self.install_link_target_action();

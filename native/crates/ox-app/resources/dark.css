@@ -140,6 +140,16 @@
 @define-color ox_category_archives #b48540;
 @define-color ox_category_confirmations #c4314b;
 @define-color ox_category_about @ox_muted;
+/* Analyze disk usage's treemap (skin/disk-usage.css), one colour per kind. */
+@define-color ox_treemap_folder #a8862c;
+@define-color ox_treemap_image #2f6f9e;
+@define-color ox_treemap_video #6f50a0;
+@define-color ox_treemap_audio #2a7a5c;
+@define-color ox_treemap_document #4f6a86;
+@define-color ox_treemap_archive #9a6630;
+@define-color ox_treemap_code #a04848;
+@define-color ox_treemap_other #5c5c5c;
+@define-color ox_treemap_edge @ox_bg;
 /* The theme cards show each palette's own surfaces in both themes */
 @define-color ox_preview_light_title #f3f3f3;
 @define-color ox_preview_light_sidebar #fafafa;

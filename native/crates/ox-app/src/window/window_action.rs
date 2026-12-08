@@ -440,6 +440,12 @@ pub(crate) enum WindowAction {
     /// Opens a disk-usage analyser at the folder whose URI is the string
     /// target.
     AnalyseDiskUsage,
+    /// Opens the app's own Analyze disk usage window at the current
+    /// folder.
+    AnalyzeDiskUsage,
+    /// Opens the app's own Analyze disk usage window at the folder or
+    /// drive whose URI is the string target.
+    AnalyzeDiskUsageOf,
     /// Caches the current folder for search, or stops caching it (a
     /// check item).
     CacheFolder,
@@ -806,6 +812,8 @@ impl WindowAction {
             WindowAction::RenameDrive => "rename-drive",
             WindowAction::MountDiskImage => "mount-disk-image",
             WindowAction::AnalyseDiskUsage => "analyse-disk-usage",
+            WindowAction::AnalyzeDiskUsage => "analyze-disk-usage",
+            WindowAction::AnalyzeDiskUsageOf => "analyze-disk-usage-of",
             WindowAction::CacheFolder => "cache-folder",
             WindowAction::SearchDepth => "search-depth",
             WindowAction::SearchDate => "search-date",

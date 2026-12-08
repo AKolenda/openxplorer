@@ -222,6 +222,14 @@ const DETAILS_PANE_OPTIONS_MENU: RowText = RowText {
                dates auto play audio video windows",
 };
 
+/// The app's own Analyze disk usage…, which Windows 11 File Explorer
+/// lacks; off, as in Pure Windows mode, the menus leave it out.
+const DISK_USAGE_ANALYZER: RowText = RowText {
+    title: "Show Analyze disk usage in menus",
+    description: "Offer Analyze disk usage… for folders and drives: what takes the most space, biggest first, beside a treemap",
+    keywords: "disk usage analyzer analyse space treemap biggest largest files folders du baobab filelight",
+};
+
 const SHOW_PREVIEWS: RowText = RowText {
     title: "Show previews",
     description: "Pictures, videos and documents show their contents instead of an icon.",
@@ -618,10 +626,10 @@ fn clipboard_group(page: &SettingsPage) -> SettingsGroup {
     group
 }
 
-/// The app's own tools beyond Windows 11 File Explorer, each off in Pure
-/// Windows mode: Bulk rename for several selected items (OPS-053) and the
-/// file organizer (ORG-001), both on by default, the owner's choice. The
-/// group hides while it has no rows.
+/// The app's own tools beyond Windows 11 File Explorer, each on by default,
+/// the owner's choice, and off in Pure Windows mode: Bulk rename for
+/// several selected items (OPS-053), the file organizer (ORG-001) and
+/// Analyze disk usage… (PROP-039). The group hides while it has no rows.
 fn power_tools_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Power tools"));
     group.add_row(&page.switch_row(
@@ -640,6 +648,16 @@ fn power_tools_group(page: &SettingsPage) -> SettingsGroup {
             read: |preferences| preferences.file_organizer,
             write: |on| PreferencesUpdate {
                 file_organizer: Some(on),
+                ..PreferencesUpdate::default()
+            },
+        },
+    ));
+    group.add_row(&page.switch_row(
+        DISK_USAGE_ANALYZER,
+        PreferenceBinding {
+            read: |preferences| preferences.disk_usage_analyzer,
+            write: |on| PreferencesUpdate {
+                disk_usage_analyzer: Some(on),
                 ..PreferencesUpdate::default()
             },
         },

@@ -28,6 +28,7 @@ mod crash_guard;
 mod devices;
 mod dialog;
 mod dialogs;
+mod disk_usage;
 mod folder_view;
 #[cfg(feature = "fuzzing")]
 #[doc(hidden)]

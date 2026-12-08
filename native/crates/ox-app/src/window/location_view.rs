@@ -527,6 +527,7 @@ impl BrowserWindow {
             bulk_rename: self.offers_bulk_rename()
                 && self.folder_pane().model().selection().selection().size() > 1,
             organize: self.organizes_shown_folder(),
+            disk_usage: place == MorePlace::Folder && self.offers_disk_usage(&uri),
         };
         self.command_bar().show_more_menu(state);
         // Filter shows on Home's own page, not on a search from it, and
