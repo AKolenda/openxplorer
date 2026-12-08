@@ -72,6 +72,9 @@ pub(super) enum Preference {
     FolderTree(FolderTreeOptions),
     /// The search box's width, after the divider was dragged (LOOK-012).
     SearchBoxWidth(i32),
+    /// The details pane's preview height, after the divider under it was
+    /// moved; `None` returns it to the height its content needs.
+    DetailsPreviewHeight(Option<i32>),
 }
 
 impl Preference {
@@ -103,11 +106,10 @@ impl Preference {
             Preference::SidebarIconSize(size) => update.sidebar_icon_size = Some(size),
             Preference::FolderTree(options) => update.folder_tree = Some(options),
             Preference::SearchBoxWidth(width) => update.search_box_width = Some(f64::from(width)),
-            Preference::DefaultLayout => {
-                update.sidebar_width = Some(f64::from(DEFAULT_SIDEBAR_WIDTH));
-                // An empty list clears every saved column width.
-                update.column_widths = Some(Vec::new());
+            Preference::DetailsPreviewHeight(height) => {
+                update.details_preview_height = Some(height.map(f64::from));
             }
+            Preference::DefaultLayout => update.reset_layout(f64::from(DEFAULT_SIDEBAR_WIDTH)),
         }
         update
     }
@@ -479,6 +481,13 @@ impl BrowserWindow {
         self.context().update_preferences(update, reply);
     }
 
+    /// Saves the height the user gave the details pane's preview with the
+    /// divider under it, or `None` for the height its content needs, which
+    /// every window then shows.
+    pub(super) fn preview_height_changed(&self, height: Option<i32>) {
+        self.save_preference(Preference::DetailsPreviewHeight(height));
+    }
+
     /// The reply to a settings change that says when it could not be
     /// saved; the change stays in this window.
     pub(super) fn preference_failure_reply(&self) -> impl FnOnce(Result<(), SettingsError>) + 'static {
@@ -534,6 +543,7 @@ mod tests {
         let update = Preference::DefaultLayout.into_update();
         assert_eq!(update.sidebar_width, Some(210.0));
         assert_eq!(update.column_widths, Some(Vec::new()));
+        assert_eq!(update.details_preview_height, Some(None));
         assert_eq!(update.theme, None, "nothing else changes");
     }
 

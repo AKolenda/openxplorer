@@ -52,7 +52,8 @@ const MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
 pub(super) const AUDIO_ART_SIZE: i32 = 64;
 /// The largest picture or player the preview area holds: the width of
 /// the widest pane inside its padding, and a height that leaves room for
-/// the Details rows, as Windows' pane does.
+/// the Details rows, as Windows' pane does, until the user moves the
+/// divider under the preview ([`super::preview_divider`]).
 pub(super) const PREVIEW_WIDTH: i32 = super::PANE_WIDTH - 1;
 pub(super) const PREVIEW_HEIGHT: i32 = 180;
 
@@ -247,6 +248,9 @@ impl DetailsPane {
         let pane = self.downgrade();
         let is_image = names_dimensions;
         let scale = self.scale_factor().max(1);
+        // As tall as the preview's room now, so a picture is never drawn
+        // larger than it was decoded.
+        let room = self.picture_room();
         glib::spawn_future_local(async move {
             let decoded = gio::spawn_blocking(move || {
                 // A file of the item's own (an image, a folder's picture)
@@ -259,7 +263,7 @@ impl DetailsPane {
                         None => (fallback?, Limits::DISPLAY),
                     },
                 };
-                let preview = (PREVIEW_WIDTH * scale, PREVIEW_HEIGHT * scale);
+                let preview = (PREVIEW_WIDTH * scale, room * scale);
                 let file = gio::File::for_path(&path);
                 match picture_guard::decode_to_fit(&file, preview.0, preview.1, limits, Some(&cancellation)) {
                     Ok(picture) => Some((
@@ -309,34 +313,85 @@ impl DetailsPane {
             let Some(texture) = texture else {
                 return;
             };
+            pane.imp().decoded_room.set(room);
             let picture = gtk::Picture::for_paintable(&texture);
-            // Edge to edge across the pane, as Windows 11 draws an image's
-            // preview: as tall as the pane's width (inside its border)
-            // needs for the picture's shape, so filling it crops nothing
-            // but a rounding pixel.
             picture.set_can_shrink(true);
             picture.set_hexpand(true);
-            let width = match pane.width() - 1 {
-                shown if shown > 1 => shown,
-                _ => PREVIEW_WIDTH,
-            };
-            let height = preview_height_at(width, texture.width(), texture.height());
-            // A picture taller than the preview's room is shown whole,
-            // narrower, rather than cropped.
-            let fits = height < PREVIEW_HEIGHT;
-            picture.set_content_fit(if fits {
-                gtk::ContentFit::Cover
-            } else {
-                gtk::ContentFit::Contain
-            });
-            // The pane's whole width, not the decoded picture's.
-            picture.set_size_request(if fits { width } else { -1 }, height);
+            pane.fit_picture(&picture);
             picture.add_css_class("detail-picture");
             picture.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::gettext(
                 "Preview",
             ))]);
             pane.set_preview_widget(Some(picture.upcast_ref()));
         });
+    }
+
+    /// Sizes `picture`, a picture of the content, for the preview: edge to
+    /// edge across the pane, as Windows 11 draws an image's preview, as
+    /// tall as the pane's width (inside its border) needs for the
+    /// picture's shape, so filling it crops nothing but a rounding pixel;
+    /// at most [`Self::picture_room`] tall, inside Windows' bands.
+    pub(super) fn fit_picture(&self, picture: &gtk::Picture) {
+        let Some(paintable) = picture.paintable() else {
+            return;
+        };
+        let width = match self.width() - 1 {
+            shown if shown > 1 => shown,
+            _ => PREVIEW_WIDTH,
+        };
+        let room = self.picture_room();
+        let height = preview_height_at(
+            width,
+            paintable.intrinsic_width(),
+            paintable.intrinsic_height(),
+            room,
+        );
+        // A picture taller than the preview's room is shown whole,
+        // narrower, rather than cropped.
+        let fits = height < room;
+        picture.set_content_fit(if fits {
+            gtk::ContentFit::Cover
+        } else {
+            gtk::ContentFit::Contain
+        });
+        // The pane's whole width, not the decoded picture's.
+        picture.set_size_request(if fits { width } else { -1 }, height);
+        // With a height the user chose, the bands are the picture's own,
+        // inside that height, rather than the preview's padding.
+        let chosen = self.preview_height().is_some();
+        picture.set_margin_top(if chosen {
+            super::preview_divider::PICTURE_BAND_ABOVE
+        } else {
+            0
+        });
+        picture.set_margin_bottom(if chosen {
+            super::preview_divider::PICTURE_BAND_BELOW
+        } else {
+            0
+        });
+    }
+
+    /// Decodes the picture shown again when the preview's room changed
+    /// since it was decoded, so a taller preview is not drawn from a
+    /// smaller picture, and the preview as tall as its content needs looks
+    /// as it did. The picture shown stays until the new one is read.
+    pub(super) fn read_picture_again(&self) {
+        let imp = self.imp();
+        let shows_picture = imp
+            .preview_area
+            .center_widget()
+            .is_some_and(|shown| shown.has_css_class("detail-picture"));
+        if !shows_picture || imp.decoded_room.get() == self.picture_room() {
+            return;
+        }
+        let media = imp.shown_media.borrow().clone();
+        let Some(media) = media.filter(|media| !matches!(media, MediaPreview::Recording { .. })) else {
+            return;
+        };
+        self.stop_media_reading();
+        let cancellation = gio::Cancellable::new();
+        imp.media_cancellation.replace(Some(cancellation.clone()));
+        self.read_media(imp.media_generation.get(), &media, &cancellation);
     }
 
     /// Finds the path of the recording at `uri` off the main thread, as
@@ -368,7 +423,15 @@ impl DetailsPane {
     /// Adds the row `name` that the media shown says, unless the reader
     /// gave it already, and keeps it for when the rows are drawn again.
     pub(super) fn add_media_property(&self, name: &'static str, value: String) {
-        self.imp().media_rows.borrow_mut().push((name, value));
+        {
+            let mut rows = self.imp().media_rows.borrow_mut();
+            // A picture read again at another size names its size again.
+            if rows.iter().any(|(shown, said)| *shown == name && *said == value) {
+                return;
+            }
+            rows.retain(|(shown, _)| *shown != name);
+            rows.push((name, value));
+        }
         self.redraw_properties();
     }
 }
@@ -422,17 +485,17 @@ fn cached_thumbnail(uri: &str) -> Option<PathBuf> {
 /// more room than it needs, as in Windows' pane.
 #[cfg(test)]
 fn preview_height(width: i32, height: i32) -> i32 {
-    preview_height_at(PREVIEW_WIDTH, width, height)
+    preview_height_at(PREVIEW_WIDTH, width, height, PREVIEW_HEIGHT)
 }
 
 /// The height of a picture `width` by `height` pixels shown `shown`
-/// pixels wide, at most [`PREVIEW_HEIGHT`].
-fn preview_height_at(shown: i32, width: i32, height: i32) -> i32 {
+/// pixels wide, at most `room`.
+fn preview_height_at(shown: i32, width: i32, height: i32, room: i32) -> i32 {
     if width <= 0 || height <= 0 {
-        return PREVIEW_HEIGHT;
+        return room;
     }
     let scaled = i64::from(shown) * i64::from(height) / i64::from(width);
-    i32::try_from(scaled.clamp(1, i64::from(PREVIEW_HEIGHT))).unwrap_or(PREVIEW_HEIGHT)
+    i32::try_from(scaled.clamp(1, i64::from(room))).unwrap_or(room)
 }
 
 /// A length in microseconds as `1:02:03` or `2:03`.

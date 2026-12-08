@@ -65,8 +65,8 @@ pub use mutate::{BookmarkAction, BookmarkKind, BookmarkRequest};
 pub use pane_options::DetailsPaneOptions;
 pub use preferences::{
     favorite_key, gallery_folder_key, own_style_place, Column, ColumnWidth, ColumnWidths, Preferences,
-    PreferencesUpdate, WindowSize, DEFAULT_TEXT_SIZE, NETWORK_INTERVALS, SIDEBAR_ICON_SIZES, SIDEBAR_WIDTHS,
-    TEXT_SIZES, WINDOW_HEIGHTS, WINDOW_WIDTHS,
+    PreferencesUpdate, WindowSize, DEFAULT_TEXT_SIZE, DETAILS_PREVIEW_HEIGHTS, NETWORK_INTERVALS,
+    SIDEBAR_ICON_SIZES, SIDEBAR_WIDTHS, TEXT_SIZES, WINDOW_HEIGHTS, WINDOW_WIDTHS,
 };
 pub use view_options::{ViewOptions, DEFAULT_DETAILS_COLUMNS, PREVIEW_SIZE_LIMIT};
 pub use windows_mode::{

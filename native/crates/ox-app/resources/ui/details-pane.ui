@@ -46,17 +46,39 @@
                       <class name="details-inner"/>
                     </style>
                     <child>
-                      <object class="GtkCenterBox" id="preview_area">
+                      <!-- The preview, with the divider under it over its
+                           bottom edge, so the divider takes no room of its
+                           own (src/window/details_pane/preview_divider.rs). -->
+                      <object class="GtkOverlay" id="preview_room">
                         <style>
-                          <class name="detail-preview"/>
+                          <class name="detail-preview-room"/>
                         </style>
-                        <property name="center-widget">
-                          <!-- The item's large art (an ArtImage,
-                               src/icons/art_image.rs); a picture of the file's
-                               content, or several items' art stacked, takes its
-                               place. -->
-                          <object class="OxArtImage" id="preview"/>
+                        <property name="child">
+                          <object class="GtkCenterBox" id="preview_area">
+                            <style>
+                              <class name="detail-preview"/>
+                            </style>
+                            <property name="center-widget">
+                              <!-- The item's large art (an ArtImage,
+                                   src/icons/art_image.rs); a picture of the file's
+                                   content, or several items' art stacked, takes its
+                                   place. -->
+                              <object class="OxArtImage" id="preview"/>
+                            </property>
+                          </object>
                         </property>
+                        <child type="overlay">
+                          <!-- Dragged, it makes the preview taller or
+                               shorter; a double-click returns it to the
+                               height its content needs. -->
+                          <object class="OxResizerControl" id="preview_handle">
+                            <property name="focusable">true</property>
+                            <property name="valign">end</property>
+                            <style>
+                              <class name="detail-preview-handle"/>
+                            </style>
+                          </object>
+                        </child>
                       </object>
                     </child>
                     <child>

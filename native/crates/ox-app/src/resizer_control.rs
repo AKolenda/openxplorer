@@ -89,6 +89,15 @@ impl ResizerControl {
         ]);
     }
 
+    /// Makes the resizer one that runs across, between things above and
+    /// below it, rather than between things beside it; [`Self::set_label`]
+    /// makes it run up and down again.
+    pub(crate) fn set_horizontal(&self) {
+        self.update_property(&[gtk::accessible::Property::Orientation(
+            gtk::Orientation::Horizontal,
+        )]);
+    }
+
     /// Announces `now` pixels within `min..=max`.
     pub(crate) fn set_values(&self, min: i32, max: i32, now: i32) {
         self.update_property(&[

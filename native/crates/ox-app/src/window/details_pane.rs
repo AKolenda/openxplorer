@@ -9,7 +9,8 @@
 //! button. What the pane says is computed by [`pane_content`]
 //! ([`content`]); a photo's, video's or audio file's own rows are read by
 //! Properties' metadata reader ([`metadata`]) without holding up the
-//! rest; the content preview is [`media`]. This module draws it.
+//! rest; the content preview is [`media`], and the divider under it, which
+//! makes it taller or shorter, [`preview_divider`]. This module draws it.
 //!
 //! [`DetailsPane`] is a widget subclass whose static tree is the template
 //! `resources/ui/details-pane.ui`. This module adds what a template cannot
@@ -25,6 +26,7 @@ mod media;
 mod metadata;
 mod options_menu;
 mod player;
+mod preview_divider;
 mod preview_page;
 mod rich_text;
 
@@ -95,6 +97,7 @@ mod imp {
 
     use crate::folder_view::item::FileItem;
     use crate::icons::ArtImage;
+    use crate::resizer_control::ResizerControl;
 
     /// Private state of [`super::DetailsPane`]: the template's widgets
     /// that change with the selection.
@@ -131,6 +134,32 @@ mod imp {
         /// (PROP-011).
         #[template_child]
         pub(super) preview_area: TemplateChild<gtk::CenterBox>,
+        /// The preview with the divider over its bottom edge.
+        #[template_child]
+        pub(super) preview_room: TemplateChild<gtk::Overlay>,
+        /// The divider under the preview (`preview_divider.rs`).
+        #[template_child]
+        pub(super) preview_handle: TemplateChild<ResizerControl>,
+        /// The preview's height the user chose, in this pane: the saved
+        /// one, or one being moved to; `None` while it is as tall as its
+        /// content needs.
+        pub(super) chosen_preview_height: Cell<Option<i32>>,
+        /// The preview's height the settings keep, as last seen.
+        pub(super) saved_preview_height: Cell<Option<i32>>,
+        /// This pane sent a height to be saved and waits for the settings
+        /// to answer with it.
+        pub(super) awaits_preview_height: Cell<bool>,
+        /// The height this pane last sent to be saved.
+        pub(super) sent_preview_height: Cell<Option<i32>>,
+        /// While the divider is dragged: where in the pane the drag began
+        /// and the preview's height then.
+        pub(super) divider_drag: Cell<Option<(f64, i32)>>,
+        /// The wait before a height the keys moved to is saved.
+        pub(super) preview_height_save: RefCell<Option<glib::SourceId>>,
+        /// The wait before the preview is fitted to a new pane height.
+        pub(super) preview_fit: RefCell<Option<glib::SourceId>>,
+        /// The most height the picture shown was decoded for.
+        pub(super) decoded_room: Cell<i32>,
         /// The row of the small icon and the name.
         #[template_child]
         pub(super) title_row: TemplateChild<gtk::Box>,
@@ -235,6 +264,7 @@ mod imp {
         fn class_init(klass: &mut Self::Class) {
             klass.set_layout_manager_type::<gtk::BinLayout>();
             ArtImage::ensure_type();
+            ResizerControl::ensure_type();
             klass.bind_template();
         }
 
@@ -255,6 +285,7 @@ mod imp {
             pane.show_placeholder();
             pane.set_mode(super::PaneMode::Details);
             pane.attach_options_menu();
+            pane.install_preview_divider();
             // A pane shown again catches up with the selection, whose
             // preview was not read while it was hidden.
             // It waits for the main loop: the pane is shown while the
@@ -286,6 +317,7 @@ mod imp {
         fn dispose(&self) {
             self.obj().stop_reading();
             self.obj().stop_media_reading();
+            self.obj().stop_divider();
             self.dispose_template();
         }
     }
@@ -438,6 +470,10 @@ impl DetailsPane {
         let details = imp.mode.get() == PaneMode::Details;
         let hint = imp.shows_hint.get();
         imp.title_row.set_visible(details);
+        // Only the Details pane's preview has a divider under it; the
+        // Preview pane's is as tall as its content needs.
+        imp.preview_handle.set_visible(details);
+        self.fit_preview();
         imp.small_art.set_visible(imp.small_icon.get());
         imp.hint_row.set_visible(details && hint);
         self.show_heading();

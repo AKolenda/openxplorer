@@ -5,7 +5,7 @@
 .details { background-color: @ox_bg; border-left: 1px solid @ox_border; }
 .details-inner { padding: 0 0 16px 0; }
 /* Everything but the preview keeps 22px from the pane's sides. */
-.details-inner > :not(.detail-preview) { margin-left: 22px; margin-right: 22px; }
+.details-inner > :not(.detail-preview-room) { margin-left: 22px; margin-right: 22px; }
 /* The preview's room, as Windows 11 draws it (measured on its Details
    pane, 1x): a box 220px tall at the top of the pane, across its whole
    width, a shade lighter than the pane (34 on 25 in the dark theme), the
@@ -19,6 +19,19 @@
 /* Around a picture the box keeps Windows' bands: 17px above, 16px below. */
 .details .detail-preview.has-picture { min-height: 0; padding: 17px 0 16px 0; }
 .details .detail-picture { border-radius: 0; }
+/* A height the user chose with the divider under the preview
+   (details_pane/preview_divider.rs): the box is that tall whatever it
+   holds, and a picture keeps Windows' bands as its own margins. */
+.details .detail-preview.chosen-height,
+.details .detail-preview.chosen-height.has-picture { min-height: 0; padding: 0; }
+/* The divider under the preview: a 6px band over the preview's bottom
+   edge that shows nothing at rest, so the pane looks as Windows' does,
+   and a 2px line on that edge while the pointer is over it, and in the
+   accent while it is dragged or has keyboard focus. */
+.details resizer.detail-preview-handle { min-height: 6px; }
+.details resizer.detail-preview-handle:hover { box-shadow: inset 0 -2px @ox_border; }
+.details resizer.detail-preview-handle.dragging,
+.details resizer.detail-preview-handle.keyboard-focus { box-shadow: inset 0 -2px @ox_accent; }
 /* The art's soft shadow (GTK's cairo renderer drops a shadow this faint,
    its GL renderers draw it). */
 .details .detail-preview image { -gtk-icon-shadow: 0 4px 4px @ox_preview_shadow; }

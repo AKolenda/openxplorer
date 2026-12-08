@@ -15078,6 +15078,20 @@ native = "todo"
 native_note = "Left out on purpose: the Details tab shows no link. Windows' second choice removes chosen properties from the file in place, which needs a metadata writer for every format the tab shows on (EXIF and XMP inside JPEG, PNG, TIFF, WebP and HEIF; ID3, Vorbis comments and MP4 atoms for audio and video). The app has none it could vet, and a link that offers Windows' two choices but can honour them only for some formats, or rewrites a file without proving it cannot corrupt it, would not be safe. A future version could start with the first choice for JPEG and PNG only (a new copy written beside the original, never replacing it)."
 
 [[feature]]
+id = "PROP-039"
+area = "PROP"
+title = "Resize the details pane's preview"
+behaviour = "A divider over the bottom edge of the details pane's preview makes the preview taller or shorter: dragged with the pointer (ns-resize), or with Up and Down (10 pixels, 40 with Shift) and End while it has keyboard focus, from 96 pixels to 640 and what leaves the name and Details 180 pixels of the pane; a picture keeps its shape inside the height. The height is kept for every window and after a restart; a double-click on the divider, Home, or Settings' 'Sidebar and column widths' reset return the preview to the height its content needs. The divider is a Tab stop named 'Resize preview' with the separator role and the height and its limits as its value; only the Details pane shows it, and it stays in Pure Windows mode."
+origin = ["openxplorer"]
+priority = "could"
+openxplorer = "missing"
+sources = ["native/docs/ui-spec.md (§1.2 rule 2; §4.8 Preview)"]
+python_tests = []
+bridge = []
+native = "todo"
+native_note = "Implemented in native/crates/ox-app/src/window/details_pane/preview_divider.rs (the divider, its keys and its saving), details_pane/media.rs (pictures fitted to and decoded for the chosen height) and ox-core's preferences.rs (detailsPreviewHeight, 96 to 640, cleared by PreferencesUpdate::reset_layout), without a native test of its own yet."
+
+[[feature]]
 id = "SET-001"
 area = "SET"
 title = "Settings opens as its own tab"
