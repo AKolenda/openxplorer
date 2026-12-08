@@ -222,6 +222,14 @@ const DETAILS_PANE_OPTIONS_MENU: RowText = RowText {
                dates auto play audio video windows",
 };
 
+/// The app's own Analyze disk usage…, which Windows 11 File Explorer
+/// lacks; off, as in Pure Windows mode, the menus leave it out.
+const DISK_USAGE_ANALYZER: RowText = RowText {
+    title: "Show Analyze disk usage in menus",
+    description: "Offer Analyze disk usage… for folders and drives: what takes the most space, biggest first, beside a treemap",
+    keywords: "disk usage analyzer analyse space treemap biggest largest files folders du baobab filelight",
+};
+
 const SHOW_PREVIEWS: RowText = RowText {
     title: "Show previews",
     description: "Pictures, videos and documents show their contents instead of an icon.",
@@ -494,6 +502,18 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
     git_status.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&git_status);
     add_folder_size_rows(page, &group);
+    // On by default, the owner's choice; off, no Analyze disk usage…, as
+    // Windows. Here until Files & folders has its Power tools group.
+    let disk_usage = SettingRow::new(DISK_USAGE_ANALYZER);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.disk_usage_analyzer,
+        write: |on| PreferencesUpdate {
+            disk_usage_analyzer: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    disk_usage.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&disk_usage);
     group
 }
 

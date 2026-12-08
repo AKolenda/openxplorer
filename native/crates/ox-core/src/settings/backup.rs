@@ -446,7 +446,7 @@ mod tests {
             "searchCompressedFiles": true, "enabledServiceActions": ["0123abcd"],
             "desktopFont": true, "sharpText": true, "hideSidebar": true, "hideExpandArrows": true,
             "moreNavigationPaneItems": false, "moreTabMenuItems": false, "ownMenuCommands": false,
-            "linuxFileManagerCommands": true, "selectMatchingInMoreMenu": false,
+            "linuxFileManagerCommands": true, "selectMatchingInMoreMenu": false, "diskUsageAnalyzer": false,
             "addressHistoryButton": false, "fileOrganizer": false, "sidebarIconSize": 32,
             "folderTreeAndTerminalInViewMenu": false, "textSizeInViewMenu": false,
             "moreSortAndColumnItems": false,

@@ -111,6 +111,11 @@ pub(crate) struct ItemFacts {
     /// location, a link's "Open file location" for Show target, and no
     /// Open with on a folder. The keys still work.
     pub(crate) own_commands: bool,
+    /// A folder the app's own Analyze disk usage… can open: Settings'
+    /// "Show Analyze disk usage in menus" and the app's own commands are
+    /// on. It takes the place of an installed analyser's Analyse disk
+    /// usage.
+    pub(crate) disk_usage: bool,
     /// Settings' "Commands from other Linux file managers" is on, so the
     /// classic menu offers New folder with selection (OPS-052).
     pub(crate) linux_file_manager_commands: bool,
@@ -769,7 +774,9 @@ fn tool_items(facts: &ItemFacts) -> Vec<MenuEntry> {
             .into(),
         );
     }
-    if facts.disk_tool == Some(DiskTool::AnalyseUsage) {
+    if facts.disk_usage {
+        entries.push(disk_usage_item(facts));
+    } else if facts.disk_tool == Some(DiskTool::AnalyseUsage) {
         let analyse = MenuItem::with_text_target(
             &ox_core::i18n::gettext("Analyse disk usage"),
             Icon::HardDrive,
@@ -911,6 +918,17 @@ fn copy_item(item: MenuItem, targets: &SendToTargets) -> MenuItem {
         Some(reason) => item.disabled_because(true, reason),
         None => item,
     }
+}
+
+/// The app's own Analyze disk usage… for a folder, which Windows lacks.
+fn disk_usage_item(facts: &ItemFacts) -> MenuEntry {
+    let analyze = MenuItem::with_text_target(
+        &ox_core::i18n::gettext("Analyze disk usage…"),
+        Icon::HardDrive,
+        WindowAction::AnalyzeDiskUsageOf,
+        &facts.navigation_uri,
+    );
+    for_one_item(analyze, facts, false).into()
 }
 
 /// Properties, of the selection or of the folder.
@@ -1200,6 +1218,9 @@ fn compact_item_menu(facts: &ItemFacts) -> ContextMenu {
         own.push(terminal_item(facts));
     }
     own.extend(bulk_rename_item(facts));
+    if facts.disk_usage {
+        own.push(disk_usage_item(facts));
+    }
     if !own.is_empty() {
         entries.push(MenuEntry::Divider);
         entries.extend(own);
@@ -1893,6 +1914,7 @@ mod tests {
             favorite: None,
             is_recent: false,
             own_commands: true,
+            disk_usage: false,
             linux_file_manager_commands: true,
             bulk_rename: true,
         }
@@ -2360,6 +2382,56 @@ mod tests {
         assert!(entries.contains(&"Delete permanently".to_owned()));
         assert!(entries.contains(&"Sign out of server…".to_owned()));
         assert!(!entries.contains(&"Calculate folder size".to_owned()));
+    }
+
+    /// A folder offers the app's own Analyze disk usage… in both menus
+    /// while Settings offers it, in the classic menu in place of an
+    /// installed analyser's Analyse disk usage; a file never does.
+    ///
+    /// parity: PROP-039
+    #[test]
+    fn folders_offer_analyze_disk_usage_while_settings_offer_it() {
+        let analyzer = ItemFacts {
+            disk_usage: true,
+            disk_tool: Some(DiskTool::AnalyseUsage),
+            ..folder()
+        };
+        let without = ItemFacts {
+            disk_usage: false,
+            ..analyzer.clone()
+        };
+
+        for style in [MenuStyle::Compact, MenuStyle::Classic] {
+            let menu = labels(&item_menu(&analyzer, style).entries);
+            assert!(
+                menu.contains(&"Analyze disk usage…".to_owned()),
+                "{style:?}: {menu:?}"
+            );
+            assert!(
+                !menu.contains(&"Analyse disk usage".to_owned()),
+                "{style:?}: {menu:?}"
+            );
+            let menu = labels(&item_menu(&without, style).entries);
+            assert!(
+                !menu.contains(&"Analyze disk usage…".to_owned()),
+                "{style:?}: {menu:?}"
+            );
+        }
+        let classic = labels(&item_menu(&without, MenuStyle::Classic).entries);
+        assert!(
+            classic.contains(&"Analyse disk usage".to_owned()),
+            "the installed tool is back"
+        );
+        let analyze = item_menu(&analyzer, MenuStyle::Compact)
+            .entries
+            .into_iter()
+            .find_map(|entry| match entry {
+                MenuEntry::Item(item) if item.label == "Analyze disk usage…" => Some(item),
+                _ => None,
+            })
+            .expect("the compact menu has it");
+        assert_eq!(analyze.action, WindowAction::AnalyzeDiskUsageOf.into());
+        assert_eq!(analyze.target, Some(analyzer.navigation_uri.to_variant()));
     }
 
     /// A disk image offers Mount disk image after Open with, and a folder

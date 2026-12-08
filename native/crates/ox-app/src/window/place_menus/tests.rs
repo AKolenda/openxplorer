@@ -606,3 +606,39 @@ fn a_menu_for_a_tile_in_no_window_does_not_open() {
     let shown = popup_place_menu(&menu, &tile, 10.0, 10.0, MenuStyle::Compact);
     assert!(shown.is_none(), "no menu for a tile in no window");
 }
+
+/// A drive's menu, in This PC and the navigation pane, offers the app's
+/// own Analyze disk usage… before Properties while Settings offers it.
+///
+/// parity: PROP-039
+#[test]
+fn a_drive_offers_analyze_disk_usage_while_settings_offer_it() {
+    let uri = "file:///media/demo/USB";
+    let offered = PlaceFacts {
+        disk_usage: true,
+        ..PlaceFacts::default()
+    };
+    let label = |entry: &MenuEntry| match entry {
+        MenuEntry::Item(item) => item.label.clone(),
+        MenuEntry::Divider => "-".to_owned(),
+    };
+
+    for style in [MenuStyle::Compact, MenuStyle::Classic] {
+        let (entries, _) = super::drive_menu(uri, VolumeKind::Drive, MountControls::FIXED, offered, style);
+        let labels: Vec<String> = entries.iter().map(label).collect();
+        let analyze = labels.iter().position(|label| label == "Analyze disk usage…");
+        let properties = labels.iter().position(|label| label == "Properties");
+        assert!(analyze.is_some() && analyze < properties, "{style:?}: {labels:?}");
+        let (entries, _) = super::drive_menu(
+            uri,
+            VolumeKind::Drive,
+            MountControls::FIXED,
+            PlaceFacts::default(),
+            style,
+        );
+        assert!(!entries
+            .iter()
+            .map(label)
+            .any(|label| label == "Analyze disk usage…"));
+    }
+}

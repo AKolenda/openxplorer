@@ -33,6 +33,7 @@ pub(super) const RULES: &str = concat!(
     include_str!("../../resources/skin/network-dialogs.css"),
     include_str!("../../resources/skin/in-window-dialogs.css"),
     include_str!("../../resources/skin/properties.css"),
+    include_str!("../../resources/skin/disk-usage.css"),
     include_str!("../../resources/skin/breakpoints.css"),
 );
 

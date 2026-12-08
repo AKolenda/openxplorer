@@ -309,11 +309,21 @@ fn drive_menu(
     )
     .with_shortcut("Alt+Enter")
     .into();
+    // The app's own, which Windows 11 does not have.
+    let analyze = facts.disk_usage.then(|| {
+        item(
+            ox_core::i18n::gettext_static("Analyze disk usage…"),
+            Icon::HardDrive,
+            WindowAction::AnalyzeDiskUsageOf,
+            uri,
+        )
+    });
     match style {
         MenuStyle::Compact => {
             entries.extend(format);
             entries.extend(removals);
             entries.push(drive_pin_item(uri, facts.pinned));
+            entries.extend(analyze);
             entries.push(properties);
             (entries, drive_strip(uri, controls))
         }
@@ -323,6 +333,7 @@ fn drive_menu(
             if !is_device_location(uri) && facts.own_commands {
                 entries.extend(cache_entries(uri, facts.caching));
             }
+            entries.extend(analyze);
             let mut drive_tools: Vec<MenuEntry> = format.into_iter().collect();
             let disks = disks_items(uri, controls).into_iter().filter(|entry| {
                 !matches!(entry, MenuEntry::Item(item) if item.label == ox_core::i18n::gettext_static("Format…"))
@@ -598,6 +609,9 @@ pub(in crate::window) struct PlaceFacts {
     /// has no "Cache this folder for search", Sign out of server…, Open
     /// in Disks, Safely remove, Open folder with… or Edit….
     pub own_commands: bool,
+    /// A drive's menu offers the app's own Analyze disk usage… (Settings'
+    /// "Show Analyze disk usage in menus", with the app's own commands).
+    pub disk_usage: bool,
 }
 
 impl Default for PlaceFacts {
@@ -608,6 +622,7 @@ impl Default for PlaceFacts {
             caching: None,
             pinned: false,
             own_commands: true,
+            disk_usage: false,
         }
     }
 }
@@ -957,10 +972,15 @@ pub(super) fn facts_in(menu: &PlaceMenu, widget: &impl IsA<gtk::Widget>) -> Plac
         .as_ref()
         .zip(menu.location())
         .is_some_and(|(window, uri)| window.is_pinned(uri));
+    let disk_usage = match (menu, window.as_ref()) {
+        (PlaceMenu::Drive { uri, .. }, Some(window)) => window.offers_disk_usage(uri),
+        _ => false,
+    };
     PlaceFacts {
         caching: caching_in(menu, widget),
         pinned,
         own_commands: window.as_ref().is_none_or(BrowserWindow::own_menu_commands),
+        disk_usage,
     }
 }
 

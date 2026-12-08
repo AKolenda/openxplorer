@@ -28,6 +28,8 @@
 //! | `provider` | [`SizeProvider`] and the [`SizeEntry`] it reads |
 //! | `local_provider` | [`LocalSizeProvider`], for `file://` folders |
 //! | `gio_provider` | [`GioSizeProvider`], for shares and other GIO locations |
+//! | `tree` | [`DiskUsageScan`]: the disk-usage tree of Analyze disk usage |
+//! | `treemap` | [`squarify`] and [`nested_layout`]: the treemap of that tree |
 //! | `mounts` | The mount points of this process |
 //! | `error` | [`SizeError`] |
 
@@ -39,6 +41,8 @@ mod provider;
 mod result;
 mod run;
 mod scan;
+mod tree;
+pub mod treemap;
 
 pub use error::SizeError;
 pub use gio_provider::GioSizeProvider;
@@ -48,3 +52,11 @@ pub use result::{FolderSize, PartialReason, ScanStatus};
 pub use run::{scan_folder_size, scan_folder_size_in_background};
 pub(crate) use scan::SNAPSHOT_COLLECTION_NAMES;
 pub use scan::{FolderSizeScan, ScanLimits, MAX_DURATION, MAX_ENTRIES};
+pub use tree::{
+    scan_disk_usage, scan_disk_usage_in_background, DiskUsageKind, DiskUsageNode, DiskUsageProgress,
+    DiskUsageScan, DiskUsageTree, TreeLimits, MAX_DEPTH, MAX_FILES_PER_FOLDER, MAX_TREE_DURATION,
+    MAX_TREE_ENTRIES, MAX_TREE_NODES,
+};
+pub use treemap::{
+    has_header, nested_layout, squarify, tile_at, NestedOptions, Rect, TreemapRect, TreemapTile,
+};

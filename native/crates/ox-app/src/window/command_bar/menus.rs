@@ -660,6 +660,10 @@ pub(in crate::window) struct MoreMenuState {
     /// Whether "…" has the file organizer's Organize folder…: a local
     /// folder is shown and Settings' "File organizer rules" is on.
     pub organize: bool,
+    /// Whether "…" has the app's own Analyze disk usage… for the folder
+    /// shown (Settings' "Show Analyze disk usage in menus"); set only for
+    /// a folder the analyzer can read.
+    pub disk_usage: bool,
 }
 
 impl Default for MoreMenuState {
@@ -678,6 +682,7 @@ impl Default for MoreMenuState {
             command_palette: true,
             bulk_rename: false,
             organize: false,
+            disk_usage: false,
         }
     }
 }
@@ -690,8 +695,9 @@ const NO_NETWORK_DRIVE: &str = crate::i18n::message_id("No network drive is conn
 /// In a folder: Undo and Redo while each can run, named plainly as
 /// Windows names them (the folder's own menu names the step); Pin to Quick access, even in a
 /// pinned folder, as Windows' never offers Unpin there; Select all, Select none, Invert selection and the app's
-/// Select items matching… (unless the menus list Windows' commands only)
-/// and, with several items selected, the app's Bulk rename… (OPS-053);
+/// Select items matching… and Analyze disk usage… (unless the menus list
+/// Windows' commands only) and, with several items selected, the app's
+/// Bulk rename… (OPS-053);
 /// then Properties, of the selection or the folder, and Options. In This PC and Network, in Windows' order: Add a
 /// network location (the connect dialog with a Type list, at a web
 /// address, as Windows' wizard adds websites and FTP sites), Map network
@@ -758,6 +764,13 @@ pub(super) fn more_menu(state: &MoreMenuState) -> Vec<MenuEntry> {
             &gettext("Organize folder…"),
             Icon::ArrowSwap,
             WindowAction::OrganizeFolder,
+        ));
+    }
+    if state.own_commands && state.disk_usage && state.place == MorePlace::Folder {
+        entries.push(item(
+            &gettext("Analyze disk usage…"),
+            Icon::HardDrive,
+            WindowAction::AnalyzeDiskUsage,
         ));
     }
     entries.push(MenuEntry::Divider);
@@ -910,6 +923,29 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// "…" lists the app's Analyze disk usage… in a folder it can read,
+    /// while Settings offers it and the menus list the app's own commands;
+    /// never in This PC or Network.
+    ///
+    /// parity: PROP-039, CMD-041
+    #[test]
+    fn analyze_disk_usage_is_in_the_more_menu_of_a_folder() {
+        let analyze = |place: MorePlace, own_commands: bool, disk_usage: bool| {
+            let state = MoreMenuState {
+                place,
+                own_commands,
+                disk_usage,
+                ..MoreMenuState::default()
+            };
+            labels_running(&more_menu(&state), WindowAction::AnalyzeDiskUsage)
+        };
+
+        assert_eq!(analyze(MorePlace::Folder, true, true), ["Analyze disk usage…"]);
+        assert!(analyze(MorePlace::Folder, true, false).is_empty());
+        assert!(analyze(MorePlace::Folder, false, true).is_empty());
+        assert!(analyze(MorePlace::ThisPc, true, true).is_empty());
     }
 
     /// "…" lists the app's Select items matching… after Invert selection
