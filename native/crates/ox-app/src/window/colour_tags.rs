@@ -76,7 +76,10 @@ impl BrowserWindow {
         for id in tabs {
             self.load_tab(id, super::loading::LoadMode::Reload);
         }
+        // `tag:` is read again: a colour while colour tags are on, a word
+        // otherwise; a Tag chosen in Search options goes with them.
         if self.is_searching() {
+            self.imp().search.borrow_mut().read_query_again();
             self.run_search();
         }
     }
@@ -122,11 +125,18 @@ impl BrowserWindow {
         drop(selected);
         let window = self.downgrade();
         glib::spawn_future_local(async move {
+            // Every item is tried, whatever an earlier one answered; a
+            // drive without tags is what the toast says first.
             let written = gtk::gio::spawn_blocking(move || {
-                paths
+                let errors: Vec<TagError> = paths
                     .iter()
-                    .map(|path| tags::set_colour(path, colour, on))
-                    .find_map(Result::err)
+                    .filter_map(|path| tags::set_colour(path, colour, on).err())
+                    .collect();
+                errors
+                    .iter()
+                    .find(|error| **error == TagError::Unsupported)
+                    .or(errors.first())
+                    .cloned()
             })
             .await
             .unwrap_or_else(|_| Some(TagError::Failed(String::new())));
