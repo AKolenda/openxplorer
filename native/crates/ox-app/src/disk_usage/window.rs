@@ -93,6 +93,8 @@ mod imp {
         pub(super) crumbs: gtk::Box,
         pub(super) total: gtk::Label,
         pub(super) status: gtk::Label,
+        /// What the finished scan says of itself, shown under the total.
+        pub(super) scan_status: RefCell<String>,
         pub(super) rescan: gtk::Button,
         pub(super) cancel_button: gtk::Button,
         pub(super) paned: gtk::Paned,
@@ -588,12 +590,12 @@ impl DiskUsageWindow {
                     ScanStatus::Complete | ScanStatus::Scanning => String::new(),
                     other => other.reason().to_owned(),
                 };
-                imp.status.set_text(&status);
+                imp.scan_status.replace(status);
                 let path = shown_uri
                     .and_then(|uri| path_to(&tree.root, uri))
                     .unwrap_or_default();
                 imp.tree.replace(Some(tree));
-                self.show_folder(path);
+                self.show_folder(&path);
             }
             Err(error) => {
                 imp.status.set_text(&error.to_string());
@@ -604,21 +606,29 @@ impl DiskUsageWindow {
 
     /// Shows the folder at `path` from the scanned one in the list and the
     /// treemap.
-    pub(crate) fn show_folder(&self, path: Vec<usize>) {
+    pub(crate) fn show_folder(&self, path: &[usize]) {
         let imp = self.imp();
         let folder = {
             let tree = imp.tree.borrow();
             tree.as_ref().and_then(|tree| {
-                let node = tree.root.descendant(&path).filter(|node| node.is_folder())?;
-                Some((shallow_copy(node), crumbs_of(&tree.root, &path)))
+                let node = tree.root.descendant(path).filter(|node| node.is_folder())?;
+                Some((shallow_copy(node), crumbs_of(&tree.root, path)))
             })
         };
         let Some((folder, crumbs)) = folder else {
             return;
         };
-        imp.path.replace(path.clone());
+        // A folder past the tree's bound has its total but not its
+        // contents.
+        let status = if folder.pruned {
+            ox_core::i18n::gettext("This folder holds too many items to list them all.")
+        } else {
+            imp.scan_status.borrow().clone()
+        };
+        imp.status.set_text(&status);
+        imp.path.replace(path.to_vec());
         self.fill_rows(Some(&folder));
-        imp.treemap.show(&imp.tree, &path);
+        imp.treemap.show(&imp.tree, path);
         imp.up.set_sensitive(!path.is_empty());
         let size = ox_core::format::short_size(folder.bytes);
         let count = ox_core::format::grouped(folder.items);
@@ -691,7 +701,7 @@ impl DiskUsageWindow {
             button.connect_clicked(glib::clone!(
                 #[weak(rename_to = window)]
                 self,
-                move |_| window.show_folder(path.clone())
+                move |_| window.show_folder(&path)
             ));
             holder.append(&button);
         }
@@ -722,7 +732,7 @@ impl DiskUsageWindow {
     pub(crate) fn go_up(&self) {
         let mut path = self.imp().path.borrow().clone();
         if path.pop().is_some() {
-            self.show_folder(path);
+            self.show_folder(&path);
         }
     }
 
@@ -824,7 +834,7 @@ impl DiskUsageWindow {
                 .is_some_and(DiskUsageNode::is_folder)
         };
         if is_folder {
-            self.show_folder(full);
+            self.show_folder(&full);
         } else {
             self.treemap_selected(path);
         }
@@ -908,7 +918,7 @@ impl DiskUsageWindow {
                 shown[at] -= 1;
             }
         }
-        self.show_folder(shown);
+        self.show_folder(&shown);
     }
 
     /// Gives the list its share of the width once the window has one.

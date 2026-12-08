@@ -259,6 +259,10 @@ fn bytes_of(color: &gdk::RGBA) -> Rgba {
     ]
 }
 
+/// What a texture was drawn for: its size in pixels, the colours, and
+/// the hovered and selected tiles.
+type DrawnKey = (i32, i32, Palette, Option<Vec<usize>>, Option<Vec<usize>>);
+
 /// What the window does when the user picks a tile, by its path from the
 /// shown folder.
 pub(super) type PathHandler = Rc<dyn Fn(&[usize])>;
@@ -274,7 +278,7 @@ mod imp {
     use gtk::prelude::*;
     use gtk::subclass::prelude::*;
 
-    use super::{MenuHandler, Palette, PathHandler, Tile};
+    use super::{MenuHandler, PathHandler, Tile};
     use crate::disk_usage::SharedTree;
 
     /// Private state of [`super::TreemapView`].
@@ -296,7 +300,7 @@ mod imp {
         /// The size the tiles were laid out for.
         pub(super) laid_out: Cell<Option<(i32, i32)>>,
         /// What the texture was drawn for.
-        pub(super) drawn: RefCell<Option<(i32, i32, Palette, Option<Vec<usize>>, Option<Vec<usize>>)>>,
+        pub(super) drawn: RefCell<Option<super::DrawnKey>>,
         pub(super) on_select: RefCell<Option<PathHandler>>,
         pub(super) on_activate: RefCell<Option<PathHandler>>,
         pub(super) on_menu: RefCell<Option<MenuHandler>>,

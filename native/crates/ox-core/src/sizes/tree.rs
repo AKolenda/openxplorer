@@ -27,7 +27,7 @@ use super::scan::SNAPSHOT_COLLECTION_NAMES;
 use super::{FileIdentity, PartialReason, ScanStatus, SizeEntry, SizeEntryKind, SizeError, SizeProvider};
 use super::{GioSizeProvider, LocalSizeProvider};
 use crate::entry::EntryError;
-use crate::location::{is_smb_server, normalise, split_location, LocationKind};
+use crate::location::{file_uri, is_smb_server, normalise, split_location, LocationKind};
 use crate::transfer::Cancellation;
 
 /// The most items one disk-usage scan looks at.
@@ -288,6 +288,16 @@ impl<'a> DiskUsageScan<'a> {
     }
 }
 
+/// How a regular file counts in a disk-usage scan.
+enum FileCount {
+    /// Its node, with its bytes.
+    Counted(DiskUsageNode),
+    /// A hard link to a file counted already.
+    AlreadyCounted,
+    /// Its size is unknown, so it is left out.
+    UnknownSize,
+}
+
 /// The state of one running disk-usage scan.
 struct TreeWalk<'w> {
     provider: &'w dyn SizeProvider,
@@ -345,9 +355,9 @@ impl TreeWalk<'_> {
                 }
                 SizeEntryKind::Folder => subfolders.push(DiskUsageNode::folder(&entry)),
                 SizeEntryKind::File => match self.file_node(&entry) {
-                    Some(Some(node)) => files.push(node),
-                    Some(None) => {}
-                    None => folder.partial = true,
+                    FileCount::Counted(node) => files.push(node),
+                    FileCount::AlreadyCounted => {}
+                    FileCount::UnknownSize => folder.partial = true,
                 },
                 SizeEntryKind::Symlink | SizeEntryKind::Other => {
                     self.skipped += 1;
@@ -363,19 +373,19 @@ impl TreeWalk<'_> {
             if self.status == ScanStatus::Scanning {
                 self.stop_if_due();
             }
-            if self.status != ScanStatus::Scanning {
-                subfolder.partial = true;
-            } else if depth + 1 >= self.limits.max_depth {
-                // Too deep to list: counted as a folder, its contents
-                // left out.
-                self.skipped += 1;
-                subfolder.partial = true;
-            } else {
-                let keeps_contents = keeps_subfolders && self.nodes < self.limits.max_nodes;
-                // A subfolder that could not be read counted itself as an
-                // error and is partial.
-                let _ = self.measure(&mut subfolder, depth + 1, keeps_contents);
+            // A folder left unmeasured, after Cancel or a limit, or too deep
+            // to list, is left out rather than shown as empty.
+            if self.status != ScanStatus::Scanning || depth + 1 >= self.limits.max_depth {
+                if self.status == ScanStatus::Scanning {
+                    self.skipped += 1;
+                }
+                folder.partial = true;
+                continue;
             }
+            let keeps_contents = keeps_subfolders && self.nodes < self.limits.max_nodes;
+            // A subfolder that could not be read counted itself as an error
+            // and is partial.
+            let _ = self.measure(&mut subfolder, depth + 1, keeps_contents);
             folder.partial |= subfolder.partial;
             folder.bytes = folder.bytes.saturating_add(subfolder.bytes);
             folder.items = folder.items.saturating_add(subfolder.items).saturating_add(1);
@@ -423,22 +433,21 @@ impl TreeWalk<'_> {
         }
     }
 
-    /// The node of a regular file: `None` when its size is unknown (left
-    /// out), `Some(None)` for a hard link to a file already counted.
-    fn file_node(&mut self, entry: &SizeEntry) -> Option<Option<DiskUsageNode>> {
+    /// How a regular file counts.
+    fn file_node(&mut self, entry: &SizeEntry) -> FileCount {
         // Safety rule PROP-028: an unknown size is never counted as 0.
         let Some(bytes) = entry.size else {
             self.skipped += 1;
-            return None;
+            return FileCount::UnknownSize;
         };
         // A hard-linked file is counted once, however many names it has.
         if let Some(identity) = entry.identity {
             if !self.counted_files.insert(identity) {
-                return Some(None);
+                return FileCount::AlreadyCounted;
             }
         }
         self.bytes = self.bytes.saturating_add(bytes);
-        Some(Some(DiskUsageNode {
+        FileCount::Counted(DiskUsageNode {
             name: entry.name.clone(),
             uri: entry.uri.clone(),
             kind: DiskUsageKind::File,
@@ -447,7 +456,7 @@ impl TreeWalk<'_> {
             children: Vec::new(),
             partial: false,
             pruned: false,
-        }))
+        })
     }
 
     /// Adds `files` to `folder`'s children: the biggest ones as their own
@@ -516,10 +525,25 @@ pub fn scan_disk_usage(
     let uri = normalise(uri)?;
     if split_location(&uri)?.kind() == LocationKind::Local {
         let provider = LocalSizeProvider::new()?;
+        // A link to a folder, opened as the folder, is analyzed at its
+        // target; links below it are still never followed.
+        let uri = resolve_folder_link(&uri).unwrap_or(uri);
         DiskUsageScan::new(&provider).run(&uri, cancel, progress)
     } else {
         DiskUsageScan::new(&GioSizeProvider).run(&uri, cancel, progress)
     }
+}
+
+/// The URI of the folder a local link at `uri` points to, when it is a
+/// link to a folder.
+fn resolve_folder_link(uri: &str) -> Option<String> {
+    let path = gio::prelude::FileExt::path(&gio::File::for_uri(uri))?;
+    let is_link = std::fs::symlink_metadata(&path).ok()?.file_type().is_symlink();
+    let is_folder = std::fs::metadata(&path).ok()?.is_dir();
+    (is_link && is_folder)
+        .then(|| std::fs::canonicalize(&path).ok())
+        .flatten()
+        .map(|target| file_uri(&target))
 }
 
 /// [`scan_disk_usage`] on a GIO worker thread. `progress` runs on the
@@ -642,11 +666,6 @@ mod tests {
 
     #[test]
     fn cancelling_part_way_marks_the_tree_cancelled() {
-        let folder = tempfile::tempdir().unwrap();
-        for name in ["a", "b", "c"] {
-            fs::create_dir(folder.path().join(name)).unwrap();
-            fs::write(folder.path().join(name).join("file"), b"x").unwrap();
-        }
         /// Cancels once the scanned folder was listed.
         #[derive(Debug)]
         struct CancelsAfterRoot<'a>(LocalSizeProvider, &'a Cancellation);
@@ -665,6 +684,11 @@ mod tests {
                 listed
             }
         }
+        let folder = tempfile::tempdir().unwrap();
+        for name in ["a", "b", "c"] {
+            fs::create_dir(folder.path().join(name)).unwrap();
+            fs::write(folder.path().join(name).join("file"), b"x").unwrap();
+        }
         let cancel = Cancellation::new();
         let provider = CancelsAfterRoot(LocalSizeProvider::with_mount_points([]), &cancel);
 
@@ -674,7 +698,10 @@ mod tests {
 
         assert_eq!(tree.status, ScanStatus::Cancelled);
         assert!(tree.root.partial);
-        assert_eq!(tree.root.children.len(), 3, "the folders listed are kept");
+        assert!(
+            tree.root.children.is_empty(),
+            "unmeasured folders are not shown as empty"
+        );
     }
 
     #[test]
@@ -726,7 +753,12 @@ mod tests {
 
         assert_eq!(tree.root.bytes, 7);
         assert_eq!(tree.status, ScanStatus::Partial(PartialReason::EntriesExcluded));
-        assert!(child(child(&tree.root, "a"), "b").partial);
+        let a = child(&tree.root, "a");
+        assert!(a.partial);
+        assert!(
+            a.children.iter().all(|node| node.name != "b"),
+            "b was not measured"
+        );
     }
 
     #[test]
@@ -773,6 +805,23 @@ mod tests {
         assert!(pruned
             .iter()
             .all(|node| node.bytes == 40 && node.children.is_empty()));
+    }
+
+    #[test]
+    fn a_link_to_a_folder_is_analyzed_at_its_target() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::create_dir(folder.path().join("target")).unwrap();
+        fs::write(folder.path().join("target/data.bin"), vec![0; 64]).unwrap();
+        std::os::unix::fs::symlink(folder.path().join("target"), folder.path().join("link")).unwrap();
+
+        let tree = scan_disk_usage(
+            &file_uri(&folder.path().join("link")),
+            &Cancellation::new(),
+            |_| {},
+        )
+        .expect("the link's folder is scanned");
+
+        assert_eq!(tree.root.bytes, 64);
     }
 
     #[test]
