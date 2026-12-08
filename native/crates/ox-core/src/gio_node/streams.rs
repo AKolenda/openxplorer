@@ -15,7 +15,7 @@
 //! under `admin://`), and the engine falls back to it.
 
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::fd::AsFd;
 
 use gio::prelude::*;
@@ -49,6 +49,74 @@ impl GioNode {
             stream: stream.upcast(),
             cancellable: cancel.cancellable().clone(),
         }))
+    }
+
+    /// See [`Node::read_stream_at`]: a local file and a seekable stream
+    /// start at `offset`; anything else reads up to it first.
+    pub(super) fn open_for_reading_at(
+        &self,
+        offset: u64,
+        cancel: &Cancellation,
+    ) -> Result<ReadStream, TransferError> {
+        cancel.check()?;
+        if let Some(path) = self.local_path() {
+            let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+            let mut file = File::from(rustix::fs::open(&path, flags, Mode::empty())?);
+            file.seek(SeekFrom::Start(offset))?;
+            return Ok(Box::new(file));
+        }
+        let stream = self.file.read(Some(cancel.cancellable()))?;
+        if offset == 0 {
+            return Ok(Box::new(GioReader {
+                stream: stream.upcast(),
+                cancellable: cancel.cancellable().clone(),
+            }));
+        }
+        let position = i64::try_from(offset).map_err(|_| not_streamed())?;
+        if stream.can_seek() {
+            stream.seek(position, glib::SeekType::Set, Some(cancel.cancellable()))?;
+            return Ok(Box::new(GioReader {
+                stream: stream.upcast(),
+                cancellable: cancel.cancellable().clone(),
+            }));
+        }
+        let mut reader = GioReader {
+            stream: stream.upcast(),
+            cancellable: cancel.cancellable().clone(),
+        };
+        let skipped = io::copy(&mut (&mut reader).take(offset), &mut io::sink())?;
+        cancel.check()?;
+        if skipped != offset {
+            return Err(TransferError::failed(crate::i18n::gettext(
+                "The file ended before the place to continue from.",
+            )));
+        }
+        Ok(Box::new(reader))
+    }
+
+    /// See [`Node::append_stream`]: only a local regular file, opened
+    /// without following a link and never created, is cut to `offset`
+    /// and written on from there.
+    pub(super) fn reopen_for_appending(
+        &self,
+        offset: u64,
+        cancel: &Cancellation,
+    ) -> Result<Box<dyn WriteStream>, TransferError> {
+        cancel.check()?;
+        let Some(path) = self.local_path() else {
+            return Err(not_streamed());
+        };
+        let flags = OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+        let mut file = File::from(rustix::fs::open(&path, flags, Mode::empty())?);
+        let metadata = file.metadata()?;
+        if !metadata.is_file() || metadata.len() < offset {
+            return Err(TransferError::failed(crate::i18n::gettext(
+                "The partial copy is not the file it was, so it cannot be continued.",
+            )));
+        }
+        file.set_len(offset)?;
+        file.seek(SeekFrom::Start(offset))?;
+        Ok(Box::new(LocalWriter(file)))
     }
 
     /// See [`Node::create_stream`].

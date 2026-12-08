@@ -242,6 +242,22 @@ impl Node for GioNode {
         self.create_for_writing(cancel)
     }
 
+    fn read_stream_at(&self, offset: u64, cancel: &Cancellation) -> Result<ReadStream, TransferError> {
+        self.open_for_reading_at(offset, cancel)
+    }
+
+    fn resumes_partial_files(&self) -> bool {
+        self.local_path().is_some()
+    }
+
+    fn append_stream(
+        &self,
+        offset: u64,
+        cancel: &Cancellation,
+    ) -> Result<Box<dyn WriteStream>, TransferError> {
+        self.reopen_for_appending(offset, cancel)
+    }
+
     fn copy_metadata_to(&self, target: &dyn Node, cancel: &Cancellation) -> Result<bool, TransferError> {
         self.copy_metadata(target, cancel)
     }

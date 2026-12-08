@@ -21,6 +21,7 @@ use super::error::TransferError;
 use super::gone_drive::DestinationDrive;
 use super::guard::{check_write_tree, check_write_tree_reading, SourceChange, Unreadable};
 use super::item_failure::{FailedItem, FailureAnswer, FailureCause, ItemFailures};
+use super::journal::{ResumePoint, TransferJournal};
 use super::labels::{completed_label, item_label, CHECKING_SPACE_LABEL};
 use super::limits::{FreeSpace, Incoming, StorageRules, TreeTotals};
 use super::move_by_copying::{MoveByCopying, MoveByCopyingItem};
@@ -78,6 +79,12 @@ pub struct TransferEngine {
     /// How files are copied and checked, and the speed limit every run
     /// of this engine shares.
     copying: Copying,
+    /// Records what the copies and moves of this engine do, so one the
+    /// app never finished can be resumed.
+    journal: Option<TransferJournal>,
+    /// The item an interrupted run was copying, which this engine's runs
+    /// continue.
+    resume: Option<ResumePoint>,
 }
 
 impl fmt::Debug for TransferEngine {
@@ -99,6 +106,13 @@ pub(crate) type SharedAccounting = Arc<Mutex<Accounting>>;
 pub(crate) struct Checkpoint {
     written: u64,
     files: u64,
+}
+
+impl Checkpoint {
+    /// The bytes the run had written.
+    pub(crate) fn written(self) -> u64 {
+        self.written
+    }
 }
 
 /// What a run has written and counted, for its progress reports
@@ -223,7 +237,27 @@ impl TransferEngine {
             elevated_item: None,
             deleted_below: 0,
             copying: Copying::default(),
+            journal: None,
+            resume: None,
         }
+    }
+
+    /// Records in `journal` which items of its copies and moves ended, the
+    /// staging of the item being copied and a big file's checkpoints, so a
+    /// run the app never finished can be resumed.
+    #[must_use]
+    pub fn with_journal(mut self, journal: Option<TransferJournal>) -> Self {
+        self.journal = journal;
+        self
+    }
+
+    /// Continues the item an interrupted run was copying from `resume`:
+    /// its staging is taken over, and a big file continued from its
+    /// checkpoint, where everything still matches.
+    #[must_use]
+    pub fn with_resume(mut self, resume: Option<ResumePoint>) -> Self {
+        self.resume = resume;
+        self
     }
 
     /// Checks each copied file before it is published, and holds copies
@@ -508,6 +542,9 @@ impl TransferEngine {
             }
         };
         self.report_batch_size(measured);
+        if let Some(journal) = &self.journal {
+            journal.run_planned(measured.map(|totals| totals.bytes));
+        }
         let placement = Placement {
             mode,
             policy,
@@ -557,10 +594,20 @@ impl TransferEngine {
         // for all current items (OPS-047).
         let mut elevated: Option<Box<dyn Node>> = None;
         let destination = batch.destination_uri();
+        let journal = self
+            .journal
+            .clone()
+            .filter(|_| matches!(batch.action, ItemAction::Transfer(_)));
         for (index, uri) in uris.iter().enumerate() {
+            if let Some(journal) = &journal {
+                journal.item_started(uri);
+            }
             self.run_item(&batch, index, uri, &mut state, &mut elevated);
             if state.result.cancelled {
                 break;
+            }
+            if let Some(journal) = &journal {
+                journal.item_settled(uri, Accounting::checkpoint(&self.byte_counts).written());
             }
             // Skipped because the drive written to went away: Windows'
             // "Location is not available", and the run ends.
@@ -1192,6 +1239,8 @@ impl TransferEngine {
             accounting: &self.byte_counts,
             copying: &self.copying,
             copied,
+            journal: self.journal.as_ref(),
+            resume: self.resume.as_ref(),
         };
         copy.run(staging)
     }

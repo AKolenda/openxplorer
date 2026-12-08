@@ -7,6 +7,7 @@
 //! `v2.0.0:desktop/tests/local_provider.py`, in `tests/transfer_support/`).
 
 use std::ffi::{OsStr, OsString};
+use std::io::Read;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -203,6 +204,51 @@ pub trait Node: Send + Sync {
     /// [`TransferError::NotSupported`] where the backend does not stream,
     /// which is the default.
     fn create_stream(&self, cancel: &Cancellation) -> Result<Box<dyn WriteStream>, TransferError> {
+        cancel.check()?;
+        Err(no_streams())
+    }
+
+    /// [`Node::read_stream`] from `offset` on: for a copy the transfer
+    /// journal resumes part way, and to compare the block before its
+    /// checkpoint. The default reads the first `offset` bytes and drops
+    /// them; backends that can seek override it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Node::read_stream`], and the error of reading up to `offset`.
+    fn read_stream_at(&self, offset: u64, cancel: &Cancellation) -> Result<ReadStream, TransferError> {
+        let mut reader = self.read_stream(cancel)?;
+        let skipped = std::io::copy(&mut reader.by_ref().take(offset), &mut std::io::sink())?;
+        cancel.check()?;
+        if skipped != offset {
+            return Err(TransferError::failed(crate::i18n::gettext(
+                "The file ended before the place to continue from.",
+            )));
+        }
+        Ok(reader)
+    }
+
+    /// True when a partial copy the engine wrote here can be continued in
+    /// place ([`Node::append_stream`]): local files. Elsewhere an
+    /// interrupted file is copied again whole.
+    fn resumes_partial_files(&self) -> bool {
+        false
+    }
+
+    /// Reopens this file, a partial copy the engine wrote into its own
+    /// staging, keeps its first `offset` bytes and writes on from there,
+    /// for a copy the transfer journal resumes. It never creates a file
+    /// or follows a link.
+    ///
+    /// # Errors
+    ///
+    /// [`TransferError::NotSupported`] where the backend cannot, which is
+    /// the default; the backend's error otherwise.
+    fn append_stream(
+        &self,
+        _offset: u64,
+        cancel: &Cancellation,
+    ) -> Result<Box<dyn WriteStream>, TransferError> {
         cancel.check()?;
         Err(no_streams())
     }

@@ -33,7 +33,8 @@ use std::time::{Duration, SystemTime};
 
 use super::cancellation::Cancellation;
 use super::error::TransferError;
-use super::node::{Node, NodeInfo};
+use super::journal::{block_digest, ResumableFile, TAIL_BLOCK};
+use super::node::{Node, NodeInfo, NodeKind};
 use super::options::{CopyVerify, Copying, QUICK_TIME_TOLERANCE};
 use super::throttle::Throttle;
 
@@ -232,6 +233,106 @@ pub(crate) fn copy_checked(
         }
         None => backend_copy(source, target, copying.throttle(), cancel, report)?,
     };
+    finish_copy(source, source_info, target, copied, copying, cancel, report)
+}
+
+/// Continues the copy of the regular file `source` into `target`, the
+/// partial copy an interrupted run left in its staging, from the
+/// checkpoint `file` (the transfer journal's): only when the original is
+/// still the file it was, `source_info` describing it now, and the block
+/// before the checkpoint has the recorded digest both in the copy and in
+/// the original. Then the copy is checked as `copying` asks and given the
+/// original's metadata, as [`copy_checked`] does.
+///
+/// Returns `false`, having written nothing, when the copy cannot be
+/// continued: the caller copies the file again from its start.
+///
+/// # Errors
+///
+/// A failure while continuing the copy, a copy that fails its check, or
+/// [`TransferError::Cancelled`]. Whatever was written stays in staging,
+/// for the caller's cleanup.
+pub(crate) fn copy_resumed(
+    source: &dyn Node,
+    source_info: &NodeInfo,
+    target: &dyn Node,
+    file: &ResumableFile,
+    copying: &Copying,
+    cancel: &Cancellation,
+    report: &mut dyn FnMut(FileStep),
+) -> Result<bool, TransferError> {
+    let offset = file.offset;
+    if !target.resumes_partial_files() || !file.info.still_describes(source_info) || offset < TAIL_BLOCK {
+        return Ok(false);
+    }
+    let partial = match target.info(Some(cancel)) {
+        Ok(partial) => partial,
+        Err(error) if error.is_cancelled() => return Err(error),
+        Err(_) => return Ok(false),
+    };
+    if partial.kind != NodeKind::File || partial.size < offset {
+        return Ok(false);
+    }
+    // The copy still holds what the checkpoint vouched for, and the
+    // original still holds the same bytes there.
+    let start = offset - TAIL_BLOCK;
+    if block_digest(target, start, cancel)? != Some(file.tail)
+        || block_digest(source, start, cancel)? != Some(file.tail)
+    {
+        return Ok(false);
+    }
+    let mut reader = match source.read_stream_at(offset, cancel) {
+        Ok(reader) => reader,
+        Err(TransferError::NotSupported(_)) => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    let writer = match target.append_stream(offset, cancel) {
+        Ok(writer) => writer,
+        Err(TransferError::NotSupported(_)) => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    let total = source_info.size;
+    // What the interrupted run wrote counts as written.
+    report(FileStep::Writing {
+        written: offset,
+        total,
+    });
+    let copier = StreamCopier::new(cancel, copying.throttle(), false);
+    let streamed = write_stream(&copier, &mut reader, writer, &mut |written| {
+        report(FileStep::Writing {
+            written: offset.saturating_add(written),
+            total,
+        });
+    })?;
+    let bytes = offset.saturating_add(streamed.bytes);
+    if bytes != total {
+        return Err(TransferError::failed(crate::i18n::gettext(
+            "The original changed while it was copied, so the copy was not kept. Nothing was published.",
+        )));
+    }
+    let copied = Copied {
+        bytes: Some(bytes),
+        // Only the rest was read: a full check reads the original again.
+        digest: None,
+        streamed: true,
+    };
+    finish_copy(source, source_info, target, copied, copying, cancel, report)?;
+    Ok(true)
+}
+
+/// Checks the copy `target` of `source`, which `copied` wrote, as
+/// `copying` asks, and gives it the original's metadata.
+fn finish_copy(
+    source: &dyn Node,
+    source_info: &NodeInfo,
+    target: &dyn Node,
+    copied: Copied,
+    copying: &Copying,
+    cancel: &Cancellation,
+    report: &mut dyn FnMut(FileStep),
+) -> Result<(), TransferError> {
+    let verify = copying.options.verify;
+    let total = source_info.size;
     if verify == CopyVerify::Full {
         let check = ContentCheck {
             copied,

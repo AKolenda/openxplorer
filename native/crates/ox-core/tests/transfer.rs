@@ -24,6 +24,7 @@
 //! | `gio_engine` | File names that are not valid UTF-8 through GIO |
 //! | `staging_cleanup` | Local staging cleanup through GIO |
 //! | `limits` | Free space, file size, names and links the destination cannot hold |
+//! | `copy_resume` | Resuming a copy the app never finished from its transfer journal |
 //! | `copy_verify` | Verified and speed-limited copies, with faults injected into what they write |
 //! | `parallel` | A folder's small files copied several at a time, the same as one at a time |
 
@@ -33,6 +34,8 @@ mod transfer_support;
 mod conflicts;
 #[path = "transfer_cases/containment.rs"]
 mod containment;
+#[path = "transfer_cases/copy_resume.rs"]
+mod copy_resume;
 #[path = "transfer_cases/copy_verify.rs"]
 mod copy_verify;
 #[path = "transfer_cases/cross_moves.rs"]

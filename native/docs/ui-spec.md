@@ -108,6 +108,17 @@ and does not "improve" them away.
      copy one file at a time as before. The copy, its questions, its
      progress and its result are those of a copy made one file at a time
      (`native/crates/ox-core/src/transfer/parallel.rs`).
+   - Resuming an interrupted copy stays on in Pure Windows mode, with no
+     setting (the owner's decision, 2026-12-08, quality of life): Windows
+     forgets a copy or move that stopped with the app, but OpenXplorer keeps
+     a transfer journal while one runs (`transfer::journal`), which changes
+     nothing while it runs. After a crash, the first window's "Unfinished
+     file operation" question offers Resume, Discard staging (unavailable
+     after a move, whose staging may hold the only copy of an item; Inspect
+     folder instead) and Later. Resume leaves out the items that ended and
+     continues a local file of 16 MiB or more from its last checkpoint only
+     while the original and the partial copy still match; elsewhere it copies
+     the interrupted file again whole.
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).
