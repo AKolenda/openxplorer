@@ -1,0 +1,4 @@
+contact_links:
+  - name: Open a pull request
+    url: https://github.com/AKolenda/openxplorer/blob/main/CONTRIBUTING.md
+    about: The fastest way to get something fixed or added. CONTRIBUTING.md explains how to set up and send one.

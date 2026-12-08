@@ -1,6 +1,10 @@
 name: Workflow improvement
 description: Describe a file-management workflow and the behavior that would help.
 body:
+  - type: markdown
+    attributes:
+      value: |
+        **Can you open a pull request instead?** A pull request that shows the problem or the fix, even a small or rough one, gets looked at much faster than an issue. See [CONTRIBUTING.md](https://github.com/AKolenda/openxplorer/blob/main/CONTRIBUTING.md) to get set up. If you can't write code, this form is still welcome.
   - type: textarea
     id: workflow
     attributes:

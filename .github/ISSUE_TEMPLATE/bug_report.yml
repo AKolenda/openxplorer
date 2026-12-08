@@ -4,6 +4,10 @@ body:
   - type: markdown
     attributes:
       value: |
+        **Can you open a pull request instead?** A pull request that shows the problem or the fix, even a small or rough one, gets looked at much faster than an issue. See [CONTRIBUTING.md](https://github.com/AKolenda/openxplorer/blob/main/CONTRIBUTING.md) to get set up. If you can't write code, this form is still welcome.
+  - type: markdown
+    attributes:
+      value: |
         For security-sensitive findings, follow SECURITY.md. Do not attach credentials, browser profiles, customer screenshots, or private paths and share names. Reproduce with disposable files and fictional data.
   - type: input
     id: version
