@@ -301,3 +301,38 @@ fn closing_keeps_a_selection_of_several() {
 
     assert_eq!(test.window.folder_pane().model().selected_positions(), [1, 2, 3]);
 }
+
+/// Keys of a control with keyboard focus inside the card stay with it:
+/// Tab to Close, and Enter presses Close, closing the card without opening
+/// the item, here the Documents folder.
+#[gtk::test]
+fn enter_on_a_focused_close_closes_without_opening() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    focus_item(&test, test.position_of("Documents"));
+    space(&test);
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("Documents"));
+    let close = test.window.quick_preview_close_button().expect("a Close button");
+    for _ in 0..4 {
+        if close.has_focus() {
+            break;
+        }
+        test.window
+            .tab_round_quick_preview(gtk::DirectionType::TabForward);
+    }
+    assert!(close.has_focus(), "Tab reaches Close");
+
+    assert!(
+        !press_in_preview(&test, gdk::Key::Return),
+        "the card leaves Enter to the focused button"
+    );
+    // What GTK does next with Enter on a focused button.
+    close.activate();
+
+    assert!(!test.window.shows_quick_preview(), "Close closed the card");
+    assert_eq!(
+        test.window.current_uri().as_deref(),
+        Some(fixture.uri().as_str()),
+        "the folder was not opened"
+    );
+}

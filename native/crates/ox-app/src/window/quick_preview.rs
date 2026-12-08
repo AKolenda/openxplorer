@@ -235,6 +235,9 @@ impl QuickPreview {
             .build();
         let pane: DetailsPane = glib::Object::new();
         pane.set_mode(PaneMode::Preview);
+        // The card's preview is a page, not the Details pane: a right-click
+        // on it opens no pane options.
+        pane.set_offers_options_menu(false);
         pane.set_hexpand(true);
         pane.set_vexpand(true);
         pane.set_visible(false);
@@ -430,6 +433,9 @@ impl BrowserWindow {
         if modifiers.intersects(held) {
             return glib::Propagation::Stop;
         }
+        if key != gdk::Key::Escape && self.quick_preview_control_takes(key) {
+            return glib::Propagation::Proceed;
+        }
         match key {
             gdk::Key::space | gdk::Key::KP_Space | gdk::Key::Escape => self.close_quick_preview(),
             gdk::Key::Left | gdk::Key::Up | gdk::Key::KP_Left | gdk::Key::KP_Up => {
@@ -450,6 +456,65 @@ impl BrowserWindow {
             _ => {}
         }
         glib::Propagation::Stop
+    }
+
+    /// Whether the control with keyboard focus inside the card takes `key`
+    /// itself: a button (Open, Close, a player's Play or Mute) its
+    /// activation keys, a slider (a player's position or volume) its
+    /// arrow, page and end keys. The card's own keys wait for them.
+    fn quick_preview_control_takes(&self, key: gdk::Key) -> bool {
+        let Some(card) = self.quick_preview().and_then(|preview| preview.layer.card()) else {
+            return false;
+        };
+        let Some(focus) =
+            GtkWindowExt::focus(self).filter(|focus| *focus != card && focus.is_ancestor(&card))
+        else {
+            return false;
+        };
+        let is_a = |kind: glib::Type| focus.type_().is_a(kind) || focus.ancestor(kind).is_some();
+        let activates = matches!(
+            key,
+            gdk::Key::Return
+                | gdk::Key::KP_Enter
+                | gdk::Key::ISO_Enter
+                | gdk::Key::space
+                | gdk::Key::KP_Space
+        );
+        let moves = matches!(
+            key,
+            gdk::Key::Left
+                | gdk::Key::Right
+                | gdk::Key::Up
+                | gdk::Key::Down
+                | gdk::Key::KP_Left
+                | gdk::Key::KP_Right
+                | gdk::Key::KP_Up
+                | gdk::Key::KP_Down
+                | gdk::Key::Page_Up
+                | gdk::Key::Page_Down
+                | gdk::Key::Home
+                | gdk::Key::End
+                | gdk::Key::KP_Page_Up
+                | gdk::Key::KP_Page_Down
+                | gdk::Key::KP_Home
+                | gdk::Key::KP_End
+        );
+        let button = is_a(gtk::Button::static_type()) || is_a(gtk::ScaleButton::static_type());
+        (button && activates) || (is_a(gtk::Range::static_type()) && moves)
+    }
+
+    /// The list position of the item the quick preview shows, found by its
+    /// address: files added, removed or renamed in the folder since it was
+    /// shown move it. `None` once it is gone.
+    fn quick_preview_position(&self) -> Option<u32> {
+        let uri = self
+            .quick_preview()?
+            .state
+            .borrow()
+            .item
+            .as_ref()
+            .map(|item| item.entry().uri.clone())?;
+        self.folder_pane().model().position_of_uri(&uri)
     }
 
     /// Page Up, Page Down, Home and End scroll what the card shows: a long
@@ -560,14 +625,15 @@ impl BrowserWindow {
         preview.stop();
         preview.pane.set_visible(false);
         preview.layer.set_shown(false);
-        let position = {
+        let position = self.quick_preview_position();
+        {
             let mut state = preview.state.borrow_mut();
             state.item = None;
             state.kind = None;
             state.shows = None;
             state.place = None;
-            state.position.take()
-        };
+            state.position = None;
+        }
         while let Some(child) = preview.room.first_child() {
             preview.room.remove(&child);
         }
@@ -603,7 +669,8 @@ impl BrowserWindow {
         let Some(preview) = self.quick_preview() else {
             return;
         };
-        let Some(position) = preview.state.borrow().position else {
+        // From where the item is now; if it is gone, from where it was.
+        let Some(position) = self.quick_preview_position().or(preview.state.borrow().position) else {
             return;
         };
         let model = self.folder_pane().model();
@@ -624,16 +691,14 @@ impl BrowserWindow {
     }
 
     /// Opens the item shown, as Enter in the list does, and closes the
-    /// quick preview.
+    /// quick preview. An item removed since it was shown is not opened,
+    /// nor whatever took its place.
     fn open_quick_previewed(&self) {
-        let Some(position) = self
-            .quick_preview()
-            .and_then(|preview| preview.state.borrow().position)
-        else {
-            return;
-        };
+        let position = self.quick_preview_position();
         self.close_quick_preview();
-        self.activate_item(position);
+        if let Some(position) = position {
+            self.activate_item(position);
+        }
     }
 
     /// Shows `item`, at `position` in the list: its header at once, its
@@ -1086,6 +1151,12 @@ impl BrowserWindow {
     #[cfg(test)]
     pub(super) fn quick_preview_pane(&self) -> Option<DetailsPane> {
         self.quick_preview().map(|preview| preview.pane.clone())
+    }
+
+    /// The quick preview's Close button, for tests.
+    #[cfg(test)]
+    pub(super) fn quick_preview_close_button(&self) -> Option<gtk::Button> {
+        self.quick_preview().map(|preview| preview.close.clone())
     }
 
     /// The quick preview's layer, for tests.
