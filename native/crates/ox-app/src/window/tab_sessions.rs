@@ -195,7 +195,7 @@ impl BrowserWindow {
             let shown = dialog.downgrade();
             let window_reply = window.downgrade();
             window.context().update_tab_sessions(
-                move |file| file.add(&name, session, unix_now()),
+                move |file| file.add(&name, &session, unix_now()),
                 move |result| {
                     let Some(dialog) = shown.upgrade() else {
                         return;
@@ -231,7 +231,8 @@ impl BrowserWindow {
     }
 
     /// "Add tabs": adds the tabs of `saved` after this window's, the one
-    /// that was in front of them in front. False when none was added.
+    /// that was in front of them in front. False when none was added, for
+    /// the caller to say so.
     pub(crate) fn add_tab_session(&self, saved: &SavedSession) -> bool {
         if self.is_picking() || self.refuse_while_tabs_move() {
             return false;
@@ -242,16 +243,14 @@ impl BrowserWindow {
         let added = self.tab_count() > before;
         if added {
             self.render_tabs();
-        } else {
-            self.show_message(&gettext("None of the session's folders could be opened."));
         }
         added
     }
 
     /// "Replace": puts the tabs of `saved` in place of this window's,
     /// which close as Close tab closes them, so Ctrl+Shift+T reopens them.
-    /// The tabs stay when none of the session's could be opened.
-    pub(crate) fn replace_with_tab_session(&self, saved: &SavedSession) {
+    /// The tabs stay when none of the session's could be opened: false.
+    pub(crate) fn replace_with_tab_session(&self, saved: &SavedSession) -> bool {
         let old: Vec<TabId> = self
             .imp()
             .session
@@ -261,11 +260,12 @@ impl BrowserWindow {
             .map(|tab| tab.id)
             .collect();
         if !self.add_tab_session(saved) {
-            return;
+            return false;
         }
         for id in old {
             self.close_tab(id);
         }
+        true
     }
 
     /// "Manage sessions…": the window listing the named sessions.
@@ -535,16 +535,13 @@ impl SessionManager {
         let manager = self.clone();
         self.buttons.add.connect_clicked(move |_| {
             if let (Some(window), Some(session)) = (manager.window(), manager.selected()) {
-                if window.add_tab_session(&session.session) {
-                    manager.dialog.finish();
-                }
+                manager.finish_if(window.add_tab_session(&session.session));
             }
         });
         let manager = self.clone();
         self.buttons.replace.connect_clicked(move |_| {
             if let (Some(window), Some(session)) = (manager.window(), manager.selected()) {
-                manager.dialog.finish();
-                window.replace_with_tab_session(&session.session);
+                manager.finish_if(window.replace_with_tab_session(&session.session));
             }
         });
         let manager = self.clone();
@@ -566,6 +563,17 @@ impl SessionManager {
                 dialog.finish();
             }
         });
+    }
+
+    /// Closes the window once its session `opened`, else says none of its
+    /// folders could be opened and stays.
+    fn finish_if(&self, opened: bool) {
+        if opened {
+            self.dialog.finish();
+        } else {
+            self.dialog
+                .show_error(&gettext("None of the session's folders could be opened."));
+        }
     }
 
     /// Opens the selected session in a new window and closes this one.
@@ -618,13 +626,18 @@ impl SessionManager {
                 .show_error(&gettext("There are no folder tabs to save."));
             return;
         };
-        let count = current.tabs.len().to_string();
+        let count = current.tabs.len();
+        let question = ngettext(
+            "Replace the tabs saved in “{name}” with the tab open in this window?",
+            "Replace the tabs saved in “{name}” with the {count} tabs open in this window?",
+            u64::try_from(count).unwrap_or(u64::MAX),
+        );
         let question = Dialog::message_box(
             &self.dialog,
             &gettext("Update session"),
             &format_message(
-                "Replace the tabs saved in “{name}” with the {count} tabs open in this window?",
-                &[("name", &session.name), ("count", &count)],
+                &question,
+                &[("name", &session.name), ("count", &count.to_string())],
             ),
         );
         question.add_button(&gettext("Update"), ButtonStyle::Accent);
@@ -634,7 +647,7 @@ impl SessionManager {
             let id = session.id.clone();
             let current = current.clone();
             manager.change(question, Some(id.clone()), move |file| {
-                file.update(&id, current, unix_now())
+                file.update(&id, &current, unix_now())
             });
         });
         question.open_on_primary_button();
@@ -837,7 +850,7 @@ mod tests {
         );
         split_front(&other.window);
 
-        other.window.replace_with_tab_session(&saved);
+        assert!(other.window.replace_with_tab_session(&saved));
         settle();
         assert_eq!(other.window.tab_count(), 2, "only the session's tabs are left");
         split_front(&other.window);

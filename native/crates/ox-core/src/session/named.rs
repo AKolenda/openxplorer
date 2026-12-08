@@ -175,10 +175,11 @@ impl NamedSessions {
     pub fn add(
         &self,
         name: &str,
-        session: SavedSession,
+        session: &SavedSession,
         now: u64,
     ) -> Result<Vec<NamedSession>, TabSessionsError> {
         let name = checked_name(name)?;
+        let session = as_persisted(session)?;
         let mut sessions = self.read_for_change()?;
         if sessions.iter().any(|saved| same_name(&saved.name, &name)) {
             return Err(TabSessionsError::NameTaken);
@@ -207,9 +208,10 @@ impl NamedSessions {
     pub fn update(
         &self,
         id: &str,
-        session: SavedSession,
+        session: &SavedSession,
         now: u64,
     ) -> Result<Vec<NamedSession>, TabSessionsError> {
+        let session = as_persisted(session)?;
         let mut sessions = self.read_for_change()?;
         let index = position(&sessions, id)?;
         sessions[index].session = session;
@@ -321,6 +323,13 @@ fn file_contents(sessions: &[NamedSession]) -> String {
     json!({ "version": FILE_VERSION, "sessions": sessions }).to_string()
 }
 
+/// `session` as the file keeps it, without account names or
+/// administrator access, so the sessions a change returns open what the
+/// file would.
+fn as_persisted(session: &SavedSession) -> Result<SavedSession, TabSessionsError> {
+    SavedSession::from_json(&session.to_json()).map_err(|_| TabSessionsError::Unreadable)
+}
+
 /// The index of the session `id` in `sessions`.
 fn position(sessions: &[NamedSession], id: &str) -> Result<usize, TabSessionsError> {
     sessions
@@ -405,7 +414,7 @@ mod tests {
         split.tabs[0].panes.push(pane("file:///srv/demo/Budget"));
         split.tabs[0].active_pane = 1;
 
-        let saved = store.add("  Quarter plans ", split.clone(), 100).expect("saved");
+        let saved = store.add("  Quarter plans ", &split, 100).expect("saved");
         assert_eq!(saved.len(), 1);
         let id = saved[0].id.clone();
         let read = store.read();
@@ -416,25 +425,25 @@ mod tests {
         assert_eq!(read[0].tab_count(), 1);
 
         assert!(matches!(
-            store.add("quarter PLANS", tabs(&["file:///srv/demo"]), 101),
+            store.add("quarter PLANS", &tabs(&["file:///srv/demo"]), 101),
             Err(TabSessionsError::NameTaken)
         ));
         assert!(matches!(
-            store.add("   ", tabs(&["file:///srv/demo"]), 101),
+            store.add("   ", &tabs(&["file:///srv/demo"]), 101),
             Err(TabSessionsError::EmptyName)
         ));
         assert!(matches!(
-            store.add("Tab\tname", tabs(&["file:///srv/demo"]), 101),
+            store.add("Tab\tname", &tabs(&["file:///srv/demo"]), 101),
             Err(TabSessionsError::InvalidName)
         ));
         let long = "x".repeat(MAX_SESSION_NAME_CHARS + 1);
         assert!(matches!(
-            store.add(&long, tabs(&["file:///srv/demo"]), 101),
+            store.add(&long, &tabs(&["file:///srv/demo"]), 101),
             Err(TabSessionsError::InvalidName)
         ));
 
         store
-            .add("Photos", tabs(&["file:///srv/demo/Photos"]), 102)
+            .add("Photos", &tabs(&["file:///srv/demo/Photos"]), 102)
             .expect("saved");
         assert!(matches!(
             store.rename(&id, "photos"),
@@ -446,7 +455,7 @@ mod tests {
         assert_eq!(renamed[0].saved_at, 100);
 
         let now = tabs(&["file:///srv/demo/A", "file:///srv/demo/B"]);
-        let updated = store.update(&id, now.clone(), 200).expect("updated");
+        let updated = store.update(&id, &now, 200).expect("updated");
         assert_eq!(updated[0].session, now);
         assert_eq!(updated[0].saved_at, 200);
         assert_eq!(updated[0].name, "Year plans");
@@ -460,7 +469,7 @@ mod tests {
             Err(TabSessionsError::NotFound)
         ));
         assert!(matches!(
-            store.update(&id, tabs(&["file:///srv/demo"]), 300),
+            store.update(&id, &tabs(&["file:///srv/demo"]), 300),
             Err(TabSessionsError::NotFound)
         ));
     }
@@ -475,11 +484,11 @@ mod tests {
         let store = NamedSessions::new(settings.path());
         for number in 0..MAX_NAMED_SESSIONS {
             store
-                .add(&format!("Session {number}"), tabs(&["file:///srv/demo"]), 1)
+                .add(&format!("Session {number}"), &tabs(&["file:///srv/demo"]), 1)
                 .expect("saved");
         }
         assert!(matches!(
-            store.add("One more", tabs(&["file:///srv/demo"]), 1),
+            store.add("One more", &tabs(&["file:///srv/demo"]), 1),
             Err(TabSessionsError::TooMany)
         ));
         assert_eq!(store.read().len(), MAX_NAMED_SESSIONS);
@@ -504,7 +513,7 @@ mod tests {
             active_tab: 0,
         };
         assert!(u64::try_from(big.to_json().to_string().len()).expect("a length") > MAX_FILE_BYTES);
-        let saved = store.add("Big", big.clone(), 1).expect("saved, shortened");
+        let saved = store.add("Big", &big, 1).expect("saved, shortened");
         let read = &saved[0].session;
         assert_eq!(read.tabs.len(), big.tabs.len(), "every tab is kept");
         assert_eq!(read.tabs[0].panes[0].uri, busy.uri, "each tab keeps its location");
@@ -553,6 +562,23 @@ mod tests {
         assert_eq!(read[0].session.tabs[0].panes[0].uri, "sftp://server/srv");
         assert_eq!(read[1].session.tabs[0].panes[0].uri, "file:///etc");
 
+        // What a change returns is what the file keeps, never more.
+        let raw = TabSnapshot::from_json(
+            &json!({ "uri": "admin:///srv", "history": ["admin:///srv"], "index": 0 }),
+        )
+        .expect("a live administrator tab");
+        let live = SavedSession {
+            tabs: vec![SavedTab {
+                panes: vec![raw],
+                active_pane: 0,
+            }],
+            active_tab: 0,
+        };
+        let returned = store.add("Elevated", &live, 6).expect("saved");
+        assert_eq!(returned[2].session.tabs[0].panes[0].uri, "file:///srv");
+        let returned = store.update("a1", &live, 7).expect("updated");
+        assert_eq!(returned[0].session.tabs[0].panes[0].uri, "file:///srv");
+
         store.rename("a2", "System").expect("renamed");
         let written = fs::read_to_string(&path).expect("the file");
         assert!(!written.contains("demo@") && !written.contains("admin:"));
@@ -560,7 +586,7 @@ mod tests {
         fs::write(&path, "{ not json").expect("written");
         assert!(store.read().is_empty());
         assert!(matches!(
-            store.add("New", tabs(&["file:///srv/demo"]), 1),
+            store.add("New", &tabs(&["file:///srv/demo"]), 1),
             Err(TabSessionsError::Unreadable)
         ));
         assert_eq!(fs::read_to_string(&path).expect("the file"), "{ not json");
