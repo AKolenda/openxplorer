@@ -249,8 +249,10 @@ pub(crate) enum DetailsListing {
 }
 
 /// Whether `listing` has `column` at all, whatever the room.
-pub(crate) const fn lists_column(listing: DetailsListing, column: SortColumn) -> bool {
+pub(crate) fn lists_column(listing: DetailsListing, column: SortColumn) -> bool {
     match column {
+        // Colour tags, only while they are on.
+        SortColumn::Tags => ox_core::tags::enabled(),
         // The Recycle Bin shows Date modified too, after its own columns,
         // as Windows 11 does.
         SortColumn::Modified => matches!(listing, DetailsListing::Folder | DetailsListing::RecycleBin),
@@ -1426,6 +1428,8 @@ mod tests {
     /// parity: VIEW-028, VIEW-042
     #[gtk::test]
     fn a_settled_resize_reports_the_widths_settings_save() {
+        // Colour tags on, as by default: the Tags column is listed too.
+        ox_core::tags::set_enabled(true);
         let view = new_details_view();
         let reported = reported_widths(&view);
         let type_column = view.column(SortColumn::Type).expect("a Type column");
@@ -1467,6 +1471,10 @@ mod tests {
             ColumnWidth {
                 column: Column::GitStatus,
                 pixels: 100.0,
+            },
+            ColumnWidth {
+                column: Column::Tags,
+                pixels: 110.0,
             },
         ];
         assert_eq!(

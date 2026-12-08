@@ -21,6 +21,7 @@
 use glib::DateTime;
 
 use crate::entry::Entry;
+use crate::tags::TagColour;
 
 /// The kinds of item a search can be narrowed to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -401,6 +402,9 @@ pub struct SearchFacets {
     pub date: DateFacet,
     /// How big the files shown are.
     pub size: SizeFacet,
+    /// The colour tag the items shown carry (`tag:red`), while colour
+    /// tags are on; `None` for any item.
+    pub tag: Option<TagColour>,
 }
 
 impl SearchFacets {
@@ -428,11 +432,16 @@ impl SearchFacets {
         let size = both(self.size.bounds(), other.size.bounds(), |one, two| {
             (one.0.max(two.0), one.1.min(two.1))
         });
+        let (tag, tags_clash) = match (self.tag, other.tag) {
+            (Some(one), Some(two)) => (Some(one), one != two),
+            (one, two) => (one.or(two), false),
+        };
         FacetMatcher {
             kind,
-            kinds_clash,
+            kinds_clash: kinds_clash || tags_clash,
             range,
             size,
+            tag,
         }
     }
 }
@@ -455,6 +464,8 @@ pub struct FacetMatcher {
     range: Option<(i64, i64)>,
     /// Sizes in bytes, both ends included.
     size: Option<(u64, u64)>,
+    /// The colour tag asked for.
+    tag: Option<TagColour>,
 }
 
 impl FacetMatcher {
@@ -470,7 +481,22 @@ impl FacetMatcher {
         let in_size = self.size.is_none_or(|(from, until)| {
             !entry.is_dir && entry.size.is_some_and(|size| (from..=until).contains(&size))
         });
-        !self.kinds_clash && in_range && in_size && self.kind.matches(entry)
+        !self.kinds_clash && in_range && in_size && self.kind.matches(entry) && self.has_tag(entry)
+    }
+
+    /// Whether `entry` carries the colour tag asked for, by the colours
+    /// read with it off the main thread (its listing, a search's walk or
+    /// the cache's search): never read here, as the window filters on its
+    /// main thread. Nothing carries one while colour tags are off.
+    fn has_tag(&self, entry: &Entry) -> bool {
+        let Some(colour) = self.tag else {
+            return true;
+        };
+        crate::tags::enabled()
+            && entry
+                .meta
+                .colour_tags
+                .is_some_and(|colours| colours.contains(colour))
     }
 }
 

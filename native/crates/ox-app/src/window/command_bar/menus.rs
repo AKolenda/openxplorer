@@ -248,7 +248,8 @@ pub(in crate::window) fn this_pc_group_by_menu() -> Vec<MenuEntry> {
 
 /// Search options, as Windows 11 File Explorer lists them while it
 /// searches (SRCH-046): All subfolders or Current folder; Date modified,
-/// Kind and Size, each a submenu of its choices; then File contents. As in
+/// Kind and Size, each a submenu of its choices, and Tag while colour tags
+/// are on (the app's own); then File contents. As in
 /// Sort, no row has a glyph and a dot marks each choice. Windows' System
 /// files, Zipped (compressed) folders and Change indexed locations are
 /// left out: the app has nothing they would do. Any date, Any kind and
@@ -280,7 +281,7 @@ pub(in crate::window) fn search_options_menu(in_box: bool) -> Vec<MenuEntry> {
             .without_glyph()
             .into()
     };
-    vec![
+    let mut entries = vec![
         depth(&gettext("All subfolders"), ALL_SUBFOLDERS),
         depth(&gettext("Current folder"), CURRENT_FOLDER),
         MenuEntry::Divider,
@@ -308,6 +309,16 @@ pub(in crate::window) fn search_options_menu(in_box: bool) -> Vec<MenuEntry> {
                 WindowAction::SearchSize,
             ),
         ),
+    ];
+    // Colour tags, which Windows has not, while they are on.
+    if ox_core::tags::enabled() {
+        entries.push(submenu(
+            &gettext("Tag"),
+            WindowAction::SearchTag,
+            choices(crate::folder_view::tag_option_labels(), WindowAction::SearchTag),
+        ));
+    }
+    entries.extend([
         MenuEntry::Divider,
         MenuItem::toggle(
             &gettext("File contents"),
@@ -316,7 +327,8 @@ pub(in crate::window) fn search_options_menu(in_box: bool) -> Vec<MenuEntry> {
         )
         .without_glyph()
         .into(),
-    ]
+    ]);
+    entries
 }
 
 /// The Group by submenu: every way of grouping, the current one checked.

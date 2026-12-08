@@ -188,3 +188,14 @@
 @define-color ox_legacy_menu_hover #414141;
 @define-color ox_legacy_menu_text #ffffff;
 @define-color ox_legacy_menu_text_disabled #6d6d6d;
+
+/* Colour tags (ox_core::tags): the dot by a tagged item's name, in the
+   menus' Tags and the Search options' Tag list; the same in both themes
+   (resources/skin/folder-views.css, .tag-dot). */
+@define-color ox_tag_red #e03e3e;
+@define-color ox_tag_orange #e67e22;
+@define-color ox_tag_yellow #d4a017;
+@define-color ox_tag_green #2ea043;
+@define-color ox_tag_blue #0078d4;
+@define-color ox_tag_purple #8b5cf6;
+@define-color ox_tag_gray #767676;

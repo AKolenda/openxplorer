@@ -58,6 +58,8 @@ rustix = { workspace = true, features = ["event", "process", "termios"] }
 # The search cache; [workspace.dependencies] says why it links the system
 # SQLite.
 rusqlite.workspace = true
+# Colour tags' extended attribute; see the workspace manifest.
+xattr.workspace = true
 oo7.workspace = true
 # Lists an SMB server's shadow copies for Previous Versions; see the workspace
 # manifest.

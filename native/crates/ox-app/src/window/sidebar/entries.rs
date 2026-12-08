@@ -24,6 +24,7 @@ use ox_core::location::{
 };
 use ox_core::places::{NetworkLocation, Place};
 use ox_core::search::SavedSearch;
+use ox_core::tags::TagColour;
 
 use crate::devices::Removal;
 use crate::i18n::message_id;
@@ -45,6 +46,9 @@ pub(in crate::window) enum Section {
     /// Searches saved to the sidebar, as Dolphin lists them among its
     /// places (SRCH-038).
     SavedSearches,
+    /// The colour tags, each searching the home folder for its items
+    /// (`ox_core::tags`), above This PC while colour tags are on.
+    Tags,
     /// This PC, Local Disk and the drives and devices.
     ThisPc,
     /// Network and the network locations.
@@ -64,6 +68,7 @@ impl Section {
             Section::SavedSearches => {
                 Some(("savedSearches", ox_core::i18n::gettext_static("Saved searches")))
             }
+            Section::Tags => Some(("tags", ox_core::i18n::gettext_static("Tags"))),
             Section::ThisPc => Some(("thisPc", ox_core::i18n::gettext_static("This PC"))),
             Section::Network => Some(("network", ox_core::i18n::gettext_static("Network"))),
             Section::RecentAndBin => Some((
@@ -81,8 +86,9 @@ impl Section {
         match self {
             Section::Home => 0,
             Section::QuickAccess => 1,
-            Section::ThisPc | Section::Network => 2,
-            Section::SavedSearches | Section::RecentAndBin => 3,
+            Section::Tags => 2,
+            Section::ThisPc | Section::Network => 3,
+            Section::SavedSearches | Section::RecentAndBin => 4,
         }
     }
 }
@@ -208,6 +214,11 @@ pub(in crate::window) enum RowTarget {
     PinDropTail,
     /// Opens the folder of a saved search and runs it again (SRCH-038).
     SavedSearch(SavedSearch),
+    /// Searches the home folder for the items tagged with a colour.
+    TagSearch(TagColour),
+    /// Collapses or expands the section whose key this is, as its chevron
+    /// does: the head of Tags, which opens no place of its own.
+    ToggleSection(&'static str),
 }
 
 /// One sidebar row.
@@ -280,6 +291,38 @@ pub(in crate::window) fn place_entry(place: &Place, locations: &LocationContext)
         eject: None,
         expander: None,
     }
+}
+
+/// The navigation pane's Tags, above This PC while colour tags are on:
+/// its head, which collapses and expands it, then a row per colour, each
+/// searching the home folder for the items tagged with it.
+pub(in crate::window) fn tag_entries() -> Vec<SidebarEntry> {
+    let label = ox_core::i18n::gettext("Tags");
+    let head = SidebarEntry {
+        section: Section::Tags,
+        level: RowLevel::Group,
+        label: label.clone(),
+        icon: Art::Glyph(Icon::Tag),
+        target: RowTarget::ToggleSection("tags"),
+        tooltip: label,
+        pinned: false,
+        menu: None,
+        eject: None,
+        expander: None,
+    };
+    let colours = TagColour::ALL.into_iter().map(|colour| SidebarEntry {
+        section: Section::Tags,
+        level: RowLevel::Child,
+        label: colour.label().to_owned(),
+        icon: Art::TintedGlyph(Icon::CircleSmallFilled, Tint::Tag(colour)),
+        target: RowTarget::TagSearch(colour),
+        tooltip: ox_core::i18n::format_message("Items tagged {colour}", &[("colour", colour.label())]),
+        pinned: false,
+        menu: None,
+        eject: None,
+        expander: None,
+    });
+    std::iter::once(head).chain(colours).collect()
 }
 
 /// The row of a saved search, in `section`: Saved searches, or Quick

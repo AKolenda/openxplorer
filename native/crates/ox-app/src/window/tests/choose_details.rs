@@ -34,6 +34,8 @@ fn columns(choice: &DetailsChoice) -> Vec<SortColumn> {
 /// parity: VIEW-033, VIEW-034
 #[test]
 fn the_choice_lists_the_shown_columns_first_then_the_rest_alphabetically() {
+    // Without colour tags, whose Tags column would be listed too.
+    ox_core::tags::set_enabled(false);
     let choice = DetailsChoice::new(&DEFAULT_CHOSEN, |_| 120);
     assert_eq!(
         columns(&choice),
@@ -237,6 +239,8 @@ fn more_opens_choose_details_as_windows_draws_it() {
             ("File extension".to_owned(), false, true),
             ("Owner".to_owned(), false, true),
             ("Permissions".to_owned(), false, true),
+            // Colour tags, on by default (`ox_core::tags`).
+            ("Tags".to_owned(), false, true),
         ]
     );
     assert_eq!(shown.selected_index(), Some(0));
@@ -259,7 +263,8 @@ fn more_opens_choose_details_as_windows_draws_it() {
     shown.select(4);
     assert_eq!(sensitive(&shown), [true, true, true, false], "Date created");
     shown.select(7);
-    assert_eq!(sensitive(&shown), [true, false, true, false], "Permissions");
+    // Tags, of colour tags (on by default), follows Permissions.
+    assert_eq!(sensitive(&shown), [true, true, true, false], "Permissions");
     let size = test
         .window
         .folder_pane()
@@ -866,6 +871,8 @@ fn choose_details_is_freed_once_it_closes() {
 /// parity: VIEW-033, VIEW-042, VIEW-062
 #[test]
 fn a_search_and_the_recycle_bin_list_their_own_columns() {
+    // Without colour tags, whose Tags column would be listed too.
+    ox_core::tags::set_enabled(false);
     let mut search = DetailsChoice::for_listing(&DEFAULT_CHOSEN, DetailsListing::SearchResults, |_| 120);
     assert_eq!(
         columns(&search),

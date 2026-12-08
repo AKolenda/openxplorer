@@ -70,8 +70,19 @@ async fn folder_entry(uri: &str) -> Option<Entry> {
         )
         .await
         .ok()?;
-    let entry = entry::entry_from_info(&file, &info);
-    entry.is_dir.then_some(entry)
+    let mut entry = entry::entry_from_info(&file, &info);
+    if !entry.is_dir {
+        return None;
+    }
+    // Its colour tags, read off the main thread, as a listing reads them.
+    if ox_core::tags::enabled() {
+        let uri = entry.uri.clone();
+        entry.meta.colour_tags = gio::spawn_blocking(move || ox_core::tags::load(&uri))
+            .await
+            .ok()
+            .flatten();
+    }
+    Some(entry)
 }
 
 /// Lists the recent folders that still exist, in one batch.

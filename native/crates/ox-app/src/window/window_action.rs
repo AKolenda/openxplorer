@@ -462,6 +462,10 @@ pub(crate) enum WindowAction {
     /// Search options > Size: the size option's position, in the string
     /// target.
     SearchSize,
+    /// Search options > Tag: the colour tag option's position (0 for any
+    /// tag, then the colours in order), in the string target; only while
+    /// colour tags are on.
+    SearchTag,
     /// Search options > File contents: names and contents are searched.
     SearchContents,
     /// Close search: ends the search and shows the folder again.
@@ -594,6 +598,13 @@ pub(crate) enum WindowAction {
     /// target ([`ox_core::integration::Phone::target`]): the selected
     /// files to that phone.
     SendToPhone,
+    /// The item menu's Tags ▸ a colour, whose key is the string target
+    /// (`red`): tags every selected item with it, or takes it off when
+    /// each one has it already.
+    ToggleColourTag,
+    /// The navigation pane's Tags ▸ a colour, whose key is the string
+    /// target: searches the home folder for `tag:<colour>`.
+    SearchColourTag,
     /// Open with…: the Open with dialog for the one selected item, or the
     /// folder.
     OpenWith,
@@ -819,6 +830,7 @@ impl WindowAction {
             WindowAction::SearchDate => "search-date",
             WindowAction::SearchKind => "search-kind",
             WindowAction::SearchSize => "search-size",
+            WindowAction::SearchTag => "search-tag",
             WindowAction::SearchContents => "search-contents",
             WindowAction::CloseSearch => "close-search",
             WindowAction::CacheFolderOf => "cache-folder-of",
@@ -869,6 +881,8 @@ impl WindowAction {
             WindowAction::CreateShortcut => "create-shortcut",
             WindowAction::SendToBluetooth => "send-to-bluetooth",
             WindowAction::SendToPhone => "send-to-phone",
+            WindowAction::ToggleColourTag => "toggle-colour-tag",
+            WindowAction::SearchColourTag => "search-colour-tag",
             WindowAction::OpenWith => "open-with",
             WindowAction::ChangeApp => "change-app",
             WindowAction::OpenWithOf => "open-with-of",

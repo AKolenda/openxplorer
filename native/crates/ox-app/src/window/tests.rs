@@ -22,6 +22,7 @@ mod clipboard_lifetime;
 mod clipboard_shares;
 mod clipboard_switches;
 mod closing;
+mod colour_tags;
 mod column_fitting;
 mod column_header_style;
 mod command_bar;

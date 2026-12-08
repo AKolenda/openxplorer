@@ -63,6 +63,7 @@ mod caller_window;
 mod caption_buttons;
 mod choose_details;
 mod closing;
+mod colour_tags;
 mod column_header_style;
 mod command_bar;
 mod command_palette;
@@ -291,6 +292,7 @@ impl BrowserWindow {
         window.install_organizer_bar();
         window.install_archive_actions();
         window.install_send_to_actions();
+        window.install_colour_tag_actions();
         window.install_input();
         window.install_title_bar_menu();
         window.connect_signals();

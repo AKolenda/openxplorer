@@ -896,3 +896,24 @@ gallery.files > child.gallery-tile > picture.hidden-item { opacity: .5; }
   padding: 6px 9px 8px 9px;
   box-shadow: 0 0 2px @ox_shadow_ambient, 0 4px 8px @ox_shadow_key;
 }
+
+/* Colour tags: an 8 px dot per colour by a tagged item's name, and in the
+   item menu's Tags (ox_core::tags). Drawn by CSS, never in code. */
+.tag-dots {
+  margin-left: 4px;
+  margin-right: 4px;
+}
+
+.tag-dot {
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 999px;
+}
+
+.tag-dot.tag-red { background-color: @ox_tag_red; }
+.tag-dot.tag-orange { background-color: @ox_tag_orange; }
+.tag-dot.tag-yellow { background-color: @ox_tag_yellow; }
+.tag-dot.tag-green { background-color: @ox_tag_green; }
+.tag-dot.tag-blue { background-color: @ox_tag_blue; }
+.tag-dot.tag-purple { background-color: @ox_tag_purple; }
+.tag-dot.tag-gray { background-color: @ox_tag_gray; }

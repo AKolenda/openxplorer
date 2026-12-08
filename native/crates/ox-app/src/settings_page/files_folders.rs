@@ -65,6 +65,16 @@ const LOCK_EMBLEMS: RowText = RowText {
     keywords: "lock emblem overlay read-only readonly permissions write protected icon badge windows",
 };
 
+const COLOUR_TAGS: RowText = RowText {
+    title: "Colour tags",
+    description: "Mark files and folders on this computer with a colour: a dot by the name, the \
+                  Tags column, Tags in the right-click menu and the navigation pane, and tag:red in \
+                  searches. Tags are kept with the file, as KDE keeps them. Off, as in \
+                  Windows 11, no tag shows.",
+    keywords: "colour color tags tag label labels mark dot red orange yellow green blue purple gray \
+               grey xattr baloo power tools",
+};
+
 const FOLDER_OPTIONS: RowText = RowText {
     title: "Folder Options",
     description: "The rest of File Explorer's folder options: browsing folders in one window or \
@@ -628,8 +638,9 @@ fn clipboard_group(page: &SettingsPage) -> SettingsGroup {
 
 /// The app's own tools beyond Windows 11 File Explorer, each on by default,
 /// the owner's choice, and off in Pure Windows mode: Bulk rename for
-/// several selected items (OPS-053), the file organizer (ORG-001) and
-/// Analyze disk usage… (PROP-039). The group hides while it has no rows.
+/// several selected items (OPS-053), colour tags, the file organizer
+/// (ORG-001) and Analyze disk usage… (PROP-039). The group hides while it
+/// has no rows.
 fn power_tools_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Power tools"));
     group.add_row(&page.switch_row(
@@ -642,6 +653,14 @@ fn power_tools_group(page: &SettingsPage) -> SettingsGroup {
             },
         },
     ));
+    let colour_tags = PreferenceBinding {
+        read: |preferences| preferences.colour_tags,
+        write: |on| PreferencesUpdate {
+            colour_tags: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    group.add_row(&page.switch_row(COLOUR_TAGS, colour_tags));
     group.add_row(&page.switch_row(
         FILE_ORGANIZER,
         PreferenceBinding {

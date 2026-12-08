@@ -94,6 +94,13 @@ impl DetailsView {
         self.show_fitting_columns();
     }
 
+    /// Shows the chosen columns again after which columns a listing has
+    /// changed, as the Tags column does with Settings' "Colour tags".
+    pub(crate) fn show_listed_columns(&self) {
+        self.arrange_columns();
+        self.show_fitting_columns();
+    }
+
     /// Calls `on_chosen` with the shown columns' new order after the user
     /// dragged a title.
     pub(crate) fn connect_columns_chosen(

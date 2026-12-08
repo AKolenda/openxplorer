@@ -37,6 +37,17 @@ pub fn entry_from_info(file: &gio::File, info: &gio::FileInfo) -> Entry {
     entry
 }
 
+/// Reads the colour tags of `entry`, the item `file`, while colour tags
+/// are on and it is on this computer; otherwise no attribute is read. Only
+/// for the threads that list rows off the window's main thread: a
+/// folder's reader and a search's walk. [`entry_from_info`] reads none,
+/// as some of its callers run on the main thread.
+pub(crate) fn read_colour_tags(entry: &mut Entry, file: &gio::File) {
+    if crate::tags::enabled() && entry.uri.starts_with("file:") {
+        entry.meta.colour_tags = file.path().and_then(|path| crate::tags::load_path(&path));
+    }
+}
+
 /// The body of [`entry_from_info`], shared with the test fixtures' entries
 /// for a URI given as text; `fallback_name` is only called when the backend
 /// reported no name.

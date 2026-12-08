@@ -296,6 +296,13 @@ pub(crate) fn group_of(by: SortBy, item: &FileItem, clock: &GroupClock) -> Group
             ),
             None => Group::numbered(&gettext("Unchanged"), 0),
         },
+        SortBy::Column(SortColumn::Tags) => {
+            let colours = entry.meta.colour_tags.unwrap_or_default().labels();
+            text_or(
+                Some(colours.as_str()).filter(|text| !text.is_empty()),
+                &gettext("No tags"),
+            )
+        }
         SortBy::Role(SortRole::Created) => clock.period(entry.meta.created),
         SortBy::Role(SortRole::Accessed) => clock.period(entry.meta.accessed),
         SortBy::Role(SortRole::Taken) => clock.period(photo_date(entry)),

@@ -106,12 +106,14 @@ pub enum Column {
     Permissions,
     /// What Git says of the item, shown in Git repositories.
     GitStatus,
+    /// The colour tags (`ox_core::tags`), while colour tags are on.
+    Tags,
 }
 
 impl Column {
     /// Every column: the Python app's, in the order it stores them, then
     /// the native app's own.
-    pub const ALL: [Column; 10] = [
+    pub const ALL: [Column; 11] = [
         Column::Name,
         Column::Modified,
         Column::ParentUri,
@@ -122,6 +124,7 @@ impl Column {
         Column::Owner,
         Column::Permissions,
         Column::GitStatus,
+        Column::Tags,
     ];
 
     /// The key used in `columnWidths` and by the UI (`parentUri`, ...).
@@ -137,6 +140,7 @@ impl Column {
             Column::Owner => "owner",
             Column::Permissions => "permissions",
             Column::GitStatus => "gitStatus",
+            Column::Tags => "tags",
         }
     }
 
@@ -145,7 +149,7 @@ impl Column {
         match self {
             Column::Name | Column::ParentUri => 140..=1600,
             Column::Modified | Column::Created => 100..=1000,
-            Column::Type | Column::Owner | Column::Permissions => 80..=1000,
+            Column::Type | Column::Owner | Column::Permissions | Column::Tags => 80..=1000,
             Column::Size | Column::Extension | Column::GitStatus => 70..=600,
         }
     }
@@ -195,6 +199,9 @@ pub struct ColumnWidths {
     /// Width of [`Column::GitStatus`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub git_status: Option<u32>,
+    /// Width of [`Column::Tags`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tags: Option<u32>,
 }
 
 impl ColumnWidths {
@@ -211,6 +218,7 @@ impl ColumnWidths {
             Column::Owner => self.owner,
             Column::Permissions => self.permissions,
             Column::GitStatus => self.git_status,
+            Column::Tags => self.tags,
         }
     }
 
@@ -243,6 +251,7 @@ impl ColumnWidths {
             Column::Owner => &mut self.owner,
             Column::Permissions => &mut self.permissions,
             Column::GitStatus => &mut self.git_status,
+            Column::Tags => &mut self.tags,
         }
     }
 }
@@ -640,6 +649,13 @@ pub struct Preferences {
     /// has not. On by default; stored only when off.
     #[serde(skip_serializing_if = "is_true")]
     pub show_git_status: bool,
+    /// Items can be marked with colour tags kept in their `user.xdg.tags`
+    /// attribute ([`crate::tags`]): a dot by the name, the Tags column,
+    /// the item menu's Tags, the navigation pane's Tags and `tag:` in
+    /// searches. On by default; stored only when off, which leaves no tag
+    /// anywhere and reads no attribute, as Windows 11 has no colour tags.
+    #[serde(skip_serializing_if = "is_true")]
+    pub colour_tags: bool,
     /// The View menu lists Folder tree and Terminal (SIDE-028, OPEN-022),
     /// which Windows 11's has not. On by default; stored only when off.
     #[serde(skip_serializing_if = "is_true")]
@@ -1103,6 +1119,7 @@ impl Default for Preferences {
             status_bar_notes: true,
             lock_emblems: true,
             show_git_status: true,
+            colour_tags: true,
             folder_tree_and_terminal_in_view_menu: true,
             text_size_in_view_menu: true,
             more_sort_and_column_items: true,
@@ -1564,6 +1581,7 @@ impl Preferences {
         replace_if_some(&mut self.status_bar_notes, update.status_bar_notes);
         replace_if_some(&mut self.lock_emblems, update.lock_emblems);
         replace_if_some(&mut self.show_git_status, update.show_git_status);
+        replace_if_some(&mut self.colour_tags, update.colour_tags);
     }
 
     /// Takes the view options of `update`; true when their details columns
@@ -1837,6 +1855,8 @@ pub struct PreferencesUpdate {
     pub lock_emblems: Option<bool>,
     /// Show Git status and the branch in repositories, or not.
     pub show_git_status: Option<bool>,
+    /// Offer colour tags, or not.
+    pub colour_tags: Option<bool>,
     /// List Folder tree and Terminal in the View menu, or not.
     pub folder_tree_and_terminal_in_view_menu: Option<bool>,
     /// List the text size in the View menu, or not.
@@ -2083,6 +2103,7 @@ impl PreferencesUpdate {
             status_bar_notes: flag("statusBarNotes"),
             lock_emblems: flag("lockEmblems"),
             show_git_status: flag("showGitStatus"),
+            colour_tags: flag("colourTags"),
             folder_tree_and_terminal_in_view_menu: flag("folderTreeAndTerminalInViewMenu"),
             text_size_in_view_menu: flag("textSizeInViewMenu"),
             more_sort_and_column_items: flag("moreSortAndColumnItems"),

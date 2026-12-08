@@ -34,6 +34,10 @@ thiserror = "2"
 # GTK main loop, as the gtk-rs book does.
 async-channel = "2"
 rustix = { version = "1", features = ["fs"] }
+# Reads and writes the `user.xdg.tags` extended attribute that colour tags
+# are kept in (`ox_core::tags`), as KDE's Baloo does. MIT or Apache-2.0, a
+# thin safe wrapper over rustix, which the workspace already builds.
+xattr = { version = "1.6", default-features = false }
 # The search cache is the SQLite database the Python app shares. It links the
 # system SQLite, as Python's sqlite3 module does, so building needs its
 # development files (libsqlite3-dev on Ubuntu). "hooks" provides the progress

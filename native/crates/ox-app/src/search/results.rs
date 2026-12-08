@@ -144,6 +144,7 @@ mod tests {
             cached_at: None,
             root_updated: None,
             root_status: RootStatus::Ready,
+            colour_tags: None,
         }
     }
 
