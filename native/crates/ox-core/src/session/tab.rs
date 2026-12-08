@@ -218,6 +218,12 @@ fn navigation_location(value: &Value) -> Result<String, WindowStateError> {
     Ok(uri)
 }
 
+/// Whether a saved tab keeps `uri` among its selected items: a pane read
+/// back refuses the others, such as a Recycle Bin or Recent item.
+pub(super) fn keeps_selected(uri: &str) -> bool {
+    item_location(&Value::String(uri.to_owned())).is_ok()
+}
+
 /// A selected item: a file, SMB or device location or an item inside a
 /// ZIP, never an app page.
 /// Anything but text reads as no address, which is refused with the same

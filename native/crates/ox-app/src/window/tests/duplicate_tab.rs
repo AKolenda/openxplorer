@@ -159,7 +159,8 @@ fn duplicate_tab_puts_the_copy_right_after_its_tab_in_front() {
         );
         assert_eq!(
             menu.row_labels().len(),
-            if extra_items { 8 } else { 4 },
+            // The app's own menu has Tab sessions too (TAB-061).
+            if extra_items { 9 } else { 4 },
             "{case}: {:?}",
             menu.row_labels()
         );

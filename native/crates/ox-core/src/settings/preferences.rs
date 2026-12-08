@@ -596,6 +596,12 @@ pub struct Preferences {
     /// double-click on a tab doing nothing, as in Windows 11.
     #[serde(skip_serializing_if = "is_true")]
     pub double_click_duplicates_tab: bool,
+    /// A tab's menu offers Tab sessions: the window's tabs saved under a
+    /// name, to open again later (TAB-061). On by default; stored only
+    /// when off, which leaves the tab menu without it, as in Windows 11.
+    /// It shows only in the app's own tab menu ([`Self::more_tab_menu_items`]).
+    #[serde(skip_serializing_if = "is_true")]
+    pub named_tab_sessions: bool,
     /// A tab that shows a previous version carries the amber edge and the
     /// "Previous version" badge, and the banner under the command bar
     /// describes it (PROP-022). On by default; stored only when off, which
@@ -1070,6 +1076,7 @@ impl Default for Preferences {
             search_options_in_box: false,
             open_with_search_field: true,
             double_click_duplicates_tab: true,
+            named_tab_sessions: true,
             mark_previous_versions: true,
             show_places_button: true,
             show_settings_button: true,
@@ -1525,6 +1532,7 @@ impl Preferences {
             &mut self.double_click_duplicates_tab,
             update.double_click_duplicates_tab,
         );
+        replace_if_some(&mut self.named_tab_sessions, update.named_tab_sessions);
         replace_if_some(&mut self.mark_previous_versions, update.mark_previous_versions);
         replace_if_some(&mut self.show_places_button, update.show_places_button);
         replace_if_some(&mut self.show_settings_button, update.show_settings_button);
@@ -1788,6 +1796,8 @@ pub struct PreferencesUpdate {
     pub open_with_search_field: Option<bool>,
     /// Let a double-click on a tab copy it, or do nothing.
     pub double_click_duplicates_tab: Option<bool>,
+    /// Offer Tab sessions in the tab menu, or not, as Windows.
+    pub named_tab_sessions: Option<bool>,
     /// Mark tabs that show a previous version, or show them plainly.
     pub mark_previous_versions: Option<bool>,
     /// Show the Places button while the navigation pane is hidden, or not.
@@ -2034,6 +2044,7 @@ impl PreferencesUpdate {
             search_options_in_box: flag("searchOptionsInBox"),
             open_with_search_field: flag("openWithSearchField"),
             double_click_duplicates_tab: flag("doubleClickDuplicatesTab"),
+            named_tab_sessions: flag("namedTabSessions"),
             mark_previous_versions: flag("markPreviousVersions"),
             show_places_button: flag("showPlacesButton"),
             show_settings_button: flag("showSettingsButton"),

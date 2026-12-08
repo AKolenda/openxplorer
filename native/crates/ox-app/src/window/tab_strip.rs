@@ -758,7 +758,7 @@ fn menu_on_keys(id: TabId) -> gtk::ShortcutController {
             let facts = menu_facts(&strip, id);
             let focus = tab.root().and_then(|root| root.focus());
             strip.imp().menu_opener.set(focus.as_ref());
-            strip.show_menu_under_tab(id, tab_menu(id, facts));
+            strip.show_menu_under_tab(id, menu_of(&strip, id, facts));
             glib::Propagation::Stop
         });
         let trigger = gtk::ShortcutTrigger::parse_string(key);
@@ -793,7 +793,7 @@ impl TabStrip {
         };
         let facts = menu_facts(self, id);
         self.imp().menu_opener.set(None);
-        self.show_menu_under_tab(id, tab_menu(id, facts));
+        self.show_menu_under_tab(id, menu_of(self, id, facts));
         true
     }
 }
@@ -803,15 +803,34 @@ impl TabStrip {
 /// items (TAB-060).
 fn menu_facts(strip: &TabStrip, id: TabId) -> TabMenuFacts {
     let shown = strip.imp().shown.borrow();
-    let extra_items = strip
-        .root()
-        .and_downcast::<super::BrowserWindow>()
-        .is_some_and(|window| window.context().settings_data().preferences.more_tab_menu_items);
+    let window = strip.root().and_downcast::<super::BrowserWindow>();
+    let preferences = window
+        .as_ref()
+        .map(|window| window.context().settings_data().preferences);
+    let extra_items = preferences
+        .as_ref()
+        .is_some_and(|preferences| preferences.more_tab_menu_items);
+    // A file dialog keeps one tab, so it saves and opens no sessions.
+    let named_sessions = preferences.is_some_and(|preferences| preferences.named_tab_sessions)
+        && window.is_some_and(|window| !window.is_picking());
     TabMenuFacts {
         is_only_tab: shown.len() <= 1,
         is_last_tab: shown.last().is_none_or(|(view, _)| view.id == id),
         extra_items,
+        named_sessions,
     }
+}
+
+/// The menu of tab `id` in `strip`, with `facts`, listing the named tab
+/// sessions as last read (TAB-061).
+fn menu_of(strip: &TabStrip, id: TabId, facts: TabMenuFacts) -> Vec<MenuEntry> {
+    let sessions = strip
+        .root()
+        .and_downcast::<super::BrowserWindow>()
+        .filter(|_| facts.extra_items && facts.named_sessions)
+        .map(|window| window.context().tab_sessions())
+        .unwrap_or_default();
+    tab_menu(id, facts, &sessions)
 }
 
 /// A right-click on the tab `id` opens its menu there.
@@ -831,7 +850,7 @@ fn menu_on_right_click(id: TabId) -> gtk::GestureClick {
         if let Some(point) = tab.compute_point(&strip, &in_tab) {
             let facts = menu_facts(&strip, id);
             strip.imp().menu_opener.set(None);
-            strip.show_menu(tab_menu(id, facts), point);
+            strip.show_menu(menu_of(&strip, id, facts), point);
         }
     });
     click

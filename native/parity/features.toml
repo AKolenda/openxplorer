@@ -3258,6 +3258,19 @@ bridge = []
 native = "done"
 native_note = "Preferences::more_tab_menu_items (native/crates/ox-core/src/settings/preferences.rs), read by the tab strip each time a tab menu opens (native/crates/ox-app/src/window/tab_strip.rs). Owner-approved opt-in (2026-11-10): the app's menu stays the default and Windows 11's is a switch away. Tests: preferences.rs (tab_menu_and_navigation_pane_extras_start_on_and_are_stored_when_off), tab_menu.rs (the_extra_items_keep_the_apps_own_menu, a_tab_menu_offers_windows_items_in_order), native/crates/ox-app/src/window/tests/context_menus.rs (right_clicking_a_tab_opens_its_menu_and_duplicate_tab_opens_the_same_folder)."
 [[feature]]
+id = "TAB-061"
+area = "TAB"
+title = "Named tab sessions"
+behaviour = "A tab's menu (the app's own, TAB-012) offers 'Tab sessions' after 'Open windows…', while Settings > General > Windows and tabs > 'Named tab sessions' is on (the default; off in Pure Windows mode, as Windows 11 has no sessions). Its submenu has 'Save current tabs as session…', which asks for a name and saves the window's tabs (split panes, histories, selections and scroll positions; not the Settings tab), then the saved sessions by name, each opening in a new window, then 'Manage sessions…'. That window lists each session with its tab count and the date it was saved, and offers Open (in a new window), Add tabs (after this window's), Replace (this window's tabs close, so Ctrl+Shift+T reopens them), Update with current tabs, Rename… and Delete. Names are trimmed, at most 100 characters, without control characters, and unique ignoring case. Up to 50 sessions are kept in tab-sessions.json in the settings folder, at most 4 MiB, written privately and atomically and read back as untrusted data: account names and administrator access are dropped, a damaged session is left out alone, and a file that cannot be read is never overwritten."
+origin = ["openxplorer"]
+priority = "could"
+openxplorer = "missing"
+sources = ["Owner request: named tab sessions (WS14 tab-sessions)"]
+python_tests = []
+bridge = []
+native = "done"
+native_note = "NamedSessions (native/crates/ox-core/src/session/named.rs) over SavedSession (session/saved.rs); the shared cache is native/crates/ox-app/src/app_context/tab_sessions.rs, the menu, Save and Manage windows native/crates/ox-app/src/window/tab_sessions.rs, reusing BrowserWindow::restore_session (window/session_restore.rs). Preferences::named_tab_sessions with a WINDOWS_SETTINGS line (off). Tests: named.rs (a_named_session_is_saved_renamed_updated_and_deleted, named_sessions_stay_within_their_bounds, a_damaged_or_hostile_file_restores_nothing_unexpected), window/tab_sessions.rs (the_tab_menu_offers_tab_sessions_only_in_the_apps_own_menu, a_named_session_opens_in_a_new_window_or_joins_or_replaces_tabs, saving_the_tabs_lists_the_session_in_the_menu_and_the_manager)."
+[[feature]]
 id = "VIEW-001"
 area = "VIEW"
 title = "Details view columns"

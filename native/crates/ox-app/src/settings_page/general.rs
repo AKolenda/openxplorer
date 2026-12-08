@@ -73,6 +73,14 @@ const TAB_SWITCHES_PANES: RowText = RowText {
     keywords: "switch between split panes with tab split view tab key switch pane focus keyboard",
 };
 
+const NAMED_TAB_SESSIONS: RowText = RowText {
+    title: "Named tab sessions",
+    description: "Right-click a tab and choose Tab sessions to save the window's tabs under a name and \
+                  open them again later. Shown while \"Show more items in the tab menu\" is on. Off: \
+                  as in Windows, tabs cannot be saved as sessions.",
+    keywords: "tab sessions save tabs named tab groups workspace set of tabs manage",
+};
+
 const FIXED_PROPERTIES: RowText = RowText {
     title: "Keep Properties windows a fixed size (like Windows)",
     description: "Every Properties window, for a file, a folder, a drive, a shortcut or several items, \
@@ -206,6 +214,16 @@ fn windows_group(page: &SettingsPage) -> SettingsGroup {
     duplicate.add_control(&page.preference_switch(on_double_click), ControlName::RowTitle);
     group.add_row(&duplicate);
     add_split_view_rows(page, &group);
+    let sessions = SettingRow::new(NAMED_TAB_SESSIONS);
+    let offered = PreferenceBinding {
+        read: |preferences| preferences.named_tab_sessions,
+        write: |on| PreferencesUpdate {
+            named_tab_sessions: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    sessions.add_control(&page.preference_switch(offered), ControlName::RowTitle);
+    group.add_row(&sessions);
     let fixed = SettingRow::new(FIXED_PROPERTIES);
     let keep_fixed = PreferenceBinding {
         read: |preferences| preferences.fixed_properties_size,

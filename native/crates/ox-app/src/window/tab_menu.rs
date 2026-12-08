@@ -8,19 +8,27 @@
 //! right (TAB-059). With Settings' "Show more items in the tab menu" off
 //! it is Windows 11 File Explorer's, in its order: Close tab (with its X
 //! and Ctrl+W), Close other tabs, Close tabs to the right and Duplicate
-//! tab (TAB-060). The two moves are [`super::tab_moves`]'s.
+//! tab (TAB-060). The two moves are [`super::tab_moves`]'s. The app's own
+//! menu also offers Tab sessions while Settings' "Named tab sessions" is
+//! on ([`super::tab_sessions`], TAB-061).
 
 use gtk::subclass::prelude::*;
+use ox_core::session::NamedSession;
 
 use crate::icons::Icon;
 
 use super::menu_popover::{MenuEntry, MenuItem};
 use super::session::TabId;
+use super::tab_sessions::tab_sessions_item;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
 
 /// What the menu of a tab depends on besides the tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is a separate, independent fact the menu depends on"
+)]
 pub(super) struct TabMenuFacts {
     /// It is the window's only tab: there are no others to close.
     pub is_only_tab: bool,
@@ -28,13 +36,18 @@ pub(super) struct TabMenuFacts {
     pub is_last_tab: bool,
     /// Settings' "Show more items in the tab menu" is on.
     pub extra_items: bool,
+    /// Settings' "Named tab sessions" is on: the app's own menu offers
+    /// Tab sessions.
+    pub named_sessions: bool,
 }
 
 /// The menu of the tab `id`: the app's own with `facts.extra_items`, else
 /// Windows 11's. Close other tabs is disabled on the only tab and Close
 /// tabs to the right on the last one. Duplicate tab, in both, copies the
 /// tab right after itself, in front ([`BrowserWindow::duplicate_tab`]).
-pub(super) fn tab_menu(id: TabId, facts: TabMenuFacts) -> Vec<MenuEntry> {
+/// The app's own lists `sessions` in its Tab sessions submenu when
+/// `facts.named_sessions`.
+pub(super) fn tab_menu(id: TabId, facts: TabMenuFacts, sessions: &[NamedSession]) -> Vec<MenuEntry> {
     let tab = id.to_variant();
     let close_tab = MenuItem::with_target(
         &ox_core::i18n::gettext("Close tab"),
@@ -72,7 +85,7 @@ pub(super) fn tab_menu(id: TabId, facts: TabMenuFacts) -> Vec<MenuEntry> {
             duplicate.into(),
         ];
     }
-    vec![
+    let mut entries: Vec<MenuEntry> = vec![
         MenuItem::with_target(
             &ox_core::i18n::gettext("Move tab to new window"),
             Icon::Share,
@@ -94,11 +107,17 @@ pub(super) fn tab_menu(id: TabId, facts: TabMenuFacts) -> Vec<MenuEntry> {
             WindowAction::OpenWindows,
         )
         .into(),
+    ];
+    if facts.named_sessions {
+        entries.push(tab_sessions_item(sessions).into());
+    }
+    entries.extend([
         MenuEntry::Divider,
         close_tab.into(),
         close_others.into(),
         close_right.into(),
-    ]
+    ]);
+    entries
 }
 
 impl BrowserWindow {
@@ -138,6 +157,7 @@ mod tests {
             is_only_tab: false,
             is_last_tab: false,
             extra_items,
+            named_sessions: false,
         }
     }
 
@@ -169,7 +189,7 @@ mod tests {
     /// parity: TAB-059, TAB-060
     #[test]
     fn a_tab_menu_offers_windows_items_in_order() {
-        let entries = tab_menu(tab(), middle_tab(false));
+        let entries = tab_menu(tab(), middle_tab(false), &[]);
 
         assert_eq!(
             labels(&entries),
@@ -198,7 +218,7 @@ mod tests {
     /// parity: TAB-012, TAB-015, TAB-059, TAB-060
     #[test]
     fn the_extra_items_keep_the_apps_own_menu() {
-        let entries = tab_menu(tab(), middle_tab(true));
+        let entries = tab_menu(tab(), middle_tab(true), &[]);
 
         assert_eq!(
             labels(&entries),
@@ -223,7 +243,7 @@ mod tests {
     #[test]
     fn close_items_are_disabled_when_there_is_nothing_to_close() {
         let disabled = |facts: TabMenuFacts| -> Vec<String> {
-            tab_menu(tab(), facts)
+            tab_menu(tab(), facts, &[])
                 .into_iter()
                 .filter_map(|entry| match entry {
                     MenuEntry::Item(item) if item.availability == ItemAvailability::Disabled => {
@@ -237,6 +257,7 @@ mod tests {
             is_only_tab: true,
             is_last_tab: true,
             extra_items: false,
+            named_sessions: false,
         };
         let last = TabMenuFacts {
             is_last_tab: true,
