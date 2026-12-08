@@ -20,13 +20,15 @@ use crate::test_support::harness::{wait_until, Fixture, TestWindow, STANDARD_NAM
 /// The Search options menu, as Windows 11 lists it, without what the app
 /// cannot do (System files, Zipped (compressed) folders) and Change indexed
 /// locations, which is Windows' own.
-const SEARCH_OPTIONS: [&str; 8] = [
+const SEARCH_OPTIONS: [&str; 9] = [
     "All subfolders",
     "Current folder",
     "-",
     "Date modified",
     "Kind",
     "Size",
+    // Colour tags, on by default (`ox_core::tags`).
+    "Tag",
     "-",
     "File contents",
 ];

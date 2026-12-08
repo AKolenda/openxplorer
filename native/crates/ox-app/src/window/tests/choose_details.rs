@@ -34,6 +34,8 @@ fn columns(choice: &DetailsChoice) -> Vec<SortColumn> {
 /// parity: VIEW-033, VIEW-034
 #[test]
 fn the_choice_lists_the_shown_columns_first_then_the_rest_alphabetically() {
+    // Without colour tags, whose Tags column would be listed too.
+    ox_core::tags::set_enabled(false);
     let choice = DetailsChoice::new(&DEFAULT_CHOSEN, |_| 120);
     assert_eq!(
         columns(&choice),
@@ -869,6 +871,8 @@ fn choose_details_is_freed_once_it_closes() {
 /// parity: VIEW-033, VIEW-042, VIEW-062
 #[test]
 fn a_search_and_the_recycle_bin_list_their_own_columns() {
+    // Without colour tags, whose Tags column would be listed too.
+    ox_core::tags::set_enabled(false);
     let mut search = DetailsChoice::for_listing(&DEFAULT_CHOSEN, DetailsListing::SearchResults, |_| 120);
     assert_eq!(
         columns(&search),
