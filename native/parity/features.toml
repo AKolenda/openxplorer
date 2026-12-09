@@ -15106,6 +15106,20 @@ native = "partial"
 native_note = "native/crates/ox-app/src/window/details_pane/preview_divider.rs (the divider, its keys and its saving; the_keys_move_the_divider_10_pixels_40_with_shift, the_preview_leaves_the_details_180_pixels), details_pane/media.rs (pictures fitted to and decoded for the chosen height), ox-core settings/preferences.rs (detailsPreviewHeight, 96 to 640, cleared by null and by PreferencesUpdate::reset_layout: settings/tests/preferences.rs the_details_preview_height_persists_within_bounds_and_clears); native/crates/ox-app/src/window/tests/details_preview_divider.rs (the_keys_resize_the_preview_and_home_returns_its_own_height: Up and Down 10 pixels, 40 with Shift, End, Home, a screen reader's value and the separator's role, label, limits and value, saved for every window; a_double_click_and_the_layout_reset_return_the_contents_height; the_preview_leaves_the_details_180_pixels_of_the_pane; the_preview_pane_has_no_divider; a_pane_that_cannot_save_still_follows_the_settings). Still missing: a test that drags the divider with a real pointer (the drag follows the pointer in the pane's coordinates and saves once let go), and one that a picture keeps its shape inside the chosen height."
 
 [[feature]]
+id = "PROP-041"
+area = "PROP"
+title = "Resize the details and Preview panes"
+behaviour = "The details and Preview panes' left edge makes the pane wider or narrower, as in Windows 11 File Explorer: dragged with the pointer (ew-resize), or with Left and Right (10 pixels, 40 with Shift) and End while it has keyboard focus, from 180 pixels to 1600 and what leaves the files 300 pixels beside the navigation pane; a narrower window shows less of a wide pane and gives the width back as it grows. The width is kept for every window and after a restart as detailsPaneWidth; a double-click on the edge, Home, or Settings' 'Sidebar and column widths' reset return the pane to the width the window gives it. A wider pane shows a picture of the content larger: decoded for the pane's width, and in the Details pane given as much more height as the pane is wider than 262 pixels, within what leaves the name and Details 180 pixels; the Preview pane's picture is read again for a wider pane once the edge is let go. The chosen width is the pane's natural width, never its least, so a wide pane never keeps the window from narrowing: the row gives the pane its width before the files their extra room. The edge is a Tab stop named 'Resize pane' with the separator role and the width and its limits as its value."
+origin = ["openxplorer"]
+priority = "should"
+openxplorer = "missing"
+sources = ["native/docs/ui-spec.md (§4.8 Pane)"]
+python_tests = []
+bridge = []
+native = "partial"
+native_note = "native/crates/ox-app/src/window/details_pane/width_edge.rs (the edge, its keys and its saving; the_keys_move_the_edge_10_pixels_40_with_shift), window/breakpoints.rs (chosen_details_pane_width: the width within the room the files keep; a_chosen_pane_width_leaves_the_files_their_room), window/pane_row.rs (the row that gives the pane its natural width first), details_pane/media.rs and preview_divider.rs (pictures decoded for the pane's width and given more height: a_wider_pane_gives_a_picture_more_room), details_pane/contents.rs (the Preview pane's picture read again for a wider pane), ox-core settings/preferences.rs (detailsPaneWidth, 180 to 1600, cleared by null and by PreferencesUpdate::reset_layout: settings/tests/preferences.rs the_details_pane_width_persists_within_bounds_and_clears); native/crates/ox-app/src/window/tests/details_width_edge.rs (the_keys_resize_the_pane_and_home_returns_the_windows_width; a_double_click_and_the_layout_reset_return_the_windows_width; a_narrower_window_shows_less_of_a_wide_pane; a_wider_pane_shows_a_larger_picture). Still missing: a test that drags the edge with a real pointer (the drag follows the pointer in the window's coordinates and saves once let go)."
+
+[[feature]]
 id = "SET-001"
 area = "SET"
 title = "Settings opens as its own tab"

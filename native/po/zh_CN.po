@@ -4089,6 +4089,10 @@ msgstr "显示指针下的项目"
 msgid "Resize preview"
 msgstr "调整预览大小"
 
+#: crates/ox-app/src/window/details_pane/width_edge.rs
+msgid "Resize pane"
+msgstr "调整窗格大小"
+
 #: crates/ox-app/src/window/disabled_reasons.rs
 msgid "Only a folder can be pinned to Quick access."
 msgstr "只有文件夹可以固定到快速访问。"

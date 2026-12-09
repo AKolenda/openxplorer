@@ -36,6 +36,7 @@ mod details_pane;
 mod details_preview;
 mod details_preview_divider;
 mod details_tab;
+mod details_width_edge;
 mod devices;
 mod dialog_focus;
 mod dialog_keys;

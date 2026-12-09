@@ -7344,6 +7344,10 @@ msgstr "Показывать элемент под указателем"
 msgid "Resize preview"
 msgstr "Изменить размер области просмотра"
 
+#: crates/ox-app/src/window/details_pane/width_edge.rs
+msgid "Resize pane"
+msgstr "Изменить размер области"
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "No preview available."
 msgstr "Просмотр недоступен."

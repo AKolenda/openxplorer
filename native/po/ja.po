@@ -7308,6 +7308,10 @@ msgstr "ポインターの下の項目を表示する"
 msgid "Resize preview"
 msgstr "プレビューのサイズ変更"
 
+#: crates/ox-app/src/window/details_pane/width_edge.rs
+msgid "Resize pane"
+msgstr "ウィンドウ枠のサイズ変更"
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "No preview available."
 msgstr "プレビューを利用できません。"

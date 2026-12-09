@@ -49,6 +49,11 @@ pub const SEARCH_BOX_WIDTHS: RangeInclusive<u32> = 173..=1200;
 /// name and Details under it keep their room.
 pub const DETAILS_PREVIEW_HEIGHTS: RangeInclusive<u32> = 96..=640;
 
+/// The details and Preview panes' widths kept, in pixels, once the user
+/// dragged the pane's left edge; a narrow window shows less of a wide one,
+/// so the files keep their room.
+pub const DETAILS_PANE_WIDTHS: RangeInclusive<u32> = 180..=1600;
+
 /// Accepted window widths, in pixels: from the window's minimum up.
 pub const WINDOW_WIDTHS: RangeInclusive<u32> = 670..=16_384;
 
@@ -377,6 +382,12 @@ pub struct Preferences {
     /// preview's content needs. Stored as `detailsPreviewHeight`.
     #[serde(rename = "detailsPreviewHeight", skip_serializing_if = "Option::is_none")]
     pub details_preview_height: Option<u32>,
+    /// The width of the details and Preview panes in pixels, once the user
+    /// dragged the pane's left edge, as Windows remembers it; until then,
+    /// and again after a double-click on the edge or a layout reset, the
+    /// width the window's size gives it. Stored as `detailsPaneWidth`.
+    #[serde(rename = "detailsPaneWidth", skip_serializing_if = "Option::is_none")]
+    pub details_pane_width: Option<u32>,
     /// Details-view column widths, once the user resized or reset them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub column_widths: Option<ColumnWidths>,
@@ -1101,6 +1112,7 @@ impl Default for Preferences {
             sidebar_width: None,
             search_box_width: None,
             details_preview_height: None,
+            details_pane_width: None,
             column_widths: None,
             window_size: None,
             dialog_size: None,
@@ -1465,6 +1477,9 @@ impl Preferences {
         let details_preview_height = update
             .details_preview_height
             .map(|height| height.map(|height| bounded_width(height, DETAILS_PREVIEW_HEIGHTS)));
+        let details_pane_width = update
+            .details_pane_width
+            .map(|width| width.map(|width| bounded_width(width, DETAILS_PANE_WIDTHS)));
         let column_widths = update.column_widths.as_deref().map(ColumnWidths::from_values);
 
         replace_if_some(&mut self.theme, update.theme);
@@ -1544,6 +1559,11 @@ impl Preferences {
         match details_preview_height {
             Some(None) => self.details_preview_height = None,
             Some(Some(Some(height))) => self.details_preview_height = Some(height),
+            Some(Some(None)) | None => {}
+        }
+        match details_pane_width {
+            Some(None) => self.details_pane_width = None,
+            Some(Some(Some(width))) => self.details_pane_width = Some(width),
             Some(Some(None)) | None => {}
         }
         if let Some(width) = sidebar_width {
@@ -1782,6 +1802,10 @@ pub struct PreferencesUpdate {
     /// saved; `Some(None)`, stored as `null`, returns it to the height its
     /// content needs.
     pub details_preview_height: Option<Option<f64>>,
+    /// New width of the details and Preview panes in pixels, rounded when
+    /// saved; `Some(None)`, stored as `null`, returns it to the width the
+    /// window's size gives it.
+    pub details_pane_width: Option<Option<f64>>,
     /// Replaces all column widths; an empty list resets them.
     pub column_widths: Option<Vec<ColumnWidth>>,
     /// New context menu style.
@@ -2070,13 +2094,15 @@ pub struct PreferencesUpdate {
 impl PreferencesUpdate {
     /// Settings' "Sidebar and column widths" reset (`resetLayout` in
     /// `v2.0.0:desktop/ui/app.js`): the sidebar `sidebar_width` pixels
-    /// wide, every column at its default width, and the details pane's
-    /// preview back at the height its content needs.
+    /// wide, every column at its default width, the details pane's
+    /// preview back at the height its content needs and the pane at the
+    /// width the window gives it.
     pub fn reset_layout(&mut self, sidebar_width: f64) {
         self.sidebar_width = Some(sidebar_width);
         // An empty list clears every saved column width.
         self.column_widths = Some(Vec::new());
         self.details_preview_height = Some(None);
+        self.details_pane_width = Some(None);
     }
 
     /// Reads a preferences object from untrusted JSON (the file, or a
@@ -2113,6 +2139,13 @@ impl PreferencesUpdate {
                     Some(None)
                 } else {
                     height.as_f64().map(Some)
+                }
+            }),
+            details_pane_width: values.get("detailsPaneWidth").and_then(|width| {
+                if width.is_null() {
+                    Some(None)
+                } else {
+                    width.as_f64().map(Some)
                 }
             }),
             column_widths: values.get("columnWidths").and_then(read_column_widths),

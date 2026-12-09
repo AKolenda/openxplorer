@@ -324,6 +324,7 @@ impl DetailsPane {
         let pane = self.downgrade();
         let scale = self.scale_factor().max(1);
         let (width, height) = self.contents_size();
+        self.imp().page_read_size.set(page_read_size(page, width, height));
         let page = page.clone();
         glib::spawn_future_local(async move {
             // The file's path: its own, or for an SMB file the path of a
@@ -406,9 +407,31 @@ impl DetailsPane {
         });
     }
 
+    /// Reads the Preview pane's picture again when the pane has grown
+    /// wider than it was read for, so it is not drawn from a smaller one;
+    /// called once the pane's edge is let go or another window's width is
+    /// taken. A document is left as it is, at the page it was scrolled to.
+    pub(super) fn read_page_again_if_wider(&self) {
+        let imp = self.imp();
+        let Some(page) = imp.shown_page.borrow().clone() else {
+            return;
+        };
+        let (width, height) = self.contents_size();
+        if page_read_size(&page, width, height) <= imp.page_read_size.get() {
+            return;
+        }
+        let wanted = imp.wanted_page.borrow().clone();
+        self.forget_page();
+        self.show_page(wanted.as_ref());
+    }
+
     /// The room the contents have, in logical pixels, inside the margins.
     fn contents_size(&self) -> (i32, i32) {
-        let width = (self.width() - 2 * MARGIN).max(super::PANE_WIDTH - 2 * MARGIN);
+        // As wide as the pane is laid out, or as it is about to be once
+        // its edge was moved; a pane in Quick Preview is laid out wider
+        // than it asks.
+        let inside = self.width().max(self.picture_width() + 1);
+        let width = (inside - 2 * MARGIN).max(super::PANE_WIDTH - 2 * MARGIN);
         let height = (self.height() - 2 * MARGIN).max(width);
         (width, height)
     }
@@ -771,6 +794,16 @@ fn read_text(path: &Path, rich: bool, cancellation: &gio::Cancellable) -> Option
         return Some(shown_text(&rtf_text(&bytes)));
     }
     decode_text(&bytes, truncated)
+}
+
+/// The room `page` is read for in contents `width` by `height` logical
+/// pixels: a picture's longest side, as it is decoded to fit that square;
+/// nothing for a page that is not read again for a wider pane.
+fn page_read_size(page: &PreviewPage, width: i32, height: i32) -> i32 {
+    match page {
+        PreviewPage::Picture(_) => width.max(height),
+        _ => 0,
+    }
 }
 
 /// The picture at `path` decoded to fit `edge` pixels square, or at its

@@ -7308,6 +7308,10 @@ msgstr "顯示指標下的項目"
 msgid "Resize preview"
 msgstr "調整預覽大小"
 
+#: crates/ox-app/src/window/details_pane/width_edge.rs
+msgid "Resize pane"
+msgstr "調整窗格大小"
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "No preview available."
 msgstr "沒有可用的預覽。"

@@ -7150,6 +7150,10 @@ msgstr "Het item onder de aanwijzer weergeven"
 msgid "Resize preview"
 msgstr "Formaat van voorbeeld wijzigen"
 
+#: crates/ox-app/src/window/details_pane/width_edge.rs
+msgid "Resize pane"
+msgstr "Formaat van deelvenster wijzigen"
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "No preview available."
 msgstr "Er is geen voorbeeld beschikbaar."

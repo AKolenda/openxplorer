@@ -32,6 +32,14 @@
 .details resizer.detail-preview-handle:hover { box-shadow: inset 0 -2px @ox_border; }
 .details resizer.detail-preview-handle.dragging,
 .details resizer.detail-preview-handle.keyboard-focus { box-shadow: inset 0 -2px @ox_accent; }
+/* The pane's left edge (details_pane/width_edge.rs): a 6px band over the
+   pane's left side that shows nothing at rest, so the pane looks as
+   Windows' does, and a 2px line on that side while the pointer is over
+   it, and in the accent while it is dragged or has keyboard focus. */
+.details resizer.details-width-handle { min-width: 6px; }
+.details resizer.details-width-handle:hover { box-shadow: inset 2px 0 @ox_border; }
+.details resizer.details-width-handle.dragging,
+.details resizer.details-width-handle.keyboard-focus { box-shadow: inset 2px 0 @ox_accent; }
 /* The art's soft shadow (GTK's cairo renderer drops a shadow this faint,
    its GL renderers draw it). */
 .details .detail-preview image { -gtk-icon-shadow: 0 4px 4px @ox_preview_shadow; }
