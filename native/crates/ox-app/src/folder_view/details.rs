@@ -111,7 +111,7 @@ fn text_factory(
     let setup_owners = Rc::clone(owners);
     let positions = Rc::clone(positions);
     factory.connect_setup(move |_, object| {
-        let label = cells::dim_cell_label();
+        let label = cells::dim_cell_text();
         if column == SortColumn::Size {
             // `.file-row .size-cell{text-align:right}`
             label.set_xalign(1.0);
@@ -130,13 +130,13 @@ fn text_factory(
     let dates = Rc::clone(dates);
     factory.connect_bind(move |_, object| {
         let list_item = cells::as_list_item(object);
-        let label = list_item.child().and_downcast::<gtk::Label>();
+        let label = list_item.child().and_downcast::<gtk::Inscription>();
         let is_heading = list_item.item().is_some_and(|item| item.is::<GroupSlot>());
         if let Some(label) = label.as_ref() {
             label.set_visible(true);
             if is_heading {
                 // A heading's row: the line goes on across the column.
-                label.set_text("");
+                label.set_text(None);
                 CellOwners::unstyle_cell(label);
                 list_item.set_selectable(false);
                 list_item.set_activatable(false);
@@ -150,12 +150,12 @@ fn text_factory(
             }
         }
         if let (Some(item), Some(label)) = (cells::bound_item(list_item), label) {
-            label.set_text(&shown_cell_text(
+            label.set_text(Some(&shown_cell_text(
                 column,
                 &item,
                 dates.get(),
                 bind_owners.counts_items(),
-            ));
+            )));
             bind_owners.style_cell(&label, &item);
             if column == SortColumn::GitStatus {
                 show_git_status_class(&label, item.git_status());
@@ -170,7 +170,7 @@ fn text_factory(
 
 /// Marks a Git status cell with the class of `status` (`git-modified`
 /// and the like, coloured by folder-views.css), and no other.
-fn show_git_status_class(label: &gtk::Label, status: Option<GitStatus>) {
+fn show_git_status_class(label: &impl IsA<gtk::Widget>, status: Option<GitStatus>) {
     for other in GitStatus::ALL {
         toggle_class(label, &format!("git-{}", other.key()), Some(other) == status);
     }
@@ -375,7 +375,10 @@ mod imp {
         pub(super) collapsed: RefCell<super::CollapsedGroups>,
         /// The rows bound now, whose descriptions a screen reader hears
         /// ([`super::DetailsView::describe_bound_rows`]).
-        pub(super) bound_rows: RefCell<Vec<glib::WeakRef<gtk::ColumnViewRow>>>,
+        /// Keyed by the row's address: a bind looks its row up rather
+        /// than walking every bound row, which made binding a folder's
+        /// rows quadratic.
+        pub(super) bound_rows: RefCell<std::collections::HashMap<usize, glib::WeakRef<gtk::ColumnViewRow>>>,
     }
 
     impl std::fmt::Debug for DetailsView {
@@ -745,13 +748,13 @@ impl DetailsView {
     /// a screen reader heard the old columns and dates ("Today at …" after
     /// midnight) until a row was reused.
     fn describe_bound_rows(&self) {
-        let rows: Vec<gtk::ColumnViewRow> = self
-            .imp()
-            .bound_rows
-            .borrow()
-            .iter()
-            .filter_map(glib::WeakRef::upgrade)
-            .collect();
+        let rows: Vec<gtk::ColumnViewRow> = {
+            let mut kept = self.imp().bound_rows.borrow_mut();
+            // Rows GTK freed without unbinding them go, so the map stays
+            // as small as the rows on screen.
+            kept.retain(|_, row| row.upgrade().is_some());
+            kept.values().filter_map(glib::WeakRef::upgrade).collect()
+        };
         for row in &rows {
             self.describe_row(row);
         }
@@ -761,16 +764,14 @@ impl DetailsView {
     /// describes again.
     fn note_bound_row(&self, row: &gtk::ColumnViewRow) {
         let mut rows = self.imp().bound_rows.borrow_mut();
-        rows.retain(|kept| kept.upgrade().is_some_and(|kept| kept != *row));
-        rows.push(row.downgrade());
+        // A row that went away without being unbound leaves an entry that
+        // no longer upgrades; its address may come back for a new row.
+        rows.insert(bound_row_key(row), row.downgrade());
     }
 
     /// Forgets `row`, unbound.
     fn forget_bound_row(&self, row: &gtk::ColumnViewRow) {
-        self.imp()
-            .bound_rows
-            .borrow_mut()
-            .retain(|kept| kept.upgrade().is_some_and(|kept| kept != *row));
+        self.imp().bound_rows.borrow_mut().remove(&bound_row_key(row));
     }
 
     /// The descriptions of the rows bound now, a file's with its name, a
@@ -781,7 +782,7 @@ impl DetailsView {
             .imp()
             .bound_rows
             .borrow()
-            .iter()
+            .values()
             .filter_map(glib::WeakRef::upgrade)
             .collect();
         rows.iter()
@@ -1331,6 +1332,12 @@ impl DetailsView {
             .get()
             .expect("DetailsView::new reads the titles")
     }
+}
+
+/// The key [`imp::DetailsView::bound_rows`] keeps `row` under: its
+/// address, which stays the same while the row lives.
+fn bound_row_key(row: &gtk::ColumnViewRow) -> usize {
+    row.as_ptr() as usize
 }
 
 #[cfg(test)]

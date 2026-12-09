@@ -147,7 +147,7 @@ impl FilterState {
 
 /// The local time now; the epoch should the clock be unreadable.
 fn now() -> glib::DateTime {
-    glib::DateTime::now_local()
+    ox_core::format::now_local()
         .or_else(|_| glib::DateTime::from_unix_utc(0))
         .expect("the Unix epoch is a valid time")
 }

@@ -101,7 +101,7 @@ fn aspect_of(item: Option<&FileItem>) -> Option<f64> {
 /// A month's name and year, as Gallery's heading and scrubber name it
 /// ("November 2026").
 pub(crate) fn month_text(seconds: Option<i64>) -> Option<String> {
-    month_heading(&glib::DateTime::from_unix_local(seconds?).ok()?)
+    month_heading(&ox_core::format::from_unix_local(seconds?).ok()?)
 }
 
 /// The month and year of `date` in the interface's language and order:
@@ -1919,7 +1919,7 @@ impl GalleryView {
 
 /// The local year of `date`, in seconds since the Unix epoch.
 fn year_of(date: i64) -> Option<i32> {
-    glib::DateTime::from_unix_local(date)
+    ox_core::format::from_unix_local(date)
         .ok()
         .map(|local| local.year())
 }

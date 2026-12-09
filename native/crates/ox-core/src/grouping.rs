@@ -143,7 +143,7 @@ impl CivilDate {
 
     /// The local date of a Unix time, in the process's time zone.
     pub fn from_unix_local(seconds: i64) -> Option<Self> {
-        let date_time = glib::DateTime::from_unix_local(seconds).ok()?;
+        let date_time = crate::format::from_unix_local(seconds).ok()?;
         Self::new(
             date_time.year(),
             u32::try_from(date_time.month()).ok()?,
@@ -153,7 +153,7 @@ impl CivilDate {
 
     /// Today's local date.
     pub fn today() -> Option<Self> {
-        let now = glib::DateTime::now_local().ok()?;
+        let now = crate::format::now_local().ok()?;
         Self::new(
             now.year(),
             u32::try_from(now.month()).ok()?,

@@ -20,7 +20,7 @@ use ox_core::settings::PreferencesUpdate;
 
 use crate::folder_view::sorting::SortColumn;
 use crate::test_support::harness::{
-    capture, capture_popover, descendants, wait_for_frames, wait_until, Fixture, TestWindow,
+    capture, capture_popover, descendants, shown_texts, wait_for_frames, wait_until, Fixture, TestWindow,
 };
 use crate::window::command_bar::menus::sort_menu;
 use crate::window::menu_popover::MenuEntry;
@@ -213,10 +213,10 @@ fn date_groups_move_on_when_the_day_changes() {
 fn shown_relative_dates(test: &TestWindow) -> Vec<String> {
     wait_for_frames(&test.window, 3);
     let column_view = test.window.folder_pane().details().column_view().clone();
-    descendants::<gtk::Label>(&column_view)
+    shown_texts(&column_view)
         .into_iter()
-        .filter(WidgetExt::is_mapped)
-        .map(|label| label.text().to_string())
+        .filter(|(cell, _)| cell.is_mapped())
+        .map(|(_, text)| text)
         .filter(|text| text.starts_with("Today at ") || text.starts_with("Yesterday at "))
         .collect()
 }
