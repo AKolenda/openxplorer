@@ -158,6 +158,7 @@ pub use reveal::{
     DisabledReveal, RevealError, RevealPaths, RevealRegistration, AUTOSTART_FILE, FLATPAK_OPT_IN_FILE,
     MANAGED_MARKER, SERVICE_FILE,
 };
+pub(crate) use sandbox::host_data_home;
 pub use sandbox::{running_from_appimage, Sandbox};
 pub use terminal::{
     checked_directory, command_in_terminal, desktop_entries_of, desktop_terminals, find_command_terminal,

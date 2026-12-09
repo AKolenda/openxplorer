@@ -6,8 +6,10 @@
 
 use gio::prelude::*;
 
+use super::host_trash::HostTrash;
 use super::{local_delete, remote_delete, GioNode};
 use crate::admin_delete;
+use crate::integration::Sandbox;
 use crate::transfer::{Cancellation, ItemIdentity, NodeKind, TransferError, WriteGuard};
 
 impl GioNode {
@@ -20,10 +22,24 @@ impl GioNode {
     /// for a filesystem root or share, [`TransferError::NotSupported`] with
     /// the Python app's explanation where there is no Trash, and the
     /// backend's error otherwise.
+    ///
+    /// Inside Flatpak GIO trashes local items through the Trash portal,
+    /// which some releases refuse for ordinary files; a local item the
+    /// portal refused is moved to the host's Trash directly
+    /// ([`HostTrash`]).
     pub(super) fn trash_item(&self, cancel: &Cancellation) -> Result<(), TransferError> {
         cancel.check()?;
         self.require_item()?;
-        self.file.trash(Some(cancel.cancellable())).map_err(trash_error)
+        let Err(error) = self.file.trash(Some(cancel.cancellable())) else {
+            return Ok(());
+        };
+        cancel.check()?;
+        match self.local_path() {
+            Some(path) if Sandbox::detect().is_flatpak() => {
+                HostTrash::of_user().trash(&path, cancel, no_trash_here)
+            }
+            _ => Err(trash_error(error)),
+        }
     }
 
     /// XFER-015: permanently deletes the item and everything inside it.
@@ -87,6 +103,12 @@ fn trash_error(error: glib::Error) -> TransferError {
     if !error.matches(gio::IOErrorEnum::NotSupported) {
         return error.into();
     }
+    no_trash_here()
+}
+
+/// The Python app's explanation for a location without a Trash, which
+/// says the item was kept.
+fn no_trash_here() -> TransferError {
     TransferError::NotSupported(
         "Trash is not supported at this location. The original item was not \
          permanently deleted. Delete it permanently instead, or use the server’s \

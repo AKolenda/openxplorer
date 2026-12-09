@@ -23,7 +23,9 @@ finish-args:
   - --device=dri
   # A file manager shows, copies and changes the user's files wherever they
   # are: the home folder, other disks under /media, /run/media and /mnt, and
-  # /opt and /srv. System folders stay the sandbox's own (/usr, /etc).
+  # /opt and /srv. System folders stay the sandbox's own (/usr, /etc). It
+  # also lets the app move an item to the host's Trash itself when the
+  # Trash portal refuses it, as some portal releases do.
   - --filesystem=host
   # GVfs: the sandbox's GIO asks the host's GVfs daemons for smb://, mtp://,
   # trash:/// and the drive and phone list (org.gtk.vfs.*), reaches their

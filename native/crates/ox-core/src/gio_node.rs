@@ -10,6 +10,7 @@
 //! | `query` | Metadata and listings that never follow links (XFER-017) |
 //! | `move_item` | Native moves (XFER-011), no-replace publishing (XFER-007) and MTP renames (XFER-024) |
 //! | `removal` | Trash (XFER-014) and permanent deletion (XFER-015) |
+//! | `host_trash` | The host's Trash written directly, when Flatpak's Trash portal refuses |
 //! | `local_delete` | Deletion relative to pinned folder descriptors |
 //! | `remote_delete` | Deletion by path on shares and phones |
 //! | `into_admin` | Copies into `admin://` that never let root open the source |
@@ -24,6 +25,7 @@
 //! it goes to the pinned walk of [`crate::admin_delete`]. MTP behaviour is
 //! regression-tested with simulated devices, not hardware.
 
+mod host_trash;
 mod into_admin;
 mod local_delete;
 mod move_item;
