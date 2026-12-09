@@ -21,7 +21,7 @@ from verify_layout import InstalledTree, Report, VerificationError
 
 # The version at the top of each channel's metainfo, which a verified tree
 # must carry.
-METAINFO_VERSIONS = {Channel.PREVIEW: '2.1.0', Channel.STABLE: '2.1.0'}
+METAINFO_VERSIONS = {Channel.PREVIEW: '2.1.1', Channel.STABLE: '2.1.1'}
 
 
 @dataclass(frozen=True)
