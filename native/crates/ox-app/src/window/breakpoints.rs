@@ -234,7 +234,7 @@ impl BrowserWindow {
     /// it again.
     pub(super) fn fit_details_pane_width(&self, width: i32) {
         let wanted = self.details_pane_width_in(width);
-        if self.details_pane().width_request() == wanted {
+        if self.details_pane().target_width() == wanted {
             return;
         }
         glib::idle_add_local_once(glib::clone!(

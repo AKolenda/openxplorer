@@ -407,9 +407,10 @@ impl DetailsPane {
         });
     }
 
-    /// Reads the Preview pane's page again when the pane has grown wider
-    /// than it was read for, so a picture or a document's pages are not
-    /// drawn from smaller ones; called once the pane's edge is let go.
+    /// Reads the Preview pane's picture again when the pane has grown
+    /// wider than it was read for, so it is not drawn from a smaller one;
+    /// called once the pane's edge is let go or another window's width is
+    /// taken. A document is left as it is, at the page it was scrolled to.
     pub(super) fn read_page_again_if_wider(&self) {
         let imp = self.imp();
         let Some(page) = imp.shown_page.borrow().clone() else {
@@ -426,7 +427,10 @@ impl DetailsPane {
 
     /// The room the contents have, in logical pixels, inside the margins.
     fn contents_size(&self) -> (i32, i32) {
-        let width = (self.width() - 2 * MARGIN).max(super::PANE_WIDTH - 2 * MARGIN);
+        // At the width the pane is given, inside its border, which it may
+        // not be laid out at yet.
+        let inside = self.picture_width() + 1;
+        let width = (inside - 2 * MARGIN).max(super::PANE_WIDTH - 2 * MARGIN);
         let height = (self.height() - 2 * MARGIN).max(width);
         (width, height)
     }
@@ -793,13 +797,11 @@ fn read_text(path: &Path, rich: bool, cancellation: &gio::Cancellable) -> Option
 
 /// The room `page` is read for in contents `width` by `height` logical
 /// pixels: a picture's longest side, as it is decoded to fit that square;
-/// a PDF's or a document's width, which its pages are drawn at; nothing
-/// for a page that is not drawn to the pane's size.
+/// nothing for a page that is not read again for a wider pane.
 fn page_read_size(page: &PreviewPage, width: i32, height: i32) -> i32 {
     match page {
         PreviewPage::Picture(_) => width.max(height),
-        PreviewPage::Pdf(_) | PreviewPage::Document(..) => width,
-        PreviewPage::Text(_) | PreviewPage::RichText(_) | PreviewPage::Message(_) | PreviewPage::Media => 0,
+        _ => 0,
     }
 }
 

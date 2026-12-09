@@ -67,6 +67,10 @@ pub(super) enum PaneMode {
 /// Width of the pane (`.details` in `v2.0.0:desktop/ui/style.css`).
 pub(super) const PANE_WIDTH: i32 = 262;
 
+/// The pane's left border (`.details` in `details-pane.css`), which its
+/// width request includes and its content does not.
+pub(super) const PANE_BORDER: i32 = 1;
+
 /// The large icon of the preview, when there is no picture of the
 /// content: Windows shows its jumbo icon there.
 const PREVIEW_SIZE: i32 = 96;
@@ -172,6 +176,10 @@ mod imp {
         pub(super) decoded_room: Cell<i32>,
         /// The most width the picture shown was decoded for.
         pub(super) decoded_width: Cell<i32>,
+        /// The width the user gave the pane, as it is drawn while there is
+        /// room: its natural width, never its least, so a wide pane never
+        /// keeps the window from narrowing.
+        pub(super) natural_width: Cell<Option<i32>>,
         /// The pane's left edge (`width_edge.rs`).
         #[template_child]
         pub(super) width_handle: TemplateChild<ResizerControl>,
@@ -295,7 +303,6 @@ mod imp {
         type ParentType = gtk::Widget;
 
         fn class_init(klass: &mut Self::Class) {
-            klass.set_layout_manager_type::<gtk::BinLayout>();
             ArtImage::ensure_type();
             ResizerControl::ensure_type();
             klass.bind_template();
@@ -357,7 +364,43 @@ mod imp {
         }
     }
 
-    impl WidgetImpl for DetailsPane {}
+    /// The pane lays its pages and its edge over each other, as a
+    /// `GtkBinLayout` would, but measures itself, as a layout manager
+    /// would leave no room for the natural width the user gave it: its
+    /// natural width is that one, or else its width request, so the row
+    /// it is in ([`super::super::pane_row`]) draws it at that width.
+    impl WidgetImpl for DetailsPane {
+        fn measure(&self, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
+            let widget = self.obj();
+            let (mut least, mut natural) = (0, 0);
+            for child in std::iter::successors(widget.first_child(), WidgetExt::next_sibling) {
+                if child.should_layout() {
+                    let (child_least, child_natural, _, _) = child.measure(orientation, for_size);
+                    least = least.max(child_least);
+                    natural = natural.max(child_natural);
+                }
+            }
+            if orientation == gtk::Orientation::Horizontal {
+                // GTK raises both to the width request.
+                // A chosen width counts the pane's border, as a width
+                // request does; GTK adds the border to what is measured.
+                natural = self
+                    .natural_width
+                    .get()
+                    .map_or(least, |chosen| (chosen - super::PANE_BORDER).max(least));
+            }
+            (least, natural, -1, -1)
+        }
+
+        fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
+            let widget = self.obj();
+            for child in std::iter::successors(widget.first_child(), WidgetExt::next_sibling) {
+                if child.should_layout() {
+                    child.allocate(width, height, baseline, None);
+                }
+            }
+        }
+    }
 }
 
 glib::wrapper! {
@@ -394,16 +437,34 @@ impl DetailsPane {
     }
 
     /// Makes the pane `width` pixels wide ([`PANE_WIDTH`], or less in a
-    /// narrower window).
+    /// narrower window). A width the user chose is the pane's natural
+    /// width over a least of [`LEAST_PANE_WIDTH`], so the window can still
+    /// narrow before the pane is fitted to it.
     pub(super) fn set_width(&self, width: i32) {
-        if self.width_request() == width {
+        let imp = self.imp();
+        let (least, natural) = match self.chosen_width() {
+            Some(_) => (LEAST_PANE_WIDTH, Some(width)),
+            None => (width, None),
+        };
+        if self.width_request() == least && imp.natural_width.get() == natural {
             return;
         }
-        self.set_width_request(width);
+        imp.natural_width.set(natural);
+        self.set_width_request(least);
+        self.queue_resize();
         // A picture as wide as the pane is fitted to the new width at
         // once, or it would hold the pane at the old one.
         self.fit_preview();
         self.announce_width();
+    }
+
+    /// The width the pane is given ([`Self::set_width`]), whether or not
+    /// it has been laid out at it yet.
+    pub(super) fn target_width(&self) -> i32 {
+        self.imp()
+            .natural_width
+            .get()
+            .unwrap_or_else(|| self.width_request())
     }
 
     /// The pane's options: the saved ones, or the defaults while the

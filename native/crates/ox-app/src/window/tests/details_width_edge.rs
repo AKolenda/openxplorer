@@ -47,6 +47,7 @@ fn the_keys_resize_the_pane_and_home_returns_the_windows_width() {
         gtk::AccessibleProperty::Label
     ));
     assert_eq!(pane.chosen_width(), None, "the window's width at first");
+    let least_window = test.window.measure(gtk::Orientation::Horizontal, -1).0;
     assert_eq!(drawn_width(pane), PANE_WIDTH);
 
     assert!(pane.press_on_width_edge(gdk::Key::Left, false));
@@ -76,6 +77,10 @@ fn the_keys_resize_the_pane_and_home_returns_the_windows_width() {
     assert!(
         test.window.imp().folder_pane.width() >= 300,
         "the files keep their room"
+    );
+    assert!(
+        test.window.measure(gtk::Orientation::Horizontal, -1).0 <= least_window,
+        "a wide pane never keeps the window from narrowing"
     );
     assert!(edge.request_value(400.0), "a screen reader can set it");
     assert_eq!(pane.chosen_width(), Some(400));
@@ -171,6 +176,10 @@ fn a_wider_pane_shows_a_larger_picture() {
     });
     let (width, height) = pane.shown_picture_size().expect("a picture");
     assert!(width >= 500, "decoded for the wider pane: {width}");
+    // Drawn across the pane, which it asks for no width of.
+    wait_until("the picture drawn across the pane", || {
+        pane.shown_picture_width().is_some_and(|drawn| drawn >= 590)
+    });
     assert!(
         (width * 3 - height * 4).abs() <= 4,
         "its shape: {width} by {height}"

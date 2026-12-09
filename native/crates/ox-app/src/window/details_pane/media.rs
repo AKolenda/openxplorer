@@ -56,9 +56,6 @@ pub(super) const AUDIO_ART_SIZE: i32 = 64;
 /// divider under the preview ([`super::preview_divider`]).
 pub(super) const PREVIEW_WIDTH: i32 = super::PANE_WIDTH - 1;
 pub(super) const PREVIEW_HEIGHT: i32 = 180;
-/// The pane's left border (`.details` in `details-pane.css`), which its
-/// width request includes and its content does not.
-const PANE_BORDER: i32 = 1;
 
 impl DetailsPane {
     /// Shows `media` in the preview area, or the item's art without one.
@@ -173,6 +170,14 @@ impl DetailsPane {
         let shown = self.imp().preview_area.center_widget()?;
         let paintable = shown.downcast::<gtk::Picture>().ok()?.paintable()?;
         Some((paintable.intrinsic_width(), paintable.intrinsic_height()))
+    }
+
+    /// How wide the picture of the content under the preview is drawn,
+    /// for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn shown_picture_width(&self) -> Option<i32> {
+        let shown = self.imp().preview_area.center_widget()?;
+        Some(shown.downcast::<gtk::Picture>().ok()?.width())
     }
 
     /// How many content previews the pane has read, for tests.
@@ -370,8 +375,11 @@ impl DetailsPane {
         } else {
             gtk::ContentFit::Contain
         });
-        // The pane's whole width, not the decoded picture's.
-        picture.set_size_request(if fits { width } else { -1 }, height);
+        // The pane's whole width, not the decoded picture's; in a pane the
+        // user widened, by expanding across it, as a request would keep the
+        // window from narrowing.
+        let across = fits && self.chosen_width().is_none();
+        picture.set_size_request(if across { width } else { -1 }, height);
         // With a height the user chose, the bands are the picture's own,
         // inside that height, rather than the preview's padding.
         let chosen = self.preview_height().is_some();
@@ -392,8 +400,8 @@ impl DetailsPane {
     /// window gives the pane or is about to, so a picture never holds the
     /// pane at its old width.
     pub(super) fn picture_width(&self) -> i32 {
-        let inside = match self.width_request() {
-            asked if asked > 0 => asked - PANE_BORDER,
+        let inside = match self.target_width() {
+            asked if asked > 0 => asked - super::PANE_BORDER,
             _ => self.width(),
         };
         match inside - 1 {

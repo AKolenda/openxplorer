@@ -141,6 +141,7 @@ mod organizer_bar;
 mod organizer_dialog;
 mod pane_content;
 mod pane_folders;
+mod pane_row;
 mod picker;
 mod place_commands;
 mod place_editor;
@@ -309,6 +310,7 @@ impl BrowserWindow {
         window.connect_settings_page();
         window.watch_environment();
         window.watch_recycle_bin();
+        window.install_pane_row();
         window.apply_preferences();
         window.install_sidebar_resizer();
         window.install_day_changes();

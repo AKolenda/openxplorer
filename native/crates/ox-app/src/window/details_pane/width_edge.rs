@@ -337,6 +337,8 @@ impl DetailsPane {
         }
         if imp.chosen_width.replace(saved) != saved {
             self.fit_width();
+            self.read_picture_again();
+            self.read_page_again_if_wider();
         }
     }
 
@@ -374,7 +376,7 @@ impl DetailsPane {
     /// How wide the pane is drawn now, whether the user chose it or the
     /// window did.
     fn shown_width(&self) -> i32 {
-        match self.width_request() {
+        match self.target_width() {
             asked if asked > 0 => asked,
             _ => self.width().max(LEAST_WIDTH),
         }
