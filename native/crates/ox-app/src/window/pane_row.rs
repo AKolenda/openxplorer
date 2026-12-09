@@ -114,8 +114,9 @@ glib::wrapper! {
 
 impl super::BrowserWindow {
     /// Lays the row of the files and the details pane out with
-    /// [`PaneRowLayout`].
+    /// [`PaneRowLayout`], and shows the pane's edge that resizes it.
     pub(super) fn install_pane_row(&self) {
+        self.details_pane().offer_width_edge();
         if let Some(row) = self.details_pane().parent() {
             row.set_layout_manager(Some(glib::Object::new::<PaneRowLayout>()));
         }

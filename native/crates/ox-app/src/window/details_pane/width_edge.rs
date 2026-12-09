@@ -72,6 +72,9 @@ impl DetailsPane {
     /// move it.
     pub(super) fn install_width_edge(&self) {
         let handle = &*self.imp().width_handle;
+        // Only the window's own pane shows it ([`Self::offer_width_edge`]);
+        // Quick Preview's card has a pane of its own, which it sizes.
+        handle.set_visible(false);
         handle.set_label(&ox_core::i18n::gettext("Resize pane"));
         handle.set_cursor_from_name(Some("ew-resize"));
         handle.connect_value_requested(glib::clone!(
@@ -146,6 +149,11 @@ impl DetailsPane {
                 self,
                 move |_| pane.fit_preview_later()
             ));
+    }
+
+    /// Shows the edge, on the window's own details and Preview pane.
+    pub(in crate::window) fn offer_width_edge(&self) {
+        self.imp().width_handle.set_visible(true);
     }
 
     /// Follows a drag of the edge: the pane's left edge follows the
