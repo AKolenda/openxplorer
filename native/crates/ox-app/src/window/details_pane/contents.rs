@@ -427,9 +427,10 @@ impl DetailsPane {
 
     /// The room the contents have, in logical pixels, inside the margins.
     fn contents_size(&self) -> (i32, i32) {
-        // At the width the pane is given, inside its border, which it may
-        // not be laid out at yet.
-        let inside = self.picture_width() + 1;
+        // As wide as the pane is laid out, or as it is about to be once
+        // its edge was moved; a pane in Quick Preview is laid out wider
+        // than it asks.
+        let inside = self.width().max(self.picture_width() + 1);
         let width = (inside - 2 * MARGIN).max(super::PANE_WIDTH - 2 * MARGIN);
         let height = (self.height() - 2 * MARGIN).max(width);
         (width, height)
