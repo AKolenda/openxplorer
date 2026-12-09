@@ -21,7 +21,7 @@
 %global debug_package %{nil}
 
 Name:           %{package_name}
-Version:        2.1.0
+Version:        2.1.1
 Release:        1%{?dist}
 Summary:        %{summary_text}
 # The program is AGPL-3.0-only; the Rust crates compiled into it are MIT,
@@ -158,6 +158,11 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 %endif
 
 %changelog
+* Wed Dec 09 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.1-1
+- OpenXplorer 2.1.1: JSON the app reads, such as the update server's answer,
+  can no longer crash it by nesting too deeply; serde_json is updated to
+  1.0.157 for RUSTSEC-2026-0649, -0650 and -0659.
+
 * Tue Dec 08 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.0-1
 - OpenXplorer 2.1.0: Space previews a file, a command palette, custom keyboard
   shortcuts, nine Settings pages, RAR and ISO browsing, editing inside ZIP,
