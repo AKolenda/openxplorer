@@ -34,6 +34,7 @@ fn mount(mount_point: &Path, filesystem: &str) -> Mount {
     Mount {
         id: 22,
         device: (8, 2),
+        root: PathBuf::from("/"),
         point: mount_point.to_owned(),
         filesystem: filesystem.into(),
         source: b"/dev/sda2".to_vec(),

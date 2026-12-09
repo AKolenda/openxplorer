@@ -371,7 +371,7 @@ flatpak run io.winspace.Development.Native
 |---|---|
 | `--socket=wayland`, `--socket=fallback-x11`, `--share=ipc` | The window: Wayland, and X11 only without Wayland, which needs shared memory to draw at a usable speed. |
 | `--device=dri` | GTK 4 renders with the GPU. |
-| `--filesystem=host` | A file manager shows, copies and changes the user's files wherever they are: home, other disks under `/media`, `/run/media` and `/mnt`, `/opt`, `/srv`. |
+| `--filesystem=host` | A file manager shows, copies and changes the user's files wherever they are: home, other disks under `/media`, `/run/media` and `/mnt`, `/opt`, `/srv`. When the Trash portal refuses an item, as xdg-desktop-portal 1.20.4 to 1.22 do for many ordinary files, the app moves it to the host's Trash itself, as the freedesktop Trash specification describes. |
 | `--talk-name=org.gtk.vfs.*`, `--filesystem=xdg-run/gvfsd`, `--filesystem=xdg-run/gvfs` | GVfs: the sandbox's GIO asks the host's GVfs daemons for `smb://`, `mtp://`, `trash:///` and the drive and phone list, reaches their private sockets, and opens files on shares through their FUSE paths. |
 | `--talk-name=org.freedesktop.secrets` | Saved SMB passwords live in the desktop's Secret Service under the Python app's schema, so both apps find each other's sign-ins. |
 | `--own-name=org.freedesktop.FileManager1` | "Show in folder" (opt-in): after the user turns it on in Settings, the running app answers browsers' and other apps' requests to show a downloaded file in its folder. Flatpak only permits owning the name; the app claims it only while the integration is on. |
