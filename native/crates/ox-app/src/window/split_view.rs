@@ -51,16 +51,20 @@ struct BesideView {
 }
 
 impl BrowserWindow {
-    /// The folder pane on `side`.
+    /// The folder pane shown on `side`.
     pub(super) fn pane_on(&self, side: PaneSide) -> &FolderPane {
-        match side {
-            PaneSide::Start => &self.imp().folder_pane,
-            PaneSide::End => &self.imp().split_pane,
-        }
+        self.shown_pane(side)
     }
 
-    /// Both folder panes, the left one first.
-    pub(super) fn folder_panes(&self) -> [&FolderPane; 2] {
+    /// Every folder pane, shown or kept out of sight with a tab's items
+    /// ([`super::pane_pool`]), the left side's first: what a setting
+    /// reaches.
+    pub(super) fn folder_panes(&self) -> Vec<&FolderPane> {
+        self.all_panes()
+    }
+
+    /// The two folder panes shown, the left one first.
+    pub(super) fn panes_on_screen(&self) -> [&FolderPane; 2] {
         [self.pane_on(PaneSide::Start), self.pane_on(PaneSide::End)]
     }
 
@@ -128,6 +132,11 @@ impl BrowserWindow {
             #[weak(rename_to = window)]
             self,
             move |_| {
+                // The keyboard moved along by a pane coming into sight
+                // (pane_pool.rs) is not the user choosing that pane.
+                if window.imp().flipping_panes.get() {
+                    return;
+                }
                 if !window.activate_pane(side) {
                     // Focus goes back where the drag holds the tab, once
                     // GTK has finished moving it here.
@@ -350,7 +359,12 @@ impl BrowserWindow {
         };
         self.show_split_layout(beside.is_some());
         let Some(beside) = beside else { return };
-        let pane = self.pane_on(self.imp().active_side.get().other());
+        let side = self.imp().active_side.get().other();
+        let hidden = self.show_pane_of(beside.id, side);
+        let pane = self.pane_on(side);
+        if let (Some(hidden), Some(uri)) = (hidden, self.beside_location()) {
+            self.sync_flipped_pane_style(pane, hidden, &beside.store, &uri);
+        }
         // A pane that shows this tab at its location already, as the one
         // just left when the other pane becomes active or the pane a split
         // opened from, keeps the style it shows: a choice made there a

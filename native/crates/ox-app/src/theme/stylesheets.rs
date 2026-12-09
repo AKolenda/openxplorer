@@ -328,8 +328,8 @@ mod tests {
         ]
         .map(|item| format!("{item} {item_ring}"));
         let item_outlines = [
-            "columnview.files.keyboard-in > listview > row:focus:not(:focus-visible):not(.file-drop-active):not(.renaming)",
-            "gridview.files.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active):not(.renaming)",
+            "columnview.files > listview > row.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming)",
+            "gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming)",
         ]
         .map(|item| {
             format!("{item} {{ outline: 1px solid @ox_item_focus_outer; outline-offset: -1px; }}")
@@ -361,7 +361,7 @@ mod tests {
             ".tab.file-drop-active { outline-width: 3px; outline-offset: -3px; }",
             "box-shadow: inset 0 0 0 2px @ox_focus_outer; }",
             "outline: 2px solid @ox_text;\n  outline-offset: -2px;\n  box-shadow: inset 0 0 0 3px @ox_bg;",
-            "gridview.files.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) { outline: 2px solid @ox_text; outline-offset: -2px; }",
+            "gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) { outline: 2px solid @ox_text; outline-offset: -2px; }",
         ] {
             assert!(code.contains(rule), "{rule}");
         }

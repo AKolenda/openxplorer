@@ -109,6 +109,7 @@ impl BrowserWindow {
             self.folder_input(gallery.upcast_ref());
             self.empty_folder_input(pane);
         }
+        self.follow_keyboard_item();
         self.install_selection_keys();
         self.install_tooltip_hiding();
         self.install_typing_anywhere();
@@ -375,7 +376,6 @@ impl BrowserWindow {
         self.attach_file_drag(view);
         self.attach_details_hover(view);
         self.attach_file_drop_zone(view, DropZone::FolderView);
-        view.add_controller(keyboard_marker(view));
     }
 
     /// A plain Up or Down, the first key after a folder opened from
@@ -822,29 +822,63 @@ impl BrowserWindow {
     }
 }
 
-/// The class a folder view has while the keyboard is in it, which its
-/// focused row or tile outlines (folder-views.css).
+/// The class the focused row or tile of a folder view has while the
+/// window's keyboard focus is on it, which outlines it (folder-views.css).
 pub(super) const KEYBOARD_IN_CLASS: &str = "keyboard-in";
 
-/// Marks `view` with [`KEYBOARD_IN_CLASS`] while the window's keyboard
-/// focus is inside it, and only then: as in Windows 11 File Explorer, the
-/// focused item draws its outline only while the list has the keyboard,
-/// whatever state GTK leaves on the row it last focused once the
-/// keyboard moves to the navigation pane or the address bar.
-fn keyboard_marker(view: &gtk::Widget) -> gtk::EventControllerFocus {
-    let focus = gtk::EventControllerFocus::new();
-    focus.connect_contains_focus_notify(glib::clone!(
-        #[weak]
-        view,
-        move |focus| {
-            if focus.contains_focus() {
-                view.add_css_class(KEYBOARD_IN_CLASS);
-            } else {
-                view.remove_css_class(KEYBOARD_IN_CLASS);
-            }
+impl BrowserWindow {
+    /// Marks the row or tile of a folder view that has the keyboard with
+    /// [`KEYBOARD_IN_CLASS`], and only it, only while the window is active:
+    /// as in Windows 11 File Explorer, the focused item draws its outline
+    /// only while the list has the keyboard, whatever state GTK leaves on
+    /// the row it last focused once the keyboard moves to the navigation
+    /// pane or the address bar. The class is on the item, not the list: a
+    /// class the list gained or lost made GTK restyle every row of it, two
+    /// hundred at a time, whenever the keyboard came or went, a tab switch
+    /// among those times.
+    fn follow_keyboard_item(&self) {
+        self.connect_focus_widget_notify(BrowserWindow::mark_keyboard_item);
+        self.connect_is_active_notify(BrowserWindow::mark_keyboard_item);
+    }
+
+    /// Moves [`KEYBOARD_IN_CLASS`] to the item that has the keyboard now.
+    fn mark_keyboard_item(&self) {
+        let item = gtk::prelude::GtkWindowExt::focus(self)
+            .filter(|_| self.is_active())
+            .and_then(|focus| keyboard_item(&focus));
+        let marked = &self.imp().keyboard_item;
+        let old = marked.upgrade();
+        if old == item {
+            return;
         }
-    ));
-    focus
+        if let Some(old) = old {
+            old.remove_css_class(KEYBOARD_IN_CLASS);
+        }
+        if let Some(item) = &item {
+            item.add_css_class(KEYBOARD_IN_CLASS);
+        }
+        marked.set(item.as_ref());
+    }
+}
+
+/// The row of a Details list or the tile of an icon view of the folder
+/// views that is `focus` or holds it, if `focus` is in one.
+fn keyboard_item(focus: &gtk::Widget) -> Option<gtk::Widget> {
+    let mut item = focus.clone();
+    loop {
+        let parent = item.parent()?;
+        let view = if parent.is::<gtk::GridView>() {
+            Some(parent.clone())
+        } else if parent.is::<gtk::ListView>() {
+            parent.parent().filter(ObjectExt::is::<gtk::ColumnView>)
+        } else {
+            None
+        };
+        if let Some(view) = view {
+            return view.has_css_class("files").then_some(item);
+        }
+        item = parent;
+    }
 }
 
 #[cfg(test)]

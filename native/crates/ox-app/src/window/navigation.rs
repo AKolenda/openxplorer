@@ -479,6 +479,13 @@ impl BrowserWindow {
         let had_focus =
             focus == FocusOnShow::Restore && self.folder_panes().iter().any(|pane| pane.view_has_focus());
         self.imp().active_side.set(view.side);
+        // The pane that kept the tab's rows, if one did (pane_pool.rs), in
+        // the style the pane it replaces would have shown.
+        if let Some(hidden) = self.show_pane_of(id, view.side) {
+            if let Some(uri) = self.current_uri() {
+                self.sync_flipped_pane_style(self.folder_pane(), hidden, &view.store, &uri);
+            }
+        }
         // A pane that shows this tab at its location already keeps the
         // style it shows, as the pane beside does: the pane just left when
         // the other becomes active again, or the pane that stays when the
@@ -581,6 +588,7 @@ impl BrowserWindow {
         self.imp().session.borrow_mut().remove(id);
         if !was_active {
             self.render_tabs();
+            self.release_pane_of(id);
             return;
         }
         let next = self.imp().session.borrow().active_id();
@@ -588,6 +596,8 @@ impl BrowserWindow {
             Some(next) => self.show_tab(next),
             None => self.close(),
         }
+        // After the next tab is shown, in the pane that kept it if one did.
+        self.release_pane_of(id);
     }
 
     /// Shows the tab next to the active one in `direction`, wrapping

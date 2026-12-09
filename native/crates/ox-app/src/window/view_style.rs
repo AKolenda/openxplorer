@@ -242,6 +242,47 @@ impl BrowserWindow {
         }
     }
 
+    /// Brings `pane`, shown in place of `hidden` by a tab switch
+    /// ([`super::pane_pool`]), to the style the one pane each side had would show
+    /// for the tab whose items are `store` at `uri`. Where each folder keeps
+    /// its own style, a pane kept with the tab's items takes the folder's
+    /// style again, saved meanwhile perhaps in another tab; another pane
+    /// takes it from [`Self::follow_folder_style`], as any pane does. With
+    /// one style for all folders, the pane takes the style `hidden` showed,
+    /// as the one pane kept it, with the folder's groups. A style the pane
+    /// shows already changes nothing, so its rows stay as they are.
+    pub(super) fn sync_flipped_pane_style(
+        &self,
+        pane: &FolderPane,
+        hidden: &FolderPane,
+        store: &gio::ListStore,
+        uri: &str,
+    ) {
+        if uri == ox_core::location::GALLERY_URI {
+            return;
+        }
+        let preferences = self.context().settings_data().preferences;
+        let downloads = self.downloads_location();
+        let saved = preferences.view_in(uri, downloads.as_deref());
+        // As follow_folder_style decides for the pane a tab switch reused.
+        let own_style = super::gallery::shows_gallery_style(hidden)
+            || keeps_own_style(uri)
+            || hidden.is_styled_for_own_place();
+        let style = if preferences.per_folder_views || own_style {
+            if !pane.is_styled_for(store, uri) {
+                return;
+            }
+            saved
+        } else {
+            let mut carried = Self::style_of_pane(hidden);
+            carried.set_grouping(saved.grouping());
+            carried
+        };
+        if Self::style_of_pane(pane) != style {
+            self.apply_style_to(pane, &style);
+        }
+    }
+
     /// Shows the folder at `uri`, in the tab whose items are `store`, in
     /// `pane`, which is not the active one,
     /// as [`Self::follow_folder_style`] shows the active pane's: in the
