@@ -323,7 +323,7 @@ impl GalleryScrubber {
         let marks: Vec<Mark> = timeline
             .iter()
             .map(|(fraction, date)| {
-                let local = date.and_then(|seconds| glib::DateTime::from_unix_local(seconds).ok());
+                let local = date.and_then(|seconds| ox_core::format::from_unix_local(seconds).ok());
                 #[expect(
                     clippy::cast_possible_truncation,
                     clippy::cast_sign_loss,
