@@ -290,6 +290,9 @@ impl BrowserWindow {
         if Self::style_of_pane(pane) != style {
             self.apply_style_to(pane, &style);
         }
+        // Styled for the tab now: follow_folder_style must not take a
+        // place's style the pane showed before for the tab's own.
+        pane.set_styled_for(store, uri);
     }
 
     /// Shows the folder at `uri`, in the tab whose items are `store`, in

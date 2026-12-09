@@ -500,6 +500,11 @@ impl BrowserWindow {
         self.change_model(|| {
             let model = self.folder_pane().model();
             self.clear_search_box_quietly();
+            // A pane that showed another tab's items (pane_pool.rs) lets go
+            // of them first, so clearing its search does not list them again.
+            if !model.shows_store(&view.store) {
+                model.set_store(None::<&gio::ListStore>);
+            }
             model.set_query("");
             // A pane may come from a tab that searched with options
             // (pane_pool.rs); a tab's own search comes back after.

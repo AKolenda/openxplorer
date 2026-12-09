@@ -381,6 +381,11 @@ impl BrowserWindow {
             .is_some_and(|uri| pane.is_styled_for(&beside.store, uri));
         self.change_model(|| {
             let model = pane.model();
+            // A pane that showed another tab's items (pane_pool.rs) lets go
+            // of them first, so clearing its search does not list them again.
+            if !model.shows_store(&beside.store) {
+                model.set_store(None::<&gtk::gio::ListStore>);
+            }
             model.set_query("");
             // A pane may come from a tab that searched with options
             // (pane_pool.rs); a tab's own search comes back after.
