@@ -27,9 +27,10 @@ use super::session::{PaneSide, TabId};
 use super::BrowserWindow;
 
 /// How many panes each side has besides the template's: the left one, which
-/// every tab uses, keeps the last four tabs shown; the right one, used only
-/// by split tabs, the last two.
-const EXTRA_PANES: [usize; 2] = [3, 1];
+/// every tab uses, keeps the last eight tabs shown, so going round several
+/// tabs finds each built; the right one, used only by split tabs, the last
+/// two. A pane costs about a millisecond to make; a tab kept, its rows.
+const EXTRA_PANES: [usize; 2] = [7, 1];
 
 /// The index of `side` in the per-side arrays.
 const fn index(side: PaneSide) -> usize {
@@ -197,7 +198,11 @@ impl BrowserWindow {
                 for (side, slot) in freed {
                     let pool = &window.imp().pane_pool;
                     let still_free = pool.slots.borrow()[index(side)][slot].tab.is_none();
-                    if still_free && pool.shown[index(side)].get() != slot {
+                    // The right side's pane is out of sight too while no
+                    // tab is split.
+                    let on_screen =
+                        pool.shown[index(side)].get() == slot && window.pane_column(side).is_visible();
+                    if still_free && !on_screen {
                         window
                             .pane_in_slot(side, slot)
                             .model()

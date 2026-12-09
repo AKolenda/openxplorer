@@ -22,6 +22,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
 use ox_core::location::LocationError;
+use ox_core::search::SearchFacets;
 
 use crate::locations::Page;
 
@@ -69,7 +70,7 @@ impl BrowserWindow {
     }
 
     /// The column that holds the folder pane on `side` and its caption.
-    fn pane_column(&self, side: PaneSide) -> &gtk::Box {
+    pub(super) fn pane_column(&self, side: PaneSide) -> &gtk::Box {
         match side {
             PaneSide::Start => &self.imp().start_pane_column,
             PaneSide::End => &self.imp().end_pane_column,
@@ -255,10 +256,14 @@ impl BrowserWindow {
     fn close_active_pane(&self) {
         self.leave_pane();
         let remaining_side = self.active_side().other();
+        let closed = self.imp().session.borrow().active_id();
         let remaining = self.imp().session.borrow_mut().close_active_pane();
         if let Some(id) = remaining {
             self.copy_pane_view(remaining_side, PaneSide::Start);
             self.show_tab(id);
+        }
+        if let Some(closed) = closed {
+            self.release_pane_of(closed);
         }
     }
 
@@ -377,6 +382,9 @@ impl BrowserWindow {
         self.change_model(|| {
             let model = pane.model();
             model.set_query("");
+            // A pane may come from a tab that searched with options
+            // (pane_pool.rs); a tab's own search comes back after.
+            model.set_facets(SearchFacets::default(), SearchFacets::default());
             model.set_store(Some(&beside.store));
             model.select_uris(&beside.selected);
         });
