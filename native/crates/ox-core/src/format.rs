@@ -396,7 +396,7 @@ pub fn long_date_time_text(unix_seconds: Option<impl UnixSeconds>) -> String {
     unix_seconds
         .and_then(local_time)
         .and_then(|time| {
-            let now = now_local().ok()?;
+            let now = DateTime::now_local().ok()?;
             explorer_text::long_date_time_with(&time, &now, locale_pattern::current(), clock_format())
         })
         .unwrap_or_else(|| crate::i18n::gettext(UNKNOWN_TIMESTAMP))

@@ -127,6 +127,11 @@ pub(crate) fn bound_item(list_item: &gtk::ListItem) -> Option<FileItem> {
 pub(crate) fn dim_cell_text() -> gtk::Inscription {
     let text = gtk::Inscription::new(None);
     text.set_xalign(0.0);
+    // One line's height, centred in the row as a label's text is: an
+    // inscription that ellipsizes lays its text out in all the height it
+    // is given, so a taller one wraps a long value onto a second line, or
+    // draws it cut short at the top.
+    text.set_valign(gtk::Align::Center);
     text.set_text_overflow(gtk::InscriptionOverflow::EllipsizeEnd);
     text.add_css_class("cell-dim");
     text
