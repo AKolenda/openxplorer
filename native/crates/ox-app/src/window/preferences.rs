@@ -75,6 +75,9 @@ pub(super) enum Preference {
     /// The details pane's preview height, after the divider under it was
     /// moved; `None` returns it to the height its content needs.
     DetailsPreviewHeight(Option<i32>),
+    /// The details and Preview panes' width, after the pane's edge was
+    /// moved; `None` returns it to the width the window gives it.
+    DetailsPaneWidth(Option<i32>),
 }
 
 impl Preference {
@@ -108,6 +111,9 @@ impl Preference {
             Preference::SearchBoxWidth(width) => update.search_box_width = Some(f64::from(width)),
             Preference::DetailsPreviewHeight(height) => {
                 update.details_preview_height = Some(height.map(f64::from));
+            }
+            Preference::DetailsPaneWidth(width) => {
+                update.details_pane_width = Some(width.map(f64::from));
             }
             Preference::DefaultLayout => update.reset_layout(f64::from(DEFAULT_SIDEBAR_WIDTH)),
         }
@@ -374,6 +380,7 @@ impl BrowserWindow {
     /// saving them: the window that reset the layout saves it once.
     fn show_default_layout(&self) {
         self.workspace().set_position(self.default_sidebar_width());
+        self.details_pane().forget_width();
         for pane in self.folder_panes() {
             pane.details().apply_column_widths(None);
         }
@@ -500,6 +507,25 @@ impl BrowserWindow {
         self.context().update_preferences(update, reply);
     }
 
+    /// Saves the width the user gave the details or Preview pane with its
+    /// edge, or `None` for the width the window gives it, which every
+    /// window then shows.
+    pub(super) fn details_pane_width_changed(&self, width: Option<i32>) {
+        let preference = Preference::DetailsPaneWidth(width);
+        let update = preference.clone().into_update();
+        let reply = glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |result: Result<(), SettingsError>| {
+                if let Err(error) = result {
+                    window.details_pane().width_not_saved();
+                    window.show_message(&preference.failure_message(&error));
+                }
+            }
+        );
+        self.context().update_preferences(update, reply);
+    }
+
     /// The reply to a settings change that says when it could not be
     /// saved; the change stays in this window.
     pub(super) fn preference_failure_reply(&self) -> impl FnOnce(Result<(), SettingsError>) + 'static {
@@ -556,6 +582,7 @@ mod tests {
         assert_eq!(update.sidebar_width, Some(210.0));
         assert_eq!(update.column_widths, Some(Vec::new()));
         assert_eq!(update.details_preview_height, Some(None));
+        assert_eq!(update.details_pane_width, Some(None));
         assert_eq!(update.theme, None, "nothing else changes");
     }
 

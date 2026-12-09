@@ -56,6 +56,9 @@ pub(super) const AUDIO_ART_SIZE: i32 = 64;
 /// divider under the preview ([`super::preview_divider`]).
 pub(super) const PREVIEW_WIDTH: i32 = super::PANE_WIDTH - 1;
 pub(super) const PREVIEW_HEIGHT: i32 = 180;
+/// The pane's left border (`.details` in `details-pane.css`), which its
+/// width request includes and its content does not.
+const PANE_BORDER: i32 = 1;
 
 impl DetailsPane {
     /// Shows `media` in the preview area, or the item's art without one.
@@ -163,6 +166,15 @@ impl DetailsPane {
             .is_some_and(|media| media.is_of(uri))
     }
 
+    /// The size of the picture of the content shown under the preview,
+    /// as decoded, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn shown_picture_size(&self) -> Option<(i32, i32)> {
+        let shown = self.imp().preview_area.center_widget()?;
+        let paintable = shown.downcast::<gtk::Picture>().ok()?.paintable()?;
+        Some((paintable.intrinsic_width(), paintable.intrinsic_height()))
+    }
+
     /// How many content previews the pane has read, for tests.
     #[cfg(test)]
     pub(in crate::window) fn media_reads(&self) -> u32 {
@@ -251,6 +263,9 @@ impl DetailsPane {
         // As tall as the preview's room now, so a picture is never drawn
         // larger than it was decoded.
         let room = self.picture_room();
+        // And as wide as the pane now, so a wider pane is not drawn from
+        // a smaller picture.
+        let shown_width = self.picture_width();
         glib::spawn_future_local(async move {
             let decoded = gio::spawn_blocking(move || {
                 // A file of the item's own (an image, a folder's picture)
@@ -263,7 +278,7 @@ impl DetailsPane {
                         None => (fallback?, Limits::DISPLAY),
                     },
                 };
-                let preview = (PREVIEW_WIDTH * scale, room * scale);
+                let preview = (shown_width * scale, room * scale);
                 let file = gio::File::for_path(&path);
                 match picture_guard::decode_to_fit(&file, preview.0, preview.1, limits, Some(&cancellation)) {
                     Ok(picture) => Some((
@@ -314,6 +329,7 @@ impl DetailsPane {
                 return;
             };
             pane.imp().decoded_room.set(room);
+            pane.imp().decoded_width.set(shown_width);
             let picture = gtk::Picture::for_paintable(&texture);
             picture.set_can_shrink(true);
             picture.set_hexpand(true);
@@ -323,8 +339,8 @@ impl DetailsPane {
                 "Preview",
             ))]);
             pane.set_preview_widget(Some(picture.upcast_ref()));
-            // The divider moved while it was decoded: read it again for
-            // the room it has now.
+            // The divider or the pane's edge moved while it was decoded:
+            // read it again for the room it has now.
             pane.read_picture_again();
         });
     }
@@ -338,10 +354,7 @@ impl DetailsPane {
         let Some(paintable) = picture.paintable() else {
             return;
         };
-        let width = match self.width() - 1 {
-            shown if shown > 1 => shown,
-            _ => PREVIEW_WIDTH,
-        };
+        let width = self.picture_width();
         let room = self.picture_room();
         let height = preview_height_at(
             width,
@@ -374,17 +387,36 @@ impl DetailsPane {
         });
     }
 
+    /// How wide a picture of the content is drawn: across the pane inside
+    /// its border, less the rounding pixel it always kept, at the width the
+    /// window gives the pane or is about to, so a picture never holds the
+    /// pane at its old width.
+    pub(super) fn picture_width(&self) -> i32 {
+        let inside = match self.width_request() {
+            asked if asked > 0 => asked - PANE_BORDER,
+            _ => self.width(),
+        };
+        match inside - 1 {
+            shown if shown > 1 => shown,
+            _ => PREVIEW_WIDTH,
+        }
+    }
+
     /// Decodes the picture shown again when the preview's room changed
-    /// since it was decoded, so a taller preview is not drawn from a
-    /// smaller picture, and the preview as tall as its content needs looks
-    /// as it did. The picture shown stays until the new one is read.
+    /// since it was decoded, or the pane grew wider than it was decoded
+    /// for, so a larger preview is not drawn from a smaller picture, and
+    /// the preview as tall as its content needs looks as it did. Not while
+    /// the pane's edge is dragged: it is read once the edge is let go. The
+    /// picture shown stays until the new one is read.
     pub(super) fn read_picture_again(&self) {
         let imp = self.imp();
         let shows_picture = imp
             .preview_area
             .center_widget()
             .is_some_and(|shown| shown.has_css_class("detail-picture"));
-        if !shows_picture || imp.decoded_room.get() == self.picture_room() {
+        let same_room =
+            imp.decoded_room.get() == self.picture_room() && imp.decoded_width.get() >= self.picture_width();
+        if !shows_picture || same_room || imp.width_drag.get().is_some() {
             return;
         }
         let media = imp.shown_media.borrow().clone();

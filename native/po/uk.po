@@ -7344,6 +7344,10 @@ msgstr "Показувати елемент під вказівником"
 msgid "Resize preview"
 msgstr "Змінити розмір попереднього перегляду"
 
+#: crates/ox-app/src/window/details_pane/width_edge.rs
+msgid "Resize pane"
+msgstr "Змінити розмір області"
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "No preview available."
 msgstr "Попередній перегляд недоступний."

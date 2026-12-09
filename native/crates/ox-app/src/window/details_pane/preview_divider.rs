@@ -30,7 +30,7 @@ use gtk::subclass::prelude::*;
 
 use ox_core::settings::DETAILS_PREVIEW_HEIGHTS;
 
-use super::media::PREVIEW_HEIGHT;
+use super::media::{PREVIEW_HEIGHT, PREVIEW_WIDTH};
 use super::{DetailsPane, PaneMode};
 
 /// The least height the divider gives the preview: the large icon's.
@@ -82,6 +82,15 @@ fn move_for_key(key: gdk::Key, shift: bool, height: i32, tallest: i32) -> Option
         gdk::Key::End | gdk::Key::KP_End => Some(KeyMove::To(tallest)),
         _ => None,
     }
+}
+
+/// The most height a picture takes in a preview as tall as its content
+/// needs, `width` pixels wide: [`PREVIEW_HEIGHT`] at the usual pane's
+/// width, as much taller as it is wider, but no taller than `tallest`.
+fn automatic_picture_room(width: i32, tallest: i32) -> i32 {
+    let scaled = i64::from(PREVIEW_HEIGHT) * i64::from(width) / i64::from(PREVIEW_WIDTH);
+    let scaled = i32::try_from(scaled).unwrap_or(i32::MAX);
+    scaled.min(tallest).max(PREVIEW_HEIGHT)
 }
 
 /// The tallest preview a pane `pane_height` pixels tall allows: what
@@ -398,13 +407,17 @@ impl DetailsPane {
         }
     }
 
-    /// The most height a picture of the content takes: 180 pixels while
-    /// the preview is as tall as its content needs, else what the chosen
-    /// height leaves inside Windows' bands.
+    /// The most height a picture of the content takes: while the preview
+    /// is as tall as its content needs, 180 pixels in a pane of the usual
+    /// width and as much taller as a wider pane is wider, within what
+    /// leaves the Details their room; else what the chosen height leaves
+    /// inside Windows' bands.
     pub(super) fn picture_room(&self) -> i32 {
-        self.preview_height().map_or(PREVIEW_HEIGHT, |height| {
-            (height - PICTURE_BAND_ABOVE - PICTURE_BAND_BELOW).max(1)
-        })
+        let bands = PICTURE_BAND_ABOVE + PICTURE_BAND_BELOW;
+        match self.preview_height() {
+            Some(height) => (height - bands).max(1),
+            None => automatic_picture_room(self.picture_width(), self.tallest_preview() - bands),
+        }
     }
 
     /// The height of a video's player: 180 pixels while the preview is as
@@ -438,7 +451,7 @@ impl DetailsPane {
 
     /// Fits the preview to the pane once the window has been laid out,
     /// after its height changed.
-    fn fit_preview_later(&self) {
+    pub(super) fn fit_preview_later(&self) {
         let imp = self.imp();
         if imp.preview_fit.borrow().is_some() {
             return;
@@ -569,5 +582,26 @@ mod tests {
         assert_eq!(tallest_in(1200), MOST_HEIGHT, "never over 640");
         assert_eq!(tallest_in(250), LEAST_HEIGHT, "never under 96");
         assert_eq!(tallest_in(0), MOST_HEIGHT, "before the first layout");
+    }
+
+    /// A picture's room grows with the pane's width from 180 pixels in
+    /// the usual pane, within what leaves the Details their room.
+    ///
+    /// parity: PROP-041
+    #[test]
+    fn a_wider_pane_gives_a_picture_more_room() {
+        assert_eq!(automatic_picture_room(PREVIEW_WIDTH, 500), PREVIEW_HEIGHT);
+        assert_eq!(automatic_picture_room(2 * PREVIEW_WIDTH, 500), 2 * PREVIEW_HEIGHT);
+        assert_eq!(automatic_picture_room(4 * PREVIEW_WIDTH, 500), 500);
+        assert_eq!(
+            automatic_picture_room(179, 500),
+            PREVIEW_HEIGHT,
+            "never under 180"
+        );
+        assert_eq!(
+            automatic_picture_room(600, 100),
+            PREVIEW_HEIGHT,
+            "never under 180"
+        );
     }
 }

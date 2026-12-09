@@ -404,6 +404,8 @@ impl BrowserWindow {
         self.show_item_check_boxes(preferences.selection_marker);
         self.details_pane()
             .follow_preview_height(preferences.details_preview_height);
+        self.details_pane()
+            .follow_saved_width(preferences.details_pane_width);
         self.wait_for_ctrl_with_item_checks(preferences.item_checks_on_ctrl);
         crate::icons::file_icons::follow(&preferences.file_icons);
         crate::icons::follow_lock_emblems(preferences.lock_emblems);

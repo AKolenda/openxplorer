@@ -7150,6 +7150,10 @@ msgstr "Afficher l’élément sous le pointeur"
 msgid "Resize preview"
 msgstr "Redimensionner l’aperçu"
 
+#: crates/ox-app/src/window/details_pane/width_edge.rs
+msgid "Resize pane"
+msgstr "Redimensionner le volet"
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "No preview available."
 msgstr "Aucun aperçu disponible."

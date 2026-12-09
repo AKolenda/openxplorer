@@ -324,6 +324,7 @@ impl DetailsPane {
         let pane = self.downgrade();
         let scale = self.scale_factor().max(1);
         let (width, height) = self.contents_size();
+        self.imp().page_read_size.set(page_read_size(page, width, height));
         let page = page.clone();
         glib::spawn_future_local(async move {
             // The file's path: its own, or for an SMB file the path of a
@@ -404,6 +405,23 @@ impl DetailsPane {
                 PreviewPage::Message(_) | PreviewPage::Media => {}
             }
         });
+    }
+
+    /// Reads the Preview pane's page again when the pane has grown wider
+    /// than it was read for, so a picture or a document's pages are not
+    /// drawn from smaller ones; called once the pane's edge is let go.
+    pub(super) fn read_page_again_if_wider(&self) {
+        let imp = self.imp();
+        let Some(page) = imp.shown_page.borrow().clone() else {
+            return;
+        };
+        let (width, height) = self.contents_size();
+        if page_read_size(&page, width, height) <= imp.page_read_size.get() {
+            return;
+        }
+        let wanted = imp.wanted_page.borrow().clone();
+        self.forget_page();
+        self.show_page(wanted.as_ref());
     }
 
     /// The room the contents have, in logical pixels, inside the margins.
@@ -771,6 +789,18 @@ fn read_text(path: &Path, rich: bool, cancellation: &gio::Cancellable) -> Option
         return Some(shown_text(&rtf_text(&bytes)));
     }
     decode_text(&bytes, truncated)
+}
+
+/// The room `page` is read for in contents `width` by `height` logical
+/// pixels: a picture's longest side, as it is decoded to fit that square;
+/// a PDF's or a document's width, which its pages are drawn at; nothing
+/// for a page that is not drawn to the pane's size.
+fn page_read_size(page: &PreviewPage, width: i32, height: i32) -> i32 {
+    match page {
+        PreviewPage::Picture(_) => width.max(height),
+        PreviewPage::Pdf(_) | PreviewPage::Document(..) => width,
+        PreviewPage::Text(_) | PreviewPage::RichText(_) | PreviewPage::Message(_) | PreviewPage::Media => 0,
+    }
 }
 
 /// The picture at `path` decoded to fit `edge` pixels square, or at its

@@ -7326,6 +7326,10 @@ msgstr "İşaretçinin altındaki öğeyi göster"
 msgid "Resize preview"
 msgstr "Önizlemeyi yeniden boyutlandır"
 
+#: crates/ox-app/src/window/details_pane/width_edge.rs
+msgid "Resize pane"
+msgstr "Bölmeyi yeniden boyutlandır"
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "No preview available."
 msgstr "Önizleme yok."

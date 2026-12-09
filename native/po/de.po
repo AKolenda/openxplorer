@@ -7150,6 +7150,10 @@ msgstr "Element unter dem Mauszeiger anzeigen"
 msgid "Resize preview"
 msgstr "Vorschaugröße ändern"
 
+#: crates/ox-app/src/window/details_pane/width_edge.rs
+msgid "Resize pane"
+msgstr "Bereichsgröße ändern"
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "No preview available."
 msgstr "Keine Vorschau verfügbar."

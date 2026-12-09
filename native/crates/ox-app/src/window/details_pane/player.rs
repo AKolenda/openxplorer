@@ -58,7 +58,7 @@ impl DetailsPane {
             path,
             source,
             kind,
-            size(PREVIEW_WIDTH),
+            size(self.picture_width().max(PREVIEW_WIDTH)),
             size(height.max(PREVIEW_HEIGHT)),
         );
         let player: gtk::Widget = if is_video {

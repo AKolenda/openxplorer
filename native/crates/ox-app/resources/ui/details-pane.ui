@@ -233,5 +233,18 @@
         </child>
       </object>
     </child>
+    <child>
+      <!-- The pane's left edge, over the pages so it takes no room of its
+           own: dragged, it makes the pane wider or narrower; a
+           double-click returns it to the width the window gives it
+           (src/window/details_pane/width_edge.rs). -->
+      <object class="OxResizerControl" id="width_handle">
+        <property name="focusable">true</property>
+        <property name="halign">start</property>
+        <style>
+          <class name="details-width-handle"/>
+        </style>
+      </object>
+    </child>
   </template>
 </interface>

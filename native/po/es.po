@@ -7150,6 +7150,10 @@ msgstr "Mostrar el elemento bajo el puntero"
 msgid "Resize preview"
 msgstr "Cambiar el tamaño de la vista previa"
 
+#: crates/ox-app/src/window/details_pane/width_edge.rs
+msgid "Resize pane"
+msgstr "Cambiar el tamaño del panel"
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "No preview available."
 msgstr "No hay vista previa disponible."

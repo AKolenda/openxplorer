@@ -7150,6 +7150,10 @@ msgstr "Mostra l'elemento sotto il puntatore"
 msgid "Resize preview"
 msgstr "Ridimensiona anteprima"
 
+#: crates/ox-app/src/window/details_pane/width_edge.rs
+msgid "Resize pane"
+msgstr "Ridimensiona riquadro"
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "No preview available."
 msgstr "Nessuna anteprima disponibile."

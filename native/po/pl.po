@@ -7168,6 +7168,10 @@ msgstr "Pokazuj element pod wskaźnikiem"
 msgid "Resize preview"
 msgstr "Zmień rozmiar podglądu"
 
+#: crates/ox-app/src/window/details_pane/width_edge.rs
+msgid "Resize pane"
+msgstr "Zmień rozmiar okienka"
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "No preview available."
 msgstr "Podgląd jest niedostępny."

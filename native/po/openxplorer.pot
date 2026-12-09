@@ -7328,6 +7328,10 @@ msgstr ""
 msgid "Select a file to preview."
 msgstr ""
 
+#: crates/ox-app/src/window/details_pane/width_edge.rs
+msgid "Resize pane"
+msgstr ""
+
 #: crates/ox-app/src/window/disabled_reasons.rs
 msgid "Only a folder can be pinned to Quick access."
 msgstr ""
