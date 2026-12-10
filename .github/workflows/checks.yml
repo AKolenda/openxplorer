@@ -219,6 +219,10 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: write
+      # actions/attest-build-provenance signs with GitHub's OIDC token and
+      # stores the attestation beside the repository.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -261,6 +265,13 @@ jobs:
           check "AppImage" '\.AppImage$'
       - name: Audit complete release
         run: /usr/bin/python3 tools/audit-public-data.py
+      - name: Attest the release assets
+        # The provenance is signed before anything is published, so a release
+        # never ships an asset without it. Verify one after downloading it with
+        # gh attestation verify <file> --repo $GITHUB_REPOSITORY.
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: 'dist/*'
       - name: Publish a new desktop version
         env:
           GH_TOKEN: ${{ github.token }}
