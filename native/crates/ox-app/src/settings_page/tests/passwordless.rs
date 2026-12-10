@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! "Install updates without asking for a password" on Settings › About:
-//! on by default (the package's postinst installs the rule), shown only
-//! where the package installed the update helper, and on only while the
-//! polkit rule is there.
+//! off until the user turns it on (the package's postinst keeps the rule
+//! only then), shown only where the package installed the update helper,
+//! and on only while the polkit rule is there.
 //!
 //! The setting runs on a fake system in a temporary folder, and a script
 //! stands in for `pkexec` and the helper, so nothing asks for a password
@@ -94,8 +94,8 @@ impl FakeSystem {
             .collect()
     }
 
-    /// What the package's postinst does by default: the rule in place,
-    /// recorded on.
+    /// What the package keeps after the user turned the setting on: the
+    /// rule in place, recorded on.
     fn install_rule(&self) {
         std::fs::copy(
             self.path("usr/share/openxplorer/install-update.rules"),
@@ -184,11 +184,11 @@ fn the_setting_is_hidden_where_the_build_has_no_update_helper() {
         .all(|row| row.text().title != TITLE));
 }
 
-/// It sits with the other update settings, and is on where the package's
-/// postinst installed the rule, as it does by default.
+/// It sits with the other update settings, and is on where a previous
+/// choice left the package's rule in place.
 /// parity: UPD-003
 #[gtk::test]
-fn the_setting_is_on_by_default_beside_the_update_settings() {
+fn the_setting_is_on_when_the_package_kept_it_on() {
     let system = FakeSystem::new();
     system.install_rule();
     let about = AboutTest::open(Some(system.setting()));
@@ -207,6 +207,25 @@ fn the_setting_is_on_by_default_beside_the_update_settings() {
     assert_eq!(position(TITLE), position("Check for updates automatically") + 1);
     assert!(row.is_visible());
     assert!(system.runs().is_empty(), "showing the setting runs nothing");
+}
+
+/// A fresh installation, whose postinst left no rule, shows the setting
+/// off; turning it on asks the helper for the rule.
+/// parity: UPD-003
+#[gtk::test]
+fn the_setting_is_off_on_a_fresh_installation() {
+    let system = FakeSystem::new();
+    let about = AboutTest::open(Some(system.setting()));
+
+    assert!(!about.switch().is_active());
+    assert!(about.switch().is_sensitive());
+    assert!(system.runs().is_empty(), "showing the setting runs nothing");
+
+    about.flip(true);
+
+    assert_eq!(std::fs::read_to_string(system.rule()).unwrap(), RULE);
+    assert!(about.switch().is_active());
+    assert_eq!(system.runs(), ["--enable-passwordless"]);
 }
 
 /// Turning it off runs the helper once and shows off once the rule is

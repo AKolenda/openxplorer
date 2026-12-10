@@ -3,16 +3,16 @@
 //! an administrator at the machine install `OpenXplorer` updates without
 //! typing a password. New in the native app.
 //!
-//! The setting is on by default. The stable Debian package installs the
-//! update helper and its polkit action, whose defaults ask for an
-//! administrator (`auth_admin_keep`), and the polkit rule that skips the
-//! password as a template, [`RULE_TEMPLATE`], outside the folders polkit
-//! reads. Its `postinst` copies that template to [`PASSWORDLESS_RULE`] in
-//! `/etc/polkit-1/rules.d` and records the setting as on, on a fresh
-//! installation and on every upgrade, unless the record says the user
-//! turned it off (`native/packaging/debian/install-update-rule`). Polkit
-//! rules cannot read the app's settings, so turning the setting off
-//! deletes the copy, and turning it back on copies the template again.
+//! The setting is off until the user turns it on. The stable Debian
+//! package installs the update helper and its polkit action, whose
+//! defaults ask for an administrator (`auth_admin_keep`), and the polkit
+//! rule that skips the password as a template, [`RULE_TEMPLATE`], outside
+//! the folders polkit reads. Only when the record says the user turned the
+//! setting on does its `postinst` copy that template to
+//! [`PASSWORDLESS_RULE`] in `/etc/polkit-1/rules.d`
+//! (`native/packaging/debian/install-update-rule`). Polkit rules cannot
+//! read the app's settings, so turning the setting off deletes the copy,
+//! and turning it back on copies the template again.
 //! Both run as root in the update helper (`openxplorer-install-update
 //! --disable-passwordless` or `--enable-passwordless`), started through
 //! `pkexec` under the update action: turning the setting on asks for an
@@ -27,7 +27,8 @@
 //!
 //! Ubuntu and Debian keep `/etc/polkit-1/rules.d` unreadable to users, so
 //! the helper also writes [`PASSWORDLESS_RECORD`], which anyone may read:
-//! `on` or `off`. The record also keeps a user's `off` across upgrades.
+//! `on` or `off`. The record also keeps the user's choice across
+//! upgrades, and a fresh installation has none.
 //! The app shows the setting on when the rule file is there; only when it
 //! cannot look into the rules folder does it go by the record. The helper
 //! records `on` before writing the rule and removes the rule before
@@ -643,8 +644,9 @@ mod tests {
         std::fs::read_to_string(&files.record).unwrap()
     }
 
-    /// Without the rule the setting is off; the package's postinst is what
-    /// turns it on by default (tested in `native/tools/test_build_deb.py`).
+    /// Without the rule the setting is off; the package's postinst leaves
+    /// it off until the user turns it on (tested in
+    /// `native/tools/test_build_deb.py`).
     #[test]
     fn without_the_rule_the_setting_is_off() {
         let system = FakeSystem::new();

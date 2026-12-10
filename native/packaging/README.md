@@ -115,18 +115,18 @@ never takes over the Python app's name. Every package build sets it.
   (`crates/ox-core/src/update/install_helper.rs` documents the threat
   model). Its polkit action (`<id>.install-update`) asks for an
   administrator (`auth_admin_keep`).
-- **Install updates without asking for a password.** On by default, with
-  a switch on Settings › About to turn it off. The package installs the
+- **Install updates without asking for a password.** Off until the user
+  turns it on with a switch on Settings › About. The package installs the
   polkit rule that lets a member of `sudo`, `admin` or `wheel` in an
   active local session run the update helper without a password as a
   template, `/usr/share/openxplorer/install-update.rules`, which polkit
-  does not read, and nothing in `/usr/share/polkit-1/rules.d`. The stable
-  `postinst` copies it to `/etc/polkit-1/rules.d/60-<id>.install-update.rules`
-  and records the setting as on
-  (`packaging/debian/install-update-rule`), on a fresh installation and on
-  every upgrade, so the rule is always the installed version's, unless the
-  user turned the setting off. Polkit rules cannot read the app's
-  settings, so the switch runs
+  does not read, and nothing in `/usr/share/polkit-1/rules.d`. Only while
+  the setting's record says the user turned it on does the stable
+  `postinst` copy it to `/etc/polkit-1/rules.d/60-<id>.install-update.rules`
+  (`packaging/debian/install-update-rule`), on every upgrade, so the rule
+  is always the installed version's; a fresh installation leaves both off,
+  and turning the setting off removes the rule. Polkit rules cannot read
+  the app's settings, so the switch runs
   `pkexec openxplorer-install-update --disable-passwordless` (or
   `--enable-passwordless`) under the update action: turning it on asks for
   an administrator's password, while turning it off does not for an
@@ -134,11 +134,11 @@ never takes over the Python app's name. Every package build sets it.
   never text from the caller, to it (0644, owned by root, written
   atomically and never through a link;
   `crates/ox-core/src/update/passwordless.rs`). Because Ubuntu and Debian
-  keep `/etc/polkit-1/rules.d` unreadable to users, the `postinst` and the
-  helper also write `/var/lib/openxplorer/install-updates-without-password`,
+  keep `/etc/polkit-1/rules.d` unreadable to users, the helper also writes
+  `/var/lib/openxplorer/install-updates-without-password`,
   `on` or `off`, which the switch reads only when it cannot read the rules
   folder; otherwise the switch is on only while the rule file is there.
-  The record's `off` is what keeps the setting off across upgrades. The
+  The record's `on` is what keeps the setting on across upgrades. The
   stable `postrm` deletes both on `remove` and `purge`
   (`packaging/debian/remove-update-rule`); an upgrade keeps them, and the
   user's choice. Only the stable Debian package shows the setting, because

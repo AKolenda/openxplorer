@@ -1,16 +1,16 @@
-# The stable package's postinst only, ahead of the cache refreshes: turns
-# on "Install updates without asking for a password", which is on by
-# default, unless the user turned it off
-# (crates/ox-core/src/update/passwordless.rs). The record says "off" only
-# after the user turned the setting off, so an upgrade keeps that choice. A
-# fresh installation, and an upgrade from a version without the record,
-# turns the setting on. While it is on, every configure copies this
-# version's template to the rule again. The record says "on" before the
-# rule is written, so an interruption can never leave the rule active while
-# the switch shows off. Each file is written to a fresh name beside its
-# target and renamed over it (mv -T), so a link in the way is replaced,
-# never followed. polkit reads
-# only files ending in .rules, so it never reads a half-written one.
+# The stable package's postinst only, ahead of the cache refreshes: keeps
+# "Install updates without asking for a password" as the user chose it
+# (crates/ox-core/src/update/passwordless.rs). The setting is off on a fresh
+# installation: the record says "on" only after the user turned it on, and
+# the helper records "off" when they turn it off. While the record says
+# "on", every configure copies this version's template to the rule again,
+# so the rule is always the installed version's; otherwise any copy this
+# package left behind is removed. The record says "on" before the rule is
+# written, so an interruption can never leave the rule active while the
+# switch shows off. Each file is written to a fresh name beside its target
+# and renamed over it (mv -T), so a link in the way is replaced, never
+# followed. polkit reads only files ending in .rules, so it never reads a
+# half-written one.
 case "$1" in
     configure)
         lock="$DPKG_ROOT/var/cache/openxplorer-update"
@@ -23,7 +23,7 @@ case "$1" in
             exec 9<"$lock"
             flock -w 2 9 || true
         fi
-        if [ "$(cat "$record" 2>/dev/null || true)" != off ]; then
+        if [ "$(cat "$record" 2>/dev/null || true)" = on ]; then
             mkdir -p "${record%/*}"
             rm -f "$record.dpkg-new"
             printf 'on\n' > "$record.dpkg-new"
@@ -35,6 +35,10 @@ case "$1" in
                 chmod 0644 "$rule.dpkg-new"
                 mv -fT "$rule.dpkg-new" "$rule"
             fi
+        else
+            # The setting is off: a rule this package wrote before must not
+            # outlive the user's choice.
+            rm -f "$rule"
         fi
         ;;
 esac

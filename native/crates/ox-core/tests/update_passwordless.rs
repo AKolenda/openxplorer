@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! "Install updates without asking for a password", which is on by
-//! default: the update helper turns it on and off only as root. New in the
+//! "Install updates without asking for a password", which is off until the
+//! user turns it on: the update helper turns it on and off only as root.
+//! New in the
 //! native app.
 //!
 //! The helper runs here as the ordinary test user, so these tests prove it

@@ -101,9 +101,10 @@ STABLE_RECOMMENDS = (
 MAINTAINER_SCRIPTS_REFRESHING_CACHES = ('postinst', 'postrm')
 # What the stable postinst and postrm run before the cache refreshes: the
 # postinst installs the polkit rule of "Install updates without asking for a
-# password", which is on by default, unless the user turned it off
-# (native/packaging/debian/install-update-rule); the postrm deletes it on
-# remove and purge (native/packaging/debian/remove-update-rule).
+# password" only while the user turned it on, and removes a leftover rule
+# otherwise (native/packaging/debian/install-update-rule); the postrm
+# deletes it on remove and purge
+# (native/packaging/debian/remove-update-rule).
 STABLE_SCRIPT_PREFIXES = {'postinst': 'install-update-rule', 'postrm': 'remove-update-rule'}
 # The package name before 0.8.0, as v2.0.0:desktop/tools/build_deb.py declares.
 STABLE_RELATIONS = {
@@ -304,10 +305,9 @@ def maintainer_script_text(name: str, channel: Channel) -> str:
     """Return the postinst or postrm of channel.
 
     Both refresh caches. In the stable package the postinst first installs
-    the rule of "Install updates without asking for a password", which is
-    on by default, unless the user turned it off, and the postrm first
-    deletes it when the package is removed or purged, so it never outlives
-    the package.
+    the rule of "Install updates without asking for a password" only while
+    the user turned it on, and the postrm first deletes it when the package
+    is removed or purged, so it never outlives the package.
     """
     refresh = (DEBIAN_DATA / 'refresh-caches').read_text(encoding='utf-8')
     if name not in STABLE_SCRIPT_PREFIXES or channel is not Channel.STABLE:

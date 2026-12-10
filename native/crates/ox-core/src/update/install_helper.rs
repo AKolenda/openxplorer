@@ -179,7 +179,7 @@ apt-get starts when it reads a line 'cancel' on standard input.
 /usr/share/openxplorer to /etc/polkit-1/rules.d, so that an administrator
 at the machine installs updates without a password; --disable-passwordless
 deletes it. OpenXplorer runs them for its setting \"Install updates without
-asking for a password\", which is on by default.
+asking for a password\", which is off until the user turns it on.
 ";
 
 /// What the program was asked to do.

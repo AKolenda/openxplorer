@@ -77,13 +77,13 @@ INSTALL_UPDATE_RULES_TEMPLATE = PACKAGING_DATA / 'install-update.rules.in'
 INSTALL_UPDATE_ACTION_SUFFIX = 'install-update'
 # The package installs the filled-in rule as this data file, outside the
 # folders polkit reads (POLKIT_RULES_FOLDERS), so that the setting "Install
-# updates without asking for a password", which is on by default, can turn
-# it off. The stable postinst copies it to PASSWORDLESS_RULE and writes
-# PASSWORDLESS_RECORD, which users can read where they cannot read
-# /etc/polkit-1/rules.d, unless the record says the user turned it off; the
-# helper deletes or copies it as the setting changes
-# (crates/ox-core/src/update/passwordless.rs); the stable postrm deletes
-# both on remove and purge.
+# updates without asking for a password", off until the user turns it on,
+# can turn it on and off. Only while the record says the user turned it on
+# does the stable postinst copy it to PASSWORDLESS_RULE; the helper writes
+# the record, which users can read where they cannot read
+# /etc/polkit-1/rules.d, and copies or deletes the rule as the setting
+# changes (crates/ox-core/src/update/passwordless.rs); the stable postrm
+# deletes both on remove and purge.
 INSTALL_UPDATE_RULE_TEMPLATE_NAME = 'install-update.rules'
 POLKIT_RULES_FOLDERS = (PurePosixPath('/usr/share/polkit-1/rules.d'),
                         PurePosixPath('/etc/polkit-1/rules.d'))

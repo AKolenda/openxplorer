@@ -194,9 +194,10 @@ class MaintainerScriptTests(TemporaryFolderTestCase):
         return root
 
     # parity: UPD-003
-    def test_installing_the_stable_package_turns_the_setting_on(self) -> None:
-        """On by default: a fresh installation, and an upgrade from a
-        version that had no record, install the rule and record "on"."""
+    def test_installing_the_stable_package_leaves_the_setting_off(self) -> None:
+        """Off until the user turns it on: a fresh installation, and an
+        upgrade from a version that had no record, install no rule and
+        write no record."""
         control = self.write_scripts(Channel.STABLE)
         for name, arguments in (('fresh', ('configure',)),
                                 ('upgrade', ('configure', '2.0.13'))):
@@ -206,12 +207,8 @@ class MaintainerScriptTests(TemporaryFolderTestCase):
                 result = self.run_postinst(control, root, *arguments)
 
                 self.assertEqual(result.returncode, 0, result.stderr)
-                rule, record = root / self.RULE, root / self.RECORD
-                self.assertEqual(rule.read_text(encoding='utf-8'), self.TEMPLATE_TEXT)
-                self.assertEqual(record.read_text(encoding='utf-8'), 'on\n')
-                self.assertEqual(rule.stat().st_mode & 0o777, 0o644)
-                self.assertEqual(record.stat().st_mode & 0o777, 0o644)
-                self.assertEqual(sorted(path.name for path in rule.parent.iterdir()), [rule.name])
+                self.assertFalse((root / self.RULE).exists())
+                self.assertFalse((root / self.RECORD).exists())
 
     # parity: UPD-003
     def test_an_upgrade_keeps_the_setting_off(self) -> None:
@@ -243,6 +240,9 @@ class MaintainerScriptTests(TemporaryFolderTestCase):
     def test_installing_never_writes_through_a_link_at_the_rule(self) -> None:
         control = self.write_scripts(Channel.STABLE)
         root = self.system_with_template('link')
+        record = root / self.RECORD
+        record.parent.mkdir(parents=True)
+        record.write_text('on\n', encoding='utf-8')
         elsewhere = self.folder / 'elsewhere'
         elsewhere.write_text('kept\n', encoding='utf-8')
         (root / self.RULE).symlink_to(elsewhere)
@@ -257,12 +257,28 @@ class MaintainerScriptTests(TemporaryFolderTestCase):
     def test_installing_without_polkits_rules_folder_still_succeeds(self) -> None:
         control = self.write_scripts(Channel.STABLE)
         root = self.system_with_template('no-polkit')
+        record = root / self.RECORD
+        record.parent.mkdir(parents=True)
+        record.write_text('on\n', encoding='utf-8')
         (root / self.RULE).parent.rmdir()
 
         result = self.run_postinst(control, root, 'configure')
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((root / self.RULE).parent.exists())
+
+    def test_a_stale_rule_without_the_record_is_removed(self) -> None:
+        """An installation whose record says nothing stays off, so a rule
+        an older package left behind must not survive an upgrade."""
+        control = self.write_scripts(Channel.STABLE)
+        root = self.system_with_template('stale')
+        (root / self.RULE).write_text('// an old package left this\n', encoding='utf-8')
+
+        result = self.run_postinst(control, root, 'configure')
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((root / self.RULE).exists())
+        self.assertFalse((root / self.RECORD).exists())
 
     def test_the_preview_postinst_installs_no_rule(self) -> None:
         control = self.write_scripts(Channel.PREVIEW)

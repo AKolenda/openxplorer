@@ -50,7 +50,7 @@
 //! | `package` | [`PackageCommand`] and what its output must say | `updater.py` |
 //! | `install_helper` | [`install_update_command`]: the root helper | new |
 //! | `helper_report` | [`HelperReport`]: what the helper tells the app | new |
-//! | `passwordless` | [`PasswordlessUpdates`]: the setting, on by default, that skips the password | new |
+//! | `passwordless` | [`PasswordlessUpdates`]: the setting, off until enabled, that skips the password | new |
 //! | `process` | Running package tools and the launcher | `updater.py`, `winspace.py` |
 //! | `updater` | [`Updater`]: one check or installation at a time | `updater.py` |
 //! | `service` | [`UpdateService`]: the application-wide rules | `winspace.py` |

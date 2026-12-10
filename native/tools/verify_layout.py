@@ -326,8 +326,9 @@ def check_install_update(report: Report, tree: InstalledTree) -> None:
     installed helper, and only in an active local session; anyone else
     falls back to the action's defaults, which ask for an administrator.
     The package ships it as a template, never in a folder polkit reads:
-    the postinst installs the copy polkit reads, so that "Install updates
-    without asking for a password", on by default, can turn it off.
+    the postinst installs the copy polkit reads when the user turns on
+    "Install updates without asking for a password", so the setting can
+    turn it off again.
     """
     paths = tree.paths
     helper = paths.install_update
