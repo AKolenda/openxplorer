@@ -112,6 +112,15 @@ const LINUX_NAME_CHARACTERS: RowText = RowText {
                linux windows balloon",
 };
 
+const SHORTCUT_SUFFIX: RowText = RowText {
+    title: "Add “ - Shortcut” to new shortcuts",
+    description: "Shortcuts made by dragging, Create shortcut or Send to are named “Report - Shortcut”, \
+                  as in Windows. Off: they keep the item's own name and add (2) only when that name is \
+                  taken.",
+    keywords: "shortcut suffix symbolic link symlink drag alt drop send to desktop create shortcut name \
+               naming windows",
+};
+
 const BULK_RENAME: RowText = RowText {
     title: "Offer Bulk Rename for multiple selected items",
     description: "With several items selected, the right-click menu and … offer Bulk rename…, and \
@@ -559,6 +568,17 @@ fn transfers_group(page: &SettingsPage) -> SettingsGroup {
         read: |preferences| preferences.allow_linux_name_characters,
         write: |on| PreferencesUpdate {
             allow_linux_name_characters: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&row);
+    // On by default to match Windows; off, shortcuts keep the item's name without " - Shortcut".
+    let row = SettingRow::new(SHORTCUT_SUFFIX);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.shortcut_suffix,
+        write: |on| PreferencesUpdate {
+            shortcut_suffix: Some(on),
             ..PreferencesUpdate::default()
         },
     };

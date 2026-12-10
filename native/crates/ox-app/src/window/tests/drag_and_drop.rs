@@ -10,6 +10,7 @@ use std::time::Duration;
 use gtk::gdk;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
+use ox_core::settings::{PreferencesUpdate, Settings};
 
 use super::file_ops_support::{dialog_over, open_dialog, select_names};
 use crate::test_support::harness::{wait_for, wait_until, Fixture, TestWindow};
@@ -380,6 +381,54 @@ fn a_ctrl_shift_drop_creates_links_to_the_items() {
     );
     wait_until("the new link to be selected", || {
         test.selected_names() == ["Notes 2 - Shortcut"]
+    });
+    super::file_ops_support::assert_ended_without_a_message(&test);
+}
+
+#[gtk::test]
+fn a_link_drop_without_shortcut_suffix_keeps_the_items_name_and_numbers_collisions() {
+    let source = Fixture::standard();
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri_of("Documents"));
+    let update = PreferencesUpdate {
+        shortcut_suffix: Some(false),
+        ..PreferencesUpdate::default()
+    };
+    Settings::open(test.settings_directory())
+        .update_preferences(&update)
+        .expect("the settings file takes the choice");
+    test.context.reload_settings();
+    wait_until("the window to read shortcut_suffix = false", || {
+        !test.context.settings_data().preferences.shortcut_suffix
+    });
+
+    assert!(test
+        .window
+        .drop_files(&[source.uri_of("Notes 2.txt")], None, DropAction::Link));
+    let first = fixture.path("Documents/Notes 2.txt");
+    wait_until("the first link", || first.symlink_metadata().is_ok());
+    assert_eq!(
+        std::fs::read_link(&first).expect("a symbolic link"),
+        source.path("Notes 2.txt")
+    );
+    wait_until("the first link to be selected", || {
+        test.selected_names() == ["Notes 2.txt"]
+    });
+    wait_until("the first link operation to end", || {
+        test.window.imp().file_operations.borrow().is_idle()
+    });
+
+    assert!(test
+        .window
+        .drop_files(&[source.uri_of("Notes 2.txt")], None, DropAction::Link));
+    let second = fixture.path("Documents/Notes 2 (2).txt");
+    wait_until("the second link", || second.symlink_metadata().is_ok());
+    assert_eq!(
+        std::fs::read_link(&second).expect("a symbolic link"),
+        source.path("Notes 2.txt")
+    );
+    wait_until("the second link to be selected", || {
+        test.selected_names() == ["Notes 2 (2).txt"]
     });
     super::file_ops_support::assert_ended_without_a_message(&test);
 }

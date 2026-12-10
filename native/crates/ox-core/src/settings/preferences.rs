@@ -546,6 +546,13 @@ pub struct Preferences {
     /// `allowLinuxNameCharacters`, only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub allow_linux_name_characters: bool,
+    /// Shortcuts made by dragging, Create shortcut or Send to get a
+    /// " - Shortcut" suffix ("report - Shortcut" or "report.txt - Shortcut"),
+    /// as in Windows 11. On by default; off, they keep the item's own name
+    /// and add "(2)" only when that name is taken. Stored as
+    /// `shortcutSuffix`, only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub shortcut_suffix: bool,
     /// Several selected items offer "Bulk rename…" in the right-click menu
     /// and "…", and Ctrl+Shift+F2 opens it (OPS-053), a power tool Windows
     /// lacks. On by default; stored as `advancedBulkRename` only when off,
@@ -1143,6 +1150,7 @@ impl Default for Preferences {
             connect_external_shares: false,
             modal_dialogs_on_gnome: false,
             allow_linux_name_characters: false,
+            shortcut_suffix: true,
             advanced_bulk_rename: true,
             enabled_service_actions: Vec::new(),
             desktop_font: false,
@@ -1349,6 +1357,7 @@ impl Preferences {
             &mut self.allow_linux_name_characters,
             update.allow_linux_name_characters,
         );
+        replace_if_some(&mut self.shortcut_suffix, update.shortcut_suffix);
         replace_if_some(&mut self.advanced_bulk_rename, update.advanced_bulk_rename);
         replace_if_some(&mut self.confirm_close_tabs, update.confirm_close_tabs);
         replace_if_some(&mut self.ask_to_run_programs, update.ask_to_run_programs);
@@ -1878,6 +1887,8 @@ pub struct PreferencesUpdate {
     pub modal_dialogs_on_gnome: Option<bool>,
     /// See [`Preferences::allow_linux_name_characters`].
     pub allow_linux_name_characters: Option<bool>,
+    /// See [`Preferences::shortcut_suffix`].
+    pub shortcut_suffix: Option<bool>,
     /// See [`Preferences::advanced_bulk_rename`].
     pub advanced_bulk_rename: Option<bool>,
     /// Ask before closing a window with several tabs.
@@ -2189,6 +2200,7 @@ impl PreferencesUpdate {
             connect_external_shares: flag("connectExternalShares"),
             modal_dialogs_on_gnome: flag("modalDialogsOnGnome"),
             allow_linux_name_characters: flag("allowLinuxNameCharacters"),
+            shortcut_suffix: flag("shortcutSuffix"),
             advanced_bulk_rename: flag("advancedBulkRename"),
             confirm_close_tabs: flag("confirmCloseTabs"),
             ask_to_run_programs: flag("askToRunPrograms"),
@@ -3006,6 +3018,25 @@ mod tests {
         let mut read = Preferences::default();
         read.apply(&PreferencesUpdate::from_json(&stored).unwrap());
         assert!(read.delete_removable_permanently, "read back");
+    }
+
+    #[test]
+    fn shortcut_suffix_is_on_by_default_and_stored_only_when_off() {
+        let mut preferences = Preferences::default();
+        assert!(preferences.shortcut_suffix);
+        assert!(serde_json::to_value(&preferences)
+            .unwrap()
+            .get("shortcutSuffix")
+            .is_none());
+
+        preferences.apply(&PreferencesUpdate::from_json(&json!({"shortcutSuffix": false})).unwrap());
+
+        assert!(!preferences.shortcut_suffix);
+        let stored = serde_json::to_value(&preferences).unwrap();
+        assert_eq!(stored["shortcutSuffix"], json!(false));
+        let mut read = Preferences::default();
+        read.apply(&PreferencesUpdate::from_json(&stored).unwrap());
+        assert!(!read.shortcut_suffix, "read back");
     }
 
     /// The progress window's "More details" stays as it was last left,

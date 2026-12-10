@@ -54,6 +54,9 @@ impl BrowserWindow {
     /// shows them, with the extension while extensions are shown and
     /// without a known one while they are hidden, as Windows 11 names them.
     pub(super) fn shortcut_names(&self) -> ox_core::ops::ShortcutNames {
+        if !self.context().settings_data().preferences.shortcut_suffix {
+            return ox_core::ops::ShortcutNames::WithoutSuffix;
+        }
         match self.file_name_extensions() {
             Extensions::Shown => ox_core::ops::ShortcutNames::WholeName,
             Extensions::Hidden => ox_core::ops::ShortcutNames::WithoutExtension,
