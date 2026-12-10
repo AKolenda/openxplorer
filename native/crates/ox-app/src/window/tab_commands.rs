@@ -134,7 +134,7 @@ impl BrowserWindow {
     /// the same folder with the same Back and Forward history, as Windows
     /// 11 File Explorer does, from the tab menu and a double-click on the
     /// tab. A file dialog keeps one tab.
-    fn duplicate_tab(&self, id: TabId) {
+    pub(super) fn duplicate_tab(&self, id: TabId) {
         if self.is_picking() || self.refuse_while_tabs_move() {
             return;
         }
@@ -143,6 +143,14 @@ impl BrowserWindow {
         if let Some(copy) = copy {
             self.show_tab(copy);
         }
+    }
+
+    /// 复制当前标签页并切到前台（用于中键点击标签栏 "+" 按钮）。
+    pub(super) fn duplicate_active_tab(&self) {
+        let Some(id) = self.imp().session.borrow().active_id() else {
+            return;
+        };
+        self.duplicate_tab(id);
     }
 
     /// Closes every tab but `keep`, which comes to the front.

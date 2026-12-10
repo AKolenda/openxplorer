@@ -6,7 +6,7 @@ use gtk::glib::translate::IntoGlib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
-use super::support::click_at;
+use super::support::{click_at, middle_click_at};
 use crate::folder_view::item::FileItem;
 use crate::test_support::harness::{descendants, wait_for, wait_until, Fixture, TestWindow, STANDARD_NAMES};
 use crate::window::address_bar::AddressMode;
@@ -289,6 +289,55 @@ fn the_new_tab_button_opens_the_home_folder_in_front() {
     let home = ox_core::location::file_uri(&gtk::glib::home_dir());
     assert_eq!(test.window.current_uri(), Some(home));
     assert_eq!(test.window.tab_count(), 2);
+}
+
+/// 中键点击标签栏 "+" 复制当前标签页到其紧邻右侧并切到前台（保留位置与历史），左键点击仍在末尾打开主文件夹。
+#[gtk::test]
+fn middle_clicking_the_new_tab_button_duplicates_the_active_tab() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.window
+        .navigate(&fixture.uri_of("Documents"))
+        .expect("valid folder");
+    test.wait_for_listing("Documents");
+    test.window.add_tab(&fixture.uri()).expect("valid folder");
+    test.wait_for_listing("the second tab");
+    let [first, second] = tab_ids(&test)[..] else {
+        panic!("two tabs are open");
+    };
+    test.activate_tab(first);
+    test.wait_for_listing("the first tab");
+    let expected_history = {
+        let session = test.window.imp().session.borrow();
+        session.tab(first).expect("first tab").history.clone()
+    };
+
+    let button = &*test.window.imp().new_tab_button;
+    middle_click_at(button, (1.0, 1.0));
+    test.wait_for_listing("the duplicated tab");
+
+    let after_middle = tab_ids(&test);
+    assert_eq!(after_middle.len(), 3);
+    assert_eq!(after_middle[0], first);
+    assert_eq!(after_middle[2], second);
+    let copy = after_middle[1];
+    assert_eq!(test.active_tab(), Some(copy));
+    assert_eq!(test.window.current_uri(), Some(fixture.uri_of("Documents")));
+    {
+        let session = test.window.imp().session.borrow();
+        let copy_history = session.tab(copy).map(|tab| tab.history.clone());
+        assert_eq!(copy_history, Some(expected_history));
+    }
+
+    // 左键点击 "+" 仍在末尾打开主文件夹
+    button.emit_clicked();
+    test.wait_for_listing("the home folder");
+    let after_left = tab_ids(&test);
+    let home = ox_core::location::file_uri(&gtk::glib::home_dir());
+    assert_eq!(after_left.len(), 4);
+    assert_eq!(after_left[..3], after_middle[..]);
+    assert_eq!(test.active_tab(), Some(after_left[3]));
+    assert_eq!(test.window.current_uri(), Some(home));
 }
 
 /// Ctrl+Tab stays out of text fields, while Ctrl+T works from the search
