@@ -499,7 +499,8 @@ fn a_reloading_tab_shows_its_rows_after_an_empty_tab() {
     let fixture = Fixture::standard();
     let empty = Fixture::empty();
     let test = TestWindow::open(&fixture.uri());
-    let pane = test.window.folder_pane();
+    // The pane on screen: each tab keeps its own (pane_pool.rs).
+    let pane = || test.window.folder_pane();
     let rows_tab = test.active_tab().expect("one tab");
     test.window
         .open_tab(&empty.uri(), TabPlacement::Background)
@@ -526,12 +527,12 @@ fn a_reloading_tab_shows_its_rows_after_an_empty_tab() {
 
     test.activate_tab(empty_tab);
     test.wait_for_listing("the empty folder");
-    let empty_note = pane.shows_empty_note();
+    let empty_note = pane().shows_empty_note();
     test.activate_tab(rows_tab);
 
     assert!(empty_note, "the empty tab says it is empty");
-    assert_eq!(pane.page(), Some(PanePage::Listing));
-    assert!(!pane.shows_empty_note(), "the tab with rows does not");
+    assert_eq!(pane().page(), Some(PanePage::Listing));
+    assert!(!pane().shows_empty_note(), "the tab with rows does not");
     assert_eq!(test.names(), STANDARD_NAMES);
 }
 

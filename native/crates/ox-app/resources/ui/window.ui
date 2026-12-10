@@ -208,10 +208,17 @@
                                           </object>
                                         </child>
                                         <child>
-                                          <object class="OxFolderPane" id="folder_pane">
-                                            <style>
-                                              <class name="folder-pane-host"/>
-                                            </style>
+                                          <!-- The panes of this side, one shown: tabs keep their
+                                               pane, so going back to one rebuilds no rows
+                                               (pane_pool.rs). -->
+                                          <object class="GtkStack" id="start_pane_stack">
+                                            <child>
+                                              <object class="OxFolderPane" id="folder_pane">
+                                                <style>
+                                                  <class name="folder-pane-host"/>
+                                                </style>
+                                              </object>
+                                            </child>
                                           </object>
                                         </child>
                                       </object>
@@ -230,10 +237,17 @@
                                           </object>
                                         </child>
                                         <child>
-                                          <object class="OxFolderPane" id="split_pane">
-                                            <style>
-                                              <class name="folder-pane-host"/>
-                                            </style>
+                                          <!-- The panes of this side, one shown: tabs keep their
+                                               pane, so going back to one rebuilds no rows
+                                               (pane_pool.rs). -->
+                                          <object class="GtkStack" id="end_pane_stack">
+                                            <child>
+                                              <object class="OxFolderPane" id="split_pane">
+                                                <style>
+                                                  <class name="folder-pane-host"/>
+                                                </style>
+                                              </object>
+                                            </child>
                                           </object>
                                         </child>
                                       </object>

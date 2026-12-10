@@ -175,7 +175,9 @@ columnview.files > listview > row {
 /* Windows 11 File Explorer's item colours: a pale tint under the pointer,
    a stronger filled highlight for the selection, which a press shows at
    once, whether the list has the keyboard or not. While the list has the
-   keyboard (.keyboard-in, window/input.rs), its focused item, selected or
+   keyboard (its focused row or tile is .keyboard-in, window/input.rs: on
+   the item, not the list, so the keyboard coming and going restyles one
+   item rather than every row), its focused item, selected or
    not, draws a 1px outline in the ring's outer colour (dark in light,
    white in dark), as Windows draws it after a click or Ctrl+click; an
    item under the pointer alone draws none, and a folder a drag would drop
@@ -193,7 +195,7 @@ columnview.files > listview > row:selected {
   color: @ox_text;
 }
 columnview.files > listview > row:selected:hover { background-color: @ox_item_selected_hover; }
-columnview.files.keyboard-in > listview > row:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) { outline: 1px solid @ox_item_focus_outer; outline-offset: -1px; }
+columnview.files > listview > row.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) { outline: 1px solid @ox_item_focus_outer; outline-offset: -1px; }
 columnview.files > listview > row:focus-visible:not(.renaming) {
   outline: 2px solid @ox_item_focus_outer;
   outline-offset: -2px;
@@ -297,7 +299,7 @@ columnview.files > listview > row.heading-row:focus-within {
 /* The focused row's 1px outline while the list has the keyboard
    (.keyboard-in) would go round the heading's gap too: the heading draws
    its own, round its box. */
-columnview.files.keyboard-in > listview > row.heading-row:focus:not(:focus-visible):not(.file-drop-active) {
+columnview.files > listview > row.keyboard-in.heading-row:focus:not(:focus-visible):not(.file-drop-active) {
   outline: none;
 }
 columnview.files > listview > row.heading-row:hover > cell > .group-slot .group-header { background-color: @ox_item_hover; }
@@ -434,7 +436,7 @@ gridview.files > child:selected {
   color: @ox_text;
 }
 gridview.files > child:selected:hover { background-color: @ox_item_selected_hover; }
-gridview.files.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) { outline: 1px solid @ox_item_focus_outer; outline-offset: -1px; }
+gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) { outline: 1px solid @ox_item_focus_outer; outline-offset: -1px; }
 gridview.files > child:focus-visible:not(.renaming) {
   outline: 2px solid @ox_item_focus_outer;
   outline-offset: -2px;
@@ -450,7 +452,7 @@ gridview.files > child .icon-name > .name-backdrop {
   border-radius: 0 0 4px 4px;
 }
 gridview.files > child:selected:hover .icon-name > .name-backdrop { background-color: @ox_item_selected_hover; }
-gridview.files.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) .icon-name > .name-backdrop {
+gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) .icon-name > .name-backdrop {
   box-shadow: inset 1px -1px @ox_item_focus_outer, inset -1px 0 @ox_item_focus_outer;
 }
 gridview.files > child:focus-visible:not(.renaming) .icon-name > .name-backdrop {
@@ -461,7 +463,7 @@ gridview.files > child:focus-visible:not(.renaming) .icon-name > .name-backdrop 
    so the item's ring is open at the bottom while its name shows whole.
    GTK draws the last of a box's inset shadows on top, so the ring's outer
    line comes last. */
-gridview.files.icon-groups.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) > box.whole-name:not(.group-slot) {
+gridview.files.icon-groups > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > box.whole-name:not(.group-slot) {
   outline: none;
   box-shadow: inset 1px 1px @ox_item_focus_outer, inset -1px 0 @ox_item_focus_outer;
 }
@@ -562,10 +564,10 @@ gridview.files.content > child:focus-visible > .item-cell:not(.group-slot) {
 }
 /* The focused item's 1px outline while the list has the keyboard, on
    the cell too. */
-gridview.files.tiles.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active),
-gridview.files.content.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) { outline: none; }
-gridview.files.tiles.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) > .item-cell:not(.group-slot),
-gridview.files.content.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) > .item-cell:not(.group-slot) {
+gridview.files.tiles > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active),
+gridview.files.content > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) { outline: none; }
+gridview.files.tiles > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > .item-cell:not(.group-slot),
+gridview.files.content > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > .item-cell:not(.group-slot) {
   outline: 1px solid @ox_item_focus_outer;
   outline-offset: -1px;
 }
@@ -619,7 +621,7 @@ gridview.files.icon-groups > child:hover,
 gridview.files.icon-groups > child:active,
 gridview.files.icon-groups > child:selected,
 gridview.files.icon-groups > child:selected:hover { background: none; }
-gridview.files.icon-groups.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active),
+gridview.files.icon-groups > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active),
 gridview.files.icon-groups > child:focus-visible { outline: none; box-shadow: none; }
 gridview.files.icon-groups > child > box:not(.group-slot) {
   border-radius: 4px;
@@ -631,7 +633,7 @@ gridview.files.icon-groups > child > box:not(.group-slot):hover { background-col
 gridview.files.icon-groups > child > box:not(.group-slot):active,
 gridview.files.icon-groups > child:selected > box:not(.group-slot) { background-color: @ox_item_selected; }
 gridview.files.icon-groups > child:selected > box:not(.group-slot):hover { background-color: @ox_item_selected_hover; }
-gridview.files.icon-groups.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) > box:not(.group-slot) {
+gridview.files.icon-groups > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > box:not(.group-slot) {
   outline: 1px solid @ox_item_focus_outer;
   outline-offset: -1px;
 }
@@ -803,8 +805,8 @@ popover.name-balloon .name-balloon-characters { margin-left: 16px; }
 }
 .active-pane > .pane-caption { color: @ox_text; border-bottom-color: @ox_accent; }
 .inactive-pane > .pane-caption { border-bottom-color: @ox_border; }
-.inactive-pane > .folder-pane-host { opacity: 0.75; }
-.inactive-pane:hover > .folder-pane-host { opacity: 0.9; }
+.inactive-pane > stack > .folder-pane-host { opacity: 0.75; }
+.inactive-pane:hover > stack > .folder-pane-host { opacity: 0.9; }
 /* The divider between the panes: a 1px border line that turns into the
    accent while it is dragged or hovered, as the sidebar's resizer. */
 paned.pane-split > separator {

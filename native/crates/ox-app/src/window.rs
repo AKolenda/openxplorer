@@ -141,6 +141,7 @@ mod organizer_bar;
 mod organizer_dialog;
 mod pane_content;
 mod pane_folders;
+mod pane_pool;
 mod pane_row;
 mod picker;
 mod place_commands;
@@ -292,6 +293,8 @@ impl BrowserWindow {
             .context
             .set(context.clone())
             .expect("a new window has no context yet");
+        // Before the set-up below, which reaches every pane.
+        window.make_pane_pool();
         window.start_network();
         window.configure_window_decorations();
         window.install_actions();

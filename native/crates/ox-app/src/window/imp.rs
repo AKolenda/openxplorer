@@ -130,12 +130,27 @@ pub(crate) struct BrowserWindow {
     /// What a search looked at, above the columns while searching.
     #[template_child]
     pub(super) search_strip: TemplateChild<SearchInfoStrip>,
-    /// The folder pane, on the left of a split tab.
+    /// The first folder pane of the left side, on the left of a split tab
+    /// ([`super::pane_pool`] keeps more).
     #[template_child]
     pub(super) folder_pane: TemplateChild<FolderPane>,
     /// The folder pane on the right of a split tab (VIEW-059).
     #[template_child]
     pub(super) split_pane: TemplateChild<FolderPane>,
+    /// The left side's panes, one shown ([`super::pane_pool`]).
+    #[template_child]
+    pub(super) start_pane_stack: TemplateChild<gtk::Stack>,
+    /// The right side's panes, one shown.
+    #[template_child]
+    pub(super) end_pane_stack: TemplateChild<gtk::Stack>,
+    /// The panes beyond the template's two, and the tab each showed last.
+    pub(super) pane_pool: super::pane_pool::PanePool,
+    /// While a side shows another of its panes, whose keyboard moves
+    /// along without making that pane active.
+    pub(super) flipping_panes: Cell<bool>,
+    /// The row or tile of a folder view marked as having the keyboard
+    /// ([`super::input::KEYBOARD_IN_CLASS`]).
+    pub(super) keyboard_item: glib::WeakRef<gtk::Widget>,
     /// The two folder panes side by side.
     #[template_child]
     pub(super) pane_split: TemplateChild<gtk::Paned>,

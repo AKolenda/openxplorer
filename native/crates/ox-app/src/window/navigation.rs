@@ -16,15 +16,15 @@ use gtk::{gio, glib};
 use ox_core::location::{
     self, normalise_navigation, parent_location, ArchiveLocation, LocationError, VirtualPlace,
 };
-
 use ox_core::places::KnownFolder;
+use ox_core::search::SearchFacets;
 
 use crate::history::{LeftView, SearchStep};
 use crate::locations::{self, Page};
 
 use super::loading::LoadMode;
 use super::search_steps::ResultsView;
-use super::session::{Direction, PaneSide, TabId, TabPlacement, TabPosition};
+use super::session::{Direction, PaneSide, Tab, TabId, TabPlacement, TabPosition};
 use super::BrowserWindow;
 
 /// Where keyboard focus goes when a tab is shown.
@@ -479,6 +479,13 @@ impl BrowserWindow {
         let had_focus =
             focus == FocusOnShow::Restore && self.folder_panes().iter().any(|pane| pane.view_has_focus());
         self.imp().active_side.set(view.side);
+        // The pane that kept the tab's rows, if one did (pane_pool.rs), in
+        // the style the pane it replaces would have shown.
+        if let Some(hidden) = self.show_pane_of(id, view.side) {
+            if let Some(uri) = self.current_uri() {
+                self.sync_flipped_pane_style(self.folder_pane(), hidden, &view.store, &uri);
+            }
+        }
         // A pane that shows this tab at its location already keeps the
         // style it shows, as the pane beside does: the pane just left when
         // the other becomes active again, or the pane that stays when the
@@ -492,8 +499,16 @@ impl BrowserWindow {
         }
         self.change_model(|| {
             let model = self.folder_pane().model();
+            // A pane that showed another tab's items (pane_pool.rs) lets go
+            // of them first, so clearing its search does not list them again.
+            if !model.shows_store(&view.store) {
+                model.set_store(None::<&gio::ListStore>);
+            }
             self.clear_search_box_quietly();
             model.set_query("");
+            // A pane may come from a tab that searched with options
+            // (pane_pool.rs); a tab's own search comes back after.
+            model.set_facets(SearchFacets::default(), SearchFacets::default());
             model.set_store(Some(&view.store));
             model.select_uris(&view.selected);
         });
@@ -577,10 +592,20 @@ impl BrowserWindow {
     fn remove_tab(&self, id: TabId) {
         self.save_tab_view();
         self.forget_snapshot_tab(id);
-        let was_active = self.imp().session.borrow().is_active(id);
+        let (was_active, beside) = {
+            let session = self.imp().session.borrow();
+            let beside = session.tab(id).and_then(Tab::beside).map(|beside| beside.id);
+            (session.is_active(id), beside)
+        };
         self.imp().session.borrow_mut().remove(id);
+        let release = |window: &Self| {
+            for gone in std::iter::once(id).chain(beside) {
+                window.release_pane_of(gone);
+            }
+        };
         if !was_active {
             self.render_tabs();
+            release(self);
             return;
         }
         let next = self.imp().session.borrow().active_id();
@@ -588,6 +613,8 @@ impl BrowserWindow {
             Some(next) => self.show_tab(next),
             None => self.close(),
         }
+        // After the next tab is shown, in the pane that kept it if one did.
+        release(self);
     }
 
     /// Shows the tab next to the active one in `direction`, wrapping

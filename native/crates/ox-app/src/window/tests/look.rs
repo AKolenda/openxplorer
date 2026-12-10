@@ -726,13 +726,11 @@ fn a_selected_row_keeps_its_fill_and_outlines_only_while_the_list_has_the_keyboa
             "{theme}: the folder left is selected"
         );
         let position = test.position_of("Letters");
-        let view = test.window.folder_pane().view_widget();
-
         let row = row_at(&test, position);
         focus_row(&test, &row, false);
         assert!(
-            view.has_css_class(KEYBOARD_IN_CLASS),
-            "{theme}: the list has the keyboard"
+            row.has_css_class(KEYBOARD_IN_CLASS),
+            "{theme}: the focused row has the keyboard"
         );
         assert_row_paints(
             &row,
@@ -750,7 +748,7 @@ fn a_selected_row_keeps_its_fill_and_outlines_only_while_the_list_has_the_keyboa
         });
         wait_for_frames(&test.window, 2);
         assert!(
-            !view.has_css_class(KEYBOARD_IN_CLASS),
+            !row_at(&test, position).has_css_class(KEYBOARD_IN_CLASS),
             "{theme}: the list lost the keyboard"
         );
         assert_row_paints(
@@ -762,7 +760,7 @@ fn a_selected_row_keeps_its_fill_and_outlines_only_while_the_list_has_the_keyboa
         focus_out_of_the_list(&test);
         wait_for_frames(&test.window, 2);
         assert!(
-            !view.has_css_class(KEYBOARD_IN_CLASS),
+            !row_at(&test, position).has_css_class(KEYBOARD_IN_CLASS),
             "{theme}: the address bar has the keyboard"
         );
         assert_row_paints(

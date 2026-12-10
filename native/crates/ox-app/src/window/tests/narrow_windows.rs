@@ -184,7 +184,7 @@ fn in_a_900_pixel_window_name_gives_way_before_the_list_scrolls() {
     );
     test.activate("split-view", None);
     wait_for_frames(&test.window, 3);
-    for (index, pane) in test.window.folder_panes().iter().enumerate() {
+    for (index, pane) in test.window.panes_on_screen().iter().enumerate() {
         check(&format!("split pane {index}"), pane);
     }
 }
@@ -204,7 +204,7 @@ fn a_split_tab_beside_the_details_pane_at_1366_pixels_reaches_every_column() {
     test.activate("split-view", None);
     wait_for_frames(&test.window, 3);
     assert!(test.window.details_pane().is_visible(), "the pane is open");
-    let panes = test.window.folder_panes();
+    let panes = test.window.panes_on_screen();
     assert_eq!(panes.len(), 2, "split in two");
     for (index, pane) in panes.iter().enumerate() {
         let room = column_room(&test, pane);

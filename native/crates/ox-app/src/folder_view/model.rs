@@ -405,6 +405,15 @@ impl FolderModel {
         &self.tree
     }
 
+    /// Whether the model shows the items of `store` now.
+    pub(crate) fn shows_store(&self, store: &gio::ListStore) -> bool {
+        self.store
+            .borrow()
+            .as_ref()
+            .and_then(glib::WeakRef::upgrade)
+            .is_some_and(|shown| shown == *store)
+    }
+
     /// Shows another tab's items, with no folder expanded and, unless the
     /// store is the one shown, no group collapsed: Windows keeps groups
     /// collapsed only while the folder stays open.
