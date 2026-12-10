@@ -325,6 +325,7 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Show the Settings button in the command bar",
         "Show more in the status bar",
         "Mark items you can't change with a lock",
+        "Sort folder shortcuts with folders",
         // The app's own View, Sort and column titles' items, which Pure
         // Windows mode leaves out, and split view itself (SET-020).
         "Offer split view",
