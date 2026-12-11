@@ -155,10 +155,8 @@ fn the_mouse_side_buttons_step_through_history_unless_a_dialog_is_open() {
         .observe_controllers()
         .iter::<glib::Object>()
         .filter_map(Result::ok)
-        .filter_map(|controller| controller.downcast::<gtk::GestureClick>().ok())
-        .any(|gesture| {
-            gesture.button() == 0 && gesture.propagation_phase() == gtk::PropagationPhase::Capture
-        });
+        .filter_map(|controller| controller.downcast::<gtk::EventControllerLegacy>().ok())
+        .any(|controller| controller.propagation_phase() == gtk::PropagationPhase::Capture);
     assert!(listens_first, "the window hears every mouse button first");
     test.window.folder_pane().focus_view();
     test.window.show_result_dialog("Operation stopped", "Done.");
@@ -406,4 +404,102 @@ fn a_location_that_redirects_is_not_kept_as_its_own_history_step() {
     wait_until("forward to the folder", || {
         test.window.current_uri() == Some(fixture.uri())
     });
+}
+
+/// Pressing the mouse's Back side button over a folder row returns to the
+/// previous folder without leaving GTK's pointer target stuck on the
+/// removed row, so moving the pointer over the returned folder's items
+/// still lights them up on hover without needing an extra click.
+///
+/// parity: NAV-003
+#[gtk::test]
+fn mouse_back_over_a_folder_row_keeps_hover_working() {
+    use crate::test_support::harness::wait_for_frames;
+    use crate::test_support::pointer::{screen_point, Button, Pointer};
+
+    let fixture = Fixture::standard();
+    std::fs::create_dir(fixture.path("Documents/Letters")).expect("fixture subfolder");
+    let mut pointer = Pointer::connect();
+    let test = window_one_step_in(&fixture);
+    let view = test.window.folder_pane().input_widget();
+    let owners = test.window.folder_pane().owners();
+    let row_of = |position: u32| -> Option<gtk::Widget> {
+        let cell = owners.file_cell_at(position, &view)?;
+        let row = cell.parent()?.parent()?;
+        (cell.width() > 0 && row.width() > 0).then_some(row)
+    };
+    wait_until("the subfolder's row to be laid out", || row_of(0).is_some());
+    wait_for_frames(&test.window, 3);
+
+    let sub_row = row_of(0).expect("Letters row");
+    let sub_bounds = sub_row.compute_bounds(&view).expect("row bounds");
+    let sub_center = (
+        f64::from(sub_bounds.x() + sub_bounds.width() / 2.0),
+        f64::from(sub_bounds.y() + sub_bounds.height() / 2.0),
+    );
+    let (x, y) = screen_point(&mut pointer, &view, sub_center, (8, 8));
+    pointer.move_to(x, y);
+    wait_until("the subfolder row to light up on hover", || {
+        sub_row.state_flags().contains(gtk::StateFlags::PRELIGHT)
+    });
+
+    pointer.press(Button::Back);
+    pointer.release(Button::Back);
+    wait_until("mouse Back to return to the parent folder", || {
+        test.window.current_uri() == Some(fixture.uri())
+    });
+    test.wait_for_listing("the folder before");
+    wait_until("the parent folder's rows to be laid out", || {
+        row_of(0).is_some() && row_of(1).is_some()
+    });
+    wait_for_frames(&test.window, 3);
+
+    let target_row = row_of(1).expect("second row in parent folder");
+    let target_bounds = target_row.compute_bounds(&view).expect("target row bounds");
+    let target_center = (
+        f64::from(target_bounds.x() + target_bounds.width() / 2.0),
+        f64::from(target_bounds.y() + target_bounds.height() / 2.0),
+    );
+    let (tx, ty) = screen_point(&mut pointer, &view, target_center, (8, 8));
+    pointer.move_to(tx, ty);
+    wait_until("hovering a row after mouse Back to light it up", || {
+        target_row.state_flags().contains(gtk::StateFlags::PRELIGHT)
+    });
+
+    // At the start of history, releasing Back must not close the command
+    // palette by emitting a transient focus-loss notification.
+    test.window.open_command_palette();
+    wait_until("the command palette to open", || {
+        test.window.command_palette().is_open()
+    });
+    pointer.press(Button::Back);
+    pointer.release(Button::Back);
+    wait_for_frames(&test.window, 2);
+    assert!(
+        test.window.command_palette().is_open(),
+        "releasing mouse Back at the start of history keeps the command palette open"
+    );
+    test.window.close_command_palette(false);
+
+    // Pressing mouse Back while an in-window dialog is open must not arm
+    // navigation when the dialog closes before the button is released.
+    test.window
+        .navigate(&fixture.uri_of("Documents"))
+        .expect("Documents");
+    test.wait_for_listing("Documents");
+    test.window.show_result_dialog("Operation stopped", "Done.");
+    wait_until("the dialog", || test.window.dialog_layer().shown().is_some());
+    pointer.press(Button::Back);
+    let dialog = test.window.dialog_layer().shown().expect("the dialog is open");
+    dialog.close();
+    wait_until("the dialog to close", || {
+        test.window.dialog_layer().shown().is_none()
+    });
+    pointer.release(Button::Back);
+    wait_for_frames(&test.window, 2);
+    assert_eq!(
+        test.window.current_uri(),
+        Some(fixture.uri_of("Documents")),
+        "a Back press that started while a dialog was open does not navigate on release"
+    );
 }
