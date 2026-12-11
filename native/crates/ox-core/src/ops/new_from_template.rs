@@ -400,7 +400,7 @@ fn write_private_stage(
     // Only a `file://` stage is on this computer. A share GIO mounts also
     // has a path, below its FUSE mount, where setting a mode is refused
     // ("The request is not supported"), so it is written through GIO.
-    if let Some(path) = stage.path().filter(|_| stage.has_uri_scheme("file")) {
+    if let Some(path) = stage.has_uri_scheme("file").then(|| stage.path()).flatten() {
         return write_local_stage(stage, &path, contents, context, staged);
     }
     let cancellable = Some(context.cancellable());
