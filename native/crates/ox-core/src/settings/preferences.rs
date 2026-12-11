@@ -1720,6 +1720,14 @@ impl Preferences {
     fn own_place_style(&self, place: &str) -> ViewProperties {
         let mut style = self.view_for(place);
         let Some((saved, _)) = super::view_properties::saved_style_for(&self.folder_views, place) else {
+            // 最近文件和最近位置保留用户常规视图模式，默认按使用时间倒序排列（最新使用的在前）。
+            if matches!(place, location::RECENT_URI | location::RECENT_LOCATIONS_URI) {
+                style.set_grouping(GroupBy::None);
+                "accessed".clone_into(&mut style.sort);
+                style.descending = true;
+                style.folders_first = false;
+                return style;
+            }
             NETWORK_MODE.clone_into(&mut style.mode);
             style.set_grouping(GroupBy::Type);
             // Windows 11 sorts This PC by type, drives before locations.
@@ -1769,13 +1777,18 @@ impl Preferences {
 /// The view Network and This PC start in: Windows 11's Tiles.
 const NETWORK_MODE: &str = "tiles";
 
-/// The place among Network and This PC that `uri` is, if it is one: the
+/// The place among Network, This PC, Recent files and Recent locations that `uri` is, if it is one: the
 /// places that keep a style of their own whether or not each folder does,
 /// as Windows 11 keeps theirs.
 pub fn own_style_place(uri: &str) -> Option<&'static str> {
-    [location::NETWORK_URI, location::PC_URI]
-        .into_iter()
-        .find(|place| location::same_location(uri, place))
+    [
+        location::NETWORK_URI,
+        location::PC_URI,
+        location::RECENT_URI,
+        location::RECENT_LOCATIONS_URI,
+    ]
+    .into_iter()
+    .find(|place| location::same_location(uri, place))
 }
 
 /// A partial preferences change; `None` leaves a preference unchanged and

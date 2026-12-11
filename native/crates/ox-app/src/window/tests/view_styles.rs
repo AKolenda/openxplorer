@@ -1194,3 +1194,62 @@ fn a_documents_thumbnail_carries_its_type_badge_and_a_pictures_does_not() {
         cell("Report").is_some_and(|cell| cell.shows_custom_icon() && cell.shown_type_badge().is_none())
     });
 }
+
+/// 即使未开启“每个文件夹单独保存视图”，打开最近文件也会按使用时间倒序排列，
+/// 返回普通文件夹时恢复常规文件名升序，不会把最近视图的排序带回普通目录；
+/// 在最近视图中手动切换排序也会被单独记住，不影响普通目录。
+///
+/// parity: VIEW-020, SIDE-026
+#[gtk::test]
+fn navigating_from_recent_to_a_folder_restores_normal_sort() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    change_preferences(
+        &test,
+        &PreferencesUpdate {
+            per_folder_views: Some(false),
+            ..PreferencesUpdate::default()
+        },
+    );
+    wait_until("one view for every folder", || {
+        !test.context.settings_data().preferences.per_folder_views
+    });
+    assert_eq!(test.action_state("sort").as_deref(), Some("name"));
+    assert_eq!(test.action_state("direction").as_deref(), Some("ascending"));
+
+    test.activate("go-to", Some(ox_core::location::RECENT_URI));
+    wait_until("Recent files with accessed descending", || {
+        test.window.current_uri().as_deref() == Some(ox_core::location::RECENT_URI)
+            && !test.window.is_loading()
+            && test.action_state("sort").as_deref() == Some("accessed")
+            && test.action_state("direction").as_deref() == Some("descending")
+    });
+
+    test.window.navigate(&fixture.uri()).expect("back to folder");
+    test.wait_for_listing("the folder again");
+    assert_eq!(test.action_state("sort").as_deref(), Some("name"));
+    assert_eq!(test.action_state("direction").as_deref(), Some("ascending"));
+
+    // 在最近文件中手动改回按名称升序后，仅影响最近文件本身。
+    test.activate("go-to", Some(ox_core::location::RECENT_URI));
+    wait_until("Recent files again", || {
+        test.window.current_uri().as_deref() == Some(ox_core::location::RECENT_URI)
+            && !test.window.is_loading()
+    });
+    test.activate("sort", Some("name"));
+    test.activate("direction", Some("ascending"));
+    wait_until("Recent files custom sort saved", || {
+        let saved = test
+            .context
+            .settings_data()
+            .preferences
+            .view_in(ox_core::location::RECENT_URI, None);
+        saved.sort == "name" && !saved.descending
+    });
+    let normal = test
+        .context
+        .settings_data()
+        .preferences
+        .view_in(&fixture.uri(), None);
+    assert_eq!((normal.sort.as_str(), normal.descending), ("name", false));
+}

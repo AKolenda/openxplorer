@@ -1096,3 +1096,49 @@ fn the_details_pane_width_persists_within_bounds_and_clears() {
     preferences.apply(&reset);
     assert_eq!(preferences.details_pane_width, None);
 }
+
+/// 最近文件和最近位置即使在全局共享视图模式下也保持独立样式，默认按访问时间倒序且不分组、不文件夹优先；
+/// 视图模式仍沿用用户的常规设置，手动切换排序后仅保存于该位置本身，不污染普通文件夹。
+#[test]
+fn recent_places_default_to_accessed_descending_even_with_shared_view() {
+    let root = temporary_folder();
+    let mut store = Settings::open(root.path());
+    store
+        .update_preferences(&PreferencesUpdate {
+            per_folder_views: Some(false),
+            view: Some(View::Grid),
+            view_defaults: Some(ViewProperties {
+                mode: "icons".to_owned(),
+                sort: "name".to_owned(),
+                descending: false,
+                folders_first: true,
+                ..ViewProperties::default()
+            }),
+            ..PreferencesUpdate::default()
+        })
+        .unwrap();
+
+    for place in [crate::location::RECENT_URI, crate::location::RECENT_LOCATIONS_URI] {
+        let style = store.snapshot().preferences.view_in(place, None);
+        assert_eq!(style.mode, "icons", "{place}");
+        assert_eq!(style.grouping(), GroupBy::None, "{place}");
+        assert_eq!(style.sort, "accessed", "{place}");
+        assert!(style.descending, "{place}");
+        assert!(!style.folders_first, "{place}");
+    }
+
+    let mut custom = store
+        .snapshot()
+        .preferences
+        .view_in(crate::location::RECENT_URI, None);
+    custom.sort = "name".to_owned();
+    custom.descending = false;
+    let saved = store
+        .remember_view(crate::location::RECENT_URI, custom, ViewScope::Folder)
+        .unwrap();
+    let recent = saved.view_in(crate::location::RECENT_URI, None);
+    assert_eq!((recent.sort.as_str(), recent.descending), ("name", false));
+    let folder = saved.view_in("file:///home/someone/Projects", None);
+    assert_eq!((folder.sort.as_str(), folder.descending), ("name", false));
+    assert!(folder.folders_first);
+}
