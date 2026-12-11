@@ -850,3 +850,57 @@ fn sorting_folder_shortcuts_with_folders_follows_the_setting() {
         test.names() == ["Zebra", "alpha.txt", "beta-link"]
     });
 }
+
+/// Sorting descending places files before folders (each sorted descending),
+/// while sorting ascending keeps folders before files, matching Windows 11
+/// File Explorer.
+#[gtk::test]
+fn descending_sort_puts_files_before_folders_like_windows() {
+    let fixture = Fixture::empty();
+    let old_folder = fixture.path("01 - Accounts");
+    let new_folder = fixture.path("03 - Year End");
+    std::fs::create_dir(&old_folder).expect("old folder");
+    std::fs::create_dir(&new_folder).expect("new folder");
+    fixture.write("old.txt");
+    fixture.write("new.txt");
+
+    let set_mtime = |path: &std::path::Path, seconds: u64| {
+        let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+        let file = std::fs::File::open(path).expect("open item for mtime");
+        file.set_modified(time).expect("set mtime");
+    };
+    set_mtime(&old_folder, 1_700_000_100);
+    set_mtime(&fixture.path("old.txt"), 1_700_000_200);
+    set_mtime(&fixture.path("new.txt"), 1_700_000_300);
+    set_mtime(&new_folder, 1_700_000_400);
+
+    let test = TestWindow::open(&fixture.uri());
+    assert_eq!(
+        test.names(),
+        ["01 - Accounts", "03 - Year End", "new.txt", "old.txt"],
+        "Name ascending puts folders first"
+    );
+
+    // Date modified descending: files newest-first at top, folders newest-first at bottom.
+    test.activate("sort", Some("modified"));
+    test.activate("direction", Some("descending"));
+    assert_eq!(
+        test.names(),
+        ["new.txt", "old.txt", "03 - Year End", "01 - Accounts"]
+    );
+
+    // Date modified ascending: folders oldest-first at top, files oldest-first at bottom.
+    test.activate("direction", Some("ascending"));
+    assert_eq!(
+        test.names(),
+        ["01 - Accounts", "03 - Year End", "old.txt", "new.txt"]
+    );
+
+    // Name descending: files Z-A at top, folders Z-A at bottom.
+    test.activate("sort", Some("name"));
+    test.activate("direction", Some("descending"));
+    assert_eq!(
+        test.names(),
+        ["old.txt", "new.txt", "03 - Year End", "01 - Accounts"]
+    );
+}
