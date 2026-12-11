@@ -23,9 +23,10 @@ use crate::test_support::harness::{
     ThemeGuard,
 };
 use crate::window::menu_popover::{MenuEntry, MenuPopover, MenuStyle};
+use crate::window::place_menus::PlaceMenu;
 use crate::window::sidebar::entries::{RowLevel, RowTarget, Section, SidebarEntry};
 use crate::window::sidebar::SidebarDropSpot;
-use crate::window::{gestures, WindowAction};
+use crate::window::{gestures, landing, WindowAction};
 
 /// The sidebar row labelled `label`.
 pub(super) fn row_named(test: &TestWindow, label: &str) -> gtk::ListBoxRow {
@@ -1147,4 +1148,147 @@ fn the_recycle_bin_menu_is_as_wide_as_its_longest_row() {
         "{:?} is cut off in a menu {menu_width} pixels wide",
         hide_section.label()
     );
+}
+
+#[gtk::test]
+fn connected_network_row_shows_capacity_bar_when_enabled_and_disconnected_does_not() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    wait_for_frames(&test.window, 3);
+    let sidebar = test.window.sidebar();
+    sidebar.set_capacity_bars(true);
+
+    let mount_entry = SidebarEntry {
+        section: Section::ThisPc,
+        level: RowLevel::Child,
+        label: "Mounted Share".into(),
+        icon: Art::SHARE,
+        target: RowTarget::Location(fixture.uri()),
+        tooltip: fixture.root().to_string_lossy().into_owned(),
+        pinned: false,
+        menu: Some(PlaceMenu::Network(ox_core::places::NetworkLocation {
+            uri: fixture.uri(),
+            label: "Mounted Share".into(),
+            is_saved: false,
+            is_connected: true,
+            kind: ox_core::places::NetworkKind::Mount,
+        })),
+        eject: None,
+        expander: None,
+    };
+    let disconnected_entry = SidebarEntry {
+        section: Section::ThisPc,
+        level: RowLevel::Child,
+        label: "Offline Share".into(),
+        icon: Art::SHARE,
+        target: RowTarget::Location("smb://example.invalid/offline".into()),
+        tooltip: "\\\\example.invalid\\offline".into(),
+        pinned: false,
+        menu: Some(PlaceMenu::Network(ox_core::places::NetworkLocation {
+            uri: "smb://example.invalid/offline".into(),
+            label: "Offline Share".into(),
+            is_saved: true,
+            is_connected: false,
+            kind: ox_core::places::NetworkKind::Share,
+        })),
+        eject: None,
+        expander: None,
+    };
+    sidebar.set_entries(vec![mount_entry, disconnected_entry]);
+
+    wait_until("Mounted Share 的容量条", || {
+        let bars = descendants::<gtk::ProgressBar>(&row_named(&test, "Mounted Share"));
+        bars.iter().any(|bar| bar.has_css_class("capacity"))
+    });
+    wait_for_frames(&test.window, 2);
+    let offline_bars = descendants::<gtk::ProgressBar>(&row_named(&test, "Offline Share"));
+    assert!(
+        offline_bars.is_empty(),
+        "未连接的共享不应显示容量条: {offline_bars:?}"
+    );
+}
+
+#[gtk::test]
+fn fstab_mount_appears_once_in_sidebar_and_under_network_locations_on_this_pc() {
+    use ox_core::places::StableMount;
+
+    let fixture = Fixture::standard();
+    let mount_dir = fixture.path("nas-mount");
+    fs::create_dir(&mount_dir).expect("mount dir");
+    let mount_uri = ox_core::location::file_uri(&mount_dir);
+
+    let test = TestWindow::open(Page::ThisPc.uri());
+    // 等启动时的卷监视器与初始 mountinfo 刷新完成，避免后台回调覆盖测试注入的挂载状态。
+    wait_until("volume monitor ready", || {
+        crate::volume_monitor::ready().is_some()
+    });
+    wait_for_frames(&test.window, 3);
+
+    // 模拟 GIO 卷监视器同时暴露该 fstab 挂载，以及后台读取到的 stable_mounts。
+    test.window.imp().volumes.replace(vec![crate::volumes::VolumeRow {
+        label: "nas-mount".into(),
+        kind: crate::volumes::VolumeKind::Drive,
+        state: crate::volumes::VolumeState::Mounted {
+            uri: mount_uri.clone(),
+            controls: crate::volumes::MountControls::UNMOUNTABLE,
+        },
+    }]);
+    test.context.network().replace_stable_mounts(vec![StableMount {
+        path: mount_dir,
+        label: String::new(),
+        filesystem: "cifs".into(),
+    }]);
+    test.window.render_places();
+
+    wait_until("fstab 挂载在侧边栏和此电脑显示", || {
+        let labels = test.window.sidebar().labels();
+        labels.iter().filter(|l| l.as_str() == "nas-mount").count() == 1
+    });
+
+    // 侧边栏只出现一次且带弹出按钮和容量条。
+    let sidebar_rows = test.window.sidebar().entries_for_tests();
+    let nas_entries: Vec<_> = sidebar_rows
+        .iter()
+        .filter(|entry| entry.label == "nas-mount")
+        .collect();
+    assert_eq!(nas_entries.len(), 1);
+    assert!(nas_entries[0].eject.is_some());
+    assert!(matches!(nas_entries[0].icon, Art::Network(_)));
+    wait_until("侧边栏 fstab 行容量条", || {
+        descendants::<gtk::ProgressBar>(&row_named(&test, "nas-mount"))
+            .iter()
+            .any(|bar| bar.has_css_class("capacity"))
+    });
+
+    // 此电脑“网络位置”分组包含它，而“设备和驱动器”不包含它。
+    let landing = test.window.folder_pane().landing();
+    assert_eq!(
+        landing::section_titles(landing),
+        ["Devices and drives", "Network locations"]
+    );
+    let groups = landing::tile_groups(landing);
+    assert_eq!(groups.len(), 2);
+    let drive_names: Vec<_> = groups[0]
+        .1
+        .iter()
+        .map(|tile| tile.widget_name().to_string())
+        .collect();
+    let network_names: Vec<_> = groups[1]
+        .1
+        .iter()
+        .map(|tile| tile.widget_name().to_string())
+        .collect();
+    assert!(!drive_names.contains(&mount_uri), "{drive_names:?}");
+    assert!(network_names.contains(&mount_uri), "{network_names:?}");
+    wait_until("此电脑网络磁贴容量条", || {
+        descendants::<gtk::ProgressBar>(&groups[1].1[0])
+            .iter()
+            .any(|bar| bar.has_css_class("capacity"))
+    });
+
+    // 右键菜单包含“Disconnect”。
+    let menu = test.window.sidebar().right_click_row("nas-mount");
+    let labels = menu.row_labels();
+    menu.popdown();
+    assert!(labels.contains(&"Disconnect".to_owned()), "{labels:?}");
 }

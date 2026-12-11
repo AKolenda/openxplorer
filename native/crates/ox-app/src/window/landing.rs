@@ -37,7 +37,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use ox_core::format;
 use ox_core::location::{is_smb_location, split_location, LocationContext};
-use ox_core::places::{NetworkKind, SavedShare};
+use ox_core::places::{NetworkKind, NetworkLocation, SavedShare};
 
 use super::this_pc_views::{self, CapacitySlot, DriveFacts, GroupKey, Shape, ThisPcLayout, TileParts};
 use crate::icons::{self, Art, ArtImage, Connection, Icon};
@@ -365,6 +365,55 @@ fn local_disk() -> VolumeRow {
     }
 }
 
+/// 网络位置磁贴的描述参数，供共享磁贴与 fstab 挂载磁贴复用同一套视图构造逻辑。
+struct NetworkTile<'a> {
+    art: Art,
+    name: String,
+    uri: &'a str,
+    is_connected: bool,
+    filesystem: String,
+    menu: PlaceMenu,
+}
+
+fn network_tile(spec: NetworkTile<'_>, locations: &LocationContext, shape: Shape, order: usize) -> Tile {
+    let art = ArtImage::new(spec.art, shape.icon_pixels());
+    let kind = ox_core::i18n::gettext("Network Drive");
+    let TileParts {
+        child,
+        lines,
+        capacity,
+    } = this_pc_views::tile(art.upcast_ref(), &spec.name, &kind, spec.uri, shape);
+    child.set_tooltip_text(Some(&locations.display_location(spec.uri)));
+    // Measuring never mounts: only a share that is mounted is asked.
+    let measure = spec.is_connected.then(|| (spec.uri.to_owned(), capacity));
+    if !spec.is_connected && shows_notes(shape) {
+        lines.append(&label(
+            ox_core::i18n::gettext_static("Connect on open"),
+            "card-sub",
+        ));
+    }
+    gestures::open_folder_on_middle_click(&child, spec.uri);
+    Tile {
+        child,
+        open: Opening {
+            action: WindowAction::GoTo,
+            target: spec.uri.to_owned(),
+        },
+        menu: spec.menu,
+        properties: spec.is_connected.then(|| spec.uri.to_owned()),
+        facts: DriveFacts {
+            order,
+            name: spec.name,
+            kind,
+            network: true,
+            filesystem: spec.filesystem,
+            location: locations.display_location(spec.uri),
+            capacity: spec.is_connected.then(|| measured(spec.uri)).flatten(),
+        },
+        measure,
+    }
+}
+
 /// A saved share's tile, as Windows 11 draws a mapped drive in This PC:
 /// its name with its server and letter, and, while it is connected, how
 /// full it is, else that it connects on open. Its address is its tooltip.
@@ -378,46 +427,50 @@ fn share_tile(
     order: usize,
 ) -> Tile {
     let uri = &share.bookmark.uri;
-    let art = ArtImage::new(saved_share_art(share), shape.icon_pixels());
     let name = share_card_name(places.shown_label(&share.bookmark.label), uri);
-    let kind = ox_core::i18n::gettext("Network Drive");
-    let TileParts {
-        child,
-        lines,
-        capacity,
-    } = this_pc_views::tile(art.upcast_ref(), &name, &kind, uri, shape);
-    child.set_tooltip_text(Some(&locations.display_location(uri)));
-    // Measuring never mounts: only a share that is mounted is asked.
-    let measure = share.is_connected.then(|| (uri.clone(), capacity));
-    if !share.is_connected && shows_notes(shape) {
-        lines.append(&label(
-            ox_core::i18n::gettext_static("Connect on open"),
-            "card-sub",
-        ));
-    }
-    gestures::open_folder_on_middle_click(&child, uri);
-    Tile {
-        child,
-        open: Opening {
-            action: WindowAction::GoTo,
-            target: uri.clone(),
-        },
-        menu: PlaceMenu::SavedShare {
-            uri: uri.clone(),
-            mount: None,
-        },
-        properties: share.is_connected.then(|| uri.clone()),
-        facts: DriveFacts {
-            order,
+    network_tile(
+        NetworkTile {
+            art: saved_share_art(share),
             name,
-            kind,
-            network: true,
+            uri,
+            is_connected: share.is_connected,
             filesystem: String::new(),
-            location: locations.display_location(uri),
-            capacity: share.is_connected.then(|| measured(uri)).flatten(),
+            menu: PlaceMenu::SavedShare {
+                uri: uri.clone(),
+                mount: None,
+            },
         },
-        measure,
-    }
+        locations,
+        shape,
+        order,
+    )
+}
+
+/// 内核挂载的 fstab 网络共享磁贴，归入“此电脑”的“网络位置”分组并显示容量条。
+fn mount_tile(
+    location: &NetworkLocation,
+    places: &Places,
+    locations: &LocationContext,
+    shape: Shape,
+    order: usize,
+) -> Tile {
+    let name = places.shown_label(&location.label).to_owned();
+    let filesystem = crate::properties::drive_kind_and_filesystem(&location.uri)
+        .filter(|(kind, _)| kind == &ox_core::i18n::gettext("Network Drive"))
+        .map_or_else(String::new, |(_, fs)| fs);
+    network_tile(
+        NetworkTile {
+            art: Art::for_network_row(location),
+            name,
+            uri: &location.uri,
+            is_connected: location.is_connected,
+            filesystem,
+            menu: PlaceMenu::Network(location.clone()),
+        },
+        locations,
+        shape,
+        order,
+    )
 }
 
 /// A saved share's art: the share, or the drive its label maps it to, on
@@ -1364,12 +1417,28 @@ fn this_pc(
         .map(|(order, row)| drive_tile(&row, shape, order))
         .collect();
     let first_share = drive_tiles.len();
-    let share_tiles: Vec<Tile> = places
+    let mut share_tiles: Vec<Tile> = places
         .saved_shares
         .iter()
         .enumerate()
         .map(|(order, share)| share_tile(share, places, locations, shape, first_share + order))
         .collect();
+    let first_mount = first_share + share_tiles.len();
+    // fstab 挂载已从 places.drives 中移出，因此在“网络位置”分组补回，避免重复且保留容量与菜单。
+    let mount_tiles: Vec<Tile> = places
+        .network
+        .iter()
+        .filter(|location| {
+            location.kind == NetworkKind::Mount
+                && !places
+                    .saved_shares
+                    .iter()
+                    .any(|share| ox_core::location::same_location(&share.bookmark.uri, &location.uri))
+        })
+        .enumerate()
+        .map(|(order, location)| mount_tile(location, places, locations, shape, first_mount + order))
+        .collect();
+    share_tiles.extend(mount_tiles);
     if let Shape::Details(_, scale) = shape {
         page.append(&this_pc_views::details_titles(layout, scale));
     }

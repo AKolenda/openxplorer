@@ -642,3 +642,32 @@ fn a_drive_offers_analyze_disk_usage_while_settings_offer_it() {
             .any(|label| label == "Analyze disk usage…"));
     }
 }
+
+#[test]
+fn fstab_network_mount_menu_offers_disconnect_when_unmountable() {
+    let mount = PlaceMenu::Network(NetworkLocation {
+        uri: "file:///mnt/nas".into(),
+        label: "nas".into(),
+        is_saved: false,
+        is_connected: true,
+        kind: NetworkKind::Mount,
+    });
+    let label = |entry: &MenuEntry| match entry {
+        MenuEntry::Item(item) => item.label.clone(),
+        MenuEntry::Divider => "-".to_owned(),
+    };
+    let unmountable = PlaceFacts {
+        can_unmount: true,
+        ..PlaceFacts::default()
+    };
+    let with_disconnect: Vec<String> = mount.entries(unmountable).iter().map(label).collect();
+    assert!(
+        with_disconnect.contains(&"Disconnect".to_owned()),
+        "{with_disconnect:?}"
+    );
+    let without_disconnect: Vec<String> = mount.entries(PlaceFacts::default()).iter().map(label).collect();
+    assert!(
+        !without_disconnect.contains(&"Disconnect".to_owned()),
+        "{without_disconnect:?}"
+    );
+}

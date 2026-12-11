@@ -396,8 +396,17 @@ fn network_state(location: &NetworkLocation) -> &'static str {
 
 /// The row of a saved or mapped network location, under This PC as
 /// Windows lists mapped drives.
-fn network_entry(location: &NetworkLocation, locations: &LocationContext) -> SidebarEntry {
+fn network_entry(
+    location: &NetworkLocation,
+    locations: &LocationContext,
+    controls: Option<MountControls>,
+) -> SidebarEntry {
     let address = locations.display_location(&location.uri);
+    // fstab 挂载或已连接的网络位置在卷监视器允许卸载时同样保留弹出按钮。
+    let eject = (location.is_connected || location.kind == ox_core::places::NetworkKind::Mount)
+        .then_some(controls)
+        .flatten()
+        .and_then(|controls| EjectButton::for_drive(&location.uri, VolumeKind::Drive, controls));
     SidebarEntry {
         section: Section::ThisPc,
         level: RowLevel::Child,
@@ -407,7 +416,7 @@ fn network_entry(location: &NetworkLocation, locations: &LocationContext) -> Sid
         tooltip: format!("{address} · {}", network_state(location)),
         pinned: false,
         menu: Some(PlaceMenu::Network(location.clone())),
-        eject: None,
+        eject,
         expander: None,
     }
 }
@@ -442,12 +451,22 @@ fn computer_entry(node: &ComputerNode, locations: &LocationContext) -> SidebarEn
 
 /// A row inside an expanded computer: a share, a service, or a location
 /// mounted or browsed on it, which keeps its network location's menu.
-fn computer_child_entry(child: &ComputerChild, locations: &LocationContext) -> SidebarEntry {
+fn computer_child_entry(
+    child: &ComputerChild,
+    locations: &LocationContext,
+    controls: Option<MountControls>,
+) -> SidebarEntry {
     let address = locations.display_location(&child.uri);
     let tooltip = match &child.location {
         Some(location) => format!("{address} · {}", network_state(location)),
         None => address,
     };
+    let eject = child
+        .location
+        .as_ref()
+        .filter(|location| location.is_connected || location.kind == ox_core::places::NetworkKind::Mount)
+        .and(controls)
+        .and_then(|controls| EjectButton::for_drive(&child.uri, VolumeKind::Drive, controls));
     SidebarEntry {
         section: Section::Network,
         level: RowLevel::Grandchild,
@@ -457,7 +476,7 @@ fn computer_child_entry(child: &ComputerChild, locations: &LocationContext) -> S
         tooltip,
         pinned: false,
         menu: child.location.clone().map(PlaceMenu::Network),
-        eject: None,
+        eject,
         expander: None,
     }
 }
@@ -578,12 +597,12 @@ pub(in crate::window) fn sidebar_entries(
         .network
         .iter()
         .filter(|location| is_this_pc_location(location))
-        .map(|row| network_entry(row, locations));
+        .map(|row| network_entry(row, locations, places.controls_for(&row.uri)));
     let network_rows = computers.iter().flat_map(|node| {
         std::iter::once(computer_entry(node, locations)).chain(
             node.children
                 .iter()
-                .map(|child| computer_child_entry(child, locations)),
+                .map(|child| computer_child_entry(child, locations, places.controls_for(&child.uri))),
         )
     });
     let section = if more_items {
@@ -1054,7 +1073,7 @@ mod tests {
             ..saved.clone()
         };
         let locations = LocationContext::default();
-        let tooltip_of = |location: &NetworkLocation| network_entry(location, &locations).tooltip;
+        let tooltip_of = |location: &NetworkLocation| network_entry(location, &locations, None).tooltip;
         assert_eq!(tooltip_of(&connected), "\\\\nas\\media · Connected");
         assert_eq!(tooltip_of(&saved), "\\\\nas\\media · Saved · connect on open");
         assert_eq!(tooltip_of(&visited), "\\\\nas\\media · Opened this session");
@@ -1114,6 +1133,48 @@ mod tests {
             mount.section,
             Section::ThisPc,
             "a share the kernel mounted at a folder is listed under This PC, as a mapped drive is"
+        );
+    }
+
+    #[test]
+    fn fstab_cifs_mount_appears_once_under_this_pc_with_network_icon_and_eject() {
+        let volumes = [VolumeRow {
+            label: "nas".into(),
+            kind: VolumeKind::Drive,
+            state: VolumeState::Mounted {
+                uri: "file:///mnt/nas".into(),
+                controls: MountControls::UNMOUNTABLE,
+            },
+        }];
+        let cifs_mount = StableMount {
+            path: PathBuf::from("/mnt/nas"),
+            label: String::new(),
+            filesystem: "cifs".into(),
+        };
+        let places = compose(PlaceSources {
+            settings: &SettingsData::default(),
+            known_folders: &[],
+            volumes: &volumes,
+            stable_mounts: &[cifs_mount],
+            visited_network: &[],
+        });
+
+        let entries = sidebar_entries(&places, &[], &[], &LocationContext::default(), false, true);
+        let nas_rows: Vec<&SidebarEntry> = entries
+            .iter()
+            .filter(|entry| entry.target == RowTarget::Location("file:///mnt/nas".into()))
+            .collect();
+        assert_eq!(nas_rows.len(), 1, "fstab 挂载在侧边栏只应出现一次: {nas_rows:?}");
+        let nas = nas_rows[0];
+        assert_eq!(nas.section, Section::ThisPc);
+        assert!(matches!(nas.icon, Art::Network(_)));
+        assert_eq!(
+            nas.eject,
+            Some(EjectButton {
+                removal: Removal::Disconnect,
+                uri: "file:///mnt/nas".into(),
+                label: "Disconnect",
+            })
         );
     }
 }
