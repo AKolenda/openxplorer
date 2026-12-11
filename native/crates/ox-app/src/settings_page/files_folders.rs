@@ -335,14 +335,18 @@ const HOW_SIZES_ARE_COUNTED: RowText = RowText {
 
 /// The two paragraphs of the Python "Folder sizes" section.
 const FOLDER_SIZES_HELP: [&str; 2] = [
-    "Right-click a folder → Calculate folder size. Scans run on demand, outside the browsing worker \
-     pool. Size is the logical file bytes; Size on disk is the space the files take, which on \
-     ZFS is the compressed space. Neither is snapshot usage. Results are kept only for this \
-     window session. Recalculate to pick up later changes.",
-    "Scans include hidden files, but skip links, nested filesystem mounts and snapshot \
-     collections. Each folder is limited to 1 million entries or 5 minutes between I/O calls. \
-     Inaccessible or excluded entries produce a partial total. Cancel stops the active scan and \
-     any queued folders.",
+    crate::i18n::message_id(
+        "Right-click a folder → Calculate folder size. Scans run on demand, outside the browsing worker \
+         pool. Size is the logical file bytes; Size on disk is the space the files take, which on \
+         ZFS is the compressed space. Neither is snapshot usage. Results are kept only for this \
+         window session. Recalculate to pick up later changes.",
+    ),
+    crate::i18n::message_id(
+        "Scans include hidden files, but skip links, nested filesystem mounts and snapshot \
+         collections. Each folder is limited to 1 million entries or 5 minutes between I/O calls. \
+         Inaccessible or excluded entries produce a partial total. Cancel stops the active scan and \
+         any queued folders.",
+    ),
 ];
 
 /// How a switch reads and changes one of the folder views' options.
@@ -810,11 +814,11 @@ fn add_folder_size_rows(page: &SettingsPage, group: &SettingsGroup) {
 pub(super) fn build_folder_sizes() -> SettingsSection {
     let sizes = SettingsSection::new(
         &ox_core::i18n::gettext("Folder sizes"),
-        "How Calculate folder size counts a folder, and what it leaves out.",
+        ox_core::i18n::gettext_static("How Calculate folder size counts a folder, and what it leaves out."),
         PageKind::Subpage,
     );
     for paragraph in FOLDER_SIZES_HELP {
-        sizes.append_text(&parts::paragraph(paragraph));
+        sizes.append_text(&parts::paragraph(ox_core::i18n::gettext_static(paragraph)));
     }
     sizes
 }

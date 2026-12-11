@@ -220,9 +220,11 @@ impl UpdateState {
                 needs_restart,
             } => {
                 let recovery = if *needs_restart {
-                    " Some application files changed. Restart OpenXplorer before continuing."
+                    ox_core::i18n::gettext_static(
+                        " Some application files changed. Restart OpenXplorer before continuing.",
+                    )
                 } else {
-                    " Check again to retry."
+                    ox_core::i18n::gettext_static(" Check again to retry.")
                 };
                 ox_core::i18n::format_message(
                     "Update installation did not complete. {reason}{recovery}",

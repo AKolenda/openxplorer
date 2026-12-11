@@ -162,7 +162,10 @@ impl ExtractionStaging {
 /// When the kernel's random source cannot be read.
 fn staging_name() -> Result<String, ArchiveError> {
     let digits = random_hex(NAME_BYTES).map_err(|error| {
-        TransferError::failed(format!("Could not reserve a private staging name. {error}"))
+        TransferError::failed(crate::i18n::format_message(
+            "Could not reserve a private staging name. {error}",
+            &[("error", &error.to_string())],
+        ))
     })?;
     Ok(format!("{STAGING_PREFIX}{digits}{STAGING_SUFFIX}"))
 }

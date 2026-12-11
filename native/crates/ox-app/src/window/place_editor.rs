@@ -69,12 +69,12 @@ impl BrowserWindow {
             Some(_) => (
                 ox_core::i18n::gettext_static(EDIT_TITLE),
                 ox_core::i18n::gettext_static(EDIT_MESSAGE),
-                "Save",
+                ox_core::i18n::gettext_static("Save"),
             ),
             None => (
                 ox_core::i18n::gettext_static(ADD_TITLE),
                 ox_core::i18n::gettext_static(ADD_MESSAGE),
-                "Add",
+                ox_core::i18n::gettext_static("Add"),
             ),
         };
         let dialog = Dialog::new(self, title, message);

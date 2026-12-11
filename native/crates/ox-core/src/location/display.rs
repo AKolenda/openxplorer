@@ -25,10 +25,10 @@ use super::virtual_place::{VirtualFolder, VirtualPlace};
 use super::{location_kind, ArchiveLocation, Crumb};
 
 /// Name of a device whose mount is not known.
-const UNKNOWN_DEVICE: &str = "Connected device";
+const UNKNOWN_DEVICE: &str = crate::i18n::message_id("Connected device");
 
 /// Name of the local root folder.
-const LOCAL_DISK: &str = "Local Disk";
+const LOCAL_DISK: &str = crate::i18n::message_id("Local Disk");
 
 /// A mounted phone, camera or iOS device and the name to show for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,7 +74,7 @@ impl LocationContext {
     /// The label of the mounted device `uri` is on, or "Connected device".
     pub fn device_name(&self, uri: &str) -> &str {
         let Some(root) = device_root(uri) else {
-            return UNKNOWN_DEVICE;
+            return crate::i18n::gettext_static(UNKNOWN_DEVICE);
         };
         let device = self
             .devices
@@ -82,7 +82,7 @@ impl LocationContext {
             .find(|device| device_root(&device.uri).as_ref() == Some(&root));
         match device {
             Some(device) if !device.label.is_empty() => &device.label,
-            _ => UNKNOWN_DEVICE,
+            _ => crate::i18n::gettext_static(UNKNOWN_DEVICE),
         }
     }
 
@@ -256,7 +256,7 @@ impl LocationContext {
         } else if !parts.authority.is_empty() {
             parts.authority
         } else {
-            LOCAL_DISK.to_string()
+            crate::i18n::gettext(LOCAL_DISK)
         }
     }
 
@@ -301,7 +301,10 @@ impl LocationContext {
             }
             LocationKind::Remote | LocationKind::Cloud => Some(Crumb::new(&parts.authority, root_uri(parts))),
             LocationKind::Device => Some(Crumb::new(self.device_name(uri), root_uri(parts))),
-            LocationKind::Other if parts.scheme == "admin" => Some(Crumb::new("Administrator", "admin:///")),
+            LocationKind::Other if parts.scheme == "admin" => Some(Crumb::new(
+                crate::i18n::gettext_static("Administrator"),
+                "admin:///",
+            )),
             LocationKind::Other => None,
         }
     }

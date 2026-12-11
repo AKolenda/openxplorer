@@ -205,7 +205,11 @@ impl BrowserWindow {
             return;
         }
         let cancel = Cancellation::new();
-        if !self.claim_transfer_panel(TransferKind::Archive, "Preparing compression…", &cancel) {
+        if !self.claim_transfer_panel(
+            TransferKind::Archive,
+            ox_core::i18n::gettext_static("Preparing compression…"),
+            &cancel,
+        ) {
             return;
         }
         self.update_archive_actions();

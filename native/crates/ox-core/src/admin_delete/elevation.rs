@@ -129,8 +129,12 @@ fn helper_path_in(
     if let Some(configured) = configured {
         return Ok(PathBuf::from(configured));
     }
-    let program = program()
-        .map_err(|error| TransferError::failed(format!("The running program has no path: {error}")))?;
+    let program = program().map_err(|error| {
+        TransferError::failed(format_message(
+            "The running program has no path: {reason}",
+            &[("reason", &error.to_string())],
+        ))
+    })?;
     helper_candidates(&program)
         .into_iter()
         .find(|candidate| candidate.is_file())
@@ -193,7 +197,10 @@ fn through_pkexec(
     let outcome = read_records(&mut child, report);
     watcher.stop();
     let status = child.wait().map_err(|error| {
-        TransferError::failed(format!("The administrator deletion helper was lost: {error}"))
+        TransferError::failed(format_message(
+            "The administrator deletion helper was lost: {reason}",
+            &[("reason", &error.to_string())],
+        ))
     })?;
     match outcome {
         Outcome::Refused(message) => Err(TransferError::failed(message)),

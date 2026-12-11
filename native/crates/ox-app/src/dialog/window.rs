@@ -427,7 +427,7 @@ impl Dialog {
 
     /// Adds the Cancel button, which answers "cancelled" like Escape.
     pub(crate) fn add_cancel_button(&self) {
-        let button = self.new_button("Cancel", ButtonStyle::Bordered);
+        let button = self.new_button(ox_core::i18n::gettext_static("Cancel"), ButtonStyle::Bordered);
         let answers = self.imp().answers.clone();
         button.connect_clicked(move |_| {
             let _ = answers.try_send(None);

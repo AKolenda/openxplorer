@@ -628,9 +628,9 @@ impl Settings {
             self.file_state.old_file(),
         )?;
         if let Some(backup) = backup {
-            let message = format!(
-                "Your previous settings could not be read and were kept as “{}”.",
-                backup.display()
+            let message = crate::i18n::format_message(
+                "Your previous settings could not be read and were kept as “{path}”.",
+                &[("path", &backup.display().to_string())],
             );
             self.file_state = FileState::BackedUp(message);
         }

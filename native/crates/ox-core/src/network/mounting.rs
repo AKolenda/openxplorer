@@ -28,7 +28,7 @@ use crate::entry::EntryError;
 use crate::location::{normalise, require_share, safe_label, split_location, unquote_lossy};
 
 /// The label of a mapped share whose address names no folder.
-const FALLBACK_SHARE_LABEL: &str = "Network folder";
+const FALLBACK_SHARE_LABEL: &str = crate::i18n::message_id("Network folder");
 
 /// A share connected with Map network drive.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -188,12 +188,12 @@ pub async fn connect_share(
 /// (`Settings.bookmark` in `v2.0.0:desktop/core.py`).
 fn share_name(uri: &str) -> String {
     let Ok(parts) = split_location(uri) else {
-        return FALLBACK_SHARE_LABEL.to_owned();
+        return crate::i18n::gettext(FALLBACK_SHARE_LABEL);
     };
     let path = unquote_lossy(&parts.path);
     let name = path.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
     if name.is_empty() {
-        return FALLBACK_SHARE_LABEL.to_owned();
+        return crate::i18n::gettext(FALLBACK_SHARE_LABEL);
     }
     name.to_owned()
 }

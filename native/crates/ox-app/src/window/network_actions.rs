@@ -29,7 +29,7 @@ use super::window_action::WindowAction;
 use super::BrowserWindow;
 
 /// Finish's label while Map network drive connects.
-const CONNECTING: &str = "Connecting…";
+const CONNECTING: &str = crate::i18n::message_id("Connecting…");
 
 /// A settings change that adds or removes the share `uri` under Network.
 fn share_change(action: BookmarkAction, uri: String, label: String) -> Change {
@@ -139,7 +139,7 @@ impl BrowserWindow {
         let signing_out = self.context().network().sign_out_registry();
         let window = self.downgrade();
         let form = dialog.downgrade();
-        dialog.run(CONNECTING, async move {
+        dialog.run(ox_core::i18n::gettext_static(CONNECTING), async move {
             let connected = connect_share(
                 &prompts,
                 &signing_out,
