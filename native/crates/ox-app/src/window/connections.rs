@@ -62,6 +62,13 @@ impl BrowserWindow {
             glib::clone!(
                 #[weak(rename_to = window)]
                 self,
+                #[upgrade_or]
+                false,
+                move || window.takes_navigation_input()
+            ),
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
                 move |direction| window.go_history_from_mouse(direction)
             ),
         );
