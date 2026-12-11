@@ -745,6 +745,11 @@ pub struct Preferences {
     /// after the current tab (Dolphin's `OpenNewTabAfterLastTab`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub open_tabs_at_end: bool,
+    /// Disconnecting or ejecting a mount returns affected tabs to the folder
+    /// shown before entering it (or to the startup folder if opened directly),
+    /// instead of opening Network or This PC.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub return_before_mount_on_unmount: bool,
     /// Home shows Quick access and the Recent and Favorites lists, as
     /// Windows 11 File Explorer's Home does, instead of the home folder's
     /// contents (HOME-012). Off by default; stored only when on.
@@ -1179,6 +1184,7 @@ impl Default for Preferences {
             hidden_sidebar_sections: Vec::new(),
             hidden_sidebar_places: Vec::new(),
             open_tabs_at_end: false,
+            return_before_mount_on_unmount: false,
             home_quick_access: false,
             favorites: Vec::new(),
             home_folded: Vec::new(),
@@ -1596,6 +1602,10 @@ impl Preferences {
         }
         let columns_changed = self.apply_view_options(update);
         replace_if_some(&mut self.open_tabs_at_end, update.open_tabs_at_end);
+        replace_if_some(
+            &mut self.return_before_mount_on_unmount,
+            update.return_before_mount_on_unmount,
+        );
         replace_if_some(&mut self.home_quick_access, update.home_quick_access);
         replace_if_some(&mut self.restore_session, update.restore_session);
         replace_if_some(&mut self.begin_in_split_view, update.begin_in_split_view);
@@ -1963,6 +1973,8 @@ pub struct PreferencesUpdate {
     pub hidden_sidebar_places: Option<Vec<String>>,
     /// Open tabs from a folder at the end, or after the current tab.
     pub open_tabs_at_end: Option<bool>,
+    /// See [`Preferences::return_before_mount_on_unmount`].
+    pub return_before_mount_on_unmount: Option<bool>,
     /// Open Quick access on Home.
     pub home_quick_access: Option<bool>,
     /// Replaces the Favorites; up to 500 locations, else ignored.
@@ -2232,6 +2244,7 @@ impl PreferencesUpdate {
             hidden_sidebar_sections: values.get("hiddenSidebarSections").and_then(read_keys),
             hidden_sidebar_places: values.get("hiddenSidebarPlaces").and_then(read_keys),
             open_tabs_at_end: flag("openTabsAtEnd"),
+            return_before_mount_on_unmount: flag("returnBeforeMountOnUnmount"),
             home_quick_access: flag("homeQuickAccess"),
             favorites: values.get("favorites").and_then(read_keys),
             home_folded: values.get("homeFolded").and_then(read_keys),

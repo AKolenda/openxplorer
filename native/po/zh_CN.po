@@ -2885,6 +2885,10 @@ msgid "Opens another window (Ctrl+N)."
 msgstr "打开另一个窗口（Ctrl+N）。"
 
 #: crates/ox-app/src/settings_page/general.rs
+msgid "Return to the previous folder when disconnecting a mount"
+msgstr "断开挂载时返回之前的文件夹"
+
+#: crates/ox-app/src/settings_page/general.rs
 msgid "Right-click a tab → Move tab to window… lets you pick an existing window without dragging. The original is kept until the destination accepts it. Close this tab's dialogs and finish file operations first. File drops never remove the source. Files can be dragged out of a ZIP opened like a folder; from the pop-up window, extract them first. Some apps need a mounted network path."
 msgstr "右键单击标签页 → 将标签页移到窗口… 可让你在不拖动的情况下选择现有窗口。原标签页会一直保留，直到目标窗口接受它。请先关闭此标签页的对话框并完成文件操作。文件拖放从不会移除源文件。可以像文件夹一样从打开的 ZIP 中拖出文件；若从弹出窗口中操作，请先解压它们。某些应用需要已挂载的网络路径。"
 
@@ -2899,6 +2903,10 @@ msgstr "Tab 键在分栏窗格之间切换"
 #: crates/ox-app/src/settings_page/general.rs
 msgid "Type addresses instead of breadcrumbs in new windows"
 msgstr "在新窗口中输入地址而非使用面包屑导航"
+
+#: crates/ox-app/src/settings_page/general.rs
+msgid "When a mount is disconnected or ejected, tabs on it return to the folder shown before entering it, or to the startup folder if the tab opened there, instead of opening Network."
+msgstr "断开或弹出挂载时，停留在其中的标签页会返回进入该挂载前显示的文件夹（如果标签页直接在挂载中打开，则返回启动文件夹），而不是打开“网络”。"
 
 #: crates/ox-app/src/settings_page/general.rs
 msgid "Where a folder opened in a new tab goes. Ctrl+T always adds a tab at the end."
@@ -2955,6 +2963,10 @@ msgstr "用 Tab 键在分屏之间切换 分屏 按键 切换窗格 焦点 键�
 #: crates/ox-app/src/settings_page/general.rs
 msgid "taskbar panel list switch focus quit"
 msgstr "任务栏 面板 列表 切换 焦点 退出"
+
+#: crates/ox-app/src/settings_page/general.rs
+msgid "unmount disconnect eject mount drive previous folder history back startup network"
+msgstr "卸载 断开 弹出 挂载 驱动器 之前 文件夹 历史 返回 启动 网络"
 
 #: crates/ox-app/src/settings_page/indexed_folders.rs
 msgid "A path relative to the folder you came from, or a share such as \\\\nas\\share."

@@ -440,7 +440,7 @@ pub(super) fn open_window(
 /// Where a new window opens without a location: the startup folder of the
 /// settings while it is a folder that exists, else the home folder
 /// (TAB-055).
-fn startup_location(context: &AppContext) -> String {
+pub(crate) fn startup_location(context: &AppContext) -> String {
     let chosen = context.settings_data().preferences.startup_folder;
     let exists = |uri: &String| {
         let file = gio::File::for_uri(uri);

@@ -459,6 +459,7 @@ mod tests {
             "lockEmblems": false, "colourTags": true,
             "hiddenSidebarSections": ["network"],
             "hiddenSidebarPlaces": ["file:///media/demo/USB"], "openTabsAtEnd": true,
+            "returnBeforeMountOnUnmount": true,
             "homeQuickAccess": true, "favorites": ["file:///home/demo/Plans/q3.txt"],
             "homeFolded": ["recent"], "galleryFolders": ["file:///home/demo/Photos"],
             "useIconFiles": true, "iconFiles": ["/mnt/windows/imageres.dll.mun"],

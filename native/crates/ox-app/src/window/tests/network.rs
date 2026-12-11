@@ -1374,3 +1374,171 @@ fn a_share_that_cannot_be_reached_says_network_error_and_stays() {
     assert!(tab.error.is_none(), "no unavailable page");
     assert!(!tab.history.can_go_forward(), "the share is not in the history");
 }
+
+/// 同步写入测试窗口的偏好设置并等待主线程状态刷新完成，避免异步保存时序竞争。
+fn apply_test_preferences(test: &TestWindow, update: ox_core::settings::PreferencesUpdate) {
+    let done = Rc::new(Cell::new(false));
+    let saved = Rc::clone(&done);
+    test.context.update_preferences(update, move |result| {
+        result.expect("the settings file takes the choice");
+        saved.set(true);
+    });
+    wait_until("preferences updated", || done.get());
+}
+
+/// 开启“断开挂载时返回之前的文件夹”后，进入挂载再弹出/卸载时会返回进入挂载前的目录；
+/// 若移除失败，则像原逻辑一样回滚回挂载内。
+#[gtk::test]
+fn returning_before_mount_restores_previous_folder_and_rolls_back_on_failure() {
+    use gtk::subclass::prelude::*;
+    use ox_core::settings::PreferencesUpdate;
+
+    let outside = Fixture::standard();
+    let mount = Fixture::standard();
+    let test = TestWindow::open(&outside.uri());
+    apply_test_preferences(
+        &test,
+        PreferencesUpdate {
+            return_before_mount_on_unmount: Some(true),
+            ..PreferencesUpdate::default()
+        },
+    );
+    test.window
+        .navigate(&mount.uri_of("Documents"))
+        .expect("enter mount subfolder");
+    test.wait_for_listing("Documents");
+    test.window
+        .open_tab(&outside.uri_of("Downloads"), TabPlacement::Background)
+        .expect("background tab");
+    let bg_id = {
+        let session = test.window.imp().session.borrow();
+        session.tabs().last().expect("background tab").id
+    };
+    test.activate_tab(bg_id);
+    test.window
+        .navigate(&mount.uri())
+        .expect("background tab enters mount");
+    test.wait_for_listing("mount root");
+    let active_id = test.window.imp().session.borrow().tabs()[0].id;
+    test.activate_tab(active_id);
+
+    test.activate("eject", Some(&mount.uri()));
+    let moved_front = test.window.current_uri();
+    let moved_bg = {
+        let session = test.window.imp().session.borrow();
+        session.tab(bg_id).map(|tab| tab.uri().to_owned())
+    };
+    message_box_texts("Could not eject");
+
+    assert_eq!(moved_front, Some(outside.uri()));
+    assert_eq!(moved_bg, Some(outside.uri_of("Downloads")));
+    assert_eq!(test.window.current_uri(), Some(mount.uri_of("Documents")));
+    let restored_bg = {
+        let session = test.window.imp().session.borrow();
+        session.tab(bg_id).map(|tab| tab.uri().to_owned())
+    };
+    assert_eq!(restored_bg, Some(mount.uri()));
+}
+
+/// 若标签页一开始就在挂载目录内打开且历史中没有挂载前位置，则回退到配置的启动目录；
+/// 未配置启动目录时遵循 `home_quick_access` 或用户主目录回退。
+#[gtk::test]
+fn tab_opened_directly_in_mount_returns_to_startup_location() {
+    use ox_core::location::{file_uri, VirtualPlace};
+    use ox_core::settings::PreferencesUpdate;
+
+    let startup = Fixture::standard();
+    let mount = Fixture::standard();
+    let test = TestWindow::open(&mount.uri_of("Documents"));
+    apply_test_preferences(
+        &test,
+        PreferencesUpdate {
+            return_before_mount_on_unmount: Some(true),
+            startup_folder: Some(startup.uri()),
+            ..PreferencesUpdate::default()
+        },
+    );
+
+    let moved = test.window.move_tabs_away_from(&mount.uri());
+    test.window.finish_removal(
+        &mount.uri(),
+        "Mount",
+        crate::devices::Removal::Disconnect,
+        Ok(()),
+        &moved,
+    );
+    assert_eq!(test.window.current_uri(), Some(startup.uri()));
+
+    // 新开标签页直接在挂载内打开并清除启动文件夹，验证 `home_quick_access` 与 `$HOME` 回退。
+    apply_test_preferences(
+        &test,
+        PreferencesUpdate {
+            startup_folder: Some(String::new()),
+            home_quick_access: Some(true),
+            ..PreferencesUpdate::default()
+        },
+    );
+    test.window
+        .open_tab(&mount.uri_of("Documents"), TabPlacement::Foreground)
+        .expect("fresh tab directly in mount");
+    let moved = test.window.move_tabs_away_from(&mount.uri());
+    test.window.finish_removal(
+        &mount.uri(),
+        "Mount",
+        crate::devices::Removal::Disconnect,
+        Ok(()),
+        &moved,
+    );
+    assert_eq!(
+        test.window.current_uri(),
+        Some(VirtualPlace::Home.uri().to_owned())
+    );
+
+    apply_test_preferences(
+        &test,
+        PreferencesUpdate {
+            home_quick_access: Some(false),
+            ..PreferencesUpdate::default()
+        },
+    );
+    test.window
+        .open_tab(&mount.uri_of("Documents"), TabPlacement::Foreground)
+        .expect("fresh tab directly in mount");
+    let moved = test.window.move_tabs_away_from(&mount.uri());
+    test.window.finish_removal(
+        &mount.uri(),
+        "Mount",
+        crate::devices::Removal::Disconnect,
+        Ok(()),
+        &moved,
+    );
+    assert_eq!(test.window.current_uri(), Some(file_uri(&gtk::glib::home_dir())));
+}
+
+/// 开启“断开挂载时返回之前的文件夹”后，若当前活动标签页本就在挂载之外，
+/// 断开挂载成功后应留在原目录，不再强行跳转到 Network。
+#[gtk::test]
+fn disconnect_keeps_outside_active_tab_when_returning_previous_is_enabled() {
+    use ox_core::settings::PreferencesUpdate;
+
+    let outside = Fixture::standard();
+    let mount = Fixture::standard();
+    let test = TestWindow::open(&outside.uri());
+    apply_test_preferences(
+        &test,
+        PreferencesUpdate {
+            return_before_mount_on_unmount: Some(true),
+            ..PreferencesUpdate::default()
+        },
+    );
+
+    let moved = test.window.move_tabs_away_from(&mount.uri());
+    test.window.finish_removal(
+        &mount.uri(),
+        "Mount",
+        crate::devices::Removal::Disconnect,
+        Ok(()),
+        &moved,
+    );
+    assert_eq!(test.window.current_uri(), Some(outside.uri()));
+}

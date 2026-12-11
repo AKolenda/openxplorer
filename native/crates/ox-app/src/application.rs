@@ -21,7 +21,7 @@ mod clock_format;
 mod command_line;
 mod file_dialogs;
 mod requests;
-mod state;
+pub(crate) mod state;
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;

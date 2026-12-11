@@ -89,6 +89,14 @@ const FIXED_PROPERTIES: RowText = RowText {
     keywords: "properties window size fixed resize resizable larger same size dialog windows 380 520",
 };
 
+const RETURN_BEFORE_MOUNT: RowText = RowText {
+    title: "Return to the previous folder when disconnecting a mount",
+    description: "When a mount is disconnected or ejected, tabs on it return to the folder shown \
+                  before entering it, or to the startup folder if the tab opened there, instead \
+                  of opening Network.",
+    keywords: "unmount disconnect eject mount drive previous folder history back startup network",
+};
+
 const OPEN_WINDOWS: RowText = RowText {
     title: "Open windows",
     description: "Every OpenXplorer window by title; choose one to bring it to the front.",
@@ -244,6 +252,16 @@ fn windows_group(page: &SettingsPage) -> SettingsGroup {
     };
     external.add_control(&page.preference_switch(in_new_window), ControlName::RowTitle);
     group.add_row(&external);
+    let return_before_mount = SettingRow::new(RETURN_BEFORE_MOUNT);
+    let return_previous = PreferenceBinding {
+        read: |preferences| preferences.return_before_mount_on_unmount,
+        write: |on| PreferencesUpdate {
+            return_before_mount_on_unmount: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    return_before_mount.add_control(&page.preference_switch(return_previous), ControlName::RowTitle);
+    group.add_row(&return_before_mount);
     let listing = SettingRow::new(OPEN_WINDOWS);
     listing.add_control(&open_windows_button(), ControlName::OwnLabel);
     group.add_row(&listing);
