@@ -24,6 +24,9 @@
 //!   file it still has open (`fchmod`), never through its name, before it
 //!   is published, so a new document is as readable as other new files in
 //!   a shared folder and no link swapped in for the stage is followed.
+//!   A filesystem that keeps no Unix modes (FAT, a share's FUSE path)
+//!   leaves the mode it gives, and a share GIO mounts is written through
+//!   GIO, not its FUSE path.
 
 use std::fs::File;
 use std::io::{ErrorKind, Read};
@@ -394,7 +397,10 @@ fn write_private_stage(
     context: &OperationContext,
     staged: &StagedName,
 ) -> Result<(), OpsError> {
-    if let Some(path) = stage.path() {
+    // Only a `file://` stage is on this computer. A share GIO mounts also
+    // has a path, below its FUSE mount, where setting a mode is refused
+    // ("The request is not supported"), so it is written through GIO.
+    if let Some(path) = stage.path().filter(|_| stage.has_uri_scheme("file")) {
         return write_local_stage(stage, &path, contents, context, staged);
     }
     let cancellable = Some(context.cancellable());
@@ -448,8 +454,12 @@ fn write_local_stage(
             context.cancel.check()?;
             file.write_all(block).map_err(located)?;
         }
-        file.set_permissions(std::fs::Permissions::from_mode(mode))
-            .map_err(located)?;
+        // A filesystem without Unix modes (a share opened through its
+        // FUSE path, FAT) refuses them; the file keeps the mode it gives.
+        match file.set_permissions(std::fs::Permissions::from_mode(mode)) {
+            Err(error) if modes_unsupported(&error) => {}
+            changed => changed.map_err(located)?,
+        }
         // A write the storage takes later (NFS, FUSE, a quota) can still
         // fail; closing would not say so, `fsync` does.
         file.sync_all().map_err(located)
@@ -458,6 +468,17 @@ fn write_local_stage(
     drop(file);
     // OPS-048: a stage that could not be written in full is deleted.
     written.map_err(|error| discard_stage(&GioNode::from_file(stage.clone()), error))
+}
+
+/// True when `error` from `fchmod` on a file this call just created says
+/// the filesystem keeps no Unix modes: `ENOTSUP` (gvfs FUSE), `ENOSYS`
+/// (a FUSE daemon without `setattr`) or `EPERM` (FAT, NTFS without
+/// permissions, where the creator is not the owner).
+fn modes_unsupported(error: &std::io::Error) -> bool {
+    matches!(
+        error.raw_os_error().map(Errno::from_raw_os_error),
+        Some(Errno::NOTSUP | Errno::NOSYS | Errno::PERM)
+    )
 }
 
 /// The system's words for `error` ("Permission denied"), as GIO gives
