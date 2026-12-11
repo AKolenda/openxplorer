@@ -182,6 +182,9 @@ impl BrowserWindow {
     pub(super) fn takes_drops(&self, folder: &str) -> bool {
         let is_writable_folder =
             is_draggable_location(folder) && self.imp().locations.borrow().is_writable_location(folder);
-        is_writable_folder || same_location(folder, TRASH_URI)
+        // A folder inside an archive the app changes takes copies (ARC-030).
+        is_writable_folder
+            || same_location(folder, TRASH_URI)
+            || crate::window::archive_edit::is_editable_archive_folder(folder)
     }
 }

@@ -11,7 +11,7 @@ use crate::folder_view::grid::IconSize;
 use crate::folder_view::sorting::{SortColumn, SortDirection};
 use crate::icons::{Art, FileType};
 use crate::test_support::harness::{
-    application, descendants, skin, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard,
+    application, descendants, shown_texts, skin, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard,
 };
 use crate::text_size::Step;
 use crate::theme::Skin;
@@ -226,7 +226,7 @@ fn both_views_show_each_name_with_its_icon() {
     }
 }
 
-/// An icon chosen in Settings > Appearance > File icons for ZIP archives,
+/// An icon chosen in Settings > Appearance > Icons for ZIP archives,
 /// or for a name ending, takes the place of the usual one in the open
 /// folder at once, and Reset brings the usual one back.
 ///
@@ -336,8 +336,10 @@ fn the_type_column_shows_the_windows_names_for_documents() {
     test.activate("view", Some("details"));
     let column_view = test.window.folder_pane().details().column_view().clone();
     let shown_texts = || -> Vec<String> {
-        let labels = descendants::<gtk::Label>(&column_view);
-        labels.iter().map(|label| label.text().into()).collect()
+        shown_texts(&column_view)
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect()
     };
     wait_until("the Type cells to be bound", || {
         shown_texts().iter().any(|text| text == "Microsoft Word Document")
@@ -349,11 +351,13 @@ fn the_type_column_shows_the_windows_names_for_documents() {
     assert!(texts.iter().any(|text| text == "Text Document"), "{texts:?}");
 }
 
-/// The labels the details view of `test` shows, in its rows and titles.
+/// The texts the details view of `test` shows, in its rows and titles.
 fn details_texts(test: &TestWindow) -> Vec<String> {
     let column_view = test.window.folder_pane().details().column_view().clone();
-    let labels = descendants::<gtk::Label>(&column_view);
-    labels.iter().map(|label| label.text().into()).collect()
+    shown_texts(&column_view)
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect()
 }
 
 /// Whether the details view of `test` shows a folder of one item counted.

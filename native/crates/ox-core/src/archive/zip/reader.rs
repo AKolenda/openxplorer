@@ -241,6 +241,34 @@ fn check_local_name(member: &ZipMember, raw_name: &[u8], flags: u16) -> Result<(
     })
 }
 
+/// Checks `member`'s local header at file position `header_position` as
+/// [`MemberReader::open`] does, and returns its compressed bytes exactly
+/// as stored, for copying the member unchanged into another archive.
+///
+/// # Errors
+///
+/// A [`ZipFormatError`] for a damaged header, a name that differs from
+/// the central directory's or overlapping data, or the source's read
+/// error.
+pub(super) fn raw_data<'a, S: Read + Seek>(
+    source: &'a mut S,
+    member: &ZipMember,
+    header_position: u64,
+) -> Result<io::Take<&'a mut S>, ArchiveError> {
+    source.seek(SeekFrom::Start(header_position))?;
+    let header = read_local_header(source)?;
+    let mut raw_name = Vec::new();
+    source
+        .by_ref()
+        .take(u64::from(header.name_length))
+        .read_to_end(&mut raw_name)?;
+    source.seek(SeekFrom::Current(i64::from(header.extra_length)))?;
+    check_flags(member)?;
+    check_local_name(member, &raw_name, header.flags)?;
+    check_no_overlap(member, &header)?;
+    Ok(source.take(member.compressed_size))
+}
+
 /// Refuses data that would run into the next member or the directory.
 fn check_no_overlap(member: &ZipMember, header: &LocalHeader) -> Result<(), ZipFormatError> {
     let header_length =
@@ -265,7 +293,7 @@ fn decompressor<'a, R: Read + 'a>(
         CompressionMethod::Deflated => Ok(Box::new(flate2::read::DeflateDecoder::new(compressed))),
         CompressionMethod::Bzip2 => Ok(Box::new(bzip2::read::BzDecoder::new(compressed))),
         CompressionMethod::Lzma => lzma_decompressor(member, compressed),
-        CompressionMethod::Other(_) | CompressionMethod::SevenZip(_) => {
+        CompressionMethod::Other(_) | CompressionMethod::SevenZip(_) | CompressionMethod::Rar => {
             Err(ZipFormatError::UnsupportedMethod.into())
         }
     }
@@ -335,6 +363,7 @@ mod tests {
             header_offset: 0,
             data_limit: 14,
             external_attributes: 0,
+            version_made_by: 0,
             modified: DosDateTime { date: 0x21, time: 0 },
         }
     }

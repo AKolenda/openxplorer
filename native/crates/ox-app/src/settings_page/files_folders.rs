@@ -1,20 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Files & folders: Dolphin's view options, item counts in a folder's Size
 //! (VIEW-037), as its "Number of items", folder sizes (the Python "Folder
-//! sizes" section, SET-008), what Replace does with the file it replaces
+//! sizes" section, SET-008), whether copied files are verified and how fast
+//! copies may write, which Windows lacks, both off by default and in Pure
+//! Windows mode, what Replace does with the file it replaces
 //! (OPS-028), and previews (VIEW-058), as Dolphin's Previews settings offer
 //! them, folded away, and two clipboard extras that Windows 11 File Explorer
 //! lacks, both on by default and each one able to be turned off: a picture
 //! pasted as a new file (CLIP-015) and the paths copied as text beside the
 //! files (CLIP-004). Windows 11's Compact view (VIEW-067) is built here and
-//! shown on the Appearance page. Each switch saves its preference or the
-//! folder views' options at once, and every window follows.
+//! shown on the Appearance page. The Power tools group, for the app's own
+//! tools beyond Windows' such as Bulk rename (OPS-053), hides while it has
+//! no rows. Each switch saves its
+//! preference or the folder views' options at once, and every window
+//! follows.
 
 use gtk::glib;
 use gtk::prelude::*;
-use ox_core::settings::{PreferencesUpdate, ViewOptions};
+use ox_core::settings::{CopyVerify, PreferencesUpdate, ViewOptions};
 
-use super::bindings::PreferenceBinding;
+use super::bindings::{Choice, PreferenceBinding};
 use super::group::SettingsGroup;
 use super::pages::{Category, SettingsView, Subpage};
 use super::parts;
@@ -60,6 +65,16 @@ const LOCK_EMBLEMS: RowText = RowText {
     keywords: "lock emblem overlay read-only readonly permissions write protected icon badge windows",
 };
 
+const COLOUR_TAGS: RowText = RowText {
+    title: "Colour tags",
+    description: "Mark files and folders on this computer with a colour: a dot by the name, the \
+                  Tags column, Tags in the right-click menu and the navigation pane, and tag:red in \
+                  searches. Tags are kept with the file, as KDE keeps them. Off, as in \
+                  Windows 11, no tag shows.",
+    keywords: "colour color tags tag label labels mark dot red orange yellow green blue purple gray \
+               grey xattr baloo power tools",
+};
+
 const FOLDER_OPTIONS: RowText = RowText {
     title: "Folder Options",
     description: "The rest of File Explorer's folder options: browsing folders in one window or \
@@ -97,11 +112,83 @@ const LINUX_NAME_CHARACTERS: RowText = RowText {
                linux windows balloon",
 };
 
+const BULK_RENAME: RowText = RowText {
+    title: "Offer Bulk Rename for multiple selected items",
+    description: "With several items selected, the right-click menu and … offer Bulk rename…, and \
+                  Ctrl+Shift+F2 opens it: a template with numbers and dates, find and replace with \
+                  regular expressions, a case change and a live preview. F2 still gives them one \
+                  numbered name, as in Windows. Off, Bulk rename is gone, as in Windows.",
+    keywords: "bulk rename batch multiple several items template regex regular expression find \
+               replace case number counter date prefix suffix preview power tools",
+};
+
 const EXPANDABLE_FOLDERS: RowText = RowText {
     title: "Expandable folders in Details",
     description: "In the details view, a folder's arrow lists its contents beneath it.",
     keywords: "expandable folders tree expand collapse arrow chevron details subfolders nested",
 };
+
+const VERIFY_COPIES: RowText = RowText {
+    title: "Verify copied files",
+    description: "Checks each copied file before it takes its name. Quick compares its size and date \
+                  with the original's; Full reads it back from the destination and compares every \
+                  byte. A copy that does not match is not kept, and you can try again. Off, as in \
+                  Windows.",
+    keywords: "verify check checksum hash blake3 integrity compare read back corrupt corruption \
+               copy move paste size date contents",
+};
+
+/// How copied files are checked.
+const COPY_VERIFICATIONS: [Choice<CopyVerify>; 3] = [
+    Choice {
+        value: CopyVerify::Off,
+        label: crate::i18n::message_id("Off (default)"),
+    },
+    Choice {
+        value: CopyVerify::Quick,
+        label: crate::i18n::message_id("Quick (size and date)"),
+    },
+    Choice {
+        value: CopyVerify::Full,
+        label: crate::i18n::message_id("Full (read back and check contents)"),
+    },
+];
+
+const COPY_SPEED_LIMIT: RowText = RowText {
+    title: "Copy speed limit",
+    description: "Copies, and moves to another drive, write at most this fast, so a slow network \
+                  or drive stays usable meanwhile. Unlimited, as in Windows.",
+    keywords: "copy speed limit throttle bandwidth rate mb/s slow network nas share drive move \
+               paste background",
+};
+
+/// The copy speed limits, in MiB per second (`COPY_SPEED_LIMITS`).
+const COPY_SPEED_LIMITS: [Choice<u32>; 6] = [
+    Choice {
+        value: 0,
+        label: crate::i18n::message_id("Unlimited (default)"),
+    },
+    Choice {
+        value: 10,
+        label: crate::i18n::message_id("10 MB/s"),
+    },
+    Choice {
+        value: 25,
+        label: crate::i18n::message_id("25 MB/s"),
+    },
+    Choice {
+        value: 50,
+        label: crate::i18n::message_id("50 MB/s"),
+    },
+    Choice {
+        value: 100,
+        label: crate::i18n::message_id("100 MB/s"),
+    },
+    Choice {
+        value: 250,
+        label: crate::i18n::message_id("250 MB/s"),
+    },
+];
 
 const RECYCLE_REPLACED: RowText = RowText {
     title: "When replacing a file, move the old one to the Recycle Bin",
@@ -119,6 +206,15 @@ const RESTORE_OVER_ORIGINAL: RowText = RowText {
     keywords: "previous versions restore snapshot shadow copy overwrite original replace windows",
 };
 
+const FILE_ORGANIZER: RowText = RowText {
+    title: "File organizer rules",
+    description: "\"…\" offers Organize folder… in local folders: rules move or copy files by name, \
+                  size, age or kind, after a preview, and one Undo puts them back. Windows has no \
+                  organizer. Nothing ever moves on its own.",
+    keywords: "organizer organize rules sort tidy downloads move copy files automatically suggestion \
+               extension pattern regex age size kind date folders preview undo",
+};
+
 const DELETE_REMOVABLE_PERMANENTLY: RowText = RowText {
     title: "Delete files on removable drives permanently (like Windows)",
     description: "Delete on a USB stick or SD card asks, then deletes for good. Off: the items go to the \
@@ -134,6 +230,14 @@ const DETAILS_PANE_OPTIONS_MENU: RowText = RowText {
                   has no menu and shows everything, as in Windows.",
     keywords: "details pane preview pane right-click menu options fields hover pointer condensed \
                dates auto play audio video windows",
+};
+
+/// The app's own Analyze disk usage…, which Windows 11 File Explorer
+/// lacks; off, as in Pure Windows mode, the menus leave it out.
+const DISK_USAGE_ANALYZER: RowText = RowText {
+    title: "Show Analyze disk usage in menus",
+    description: "Offer Analyze disk usage… for folders and drives: what takes the most space, biggest first, beside a treemap",
+    keywords: "disk usage analyzer analyse space treemap biggest largest files folders du baobab filelight",
 };
 
 const SHOW_PREVIEWS: RowText = RowText {
@@ -174,6 +278,14 @@ const PREVIEW_DOCUMENTS: RowText = RowText {
     keywords: "preview documents and other files thumbnails types plugins pdf office fonts",
 };
 
+const SPACE_QUICK_PREVIEW: RowText = RowText {
+    title: "Press Space to quick-preview files",
+    description: "Space shows the item with focus over the window: pictures, videos, text, code, \
+                  tables, fonts, PDFs and archives. Space or Esc closes it, the arrow keys go to \
+                  the next item. Off: Space only selects, as in Windows.",
+    keywords: "quick look quicklook preview space bar spacebar peek glance viewer overlay popup",
+};
+
 const PASTE_PICTURES: RowText = RowText {
     title: "Paste pictures as new files",
     description: "Paste in a folder saves a copied picture, such as a screenshot, as a new \
@@ -193,6 +305,16 @@ const COMPACT_DENSITY: RowText = RowText {
     title: "Compact view",
     description: "Rows in the file list and the navigation pane stand closer, so more items fit.",
     keywords: "density spacing padding rows tight dense smaller",
+};
+
+const GIT_STATUS: RowText = RowText {
+    title: "Show Git status and branch in repositories",
+    description: "In a folder of a Git repository on this computer, the Details view adds a Git \
+                  status column (Modified, Added, Untracked, Deleted, Renamed, Conflicted or \
+                  Ignored) and the status bar shows the branch; click the branch to copy its name. \
+                  Uses the installed git program. Off, as in Windows, git never runs.",
+    keywords: "git repository branch status modified untracked staged ignored conflict commit \
+               version control developer column",
 };
 
 const ITEM_COUNTS: RowText = RowText {
@@ -236,10 +358,10 @@ pub(super) fn build(page: &SettingsPage) -> SettingsSection {
     let files = SettingsSection::new(category.title(), category.lead(), PageKind::Category);
     files.append_group(&folder_views_group(page));
     files.append_group(&details_group(page));
-    files.append_group(&replacing_group(page));
-    files.append_group(&deleting_group(page));
-    files.append_group(&clipboard_group(page));
     files.append_group(&previews_group(page));
+    files.append_group(&transfers_group(page));
+    files.append_group(&clipboard_group(page));
+    files.append_group(&power_tools_group(page));
     files
 }
 
@@ -320,7 +442,7 @@ fn folder_views_group(page: &SettingsPage) -> SettingsGroup {
 
 /// What the views show of each item, and folder sizes.
 fn details_group(page: &SettingsPage) -> SettingsGroup {
-    let group = SettingsGroup::new(&ox_core::i18n::gettext("Details"));
+    let group = SettingsGroup::new(&ox_core::i18n::pgettext("settings group", "Details"));
     let relative_dates = SettingRow::new(RELATIVE_DATES);
     let binding = PreferenceBinding {
         read: |preferences| !preferences.absolute_dates,
@@ -386,6 +508,17 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
     };
     pane_menu.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&pane_menu);
+    // On by default, the owner's choice; off, as Windows, which has no Git.
+    let git_status = SettingRow::new(GIT_STATUS);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.show_git_status,
+        write: |on| PreferencesUpdate {
+            show_git_status: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    git_status.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&git_status);
     add_folder_size_rows(page, &group);
     group
 }
@@ -393,9 +526,12 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
 /// What Replace does with the file it replaces in a copy, move, paste,
 /// drag or Recycle Bin restore. On by default, the owner's choice; off,
 /// the old file is overwritten, as in Windows 11. Then whether Previous
-/// Versions' Restore copies back over the item, as Windows' does.
-fn replacing_group(page: &SettingsPage) -> SettingsGroup {
-    let group = SettingsGroup::new(&ox_core::i18n::gettext("Copying and moving"));
+/// Versions' Restore copies back over the item, as Windows' does, the
+/// characters a new name may hold, and what Delete does on a removable
+/// drive.
+fn transfers_group(page: &SettingsPage) -> SettingsGroup {
+    let group = SettingsGroup::new(&ox_core::i18n::gettext("Copying, moving and deleting"));
+    add_copy_option_rows(page, &group);
     let row = SettingRow::new(RECYCLE_REPLACED);
     let binding = PreferenceBinding {
         read: |preferences| preferences.recycle_replaced_files,
@@ -428,14 +564,9 @@ fn replacing_group(page: &SettingsPage) -> SettingsGroup {
     };
     row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&row);
-    group
-}
-
-/// What Delete does on a removable drive: the drive's own Recycle Bin by
-/// default (OPS-018), or a permanent delete after Windows' question, as
-/// Windows 11 does.
-fn deleting_group(page: &SettingsPage) -> SettingsGroup {
-    let group = SettingsGroup::new(&ox_core::i18n::gettext("Deleting"));
+    // What Delete does on a removable drive: the drive's own Recycle Bin by
+    // default (OPS-018), or a permanent delete after Windows' question, as
+    // Windows 11 does.
     let row = SettingRow::new(DELETE_REMOVABLE_PERMANENTLY);
     let binding = PreferenceBinding {
         read: |preferences| preferences.delete_removable_permanently,
@@ -447,6 +578,37 @@ fn deleting_group(page: &SettingsPage) -> SettingsGroup {
     row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&row);
     group
+}
+
+/// "Verify copied files" and "Copy speed limit", which Windows lacks:
+/// off by default, and in Pure Windows mode.
+fn add_copy_option_rows(page: &SettingsPage, group: &SettingsGroup) {
+    let row = SettingRow::new(VERIFY_COPIES);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.copy_verify,
+        write: |verify| PreferencesUpdate {
+            copy_verify: Some(verify),
+            ..PreferencesUpdate::default()
+        },
+    };
+    row.add_control(
+        &page.preference_choice(&COPY_VERIFICATIONS, binding),
+        ControlName::RowTitle,
+    );
+    group.add_row(&row);
+    let row = SettingRow::new(COPY_SPEED_LIMIT);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.copy_speed_limit_mib,
+        write: |limit| PreferencesUpdate {
+            copy_speed_limit_mib: Some(limit),
+            ..PreferencesUpdate::default()
+        },
+    };
+    row.add_control(
+        &page.preference_choice(&COPY_SPEED_LIMITS, binding),
+        ControlName::RowTitle,
+    );
+    group.add_row(&row);
 }
 
 /// The clipboard's extras beyond Windows, each on by default.
@@ -482,9 +644,67 @@ fn clipboard_group(page: &SettingsPage) -> SettingsGroup {
     group
 }
 
+/// The app's own tools beyond Windows 11 File Explorer, off in Pure
+/// Windows mode: Bulk rename for several selected items (OPS-053), colour
+/// tags (off by default, the owner's choice), the file organizer
+/// (ORG-001) and Analyze disk usage… (PROP-039), the others on by
+/// default. The group hides while it has no rows.
+fn power_tools_group(page: &SettingsPage) -> SettingsGroup {
+    let group = SettingsGroup::new(&ox_core::i18n::gettext("Power tools"));
+    group.add_row(&page.switch_row(
+        BULK_RENAME,
+        PreferenceBinding {
+            read: |preferences| preferences.advanced_bulk_rename,
+            write: |on| PreferencesUpdate {
+                advanced_bulk_rename: Some(on),
+                ..PreferencesUpdate::default()
+            },
+        },
+    ));
+    let colour_tags = PreferenceBinding {
+        read: |preferences| preferences.colour_tags,
+        write: |on| PreferencesUpdate {
+            colour_tags: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    group.add_row(&page.switch_row(COLOUR_TAGS, colour_tags));
+    group.add_row(&page.switch_row(
+        FILE_ORGANIZER,
+        PreferenceBinding {
+            read: |preferences| preferences.file_organizer,
+            write: |on| PreferencesUpdate {
+                file_organizer: Some(on),
+                ..PreferencesUpdate::default()
+            },
+        },
+    ));
+    group.add_row(&page.switch_row(
+        DISK_USAGE_ANALYZER,
+        PreferenceBinding {
+            read: |preferences| preferences.disk_usage_analyzer,
+            write: |on| PreferencesUpdate {
+                disk_usage_analyzer: Some(on),
+                ..PreferencesUpdate::default()
+            },
+        },
+    ));
+    group.hidden_while_empty()
+}
+
 /// Previews, folded away: what most people never change.
 fn previews_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new_folded(&ox_core::i18n::gettext("Previews and thumbnails"));
+    let quick_preview = SettingRow::new(SPACE_QUICK_PREVIEW);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.space_quick_preview,
+        write: |on| PreferencesUpdate {
+            space_quick_preview: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    quick_preview.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&quick_preview);
     add_preview_rows(page, &group);
     group
 }
@@ -497,6 +717,20 @@ fn add_preview_rows(page: &SettingsPage, group: &SettingsGroup) {
             ViewOptionBinding {
                 read: |options| options.show_previews,
                 write: |options, on| options.show_previews = on,
+            },
+        ),
+        (
+            REMOTE_PREVIEWS,
+            ViewOptionBinding {
+                read: |options| options.remote_previews,
+                write: |options, on| options.remote_previews = on,
+            },
+        ),
+        (
+            LARGE_PREVIEWS,
+            ViewOptionBinding {
+                read: |options| options.skip_large_previews,
+                write: |options, on| options.skip_large_previews = on,
             },
         ),
         (
@@ -518,20 +752,6 @@ fn add_preview_rows(page: &SettingsPage, group: &SettingsGroup) {
             ViewOptionBinding {
                 read: |options| options.preview_documents,
                 write: |options, on| options.preview_documents = on,
-            },
-        ),
-        (
-            REMOTE_PREVIEWS,
-            ViewOptionBinding {
-                read: |options| options.remote_previews,
-                write: |options, on| options.remote_previews = on,
-            },
-        ),
-        (
-            LARGE_PREVIEWS,
-            ViewOptionBinding {
-                read: |options| options.skip_large_previews,
-                write: |options, on| options.skip_large_previews = on,
             },
         ),
     ];

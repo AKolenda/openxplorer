@@ -22,19 +22,25 @@
 
 mod clipboard_keeper;
 mod default_open;
+mod default_prompt;
 mod desktop_bookmarks;
 mod external_open;
 mod file_operations;
 mod known_folders;
 mod network_places;
+mod phones;
 mod previous_versions;
 mod recent_privacy;
 mod saved_searches;
 mod search_cache;
 mod star_prompt;
+mod tab_sessions;
 mod write_holds;
 
 pub(crate) use default_open::add_to_desktop_history;
+pub(crate) use default_prompt::now as default_prompt_now;
+#[cfg(test)]
+pub(crate) use default_prompt::SNOOZE_SECONDS as DEFAULT_PROMPT_SNOOZE_SECONDS;
 pub(crate) use recent_privacy::{desktop_recent_policy, RecentPolicy};
 pub(crate) use write_holds::WriteHold;
 
@@ -136,6 +142,11 @@ mod imp {
         /// The number of the reading the saved searches come from; an
         /// older one that arrives later is dropped.
         pub(super) saved_searches_reading: Cell<u64>,
+        /// The named tab sessions, as last read (TAB-061).
+        pub(super) tab_sessions: RefCell<Rc<Vec<ox_core::session::NamedSession>>>,
+        /// The number of the reading the tab sessions come from; an older
+        /// one that arrives later is dropped.
+        pub(super) tab_sessions_reading: Cell<u64>,
         /// Moves the standard folders (the Properties Location tab); a
         /// test replaces it with one over its own folders.
         pub(super) folder_relocation: RefCell<Option<Arc<FolderRelocation>>>,
@@ -144,6 +155,9 @@ mod imp {
         /// The GitHub star prompt is due this session and no window has
         /// shown it yet.
         pub(super) star_prompt_due: Cell<bool>,
+        /// The prompt to make the app the default file explorer may be
+        /// shown this session and no window has taken it yet.
+        pub(super) default_prompt_due: Cell<bool>,
         /// "Install updates without asking for a password", where this
         /// build has it, found on first use.
         pub(super) passwordless_updates: OnceCell<Option<ox_core::update::PasswordlessUpdates>>,
@@ -172,12 +186,18 @@ mod imp {
         /// a clipboard manager that puts the cut back offers no cut
         /// (CLIP-008).
         pub(super) moved_cut: RefCell<super::clipboard_keeper::MovedCut>,
+        /// The phones paired with KDE Connect or GSConnect, followed once
+        /// the first window opens.
+        pub(super) phone_links: super::phones::PhoneLinksCell,
         /// GNOME's privacy settings, which say what may be remembered of
         /// the files opened, when the desktop has them.
         pub(super) privacy: RefCell<Option<gtk::gio::Settings>>,
         /// The addresses typed into every window's address bar, read from
         /// the settings folder when first asked for (NAV-043).
         pub(super) typed_addresses: RefCell<Option<ox_core::typed_addresses::TypedAddresses>>,
+        /// The file organizer's rules, read from the settings folder when
+        /// first asked for.
+        pub(super) organizer_rules: RefCell<Option<ox_core::ops::organizer::OrganizerRules>>,
         /// In tests, the files that would have been opened.
         #[cfg(test)]
         pub(super) recorded_launches: RefCell<Option<Vec<String>>>,
@@ -251,6 +271,7 @@ impl AppContext {
         context.watch_known_folders(folder_locations);
         context.follow_search_preferences();
         context.read_saved_searches();
+        context.read_tab_sessions();
         context.follow_recent_privacy();
         context.follow_icon_files();
         context
@@ -704,6 +725,38 @@ impl AppContext {
             ox_core::typed_addresses::TypedAddresses::open(&self.settings_directory())
         });
         use_history(history)
+    }
+
+    /// The file organizer's rules, read again from the settings folder,
+    /// so rules another window or instance saved count.
+    pub(crate) fn organizer_rules(&self) -> Vec<ox_core::ops::organizer::OrganizerRule> {
+        self.with_organizer_rules(|rules| {
+            rules.reload();
+            rules.rules().to_vec()
+        })
+    }
+
+    /// Replaces the file organizer's rules and saves them.
+    ///
+    /// # Errors
+    ///
+    /// Why the rules cannot be saved, in the user's words.
+    pub(crate) fn save_organizer_rules(
+        &self,
+        rules: Vec<ox_core::ops::organizer::OrganizerRule>,
+    ) -> Result<(), String> {
+        self.with_organizer_rules(|stored| stored.replace(rules).map_err(|error| error.to_string()))
+    }
+
+    /// Runs `use_rules` on the organizer's rules, reading them first.
+    fn with_organizer_rules<T>(
+        &self,
+        use_rules: impl FnOnce(&mut ox_core::ops::organizer::OrganizerRules) -> T,
+    ) -> T {
+        let mut slot = self.imp().organizer_rules.borrow_mut();
+        let rules = slot
+            .get_or_insert_with(|| ox_core::ops::organizer::OrganizerRules::open(&self.settings_directory()));
+        use_rules(rules)
     }
 
     /// Records `recent` at the top of the recently opened files.

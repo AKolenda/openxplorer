@@ -5,7 +5,7 @@
 //! The Python app rendered its settings page each time Settings opened
 //! (`renderSettingsPage` in `v2.0.0:desktop/ui/app.js`). Every native window
 //! holds a Settings page, and most never show it, so a window builds its
-//! eight categories, their sub-pages and some sixty rows only when
+//! nine categories, their sub-pages and some sixty rows only when
 //! Settings is first shown or opened, rather than when the window is
 //! created.
 
@@ -18,7 +18,7 @@ use super::section::SettingsSection;
 use super::SettingsPage;
 use super::{
     about, appearance, archives, confirmations, default_apps, files_folders, general, indexed_folders,
-    indexing, troubleshooting,
+    indexing, keyboard_shortcuts, menus_shortcuts, troubleshooting,
 };
 
 impl SettingsPage {
@@ -44,6 +44,7 @@ impl SettingsPage {
             let section = match category {
                 Category::General => general::build(self),
                 Category::Appearance => appearance::build(self),
+                Category::MenusAndShortcuts => menus_shortcuts::build(self),
                 Category::FilesAndFolders => files_folders::build(self),
                 Category::Archives => archives::build(self, &zip_files),
                 Category::Confirmations => confirmations::build(self),
@@ -69,6 +70,7 @@ impl SettingsPage {
             (Subpage::IndexedFolders, indexed_page),
             (Subpage::FolderSizes, files_folders::build_folder_sizes()),
             (Subpage::Troubleshooting, troubleshooting::build()),
+            (Subpage::KeyboardShortcuts, keyboard_shortcuts::build(self)),
         ];
         for (subpage, section) in subpages {
             if let Some(back) = section.back_button() {

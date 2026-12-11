@@ -47,7 +47,7 @@ use entries::{
     recycle_bin_background_menu, recycle_bin_item_menu, zip_background_menu, zip_item_menu,
     BackgroundSubmenus, Comparison, ContextMenu, ItemFacts, ItemLocation, ItemShape, UndoRedo,
 };
-pub(super) use entries::{classic_look, more_options_item, SendToDrive, SendToTargets};
+pub(super) use entries::{classic_look, more_options_item, SendToDrive, SendToPhone, SendToTargets};
 
 /// How far into a row, and from the view's corner without one, a menu
 /// opened from the keyboard points.
@@ -252,10 +252,13 @@ impl BrowserWindow {
         let facts = self.command_facts();
         let compact = style == MenuStyle::Compact;
         let entries = if facts.folder.is_zip {
+            let editable = facts.folder.is_editable_archive;
             match (items.is_empty(), compact) {
-                (false, _) => zip_item_menu(),
-                (true, true) => compact_zip_background_menu(&self.undo_redo(), self.background_submenus()),
-                (true, false) => zip_background_menu(),
+                (false, _) => zip_item_menu(editable),
+                (true, true) => {
+                    compact_zip_background_menu(&self.undo_redo(), self.background_submenus(), editable)
+                }
+                (true, false) => zip_background_menu(editable),
             }
         } else if let Some(page) = self.page_shown().filter(|_| items.is_empty()) {
             let properties = page == Page::ThisPc && integration::system_information().is_some();
@@ -441,7 +444,14 @@ impl BrowserWindow {
             favorite: self.favorite_fact(entry, is_single),
             is_recent: is_recent_row(entry),
             own_commands: self.own_menu_commands(),
+            disk_usage: entry.is_dir && self.offers_disk_usage(entry.opened_uri()),
             linux_file_manager_commands: self.linux_file_manager_commands(),
+            bulk_rename: self.offers_bulk_rename(),
+            colour_tags: if is_recent_row(entry) {
+                None
+            } else {
+                self.colour_tags_for_menu(entry)
+            },
         }
     }
 

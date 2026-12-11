@@ -21,7 +21,7 @@
 %global debug_package %{nil}
 
 Name:           %{package_name}
-Version:        2.0.29
+Version:        2.1.1
 Release:        1%{?dist}
 Summary:        %{summary_text}
 # The program is AGPL-3.0-only; the Rust crates compiled into it are MIT,
@@ -131,7 +131,20 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 /usr/lib/systemd/user-environment-generators/60-%{name}-file-dialogs
 # Each channel's catalogue is named after its package (the gettext
 # domain), so the preview and the stable app own one file each.
+%{_datadir}/locale/de/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/es/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/fr/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/it/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/ja/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/ko/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/nl/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/pl/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/pt_BR/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/ru/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/tr/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/uk/LC_MESSAGES/%{name}.mo
 %{_datadir}/locale/zh_CN/LC_MESSAGES/%{name}.mo
+%{_datadir}/locale/zh_TW/LC_MESSAGES/%{name}.mo
 %{_datadir}/licenses/%{name}/
 # The permanent-delete helper and the polkit action pkexec checks before
 # running it. The helper is not a command: it stays out of %{_bindir}.
@@ -145,6 +158,32 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 %endif
 
 %changelog
+* Wed Dec 09 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.1-1
+- OpenXplorer 2.1.1: JSON the app reads, such as the update server's answer,
+  can no longer crash it by nesting too deeply; serde_json is updated to
+  1.0.157 for RUSTSEC-2026-0649, -0650 and -0659.
+
+* Tue Dec 08 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.0-1
+- OpenXplorer 2.1.0: Space previews a file, a command palette, custom keyboard
+  shortcuts, nine Settings pages, RAR and ISO browsing, editing inside ZIP,
+  TAR and 7z archives, bulk rename, colour tags, Git status, Analyze disk
+  usage, folder organizer rules, named tab sessions, verified, limited,
+  resumable and parallel copies, 13 new interface languages and an
+  AppImage.
+
+* Tue Dec 08 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.0.31-1
+- OpenXplorer 2.0.31: a search of an indexed folder shows each match once;
+  a file whose name holds brackets, commas or apostrophes was listed twice.
+
+* Mon Dec 07 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.0.30-1
+- OpenXplorer 2.0.30: permanently deleting a folder counts down the items
+  inside it instead of standing at 0%; kernel CIFS mounts are listed under
+  This PC again; a selection band in Details selects only the rows it
+  touches; a program or AppImage you may execute asks whether to run it
+  instead of offering Open with; files can be sent to a phone paired with
+  KDE Connect or GSConnect; and menus open at once by default, with Windows
+  11's compact and Compress to menus.
+
 * Fri Dec 04 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.0.29-1
 - OpenXplorer 2.0.29: "Behave like Windows Explorer" is now Pure Windows
   mode, sets every setting that has a Windows value and can leave out the

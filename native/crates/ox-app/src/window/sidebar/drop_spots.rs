@@ -107,7 +107,11 @@ impl Sidebar {
                     id: id.clone(),
                 });
             }
-            RowTarget::PinDropTail | RowTarget::MountVolume(_) | RowTarget::SavedSearch(_) => return None,
+            RowTarget::PinDropTail
+            | RowTarget::MountVolume(_)
+            | RowTarget::SavedSearch(_)
+            | RowTarget::TagSearch(_)
+            | RowTarget::ToggleSection(_) => return None,
         };
         // Recent files lists what the desktop recorded; nothing goes in.
         if uri == RECENT_URI {

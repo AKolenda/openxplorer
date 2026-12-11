@@ -182,7 +182,7 @@ paned.workspace > separator.keyboard-focus {
   box-shadow: inset 2px 0 @ox_selected, inset 4px 0 @ox_accent;
 }
 
-/* Settings > Appearance > Layout > Hide expand arrows (SIDE-032,
+/* Settings > Appearance > Navigation pane > Hide expand arrows (SIDE-032,
    window/expand_arrows.rs), as Windows Explorer's navigation pane: the
    chevrons of This PC and Network and the folder tree's arrows stay
    hidden until the pointer is over the pane or keyboard focus is in it,

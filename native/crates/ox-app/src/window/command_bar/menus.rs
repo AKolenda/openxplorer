@@ -248,7 +248,8 @@ pub(in crate::window) fn this_pc_group_by_menu() -> Vec<MenuEntry> {
 
 /// Search options, as Windows 11 File Explorer lists them while it
 /// searches (SRCH-046): All subfolders or Current folder; Date modified,
-/// Kind and Size, each a submenu of its choices; then File contents. As in
+/// Kind and Size, each a submenu of its choices, and Tag while colour tags
+/// are on (the app's own); then File contents. As in
 /// Sort, no row has a glyph and a dot marks each choice. Windows' System
 /// files, Zipped (compressed) folders and Change indexed locations are
 /// left out: the app has nothing they would do. Any date, Any kind and
@@ -280,7 +281,7 @@ pub(in crate::window) fn search_options_menu(in_box: bool) -> Vec<MenuEntry> {
             .without_glyph()
             .into()
     };
-    vec![
+    let mut entries = vec![
         depth(&gettext("All subfolders"), ALL_SUBFOLDERS),
         depth(&gettext("Current folder"), CURRENT_FOLDER),
         MenuEntry::Divider,
@@ -308,6 +309,16 @@ pub(in crate::window) fn search_options_menu(in_box: bool) -> Vec<MenuEntry> {
                 WindowAction::SearchSize,
             ),
         ),
+    ];
+    // Colour tags, which Windows has not, while they are on.
+    if ox_core::tags::enabled() {
+        entries.push(submenu(
+            &gettext("Tag"),
+            WindowAction::SearchTag,
+            choices(crate::folder_view::tag_option_labels(), WindowAction::SearchTag),
+        ));
+    }
+    entries.extend([
         MenuEntry::Divider,
         MenuItem::toggle(
             &gettext("File contents"),
@@ -316,7 +327,8 @@ pub(in crate::window) fn search_options_menu(in_box: bool) -> Vec<MenuEntry> {
         )
         .without_glyph()
         .into(),
-    ]
+    ]);
+    entries
 }
 
 /// The Group by submenu: every way of grouping, the current one checked.
@@ -419,7 +431,7 @@ pub(in crate::window) fn view_menu(extras: MenuExtras) -> Vec<MenuEntry> {
             FolderView::Compact,
         ),
         view_item(
-            &gettext("Details"),
+            &ox_core::i18n::pgettext("view", "Details"),
             view_glyph(FolderView::Details),
             FolderView::Details,
         ),
@@ -651,6 +663,19 @@ pub(in crate::window) struct MoreMenuState {
     /// Whether "…" has the app's own Select items matching… (Settings'
     /// "Show Select items matching… in the … menu").
     pub select_matching: bool,
+    /// Whether "…" has the app's own "Command palette…" (Settings'
+    /// "Command palette", `commandPalette`).
+    pub command_palette: bool,
+    /// Whether "…" offers Bulk rename…: several items are selected in a
+    /// folder and Settings offers it (OPS-053).
+    pub bulk_rename: bool,
+    /// Whether "…" has the file organizer's Organize folder…: a local
+    /// folder is shown and Settings' "File organizer rules" is on.
+    pub organize: bool,
+    /// Whether "…" has the app's own Analyze disk usage… for the folder
+    /// shown (Settings' "Show Analyze disk usage in menus"); set only for
+    /// a folder the analyzer can read.
+    pub disk_usage: bool,
 }
 
 impl Default for MoreMenuState {
@@ -666,6 +691,10 @@ impl Default for MoreMenuState {
             own_commands: true,
             settings_item: false,
             select_matching: true,
+            command_palette: true,
+            bulk_rename: false,
+            organize: false,
+            disk_usage: false,
         }
     }
 }
@@ -678,7 +707,9 @@ const NO_NETWORK_DRIVE: &str = crate::i18n::message_id("No network drive is conn
 /// In a folder: Undo and Redo while each can run, named plainly as
 /// Windows names them (the folder's own menu names the step); Pin to Quick access, even in a
 /// pinned folder, as Windows' never offers Unpin there; Select all, Select none, Invert selection and the app's
-/// Select items matching… (unless the menus list Windows' commands only);
+/// Select items matching… and Analyze disk usage… (unless the menus list
+/// Windows' commands only) and, with several items selected, the app's
+/// Bulk rename… (OPS-053);
 /// then Properties, of the selection or the folder, and Options. In This PC and Network, in Windows' order: Add a
 /// network location (the connect dialog with a Type list, at a web
 /// address, as Windows' wizard adds websites and FTP sites), Map network
@@ -729,7 +760,41 @@ pub(super) fn more_menu(state: &MoreMenuState) -> Vec<MenuEntry> {
             WindowAction::SelectMatching,
         ));
     }
+    // Bulk rename, another power tool Windows lacks, for the selection,
+    // with the app's own commands (CMD-041).
+    if state.own_commands && state.bulk_rename && state.place == MorePlace::Folder {
+        entries.push(item(
+            &gettext("Bulk rename…"),
+            Icon::Rename,
+            WindowAction::BulkRename,
+        ));
+    }
+    // The file organizer, which Windows 11 lacks: a local folder only,
+    // and never while the menus list Windows' commands alone.
+    if state.own_commands && state.organize && state.place == MorePlace::Folder {
+        entries.push(item(
+            &gettext("Organize folder…"),
+            Icon::ArrowSwap,
+            WindowAction::OrganizeFolder,
+        ));
+    }
+    if state.own_commands && state.disk_usage && state.place == MorePlace::Folder {
+        entries.push(item(
+            &gettext("Analyze disk usage…"),
+            Icon::HardDrive,
+            WindowAction::AnalyzeDiskUsage,
+        ));
+    }
     entries.push(MenuEntry::Divider);
+    // The app's own command palette, right above Properties; Windows 11
+    // has none, so it goes with the app's own commands and its setting.
+    if state.own_commands && state.command_palette {
+        entries.push(item(
+            &gettext("Command palette…"),
+            Icon::Search,
+            WindowAction::CommandPalette,
+        ));
+    }
     // This PC's Properties opens the system information app, as Windows'
     // opens the system's properties; without one it is left out, not
     // greyed (the user's decision, 2026-11-04).
@@ -872,6 +937,29 @@ mod tests {
             .collect()
     }
 
+    /// "…" lists the app's Analyze disk usage… in a folder it can read,
+    /// while Settings offers it and the menus list the app's own commands;
+    /// never in This PC or Network.
+    ///
+    /// parity: PROP-039, CMD-041
+    #[test]
+    fn analyze_disk_usage_is_in_the_more_menu_of_a_folder() {
+        let analyze = |place: MorePlace, own_commands: bool, disk_usage: bool| {
+            let state = MoreMenuState {
+                place,
+                own_commands,
+                disk_usage,
+                ..MoreMenuState::default()
+            };
+            labels_running(&more_menu(&state), WindowAction::AnalyzeDiskUsage)
+        };
+
+        assert_eq!(analyze(MorePlace::Folder, true, true), ["Analyze disk usage…"]);
+        assert!(analyze(MorePlace::Folder, true, false).is_empty());
+        assert!(analyze(MorePlace::Folder, false, true).is_empty());
+        assert!(analyze(MorePlace::ThisPc, true, true).is_empty());
+    }
+
     /// "…" lists the app's Select items matching… after Invert selection
     /// only while the menus list the app's own commands, as Windows 11's
     /// "…" has Select all, Select none and Invert selection alone.
@@ -888,6 +976,36 @@ mod tests {
         };
         assert_eq!(matching(true), ["Select items matching…"]);
         assert!(matching(false).is_empty());
+    }
+
+    /// "…" lists the app's "Command palette…" right above Properties
+    /// while Settings keeps the command palette and the menus list the
+    /// app's own commands; Pure Windows mode turns both off, which leaves
+    /// Windows 11's "…" without it.
+    ///
+    /// parity: CMD-042
+    #[test]
+    fn command_palette_goes_above_properties_with_its_setting() {
+        let labels = |own_commands: bool, command_palette: bool| {
+            let state = MoreMenuState {
+                own_commands,
+                command_palette,
+                ..MoreMenuState::default()
+            };
+            menu_labels(&more_menu(&state))
+        };
+        let on = labels(true, true);
+        let at = on
+            .iter()
+            .position(|label| label == "Command palette…")
+            .expect("listed while on");
+        assert_eq!(on.get(at + 1).map(String::as_str), Some("Properties"));
+        for (own_commands, command_palette) in [(true, false), (false, true), (false, false)] {
+            assert!(
+                !labels(own_commands, command_palette).contains(&"Command palette…".to_owned()),
+                "own commands {own_commands}, palette {command_palette}"
+            );
+        }
     }
 
     /// This PC's Sort menu is Windows 11's there: Name, Type and Total
@@ -1084,6 +1202,7 @@ mod tests {
                 "Invert selection",
                 "Select items matching…",
                 "-",
+                "Command palette…",
                 "Properties",
                 "Options"
             ]
@@ -1091,6 +1210,7 @@ mod tests {
         let home = MoreMenuState {
             pin: FolderPin::Unpinnable,
             select_matching: false,
+            command_palette: false,
             ..MoreMenuState::default()
         };
         assert_eq!(

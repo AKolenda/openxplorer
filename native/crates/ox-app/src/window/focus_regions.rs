@@ -135,28 +135,40 @@ impl BrowserWindow {
     pub(super) fn install_focus_regions(&self) {
         let shortcuts = gtk::ShortcutController::new();
         shortcuts.set_propagation_phase(gtk::PropagationPhase::Capture);
-        for (keys, backward) in REGION_KEYS {
-            let action = gtk::CallbackAction::new(move |widget, _| {
-                let Some(window) = widget.downcast_ref::<BrowserWindow>() else {
-                    return glib::Propagation::Proceed;
-                };
-                if window.dialog_layer().shown().is_some() {
-                    return glib::Propagation::Proceed;
-                }
-                // F6 moves the keyboard, so it shows where it went, as
-                // Tab does (focus_ring.rs).
-                if window.focus_next_region(backward).is_some() {
-                    window.set_focus_visible(true);
-                }
-                glib::Propagation::Stop
-            });
-            let trigger = gtk::ShortcutTrigger::parse_string(keys);
-            shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(action)));
-        }
-        self.add_controller(shortcuts);
+        self.add_shortcut_table(&shortcuts, fill_region_keys);
         self.install_alt_alone();
     }
+}
 
+/// Fills `shortcuts` with F6 and Shift+F6, or the keys the user gave them
+/// ([`super::shortcut_registry`]).
+fn fill_region_keys(shortcuts: &gtk::ShortcutController) {
+    let entries = REGION_KEYS
+        .into_iter()
+        .zip(region_key_bindings())
+        .map(|((_, backward), (name, keys))| (backward, name, keys.to_owned()));
+    for bound in super::shortcut_registry::table_keys(entries) {
+        let (keys, backward) = (bound.keys, bound.entry);
+        let action = gtk::CallbackAction::new(move |widget, _| {
+            let Some(window) = widget.downcast_ref::<BrowserWindow>() else {
+                return glib::Propagation::Proceed;
+            };
+            if window.dialog_layer().shown().is_some() || window.shows_quick_preview() {
+                return glib::Propagation::Proceed;
+            }
+            // F6 moves the keyboard, so it shows where it went, as
+            // Tab does (focus_ring.rs).
+            if window.focus_next_region(backward).is_some() {
+                window.set_focus_visible(true);
+            }
+            glib::Propagation::Stop
+        });
+        let trigger = gtk::ShortcutTrigger::parse_string(&keys);
+        shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(action)));
+    }
+}
+
+impl BrowserWindow {
     /// Alt alone moves the keyboard to the command bar, Escape there
     /// gives it back (see the module's text).
     fn install_alt_alone(&self) {
@@ -213,6 +225,7 @@ impl BrowserWindow {
                     return;
                 };
                 if window.dialog_layer().shown().is_some()
+                    || window.shows_quick_preview()
                     || window.focused_region() == Some(Region::Commands)
                     || !window.region_is_reachable(Region::Commands)
                 {

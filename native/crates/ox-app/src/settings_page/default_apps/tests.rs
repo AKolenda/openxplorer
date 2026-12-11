@@ -35,12 +35,20 @@ struct DefaultAppsTest {
 impl DefaultAppsTest {
     /// Every type opens in Dolphin; Settings shows Default apps.
     fn open() -> Self {
+        Self::open_in(Sandbox::Host)
+    }
+
+    /// [`Self::open`] for the app installed as `sandbox`.
+    fn open_in(sandbox: Sandbox) -> Self {
         let fixture = Fixture::standard();
         let (backend, handlers) = MimeBackend::in_memory(DOLPHIN);
         let root = tempfile::tempdir().expect("a temporary folder");
         let folders = IntegrationFolders::inside(root.path());
         let test = TestWindow::open_prepared(&fixture.uri(), |context| {
-            let integration = DesktopIntegration::with_mime_backend(&folders, Sandbox::Host, backend);
+            let integration = match sandbox {
+                Sandbox::Host => DesktopIntegration::with_mime_backend(&folders, sandbox, backend),
+                Sandbox::Flatpak => DesktopIntegration::in_flatpak(&folders, backend, "org.example.NoPortal"),
+            };
             context.use_desktop_integration(integration);
         });
         test.window
@@ -178,14 +186,15 @@ fn making_openxplorer_the_default_can_be_undone() {
         "on by default"
     );
     assert!(
-        !default_apps.switch_of("Also open ZIP files").is_active(),
-        "off by default"
+        default_apps.switch_of("Also open ZIP files").is_active(),
+        "on by default"
     );
     // Show in folder writes session files and the dialogs the portal's
-    // configuration; this test leaves both alone.
+    // configuration; this test leaves both alone, and ZIP files too.
     default_apps
         .switch_of(super::INCLUDE_SHOW_IN_FOLDER.title)
         .set_active(false);
+    default_apps.switch_of("Also open ZIP files").set_active(false);
     default_apps
         .switch_of(super::ALSO_FILE_DIALOGS.title)
         .set_active(false);
@@ -230,6 +239,54 @@ fn making_openxplorer_the_default_can_be_undone() {
     );
 }
 
+/// What Make default includes is folded away under the status card, every
+/// route on, as File Explorer is Windows' one file explorer; inside
+/// Flatpak, where the dialogs cannot be sent, their switch is off and
+/// disabled.
+///
+/// parity: INT-009, INT-032
+#[gtk::test]
+fn make_default_includes_every_route_folded_under_the_card() {
+    let default_apps = DefaultAppsTest::open();
+    let section = default_apps.page.category_section(Category::DefaultApps);
+    let groups = descendants::<super::super::group::SettingsGroup>(&section);
+    let options = groups
+        .iter()
+        .find(|group| group.heading_text().trim() == "Choose what Make default includes")
+        .expect("the options' group");
+    assert!(options.is_folded() && !options.shows_rows(), "folded away");
+    assert_eq!(
+        options
+            .rows()
+            .iter()
+            .map(|row| row.text().title)
+            .collect::<Vec<_>>(),
+        [
+            super::INCLUDE_SHOW_IN_FOLDER.title,
+            super::ALSO_FILE_DIALOGS.title,
+            super::ALSO_ZIP_FILES.title
+        ]
+    );
+    assert_eq!(
+        &groups[0], options,
+        "the first group, right under the status card"
+    );
+    for row in options.rows() {
+        let title = row.text().title;
+        assert!(default_apps.switch_of(title).is_active(), "{title} starts on");
+    }
+
+    let flatpak = DefaultAppsTest::open_in(Sandbox::Flatpak);
+    let dialogs = flatpak.switch_of(super::ALSO_FILE_DIALOGS.title);
+    assert!(
+        !dialogs.is_active() && !dialogs.is_sensitive(),
+        "not inside Flatpak"
+    );
+    for title in [super::INCLUDE_SHOW_IN_FOLDER.title, super::ALSO_ZIP_FILES.title] {
+        assert!(flatpak.switch_of(title).is_active(), "{title} starts on");
+    }
+}
+
 /// While a change runs, the Open and Save dialogs' Enable, Apply now and
 /// Restore are off too, so Enable and Restore never overlap; the status
 /// read after the change turns on what applies.
@@ -272,15 +329,17 @@ fn the_dialog_buttons_wait_while_a_change_runs() {
 /// Folders alone do not make `OpenXplorer` the default for everything:
 /// the card says when other apps' Open and Save dialogs, such as Brave's
 /// uploads, still use the desktop's, and Make default with its dialogs
-/// option, off by default and turned on here, sends them to `OpenXplorer`
-/// too. Restore previous gives them back with the handlers.
+/// option, on by default, sends them to `OpenXplorer` too. Restore previous gives them back with the handlers.
 ///
 /// parity: INT-009, INT-032
 #[gtk::test]
 fn make_default_also_takes_open_and_save_dialogs() {
     let default_apps = DefaultAppsTest::open();
     let dialogs = default_apps.switch_of(super::ALSO_FILE_DIALOGS.title);
-    assert!(!dialogs.is_active(), "off by default: native actions stay opt-in");
+    assert!(
+        dialogs.is_active(),
+        "on by default, as Make default takes every route"
+    );
     assert!(dialogs.is_sensitive(), "the opt-in works outside Flatpak");
     default_apps
         .switch_of(super::INCLUDE_SHOW_IN_FOLDER.title)

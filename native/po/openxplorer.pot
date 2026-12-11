@@ -129,6 +129,11 @@ msgstr ""
 msgid "Use this Downloads folder in Brave"
 msgstr ""
 
+#: crates/ox-app/resources/ui/command-bar.ui crates/ox-app/resources/ui/details-pane.ui
+msgctxt "details pane"
+msgid "Details"
+msgstr ""
+
 #: crates/ox-app/resources/ui/command-bar.ui
 msgid "File commands"
 msgstr ""
@@ -223,10 +228,6 @@ msgstr ""
 
 #: crates/ox-app/resources/ui/search-info-strip.ui
 msgid "Keep search when changing folders"
-msgstr ""
-
-#: crates/ox-app/resources/ui/search-info-strip.ui
-msgid "Save search"
 msgstr ""
 
 #: crates/ox-app/resources/ui/search-info-strip.ui
@@ -349,15 +350,15 @@ msgstr ""
 msgid "Browse without extracting the entire archive."
 msgstr ""
 
-#: crates/ox-app/resources/ui/update-dialog.ui crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialog/frame.rs crates/ox-app/src/dialog/window.rs crates/ox-app/src/properties/window.rs crates/ox-app/src/window/caption_buttons.rs crates/ox-app/src/window/help.rs crates/ox-app/src/window/network_info_bar.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-app/src/window/type_applications.rs
+#: crates/ox-app/resources/ui/update-dialog.ui crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialog/frame.rs crates/ox-app/src/dialog/window.rs crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/properties/window.rs crates/ox-app/src/window/caption_buttons.rs crates/ox-app/src/window/help.rs crates/ox-app/src/window/network_info_bar.rs crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/tab_sessions.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-app/src/window/type_applications.rs
 msgid "Close"
 msgstr ""
 
-#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/window/context_menu/entries.rs
+#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs
 msgid "Extract all…"
 msgstr ""
 
-#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/conflict_window.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-core/src/search/facets.rs
 msgid "Folder"
 msgstr ""
 
@@ -453,15 +454,15 @@ msgid "{name} was created without these items:\n\n{items}"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/archive_view/compress.rs
+#: crates/ox-app/src/archive_view/compress.rs crates/ox-app/src/window/organizer_dialog.rs
 msgid "…and {count} more."
 msgstr ""
 
-#: crates/ox-app/src/archive_view/extract_dialog.rs crates/ox-app/src/window/compress_dialog.rs crates/ox-app/src/window/file_ops/links.rs crates/ox-app/src/window/place_editor.rs
+#: crates/ox-app/src/archive_view/extract_dialog.rs crates/ox-app/src/window/compress_dialog.rs crates/ox-app/src/window/file_ops/links.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-app/src/window/place_editor.rs
 msgid "Browse…"
 msgstr ""
 
-#: crates/ox-app/resources/ui/brave-dialog.ui crates/ox-app/resources/ui/network-sign-in.ui crates/ox-app/resources/ui/open-with-dialog.ui crates/ox-app/resources/ui/transfer-panel.ui crates/ox-app/src/archive_view/extract_dialog.rs crates/ox-app/src/dialogs/network_sign_in.rs crates/ox-app/src/properties/restore.rs crates/ox-app/src/properties/window.rs crates/ox-app/src/window/compress_dialog.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/file_drop/action.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/gallery_locations.rs crates/ox-app/src/window/loading/network_error.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/transfer_panel/failure.rs
+#: crates/ox-app/resources/ui/brave-dialog.ui crates/ox-app/resources/ui/network-sign-in.ui crates/ox-app/resources/ui/open-with-dialog.ui crates/ox-app/resources/ui/transfer-panel.ui crates/ox-app/src/archive_view/extract_dialog.rs crates/ox-app/src/dialogs/network_sign_in.rs crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/properties/restore.rs crates/ox-app/src/properties/window.rs crates/ox-app/src/window/compress_dialog.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/file_drop/action.rs crates/ox-app/src/window/file_ops/bulk_rename.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/gallery_locations.rs crates/ox-app/src/window/loading/network_error.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/transfer_panel/failure.rs
 msgid "Cancel"
 msgstr ""
 
@@ -498,7 +499,7 @@ msgstr ""
 msgid "More about extracting"
 msgstr ""
 
-#: crates/ox-app/src/archive_view/extract_dialog.rs crates/ox-app/src/window/compress_dialog.rs
+#: crates/ox-app/src/archive_view/extract_dialog.rs crates/ox-app/src/window/compress_dialog.rs crates/ox-app/src/window/organizer_dialog.rs
 msgid "Select a destination"
 msgstr ""
 
@@ -516,13 +517,29 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/archive_view/extract_dialog.rs
-msgid "{files} {file_word} · {folders} {folder_word} · {bytes} unpacked"
+msgid "{count} file"
+msgid_plural "{count} files"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/archive_view/extract_dialog.rs
+msgid "{count} folder"
+msgid_plural "{count} folders"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/archive_view/extract_dialog.rs
+msgid "{files} · {folders} · {bytes} unpacked"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/archive_view/extraction.rs
-msgid "Extracted {file_count} files into {name}."
-msgstr ""
+msgid "Extracted {count} file into {name}."
+msgid_plural "Extracted {count} files into {name}."
+msgstr[0] ""
+msgstr[1] ""
 
 #: crates/ox-app/src/archive_view/extraction.rs
 msgid "Extraction stopped"
@@ -616,7 +633,7 @@ msgstr ""
 msgid "Quick format"
 msgstr ""
 
-#: crates/ox-app/src/dialogs/format_drive.rs crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/file_ops/batch_rename.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/unstorable_dialog.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-core/src/ops/undo.rs
+#: crates/ox-app/src/dialogs/format_drive.rs crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/file_ops/batch_rename.rs crates/ox-app/src/window/file_ops/bulk_rename.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/unstorable_dialog.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/tab_sessions.rs crates/ox-core/src/ops/undo.rs
 msgid "Rename"
 msgstr ""
 
@@ -814,6 +831,95 @@ msgstr ""
 msgid "This disconnects all SMB mounts for this server in your desktop session, including other applications. Close files on this server first."
 msgstr ""
 
+#: crates/ox-app/src/disk_usage.rs
+msgid "<1%"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/disk_usage.rs
+msgid "{count} smaller file"
+msgid_plural "{count} smaller files"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/disk_usage.rs
+msgid "{percent}%"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/disk_usage.rs
+msgid "{size} ({percent})"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/disk_usage/treemap_view.rs
+msgid "Treemap of {name}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/disk_usage/window.rs
+msgid "Disk usage of {name}"
+msgstr ""
+
+#: crates/ox-app/src/disk_usage/window.rs
+msgid "Folder contents by size"
+msgstr ""
+
+#: crates/ox-app/src/disk_usage/window.rs
+msgid "Items"
+msgstr ""
+
+#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/window/caption_buttons.rs crates/ox-app/src/window/title_bar_menu.rs
+msgid "Maximize"
+msgstr ""
+
+#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/security_tab/advanced.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/window/file_ops/batch_rename.rs crates/ox-app/src/window/file_ops/bulk_rename.rs crates/ox-app/src/window/file_ops/name_dialog.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/service_actions.rs crates/ox-app/src/window/this_pc_views.rs crates/ox-core/src/grouping.rs
+msgid "Name"
+msgstr ""
+
+#: crates/ox-app/src/disk_usage/window.rs
+msgid "Percent"
+msgstr ""
+
+#: crates/ox-app/src/disk_usage/window.rs
+msgid "Rescan"
+msgstr ""
+
+#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/properties/folder_sizes.rs
+msgid "Scanning…"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/disk_usage/window.rs
+msgid "Scanning… {count} item, {size}"
+msgid_plural "Scanning… {count} items, {size}"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/selection_view.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
+msgid "Size"
+msgstr ""
+
+#: crates/ox-app/src/disk_usage/window.rs
+msgid "Some items in this folder could not be counted."
+msgstr ""
+
+#: crates/ox-app/src/disk_usage/window.rs
+msgid "This folder holds too many items to list them all."
+msgstr ""
+
+#: crates/ox-app/src/disk_usage/window.rs
+msgid "Up one level"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/disk_usage/window.rs
+msgid "{size} · {count} item"
+msgid_plural "{size} · {count} items"
+msgstr[0] ""
+msgstr[1] ""
+
 #: crates/ox-app/src/folder_view/cells.rs
 msgid "Date modified:"
 msgstr ""
@@ -915,10 +1021,40 @@ msgstr ""
 msgid "Resize {label} column: Left and Right change its width, Home fits it"
 msgstr ""
 
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/window/sidebar/entries.rs
-msgid "{count} items"
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Added"
 msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Conflicted"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/properties/general_tab.rs
+msgid "Deleted"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Ignored"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/properties/general_tab.rs
+msgid "Modified"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Renamed"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Untracked"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/search/report.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/status_bar.rs
+msgid "{count} item"
+msgid_plural "{count} items"
+msgstr[0] ""
+msgstr[1] ""
 
 #: crates/ox-app/src/folder_view/details/select_all.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Select all"
@@ -934,6 +1070,13 @@ msgstr ""
 
 #: crates/ox-app/src/folder_view/gallery_scrubber.rs
 msgid "Scroll up"
+msgstr ""
+
+#. A date pattern: keep each %-conversion, in your order. %B is a month inside a date,
+#. %OB a month on its own, %b an abbreviated month, %A a weekday; all take their
+#. names from this catalogue.
+#: crates/ox-app/src/folder_view/gallery_view.rs
+msgid "%OB %Y"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -1008,6 +1151,10 @@ msgid "No extension"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/groups.rs
+msgid "No tags"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/groups.rs
 msgid "Not a link"
 msgstr ""
 
@@ -1021,6 +1168,10 @@ msgstr ""
 
 #: crates/ox-app/src/folder_view/groups.rs crates/ox-app/src/properties/version_row.rs crates/ox-core/src/format/explorer_text.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
 msgid "Today"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/groups.rs crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "Unchanged"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/groups.rs crates/ox-app/src/properties/security_tab.rs
@@ -1111,23 +1262,27 @@ msgstr ""
 msgid "Folder path"
 msgstr ""
 
-#: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/security_tab/advanced.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/window/file_ops/batch_rename.rs crates/ox-app/src/window/file_ops/name_dialog.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/service_actions.rs crates/ox-app/src/window/this_pc_views.rs crates/ox-core/src/grouping.rs
-msgid "Name"
+#: crates/ox-app/src/folder_view/sorting.rs
+msgid "Git status"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/sorting.rs
 msgid "Original location"
 msgstr ""
 
-#: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/selection_view.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
-msgid "Size"
+#: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/sidebar/entries.rs
+msgid "Tags"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/tag_dots.rs
+msgid "Any tag"
 msgstr ""
 
 #: crates/ox-app/src/icons/file_icons.rs
 msgid "Code"
 msgstr ""
 
-#: crates/ox-app/src/icons/file_icons.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/icons/file_icons.rs crates/ox-core/src/ops/organizer/rules.rs crates/ox-core/src/search/facets.rs
 msgid "Document"
 msgstr ""
 
@@ -1139,11 +1294,11 @@ msgstr ""
 msgid "Folder with a zipper"
 msgstr ""
 
-#: crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/properties/custom_icon/folder_type.rs crates/ox-core/src/places/known_folders.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/properties/custom_icon/folder_type.rs crates/ox-core/src/ops/organizer/rules.rs crates/ox-core/src/places/known_folders.rs crates/ox-core/src/search/facets.rs
 msgid "Music"
 msgstr ""
 
-#: crates/ox-app/src/icons/file_icons.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/icons/file_icons.rs crates/ox-core/src/ops/organizer/rules.rs crates/ox-core/src/search/facets.rs
 msgid "Picture"
 msgstr ""
 
@@ -1155,7 +1310,7 @@ msgstr ""
 msgid "Text document"
 msgstr ""
 
-#: crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/properties/details_rows.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/properties/details_rows.rs crates/ox-core/src/ops/organizer/rules.rs crates/ox-core/src/search/facets.rs
 msgid "Video"
 msgstr ""
 
@@ -1197,8 +1352,10 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/integration/brave_dialog.rs
-msgid "Brave Downloads updated for {len} profile(s)."
-msgstr ""
+msgid "Brave Downloads updated for {count} profile."
+msgid_plural "Brave Downloads updated for {count} profiles."
+msgstr[0] ""
+msgstr[1] ""
 
 #: crates/ox-app/src/integration/brave_dialog.rs
 msgid "Brave is closed. Select the profiles to update."
@@ -1385,6 +1542,10 @@ msgstr ""
 
 #: crates/ox-app/src/integration/file_dialog_service.rs
 msgid "Open and Save dialogs: OpenXplorer. Apps that use the desktop portal show their file dialogs here after Apply now or the next login."
+msgstr ""
+
+#: crates/ox-app/src/integration/file_dialog_service.rs
+msgid "Open and Save dialogs: available in the installed package, not the AppImage."
 msgstr ""
 
 #: crates/ox-app/src/integration/file_dialog_service.rs
@@ -1889,7 +2050,7 @@ msgstr ""
 msgid "F-stop"
 msgstr ""
 
-#: crates/ox-app/src/properties/details_rows.rs crates/ox-core/src/entry/type_label.rs
+#: crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/window/command_palette.rs crates/ox-core/src/entry/type_label.rs
 msgid "File"
 msgstr ""
 
@@ -2047,10 +2208,6 @@ msgid "Subject"
 msgstr ""
 
 #: crates/ox-app/src/properties/details_rows.rs
-msgid "Tags"
-msgstr ""
-
-#: crates/ox-app/src/properties/details_rows.rs
 msgid "Title"
 msgstr ""
 
@@ -2155,7 +2312,8 @@ msgstr ""
 msgid "{width} x {height}"
 msgstr ""
 
-#: crates/ox-app/resources/ui/command-bar.ui crates/ox-app/resources/ui/details-pane.ui crates/ox-app/src/properties.rs crates/ox-app/src/properties/details_tab.rs crates/ox-app/src/properties/drive_tab.rs crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/empty_page.rs crates/ox-app/src/window/shortcuts_window.rs
+#: crates/ox-app/src/properties.rs crates/ox-app/src/properties/details_tab.rs
+msgctxt "properties tab"
 msgid "Details"
 msgstr ""
 
@@ -2163,7 +2321,7 @@ msgstr ""
 msgid "Property"
 msgstr ""
 
-#: crates/ox-app/src/properties/details_tab.rs
+#: crates/ox-app/src/properties/details_tab.rs crates/ox-app/src/window/organizer_dialog.rs
 msgid "Value"
 msgstr ""
 
@@ -2186,6 +2344,11 @@ msgstr ""
 
 #: crates/ox-app/src/properties/drive_facts.rs
 msgid "Removable Disk"
+msgstr ""
+
+#: crates/ox-app/src/properties/drive_tab.rs
+msgctxt "drive properties button"
+msgid "Details"
 msgstr ""
 
 #: crates/ox-app/src/properties/drive_tab.rs
@@ -2231,7 +2394,28 @@ msgid "Logical file bytes"
 msgstr ""
 
 #: crates/ox-app/src/properties/folder_sizes.rs
-msgid "Scanning…"
+msgctxt "folder size scan"
+msgid "cancelled"
+msgstr ""
+
+#: crates/ox-app/src/properties/folder_sizes.rs
+msgctxt "folder size scan"
+msgid "complete"
+msgstr ""
+
+#: crates/ox-app/src/properties/folder_sizes.rs
+msgctxt "folder size scan"
+msgid "error"
+msgstr ""
+
+#: crates/ox-app/src/properties/folder_sizes.rs
+msgctxt "folder size scan"
+msgid "partial"
+msgstr ""
+
+#: crates/ox-app/src/properties/folder_sizes.rs
+msgctxt "folder size scan"
+msgid "scanning"
 msgstr ""
 
 #: crates/ox-app/src/properties/general_tab.rs
@@ -2254,20 +2438,12 @@ msgstr ""
 msgid "Created"
 msgstr ""
 
-#: crates/ox-app/src/properties/general_tab.rs
-msgid "Deleted"
-msgstr ""
-
 #: crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/selection_attributes.rs
 msgid "Hidden"
 msgstr ""
 
 #: crates/ox-app/resources/ui/address-bar.ui crates/ox-app/src/properties.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/selection_view.rs crates/ox-app/src/window/place_editor.rs
 msgid "Location"
-msgstr ""
-
-#: crates/ox-app/src/properties/general_tab.rs
-msgid "Modified"
 msgstr ""
 
 #: crates/ox-app/src/properties/general_tab.rs
@@ -2282,7 +2458,7 @@ msgstr ""
 msgid "Opens with"
 msgstr ""
 
-#: crates/ox-app/resources/manual.md crates/ox-app/resources/ui/details-pane.ui crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/sidebar/menu.rs
+#: crates/ox-app/resources/manual.md crates/ox-app/resources/ui/details-pane.ui crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/disk_usage.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/sidebar/menu.rs
 msgid "Properties"
 msgstr ""
 
@@ -2541,7 +2717,7 @@ msgstr ""
 msgid "Modify"
 msgstr ""
 
-#: crates/ox-app/src/properties/security_model.rs crates/ox-app/src/window/compress_dialog.rs
+#: crates/ox-app/src/properties/security_model.rs crates/ox-app/src/settings_page/keyboard_shortcuts.rs crates/ox-app/src/window/compress_dialog.rs
 msgid "None"
 msgstr ""
 
@@ -2851,7 +3027,7 @@ msgstr ""
 msgid "Cancelling… "
 msgstr ""
 
-#: crates/ox-app/src/properties/size_scan_strip.rs crates/ox-app/src/window/notice_card.rs crates/ox-app/src/window/star_prompt.rs
+#: crates/ox-app/src/properties/size_scan_strip.rs crates/ox-app/src/window/notice_card.rs crates/ox-app/src/window/organizer_bar.rs crates/ox-app/src/window/star_prompt.rs
 msgid "Dismiss"
 msgstr ""
 
@@ -2919,11 +3095,18 @@ msgstr ""
 msgid "Snapshot layout"
 msgstr ""
 
+#. A date pattern: keep each %-conversion, in your order. %B is a month inside a date,
+#. %OB a month on its own, %b an abbreviated month, %A a weekday; all take their
+#. names from this catalogue.
+#: crates/ox-app/src/properties/version_row.rs
+msgid "%-d %b %Y"
+msgstr ""
+
 #: crates/ox-app/src/properties/version_row.rs crates/ox-core/src/grouping.rs
 msgid "A long time ago"
 msgstr ""
 
-#: crates/ox-app/src/properties/version_row.rs crates/ox-app/src/window/update_notice.rs
+#: crates/ox-app/src/properties/version_row.rs crates/ox-app/src/window/file_ops/unfinished.rs crates/ox-app/src/window/update_notice.rs
 msgid "Later"
 msgstr ""
 
@@ -2943,11 +3126,11 @@ msgstr ""
 msgid "Folder versions:"
 msgstr ""
 
-#: crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/open_several.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/run_on_open.rs crates/ox-app/src/window/saved_search.rs crates/ox-app/src/window/sidebar/menu.rs
+#: crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/open_several.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/run_on_open.rs crates/ox-app/src/window/saved_search.rs crates/ox-app/src/window/sidebar/menu.rs crates/ox-app/src/window/tab_sessions.rs
 msgid "Open"
 msgstr ""
 
-#: crates/ox-app/resources/manual.md crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/sidebar/menu.rs
+#: crates/ox-app/resources/manual.md crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/sidebar/menu.rs
 msgid "Previous versions"
 msgstr ""
 
@@ -3004,7 +3187,7 @@ msgstr ""
 msgid "File names"
 msgstr ""
 
-#: crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/command_bar/menus.rs
+#: crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/organizer_dialog.rs
 msgid "Kind"
 msgstr ""
 
@@ -3018,6 +3201,10 @@ msgstr ""
 
 #: crates/ox-app/src/search/info_strip.rs
 msgid "Search scope"
+msgstr ""
+
+#: crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/command_bar/menus.rs
+msgid "Tag"
 msgstr ""
 
 #: crates/ox-app/src/search/info_strip.rs
@@ -3064,13 +3251,6 @@ msgstr ""
 msgid "Searching…"
 msgstr ""
 
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/search/report.rs crates/ox-app/src/window/status_bar.rs
-msgid "{count} item"
-msgid_plural "{count} items"
-msgstr[0] ""
-msgstr[1] ""
-
 #: crates/ox-app/src/search/source.rs
 msgid "All cached folders"
 msgstr ""
@@ -3095,7 +3275,7 @@ msgstr ""
 msgid "This folder + subfolders"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/about.rs
+#: crates/ox-app/src/settings_page/about.rs crates/ox-app/src/window/command_palette.rs
 msgid "About this build"
 msgstr ""
 
@@ -3115,7 +3295,7 @@ msgstr ""
 msgid "Ask for a GitHub star"
 msgstr ""
 
-#: crates/ox-app/resources/ui/status-bar.ui crates/ox-app/src/settings_page/about.rs crates/ox-app/src/window/status_bar.rs
+#: crates/ox-app/resources/ui/status-bar.ui crates/ox-app/src/settings_page/about.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/status_bar.rs
 msgid "Check for updates"
 msgstr ""
 
@@ -3143,11 +3323,11 @@ msgstr ""
 msgid "Install updates without asking for a password could not be changed."
 msgstr ""
 
-#: crates/ox-app/src/settings_page/about.rs crates/ox-app/src/window/shortcuts_window.rs
+#: crates/ox-app/src/settings_page/about.rs crates/ox-app/src/settings_page/keyboard_shortcuts.rs crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Keyboard shortcuts"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/about.rs
+#: crates/ox-app/src/settings_page/about.rs crates/ox-app/src/window/command_palette.rs
 msgid "License & source"
 msgstr ""
 
@@ -3232,31 +3412,7 @@ msgid "Adds Add entry…, Show all entries and the icon sizes to the menu of the
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "Adds Move tab to new window, Move tab to window… and Open windows… to the menu you get when you right-click a tab. Off, the tab menu looks like Windows 11's."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Adds New folder with selection (Ctrl+Alt+N), as in GNOME Files, to the classic right-click menu, and Add action…, as in Thunar, to the Service actions dialog. Off, neither is offered, as in Windows 11."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Adds Recent files, Recent locations, the Recycle Bin, saved searches, a Pin to Quick access row while Quick access is empty, and a bar under each drive that shows how full it is. Off, the navigation pane looks like Windows 11's: saved searches are listed with the pinned folders."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Adds Select items matching…, which selects the items whose names match a pattern, to the command bar's … menu. Off, the … menu looks like Windows 11's."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Adds commands Windows doesn't have to the right-click menus and See more (…), such as Duplicate, Extract here, Calculate folder size, Cache this folder for search, Safely remove and Select items matching…. Off, the menus list only Windows 11's commands. Their keyboard shortcuts still work."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Always at the bottom"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Always at the top"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3265,10 +3421,6 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "As in Windows, the navigation pane's arrows (This PC, Network and the folder tree) show only while you point at the pane or move through it with the keyboard."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Buttons in the right-click menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3295,10 +3447,6 @@ msgstr ""
 msgid "Choose the Windows symbol font"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Choose which installed programs and scripts the right-click menu offers under Service actions, or add your own. The classic menu's Configure service actions… opens the same list."
-msgstr ""
-
 #: crates/ox-app/resources/ui/address-bar.ui crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/settings_page/indexed_folders/suggestions.rs
 msgid "Clear"
 msgstr ""
@@ -3308,11 +3456,7 @@ msgid "Column header style"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "Commands from other Linux file managers"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Configure…"
+msgid "Columns"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3345,10 +3489,6 @@ msgid "English: no translation for {language} is installed"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "F6 moves like Windows"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Fonts"
 msgstr ""
 
@@ -3377,19 +3517,7 @@ msgid "In the details view, a thin line separates the column titles from the lis
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "Keep OpenXplorer's extra keyboard shortcuts"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pane, Alt+1 to Alt+9 for tabs and Ctrl+Shift+T for the last closed tab, and a middle-click on the address bar to go to the selected text. Off: they do nothing, as in Windows. Ctrl+, always opens Settings."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Language"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Layout"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/theme/appearance_button.rs
@@ -3416,8 +3544,8 @@ msgstr ""
 msgid "Names a network folder mapped to a drive letter with its letter, as in Projects (Z:). Off, it is just Projects everywhere, and Map network drive asks for no letter. Typing a letter such as Z: in the address bar still opens its folder."
 msgstr ""
 
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Near the pointer (default)"
+#: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/sidebar.rs
+msgid "Navigation pane"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3465,7 +3593,7 @@ msgstr ""
 msgid "Reading the chosen files…"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/settings_page/file_icons.rs crates/ox-app/src/window/type_applications.rs
+#: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/settings_page/file_icons.rs crates/ox-app/src/settings_page/keyboard_shortcuts.rs crates/ox-app/src/window/type_applications.rs
 msgid "Reset"
 msgstr ""
 
@@ -3474,15 +3602,7 @@ msgid "Restore the default widths in every window."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "Right-click menu"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Says that an action worked in a short message at the bottom of the window, such as Address copied. Off, nothing is said when an action works, as in Windows. Messages about something that could not be done always show."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/window/service_actions.rs
-msgid "Service actions"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3490,23 +3610,7 @@ msgid "Sharper text"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "Shift+F10 opens the classic menu"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Show Folder tree and Terminal in the View menu"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Show OpenXplorer's own commands in menus"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Show Recent files in the navigation pane"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Show Select items matching… in the … menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3526,19 +3630,11 @@ msgid "Show more in the status bar"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "Show more items in the Sort and column menus"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Show more items in the navigation pane"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Show more items in the navigation pane menus"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Show more items in the tab menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3555,10 +3651,6 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Sidebar and column widths"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Sort lists Folders first, and Permissions and User group under More; the menu you get when you right-click the column titles lists File extension, Owner and Permissions. Off: these menus look like Windows 11's, folders always come first, and those columns are under More... while hidden."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3586,10 +3678,6 @@ msgid "The View menu ends with Larger text, Smaller text and Reset text size. Of
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "The View menu lists Folder tree, a tree of folders under the navigation pane, and Terminal, which opens a terminal in the folder shown. Off: it lists neither, as in Windows."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
 msgid "The app, menus, and network sign-in use the same theme."
 msgstr ""
 
@@ -3614,35 +3702,19 @@ msgid "Theme"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Theme and text"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Use the desktop font"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "When on, F6 moves only between the tabs, the navigation pane, the file list, the Details pane and the status bar, as in Windows 11, and Tab reaches the address bar, search box and command bar. When off, F6 visits those three too."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same menu as a right-click and the Menu key, as in Windows 11."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Near the pointer puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
+msgid "Window and layout"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Windows"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Windows 10 is compact and shows familiar text commands."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Windows 10 · Classic"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Windows 11 · Compact actions (default)"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3679,31 +3751,11 @@ msgid "column header title sort sorted arrow chevron caret accent underline deta
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "context menu right-click see more extra own commands duplicate extract here compare show target calculate folder size cache search sign out safely remove disks select items matching rename items windows"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "context menu right-click strip buttons icons cut copy rename share delete paste top bottom pointer position windows 11 compact"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "context menu style windows 10 11 classic compact"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
 msgid "ctrl plus minus equal keyboard shortcut keys text size larger smaller number pad numpad keypad columns fit windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "drive letter letters mapped network drive folder share smb z: navigation pane sidebar map network drive label"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "extra keyboard shortcuts keys hotkeys ctrl+q quit f7 f9 folder tree navigation pane shift+f4 terminal ctrl+shift+f search tool ctrl+shift+t closed tab alt+1 alt+0 ctrl+[ ctrl+] next previous tab ctrl+alt+c copy path ctrl+alt+n new folder ctrl+? ctrl+h hidden middle-click address bar windows"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "f6 shift+f6 keyboard focus panes regions cycle windows 11 address bar search box command bar tab"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3743,10 +3795,6 @@ msgid "navigation pane sidebar recent files locations recycle bin trash drive sp
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "new folder with selection ctrl alt n nautilus gnome files thunar custom actions add action service actions extra more commands linux"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
 msgid "places button navigation pane sidebar hidden off f9 folder list menu toolbar windows"
 msgstr ""
 
@@ -3767,15 +3815,7 @@ msgid "reset layout widths sidebar resize columns"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "select items matching pattern wildcard more options menu command bar windows"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
 msgid "selection hover highlight color colour accent tint neutral blue grey file list windows look"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "service actions service menus scripts nautilus kde programs commands configure enable trust add action right-click context menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3787,19 +3827,7 @@ msgid "sharp sharper crisp blurry fuzzy soft font text hinting antialiasing smoo
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "shift f10 keyboard key context menu right-click classic windows 10 11 compact show more options"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "sort menu folders first more permissions user group owner column titles header details columns extra items windows"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
 msgid "status bar type to select typed letters typing find item not updated live notes hint windows"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "tab menu right-click move tab new window open windows extra more items windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3808,10 +3836,6 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "used while Icons from Windows icon files is on"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "view menu folder tree terminal console panel items extra more windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3864,7 +3888,7 @@ msgid "{percent}% (default)"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Browse ZIP, TAR and 7z archives (.tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, .7z) inside OpenXplorer. Off, they open in their default application."
+msgid "Browse ZIP, TAR, 7z and RAR archives and ISO disc images (.tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, .7z, .rar, .iso) inside OpenXplorer, read-only. RAR needs libarchive-tools (bsdtar) or unar. Off, they open in their default application."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
@@ -3896,7 +3920,7 @@ msgid "open zip files zip open folder window pop-up compressed explorer browse d
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "zip tar gz 7z 7-zip archive compressed browse extract"
+msgid "zip tar gz 7z 7-zip rar iso disc image archive compressed browse extract"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/backup.rs
@@ -3929,7 +3953,7 @@ msgstr ""
 msgid "Import settings…"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/backup.rs crates/ox-app/src/window/picker.rs
+#: crates/ox-app/src/settings_page/backup.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/tab_sessions.rs
 msgid "Replace"
 msgstr ""
 
@@ -4056,7 +4080,7 @@ msgid "Off: Delete moves the selection to the Recycle Bin at once; Undo brings i
 msgstr ""
 
 #: crates/ox-app/src/settings_page/confirmations.rs
-msgid "Off: opening one shows it in its viewer or editor, and nothing runs."
+msgid "Off: opening a script shows it in its editor, and nothing runs. Programs and AppImages always ask."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/confirmations.rs
@@ -4129,6 +4153,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
 msgid "Checking the default file explorer…"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/default_apps.rs
+msgid "Choose what Make default includes"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
@@ -4292,15 +4320,11 @@ msgid "When another app opens a folder or item on a network share that is not co
 msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
-msgid "When making OpenXplorer default"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/default_apps.rs
 msgid "Zorin and Brave setup steps, and how to undo each change."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
-msgid "also open and save dialogs file picker file chooser upload save as portal brave chrome firefox make default option everything"
+msgid "also open and save dialogs file picker file chooser upload save as portal brave chrome firefox make openxplorer default option everything"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
@@ -4328,7 +4352,7 @@ msgid "disable show in folder undo brave reveal filemanager1"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
-msgid "include show in folder include brave / other apps’ show in folder integration (per-user, starts at login) make default option"
+msgid "include show in folder include brave / other apps’ show in folder integration (per-user, starts at login) make openxplorer default option"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
@@ -4395,6 +4419,10 @@ msgstr ""
 msgid "OpenXplorer isn't your default file explorer yet"
 msgstr ""
 
+#: crates/ox-app/src/settings_page/default_apps/view.rs
+msgid "To make OpenXplorer your default file explorer, install its distribution package or the Flatpak. The AppImage does not register itself with the desktop."
+msgstr ""
+
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid ".mp3, .flac, .ogg, .wav and other audio files."
 msgstr ""
@@ -4424,7 +4452,7 @@ msgstr ""
 msgid "Change the icon of {ending} files"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/file_icons.rs
+#: crates/ox-app/src/settings_page/file_icons.rs crates/ox-app/src/settings_page/keyboard_shortcuts.rs
 msgid "Change…"
 msgstr ""
 
@@ -4453,10 +4481,6 @@ msgid "Every folder, unless you gave it its own icon in its Properties."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
-msgid "File icons"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/file_icons.rs
 msgid "File name ending"
 msgstr ""
 
@@ -4470,6 +4494,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid "Give files whose names end a certain way, such as .iso or .tar.gz, an icon of their own. It takes the place of their type's icon."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Icons"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
@@ -4571,6 +4599,30 @@ msgid "file icons icon zip archive archives compressed folder zipped kind type c
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "\"…\" offers Organize folder… in local folders: rules move or copy files by name, size, age or kind, after a preview, and one Undo puts them back. Windows has no organizer. Nothing ever moves on its own."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "10 MB/s"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "100 MB/s"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "25 MB/s"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "250 MB/s"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "50 MB/s"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "A frame of each video, made by the desktop's thumbnailer."
 msgstr ""
 
@@ -4583,11 +4635,23 @@ msgid "Also copy paths as text"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off, as in Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Clipboard"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Colour tags"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs
 msgid "Compact view"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Copies, and moves to another drive, write at most this fast, so a slow network or drive stays usable meanwhile. Unlimited, as in Windows."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4595,7 +4659,11 @@ msgid "Copy and Cut also put the items' paths on the clipboard, so a terminal or
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Copying and moving"
+msgid "Copy speed limit"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Copying, moving and deleting"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4607,7 +4675,8 @@ msgid "Delete on a USB stick or SD card asks, then deletes for good. Off: the it
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Deleting"
+msgctxt "settings group"
+msgid "Details"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4631,10 +4700,14 @@ msgid "Expandable folders in Details"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "File organizer rules"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Files and folders you can't change show a small lock on their icon. Off, they look like any other item, as in Windows 11."
 msgstr ""
 
-#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
+#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/folder_options.rs
 msgid "Folder Options"
 msgstr ""
 
@@ -4646,6 +4719,10 @@ msgstr ""
 msgid "Folder views"
 msgstr ""
 
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Full (read back and check contents)"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Hide extensions for known file types"
 msgstr ""
@@ -4655,10 +4732,14 @@ msgid "How sizes are counted"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "In a folder of a Git repository on this computer, the Details view adds a Git status column (Modified, Added, Untracked, Deleted, Renamed, Conflicted or Ignored) and the status bar shows the branch; click the branch to copy its name. Uses the installed git program. Off, as in Windows, git never runs."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "In the details view, a folder's arrow lists its contents beneath it."
 msgstr ""
 
-#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs
+#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs
 msgid "Item check boxes"
 msgstr ""
 
@@ -4671,11 +4752,27 @@ msgid "Items whose names start with a dot show in every folder. View > Show > Hi
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Mark files and folders on this computer with a colour: a dot by the name, the Tags column, Tags in the right-click menu and the navigation pane, and tag:red in searches. Tags are kept with the file, as KDE keeps them. Off, as in Windows 11, no tag shows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Mark items you can't change with a lock"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming in place, in the Rename dialog and in Properties alike. Such a name cannot be copied to a Windows share or a USB drive as it is. Off, these are refused as in Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Off (default)"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Offer Analyze disk usage… for folders and drives: what takes the most space, biggest first, beside a treemap"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Offer Bulk Rename for multiple selected items"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4711,11 +4808,23 @@ msgid "Pictures, videos and documents show their contents instead of an icon."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Power tools"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Press Space to quick-preview files"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Previews and thumbnails"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Previous Versions' Restore copies the version back over the item, asking before it replaces anything, as in Windows. Off: Restore asks where to put a copy, and the item is never touched."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Quick (size and date)"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4747,6 +4856,14 @@ msgid "Rows in the file list and the navigation pane stand closer, so more items
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show Analyze disk usage in menus"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show Git status and branch in repositories"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show check boxes only while Ctrl is held"
 msgstr ""
 
@@ -4775,6 +4892,10 @@ msgid "Skip very large files"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Space or Esc closes it, the arrow keys go to the next item. Off: Space only selects, as in Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The Size column says how many items a folder on this computer holds."
 msgstr ""
 
@@ -4783,7 +4904,23 @@ msgid "The rest of File Explorer's folder options: browsing folders in one windo
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Unlimited (default)"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Verify copied files"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "When replacing a file, move the old one to the Recycle Bin"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "With several items selected, the right-click menu and … offer Bulk rename…, and Ctrl+Shift+F2 opens it: a template with numbers and dates, find and replace with regular expressions, a case change and a live preview. F2 still gives them one numbered name, as in Windows. Off, Bulk rename is gone, as in Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "bulk rename batch multiple several items template regex regular expression find replace case number counter date prefix suffix preview power tools"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4799,7 +4936,15 @@ msgid "check box checkbox select multiple toggle hover selection marker plus min
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "colour color tags tag label labels mark dot red orange yellow green blue purple gray grey xattr baloo power tools"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "copy cut paths text clipboard terminal editor plain ctrl+c paste location"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "copy speed limit throttle bandwidth rate mb/s slow network nas share drive move paste background"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4819,6 +4964,10 @@ msgid "details pane preview pane right-click menu options fields hover pointer c
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "disk usage analyzer analyse space treemap biggest largest files folders du baobab filelight"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "expandable folders tree expand collapse arrow chevron details subfolders nested"
 msgstr ""
 
@@ -4827,7 +4976,15 @@ msgid "folder options file explorer options folder and search options open each 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "git repository branch status modified untracked staged ignored conflict commit version control developer column"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "lock emblem overlay read-only readonly permissions write protected icon badge windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "organizer organize rules sort tidy downloads move copy files automatically suggestion extension pattern regex age size kind date folders preview undo"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4848,6 +5005,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "previous versions restore snapshot shadow copy overwrite original replace windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "quick look quicklook preview space bar spacebar peek glance viewer overlay popup"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4884,6 +5045,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "thumbnails thumbnail image photo preview icons cache"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "verify check checksum hash blake3 integrity compare read back corrupt corruption copy move paste size date contents"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4963,6 +5128,10 @@ msgid "Move tabs between windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
+msgid "Named tab sessions"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/general.rs
 msgid "New tabs open"
 msgstr ""
 
@@ -5012,6 +5181,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
 msgid "Opens another window (Ctrl+N)."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/general.rs
+msgid "Right-click a tab and choose Tab sessions to save the window's tabs under a name and open them again later. Shown while \"Show more items in the tab menu\" is on. Off: as in Windows, tabs cannot be saved as sessions."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
@@ -5104,6 +5277,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
 msgid "switch between split panes with tab split view tab key switch pane focus keyboard"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/general.rs
+msgid "tab sessions save tabs named tab groups workspace set of tabs manage"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
@@ -5234,7 +5411,7 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/settings_page/indexed_folders/root_row.rs
-msgid "{names} names · {as_str}"
+msgid "{names} names · {updates}"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -5444,6 +5621,252 @@ msgstr ""
 msgid "About {setting}"
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/keyboard_shortcuts.rs
+msgid "Change the shortcut for {command}"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/keyboard_shortcuts.rs
+msgid "Choose the keys that run each command. A key you choose replaces the command's own keys, and Reset gives them back."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/keyboard_shortcuts.rs
+msgid "Custom shortcuts are turned off in Pure Windows mode"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/keyboard_shortcuts.rs
+msgid "Custom shortcuts are turned off. Turn on “Use custom keyboard shortcuts” to use and change them."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/keyboard_shortcuts.rs
+msgid "Press the new shortcut, or Backspace to clear, Esc to cancel"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/keyboard_shortcuts.rs
+msgid "Reset all"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/keyboard_shortcuts.rs
+msgid "Reset the shortcut for {command}"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/keyboard_shortcuts.rs crates/ox-app/src/window/shortcuts_window.rs
+msgid "Search shortcuts"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/keyboard_shortcuts.rs
+msgid "Windows' own key where the keyboard is. It can't be changed."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Adds Move tab to new window, Move tab to window… and Open windows… to the menu you get when you right-click a tab. Off, the tab menu looks like Windows 11's."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Adds New folder with selection (Ctrl+Alt+N), as in GNOME Files, to the classic right-click menu, and Add action…, as in Thunar, to the Service actions dialog. Off, neither is offered, as in Windows 11."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Adds Select items matching…, which selects the items whose names match a pattern, to the command bar's … menu. Off, the … menu looks like Windows 11's."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Adds commands Windows doesn't have to the right-click menus and See more (…), such as Duplicate, Extract here, Calculate folder size, Cache this folder for search, Safely remove and Select items matching…. Off, the menus list only Windows 11's commands. Their keyboard shortcuts still work."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Always at the bottom"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Always at the top"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Buttons in the right-click menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Choose the keys that run each command, or clear a command's keys. The Menu key, Shift+F10 and the navigation pane's number pad keys stay as in Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Choose which installed programs and scripts the right-click menu offers under Service actions, or add your own. The classic menu's Configure service actions… opens the same list."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/shortcuts_window.rs
+msgid "Command palette"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Commands from other Linux file managers"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Configure…"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Ctrl+Shift+P, or Command palette… in See more (…), opens a search over commands, recent folders, Quick access and typed paths, which Windows doesn't have. Off: no key and no menu item, as in Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Customize keyboard shortcuts"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "F6 moves like Windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Keep OpenXplorer's extra keyboard shortcuts"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pane, Alt+1 to Alt+9 for tabs and Ctrl+Shift+T for the last closed tab, and a middle-click on the address bar to go to the selected text. Off: they do nothing, as in Windows. Ctrl+, always opens Settings."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Near the pointer (default)"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Off, every command has its own keys again, as in Windows. The keys you chose stay saved for when you turn this on."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Right-click menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/window/service_actions.rs
+msgid "Service actions"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Shift+F10 opens the classic menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Show Folder tree and Terminal in the View menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Show OpenXplorer's own commands in menus"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Show Select items matching… in the … menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Show more items in the Sort and column menus"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Show more items in the tab menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Sort lists Folders first, and Permissions and User group under More; the menu you get when you right-click the column titles lists File extension, Owner and Permissions. Off: these menus look like Windows 11's, folders always come first, and those columns are under More... while hidden."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "The View menu lists Folder tree, a tree of folders under the navigation pane, and Terminal, which opens a terminal in the folder shown. Off: it lists neither, as in Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Toolbar and other menus"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Use custom keyboard shortcuts"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "When on, F6 moves only between the tabs, the navigation pane, the file list, the Details pane and the status bar, as in Windows 11, and Tab reaches the address bar, search box and command bar. When off, F6 visits those three too."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same menu as a right-click and the Menu key, as in Windows 11."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Near the pointer puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Windows 10 is compact and shows familiar text commands."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Windows 10 · Classic"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Windows 11 · Compact actions (default)"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "command palette ctrl+shift+p run command quick open go to folder fuzzy search recent locations quick access path keyboard windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "context menu right-click see more extra own commands duplicate extract here compare show target calculate folder size cache search sign out safely remove disks select items matching rename items windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "context menu right-click strip buttons icons cut copy rename share delete paste top bottom pointer position windows 11 compact"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "context menu style windows 10 11 classic compact"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "extra keyboard shortcuts keys hotkeys ctrl+q quit f7 f9 folder tree navigation pane shift+f4 terminal ctrl+shift+f search tool ctrl+shift+t closed tab alt+1 alt+0 ctrl+[ ctrl+] next previous tab ctrl+alt+c copy path ctrl+alt+n new folder ctrl+? ctrl+h hidden middle-click address bar windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "f6 shift+f6 keyboard focus panes regions cycle windows 11 address bar search box command bar tab"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "keyboard shortcuts keys rebind remap change assign hotkeys accelerators custom reset"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "keyboard shortcuts keys rebind remap custom pure windows mode suspend"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "new folder with selection ctrl alt n nautilus gnome files thunar custom actions add action service actions extra more commands linux"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "select items matching pattern wildcard more options menu command bar windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "service actions service menus scripts nautilus kde programs commands configure enable trust add action right-click context menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "shift f10 keyboard key context menu right-click classic windows 10 11 compact show more options"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "sort menu folders first more permissions user group owner column titles header details columns extra items windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "tab menu right-click move tab new window open windows extra more items windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "view menu folder tree terminal console panel items extra more windows"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/navigation.rs
 msgid "No settings match your search."
 msgstr ""
@@ -5461,6 +5884,10 @@ msgid "Choose what opens when you open a folder, a network link or a ZIP file."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/pages.rs
+msgid "Command palette, keyboard shortcuts, and menu items."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/pages.rs
 msgid "Confirmations"
 msgstr ""
 
@@ -5473,27 +5900,31 @@ msgid "Files & folders"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/pages.rs
-msgid "How OpenXplorer looks in every window."
+msgid "How ZIP, TAR, 7z, RAR and ISO archives open."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/pages.rs
-msgid "How ZIP, TAR and 7z archives open."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/pages.rs
-msgid "How folders, their items and previews are shown."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/pages.rs
-msgid "How windows and tabs open, and what the address bar shows."
+msgid "How windows and tabs open, startup behavior, and backups."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/pages.rs
 msgid "Keep a private list of file names so searches in these folders are instant."
 msgstr ""
 
+#: crates/ox-app/src/settings_page/pages.rs
+msgid "Menus & shortcuts"
+msgstr ""
+
 #: crates/ox-app/resources/manual.md crates/ox-app/src/settings_page/pages.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Search"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/pages.rs
+msgid "Theme, text, window chrome, navigation pane, columns, and icons."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/pages.rs
+msgid "Views, previews, file transfers, clipboard, and power tools."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/pages.rs
@@ -5518,6 +5949,10 @@ msgid "{count} matching setting"
 msgid_plural "{count} matching settings"
 msgstr[0] ""
 msgstr[1] ""
+
+#: crates/ox-app/src/settings_page/startup.rs
+msgid "Ask to make OpenXplorer the default file explorer"
+msgstr ""
 
 #: crates/ox-app/src/settings_page/startup.rs crates/ox-app/src/window/crumb_menus.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/root_places.rs crates/ox-app/src/window/sidebar/entries.rs crates/ox-core/src/location/virtual_place.rs
 msgid "Home"
@@ -5561,6 +5996,14 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/startup.rs
 msgid "Use current location"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/startup.rs
+msgid "While another app opens your folders, OpenXplorer asks once when it starts whether to open them instead. Remind me later asks again in 14 days."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/startup.rs
+msgid "default file explorer file manager prompt ask make default first run start remind me later don't ask again"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/startup.rs
@@ -5791,7 +6234,7 @@ msgstr ""
 msgid "Restart to finish updating"
 msgstr ""
 
-#: crates/ox-app/src/update/state.rs
+#: crates/ox-app/src/update/state.rs crates/ox-app/src/window/tab_sessions.rs
 msgid "Update"
 msgstr ""
 
@@ -5848,7 +6291,7 @@ msgstr ""
 msgid "This item is not a regular file or a readable folder."
 msgstr ""
 
-#: crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
+#: crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
 msgid "No"
 msgstr ""
 
@@ -5866,7 +6309,7 @@ msgstr ""
 msgid "The item ‘{name}’ that this shortcut refers to has been changed or moved, so this shortcut will no longer work properly.\n\nDo you want to delete this shortcut?"
 msgstr ""
 
-#: crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
+#: crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
 msgid "Yes"
 msgstr ""
 
@@ -5973,6 +6416,40 @@ msgstr ""
 msgid "Preparing extraction…"
 msgstr ""
 
+#: crates/ox-app/src/window/archive_edit.rs
+msgid "A whole drive cannot be added to an archive. Open the drive and choose its items."
+msgstr ""
+
+#: crates/ox-app/src/window/archive_edit.rs
+msgid "Delete Item"
+msgid_plural "Delete Multiple Items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/file_ops/new_items.rs crates/ox-app/src/window/shortcuts_window.rs
+msgid "New folder"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/archive_edit.rs
+msgid "Remove {count} item from {archive}? This cannot be undone."
+msgid_plural "Remove {count} items from {archive}? This cannot be undone."
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/archive_edit.rs
+msgid "The archive was changed, but its previous copy could not be removed from {location}."
+msgstr ""
+
+#: crates/ox-app/src/window/archive_edit.rs
+msgid "The archive was not changed"
+msgstr ""
+
+#: crates/ox-app/src/window/archive_edit.rs
+msgid "Updating the archive…"
+msgstr ""
+
 #: crates/ox-app/src/window/archive_password.rs
 msgid "Password needed"
 msgstr ""
@@ -5992,10 +6469,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/cache_folder.rs
 msgid "Cache disabled; this root’s indexed names were removed."
-msgstr ""
-
-#: crates/ox-app/src/window/caption_buttons.rs crates/ox-app/src/window/title_bar_menu.rs
-msgid "Maximize"
 msgstr ""
 
 #: crates/ox-app/src/window/caption_buttons.rs crates/ox-app/src/window/title_bar_menu.rs
@@ -6101,6 +6574,15 @@ msgstr ""
 msgid "{len} windows have {tabs} tabs open. Close them all and quit?"
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/colour_tags.rs
+msgid "The colour tag could not be changed. {reason}"
+msgstr ""
+
+#: crates/ox-app/src/window/colour_tags.rs
+msgid "This drive does not support colour tags."
+msgstr ""
+
 #: crates/ox-app/src/window/command_bar.rs
 msgid "Close search"
 msgstr ""
@@ -6109,7 +6591,7 @@ msgstr ""
 msgid "Collection"
 msgstr ""
 
-#: crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-core/src/ops/undo.rs
+#: crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-core/src/ops/undo.rs
 msgid "Copy"
 msgstr ""
 
@@ -6125,7 +6607,7 @@ msgstr ""
 msgid "Cut (Ctrl+X)"
 msgstr ""
 
-#: crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/file_ops/delete_label.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-core/src/ops/undo.rs
+#: crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/file_ops/delete_label.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/tab_sessions.rs crates/ox-core/src/ops/undo.rs
 msgid "Delete"
 msgstr ""
 
@@ -6197,7 +6679,7 @@ msgstr ""
 msgid "Settings (Ctrl+,)"
 msgstr ""
 
-#: crates/ox-app/resources/ui/details-pane.ui crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/share.rs
+#: crates/ox-app/resources/ui/details-pane.ui crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/share.rs
 msgid "Share"
 msgstr ""
 
@@ -6222,12 +6704,24 @@ msgstr ""
 msgid "All subfolders"
 msgstr ""
 
+#: crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/place_menus.rs
+msgid "Analyze disk usage…"
+msgstr ""
+
 #: crates/ox-app/src/window/command_bar/menus.rs
 msgid "Ascending"
 msgstr ""
 
 #: crates/ox-app/src/window/command_bar/menus.rs
 msgid "Bitmap image"
+msgstr ""
+
+#: crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/context_menu/entries.rs
+msgid "Bulk rename…"
+msgstr ""
+
+#: crates/ox-app/src/window/command_bar/menus.rs
+msgid "Command palette…"
 msgstr ""
 
 #: crates/ox-app/src/window/command_bar/menus.rs crates/ox-core/src/entry/type_label.rs
@@ -6246,6 +6740,11 @@ msgstr ""
 msgid "Descending"
 msgstr ""
 
+#: crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/shortcuts_window.rs
+msgctxt "view"
+msgid "Details"
+msgstr ""
+
 #: crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Details pane"
 msgstr ""
@@ -6258,7 +6757,7 @@ msgstr ""
 msgid "File contents"
 msgstr ""
 
-#: crates/ox-app/src/window/command_bar/menus.rs
+#: crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs
 msgid "File name extensions"
 msgstr ""
 
@@ -6278,7 +6777,7 @@ msgstr ""
 msgid "Hidden items"
 msgstr ""
 
-#: crates/ox-app/src/window/command_bar/menus.rs
+#: crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs
 msgid "Invert selection"
 msgstr ""
 
@@ -6298,10 +6797,6 @@ msgstr ""
 msgid "More"
 msgstr ""
 
-#: crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/sidebar.rs
-msgid "Navigation pane"
-msgstr ""
-
 #: crates/ox-app/src/window/command_bar/menus.rs
 msgid "No network drive is connected."
 msgstr ""
@@ -6314,7 +6809,11 @@ msgstr ""
 msgid "Options"
 msgstr ""
 
-#: crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/file_drop/targets/highlight.rs crates/ox-app/src/window/sidebar/entries.rs
+#: crates/ox-app/src/window/command_bar/menus.rs
+msgid "Organize folder…"
+msgstr ""
+
+#: crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/file_drop/targets/highlight.rs crates/ox-app/src/window/sidebar/entries.rs
 msgid "Pin to Quick access"
 msgstr ""
 
@@ -6330,7 +6829,7 @@ msgstr ""
 msgid "Reset text size"
 msgstr ""
 
-#: crates/ox-app/src/window/command_bar/menus.rs
+#: crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs
 msgid "Select items matching…"
 msgstr ""
 
@@ -6364,6 +6863,70 @@ msgstr ""
 
 #: crates/ox-app/src/window/command_bar/menus.rs
 msgid "Use system appearance"
+msgstr ""
+
+#: crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs
+msgid "Calculate folder sizes"
+msgstr ""
+
+#: crates/ox-app/src/window/command_palette.rs
+msgid "Choose details…"
+msgstr ""
+
+#: crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/group_headings.rs
+msgid "Collapse all groups"
+msgstr ""
+
+#: crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs
+msgid "Compare files"
+msgstr ""
+
+#: crates/ox-app/src/window/command_palette.rs
+msgid "Compress to ZIP file"
+msgstr ""
+
+#: crates/ox-app/src/window/command_palette.rs
+msgid "Copy address"
+msgstr ""
+
+#: crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs
+msgid "Create shortcut"
+msgstr ""
+
+#: crates/ox-app/src/window/command_palette.rs
+msgid "Default file explorer"
+msgstr ""
+
+#: crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/group_headings.rs
+msgid "Expand all groups"
+msgstr ""
+
+#: crates/ox-app/src/window/command_palette.rs
+msgid "Go to this location"
+msgstr ""
+
+#: crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/sidebar/menu.rs
+msgid "Open in Terminal"
+msgstr ""
+
+#: crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs
+msgid "Open with…"
+msgstr ""
+
+#: crates/ox-app/src/window/command_palette.rs
+msgid "Paste and go"
+msgstr ""
+
+#: crates/ox-app/src/window/command_palette.rs
+msgid "Results"
+msgstr ""
+
+#: crates/ox-app/resources/ui/search-info-strip.ui crates/ox-app/src/window/command_palette.rs
+msgid "Save search"
+msgstr ""
+
+#: crates/ox-app/src/window/command_palette.rs
+msgid "Type a command, folder path, or recent location…"
 msgstr ""
 
 #: crates/ox-app/src/window/compress_dialog.rs
@@ -6497,31 +7060,19 @@ msgid "Calculate folder size"
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs
-msgid "Calculate folder sizes"
-msgstr ""
-
-#: crates/ox-app/src/window/context_menu/entries.rs
 msgid "Choose another app"
-msgstr ""
-
-#: crates/ox-app/src/window/context_menu/entries.rs
-msgid "Compare files"
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/sidebar/menu.rs
 msgid "Compress to…"
 msgstr ""
 
-#: crates/ox-app/src/window/context_menu/entries.rs
+#: crates/ox-app/src/window/context_menu/entries.rs crates/ox-core/src/ops/organizer/rules.rs
 msgid "Compressed (zipped) folder"
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Copy as path"
-msgstr ""
-
-#: crates/ox-app/src/window/context_menu/entries.rs
-msgid "Create shortcut"
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs
@@ -6562,6 +7113,10 @@ msgid "Only files can be sent to a Bluetooth device."
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs
+msgid "Only files can be sent to a phone."
+msgstr ""
+
+#: crates/ox-app/src/window/context_menu/entries.rs
 msgid "Open containing folder in Terminal"
 msgstr ""
 
@@ -6573,11 +7128,7 @@ msgstr ""
 msgid "Open folder with…"
 msgstr ""
 
-#: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/sidebar/menu.rs
-msgid "Open in Terminal"
-msgstr ""
-
-#: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/sidebar/menu.rs
+#: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/disk_usage.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/sidebar/menu.rs
 msgid "Open in new tab"
 msgstr ""
 
@@ -6597,10 +7148,6 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/file_drop/targets/highlight.rs
 msgid "Open with {name}"
-msgstr ""
-
-#: crates/ox-app/src/window/context_menu/entries.rs
-msgid "Open with…"
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs
@@ -6692,6 +7239,30 @@ msgstr ""
 msgid "This PC"
 msgstr ""
 
+#: crates/ox-app/src/window/default_prompt.rs crates/ox-app/src/window/file_ops/hide_confirm.rs
+msgid "Don't ask again"
+msgstr ""
+
+#: crates/ox-app/src/window/default_prompt.rs
+msgid "Make OpenXplorer your default file explorer?"
+msgstr ""
+
+#: crates/ox-app/src/window/default_prompt.rs
+msgid "Make default"
+msgstr ""
+
+#: crates/ox-app/src/window/default_prompt.rs
+msgid "OpenXplorer can open your folders, network (SMB) links, ZIP files, and “Show in folder” requests. You can undo this any time in Settings → Default apps."
+msgstr ""
+
+#: crates/ox-app/src/window/default_prompt.rs
+msgid "OpenXplorer can open your folders, network (SMB) links, ZIP files, “Show in folder” requests, and other apps' Open and Save dialogs — just like File Explorer on Windows. You can undo this any time in Settings → Default apps."
+msgstr ""
+
+#: crates/ox-app/src/window/default_prompt.rs
+msgid "Remind me later"
+msgstr ""
+
 #: crates/ox-app/src/window/desktop_link.rs
 msgid "This link points to an address OpenXplorer cannot open."
 msgstr ""
@@ -6724,7 +7295,7 @@ msgstr[1] ""
 msgid "{selected} items selected"
 msgstr ""
 
-#: crates/ox-app/src/window/details_pane/contents.rs crates/ox-app/src/window/details_pane/media.rs
+#: crates/ox-app/src/window/details_pane/contents.rs crates/ox-app/src/window/details_pane/media.rs crates/ox-app/src/window/quick_preview.rs
 msgid "Preview"
 msgstr ""
 
@@ -6745,12 +7316,20 @@ msgstr ""
 msgid "Show the item under the pointer"
 msgstr ""
 
+#: crates/ox-app/src/window/details_pane/preview_divider.rs
+msgid "Resize preview"
+msgstr ""
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "No preview available."
 msgstr ""
 
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "Select a file to preview."
+msgstr ""
+
+#: crates/ox-app/src/window/details_pane/width_edge.rs
+msgid "Resize pane"
 msgstr ""
 
 #: crates/ox-app/src/window/disabled_reasons.rs
@@ -6854,12 +7433,25 @@ msgstr ""
 msgid "{drive} is formatted."
 msgstr ""
 
+#: crates/ox-app/src/window/disk_usage.rs
+msgid "Move to Recycle Bin"
+msgstr ""
+
+#: crates/ox-app/src/window/disk_usage.rs
+msgid "Show in folder"
+msgstr ""
+
 #: crates/ox-app/src/window/empty_page.rs crates/ox-core/src/system_error.rs
 msgid "Access is denied."
 msgstr ""
 
 #: crates/ox-app/src/window/empty_page.rs
 msgid "Create a folder or paste files here."
+msgstr ""
+
+#: crates/ox-app/src/window/empty_page.rs
+msgctxt "error"
+msgid "Details"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -7104,6 +7696,10 @@ msgid "Items in an archive are read-only. Copy them out or use Extract all."
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/availability.rs
+msgid "Items in an archive can be copied, renamed or deleted. Extract them to do more."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/availability.rs
 msgid "Items in the Recycle Bin can only be restored or deleted."
 msgstr ""
 
@@ -7121,6 +7717,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/file_ops/availability.rs
 msgid "Nothing to undo."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/availability.rs crates/ox-app/src/window/file_ops/transfer.rs
+msgid "Only files and folders can be pasted into an archive."
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/availability.rs
@@ -7172,9 +7772,117 @@ msgstr ""
 msgid "Rename the {len} selected items to:"
 msgstr ""
 
-#: crates/ox-app/src/window/file_ops/batch_rename.rs crates/ox-app/src/window/file_ops/numbered_rename.rs
+#: crates/ox-app/src/window/file_ops/batch_rename.rs crates/ox-app/src/window/file_ops/bulk_rename.rs crates/ox-app/src/window/file_ops/numbered_rename.rs
 msgid "Renaming items…"
 msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs crates/ox-app/src/window/shortcuts_window.rs
+msgid "Bulk rename"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "Extension"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "Insert {token} into the template"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "Match case"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "Name and extension"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs crates/ox-app/src/window/file_ops/inline_rename.rs
+msgid "New name"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "Original name"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "P_refix"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "Preview of the new names"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "Regular expression"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "Rename the {len} selected items:"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "Replace _with"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "S_uffix"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "Sentence case"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "Ste_p"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "Title Case"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "UPPERCASE"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "_Apply to"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "_Case"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "_Find"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "_Start at"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "_Template"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "lowercase"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "{count} conflict"
+msgid_plural "{count} conflicts"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/bulk_rename.rs
+msgid "{count} item will be renamed"
+msgid_plural "{count} items will be renamed"
+msgstr[0] ""
+msgstr[1] ""
 
 #: crates/ox-app/src/window/file_ops/clipboard.rs crates/ox-app/src/window/send_to.rs
 msgid "Open the share first, then select its files or folders."
@@ -7372,19 +8080,11 @@ msgid "Adding a dot to the beginning of this file's name will hide it from view.
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/hide_confirm.rs
-msgid "Don't ask again"
-msgstr ""
-
-#: crates/ox-app/src/window/file_ops/hide_confirm.rs
 msgid "Rename and Hide"
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/hide_confirm.rs
 msgid "Rename and hide?"
-msgstr ""
-
-#: crates/ox-app/src/window/file_ops/inline_rename.rs
-msgid "New name"
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/jobs.rs
@@ -7490,7 +8190,7 @@ msgstr ""
 msgid "Names must not contain slashes."
 msgstr ""
 
-#: crates/ox-app/src/window/file_ops/name_dialog.rs crates/ox-app/src/window/service_actions.rs
+#: crates/ox-app/src/window/file_ops/name_dialog.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-app/src/window/service_actions.rs crates/ox-app/src/window/tab_sessions.rs
 msgid "Save"
 msgstr ""
 
@@ -7567,10 +8267,6 @@ msgstr ""
 msgid "New Text Document"
 msgstr ""
 
-#: crates/ox-app/src/window/file_ops/new_items.rs crates/ox-app/src/window/shortcuts_window.rs
-msgid "New folder"
-msgstr ""
-
 #: crates/ox-app/src/window/file_ops/opendocuments.rs crates/ox-core/src/entry/type_label.rs
 msgid "OpenDocument Presentation"
 msgstr ""
@@ -7632,6 +8328,26 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/file_ops/transfer.rs
 msgid "The items were moved, but the folder {folder} could not be removed. {error}"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/unfinished.rs
+msgid "Discard"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/unfinished.rs
+msgid "Discard staging"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/unfinished.rs
+msgid "Forget"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/unfinished.rs
+msgid "Inspect folder"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/unfinished.rs crates/ox-app/src/window/transfer_panel.rs
+msgid "Resume"
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/unstorable_dialog.rs
@@ -7857,7 +8573,7 @@ msgstr ""
 msgid "Limit to home folder"
 msgstr ""
 
-#: crates/ox-app/src/window/folder_tree/menu.rs
+#: crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/tab_sessions.rs
 msgid "Rename…"
 msgstr ""
 
@@ -7928,15 +8644,7 @@ msgid "_Remove"
 msgstr ""
 
 #: crates/ox-app/src/window/group_headings.rs
-msgid "Collapse all groups"
-msgstr ""
-
-#: crates/ox-app/src/window/group_headings.rs
 msgid "Collapse group"
-msgstr ""
-
-#: crates/ox-app/src/window/group_headings.rs
-msgid "Expand all groups"
 msgstr ""
 
 #: crates/ox-app/src/window/group_headings.rs
@@ -8202,6 +8910,279 @@ msgstr ""
 msgid "Open all"
 msgstr ""
 
+#: crates/ox-app/src/window/organizer_bar.rs
+msgid "Organizer suggestion"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_bar.rs
+msgid "Review & Run…"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/organizer_bar.rs
+msgid "{count} file matches your organizer rules"
+msgid_plural "{count} files match your organizer rules"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid " and "
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid " or "
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "100"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "30"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "A file of this name is there already, so it is skipped."
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "A file of this name is there already; both are kept."
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Add condition"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Add rule…"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Another file operation is running. Run the organizer once it ends."
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs crates/ox-core/src/ops/organizer/rules.rs
+msgid "Choose a folder on this computer to put the files in."
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Condition"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Copy them to"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Copy to {folder}"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Edit rule"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs crates/ox-app/src/window/sidebar/menu.rs
+msgid "Edit…"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Extension is"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Files that match all of these conditions"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Files that match any of these conditions"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "If a file of that name is there"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Keep both files"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Kind is"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Looking at the files…"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Modified more than this many days ago"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-core/src/ops/undo.rs
+msgid "Move"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Move down"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Move them into year and month folders in"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Move them to"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Move to {folder}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Move to {folder} by year and month"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Move up"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Name contains"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Name matches the pattern"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "New rule"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "No files in this folder match its rules now."
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "No rules organize this folder yet. Add one on the Rules tab."
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "No rules organize this folder yet. Add one to say which files go where."
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Organize folder"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Planned moves and copies"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Preview & Run"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Remove condition"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Rule name"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Rules"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Rules for this folder"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Run organizer"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Size is larger than"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Size is smaller than"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Skip the file (never replace)"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Suggest when opening folder"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "The folder has more files than one run organizes; run the organizer again for the rest."
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs crates/ox-core/src/ops/organizer/store.rs
+msgid "The organizer keeps at most 100 rules."
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs crates/ox-core/src/ops/organizer/rules.rs
+msgid "Type a number of days from 1 to 36500."
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs crates/ox-core/src/ops/organizer/rules.rs
+msgid "Type a smaller size."
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Type the size as a whole number."
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Unit"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Use the rule “{rule}”"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "What to do"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "Which files"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "^IMG_\\d+"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "invoice"
+msgstr ""
+
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "jpg, png"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "{count} file still being downloaded or changed was left out."
+msgid_plural "{count} files still being downloaded or changed were left out."
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/organizer_dialog.rs
+msgid "{count} file will be moved or copied."
+msgid_plural "{count} files will be moved or copied."
+msgstr[0] ""
+msgstr[1] ""
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/pane_folders.rs
 msgid "More folders in {name}…"
@@ -8419,6 +9400,26 @@ msgstr ""
 msgid "Unpinned. The folder was not deleted."
 msgstr ""
 
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Close (Esc)"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "First {rows}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "{count} row"
+msgid_plural "{count} rows"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/ox-app/src/window/quick_preview/archive.rs
+msgid "Only the first items are shown."
+msgstr ""
+
 #: crates/ox-app/src/window/relocated_files.rs
 msgid "Do you want to move all of the files from the old location to the new location?"
 msgstr ""
@@ -8485,6 +9486,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/send_to.rs
 msgid "Only files on this computer or on a mounted share can be sent by Bluetooth."
+msgstr ""
+
+#: crates/ox-app/src/window/send_to.rs
+msgid "Only files on this computer or on a mounted share can be sent to a phone."
 msgstr ""
 
 #: crates/ox-app/src/window/send_to.rs
@@ -8566,6 +9571,31 @@ msgstr ""
 
 #: crates/ox-app/src/window/share.rs
 msgid "This desktop has no way to send files by email: no email app is set up, or its desktop portal has no email service. Set up an email app, then share again."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/shortcut_registry.rs
+msgid "Already assigned to {command}. Clear that shortcut first."
+msgstr ""
+
+#: crates/ox-app/src/window/shortcut_registry.rs
+msgid "Hold Ctrl, Alt or Super with this key. Only F1 to F12, Delete, Insert and Backspace work alone."
+msgstr ""
+
+#: crates/ox-app/src/window/shortcut_registry.rs crates/ox-app/src/window/shortcuts_window.rs
+msgid "Move to an item without selecting it"
+msgstr ""
+
+#: crates/ox-app/src/window/shortcut_registry.rs crates/ox-app/src/window/shortcuts_window.rs
+msgid "Select or clear the item the keyboard is on"
+msgstr ""
+
+#: crates/ox-app/src/window/shortcut_registry.rs
+msgid "Text fields use this key to edit text. Choose another key."
+msgstr ""
+
+#: crates/ox-app/src/window/shortcut_registry.rs
+msgid "Window menu"
 msgstr ""
 
 #: crates/ox-app/src/window/shortcuts_window.rs
@@ -8706,10 +9736,6 @@ msgid "Move the dragged items where they are dropped"
 msgstr ""
 
 #: crates/ox-app/src/window/shortcuts_window.rs
-msgid "Move to an item without selecting it"
-msgstr ""
-
-#: crates/ox-app/src/window/shortcuts_window.rs
 msgid "Move to the command bar"
 msgstr ""
 
@@ -8775,15 +9801,7 @@ msgid "Right arrow"
 msgstr ""
 
 #: crates/ox-app/src/window/shortcuts_window.rs
-msgid "Search shortcuts"
-msgstr ""
-
-#: crates/ox-app/src/window/shortcuts_window.rs
 msgid "Search tool"
-msgstr ""
-
-#: crates/ox-app/src/window/shortcuts_window.rs
-msgid "Select or clear the item the keyboard is on"
 msgstr ""
 
 #: crates/ox-app/src/window/shortcuts_window.rs
@@ -8859,6 +9877,11 @@ msgstr ""
 msgid "Empty"
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/sidebar/entries.rs
+msgid "Items tagged {colour}"
+msgstr ""
+
 #: crates/ox-app/src/window/sidebar/entries.rs
 msgid "Opened this session"
 msgstr ""
@@ -8900,6 +9923,11 @@ msgstr ""
 msgid "Saved · connect on open"
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/sidebar/entries.rs
+msgid "{count} items"
+msgstr ""
+
 #: crates/ox-app/src/window/sidebar/menu.rs
 msgid "Add entry…"
 msgstr ""
@@ -8908,8 +9936,9 @@ msgstr ""
 msgid "Automatic icon size"
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/sidebar/menu.rs
-msgid "Edit…"
+msgid "Hide section “{name}”"
 msgstr ""
 
 #: crates/ox-app/src/window/sidebar/menu.rs
@@ -8940,13 +9969,13 @@ msgstr ""
 msgid "Show all folders"
 msgstr ""
 
-#: crates/ox-app/src/window/sidebar/menu.rs
-msgid "Unpin from Quick access"
-msgstr ""
-
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/sidebar/menu.rs
-msgid "{verb} section “{name}”"
+msgid "Show section “{name}”"
+msgstr ""
+
+#: crates/ox-app/src/window/sidebar/menu.rs
+msgid "Unpin from Quick access"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -8998,12 +10027,50 @@ msgid "Changes made elsewhere are not shown as they happen. OpenXplorer lists th
 msgstr ""
 
 #: crates/ox-app/src/window/status_bar.rs
+msgid "Click to copy the branch name"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/status_bar.rs
+msgid "Copied {branch}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/status_bar.rs
+msgid "Detached at commit {commit}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/status_bar.rs
+msgid "Git branch {branch}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/status_bar.rs
+msgid "Git repository: {folder}"
+msgstr ""
+
+#: crates/ox-app/src/window/status_bar.rs
 msgid "Loading…"
 msgstr ""
 
 #: crates/ox-app/resources/ui/status-bar.ui crates/ox-app/src/window/status_bar.rs
 msgid "Ready"
 msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/status_bar.rs
+msgid "{count} commit ahead"
+msgid_plural "{count} commits ahead"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/status_bar.rs
+msgid "{count} commit behind"
+msgid_plural "{count} commits behind"
+msgstr[0] ""
+msgstr[1] ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/status_bar.rs
@@ -9058,6 +10125,129 @@ msgstr ""
 
 #: crates/ox-app/src/window/tab_moves/drag.rs
 msgid "Wait for this tab to finish moving."
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Add tabs"
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Add the session's tabs to this window"
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Close this window's tabs and open the session's"
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Delete session"
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Delete the session"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Delete the session “{name}”? Tabs that are open stay open."
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Manage sessions…"
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "No sessions yet. Right-click a tab and choose Tab sessions > Save current tabs as session…"
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "None of the session's folders could be opened."
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Open the session in a new window"
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Open, update, rename or delete the tab sessions you saved."
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Rename session"
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Rename the session"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Replace the tabs saved in “{name}” with the tab open in this window?"
+msgid_plural "Replace the tabs saved in “{name}” with the {count} tabs open in this window?"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Save current tabs as session"
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Save current tabs as session…"
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Save this window's tabs in the session"
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Saves the open tab under a name, to open it again later."
+msgid_plural "Saves the {count} open tabs under a name, to open them again later."
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Session name:"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Session {number}"
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Sessions:"
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Tab session saved."
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Tab sessions"
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "There are no folder tabs to save."
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Update session"
+msgstr ""
+
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "Update with current tabs"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "{count} tab"
+msgid_plural "{count} tabs"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/tab_sessions.rs
+msgid "{tabs} · Saved {date}"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -9139,16 +10329,17 @@ msgstr ""
 msgid "{place} - OpenXplorer"
 msgstr ""
 
-#: crates/ox-app/src/window/title_bar_menu.rs crates/ox-core/src/ops/undo.rs
-msgid "Move"
-msgstr ""
-
 #: crates/ox-app/src/window/title_bar_menu.rs
 msgid "Use system title bar and borders"
 msgstr ""
 
 #: crates/ox-app/src/window/transfer_panel.rs
 msgid "Cancelling…"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/transfer_panel.rs
+msgid "Limited to {speed} MB/s"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -9161,7 +10352,7 @@ msgid "Pause"
 msgstr ""
 
 #: crates/ox-app/src/window/transfer_panel.rs
-msgid "Resume"
+msgid "Verifying…"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -9635,12 +10826,37 @@ msgstr ""
 msgid "{path} is where a drive or share is mounted, so it was not deleted. Unmount it first."
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/archive/create.rs
+msgid "Compressed {name}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/archive/create.rs
+msgid "Compressing {name} ({number}/{count})"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/archive/create.rs crates/ox-core/src/archive/edit.rs
+msgid "Preparing {name}…"
+msgstr ""
+
 #: crates/ox-core/src/archive/create.rs
 msgid "The new archive could not be told apart from another item, so it was left in place."
 msgstr ""
 
 #: crates/ox-core/src/archive/create.rs
 msgid "The new archive was moved or replaced while it was written. Nothing was removed."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/archive/edit.rs
+msgid "Updated {name}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/archive/edit.rs
+msgid "Updating {name} ({number}/{count})"
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
@@ -9652,7 +10868,15 @@ msgid "An item changed while it was compressed. Nothing was created."
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
+msgid "An item is no longer in this archive. Refresh the folder and try again."
+msgstr ""
+
+#: crates/ox-core/src/archive/error.rs
 msgid "An item with this name already exists. Nothing was replaced."
+msgstr ""
+
+#: crates/ox-core/src/archive/error.rs
+msgid "Another program changed the archive while OpenXplorer was updating it. Your change was not saved."
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
@@ -9668,11 +10892,19 @@ msgid "Decompression safety limit reached."
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
+msgid "Install libarchive-tools (bsdtar) or unar to open RAR archives."
+msgstr ""
+
+#: crates/ox-core/src/archive/error.rs
 msgid "Invalid archive folder."
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
 msgid "Open a network share before choosing it as an extraction destination."
+msgstr ""
+
+#: crates/ox-core/src/archive/error.rs
+msgid "OpenXplorer can change only ZIP, TAR and 7z archives stored on this PC. Extract this archive to change its contents."
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
@@ -9772,11 +11004,28 @@ msgid "This 7z archive uses a compression method that isn't supported. To open i
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
+msgid "This RAR archive is damaged, encrypted or uses a feature that isn't supported. To open it, use a different archive app."
+msgstr ""
+
+#: crates/ox-core/src/archive/error.rs
+msgid "This RAR archive is encrypted, which isn't supported. To open it, use a different archive app."
+msgstr ""
+
+#: crates/ox-core/src/archive/error.rs
 msgid "This ZIP compression method needs an external archive manager."
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
 msgid "This ZIP uses an encryption method that isn't supported. To open it, use a different archive app."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/archive/error.rs
+msgid "This archive already holds an item named {name}. Nothing was changed."
+msgstr ""
+
+#: crates/ox-core/src/archive/error.rs
+msgid "This archive holds items that OpenXplorer cannot keep when it changes the archive. Use an archive manager."
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
@@ -9785,6 +11034,14 @@ msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
 msgid "This archive is password protected. Enter its password to open it."
+msgstr ""
+
+#: crates/ox-core/src/archive/error.rs
+msgid "This archive is password-protected, so OpenXplorer cannot change it. Use an archive manager."
+msgstr ""
+
+#: crates/ox-core/src/archive/error.rs
+msgid "This archive is read-only, so OpenXplorer cannot change it."
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
@@ -9804,11 +11061,19 @@ msgid "This archive requires too much decoder memory. Use an archive manager."
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
+msgid "This disc image is damaged or has no ISO 9660 file system. To open it, mount it instead."
+msgstr ""
+
+#: crates/ox-core/src/archive/error.rs
 msgid "This file type cannot be previewed safely. Use an archive manager to extract it intentionally."
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
 msgid "This share does not support seekable ZIP reading. Mount it locally or use an archive manager."
+msgstr ""
+
+#: crates/ox-core/src/archive/error.rs
+msgid "To open RAR archives on a network location, install libarchive-tools (bsdtar), or copy the archive to this computer."
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
@@ -9838,6 +11103,24 @@ msgstr ""
 #: crates/ox-core/src/archive/error.rs
 msgid "“{name}” is a link, and links are only extracted into a new folder. Nothing was extracted."
 msgstr ""
+
+#: crates/ox-core/src/archive/extract.rs
+msgid "Checking the archive…"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/archive/extract.rs
+msgid "Extracted {count} file into {name}"
+msgid_plural "Extracted {count} files into {name}"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/archive/extract/unpack.rs
+msgid "Extracting {name} · {number}/{count} file"
+msgid_plural "Extracting {name} · {number}/{count} files"
+msgstr[0] ""
+msgstr[1] ""
 
 #: crates/ox-core/src/archive/zip/error.rs
 msgid "A file name in this ZIP is marked as UTF-8 but is not valid UTF-8."
@@ -10090,6 +11373,259 @@ msgstr ""
 msgid "{whole}.{fraction} {unit}"
 msgstr ""
 
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Apr"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "April"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "April"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Aug"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "August"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "August"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Dec"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "December"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "December"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Feb"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "February"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "February"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated weekday"
+msgid "Fri"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "weekday"
+msgid "Friday"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Jan"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "January"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "January"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Jul"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "July"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "July"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Jun"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "June"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "June"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Mar"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "March"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "March"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "May"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "May"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "May"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated weekday"
+msgid "Mon"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "weekday"
+msgid "Monday"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Nov"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "November"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "November"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Oct"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "October"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "October"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated weekday"
+msgid "Sat"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "weekday"
+msgid "Saturday"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated month"
+msgid "Sep"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month"
+msgid "September"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "month in a date"
+msgid "September"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated weekday"
+msgid "Sun"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "weekday"
+msgid "Sunday"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated weekday"
+msgid "Thu"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "weekday"
+msgid "Thursday"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated weekday"
+msgid "Tue"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "weekday"
+msgid "Tuesday"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "abbreviated weekday"
+msgid "Wed"
+msgstr ""
+
+#: crates/ox-core/src/format/calendar_names.rs
+msgctxt "weekday"
+msgid "Wednesday"
+msgstr ""
+
+#. A date pattern: keep each %-conversion, in your order. %B is a month inside a date,
+#. %OB a month on its own, %b an abbreviated month, %A a weekday; all take their
+#. names from this catalogue.
 #: crates/ox-core/src/format/explorer_text.rs
 msgid "%B %-d, %Y"
 msgstr ""
@@ -10204,6 +11740,18 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/gio_node/query.rs
 msgid "{name} could not be read. Check that its folder can be opened."
+msgstr ""
+
+#: crates/ox-core/src/gio_node/streams.rs crates/ox-core/src/transfer/node.rs
+msgid "The file ended before the place to continue from."
+msgstr ""
+
+#: crates/ox-core/src/gio_node/streams.rs
+msgid "The partial copy is not the file it was, so it cannot be continued."
+msgstr ""
+
+#: crates/ox-core/src/gio_node/streams.rs crates/ox-core/src/transfer/node.rs
+msgid "This location cannot be read or written in blocks."
 msgstr ""
 
 #: crates/ox-core/src/grouping.rs
@@ -10465,6 +12013,10 @@ msgstr ""
 
 #: crates/ox-core/src/integration/host_command.rs
 msgid "the program is not installed"
+msgstr ""
+
+#: crates/ox-core/src/integration/phone_link.rs
+msgid "The files could not be sent to the phone. Check that it is connected, then send them again."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -10980,16 +12532,51 @@ msgstr ""
 msgid "New name #"
 msgstr ""
 
+#: crates/ox-core/src/ops/bulk_rename.rs
+msgid "A file name can't contain any of the following characters: \\ / : * ? \" < > |"
+msgstr ""
+
+#: crates/ox-core/src/ops/bulk_rename.rs
+msgid "An item with this name already exists."
+msgstr ""
+
+#: crates/ox-core/src/ops/bulk_rename.rs
+msgid "Another item would get the same name."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/bulk_rename.rs
+msgid "It was left as {kept}, as its name was taken: {reason} Undo or rename it by hand."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/bulk_rename.rs
+msgid "The template has an unknown token: {token}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/bulk_rename.rs
+msgid "This regular expression is not valid: {reason}"
+msgstr ""
+
+#: crates/ox-core/src/ops/bulk_rename.rs
+msgid "This regular expression is too large."
+msgstr ""
+
+#: crates/ox-core/src/ops/bulk_rename.rs
+msgid "Two items would get the same name."
+msgstr ""
+
 #: crates/ox-core/src/ops/conflicts.rs
 msgid "Open a destination folder before pasting."
 msgstr ""
 
-#: crates/ox-core/src/ops/context.rs
+#: crates/ox-core/src/ops/context.rs crates/ox-core/src/transfer/parallel.rs
 msgid "The file operation stopped unexpectedly. Check the folder before trying again."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/ops/create.rs
+#: crates/ox-core/src/ops/create.rs crates/ox-core/src/transfer/copy.rs
 msgid "An item named “{name}” already exists. Nothing was overwritten."
 msgstr ""
 
@@ -11120,6 +12707,82 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/ops/new_from_template.rs
 msgid "{cause}\nThe incomplete file remains at {uri}. Inspect it before removing it. {cleanup}"
+msgstr ""
+
+#: crates/ox-core/src/ops/organizer/plan.rs
+msgid "The organizer works only in folders on this computer."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/organizer/plan.rs
+msgid "“{rule}”: some files have no date to sort them by."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/organizer/plan.rs
+msgid "“{rule}”: the folder {folder} is missing."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/organizer/plan.rs
+msgid "“{rule}”: {folder} is a file, not a folder."
+msgstr ""
+
+#: crates/ox-core/src/ops/organizer/rules.rs
+msgid "A rule can have at most 16 conditions."
+msgstr ""
+
+#: crates/ox-core/src/ops/organizer/rules.rs
+msgid "Add at least one condition."
+msgstr ""
+
+#: crates/ox-core/src/ops/organizer/rules.rs
+msgid "Choose a destination other than the folder being organized."
+msgstr ""
+
+#: crates/ox-core/src/ops/organizer/rules.rs
+msgid "Choose a folder on this computer for the rule to organize."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/organizer/rules.rs
+msgid "The pattern “{pattern}” is not a valid regular expression."
+msgstr ""
+
+#: crates/ox-core/src/ops/organizer/rules.rs
+msgid "The rule has no valid ID."
+msgstr ""
+
+#: crates/ox-core/src/ops/organizer/rules.rs
+msgid "Type a name for the rule."
+msgstr ""
+
+#: crates/ox-core/src/ops/organizer/rules.rs
+msgid "Type a pattern for the file names."
+msgstr ""
+
+#: crates/ox-core/src/ops/organizer/rules.rs
+msgid "Type the file name extensions, such as jpg, png."
+msgstr ""
+
+#: crates/ox-core/src/ops/organizer/rules.rs
+msgid "Type the text the file names contain."
+msgstr ""
+
+#: crates/ox-core/src/ops/organizer/rules.rs
+msgid "Use a shorter rule name without line breaks."
+msgstr ""
+
+#: crates/ox-core/src/ops/organizer/run.rs
+msgid "The file changed after the preview, so it was left where it is."
+msgstr ""
+
+#: crates/ox-core/src/ops/organizer/run.rs
+msgid "The folder cannot be made."
+msgstr ""
+
+#: crates/ox-core/src/ops/organizer/store.rs
+msgid "Two rules have the same ID."
 msgstr ""
 
 #: crates/ox-core/src/ops/progress.rs
@@ -11369,12 +13032,69 @@ msgid "An item named “{name}” is already in “{folder}”, so Undo left it 
 msgstr ""
 
 #: crates/ox-core/src/ops/unfinished.rs
+msgid "Discard staging is not available after an interrupted move: its staging may hold the only copy of an item. Inspect the folder instead."
+msgstr ""
+
+#: crates/ox-core/src/ops/unfinished.rs
 msgid "File operations did not finish"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/ops/unfinished.rs
 msgid "OpenXplorer stopped before a copy or move finished. It left these private items:\n\n{items}\n\nInspect them before removing them: an interrupted move may have left the only copy of an item there."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/unfinished.rs
+msgid "OpenXplorer stopped while copying {count} item to {folder}"
+msgid_plural "OpenXplorer stopped while copying {count} items to {folder}"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/unfinished.rs
+msgid "OpenXplorer stopped while moving {count} item to {folder}"
+msgid_plural "OpenXplorer stopped while moving {count} items to {folder}"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/unfinished.rs
+msgid "The interrupted copy left an incomplete staging folder at {location}, and it could not be removed. {error}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/unfinished.rs
+msgid "The interrupted move left an incomplete staging folder at {location}, and it could not be removed. {error}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/unfinished.rs
+msgid "The interrupted move left an incomplete staging folder at {location}. Inspect it before removing it."
+msgstr ""
+
+#: crates/ox-core/src/ops/unfinished.rs
+msgid "Unfinished file operation"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/unfinished.rs
+msgid "{copied} copied"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/unfinished.rs
+msgid "{copied} of {total} copied"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/unfinished.rs
+msgid "{sentence} ({progress})."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/unfinished.rs
+msgid "{sentence}."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -11532,6 +13252,65 @@ msgid "This year"
 msgstr ""
 
 #: crates/ox-core/src/search/root.rs
+msgctxt "index status"
+msgid "Disabled"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgctxt "index status"
+msgid "Incomplete / offline"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgid "Incremental network checks (not push)"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgctxt "index status"
+msgid "Indexing"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgctxt "index status"
+msgid "Interrupted"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgid "Live + timed fallback"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgid "Live local events"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgctxt "index status"
+msgid "Not indexed"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgid "Not watching"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgid "Offline / incomplete checks"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgid "Paused"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgctxt "index status"
+msgid "Queued"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
+msgctxt "index status"
+msgid "Ready"
+msgstr ""
+
+#: crates/ox-core/src/search/root.rs
 msgid "SQLite FTS5 trigram"
 msgstr ""
 
@@ -11624,6 +13403,38 @@ msgstr ""
 
 #: crates/ox-core/src/session/error.rs
 msgid "Tab history must contain 1–200 locations."
+msgstr ""
+
+#: crates/ox-core/src/session/named.rs
+msgid "A session name must be at most 100 characters and contain no control characters."
+msgstr ""
+
+#: crates/ox-core/src/session/named.rs
+msgid "A session with this name already exists. Choose another name."
+msgstr ""
+
+#: crates/ox-core/src/session/named.rs
+msgid "The saved sessions are too large. Delete one to save another."
+msgstr ""
+
+#: crates/ox-core/src/session/named.rs
+msgid "The saved sessions could not be read."
+msgstr ""
+
+#: crates/ox-core/src/session/named.rs
+msgid "These tabs cannot be saved as a session."
+msgstr ""
+
+#: crates/ox-core/src/session/named.rs
+msgid "This session no longer exists."
+msgstr ""
+
+#: crates/ox-core/src/session/named.rs
+msgid "Type a name for the session."
+msgstr ""
+
+#: crates/ox-core/src/session/named.rs
+msgid "You can save up to 50 sessions. Delete one to save another."
 msgstr ""
 
 #: crates/ox-core/src/settings.rs
@@ -11868,6 +13679,34 @@ msgstr ""
 msgid "Unspecified error"
 msgstr ""
 
+#: crates/ox-core/src/tags.rs
+msgid "Blue"
+msgstr ""
+
+#: crates/ox-core/src/tags.rs
+msgid "Gray"
+msgstr ""
+
+#: crates/ox-core/src/tags.rs
+msgid "Green"
+msgstr ""
+
+#: crates/ox-core/src/tags.rs
+msgid "Orange"
+msgstr ""
+
+#: crates/ox-core/src/tags.rs
+msgid "Purple"
+msgstr ""
+
+#: crates/ox-core/src/tags.rs
+msgid "Red"
+msgstr ""
+
+#: crates/ox-core/src/tags.rs
+msgid "Yellow"
+msgstr ""
+
 #: crates/ox-core/src/transfer/commit.rs
 msgid "A file and folder have the same name. Rename or remove one of them, then try again."
 msgstr ""
@@ -11973,6 +13812,18 @@ msgstr ""
 msgid "Folder nesting exceeds this build’s safety limit ({MAX_DEPTH})."
 msgstr ""
 
+#: crates/ox-core/src/transfer/journal.rs
+msgid "An interrupted move may have left the only copy of an item in its staging, so it is not discarded. Inspect the folder instead."
+msgstr ""
+
+#: crates/ox-core/src/transfer/journal.rs
+msgid "The interrupted move left this staging folder. Inspect it before removing it."
+msgstr ""
+
+#: crates/ox-core/src/transfer/journal.rs
+msgid "This is not a staging folder of OpenXplorer's, so it was not removed."
+msgstr ""
+
 #: crates/ox-core/src/transfer/labels.rs
 msgid "Checking free space…"
 msgstr ""
@@ -12000,6 +13851,11 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/transfer/labels.rs
 msgid "Recycle: {name} ({position}/{total})"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/labels.rs
+msgid "Verifying {name}…"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -12071,6 +13927,10 @@ msgid "The device reported success, but the copy could not be verified at {uri}.
 msgstr ""
 
 #: crates/ox-core/src/transfer/staged_copy.rs
+msgid "The staging folder of the interrupted copy was replaced, so it was not used. Nothing was published."
+msgstr ""
+
+#: crates/ox-core/src/transfer/staged_copy.rs
 msgid "This device cannot move items between folders, so a copy within the device cannot be finished. Nothing was published. Copy the item to this computer first, then copy it back to the device."
 msgstr ""
 
@@ -12086,6 +13946,28 @@ msgstr ""
 
 #: crates/ox-core/src/transfer/staging.rs
 msgid "The staging was not removed."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/stream_copy.rs
+msgid "The copy could not be read back to verify it, so it was not kept. {error}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/stream_copy.rs
+msgid "The copy is {copied} bytes, but the original is {original} bytes, so it was not kept. Nothing was published."
+msgstr ""
+
+#: crates/ox-core/src/transfer/stream_copy.rs
+msgid "The copy read back from the destination does not match the original, so it was not kept. Nothing was published."
+msgstr ""
+
+#: crates/ox-core/src/transfer/stream_copy.rs
+msgid "The copy's modification date does not match the original's, so it was not kept. Nothing was published."
+msgstr ""
+
+#: crates/ox-core/src/transfer/stream_copy.rs
+msgid "The original changed while it was copied, so the copy was not kept. Nothing was published."
 msgstr ""
 
 #: crates/ox-core/src/transfer/types.rs
@@ -12395,6 +14277,10 @@ msgid "A previous version of a folder, opened read-only from its snapshots"
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "A search of an indexed folder, such as Downloads, shows each match once. A file whose name holds brackets, commas or apostrophes, such as a second download named \"(1)\", was listed twice."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Adds Windows Explorer's Group by, separate from the sort, and Folder Options' Apply to all folders and Reset folders. Copies ask about one unreadable file instead of failing the folder and about names Windows cannot use, TAR archives get the ZIP safety limits, read-only and disconnected drives say so, and the Open and Save dialogs no longer freeze or get stuck."
 msgstr ""
 
@@ -12419,6 +14305,10 @@ msgid "Clipboard reads no longer leave a transfer open while GNOME Shell waits o
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Copies can verify the files they copied and keep to a speed limit, a copy the app never finished can be resumed at the next start, and a folder of small files copies several files at a time between solid-state drives. The details pane's preview can be made taller or shorter by dragging the line under it, the app asks once whether to become the default file explorer, and the interface is translated into German, French, Spanish, Italian, Brazilian Portuguese, Dutch, Polish, Japanese, Korean, Traditional Chinese, Russian, Ukrainian and Turkish. Pure Windows mode turns off the features Windows 11 File Explorer doesn't have, such as the command palette, Git status and colour tags; the quick preview and resuming a copy stay on. OpenXplorer also ships as an AppImage, and the website publishes the app's benchmark results."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Copies to USB sticks and FUSE drives work, and a move keeps its originals until the copy is on the drive. Right-click menus, \"Show more options\", the address bar, Network, views, Tiles, the Details pane, Open with, New, shortcuts, the clipboard, tabs, error messages and drives behave as in Windows 11. Screen readers, the keyboard and high contrast are better supported. Office and OpenDocument files show in the Preview pane. Settings can be exported and imported, and one switch, \"Behave like Windows Explorer\", sets every setting that has a Windows behavior."
 msgstr ""
 
@@ -12428,6 +14318,10 @@ msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Deleting a folder permanently under Open as administrator is now also refused on drives an ordinary user can mount or plug in: drives that /etc/fstab lets users mount, drives a user mounted, and removable, USB, SD card, FireWire, Thunderbolt and loop devices."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Double-clicking a program or AppImage you may execute asks whether to run it instead of offering Open with. Send to can send files to a phone paired with KDE Connect or GSConnect. Menus open at once by default and match Windows 11's compact and Compress to menus, and the address bar, search box, status bar and command pictures look more as in Windows 11."
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
@@ -12463,6 +14357,10 @@ msgid "In the Debian package, administrators at the computer install updates wit
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "JSON the app reads, such as the update server's answer, can no longer crash it by nesting too deeply. serde_json, the library that reads it, is updated to 1.0.157 for three security advisories (RUSTSEC-2026-0649, -0650 and -0659)."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Make OpenXplorer default also sends other apps' Open and Save dialogs to OpenXplorer, and GTK 3 apps use them too after the next login. Format on a removable drive opens OpenXplorer's own Format dialog instead of GNOME Disks, and Enter in Extract all extracts. Deleting many files on a share asks the server about each file once instead of three times. A move between drives keeps the source files of a folder it skipped partway, Undo asks first when it cannot check a whole copy, signing out of a server forgets its passwords on every port, and the Recycle Bin and search results no longer show stale items."
 msgstr ""
 
@@ -12476,6 +14374,10 @@ msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "OpenXplorer now looks and works much more like Windows 11's File Explorer: its command bar, status bar, menus with side flyouts, title bar, address bar, navigation pane and row density follow Windows 11, with new Tiles and Content views, groups that collapse under their headings, and This PC shown as drive tiles. Right-click menus have labeled Cut, Copy, Rename, Share and Delete buttons on the side nearest the pointer, address bar suggestions show the current one as Windows 11 does, Show more options has Send to, a right-button drag asks whether to copy or move, a drive can be pasted into a folder as a shortcut, and the progress window asks about replaced and failed items, offering Continue as administrator when a copy, move or delete is denied. Properties, the Details pane, the Open and Save dialogs, Folder Options, Open with, Map network drive and the Recycle Bin are laid out as in Windows 11, and Recent files opens from the navigation pane. Previews also come from the desktop's own thumbnailers, run in a sandbox with resource limits, and a picture on the clipboard can be pasted as a new file. The file list no longer stays blank after opening a folder on a slow share."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Permanently deleting a folder, as on a network share, counts down the items inside it instead of standing at 0% until it is gone. Shares the kernel mounted at a folder (CIFS in /etc/fstab) are listed under This PC again, and in Details a selection band selects only the rows it touches, not the ones beside it."
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
@@ -12524,6 +14426,10 @@ msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Settings › Appearance › File icons chooses the icon of folders, ZIP archives, each file type and files whose names end a certain way, such as .iso: one of the app's own pictures, including a document with a zipper so a ZIP archive no longer looks like a folder, or a picture of your own. Folder views and the details pane change at once, and screen readers name the chosen icon."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Space shows a quick preview of the file with keyboard focus, Ctrl+Shift+P opens a command palette, and any command's keyboard shortcut can be changed in Settings, which now has nine pages, a new Menus & shortcuts among them. RAR archives and ISO disc images open like folders, and items can be added, renamed and removed inside ZIP, TAR and 7z archives. Several items can be renamed at once with a template, find and replace and a change of case, with a live preview. Files and folders can carry colour tags, a folder in a Git repository shows each item's Git status and the branch, Analyze disk usage… lists what takes the most space beside a treemap, Organize folder… sorts a folder's files by rules after a preview, with one Undo, and a window's tabs can be saved as a named session to open again later."
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml

@@ -21,8 +21,8 @@ use crate::dialog::{Dialog, DialogFrame};
 use crate::integration::OpenWithDialog;
 use crate::properties::{FolderSizeState, PropertiesWindow, RestoreRequest, SnapshotTarget, VersionsPanel};
 use crate::test_support::harness::{
-    capture, capture_dialog, descendants, settle, wait_for, wait_for_frames, wait_until, Fixture, TestWindow,
-    ThemeGuard,
+    capture, capture_dialog, descendants, settle, shown_texts, wait_for, wait_for_frames, wait_until,
+    Fixture, TestWindow, ThemeGuard,
 };
 use crate::window::tests::file_ops_support::open_dialog;
 use crate::window::widget_tree::children;
@@ -2222,9 +2222,9 @@ fn a_measured_folder_shows_its_size_in_its_row_at_once() {
     let test = TestWindow::open(&fixture.uri());
     let view = test.window.folder_pane().details().clone();
     let shows = |text: &str| {
-        descendants::<gtk::Label>(view.column_view())
+        shown_texts(view.column_view())
             .iter()
-            .any(|label| label.is_drawable() && label.text() == text)
+            .any(|(cell, shown)| cell.is_drawable() && shown == text)
     };
     wait_until("the rows drawn", || shows("Notes 2.txt") || shows("Notes 2"));
     assert!(!shows("10 bytes"));

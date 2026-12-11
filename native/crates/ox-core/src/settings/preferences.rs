@@ -14,6 +14,7 @@ use serde_json::{Map, Value};
 use super::choices::{ColumnHeaderStyle, ContextMenu, StripPosition, Theme, View, ZipOpening};
 use super::file_icons::{canonical_file_icons, read_file_icons, FileIcons};
 use super::pane_options::DetailsPaneOptions;
+use super::shortcuts::{canonical_custom_shortcuts, read_custom_shortcuts, CustomShortcuts};
 use super::tree_options::FolderTreeOptions;
 use super::view_options::ViewOptions;
 use super::view_properties::{read_folder_views, FolderView, ViewProperties};
@@ -22,6 +23,7 @@ use super::windows_mode::{read_before as read_windows_mode, STORED_KEY as WINDOW
 use super::SettingsError;
 use crate::grouping::GroupBy;
 use crate::location;
+use crate::transfer::{CopyVerify, COPY_SPEED_LIMITS};
 
 /// Text sizes offered in Settings, in percent.
 pub const TEXT_SIZES: [u32; 8] = [80, 90, 100, 110, 125, 150, 175, 200];
@@ -41,6 +43,16 @@ pub const SIDEBAR_WIDTHS: RangeInclusive<u32> = 140..=560;
 /// The search box widths kept, in pixels: its least width to as wide as a
 /// large window's row leaves it (LOOK-012).
 pub const SEARCH_BOX_WIDTHS: RangeInclusive<u32> = 173..=1200;
+
+/// The details pane's preview heights kept, in pixels, once the divider
+/// under it was dragged; a short window shows less of a tall one, so the
+/// name and Details under it keep their room.
+pub const DETAILS_PREVIEW_HEIGHTS: RangeInclusive<u32> = 96..=640;
+
+/// The details and Preview panes' widths kept, in pixels, once the user
+/// dragged the pane's left edge; a narrow window shows less of a wide one,
+/// so the files keep their room.
+pub const DETAILS_PANE_WIDTHS: RangeInclusive<u32> = 180..=1600;
 
 /// Accepted window widths, in pixels: from the window's minimum up.
 pub const WINDOW_WIDTHS: RangeInclusive<u32> = 670..=16_384;
@@ -103,12 +115,16 @@ pub enum Column {
     Owner,
     /// The permission bits.
     Permissions,
+    /// What Git says of the item, shown in Git repositories.
+    GitStatus,
+    /// The colour tags (`ox_core::tags`), while colour tags are on.
+    Tags,
 }
 
 impl Column {
     /// Every column: the Python app's, in the order it stores them, then
     /// the native app's own.
-    pub const ALL: [Column; 9] = [
+    pub const ALL: [Column; 11] = [
         Column::Name,
         Column::Modified,
         Column::ParentUri,
@@ -118,6 +134,8 @@ impl Column {
         Column::Extension,
         Column::Owner,
         Column::Permissions,
+        Column::GitStatus,
+        Column::Tags,
     ];
 
     /// The key used in `columnWidths` and by the UI (`parentUri`, ...).
@@ -132,6 +150,8 @@ impl Column {
             Column::Extension => "extension",
             Column::Owner => "owner",
             Column::Permissions => "permissions",
+            Column::GitStatus => "gitStatus",
+            Column::Tags => "tags",
         }
     }
 
@@ -140,8 +160,8 @@ impl Column {
         match self {
             Column::Name | Column::ParentUri => 140..=1600,
             Column::Modified | Column::Created => 100..=1000,
-            Column::Type | Column::Owner | Column::Permissions => 80..=1000,
-            Column::Size | Column::Extension => 70..=600,
+            Column::Type | Column::Owner | Column::Permissions | Column::Tags => 80..=1000,
+            Column::Size | Column::Extension | Column::GitStatus => 70..=600,
         }
     }
 }
@@ -187,6 +207,12 @@ pub struct ColumnWidths {
     /// Width of [`Column::Permissions`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permissions: Option<u32>,
+    /// Width of [`Column::GitStatus`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub git_status: Option<u32>,
+    /// Width of [`Column::Tags`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tags: Option<u32>,
 }
 
 impl ColumnWidths {
@@ -202,6 +228,8 @@ impl ColumnWidths {
             Column::Extension => self.extension,
             Column::Owner => self.owner,
             Column::Permissions => self.permissions,
+            Column::GitStatus => self.git_status,
+            Column::Tags => self.tags,
         }
     }
 
@@ -233,6 +261,8 @@ impl ColumnWidths {
             Column::Extension => &mut self.extension,
             Column::Owner => &mut self.owner,
             Column::Permissions => &mut self.permissions,
+            Column::GitStatus => &mut self.git_status,
+            Column::Tags => &mut self.tags,
         }
     }
 }
@@ -346,6 +376,18 @@ pub struct Preferences {
     /// then Windows 11's default. Stored as `searchBoxWidth`.
     #[serde(rename = "searchBoxWidth", skip_serializing_if = "Option::is_none")]
     pub search_box_width: Option<u32>,
+    /// The height of the details pane's preview in pixels, once the user
+    /// dragged the divider under it; until then, and again after a
+    /// double-click on the divider or a layout reset, the height the
+    /// preview's content needs. Stored as `detailsPreviewHeight`.
+    #[serde(rename = "detailsPreviewHeight", skip_serializing_if = "Option::is_none")]
+    pub details_preview_height: Option<u32>,
+    /// The width of the details and Preview panes in pixels, once the user
+    /// dragged the pane's left edge, as Windows remembers it; until then,
+    /// and again after a double-click on the edge or a layout reset, the
+    /// width the window's size gives it. Stored as `detailsPaneWidth`.
+    #[serde(rename = "detailsPaneWidth", skip_serializing_if = "Option::is_none")]
+    pub details_pane_width: Option<u32>,
     /// Details-view column widths, once the user resized or reset them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub column_widths: Option<ColumnWidths>,
@@ -442,6 +484,16 @@ pub struct Preferences {
     /// `recycleReplacedFiles`, only when off.
     #[serde(skip_serializing_if = "is_true")]
     pub recycle_replaced_files: bool,
+    /// How each copied file is checked before it is published: not at
+    /// all, as in Windows (the default), by its size and date, or by
+    /// reading it back. Stored as `copyVerify`, only when on.
+    #[serde(skip_serializing_if = "CopyVerify::is_off")]
+    pub copy_verify: CopyVerify,
+    /// The most copies write per second, in MiB, one of
+    /// [`COPY_SPEED_LIMITS`]; 0, the default, is no limit, as in Windows.
+    /// Stored as `copySpeedLimitMib`, only when set.
+    #[serde(rename = "copySpeedLimitMib", skip_serializing_if = "is_zero")]
+    pub copy_speed_limit_mib: u32,
     /// Previous Versions' Restore copies the version back over the item,
     /// asking "Replace or Skip Files" as a paste does, as Windows 11's
     /// Restore does. Off by default, the owner's choice: Restore then
@@ -494,6 +546,12 @@ pub struct Preferences {
     /// `allowLinuxNameCharacters`, only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub allow_linux_name_characters: bool,
+    /// Several selected items offer "Bulk rename…" in the right-click menu
+    /// and "…", and Ctrl+Shift+F2 opens it (OPS-053), a power tool Windows
+    /// lacks. On by default; stored as `advancedBulkRename` only when off,
+    /// which leaves Windows' F2 alone, as Pure Windows mode does.
+    #[serde(skip_serializing_if = "is_true")]
+    pub advanced_bulk_rename: bool,
     /// Explicitly enabled installed service actions, keyed by definition digest.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub enabled_service_actions: Vec<String>,
@@ -576,6 +634,12 @@ pub struct Preferences {
     /// double-click on a tab doing nothing, as in Windows 11.
     #[serde(skip_serializing_if = "is_true")]
     pub double_click_duplicates_tab: bool,
+    /// A tab's menu offers Tab sessions: the window's tabs saved under a
+    /// name, to open again later (TAB-061). On by default; stored only
+    /// when off, which leaves the tab menu without it, as in Windows 11.
+    /// It shows only in the app's own tab menu ([`Self::more_tab_menu_items`]).
+    #[serde(skip_serializing_if = "is_true")]
+    pub named_tab_sessions: bool,
     /// A tab that shows a previous version carries the amber edge and the
     /// "Previous version" badge, and the banner under the command bar
     /// describes it (PROP-022). On by default; stored only when off, which
@@ -603,6 +667,18 @@ pub struct Preferences {
     /// Windows 11.
     #[serde(skip_serializing_if = "is_true")]
     pub lock_emblems: bool,
+    /// Folders in a Git repository show each item's Git status in the
+    /// Details view and the branch in the status bar, which Windows 11
+    /// has not. On by default; stored only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub show_git_status: bool,
+    /// Items can be marked with colour tags kept in their `user.xdg.tags`
+    /// attribute ([`crate::tags`]): a dot by the name, the Tags column,
+    /// the item menu's Tags, the navigation pane's Tags and `tag:` in
+    /// searches. Off by default, which leaves no tag anywhere and reads no
+    /// attribute, as Windows 11 has no colour tags; stored only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub colour_tags: bool,
     /// The View menu lists Folder tree and Terminal (SIDE-028, OPEN-022),
     /// which Windows 11's has not. On by default; stored only when off.
     #[serde(skip_serializing_if = "is_true")]
@@ -630,6 +706,12 @@ pub struct Preferences {
     /// gives Windows 11's "…" menu. Stored as `selectMatchingInMoreMenu`.
     #[serde(rename = "selectMatchingInMoreMenu", skip_serializing_if = "is_true")]
     pub select_matching_in_more_menu: bool,
+    /// Menus offer the app's own Analyze disk usage…, a biggest-first list
+    /// and treemap of a folder's or drive's contents, which Windows 11
+    /// File Explorer lacks. On by default; stored only when off, which
+    /// gives Windows 11's menus. Stored as `diskUsageAnalyzer`.
+    #[serde(skip_serializing_if = "is_true")]
+    pub disk_usage_analyzer: bool,
     /// The address bar shows its history button at its right end, which
     /// lists the typed addresses (NAV-043), as the owner's 2.0.0 release
     /// has it. On by default; stored only when off, which gives Windows
@@ -637,6 +719,13 @@ pub struct Preferences {
     /// `addressHistoryButton`.
     #[serde(rename = "addressHistoryButton", skip_serializing_if = "is_true")]
     pub address_history_button: bool,
+    /// The file organizer (`ops::organizer`): "…" offers Organize folder…
+    /// in local folders, and rules that ask may suggest a run when their
+    /// folder opens. Windows 11 has no organizer. On by default; stored
+    /// only when off, which Pure Windows mode sets. Stored as
+    /// `fileOrganizer`.
+    #[serde(rename = "fileOrganizer", skip_serializing_if = "is_true")]
+    pub file_organizer: bool,
     /// The sidebar's icon size in pixels (16, 22, 32 or 48), or 0 for the
     /// automatic size (Dolphin's Places panel Icon Size). Stored only when
     /// chosen.
@@ -707,6 +796,12 @@ pub struct Preferences {
     /// previous folder windows at logon"); off, as in Explorer.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub restore_session: bool,
+    /// The first window of a start asks to make the app the default file
+    /// explorer while it is not, as the owner chose. Off, it never asks,
+    /// as Windows 11 File Explorer never does. "Don't ask again" turns it
+    /// off. Stored only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub ask_to_make_default: bool,
     /// Where new windows open, as a canonical location or a landing page
     /// such as This PC; Home when unset (Dolphin's `HomeUrl`, Explorer's
     /// "Open File Explorer to").
@@ -809,6 +904,15 @@ pub struct Preferences {
     /// (Folder Options' "Show preview handlers in preview pane" off).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_preview_handlers: bool,
+    /// Space in the file list opens a quick preview of the item with
+    /// keyboard focus, over the window, unless a typed prefix is active
+    /// (Settings > Files & folders > "Press Space to quick-preview
+    /// files"). On by default; stored only when off, which leaves Space
+    /// selecting the item, as in Windows 11 File Explorer. An everyday
+    /// convenience the owner keeps in Pure Windows mode, so it is no line
+    /// of `WINDOWS_SETTINGS` (`native/docs/ui-spec.md` §1.2, rule 2).
+    #[serde(skip_serializing_if = "is_true")]
+    pub space_quick_preview: bool,
     /// Text typed in the file list goes to the search box rather than
     /// selecting the item it names (Folder Options' "When typing into
     /// list view").
@@ -876,6 +980,27 @@ pub struct Preferences {
     /// `extraKeyboardShortcuts`, only when off.
     #[serde(rename = "extraKeyboardShortcuts", skip_serializing_if = "is_true")]
     pub extra_keyboard_shortcuts: bool,
+    /// The command palette, which Windows 11 File Explorer lacks: Ctrl+Shift+P
+    /// and "…" > "Command palette…" open a search over the window's
+    /// commands, recent folders, Quick access and typed paths (`ox-app`'s
+    /// `window::command_palette`). On by default, the owner's choice;
+    /// stored only when off, which leaves neither the key nor the menu
+    /// item, as in Windows.
+    #[serde(skip_serializing_if = "is_true")]
+    pub command_palette: bool,
+    /// The keys the user gave commands in Settings > Menus & shortcuts >
+    /// "Customize keyboard shortcuts", which replace each command's own
+    /// keys (`ox-app`'s `window::shortcut_registry`); see
+    /// [`super::shortcuts`]. Stored as `customShortcuts`, only when there
+    /// is one.
+    #[serde(rename = "customShortcuts", skip_serializing_if = "CustomShortcuts::is_empty")]
+    pub custom_shortcuts: CustomShortcuts,
+    /// The custom keys of [`Self::custom_shortcuts`] work. On by default,
+    /// the owner's choice; off, as in Pure Windows mode, every command has
+    /// its own keys again and the custom keys stay stored. Stored as
+    /// `useCustomShortcuts`, only when off.
+    #[serde(rename = "useCustomShortcuts", skip_serializing_if = "is_true")]
+    pub use_custom_shortcuts: bool,
     /// Settings > General > "Pure Windows mode" is on
     /// ([`windows_mode`]): what each of its settings was before it was
     /// turned on, by key, which turning it off puts back. Off by default,
@@ -921,6 +1046,11 @@ pub struct Preferences {
     /// so it never pops up again. Stored only once it was.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub star_prompt_dismissed: bool,
+    /// Until when "Remind me later" keeps the prompt to make the app the
+    /// default file explorer away, in seconds since the Unix epoch.
+    /// Stored once it was pressed.
+    #[serde(skip_serializing_if = "is_zero_u64")]
+    pub default_prompt_snooze_until: u64,
 }
 
 /// The longest release version a dismissed update notice may name.
@@ -981,6 +1111,8 @@ impl Default for Preferences {
             text_size: DEFAULT_TEXT_SIZE,
             sidebar_width: None,
             search_box_width: None,
+            details_preview_height: None,
+            details_pane_width: None,
             column_widths: None,
             window_size: None,
             dialog_size: None,
@@ -1001,6 +1133,8 @@ impl Default for Preferences {
             run_installed_launchers: false,
             progress_details: false,
             recycle_replaced_files: true,
+            copy_verify: CopyVerify::Off,
+            copy_speed_limit_mib: 0,
             restore_over_original: false,
             extension_word_starts: false,
             show_all_search_matches: false,
@@ -1009,6 +1143,7 @@ impl Default for Preferences {
             connect_external_shares: false,
             modal_dialogs_on_gnome: false,
             allow_linux_name_characters: false,
+            advanced_bulk_rename: true,
             enabled_service_actions: Vec::new(),
             desktop_font: false,
             sharp_text: false,
@@ -1024,17 +1159,22 @@ impl Default for Preferences {
             search_options_in_box: false,
             open_with_search_field: true,
             double_click_duplicates_tab: true,
+            named_tab_sessions: true,
             mark_previous_versions: true,
             show_places_button: true,
             show_settings_button: true,
             status_bar_notes: true,
             lock_emblems: true,
+            show_git_status: true,
+            colour_tags: false,
             folder_tree_and_terminal_in_view_menu: true,
             text_size_in_view_menu: true,
             more_sort_and_column_items: true,
             linux_file_manager_commands: false,
             select_matching_in_more_menu: true,
+            disk_usage_analyzer: true,
             address_history_button: true,
+            file_organizer: true,
             sidebar_icon_size: 0,
             hidden_sidebar_sections: Vec::new(),
             hidden_sidebar_places: Vec::new(),
@@ -1049,6 +1189,7 @@ impl Default for Preferences {
             explorer_icons: None,
             file_icons: FileIcons::new(),
             restore_session: false,
+            ask_to_make_default: true,
             startup_folder: None,
             begin_in_split_view: false,
             offer_split_view: true,
@@ -1069,6 +1210,7 @@ impl Default for Preferences {
             hide_status_bar: false,
             hide_type_overlay: false,
             hide_preview_handlers: false,
+            space_quick_preview: true,
             type_into_search_box: false,
             show_search_filter_bar: false,
             search_contents: false,
@@ -1080,6 +1222,9 @@ impl Default for Preferences {
             ask_for_star: true,
             ctrl_plus_minus_text_size: true,
             extra_keyboard_shortcuts: true,
+            command_palette: true,
+            custom_shortcuts: CustomShortcuts::new(),
+            use_custom_shortcuts: true,
             windows_mode_before: None,
             view_defaults: None,
             folder_views: Vec::new(),
@@ -1090,6 +1235,7 @@ impl Default for Preferences {
             update_notice_dismissed: None,
             star_prompt_launches: 0,
             star_prompt_dismissed: false,
+            default_prompt_snooze_until: 0,
         }
     }
 }
@@ -1130,6 +1276,7 @@ impl Preferences {
         replace_if_some(&mut self.hide_status_bar, update.hide_status_bar);
         replace_if_some(&mut self.hide_type_overlay, update.hide_type_overlay);
         replace_if_some(&mut self.hide_preview_handlers, update.hide_preview_handlers);
+        replace_if_some(&mut self.space_quick_preview, update.space_quick_preview);
         replace_if_some(&mut self.type_into_search_box, update.type_into_search_box);
         replace_if_some(&mut self.search_contents, update.search_contents);
         replace_if_some(
@@ -1157,6 +1304,11 @@ impl Preferences {
             &mut self.extra_keyboard_shortcuts,
             update.extra_keyboard_shortcuts,
         );
+        replace_if_some(&mut self.command_palette, update.command_palette);
+        if let Some(shortcuts) = &update.custom_shortcuts {
+            self.custom_shortcuts = canonical_custom_shortcuts(shortcuts);
+        }
+        replace_if_some(&mut self.use_custom_shortcuts, update.use_custom_shortcuts);
         match &update.windows_mode {
             Some(windows_mode::WindowsModeChange::On(before)) => {
                 self.windows_mode_before = Some(before.clone());
@@ -1175,6 +1327,11 @@ impl Preferences {
             update.delete_removable_permanently,
         );
         replace_if_some(&mut self.recycle_replaced_files, update.recycle_replaced_files);
+        replace_if_some(&mut self.copy_verify, update.copy_verify);
+        let speed_limit = update
+            .copy_speed_limit_mib
+            .filter(|limit| COPY_SPEED_LIMITS.contains(limit));
+        replace_if_some(&mut self.copy_speed_limit_mib, speed_limit);
         replace_if_some(&mut self.restore_over_original, update.restore_over_original);
         replace_if_some(&mut self.extension_word_starts, update.extension_word_starts);
         replace_if_some(&mut self.show_all_search_matches, update.show_all_search_matches);
@@ -1192,6 +1349,7 @@ impl Preferences {
             &mut self.allow_linux_name_characters,
             update.allow_linux_name_characters,
         );
+        replace_if_some(&mut self.advanced_bulk_rename, update.advanced_bulk_rename);
         replace_if_some(&mut self.confirm_close_tabs, update.confirm_close_tabs);
         replace_if_some(&mut self.ask_to_run_programs, update.ask_to_run_programs);
         replace_if_some(&mut self.run_installed_launchers, update.run_installed_launchers);
@@ -1294,6 +1452,11 @@ impl Preferences {
         if update.star_prompt_dismissed == Some(true) {
             self.star_prompt_dismissed = true;
         }
+        replace_if_some(&mut self.ask_to_make_default, update.ask_to_make_default);
+        replace_if_some(
+            &mut self.default_prompt_snooze_until,
+            update.default_prompt_snooze_until,
+        );
     }
 
     /// Applies every valid value in `update` and silently ignores the rest,
@@ -1311,6 +1474,12 @@ impl Preferences {
         let search_box_width = update
             .search_box_width
             .and_then(|width| bounded_width(width, SEARCH_BOX_WIDTHS));
+        let details_preview_height = update
+            .details_preview_height
+            .map(|height| height.map(|height| bounded_width(height, DETAILS_PREVIEW_HEIGHTS)));
+        let details_pane_width = update
+            .details_pane_width
+            .map(|width| width.map(|width| bounded_width(width, DETAILS_PANE_WIDTHS)));
         let column_widths = update.column_widths.as_deref().map(ColumnWidths::from_values);
 
         replace_if_some(&mut self.theme, update.theme);
@@ -1376,7 +1545,9 @@ impl Preferences {
             &mut self.select_matching_in_more_menu,
             update.select_matching_in_more_menu,
         );
+        replace_if_some(&mut self.disk_usage_analyzer, update.disk_usage_analyzer);
         replace_if_some(&mut self.address_history_button, update.address_history_button);
+        replace_if_some(&mut self.file_organizer, update.file_organizer);
         let icon_size = update
             .sidebar_icon_size
             .filter(|size| SIDEBAR_ICON_SIZES.contains(size));
@@ -1384,6 +1555,16 @@ impl Preferences {
         self.apply_hidden_sidebar_items(update);
         if let Some(width) = search_box_width {
             self.search_box_width = Some(width);
+        }
+        match details_preview_height {
+            Some(None) => self.details_preview_height = None,
+            Some(Some(Some(height))) => self.details_preview_height = Some(height),
+            Some(Some(None)) | None => {}
+        }
+        match details_pane_width {
+            Some(None) => self.details_pane_width = None,
+            Some(Some(Some(width))) => self.details_pane_width = Some(width),
+            Some(Some(None)) | None => {}
         }
         if let Some(width) = sidebar_width {
             self.sidebar_width = Some(width);
@@ -1464,11 +1645,14 @@ impl Preferences {
             &mut self.double_click_duplicates_tab,
             update.double_click_duplicates_tab,
         );
+        replace_if_some(&mut self.named_tab_sessions, update.named_tab_sessions);
         replace_if_some(&mut self.mark_previous_versions, update.mark_previous_versions);
         replace_if_some(&mut self.show_places_button, update.show_places_button);
         replace_if_some(&mut self.show_settings_button, update.show_settings_button);
         replace_if_some(&mut self.status_bar_notes, update.status_bar_notes);
         replace_if_some(&mut self.lock_emblems, update.lock_emblems);
+        replace_if_some(&mut self.show_git_status, update.show_git_status);
+        replace_if_some(&mut self.colour_tags, update.colour_tags);
     }
 
     /// Takes the view options of `update`; true when their details columns
@@ -1614,6 +1798,14 @@ pub struct PreferencesUpdate {
     pub sidebar_width: Option<f64>,
     /// New search box width in pixels; rounded when saved.
     pub search_box_width: Option<f64>,
+    /// New height of the details pane's preview in pixels, rounded when
+    /// saved; `Some(None)`, stored as `null`, returns it to the height its
+    /// content needs.
+    pub details_preview_height: Option<Option<f64>>,
+    /// New width of the details and Preview panes in pixels, rounded when
+    /// saved; `Some(None)`, stored as `null`, returns it to the width the
+    /// window's size gives it.
+    pub details_pane_width: Option<Option<f64>>,
     /// Replaces all column widths; an empty list resets them.
     pub column_widths: Option<Vec<ColumnWidth>>,
     /// New context menu style.
@@ -1666,6 +1858,10 @@ pub struct PreferencesUpdate {
     pub delete_removable_permanently: Option<bool>,
     /// See [`Preferences::recycle_replaced_files`].
     pub recycle_replaced_files: Option<bool>,
+    /// See [`Preferences::copy_verify`].
+    pub copy_verify: Option<CopyVerify>,
+    /// New copy speed limit; one of [`COPY_SPEED_LIMITS`] or ignored.
+    pub copy_speed_limit_mib: Option<u32>,
     /// See [`Preferences::restore_over_original`].
     pub restore_over_original: Option<bool>,
     /// See [`Preferences::extension_word_starts`].
@@ -1682,6 +1878,8 @@ pub struct PreferencesUpdate {
     pub modal_dialogs_on_gnome: Option<bool>,
     /// See [`Preferences::allow_linux_name_characters`].
     pub allow_linux_name_characters: Option<bool>,
+    /// See [`Preferences::advanced_bulk_rename`].
+    pub advanced_bulk_rename: Option<bool>,
     /// Ask before closing a window with several tabs.
     pub confirm_close_tabs: Option<bool>,
     /// Ask whether to run a program or script that is opened.
@@ -1722,6 +1920,8 @@ pub struct PreferencesUpdate {
     pub open_with_search_field: Option<bool>,
     /// Let a double-click on a tab copy it, or do nothing.
     pub double_click_duplicates_tab: Option<bool>,
+    /// Offer Tab sessions in the tab menu, or not, as Windows.
+    pub named_tab_sessions: Option<bool>,
     /// Mark tabs that show a previous version, or show them plainly.
     pub mark_previous_versions: Option<bool>,
     /// Show the Places button while the navigation pane is hidden, or not.
@@ -1732,6 +1932,10 @@ pub struct PreferencesUpdate {
     pub status_bar_notes: Option<bool>,
     /// Mark items the user cannot change with a lock, or not.
     pub lock_emblems: Option<bool>,
+    /// Show Git status and the branch in repositories, or not.
+    pub show_git_status: Option<bool>,
+    /// Offer colour tags, or not.
+    pub colour_tags: Option<bool>,
     /// List Folder tree and Terminal in the View menu, or not.
     pub folder_tree_and_terminal_in_view_menu: Option<bool>,
     /// List the text size in the View menu, or not.
@@ -1743,8 +1947,12 @@ pub struct PreferencesUpdate {
     pub linux_file_manager_commands: Option<bool>,
     /// Show Select items matching… in the "…" menu.
     pub select_matching_in_more_menu: Option<bool>,
+    /// Offer Analyze disk usage… in menus.
+    pub disk_usage_analyzer: Option<bool>,
     /// Show the address bar's history button, or Windows' address bar.
     pub address_history_button: Option<bool>,
+    /// Offer the file organizer, or leave it out as Windows does.
+    pub file_organizer: Option<bool>,
     /// New sidebar icon size; one of [`SIDEBAR_ICON_SIZES`] or ignored.
     pub sidebar_icon_size: Option<u32>,
     /// Replaces the hidden sidebar sections; up to 16 short ASCII keys,
@@ -1822,6 +2030,8 @@ pub struct PreferencesUpdate {
     pub hide_type_overlay: Option<bool>,
     /// See [`Preferences::hide_preview_handlers`].
     pub hide_preview_handlers: Option<bool>,
+    /// See [`Preferences::space_quick_preview`].
+    pub space_quick_preview: Option<bool>,
     /// See [`Preferences::type_into_search_box`].
     pub type_into_search_box: Option<bool>,
     /// See [`Preferences::search_contents`].
@@ -1844,6 +2054,13 @@ pub struct PreferencesUpdate {
     pub ctrl_plus_minus_text_size: Option<bool>,
     /// See [`Preferences::extra_keyboard_shortcuts`].
     pub extra_keyboard_shortcuts: Option<bool>,
+    /// See [`Preferences::command_palette`].
+    pub command_palette: Option<bool>,
+    /// Replaces the custom keyboard shortcuts; commands and keys that do
+    /// not read as such are dropped. See [`Preferences::custom_shortcuts`].
+    pub custom_shortcuts: Option<CustomShortcuts>,
+    /// See [`Preferences::use_custom_shortcuts`].
+    pub use_custom_shortcuts: Option<bool>,
     /// Turns "Pure Windows mode" on with the earlier values, or
     /// off; see [`Preferences::windows_mode_before`].
     pub windows_mode: Option<windows_mode::WindowsModeChange>,
@@ -1868,9 +2085,26 @@ pub struct PreferencesUpdate {
     pub star_prompt_launches: Option<u32>,
     /// The GitHub star prompt was dismissed; `false` is ignored.
     pub star_prompt_dismissed: Option<bool>,
+    /// See [`Preferences::ask_to_make_default`].
+    pub ask_to_make_default: Option<bool>,
+    /// See [`Preferences::default_prompt_snooze_until`].
+    pub default_prompt_snooze_until: Option<u64>,
 }
 
 impl PreferencesUpdate {
+    /// Settings' "Sidebar and column widths" reset (`resetLayout` in
+    /// `v2.0.0:desktop/ui/app.js`): the sidebar `sidebar_width` pixels
+    /// wide, every column at its default width, the details pane's
+    /// preview back at the height its content needs and the pane at the
+    /// width the window gives it.
+    pub fn reset_layout(&mut self, sidebar_width: f64) {
+        self.sidebar_width = Some(sidebar_width);
+        // An empty list clears every saved column width.
+        self.column_widths = Some(Vec::new());
+        self.details_preview_height = Some(None);
+        self.details_pane_width = Some(None);
+    }
+
     /// Reads a preferences object from untrusted JSON (the file, or a
     /// request from another window). Values of the wrong JSON type and
     /// unknown choices are dropped here; numeric ranges are checked in
@@ -1891,7 +2125,7 @@ impl PreferencesUpdate {
         };
         let text = |key: &str| values.get(key).and_then(Value::as_str);
         let flag = |key: &str| values.get(key).and_then(Value::as_bool);
-        Ok(Self {
+        let mut update = Self {
             theme: text("theme").and_then(Theme::from_key),
             view: text("view").and_then(View::from_key),
             show_details_pane: flag("details"),
@@ -1900,6 +2134,20 @@ impl PreferencesUpdate {
             text_size: values.get("textSize").and_then(read_text_size),
             sidebar_width: values.get("sidebarWidth").and_then(Value::as_f64),
             search_box_width: values.get("searchBoxWidth").and_then(Value::as_f64),
+            details_preview_height: values.get("detailsPreviewHeight").and_then(|height| {
+                if height.is_null() {
+                    Some(None)
+                } else {
+                    height.as_f64().map(Some)
+                }
+            }),
+            details_pane_width: values.get("detailsPaneWidth").and_then(|width| {
+                if width.is_null() {
+                    Some(None)
+                } else {
+                    width.as_f64().map(Some)
+                }
+            }),
             column_widths: values.get("columnWidths").and_then(read_column_widths),
             context_menu: text("contextMenu").and_then(ContextMenu::from_key),
             strip_position: text("menuStripPosition").and_then(StripPosition::from_key),
@@ -1928,6 +2176,11 @@ impl PreferencesUpdate {
             confirm_empty_trash: flag("confirmEmptyTrash"),
             delete_removable_permanently: flag("deleteRemovablePermanently"),
             recycle_replaced_files: flag("recycleReplacedFiles"),
+            copy_verify: text("copyVerify").and_then(CopyVerify::from_key),
+            copy_speed_limit_mib: values
+                .get("copySpeedLimitMib")
+                .and_then(Value::as_u64)
+                .and_then(|limit| u32::try_from(limit).ok()),
             restore_over_original: flag("restoreOverOriginal"),
             extension_word_starts: flag("extensionWordStarts"),
             show_all_search_matches: flag("showAllSearchMatches"),
@@ -1936,6 +2189,7 @@ impl PreferencesUpdate {
             connect_external_shares: flag("connectExternalShares"),
             modal_dialogs_on_gnome: flag("modalDialogsOnGnome"),
             allow_linux_name_characters: flag("allowLinuxNameCharacters"),
+            advanced_bulk_rename: flag("advancedBulkRename"),
             confirm_close_tabs: flag("confirmCloseTabs"),
             ask_to_run_programs: flag("askToRunPrograms"),
             run_installed_launchers: flag("runInstalledLaunchers"),
@@ -1955,17 +2209,22 @@ impl PreferencesUpdate {
             search_options_in_box: flag("searchOptionsInBox"),
             open_with_search_field: flag("openWithSearchField"),
             double_click_duplicates_tab: flag("doubleClickDuplicatesTab"),
+            named_tab_sessions: flag("namedTabSessions"),
             mark_previous_versions: flag("markPreviousVersions"),
             show_places_button: flag("showPlacesButton"),
             show_settings_button: flag("showSettingsButton"),
             status_bar_notes: flag("statusBarNotes"),
             lock_emblems: flag("lockEmblems"),
+            show_git_status: flag("showGitStatus"),
+            colour_tags: flag("colourTags"),
             folder_tree_and_terminal_in_view_menu: flag("folderTreeAndTerminalInViewMenu"),
             text_size_in_view_menu: flag("textSizeInViewMenu"),
             more_sort_and_column_items: flag("moreSortAndColumnItems"),
             linux_file_manager_commands: flag("linuxFileManagerCommands"),
             select_matching_in_more_menu: flag("selectMatchingInMoreMenu"),
+            disk_usage_analyzer: flag("diskUsageAnalyzer"),
             address_history_button: flag("addressHistoryButton"),
+            file_organizer: flag("fileOrganizer"),
             sidebar_icon_size: values
                 .get("sidebarIconSize")
                 .and_then(Value::as_u64)
@@ -2003,6 +2262,7 @@ impl PreferencesUpdate {
             hide_status_bar: flag("hideStatusBar"),
             hide_type_overlay: flag("hideTypeOverlay"),
             hide_preview_handlers: flag("hidePreviewHandlers"),
+            space_quick_preview: flag("spaceQuickPreview"),
             type_into_search_box: flag("typeIntoSearchBox"),
             show_search_filter_bar: flag("showSearchFilterBar"),
             search_contents: flag("searchContents"),
@@ -2014,6 +2274,9 @@ impl PreferencesUpdate {
             ask_for_star: flag("askForStar"),
             ctrl_plus_minus_text_size: flag("ctrlPlusMinusTextSize"),
             extra_keyboard_shortcuts: flag("extraKeyboardShortcuts"),
+            command_palette: flag("commandPalette"),
+            custom_shortcuts: values.get("customShortcuts").and_then(read_custom_shortcuts),
+            use_custom_shortcuts: flag("useCustomShortcuts"),
             windows_mode: values.get(WINDOWS_MODE_KEY).and_then(read_windows_mode),
             view_defaults: values.get("viewDefaults").and_then(ViewProperties::from_json),
             folder_views: values.get("folderViews").and_then(read_folder_views),
@@ -2030,7 +2293,28 @@ impl PreferencesUpdate {
                 .and_then(Value::as_u64)
                 .map(|launches| u32::try_from(launches).unwrap_or(u32::MAX)),
             star_prompt_dismissed: flag("starPromptDismissed"),
-        })
+            ask_to_make_default: flag("askToMakeDefault"),
+            default_prompt_snooze_until: values.get("defaultPromptSnoozeUntil").and_then(Value::as_u64),
+        };
+        update.ask_nothing_in_earlier_windows_mode();
+        Ok(update)
+    }
+
+    /// Pure Windows mode turned on by a build without "Ask to make
+    /// `OpenXplorer` the default file explorer" remembers nothing of it:
+    /// read so, asking is off, its Windows value, and on is remembered for
+    /// when the mode is turned off, as if the mode had set it.
+    fn ask_nothing_in_earlier_windows_mode(&mut self) {
+        const KEY: &str = "askToMakeDefault";
+        if self.ask_to_make_default.is_some() {
+            return;
+        }
+        if let Some(windows_mode::WindowsModeChange::On(before)) = &mut self.windows_mode {
+            if !before.contains_key(KEY) {
+                before.insert(KEY.to_owned(), Value::Bool(true));
+                self.ask_to_make_default = Some(false);
+            }
+        }
     }
 }
 
@@ -2217,6 +2501,15 @@ fn is_true(value: &bool) -> bool {
     reason = "serde passes the field by reference"
 )]
 fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
+/// Whether `value` is zero, for times saved only once they are set.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes the field by reference"
+)]
+fn is_zero_u64(value: &u64) -> bool {
     *value == 0
 }
 
@@ -2969,6 +3262,23 @@ mod tests {
         assert_eq!(stored.get("selectMatchingInMoreMenu"), Some(&json!(false)));
     }
 
+    /// Analyze disk usage… in menus, the owner's addition, starts on and is
+    /// not stored then; turned off, as Pure Windows mode does, it is saved
+    /// and read back.
+    #[test]
+    fn the_disk_usage_analyzer_starts_on_and_is_stored_when_off() {
+        let mut preferences = Preferences::default();
+        assert!(preferences.disk_usage_analyzer);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert!(stored.get("diskUsageAnalyzer").is_none());
+        let off =
+            PreferencesUpdate::from_json(&json!({"diskUsageAnalyzer": false})).expect("valid preferences");
+        preferences.apply(&off);
+        assert!(!preferences.disk_usage_analyzer);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert_eq!(stored.get("diskUsageAnalyzer"), Some(&json!(false)));
+    }
+
     /// The app's extras beyond Windows 11's tab menu and navigation pane
     /// start on, as both were before they could be turned off, and are not
     /// stored then; each one turned off, for Windows' layout, is saved and
@@ -3011,6 +3321,28 @@ mod tests {
         read.apply(&PreferencesUpdate::from_json(&stored).expect("read back"));
         assert_eq!(read, preferences, "read back as saved");
         preferences.apply(&all(true));
+        assert_eq!(preferences, Preferences::default());
+    }
+
+    /// Space's quick preview starts on and is not stored then; turned off
+    /// it is saved under its key and read back, and turned on again leaves
+    /// the file.
+    #[test]
+    fn space_quick_preview_is_on_by_default_and_stored_only_when_off() {
+        let mut preferences = Preferences::default();
+        assert!(preferences.space_quick_preview);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert!(stored.get("spaceQuickPreview").is_none(), "{stored}");
+
+        preferences.apply(&PreferencesUpdate::from_json(&json!({"spaceQuickPreview": false})).unwrap());
+        assert!(!preferences.space_quick_preview);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert_eq!(stored["spaceQuickPreview"], json!(false));
+        let mut read = Preferences::default();
+        read.apply(&PreferencesUpdate::from_json(&stored).expect("read back"));
+        assert!(!read.space_quick_preview, "read back as saved");
+
+        preferences.apply(&PreferencesUpdate::from_json(&json!({"spaceQuickPreview": true})).unwrap());
         assert_eq!(preferences, Preferences::default());
     }
 

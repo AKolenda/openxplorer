@@ -60,9 +60,10 @@ pub const SIZE_LIMIT: u64 = 4 * 1024 * 1024;
 /// `settings.json`: the size windows and dialogs open at, the daily update
 /// check, which is an opt-in of each computer, with when it last ran and
 /// the release whose notice was dismissed, the GitHub star prompt's count,
-/// and the installed service actions turned on, which are keyed by the
+/// until when "Remind me later" holds off the prompt to make the app the
+/// default file explorer, and the installed service actions turned on, which are keyed by the
 /// files of this computer and stay opt-in on each one.
-pub const COMPUTER_PREFERENCES: [&str; 8] = [
+pub const COMPUTER_PREFERENCES: [&str; 9] = [
     "windowSize",
     "dialogSize",
     "updateChecks",
@@ -70,6 +71,7 @@ pub const COMPUTER_PREFERENCES: [&str; 8] = [
     "updateNoticeDismissed",
     "starPromptLaunches",
     "starPromptDismissed",
+    "defaultPromptSnoozeUntil",
     "enabledServiceActions",
 ];
 
@@ -422,6 +424,7 @@ mod tests {
             "menuStripPosition": "top", "columnHeaderStyle": "windows", "columnTitleLine": false,
             "shiftF10Classic": true, "f6LikeWindows": true, "networkInterval": 300,
             "showDriveLetters": false, "textSize": 125, "sidebarWidth": 300, "searchBoxWidth": 320,
+            "detailsPreviewHeight": 300, "detailsPaneWidth": 400,
             "columnWidths": {"name": 320, "size": 90},
             "windowSize": {"width": 900, "height": 700, "maximized": true},
             "dialogSize": {"width": 800, "height": 600, "maximized": false},
@@ -434,23 +437,26 @@ mod tests {
             "confirmEmptyTrash": false, "deleteRemovablePermanently": true,
             "confirmCloseTabs": true, "askToRunPrograms": true, "runInstalledLaunchers": true,
             "progressDetails": true, "recycleReplacedFiles": false, "restoreOverOriginal": true,
+            "copyVerify": "full", "copySpeedLimitMib": 50,
             "extensionWordStarts": true, "showAllSearchMatches": true,
             "neutralSelectionColors": true, "recentFilesInNavigationPane": false,
             "systemWindowDecorations": true,
             "connectExternalShares": true, "modalDialogsOnGnome": true,
-            "allowLinuxNameCharacters": true, "searchSystemDirectories": false,
+            "allowLinuxNameCharacters": true, "advancedBulkRename": false,
+            "searchSystemDirectories": false,
             "searchCompressedFiles": true, "enabledServiceActions": ["0123abcd"],
             "desktopFont": true, "sharpText": true, "hideSidebar": true, "hideExpandArrows": true,
             "moreNavigationPaneItems": false, "moreTabMenuItems": false, "ownMenuCommands": false,
-            "linuxFileManagerCommands": true, "selectMatchingInMoreMenu": false,
-            "addressHistoryButton": false, "sidebarIconSize": 32,
+            "linuxFileManagerCommands": true, "selectMatchingInMoreMenu": false, "diskUsageAnalyzer": false,
+            "addressHistoryButton": false, "fileOrganizer": false, "sidebarIconSize": 32,
             "folderTreeAndTerminalInViewMenu": false, "textSizeInViewMenu": false,
             "moreSortAndColumnItems": false,
             "moreNavigationPaneMenuItems": false, "confirmFinishedActions": false,
             "detailsPaneOptionsMenu": false, "searchOptionsInBox": true, "openWithSearchField": false,
-            "doubleClickDuplicatesTab": false, "markPreviousVersions": false,
+            "doubleClickDuplicatesTab": false, "namedTabSessions": false, "markPreviousVersions": false,
             "showPlacesButton": false, "showSettingsButton": false, "statusBarNotes": false,
-            "lockEmblems": false,
+            "lockEmblems": false, "showGitStatus": false,
+            "lockEmblems": false, "colourTags": true,
             "hiddenSidebarSections": ["network"],
             "hiddenSidebarPlaces": ["file:///media/demo/USB"], "openTabsAtEnd": true,
             "homeQuickAccess": true, "favorites": ["file:///home/demo/Plans/q3.txt"],
@@ -458,7 +464,7 @@ mod tests {
             "useIconFiles": true, "iconFiles": ["/mnt/windows/imageres.dll.mun"],
             "symbolFont": "/mnt/windows/SegoeIcons.ttf", "explorerIcons": "/mnt/windows/Assets/images",
             "fileIcons": {"zip": "zip-document"},
-            "restoreSession": true, "startupFolder": "file:///home/demo/Plans",
+            "restoreSession": true, "askToMakeDefault": false, "startupFolder": "file:///home/demo/Plans",
             "beginInSplitView": true, "offerSplitView": false, "tabSwitchesSplitPanes": true,
             "folderTree": {"shown": true, "showHidden": true},
             "absoluteDates": false, "perFolderViews": false, "selectionMarker": true,
@@ -466,11 +472,13 @@ mod tests {
             "showExtensions": true, "previewPane": true, "openFoldersInOwnWindow": true,
             "singleClickOpen": true, "underlineTitlesAlways": true,
             "hideInfotips": true, "hideStatusBar": true, "hideTypeOverlay": true,
-            "hidePreviewHandlers": true,
+            "hidePreviewHandlers": true, "spaceQuickPreview": false,
             "typeIntoSearchBox": true, "searchContents": true, "showSearchFilterBar": true,
             "pastePicturesAsFiles": false, "copyPathsAsText": false,
             "nameColumnWindowsWidth": true, "ctrlPlusMinusTextSize": false, "askForStar": false,
-            "fixedPropertiesSize": true, "extraKeyboardShortcuts": false,
+            "fixedPropertiesSize": true, "extraKeyboardShortcuts": false, "commandPalette": false,
+            "customShortcuts": {"win.refresh": ["<Control>F12"], "win.help": []},
+            "useCustomShortcuts": false,
             "behaveLikeWindows": {"pastePicturesAsFiles": true},
             "viewDefaults": {"mode": "icons", "iconSize": 96, "sort": "modified",
                              "descending": true, "groups": false, "foldersFirst": false},
@@ -479,7 +487,8 @@ mod tests {
                              "foldersFirst": true}],
             "downloadsGroupBy": "type", "updateChecks": false, "showUpdateButton": false,
             "updateCheckedAt": 1700000000, "updateNoticeDismissed": "2.0.1",
-            "starPromptLaunches": 3, "starPromptDismissed": true
+            "starPromptLaunches": 3, "starPromptDismissed": true,
+            "defaultPromptSnoozeUntil": 1700000000
         }"#,
         )
         .expect("JSON")
@@ -566,6 +575,7 @@ mod tests {
         expected.update_notice_dismissed = changed.preferences.update_notice_dismissed.clone();
         expected.star_prompt_launches = changed.preferences.star_prompt_launches;
         expected.star_prompt_dismissed = changed.preferences.star_prompt_dismissed;
+        expected.default_prompt_snooze_until = changed.preferences.default_prompt_snooze_until;
         expected.enabled_service_actions = changed.preferences.enabled_service_actions.clone();
         assert_eq!(after.preferences, expected);
         assert_eq!(

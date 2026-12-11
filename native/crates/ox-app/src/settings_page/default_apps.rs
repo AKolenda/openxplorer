@@ -9,7 +9,8 @@
 //! `v2.0.0:desktop/ui/app.js` (INT-008 to INT-016, INT-030, SET-009), laid out as
 //! the settings mockup's Default apps page: a status card that says
 //! whether `OpenXplorer` is the default file explorer, with "Make
-//! `OpenXplorer` default"; the two options that go with it; what opens each
+//! `OpenXplorer` default"; folded under it, the three options that go with
+//! it, all on, as Windows' File Explorer takes every route; what opens each
 //! route, Show in folder and the file dialogs with their status lines;
 //! Brave's downloads ([`super::brave`]); Super+E on KDE Plasma
 //! (INT-033); and, folded away, the undo
@@ -55,7 +56,7 @@ const INCLUDE_SHOW_IN_FOLDER: RowText = RowText {
     title: "Also handle “Show in folder”",
     description: "Brave's and other apps' Show in folder opens OpenXplorer. Per-user, starts at login.",
     keywords: "include show in folder include brave / other apps’ show in folder integration (per-user, starts at login) make \
-               default option",
+               openxplorer default option",
 };
 
 const ALSO_FILE_DIALOGS: RowText = RowText {
@@ -63,7 +64,7 @@ const ALSO_FILE_DIALOGS: RowText = RowText {
     description: "Other apps, such as Brave, choose and save files in an OpenXplorer window. Applies \
                   after Apply now or the next login.",
     keywords: "also open and save dialogs file picker file chooser upload save as portal brave chrome \
-               firefox make default option everything",
+               firefox make openxplorer default option everything",
 };
 
 const ALSO_ZIP_FILES: RowText = RowText {
@@ -223,13 +224,15 @@ impl Controls {
         Self {
             card,
             make_default,
-            // Show in folder on and ZIP files off, as the Python check
-            // boxes started (INT-009); Open and Save dialogs off, as the
-            // project keeps native actions opt-in (INT-032, #132): Make
-            // default takes them only when asked.
+            // All on, so Make default takes every route, as File Explorer
+            // is Windows' one file explorer (INT-009, INT-032). Open and
+            // Save dialogs turn off where they cannot be sent: inside
+            // Flatpak ([`view`]). Each stays a switch, for a desktop whose
+            // portal misplaces the dialogs or a user who keeps another
+            // archive manager.
             include_show_in_folder: switch_starting(true),
-            include_file_dialogs: switch_starting(false),
-            include_zip: switch_starting(false),
+            include_file_dialogs: switch_starting(true),
+            include_zip: switch_starting(true),
             folders: parts::value_label(ox_core::i18n::gettext_static(CHECKING)),
             smb_links: parts::value_label(ox_core::i18n::gettext_static(CHECKING)),
             zip_files: parts::value_label(ox_core::i18n::gettext_static(CHECKING)),
@@ -316,9 +319,10 @@ fn follow_integration(page: &SettingsPage, view: &DefaultAppsView) {
     });
 }
 
-/// The options sent with Make `OpenXplorer` default.
+/// The options sent with Make `OpenXplorer` default, folded away under
+/// the status card: all on, they are there to leave a route out.
 fn options_group(controls: &Controls) -> SettingsGroup {
-    let group = SettingsGroup::new(&ox_core::i18n::gettext("When making OpenXplorer default"));
+    let group = SettingsGroup::new_folded(&ox_core::i18n::gettext("Choose what Make default includes"));
     for (text, switch) in [
         (INCLUDE_SHOW_IN_FOLDER, &controls.include_show_in_folder),
         (ALSO_FILE_DIALOGS, &controls.include_file_dialogs),

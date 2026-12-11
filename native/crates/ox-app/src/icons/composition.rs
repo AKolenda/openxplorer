@@ -9,6 +9,8 @@
 //! other size, and a badge is 9/16 of the icon. Computed without widgets,
 //! so the geometry is tested on its own; [`super::ArtImage`] applies it.
 
+use std::cell::Cell;
+
 use ox_core::places::KnownFolder;
 
 use super::art::{Art, Connection, NetworkArt, NetworkPlace};
@@ -28,6 +30,19 @@ const ZIP_BADGE_CLASS: &str = "zip-badge";
 
 /// The CSS class of the red cross of a disconnected location.
 const DISCONNECTED_BADGE_CLASS: &str = "disconnected-badge";
+
+thread_local! {
+    /// Whether places draw their glyphs, not their colour pictures: in
+    /// high contrast, where Windows 11 draws its icons in one colour too
+    /// and the skin gives every tinted glyph the text colour.
+    static GLYPHS_FOR_PLACES: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Has places drawn as glyphs in the text colour while `high_contrast` is
+/// on, and as colour pictures otherwise; `true` when that changed.
+pub(super) fn draw_places_as_glyphs(high_contrast: bool) -> bool {
+    GLYPHS_FOR_PLACES.replace(high_contrast) != high_contrast
+}
 
 /// Every piece of an icon of one size.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,7 +156,7 @@ pub(super) fn compose(art: Art, size: i32) -> Composition {
     match art {
         Art::Glyph(icon) => plain(icon, size),
         Art::TintedGlyph(icon, tint) => Composition {
-            picture: Picture::coloured(icon, size, tint.css_classes()),
+            picture: place_picture(icon, tint, size),
             ..plain(icon, size)
         },
         Art::Folder | Art::StandardFolder(_) => plain(Icon::FileFolder, size),
@@ -156,6 +171,19 @@ pub(super) fn compose(art: Art, size: i32) -> Composition {
             ..plain(FileType::Document.icon(size), size)
         },
         Art::Network(network) => on_network_bar(network, size),
+    }
+}
+
+/// A place's picture: its colour icon where it has one, as Windows 11 File
+/// Explorer draws Home, Gallery, This PC, Network and the standard folders
+/// in colour in its navigation pane and tabs (issue #526), else its glyph
+/// in the place's tint: always in high contrast
+/// ([`draw_places_as_glyphs`]), and for a glyph without a colour picture,
+/// such as a colour tag's dot.
+fn place_picture(icon: Icon, tint: Tint, size: i32) -> Picture {
+    match icon.in_colour().filter(|_| !GLYPHS_FOR_PLACES.get()) {
+        Some(colour) => Picture::plain(colour, size),
+        None => Picture::coloured(icon, size, tint.css_classes()),
     }
 }
 
@@ -206,18 +234,17 @@ fn network_picture(place: NetworkPlace, size: i32) -> Picture {
     }
 }
 
-/// A standard folder on a network mount: its own glyph in its colour
-/// (`networkIcon(19, glyph)` in app.js), or the folder for one without a
-/// glyph.
+/// A standard folder on a network mount: its own picture, as its
+/// navigation pane row draws it (`networkIcon(19, glyph)` in app.js), or
+/// the folder for one without a glyph.
 fn known_folder_picture(folder: KnownFolder, size: i32) -> Picture {
     let Some(glyph) = Icon::for_known_folder(folder) else {
         return Picture::plain(Icon::FileFolder, size);
     };
-    let classes: &'static [&'static str] = match Tint::for_known_folder(folder) {
-        Some(tint) => tint.css_classes(),
-        None => &[],
-    };
-    Picture::coloured(glyph, size, classes)
+    match Tint::for_known_folder(folder) {
+        Some(tint) => place_picture(glyph, tint, size),
+        None => Picture::plain(glyph, size),
+    }
 }
 
 /// The red cross at the picture's bottom-left, on a white disc half its
@@ -332,11 +359,11 @@ mod tests {
 
     /// parity: LOOK-016
     #[test]
-    fn a_standard_folder_on_a_network_mount_keeps_its_tinted_glyph() {
+    fn a_standard_folder_on_a_network_mount_keeps_its_own_picture() {
         let place = NetworkPlace::KnownFolder(KnownFolder::Music);
         let music = compose(network(place, Connection::Connected), 19);
-        assert_eq!(music.picture.icon, Icon::MusicNote);
-        assert_eq!(music.picture.classes, ["tinted", "tint-music"]);
+        assert_eq!(music.picture.icon, Icon::MusicColor20);
+        assert!(music.picture.classes.is_empty(), "its own colours");
     }
 
     /// parity: ARC-001
@@ -358,7 +385,13 @@ mod tests {
         assert_eq!((drive.picture.icon, drive.picture.size), (Icon::HardDrive, 18));
         assert!(drive.picture.classes.is_empty(), "the text colour");
         let home = compose(Art::TintedGlyph(Icon::Home, Tint::Home), 18);
+        assert_eq!(home.picture.icon, Icon::HomeColor20, "Home in colour");
+        assert!(home.picture.classes.is_empty(), "its own colours");
+        assert!(draw_places_as_glyphs(true), "high contrast");
+        let home = compose(Art::TintedGlyph(Icon::Home, Tint::Home), 18);
+        assert_eq!(home.picture.icon, Icon::Home, "the glyph in high contrast");
         assert_eq!(home.picture.classes, ["tinted", "tint-home"]);
+        draw_places_as_glyphs(false);
         assert_eq!((home.badge, home.network_bar), (None, None));
     }
 

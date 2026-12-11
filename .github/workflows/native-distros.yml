@@ -67,6 +67,12 @@ jobs:
             image: debian:13
             family: debian
             format: deb
+          # The AppImage, built on the oldest supported base as the .deb
+          # is; the Ubuntu 24.04 leg runs the checks on the same image.
+          - name: AppImage
+            image: ubuntu:24.04
+            family: debian
+            format: appimage
     env:
       CARGO_TERM_COLOR: always
     steps:
@@ -93,6 +99,7 @@ jobs:
       - name: Install Rust 1.92.0 and stable with rustup
         run: runuser -u builder -- sh native/packaging/ci/install-rust.sh
       - name: Run the native check driver
+        if: matrix.format != 'appimage'
         run: runuser -u builder -- sh native/packaging/ci/run-checks.sh
       - name: Build and verify the ${{ matrix.format }} package
         run: runuser -u builder -- sh native/packaging/ci/build-package.sh "${{ matrix.format }}"

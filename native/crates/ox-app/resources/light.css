@@ -94,6 +94,7 @@
 @define-color ox_folder_picture_edge #ffffff;      /* a folder picture's photo edge */
 @define-color ox_success #0f7b0f;                  /* C34 connected */
 @define-color ox_caution #9d5d00;                  /* WinUI SystemFillColorCaution */
+@define-color ox_critical #c42b1c;                 /* WinUI SystemFillColorCritical */
 /* This PC's capacity bar, as in dark: Windows draws the bar alike in both themes (no light capture yet) */
 @define-color ox_capacity_track #e6e6e6;           /* (230,230,230) */
 @define-color ox_capacity_border #bcbcbc;          /* (188,188,188) */
@@ -128,6 +129,7 @@
 @define-color ox_status_tint_border #dfeaf6;
 /* The category glyphs, in the mockup's colours in both themes */
 @define-color ox_category_appearance #9a79cb;
+@define-color ox_category_menus_shortcuts #6b69d6;
 @define-color ox_category_search @ox_accent;
 @define-color ox_category_default_apps #138266;
 @define-color ox_category_general #3b8ec7;
@@ -135,13 +137,23 @@
 @define-color ox_category_archives #b48540;
 @define-color ox_category_confirmations #c4314b;
 @define-color ox_category_about @ox_muted;
+/* Analyze disk usage's treemap (skin/disk-usage.css), one colour per kind. */
+@define-color ox_treemap_folder #e8c35c;
+@define-color ox_treemap_image #6aaee0;
+@define-color ox_treemap_video #b393dc;
+@define-color ox_treemap_audio #5dbb96;
+@define-color ox_treemap_document #93acc6;
+@define-color ox_treemap_archive #d9a46d;
+@define-color ox_treemap_code #e08a8a;
+@define-color ox_treemap_other #bdbdbd;
+@define-color ox_treemap_edge @ox_bg;
 /* The theme cards show each palette's own surfaces in both themes */
 @define-color ox_preview_light_title #f3f3f3;
 @define-color ox_preview_light_sidebar #fafafa;
 @define-color ox_preview_light_content #ffffff;
 @define-color ox_preview_dark_title #202020;
-@define-color ox_preview_dark_sidebar #252525;
-@define-color ox_preview_dark_content #202020;
+@define-color ox_preview_dark_sidebar #191919;
+@define-color ox_preview_dark_content #191919;
 @define-color ox_preview_accent #0067c0;
 @define-color ox_preview_line alpha(#888888, .4);
 
@@ -173,3 +185,14 @@
 @define-color ox_legacy_menu_hover #dadada;
 @define-color ox_legacy_menu_text #000000;
 @define-color ox_legacy_menu_text_disabled #6d6d6d;
+
+/* Colour tags (ox_core::tags): the dot by a tagged item's name, in the
+   menus' Tags and the Search options' Tag list; the same in both themes
+   (resources/skin/folder-views.css, .tag-dot). */
+@define-color ox_tag_red #e03e3e;
+@define-color ox_tag_orange #e67e22;
+@define-color ox_tag_yellow #d4a017;
+@define-color ox_tag_green #2ea043;
+@define-color ox_tag_blue #0078d4;
+@define-color ox_tag_purple #8b5cf6;
+@define-color ox_tag_gray #767676;

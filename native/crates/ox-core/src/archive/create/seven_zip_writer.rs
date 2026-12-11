@@ -30,7 +30,7 @@ const FILE_ATTRIBUTE_UNIX_EXTENSION: u32 = 0x8000;
 const NT_TICKS_PER_SECOND: u64 = 10_000_000;
 
 /// A new 7z archive being written into a GIO output stream.
-pub(super) struct SevenZipWriter {
+pub(in crate::archive) struct SevenZipWriter {
     archive: ArchiveWriter<SeekableOutput>,
 }
 
@@ -41,7 +41,10 @@ impl SevenZipWriter {
     ///
     /// [`ArchiveError::SevenZipNotSeekable`] when `output` cannot seek back to the
     /// start, or the output's error.
-    pub(super) fn new(output: &gio::FileOutputStream, level: Option<u32>) -> Result<Self, ArchiveError> {
+    pub(in crate::archive) fn new(
+        output: &gio::FileOutputStream,
+        level: Option<u32>,
+    ) -> Result<Self, ArchiveError> {
         if !output.can_seek() {
             return Err(ArchiveError::SevenZipNotSeekable);
         }
@@ -55,7 +58,7 @@ impl SevenZipWriter {
 
     /// Adds the folder `name` (`Photos/`), modified at `modified` seconds
     /// since the Unix epoch, with the `rwx` bits `mode`.
-    pub(super) fn add_folder(
+    pub(in crate::archive) fn add_folder(
         &mut self,
         name: &str,
         (modified, mode): (u64, u32),
@@ -80,7 +83,7 @@ impl SevenZipWriter {
 
     /// Adds the file `name` with `content`, reporting how much of it is
     /// read to `progress`; stops when `cancel` is.
-    pub(super) fn add_file(
+    pub(in crate::archive) fn add_file(
         &mut self,
         name: &str,
         (modified, mode): (u64, u32),
@@ -105,7 +108,7 @@ impl SevenZipWriter {
     }
 
     /// Writes the headers and goes back to write the start header.
-    pub(super) fn finish(self) -> Result<(), ArchiveError> {
+    pub(in crate::archive) fn finish(self) -> Result<(), ArchiveError> {
         let mut output = self.archive.finish()?;
         output.flush()?;
         Ok(())

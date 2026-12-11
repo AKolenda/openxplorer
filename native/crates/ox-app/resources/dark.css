@@ -10,8 +10,10 @@
 @define-color ox_title #202020;                    /* C01 tab strip: Mica Alt, flat */
 @define-color ox_title_backdrop @ox_title;         /* C02 */
 @define-color ox_chrome #282828;                   /* C04 active tab, bars */
-@define-color ox_bg #202020;                       /* C05 content */
-@define-color ox_sidebar #252525;                  /* C06 */
+/* C05, C06: Windows 11 File Explorer's content and navigation pane share
+   one surface, #191919 in dark (reference ref-01; issue #526). */
+@define-color ox_bg #191919;                       /* C05 content */
+@define-color ox_sidebar #191919;                  /* C06 */
 @define-color ox_flyout #2c2c2c;                   /* C07, D-A13 menus */
 @define-color ox_tooltip #2c2c2c;                  /* C08 */
 @define-color ox_card #202020;                     /* C09 visible: #2b2b2b */
@@ -97,6 +99,7 @@
 @define-color ox_folder_picture_edge #ffffff;      /* a folder picture's photo edge */
 @define-color ox_success #6ccb5f;                  /* C34 connected */
 @define-color ox_caution #fce100;                  /* WinUI SystemFillColorCaution */
+@define-color ox_critical #ff99a4;                 /* WinUI SystemFillColorCritical */
 /* This PC's capacity bar, measured on Windows 11's dark capture (ref-25) */
 @define-color ox_capacity_track #e6e6e6;           /* (230,230,230) */
 @define-color ox_capacity_border #bcbcbc;          /* (188,188,188) */
@@ -131,6 +134,7 @@
 @define-color ox_status_tint_border #2f4257;
 /* The category glyphs, in the mockup's colours in both themes */
 @define-color ox_category_appearance #9a79cb;
+@define-color ox_category_menus_shortcuts #8e8cd8;
 @define-color ox_category_search @ox_accent;
 @define-color ox_category_default_apps #138266;
 @define-color ox_category_general #3b8ec7;
@@ -138,13 +142,23 @@
 @define-color ox_category_archives #b48540;
 @define-color ox_category_confirmations #c4314b;
 @define-color ox_category_about @ox_muted;
+/* Analyze disk usage's treemap (skin/disk-usage.css), one colour per kind. */
+@define-color ox_treemap_folder #a8862c;
+@define-color ox_treemap_image #2f6f9e;
+@define-color ox_treemap_video #6f50a0;
+@define-color ox_treemap_audio #2a7a5c;
+@define-color ox_treemap_document #4f6a86;
+@define-color ox_treemap_archive #9a6630;
+@define-color ox_treemap_code #a04848;
+@define-color ox_treemap_other #5c5c5c;
+@define-color ox_treemap_edge @ox_bg;
 /* The theme cards show each palette's own surfaces in both themes */
 @define-color ox_preview_light_title #f3f3f3;
 @define-color ox_preview_light_sidebar #fafafa;
 @define-color ox_preview_light_content #ffffff;
 @define-color ox_preview_dark_title #202020;
-@define-color ox_preview_dark_sidebar #252525;
-@define-color ox_preview_dark_content #202020;
+@define-color ox_preview_dark_sidebar #191919;
+@define-color ox_preview_dark_content #191919;
 @define-color ox_preview_accent #0067c0;
 @define-color ox_preview_line alpha(#888888, .4);
 
@@ -176,3 +190,14 @@
 @define-color ox_legacy_menu_hover #414141;
 @define-color ox_legacy_menu_text #ffffff;
 @define-color ox_legacy_menu_text_disabled #6d6d6d;
+
+/* Colour tags (ox_core::tags): the dot by a tagged item's name, in the
+   menus' Tags and the Search options' Tag list; the same in both themes
+   (resources/skin/folder-views.css, .tag-dot). */
+@define-color ox_tag_red #e03e3e;
+@define-color ox_tag_orange #e67e22;
+@define-color ox_tag_yellow #d4a017;
+@define-color ox_tag_green #2ea043;
+@define-color ox_tag_blue #0078d4;
+@define-color ox_tag_purple #8b5cf6;
+@define-color ox_tag_gray #767676;

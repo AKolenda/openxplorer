@@ -386,6 +386,7 @@ impl BrowserWindow {
     /// Updates the frame after the active tab moved: the address bar
     /// returns to breadcrumbs.
     pub(super) fn render_navigation(&self) {
+        self.keep_quick_preview_in_place();
         self.render_location();
         if let Some(uri) = self.current_uri() {
             let address = self.imp().locations.borrow().display_location(&uri);
@@ -435,6 +436,7 @@ impl BrowserWindow {
         self.show_pane_captions();
         self.show_snapshot_banner();
         self.show_network_info_bar();
+        self.show_organizer_suggestion();
         self.update_properties_actions();
         self.sidebar().select(uri);
         self.expand_pane_to(uri);
@@ -522,6 +524,11 @@ impl BrowserWindow {
             own_commands: self.own_menu_commands(),
             settings_item: !context.settings_data().preferences.show_settings_button,
             select_matching: context.settings_data().preferences.select_matching_in_more_menu,
+            command_palette: context.settings_data().preferences.command_palette,
+            bulk_rename: self.offers_bulk_rename()
+                && self.folder_pane().model().selection().selection().size() > 1,
+            organize: self.organizes_shown_folder(),
+            disk_usage: place == MorePlace::Folder && self.offers_disk_usage(&uri),
         };
         self.command_bar().show_more_menu(state);
         // Filter shows on Home's own page, not on a search from it, and

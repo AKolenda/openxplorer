@@ -695,6 +695,9 @@ impl BrowserWindow {
             return;
         }
         self.apply_measured_folder_sizes(id);
+        if is_listed {
+            self.read_git_status(id);
+        }
         if self.imp().session.borrow().is_active(id) {
             crate::startup_trace::window_listed(self);
             self.restore_selection(id);

@@ -44,6 +44,7 @@
 //! | `pasted_file` | A picture on the clipboard pasted as a new file, with the free-space check (CLIP-015) |
 //! | `rename` | Rename, and renaming back for Undo |
 //! | `batch_rename` | The "Rename items" dialog's `#` template for several items |
+//! | `bulk_rename` | The "Bulk rename" dialog's template, find and replace, case and prefix and suffix for several items |
 //! | `numbered_rename` | F2 on several items: one name with (1), (2) as in Windows Explorer |
 //! | `conflicts` | The name-conflict check before a paste or drop |
 //! | `delete_plan` | Trash support, and the Delete and Shift+Delete confirmations |
@@ -63,8 +64,9 @@
 //! | `undo` | What reverses each operation, and what reverses a reversal |
 //! | `journal` | The Undo and Redo stacks |
 //! | `undo_apply` | Carrying out an Undo or a Redo |
-//! | `unfinished` | Marks of running copies, and what a crashed run left |
+//! | `unfinished` | Marks of running copies, what a crashed run left, and the question about resuming it |
 //! | `tab_transfer` | Moving a tab to another window |
+//! | `organizer` | The file organizer's rules, preview and run, with one Undo |
 //!
 //! The tests of this service in `v2.0.0:desktop/tests` are ported to
 //! `tests/ops_*.rs`, each naming the test it comes from;
@@ -75,6 +77,7 @@
 //! Properties and Open with services.
 
 mod batch_rename;
+mod bulk_rename;
 mod changed_copies;
 mod conflicts;
 mod context;
@@ -88,6 +91,7 @@ mod links;
 mod new_from_template;
 mod numbered_rename;
 mod opendocument;
+pub mod organizer;
 #[cfg(test)]
 pub(crate) use opendocument::stored_zip;
 mod pasted_file;
@@ -110,6 +114,10 @@ mod undo_apply;
 mod unfinished;
 
 pub use batch_rename::{rename_batch, BatchItem, BatchRename, DEFAULT_BATCH_NAME, NUMBER_PLACEHOLDER};
+pub use bulk_rename::{
+    folder_names, folder_of, rename_bulk, BulkConflict, BulkItem, BulkPreview, BulkPreviewRow, BulkRename,
+    BulkRenamePlan, CaseChange, CompiledPlan, FolderNames, NamePart, DEFAULT_BULK_TEMPLATE,
+};
 pub use changed_copies::{changed_copies, changed_copies_except};
 pub use conflicts::{scan_name_conflicts, ConflictScan, ItemFacts, NameConflict, PlannedItem, PlannedKind};
 pub use context::{
@@ -166,4 +174,8 @@ pub use templates::{
 };
 pub use undo::{MovedItem, Operation, RenamedPair, UndoRecord};
 pub use undo_apply::{removed_by_undo, reverse, reverse_deleting, undo, Reversal};
-pub use unfinished::{leftovers_message, UnfinishedMark, UnfinishedMarks, UNFINISHED_TITLE};
+pub use unfinished::{
+    clean_up_resumed, collect_unfinished_transfers, discard_unfinished, forget_unfinished, items_to_resume,
+    leftovers_message, unfinished_transfer_message, UnfinishedMark, UnfinishedMarks, UNFINISHED_MOVE_NOTE,
+    UNFINISHED_TITLE, UNFINISHED_TRANSFER_TITLE,
+};

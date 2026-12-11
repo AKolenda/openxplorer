@@ -7,6 +7,7 @@
 //! `v2.0.0:desktop/tests/local_provider.py`, in `tests/transfer_support/`).
 
 use std::ffi::{OsStr, OsString};
+use std::io::Read;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -15,6 +16,7 @@ use super::cancellation::Cancellation;
 use super::error::TransferError;
 use super::limits::FilesystemInfo;
 use super::staging::clean_staging;
+use super::stream_copy::{ReadStream, WriteStream};
 
 /// What an item is, queried without following symbolic links.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,6 +181,102 @@ pub trait Node: Send + Sync {
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<(), TransferError>;
 
+    /// Opens this regular file to read its bytes, without following a
+    /// symbolic link: for a copy the engine streams itself
+    /// ([`CopyOptions`](super::CopyOptions)), and to read a copy back to
+    /// verify it.
+    ///
+    /// # Errors
+    ///
+    /// [`TransferError::NotSupported`] where the backend does not stream,
+    /// which is the default: such a copy uses [`Node::copy_file`].
+    fn read_stream(&self, cancel: &Cancellation) -> Result<ReadStream, TransferError> {
+        cancel.check()?;
+        Err(no_streams())
+    }
+
+    /// Creates this file, owner-only, to write a streamed copy into. Like
+    /// [`Node::copy_file`], it never overwrites.
+    ///
+    /// # Errors
+    ///
+    /// [`TransferError::Exists`] when the name is taken;
+    /// [`TransferError::NotSupported`] where the backend does not stream,
+    /// which is the default.
+    fn create_stream(&self, cancel: &Cancellation) -> Result<Box<dyn WriteStream>, TransferError> {
+        cancel.check()?;
+        Err(no_streams())
+    }
+
+    /// [`Node::read_stream`] from `offset` on: for a copy the transfer
+    /// journal resumes part way, and to compare the block before its
+    /// checkpoint. The default reads the first `offset` bytes and drops
+    /// them; backends that can seek override it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Node::read_stream`], and the error of reading up to `offset`.
+    fn read_stream_at(&self, offset: u64, cancel: &Cancellation) -> Result<ReadStream, TransferError> {
+        let mut reader = self.read_stream(cancel)?;
+        let skipped = std::io::copy(&mut reader.by_ref().take(offset), &mut std::io::sink())?;
+        cancel.check()?;
+        if skipped != offset {
+            return Err(TransferError::failed(crate::i18n::gettext(
+                "The file ended before the place to continue from.",
+            )));
+        }
+        Ok(reader)
+    }
+
+    /// True when a partial copy the engine wrote here can be continued in
+    /// place ([`Node::append_stream`]): local files. Elsewhere an
+    /// interrupted file is copied again whole.
+    fn resumes_partial_files(&self) -> bool {
+        false
+    }
+
+    /// Reopens this file, a partial copy the engine wrote into its own
+    /// staging, keeps its first `offset` bytes and writes on from there,
+    /// for a copy the transfer journal resumes. It never creates a file
+    /// or follows a link.
+    ///
+    /// # Errors
+    ///
+    /// [`TransferError::NotSupported`] where the backend cannot, which is
+    /// the default; the backend's error otherwise.
+    fn append_stream(
+        &self,
+        _offset: u64,
+        cancel: &Cancellation,
+    ) -> Result<Box<dyn WriteStream>, TransferError> {
+        cancel.check()?;
+        Err(no_streams())
+    }
+
+    /// Gives `target`, a streamed copy of this file, the metadata
+    /// [`Node::copy_file`] gives a copy: its permissions and times.
+    /// Returns whether `target` now has this file's modification time; a
+    /// backend that cannot set it is no error, as for its own copy.
+    ///
+    /// # Errors
+    ///
+    /// [`TransferError::Cancelled`]; the default copies nothing.
+    fn copy_metadata_to(&self, _target: &dyn Node, cancel: &Cancellation) -> Result<bool, TransferError> {
+        cancel.check()?;
+        Ok(false)
+    }
+
+    /// Writes this file out to its drive and forgets what memory still
+    /// holds of it, so that reading it back reads the drive (a full check
+    /// of a copy). Backends that cannot do either do nothing.
+    ///
+    /// # Errors
+    ///
+    /// The drive's error when it cannot write the file out.
+    fn drop_cached_pages(&self, cancel: &Cancellation) -> Result<(), TransferError> {
+        cancel.check()
+    }
+
     /// A native move or rename with no copy/delete fallback.
     ///
     /// # Errors
@@ -299,6 +397,15 @@ pub trait Node: Send + Sync {
         self.delete_tree_of_kind(selected.kind, cancel, guard)
     }
 
+    /// How many items a permanent delete of this folder removes below it,
+    /// links not followed and never entered, so the progress window counts
+    /// them down as Windows' "Discovering items" lets it (OPS-021). `None`
+    /// where the backend does not count, or could not finish counting: the
+    /// run then counts only the selected items.
+    fn count_tree(&self, _cancel: &Cancellation) -> Option<u64> {
+        None
+    }
+
     /// Removes this staging tree, which the engine created. `created` is
     /// the identity recorded right after the engine made it, when the
     /// backend has one.
@@ -368,6 +475,13 @@ pub trait Node: Send + Sync {
     fn flush(&self, _published: &[ItemIdentity]) -> Result<(), TransferError> {
         Ok(())
     }
+}
+
+/// The refusal of a backend that does not stream files.
+fn no_streams() -> TransferError {
+    TransferError::NotSupported(crate::i18n::gettext(
+        "This location cannot be read or written in blocks.",
+    ))
 }
 
 /// Rejects writes into protected locations such as snapshot folders.

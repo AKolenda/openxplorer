@@ -164,6 +164,15 @@ pub(super) fn details_pane_width_for(width: i32, scale: f64) -> i32 {
     scaled.min(room.max(base))
 }
 
+/// The details pane's width when the user gave it `chosen` pixels by
+/// dragging its edge and it shares `shared` pixels with the files: that
+/// width, narrower where the files would lose their room, and never
+/// narrower than the narrowest window gives it.
+pub(super) fn chosen_details_pane_width(shared: i32, chosen: i32) -> i32 {
+    let room = shared - super::preferences::FOLDER_PANE_ROOM;
+    chosen.min(room).max(NARROWEST_PANE_WIDTH)
+}
+
 /// [`details_pane_width_for`] at 100% text.
 fn unscaled_details_pane_width(width: i32) -> i32 {
     let band = WindowWidth::for_width(width);
@@ -224,9 +233,8 @@ impl BrowserWindow {
     /// allocation under way, as a new width request during one would start
     /// it again.
     pub(super) fn fit_details_pane_width(&self, width: i32) {
-        let scale = self.skin().drawn_text_size().scale();
-        let wanted = details_pane_width_for(width, scale);
-        if self.details_pane().width_request() == wanted {
+        let wanted = self.details_pane_width_in(width);
+        if self.details_pane().target_width() == wanted {
             return;
         }
         glib::idle_add_local_once(glib::clone!(
@@ -234,6 +242,67 @@ impl BrowserWindow {
             self,
             move || window.details_pane().set_width(wanted)
         ));
+    }
+
+    /// The details pane's width in the window `width` pixels wide: the
+    /// width the user gave it within the room there is
+    /// ([`chosen_details_pane_width`]), or else the window's own
+    /// ([`details_pane_width_for`]).
+    fn details_pane_width_in(&self, width: i32) -> i32 {
+        match self.details_pane().chosen_width() {
+            Some(chosen) => chosen_details_pane_width(self.files_and_pane_width(width), chosen),
+            None => details_pane_width_for(width, self.skin().drawn_text_size().scale()),
+        }
+    }
+
+    /// Gives the details pane its width for the window as wide as it is
+    /// now, at once: the user moved its edge, outside any allocation.
+    pub(super) fn fit_details_pane_width_now(&self) {
+        let width = self.width();
+        if width <= 0 {
+            return;
+        }
+        self.details_pane().set_width(self.details_pane_width_in(width));
+    }
+
+    /// The widest the user may make the details pane in the window as
+    /// wide as it is now: what leaves the files their room beside the
+    /// navigation pane, within the widths the settings keep.
+    pub(super) fn widest_details_pane(&self) -> i32 {
+        use super::details_pane::{LEAST_PANE_WIDTH, MOST_PANE_WIDTH};
+        let width = self.width();
+        if width <= 0 {
+            return MOST_PANE_WIDTH;
+        }
+        chosen_details_pane_width(self.files_and_pane_width(width), MOST_PANE_WIDTH)
+            .clamp(LEAST_PANE_WIDTH, MOST_PANE_WIDTH)
+    }
+
+    /// The width the files and the details pane share in the window
+    /// `width` pixels wide: the workspace's, less the navigation pane and
+    /// its handle while it shows. The navigation pane keeps the width it
+    /// was given by a drag or by default, so it narrows for the files
+    /// before the details pane does only when the details pane is at its
+    /// narrowest.
+    fn files_and_pane_width(&self, width: i32) -> i32 {
+        let workspace = match self.workspace().width() {
+            laid_out if laid_out > 0 => laid_out,
+            _ => width,
+        };
+        if !self.sidebar().is_visible() {
+            return workspace;
+        }
+        let sidebar = self
+            .imp()
+            .sidebar_wanted
+            .get()
+            .unwrap_or_else(|| self.default_sidebar_width());
+        // The handle's whole box, its border included.
+        #[expect(clippy::cast_possible_truncation, reason = "handle widths are small")]
+        let handle = super::sidebar_resizer::paned_handle(self.workspace())
+            .and_then(|handle| handle.compute_bounds(&handle))
+            .map_or(0, |bounds| bounds.width().round() as i32);
+        workspace - sidebar - handle
     }
 
     /// The width band the window is in now.
@@ -356,6 +425,17 @@ mod tests {
         assert_eq!(details_pane_width_for(1190, 1.0), 235);
         assert_eq!(details_pane_width_for(961, 1.0), 180);
         assert_eq!(details_pane_width_for(1000, 1.0), 189);
+    }
+
+    /// A width the user gave the pane leaves the files 300 pixels of the
+    /// room they share, and is never under the narrowest window's 180.
+    ///
+    /// parity: PROP-041
+    #[test]
+    fn a_chosen_pane_width_leaves_the_files_their_room() {
+        assert_eq!(chosen_details_pane_width(1200, 500), 500);
+        assert_eq!(chosen_details_pane_width(700, 500), 400);
+        assert_eq!(chosen_details_pane_width(400, 500), NARROWEST_PANE_WIDTH);
         assert_eq!(WindowWidth::Narrow.tab_width(), 180);
         assert_eq!(WindowWidth::Compact.tab_width(), 150);
         assert!(!WindowWidth::Reduced.shows_appearance_label());

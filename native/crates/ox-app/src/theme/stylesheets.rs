@@ -32,7 +32,9 @@ pub(super) const RULES: &str = concat!(
     include_str!("../../resources/skin/settings.css"),
     include_str!("../../resources/skin/network-dialogs.css"),
     include_str!("../../resources/skin/in-window-dialogs.css"),
+    include_str!("../../resources/skin/quick-preview.css"),
     include_str!("../../resources/skin/properties.css"),
+    include_str!("../../resources/skin/disk-usage.css"),
     include_str!("../../resources/skin/breakpoints.css"),
 );
 
@@ -286,7 +288,7 @@ mod tests {
     #[test]
     fn the_palettes_keep_the_content_and_tint_the_strip_as_mica_alt() {
         assert!(palette(Appearance::Light).contains("@define-color ox_bg #ffffff;"));
-        assert!(palette(Appearance::Dark).contains("@define-color ox_bg #202020;"));
+        assert!(palette(Appearance::Dark).contains("@define-color ox_bg #191919;"));
         assert!(palette(Appearance::Light).contains("@define-color ox_title #f3f3f3;"));
         assert!(palette(Appearance::Dark).contains("@define-color ox_title #202020;"));
     }
@@ -326,8 +328,8 @@ mod tests {
         ]
         .map(|item| format!("{item} {item_ring}"));
         let item_outlines = [
-            "columnview.files.keyboard-in > listview > row:focus:not(:focus-visible):not(.file-drop-active):not(.renaming)",
-            "gridview.files.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active):not(.renaming)",
+            "columnview.files > listview > row.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming)",
+            "gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming)",
         ]
         .map(|item| {
             format!("{item} {{ outline: 1px solid @ox_item_focus_outer; outline-offset: -1px; }}")
@@ -359,7 +361,7 @@ mod tests {
             ".tab.file-drop-active { outline-width: 3px; outline-offset: -3px; }",
             "box-shadow: inset 0 0 0 2px @ox_focus_outer; }",
             "outline: 2px solid @ox_text;\n  outline-offset: -2px;\n  box-shadow: inset 0 0 0 3px @ox_bg;",
-            "gridview.files.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) { outline: 2px solid @ox_text; outline-offset: -2px; }",
+            "gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) { outline: 2px solid @ox_text; outline-offset: -2px; }",
         ] {
             assert!(code.contains(rule), "{rule}");
         }

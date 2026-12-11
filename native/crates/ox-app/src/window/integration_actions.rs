@@ -101,6 +101,7 @@ impl BrowserWindow {
         self.follow_selection_for_integration();
         self.follow_updates();
         self.follow_star_prompt();
+        self.follow_default_prompt();
         self.load_editor_shortcuts();
     }
 

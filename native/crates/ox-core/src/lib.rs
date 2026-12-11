@@ -35,6 +35,7 @@
 //! | [`windows_glyphs`] | Glyphs read at run time from the Windows symbol font the user chooses | (new) |
 //! | [`windows_icons`] | Icons read at run time from Windows icon files the user chooses | (new) |
 //! | [`ops`] | File operations as the interface starts them: New, Rename, paste conflicts, the Delete plan, copy and move, Duplicate, the Recycle Bin, Undo and tab moves | `winspace.py`, `file_services.py`, `gio_backend.py`, `tab_transfers.py`, `ui/app.js` |
+//! | [`git`] | The Git status of a folder's items and its repository's branch, from the `git` program | (new, after Dolphin's Git plugin) |
 //! | [`system_error`] | The system's error in Windows' words, and its code | (new, after Windows) |
 
 pub mod admin_copy;
@@ -50,6 +51,7 @@ pub mod format;
 #[doc(hidden)]
 pub mod fuzzing;
 pub mod gio_node;
+pub mod git;
 pub mod grouping;
 pub mod i18n;
 pub mod integration;
@@ -65,6 +67,7 @@ pub mod session;
 pub mod settings;
 pub mod sizes;
 pub mod system_error;
+pub mod tags;
 pub mod thumbnail_cache;
 pub mod transfer;
 pub mod typed_addresses;

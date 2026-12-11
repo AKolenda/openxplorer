@@ -263,13 +263,15 @@ impl TransferPanel {
     }
 
     /// Says `summary` in the percentage's place, wrapping, and hides the
-    /// bar, the details and Pause, as the action does while it asks.
+    /// bar, the details, Pause and the note under the percentage, as the
+    /// action does while it asks.
     pub(super) fn show_asking(&self, summary: &str) {
         let imp = self.imp();
         imp.percent_label.set_text(summary);
         imp.percent_label.set_wrap(true);
         imp.percent_label.set_ellipsize(gtk::pango::EllipsizeMode::None);
         imp.pause_button.set_visible(false);
+        imp.note_label.set_visible(false);
         imp.progress_bar.set_visible(false);
         imp.details.set_visible(false);
         self.add_css_class("asking");
@@ -335,6 +337,7 @@ impl TransferPanel {
         self.show_details(details);
         self.show_details_text();
         self.show_percent();
+        self.show_note();
         self.refresh_window();
     }
 

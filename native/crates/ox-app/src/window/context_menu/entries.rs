@@ -13,11 +13,12 @@
 
 use ox_core::integration::DiskTool;
 use ox_core::search::Caching;
+use ox_core::tags::{ColourTags, TagColour};
 
 use crate::icons::Icon;
 use crate::integration::{ApplicationChoice, EditorShortcut};
 use crate::window::cache_folder::cache_item;
-use crate::window::menu_popover::{MenuAction, MenuEntry, MenuItem, MenuStyle};
+use crate::window::menu_popover::{ItemCheck, MenuAction, MenuEntry, MenuItem, MenuStyle};
 use crate::window::window_action::WindowAction;
 
 /// What the right-clicked item is, as far as its menu cares.
@@ -111,9 +112,21 @@ pub(crate) struct ItemFacts {
     /// location, a link's "Open file location" for Show target, and no
     /// Open with on a folder. The keys still work.
     pub(crate) own_commands: bool,
+    /// A folder the app's own Analyze disk usage… can open: Settings'
+    /// "Show Analyze disk usage in menus" and the app's own commands are
+    /// on. It takes the place of an installed analyser's Analyse disk
+    /// usage.
+    pub(crate) disk_usage: bool,
     /// Settings' "Commands from other Linux file managers" is on, so the
     /// classic menu offers New folder with selection (OPS-052).
     pub(crate) linux_file_manager_commands: bool,
+    /// Settings offers Bulk rename for several selected items (the switch
+    /// `advancedBulkRename`, OPS-053), a power tool Windows lacks.
+    pub(crate) bulk_rename: bool,
+    /// While colour tags are on and every selected item is on this
+    /// computer, the colours they all carry, which the menus' Tags
+    /// checks; `None` offers no Tags.
+    pub(crate) colour_tags: Option<ColourTags>,
 }
 
 /// A drive or network location Send to copies to, named as This PC
@@ -127,6 +140,17 @@ pub(crate) struct SendToDrive {
     /// A saved network location rather than a removable drive. One that
     /// is not connected is offered too: choosing it connects it first.
     pub(crate) is_network: bool,
+}
+
+/// A phone Send to can send files to: one paired with KDE Connect or
+/// GSConnect and connected now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SendToPhone {
+    /// The name the phone has there, such as `Pixel 8`.
+    pub(crate) label: String,
+    /// The target of Send to ▸ the phone
+    /// ([`ox_core::integration::Phone::target`]).
+    pub(crate) target: String,
 }
 
 /// What Send to offers beside Compressed (zipped) folder, which is always
@@ -146,6 +170,9 @@ pub(crate) struct SendToTargets {
     pub(crate) documents: Option<String>,
     /// The desktop's Email portal can attach files.
     pub(crate) mail: bool,
+    /// The phones paired with KDE Connect or GSConnect and connected, while
+    /// the app's own commands are shown, as Windows' Send to lists none.
+    pub(crate) phones: Vec<SendToPhone>,
     /// The removable drives, then the saved network locations.
     pub(crate) drives: Vec<SendToDrive>,
     /// The selection holds a folder, which only files can be sent as.
@@ -180,6 +207,9 @@ const RESTORE_FIRST: &str = crate::i18n::message_id("Restore the item to compres
 
 /// Why Send to ▸ Bluetooth device is disabled for a folder.
 const BLUETOOTH_FILES_ONLY: &str = crate::i18n::message_id("Only files can be sent to a Bluetooth device.");
+
+/// Why Send to ▸ a phone is disabled for a folder.
+const PHONE_FILES_ONLY: &str = crate::i18n::message_id("Only files can be sent to a phone.");
 
 /// An item that runs `action`.
 fn item(label: &str, glyph: Icon, action: WindowAction) -> MenuItem {
@@ -518,8 +548,9 @@ pub(super) fn share_item(facts: &ItemFacts) -> Option<MenuItem> {
 }
 
 /// "Share with", Windows 11's submenu of the ways to share a file: here
-/// the computer's own, Bluetooth device and Mail recipient, where it has
-/// them; none on a folder or where the computer has neither.
+/// the computer's own, Bluetooth device, Mail recipient and the phones
+/// paired with KDE Connect or GSConnect, where it has them; none on a
+/// folder or where the computer has none of them.
 pub(super) fn share_with_item(facts: &ItemFacts) -> Option<MenuEntry> {
     // None for a folder or a selection with one, as Windows 11 lists it.
     if facts.shape == ItemShape::Folder || facts.send_to.has_folder {
@@ -546,6 +577,7 @@ pub(super) fn share_with_item(facts: &ItemFacts) -> Option<MenuEntry> {
             .into(),
         );
     }
+    entries.extend(facts.send_to.phones.iter().map(|phone| phone_item(phone).into()));
     if entries.is_empty() {
         return None;
     }
@@ -717,6 +749,40 @@ fn compress_submenu() -> MenuEntry {
     .into()
 }
 
+/// "Tags", colour tags (`ox_core::tags`), which Windows 11 has not: a
+/// submenu of the seven colours, each with its dot and checked while
+/// every selected item carries it; choosing one adds it to them all, or
+/// takes it off when each has it. Only while colour tags are on and the
+/// items are on this computer.
+fn tags_submenu(facts: &ItemFacts) -> Option<MenuEntry> {
+    let colours = facts.colour_tags?;
+    let entries = TagColour::ALL
+        .into_iter()
+        .map(|colour| {
+            MenuItem {
+                check: ItemCheck::Fixed(colours.contains(colour)),
+                swatch: Some(colour),
+                ..MenuItem::with_text_target(
+                    colour.label(),
+                    Icon::Tag,
+                    WindowAction::ToggleColourTag,
+                    colour.key(),
+                )
+            }
+            .into()
+        })
+        .collect();
+    Some(
+        MenuItem::submenu(
+            ox_core::i18n::gettext_static("Tags"),
+            Icon::Tag,
+            WindowAction::ToggleColourTag,
+            entries,
+        )
+        .into(),
+    )
+}
+
 /// "Restore previous versions", the item's earlier versions from the
 /// file system's snapshots (Windows' wording for its Previous Versions).
 fn previous_versions_item(facts: &ItemFacts) -> MenuEntry {
@@ -747,7 +813,9 @@ fn tool_items(facts: &ItemFacts) -> Vec<MenuEntry> {
             .into(),
         );
     }
-    if facts.disk_tool == Some(DiskTool::AnalyseUsage) {
+    if facts.disk_usage {
+        entries.push(disk_usage_item(facts));
+    } else if facts.disk_tool == Some(DiskTool::AnalyseUsage) {
         let analyse = MenuItem::with_text_target(
             &ox_core::i18n::gettext("Analyse disk usage"),
             Icon::HardDrive,
@@ -776,7 +844,9 @@ fn tool_items(facts: &ItemFacts) -> Vec<MenuEntry> {
 /// (create shortcut), Documents, Mail recipient, then each removable
 /// drive and saved network location as This PC names it. Bluetooth,
 /// Desktop, Documents and Mail recipient appear only where the computer
-/// has them; no other application adds entries. Documents and Mail
+/// has them; no other application adds entries. The app's own commands
+/// add each phone paired with KDE Connect or GSConnect after Mail
+/// recipient, as Windows 11 sends to a phone linked with Phone Link. Documents and Mail
 /// recipient show Fluent's colour art, as Windows shows colour glyphs;
 /// the others keep their glyphs, as Fluent has no colour art for them.
 pub(super) fn send_to_item(facts: &ItemFacts) -> MenuEntry {
@@ -845,6 +915,13 @@ pub(super) fn send_to_item(facts: &ItemFacts) -> MenuEntry {
             .into(),
         );
     }
+    for phone in &targets.phones {
+        let phone = phone_item(phone).disabled_because(
+            targets.has_folder,
+            ox_core::i18n::gettext_static(PHONE_FILES_ONLY),
+        );
+        entries.push(phone.into());
+    }
     for drive in &targets.drives {
         let glyph = if drive.is_network {
             Icon::Organization
@@ -863,6 +940,16 @@ pub(super) fn send_to_item(facts: &ItemFacts) -> MenuEntry {
     .into()
 }
 
+/// Send to ▸ `phone`, named as KDE Connect or GSConnect names it.
+fn phone_item(phone: &SendToPhone) -> MenuItem {
+    MenuItem::with_text_target(
+        &phone.label,
+        Icon::Phone,
+        WindowAction::SendToPhone,
+        &phone.target,
+    )
+}
+
 /// `item`, a destination Send to copies to, disabled with the reason
 /// while no copy can start.
 fn copy_item(item: MenuItem, targets: &SendToTargets) -> MenuItem {
@@ -870,6 +957,17 @@ fn copy_item(item: MenuItem, targets: &SendToTargets) -> MenuItem {
         Some(reason) => item.disabled_because(true, reason),
         None => item,
     }
+}
+
+/// The app's own Analyze disk usage… for a folder, which Windows lacks.
+fn disk_usage_item(facts: &ItemFacts) -> MenuEntry {
+    let analyze = MenuItem::with_text_target(
+        &ox_core::i18n::gettext("Analyze disk usage…"),
+        Icon::HardDrive,
+        WindowAction::AnalyzeDiskUsageOf,
+        &facts.navigation_uri,
+    );
+    for_one_item(analyze, facts, false).into()
 }
 
 /// Properties, of the selection or of the folder.
@@ -1152,11 +1250,16 @@ fn compact_item_menu(facts: &ItemFacts) -> ContextMenu {
     entries.extend(other_open_items(facts));
     entries.push(compress_submenu());
     entries.push(copy_path_item());
+    entries.extend(tags_submenu(facts));
     // Properties describe several items together (PROP-002).
     entries.push(properties_item());
     let mut own: Vec<MenuEntry> = editor_items(facts);
     if facts.shape == ItemShape::Folder {
         own.push(terminal_item(facts));
+    }
+    own.extend(bulk_rename_item(facts));
+    if facts.disk_usage {
+        own.push(disk_usage_item(facts));
     }
     if !own.is_empty() {
         entries.push(MenuEntry::Divider);
@@ -1237,6 +1340,28 @@ fn rename_items_item(facts: &ItemFacts) -> Option<MenuEntry> {
     Some(rename_items.into())
 }
 
+/// Bulk rename…, with the app's own commands while several items are
+/// selected, the menus list the app's own commands (CMD-041) and Settings
+/// offers it (OPS-053): the "Bulk rename" dialog.
+/// Disabled, saying why, in a previous version; its action is off
+/// wherever Rename is. Its key, Ctrl+Shift+F2, shows beside it.
+fn bulk_rename_item(facts: &ItemFacts) -> Option<MenuEntry> {
+    if facts.is_single || !facts.own_commands || !facts.bulk_rename || facts.is_recent {
+        return None;
+    }
+    let bulk_rename = item(
+        ox_core::i18n::gettext_static("Bulk rename…"),
+        Icon::Rename,
+        WindowAction::BulkRename,
+    )
+    .with_extra_shortcut("Ctrl+Shift+F2")
+    .disabled_because(
+        facts.is_read_only,
+        ox_core::i18n::gettext_static(READ_ONLY_VERSION),
+    );
+    Some(bulk_rename.into())
+}
+
 /// The Windows 10 style ("Show more options", Shift+F10), in the order of
 /// Explorer's classic menu: Open (in bold), the editors (as "Edit in
 /// Notepad"), a folder's tab, window and pin commands, Open in Terminal,
@@ -1281,6 +1406,7 @@ fn classic_item_menu(facts: &ItemFacts) -> ContextMenu {
         rename.into(),
     ]);
     entries.extend(rename_items_item(facts));
+    entries.extend(bulk_rename_item(facts));
     // The app's own commands, which Windows does not have, above
     // Properties: Duplicate, a file's Terminal entry and the tools.
     if facts.own_commands {
@@ -1293,6 +1419,9 @@ fn classic_item_menu(facts: &ItemFacts) -> ContextMenu {
             entries.push(terminal_item(facts));
         }
         entries.extend(tool_items(facts));
+    }
+    if let Some(tags) = tags_submenu(facts) {
+        entries.extend([MenuEntry::Divider, tags]);
     }
     entries.push(MenuEntry::Divider);
     // Properties describe several items together (PROP-002).
@@ -1435,9 +1564,20 @@ fn open_with_application(application: &ApplicationChoice) -> MenuItem {
 /// Open (in bold, from [`classic_look`]); Cut and Copy, with the app's
 /// Copy as path; Delete; the app's Extract all…; Properties. The app
 /// reads a ZIP without changing it, so its Cut and Delete actions are off
-/// there and the rows show grayed (ARC-026).
-pub(crate) fn zip_item_menu() -> Vec<MenuEntry> {
-    vec![
+/// there and the rows show grayed (ARC-026). In an archive the app can
+/// change (`editable`), Delete removes the items and Rename follows it,
+/// as in Windows' zipped folder (ARC-030).
+pub(crate) fn zip_item_menu(editable: bool) -> Vec<MenuEntry> {
+    let rename = editable.then(|| {
+        item(
+            ox_core::i18n::gettext_static("Rename"),
+            Icon::Rename,
+            WindowAction::Rename,
+        )
+        .with_shortcut("F2")
+        .into()
+    });
+    let mut entries = vec![
         item(
             ox_core::i18n::gettext_static("Open"),
             Icon::Open,
@@ -1465,6 +1605,9 @@ pub(crate) fn zip_item_menu() -> Vec<MenuEntry> {
         )
         .with_shortcut("Delete")
         .into(),
+    ];
+    entries.extend(rename);
+    entries.extend([
         MenuEntry::Divider,
         item(
             ox_core::i18n::gettext_static("Extract all…"),
@@ -1474,6 +1617,28 @@ pub(crate) fn zip_item_menu() -> Vec<MenuEntry> {
         .into(),
         MenuEntry::Divider,
         properties_item(),
+    ]);
+    entries
+}
+
+/// The rows an archive the app can change adds to its blank space's
+/// menus: Paste, and New folder (ARC-030).
+fn archive_adding_items() -> Vec<MenuEntry> {
+    vec![
+        item(
+            ox_core::i18n::gettext_static("Paste"),
+            Icon::ClipboardPaste,
+            WindowAction::Paste,
+        )
+        .with_shortcut("Ctrl+V")
+        .into(),
+        item(
+            ox_core::i18n::gettext_static("New folder"),
+            Icon::FolderAdd,
+            WindowAction::NewFolder,
+        )
+        .with_shortcut("Ctrl+Shift+N")
+        .into(),
     ]
 }
 
@@ -1531,7 +1696,11 @@ fn grouped(groups: Vec<Vec<MenuEntry>>) -> Vec<MenuEntry> {
 /// Windows 11's (build 26200): View, Sort by, Group by (and the app's
 /// Refresh); Extract all… and Undo while it can run; "Show more options",
 /// which opens [`zip_background_menu`].
-pub(crate) fn compact_zip_background_menu(steps: &UndoRedo, submenus: BackgroundSubmenus) -> Vec<MenuEntry> {
+pub(crate) fn compact_zip_background_menu(
+    steps: &UndoRedo,
+    submenus: BackgroundSubmenus,
+    editable: bool,
+) -> Vec<MenuEntry> {
     let [view, sort, group, _] = background_submenu_items(submenus);
     let extract = item(
         ox_core::i18n::gettext_static("Extract all…"),
@@ -1545,11 +1714,12 @@ pub(crate) fn compact_zip_background_menu(steps: &UndoRedo, submenus: Background
     };
     let mut second = vec![extract];
     second.extend(undo.rows());
-    grouped(vec![
-        vec![view, sort, group, refresh_item()],
-        second,
-        vec![show_more_options_item()],
-    ])
+    let mut groups = vec![vec![view, sort, group, refresh_item()]];
+    if editable {
+        groups.push(archive_adding_items());
+    }
+    groups.extend([second, vec![show_more_options_item()]]);
+    grouped(groups)
 }
 
 /// The menu of a page's blank space, as Windows 11 lists it (build
@@ -1678,9 +1848,10 @@ pub(crate) fn compact_recycle_bin_background_menu(
 }
 
 /// The menu of blank space inside a ZIP opened like a folder: Extract
-/// all and Refresh (ARC-026).
-pub(crate) fn zip_background_menu() -> Vec<MenuEntry> {
-    vec![
+/// all and Refresh (ARC-026), then Paste and New folder in an archive the
+/// app can change (ARC-030).
+pub(crate) fn zip_background_menu(editable: bool) -> Vec<MenuEntry> {
+    let mut entries = vec![
         item(
             ox_core::i18n::gettext_static("Extract all…"),
             Icon::ExtractAll,
@@ -1694,7 +1865,12 @@ pub(crate) fn zip_background_menu() -> Vec<MenuEntry> {
         )
         .with_shortcut("F5")
         .into(),
-    ]
+    ];
+    if editable {
+        entries.push(MenuEntry::Divider);
+        entries.extend(archive_adding_items());
+    }
+    entries
 }
 
 /// The classic menu of items in the Recycle Bin, as Windows' (OPS-040):
@@ -1781,7 +1957,10 @@ mod tests {
             favorite: None,
             is_recent: false,
             own_commands: true,
+            disk_usage: false,
             linux_file_manager_commands: true,
+            bulk_rename: true,
+            colour_tags: None,
         }
     }
 
@@ -1837,6 +2016,10 @@ mod tests {
             desktop: true,
             documents: Some("file:///home/demo/Documents".to_owned()),
             mail: true,
+            phones: vec![SendToPhone {
+                label: "Pixel 8".to_owned(),
+                target: "kdeconnect:/modules/kdeconnect/devices/a1b2c3".to_owned(),
+            }],
             drives: vec![
                 SendToDrive {
                     label: "Holiday stick".to_owned(),
@@ -1893,6 +2076,7 @@ mod tests {
                 "Desktop (create shortcut)",
                 "Documents",
                 "Mail recipient",
+                "Pixel 8",
                 "Holiday stick",
                 "Backup (\\\\fileserver) (S:)",
                 "Media (M:)",
@@ -1915,6 +2099,10 @@ mod tests {
                 (WindowAction::SendToDesktop.into(), None),
                 (WindowAction::SendTo.into(), text("file:///home/demo/Documents")),
                 (WindowAction::Share.into(), None),
+                (
+                    WindowAction::SendToPhone.into(),
+                    text("kdeconnect:/modules/kdeconnect/devices/a1b2c3"),
+                ),
                 (WindowAction::SendTo.into(), text("file:///media/demo/HOLIDAY")),
                 (WindowAction::SendTo.into(), text("smb://fileserver/backup")),
                 (WindowAction::SendTo.into(), text("smb://studio-nas/media")),
@@ -1966,8 +2154,8 @@ mod tests {
         assert_eq!(labels(&send_to.submenu), ["Compressed (zipped) folder"]);
     }
 
-    /// Entries that cannot run are disabled and say why: Bluetooth for a
-    /// folder, Desktop (create shortcut) in a previous version.
+    /// Entries that cannot run are disabled and say why: Bluetooth and a
+    /// phone for a folder, Desktop (create shortcut) in a previous version.
     ///
     /// parity: CMD-038, CMD-031
     #[test]
@@ -1993,7 +2181,10 @@ mod tests {
 
         assert_eq!(
             reasons(&with_folder),
-            [("Bluetooth device".to_owned(), Some(BLUETOOTH_FILES_ONLY)),]
+            [
+                ("Bluetooth device".to_owned(), Some(BLUETOOTH_FILES_ONLY)),
+                ("Pixel 8".to_owned(), Some(PHONE_FILES_ONLY)),
+            ]
         );
         assert_eq!(
             reasons(&in_version),
@@ -2235,6 +2426,56 @@ mod tests {
         assert!(entries.contains(&"Delete permanently".to_owned()));
         assert!(entries.contains(&"Sign out of server…".to_owned()));
         assert!(!entries.contains(&"Calculate folder size".to_owned()));
+    }
+
+    /// A folder offers the app's own Analyze disk usage… in both menus
+    /// while Settings offers it, in the classic menu in place of an
+    /// installed analyser's Analyse disk usage; a file never does.
+    ///
+    /// parity: PROP-039
+    #[test]
+    fn folders_offer_analyze_disk_usage_while_settings_offer_it() {
+        let analyzer = ItemFacts {
+            disk_usage: true,
+            disk_tool: Some(DiskTool::AnalyseUsage),
+            ..folder()
+        };
+        let without = ItemFacts {
+            disk_usage: false,
+            ..analyzer.clone()
+        };
+
+        for style in [MenuStyle::Compact, MenuStyle::Classic] {
+            let menu = labels(&item_menu(&analyzer, style).entries);
+            assert!(
+                menu.contains(&"Analyze disk usage…".to_owned()),
+                "{style:?}: {menu:?}"
+            );
+            assert!(
+                !menu.contains(&"Analyse disk usage".to_owned()),
+                "{style:?}: {menu:?}"
+            );
+            let menu = labels(&item_menu(&without, style).entries);
+            assert!(
+                !menu.contains(&"Analyze disk usage…".to_owned()),
+                "{style:?}: {menu:?}"
+            );
+        }
+        let classic = labels(&item_menu(&without, MenuStyle::Classic).entries);
+        assert!(
+            classic.contains(&"Analyse disk usage".to_owned()),
+            "the installed tool is back"
+        );
+        let analyze = item_menu(&analyzer, MenuStyle::Compact)
+            .entries
+            .into_iter()
+            .find_map(|entry| match entry {
+                MenuEntry::Item(item) if item.label == "Analyze disk usage…" => Some(item),
+                _ => None,
+            })
+            .expect("the compact menu has it");
+        assert_eq!(analyze.action, WindowAction::AnalyzeDiskUsageOf.into());
+        assert_eq!(analyze.target, Some(analyzer.navigation_uri.to_variant()));
     }
 
     /// A disk image offers Mount disk image after Open with, and a folder
@@ -2608,6 +2849,10 @@ mod tests {
             send_to: SendToTargets {
                 bluetooth: true,
                 mail: true,
+                phones: vec![SendToPhone {
+                    label: "Pixel 8".to_owned(),
+                    target: "gsconnect:/org/gnome/Shell/Extensions/GSConnect/Device/a1b2c3".to_owned(),
+                }],
                 ..SendToTargets::default()
             },
             ..file()
@@ -2638,7 +2883,10 @@ mod tests {
                 })
                 .expect("the submenu is listed")
         };
-        assert_eq!(submenu("Share with"), ["Bluetooth device", "Mail recipient"]);
+        assert_eq!(
+            submenu("Share with"),
+            ["Bluetooth device", "Mail recipient", "Pixel 8"]
+        );
         assert_eq!(
             submenu("Compress to…"),
             ["ZIP File", "7z File", "TAR File", "Additional options"]
@@ -2815,6 +3063,7 @@ mod tests {
             "Cache this folder for search",
             "Sign out of server…",
             "Rename items…",
+            "Bulk rename…",
             "Open folder with…",
         ];
         let archive = ItemFacts {

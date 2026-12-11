@@ -396,13 +396,15 @@ impl BrowserWindow {
             let session = self.imp().session.borrow();
             (session.is_active(id), session.beside_active() == Some(id))
         };
+        if !only_showing {
+            return self.folder_panes().into_iter().cloned().collect();
+        }
+        // Of the panes shown, the active one shows the active tab and the
+        // other the tab beside it; a pane kept out of sight shows neither.
         let shown = self.folder_pane().clone();
-        self.folder_panes()
+        self.panes_on_screen()
             .into_iter()
-            .filter(|pane| {
-                let shows = if **pane == shown { active } else { beside };
-                shows || !only_showing
-            })
+            .filter(|pane| if **pane == shown { active } else { beside })
             .cloned()
             .collect()
     }

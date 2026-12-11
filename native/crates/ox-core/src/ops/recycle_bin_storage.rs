@@ -80,7 +80,11 @@ pub(super) fn stored_item(item: &gio::File, cancel: &Cancellation) -> Option<Sto
 /// [`stored_at`] for the place `target_uri` the backend reported.
 fn stored_target(target_uri: &str) -> Option<StoredItem> {
     let path = gio::File::for_uri(target_uri).path()?;
-    stored_at(&path, &glib::user_data_dir(), rustix::process::getuid().as_raw())
+    stored_at(
+        &path,
+        &crate::integration::host_data_home(),
+        rustix::process::getuid().as_raw(),
+    )
 }
 
 /// The item at `path` with its description, when `path` is directly in

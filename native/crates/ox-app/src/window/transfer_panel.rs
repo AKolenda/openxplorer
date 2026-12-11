@@ -126,6 +126,10 @@ mod imp {
         /// it found ("The destination already has a file named …").
         #[template_child]
         pub(super) percent_label: TemplateChild<gtk::Label>,
+        /// "Verifying…" while a copy is read back to check it, and
+        /// "Limited to 10 MB/s" while copies keep to a speed limit.
+        #[template_child]
+        pub(super) note_label: TemplateChild<gtk::Label>,
         /// "Replace or Skip Files": the three command rows.
         #[template_child]
         pub(super) question: TemplateChild<gtk::Box>,
@@ -205,6 +209,11 @@ mod imp {
         pub(super) fraction: Cell<f64>,
         /// Whether a byte total gives the percentage.
         pub(super) by_bytes: Cell<bool>,
+        /// Whether the last byte report reads a copy back to check it.
+        pub(super) verifying: Cell<bool>,
+        /// The copy speed limit the action keeps to, in MiB per second;
+        /// 0 for none.
+        pub(super) speed_limit_mib: Cell<u32>,
         /// Stops the running operation; `None` while none runs.
         pub(super) cancel: RefCell<Option<Cancellation>>,
         /// The inhibitor and dock progress of the running operation.
@@ -314,6 +323,9 @@ impl TransferPanel {
         imp.action.replace(None);
         imp.fraction.set(0.0);
         imp.by_bytes.set(false);
+        imp.verifying.set(false);
+        imp.speed_limit_mib.set(0);
+        imp.note_label.set_visible(false);
         imp.graph.reset();
         imp.time_label.set_visible(false);
         imp.items_label.set_visible(false);
@@ -376,7 +388,11 @@ impl TransferPanel {
         let imp = self.imp();
         let label = progress.label.as_str();
         imp.status.replace(label.to_owned());
+        // Only a file's bytes are read back; any other report ends that.
+        imp.verifying
+            .set(progress.bytes.is_some_and(|bytes| bytes.verifying));
         if let Some(bytes) = progress.bytes {
+            imp.speed_limit_mib.set(bytes.speed_limit_mib);
             let reading = imp.rate.borrow_mut().report(bytes);
             imp.reading.set(Some(reading));
             if let Some(total) = bytes.batch_size.filter(|total| *total > 0) {
@@ -407,6 +423,28 @@ impl TransferPanel {
         );
         imp.name_label.set_text(&name);
         self.show_details_text();
+        self.show_note();
+    }
+
+    /// The note under the percentage: "Verifying…" while a copy is read
+    /// back, and the speed limit copies keep to. Hidden without either,
+    /// and while the action asks.
+    pub(super) fn show_note(&self) {
+        let imp = self.imp();
+        let mut parts = Vec::new();
+        if imp.verifying.get() {
+            parts.push(ox_core::i18n::gettext("Verifying…"));
+        }
+        let limit = imp.speed_limit_mib.get();
+        if limit > 0 {
+            parts.push(ox_core::i18n::format_message(
+                "Limited to {speed} MB/s",
+                &[("speed", &limit.to_string())],
+            ));
+        }
+        let note = parts.join(" · ");
+        imp.note_label.set_text(&note);
+        imp.note_label.set_visible(!note.is_empty() && !self.is_asking());
     }
 
     /// Says what the action does, from now until it ends.
@@ -785,10 +823,48 @@ mod tests {
                 batch_written: written,
                 batch_size: Some(size),
                 file_started: false,
+                verifying: false,
+                speed_limit_mib: 0,
             }),
             items: Some(ItemCount { done, total }),
             name: Some(name.to_owned()),
         }
+    }
+
+    /// The note under the percentage ("Verifying…", the speed limit)
+    /// hides while the action asks, and comes back once it is answered.
+    #[gtk::test]
+    fn the_copy_note_hides_while_the_action_asks_and_comes_back_after() {
+        let panel: TransferPanel = glib::Object::new();
+        panel.start(TransferKind::Files, "Preparing copy…", Cancellation::new());
+        let mut verifying = bytes("photo.raw", 1, 2, 0, 1);
+        if let Some(bytes) = verifying.bytes.as_mut() {
+            bytes.verifying = true;
+            bytes.speed_limit_mib = 25;
+        }
+        panel.show_progress(&verifying);
+        let note = &panel.imp().note_label;
+        let before = (note.is_visible(), note.text().to_string());
+        let texts = SpaceTexts {
+            summary: "There is not enough space on USB Drive.".to_owned(),
+            needed: "4.4 GB is needed to copy this item.".to_owned(),
+            drive: Vec::new(),
+        };
+        let asking = panel.clone();
+        glib::MainContext::default().spawn_local(async move {
+            asking.ask_about_space(&texts).await;
+        });
+        crate::test_support::harness::wait_until("the question", || panel.asks_about_space());
+        let while_asking = note.is_visible();
+        panel.press_space_answer(false);
+        crate::test_support::harness::wait_until("the answer", || !panel.is_asking());
+        let after = (note.is_visible(), note.text().to_string());
+        panel.finish();
+
+        let shown = (true, "Verifying… · Limited to 25 MB/s".to_owned());
+        assert_eq!(before, shown);
+        assert!(!while_asking, "hidden while the action asks");
+        assert_eq!(after, shown, "back once the question ends");
     }
 
     /// An extraction shows in the same panel as a file operation, with

@@ -236,6 +236,11 @@ impl BrowserWindow {
         if !self.allows(FileCommand::Delete) {
             return;
         }
+        // Inside an archive the items are removed from it (ARC-030).
+        if let Some(inside) = self.shown_editable_archive() {
+            self.delete_archive_members(inside).await;
+            return;
+        }
         // A row selected on Home stands for its file (HOME-036).
         if let Some(uri) = self.selected_home_file() {
             self.trash_dropped(vec![uri]).await;
@@ -334,6 +339,10 @@ impl BrowserWindow {
     /// where a Trash exists (OPS-016).
     pub(crate) async fn delete_selection_permanently(&self) {
         if !self.allows(FileCommand::DeletePermanently) {
+            return;
+        }
+        if let Some(inside) = self.shown_editable_archive() {
+            self.delete_archive_members(inside).await;
             return;
         }
         if let Some(uri) = self.selected_home_file() {

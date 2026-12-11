@@ -105,6 +105,21 @@ impl FolderSearch {
         self.report = self.is_active().then(|| self.searching_report(roots, folder));
     }
 
+    /// Reads the search box's text again, after what it means changed:
+    /// Settings' "Colour tags" makes `tag:red` a colour tag or a word, and
+    /// takes the Tag option off while colour tags are off.
+    pub(crate) fn read_query_again(&mut self) {
+        let typed = TypedQuery::parse(&self.query);
+        if typed != self.typed {
+            // Another search now: the rows found for the old one go.
+            self.results = None;
+            self.typed = typed;
+        }
+        if !ox_core::tags::enabled() {
+            self.facets.tag = None;
+        }
+    }
+
     /// The report of a search of `folder` that has not answered yet.
     fn searching_report(&self, roots: &[IndexRoot], folder: &str) -> SearchReport {
         SearchReport {

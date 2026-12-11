@@ -12,8 +12,8 @@
 //! - `OPENXPLORER_VIEW`: `details` or an icon size (`large`, `medium`, ...);
 //! - `OPENXPLORER_SIZE`: the window's size, `<width>x<height>`;
 //! - `OPENXPLORER_SETTINGS`: opens Settings at a category (`general`,
-//!   `appearance`, `files`, `archives`, `confirmations`, `search`,
-//!   `default-apps`, `about`) or a page one of them opens
+//!   `appearance`, `menus-shortcuts`, `files`, `archives`,
+//!   `confirmations`, `search`, `default-apps`, `about`) or a page one of them opens
 //!   (`indexed-folders`, `folder-sizes`, `troubleshooting`);
 //! - `OPENXPLORER_SETTINGS_SEARCH`: types this into the settings search,
 //!   opening Settings when it is not open;

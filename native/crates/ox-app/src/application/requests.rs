@@ -72,6 +72,9 @@ impl AppState {
     /// Opens Settings in the active window, or in a new window when none
     /// is open (`open_settings`, SET-002).
     pub(super) fn open_settings(&self, app: &gtk::Application) {
+        // A start for Settings does not also ask to make the app the
+        // default: Settings ▸ Default apps is a click away.
+        self.context().skip_default_prompt();
         let window = active_window(app).unwrap_or_else(|| open_window(app, self.context(), None));
         window.present();
         window.open_settings(None::<SettingsView>);

@@ -199,7 +199,10 @@ impl Walk<'_> {
             if self.search.hidden_items == HiddenItems::Skip && info.boolean("standard::is-hidden") {
                 continue;
             }
-            let entry = entry_from_info(&enumerator.child(&info), &info);
+            let child = enumerator.child(&info);
+            let mut entry = entry_from_info(&child, &info);
+            // On the walk's thread, for `tag:` and the dots.
+            crate::entry::read_colour_tags(&mut entry, &child);
             if self.search.subfolders && self.enters(&entry) && folder.depth < MAX_DEPTH {
                 subfolders.push((
                     entry.modified,
@@ -367,6 +370,40 @@ mod tests {
         assert!(!end.is_truncated);
         assert!(walks_subfolders(&gio::File::for_path(root).uri()));
         assert!(!walks_subfolders("smb://server/share/Work"));
+    }
+
+    /// `tag:blue` typed alone walks the folder and its subfolders for the
+    /// items tagged blue; with colour tags off nothing is read or shown.
+    #[test]
+    fn a_walk_finds_items_by_their_colour_tag() {
+        use crate::search::TypedQuery;
+        use crate::tags::{self, TagColour};
+
+        let _switch = tags::test_switch();
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path();
+        if !tags::keeps_user_attributes(root) {
+            return;
+        }
+        fs::create_dir_all(root.join("Work")).unwrap();
+        for name in ["plan.txt", "Work/budget.ods", "Work/notes.txt"] {
+            fs::write(root.join(name), "x").unwrap();
+        }
+        tags::set_colour(&root.join("plan.txt"), TagColour::Blue, true).unwrap();
+        tags::set_colour(&root.join("Work/budget.ods"), TagColour::Blue, true).unwrap();
+        tags::set_colour(&root.join("Work/notes.txt"), TagColour::Red, true).unwrap();
+        let before = tags::set_enabled(true);
+        let typed = TypedQuery::parse("tag:blue");
+        assert!(typed.words.is_empty(), "the option alone");
+        let mut search = search_of(root, &typed.words, 500);
+        search.filter = typed.facets.matcher(&glib::DateTime::now_local().unwrap());
+        let (names, _) = names_found(&search);
+        assert_eq!(names, ["budget.ods", "plan.txt"]);
+
+        tags::set_enabled(false);
+        let (names, _) = names_found(&search);
+        tags::set_enabled(before);
+        assert!(names.is_empty(), "off, no item carries a tag: {names:?}");
     }
 
     /// Gallery's walk reads each folder's subfolders newest first, by

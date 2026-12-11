@@ -14,11 +14,23 @@ icon set has. Every other icon is a Fluent file, listed in
 | `add-network-location.svg` | `ox-add-network-location-24-symbolic.svg` | Add a network location in This PC's "…" |
 | `map-network-drive.svg` | `ox-map-network-drive-24-symbolic.svg` | Map network drive in the same menu |
 | `disconnect-network-drive.svg` | `ox-disconnect-network-drive-24-symbolic.svg` | Disconnect network drive in the same menu |
+| `desktop-color.svg` | `ox-desktop-20-color.svg` | Desktop in colour, in the navigation pane and on tabs |
+| `downloads-color.svg` | `ox-downloads-20-color.svg` | Downloads in colour, in the same places |
+| `music-color.svg` | `ox-music-20-color.svg` | Music in colour, in the same places |
+| `network-color.svg` | `ox-network-20-color.svg` | Network in colour, in the same places |
 
-All seven are original icons made for OpenXplorer to match Windows 11 File
+The first seven are original icons made for OpenXplorer to match Windows 11 File
 Explorer's command-bar glyphs: Microsoft publishes no Fluent design of
 them, and Windows' own bitmaps cannot be shipped. They have no third-party
 source and are under the project's licence, AGPL-3.0-only.
+
+The four colour drawings are original icons made for OpenXplorer in the
+style of Fluent's colour icons, which Windows 11 File Explorer's navigation
+pane resembles: Microsoft publishes no colour Fluent design of a desktop,
+download, music note or network. They are drawn on Fluent's 20-unit grid
+with Fluent's colour-icon gradients, and the app ships each one unchanged
+(`crates/ox-app/resources/icons/hicolor/scalable/places/`): after changing
+one, copy it there and record its new checksum in `SOURCES.md`.
 
 These drawings are the form to edit. The first three are rounded
 rectangles; the other four are traced as filled paths, on a 600 by 600

@@ -32,6 +32,8 @@ pub(crate) enum CompressionMethod {
     Other(u16),
     /// A 7z member, and whether the built-in reader decodes its block.
     SevenZip(SevenZipCoding),
+    /// A RAR member, which a program of the system decodes.
+    Rar,
 }
 
 /// How the block of a 7z member is coded, as far as the built-in reader
@@ -57,6 +59,19 @@ impl CompressionMethod {
             12 => CompressionMethod::Bzip2,
             14 => CompressionMethod::Lzma,
             other => CompressionMethod::Other(other),
+        }
+    }
+
+    /// The method's number in the ZIP specification; `None` for a 7z or
+    /// RAR member, which has none.
+    pub(crate) fn number(self) -> Option<u16> {
+        match self {
+            CompressionMethod::Stored => Some(0),
+            CompressionMethod::Deflated => Some(8),
+            CompressionMethod::Bzip2 => Some(12),
+            CompressionMethod::Lzma => Some(14),
+            CompressionMethod::Other(number) => Some(number),
+            CompressionMethod::SevenZip(_) | CompressionMethod::Rar => None,
         }
     }
 
@@ -128,6 +143,11 @@ impl DosDateTime {
         }
     }
 
+    /// The date and time fields exactly as stored: `(date, time)`.
+    pub(crate) fn fields(self) -> (u16, u16) {
+        (self.date, self.time)
+    }
+
     /// Seconds since the Unix epoch, reading the time as local time like
     /// `datetime(*date_time).timestamp()` in `v2.0.0:desktop/archives.py`; `None`
     /// for an impossible date or time, where Python reported 0.
@@ -170,6 +190,10 @@ pub(crate) struct ZipMember {
     pub(crate) data_limit: u64,
     /// Unix mode and MS-DOS attributes.
     pub(crate) external_attributes: u32,
+    /// The central directory's "version made by": its host (the high
+    /// byte) says whether the external attributes hold a Unix mode, so a
+    /// member copied into another ZIP keeps it. 0 outside ZIPs.
+    pub(crate) version_made_by: u16,
     /// The modification time.
     pub(crate) modified: DosDateTime,
 }
@@ -209,6 +233,7 @@ impl ZipMember {
         use crate::archive::ArchiveError;
         let refusal = match self.method {
             CompressionMethod::SevenZip(_) => ArchiveError::SevenZipEncryption,
+            CompressionMethod::Rar => ArchiveError::RarEncryption,
             _ => ArchiveError::UnsupportedEncryption,
         };
         (self.encryption() == Encryption::Unsupported).then_some(refusal)
@@ -271,6 +296,7 @@ mod tests {
             header_offset: 0,
             data_limit: 0,
             external_attributes,
+            version_made_by: 0,
             modified: DosDateTime { date: 0, time: 0 },
         }
     }

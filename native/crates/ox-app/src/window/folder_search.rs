@@ -437,7 +437,7 @@ impl BrowserWindow {
             let mut shown: std::collections::HashSet<String> = rows
                 .iter::<FileItem>()
                 .filter_map(Result::ok)
-                .map(|item| item.entry().uri.clone())
+                .map(|item| item.canonical_uri().to_owned())
                 .collect();
             while !hits.is_empty() {
                 glib::timeout_future(std::time::Duration::ZERO).await;
@@ -448,8 +448,8 @@ impl BrowserWindow {
                 let rest = hits.split_off(hits.len().min(RESULT_LIMIT));
                 let items: Vec<FileItem> = std::mem::replace(&mut hits, rest)
                     .into_iter()
-                    .filter(|hit| shown.insert(hit.uri.clone()))
                     .map(|hit| FileItem::new(hit.into_entry()))
+                    .filter(|item| shown.insert(item.canonical_uri().to_owned()))
                     .collect();
                 rows.extend_from_slice(&items);
                 window.show_search_state();

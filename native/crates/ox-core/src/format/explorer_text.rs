@@ -150,7 +150,7 @@ pub(super) fn long_date_time_with(
     } else if time.ymd() == yesterday.ymd() {
         crate::i18n::gettext("Yesterday")
     } else {
-        time.format("%A").ok()?.to_string()
+        super::format_time(time, "%A")?
     };
     day_date_time(&day, time, patterns, clock)
 }
@@ -164,7 +164,7 @@ pub(super) fn weekday_date_time_with(
     patterns: &LocalePatterns,
     clock: ClockFormat,
 ) -> Option<String> {
-    let day = time.format("%A").ok()?.to_string();
+    let day = super::format_time(time, "%A")?;
     day_date_time(&day, time, patterns, clock)
 }
 
@@ -176,7 +176,7 @@ fn day_date_time(
     patterns: &LocalePatterns,
     clock: ClockFormat,
 ) -> Option<String> {
-    let date = time.format(&crate::i18n::gettext(LONG_DATE)).ok()?;
+    let date = super::format_time(time, &crate::i18n::gettext(LONG_DATE))?;
     let clock = time.format(&patterns.time_on(clock)).ok()?;
     Some(crate::i18n::format_message(
         "{day}, {date}, {clock}",

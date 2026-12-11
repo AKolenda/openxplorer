@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The app's own keyboard and mouse shortcuts, which Windows 11 File
-//! Explorer lacks, and Settings > Appearance > "Keep … extra keyboard
+//! Explorer lacks, and Settings > Menus & shortcuts > "Keep … extra keyboard
 //! shortcuts" (`extraKeyboardShortcuts`), which turns them off (SET-020).
 //!
 //! Every extra key is listed once, here ([`EXTRA_KEYS`]), whichever table
@@ -80,9 +80,15 @@ const EXTRA_KEYS: &[&str] = &[
     "<Primary><Shift>z",
     // New folder with selection (OPS-052), a command Explorer lacks.
     "<Primary><Alt>n",
+    // Bulk rename (OPS-053), another; Explorer's F2 stays.
+    "<Primary><Shift>F2",
     // The keyboard shortcuts window (CMD-032); Settings > About still
     // opens it.
     "<Primary>question",
+    // The command palette, which also needs Settings' "Command palette"
+    // (`commandPalette`); "…" > "Command palette…" still opens it. F1
+    // stays Windows' Help key.
+    "<Primary><Shift>p",
 ];
 
 thread_local! {
@@ -129,10 +135,12 @@ pub(super) fn working(keys: &str) -> Option<String> {
 
 /// Adds each alternative of `keys` to `controller`, running `run` on the
 /// widget the controller belongs to while the key [`works`], and letting
-/// the key go on to the focused widget while it does not.
+/// the key go on to the focused widget while it does not. A key the user
+/// gave the command (`custom`, [`super::shortcut_registry`]) always works.
 pub(crate) fn add_shortcuts(
     controller: &gtk::ShortcutController,
     keys: &str,
+    custom: bool,
     run: impl Fn(&gtk::Widget) -> glib::Propagation + Clone + 'static,
 ) {
     for key in keys.split('|') {
@@ -140,7 +148,7 @@ pub(crate) fn add_shortcuts(
         let key = key.to_owned();
         let run = run.clone();
         let action = gtk::CallbackAction::new(move |widget, _| {
-            if !works(&key) {
+            if !custom && !works(&key) {
                 return glib::Propagation::Proceed;
             }
             run(widget)

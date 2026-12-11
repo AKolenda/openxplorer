@@ -128,6 +128,23 @@ pub(crate) fn wait_for(duration: Duration) {
 
 pub(crate) use crate::window::widget_tree::descendants;
 
+/// The texts `widget` shows in labels and inscriptions, each with the
+/// widget that shows it, in tree order: a Details row's Name is a label,
+/// its date, type and size are inscriptions.
+pub(crate) fn shown_texts(widget: &impl IsA<gtk::Widget>) -> Vec<(gtk::Widget, String)> {
+    descendants::<gtk::Widget>(widget)
+        .into_iter()
+        .filter_map(|shown| {
+            let text = if let Some(label) = shown.downcast_ref::<gtk::Label>() {
+                label.text().to_string()
+            } else {
+                shown.downcast_ref::<gtk::Inscription>()?.text()?.to_string()
+            };
+            Some((shown, text))
+        })
+        .collect()
+}
+
 /// A folder tree in a temporary directory, deleted when dropped.
 #[derive(Debug)]
 pub(crate) struct Fixture {
@@ -429,6 +446,21 @@ impl TestWindow {
         self.context.reload_settings();
         wait_until("picture paste to follow the setting", || {
             self.context.settings_data().preferences.paste_pictures_as_files == on
+        });
+    }
+
+    /// Turns Settings' "Press Space to quick-preview files" on or off, as
+    /// another process would, and waits until the window reads it.
+    pub(crate) fn set_space_quick_preview(&self, on: bool) {
+        Settings::open(self.settings_directory())
+            .update_preferences(&ox_core::settings::PreferencesUpdate {
+                space_quick_preview: Some(on),
+                ..ox_core::settings::PreferencesUpdate::default()
+            })
+            .expect("the settings file takes the change");
+        self.context.reload_settings();
+        wait_until("Space to follow the setting", || {
+            self.context.settings_data().preferences.space_quick_preview == on
         });
     }
 

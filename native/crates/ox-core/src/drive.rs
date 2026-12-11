@@ -61,6 +61,23 @@ impl Drive {
             && self.device == other.device
             && same_mount
     }
+
+    /// Whether the filesystem is a network place (a kernel network share
+    /// or a FUSE mount such as `GVfs`'s) rather than a local drive.
+    pub fn is_network(&self) -> bool {
+        self.is_network
+    }
+
+    /// True when this drive and `other` are the same mount of one local
+    /// filesystem, whatever an overlay lets be renamed: how Git status
+    /// knows where a search for `.git` must stop.
+    pub fn is_on_same_mount(&self, other: &Drive) -> bool {
+        let same_mount = match (self.mount, other.mount) {
+            (Some(own), Some(theirs)) => own == theirs,
+            _ => true,
+        };
+        !self.is_network && !other.is_network && self.device == other.device && same_mount
+    }
 }
 
 /// The drive of the item at `path`, or `None` when it cannot be read. A

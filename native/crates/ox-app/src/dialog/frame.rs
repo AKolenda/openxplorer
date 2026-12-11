@@ -46,6 +46,8 @@ pub(crate) enum DialogWidth {
     Standard,
     /// The archive browser.
     Archive,
+    /// The Bulk rename dialog, its controls beside its preview (OPS-053).
+    BulkRename,
     /// A Windows message box ([`DialogFrame::make_message_box`]): as wide
     /// as its words, its caption and its buttons need, never wider than
     /// its message wraps at.
@@ -59,6 +61,7 @@ impl DialogWidth {
         match self {
             DialogWidth::Standard => Some(510),
             DialogWidth::Archive => Some(720),
+            DialogWidth::BulkRename => Some(740),
             DialogWidth::MessageBox => None,
         }
     }
@@ -398,6 +401,11 @@ impl DialogFrame {
     #[cfg(test)]
     pub(crate) fn message(&self) -> glib::GString {
         self.imp().message_label.text()
+    }
+
+    /// The label of the message under the heading.
+    pub(crate) fn message_label(&self) -> gtk::Label {
+        self.imp().message_label.get()
     }
 
     /// Shows `message` under the heading.

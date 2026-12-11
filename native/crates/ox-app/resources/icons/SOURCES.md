@@ -17,7 +17,7 @@ also awaiting the owner's review: `apps_list_detail_20_regular` (Tiles) and
 `content_view_20_regular` (Content). Added on 2026-11-08, also awaiting the
 owner's review: `search_settings_20_regular` (Search options while searching). Added on 2026-11-09, also awaiting the owner's review: `warning_32_color`
 (the warning icon of the Rename and Confirm Save As message boxes, which Windows 11
-draws in colour). Added on 2026-11-17, also awaiting the owner's review: `dismiss_circle_32_color` (the error icon of the message box that says a typed address was not found, the red circle Windows 11's File Explorer error box shows). Added on 2026-11-23, also awaiting the owner's review: `cloud_20_regular` (Google Drive and OneDrive drives, as Windows 11 draws OneDrive). Added on 2026-12-02, also awaiting the owner's review, for Windows 11's two-tone command glyphs: `desktop_16_regular` (Large icons and the View button in Large icons), `text_description_ltr_20_regular` (Details), `expand_up_right_20_regular` (Show more options), `panel_right_20_filled` (the open Details pane), `pin_off_20_regular` (Unpin) and `pin_16_filled` (a pinned item). Added on 2026-12-02, also awaiting the owner's review: `caret_up_12_filled` and `caret_down_12_filled` (Gallery's date scrubber). Added on 2026-12-02, also awaiting the owner's review: `globe_desktop_20_regular` (Network and servers in the address bar). Added on 2026-12-02, also awaiting the owner's review: `filter_20_regular` (Home's Filter). Undo, Redo and Pin
+draws in colour). Added on 2026-11-17, also awaiting the owner's review: `dismiss_circle_32_color` (the error icon of the message box that says a typed address was not found, the red circle Windows 11's File Explorer error box shows). Added on 2026-11-23, also awaiting the owner's review: `cloud_20_regular` (Google Drive and OneDrive drives, as Windows 11 draws OneDrive). Added on 2026-12-02, also awaiting the owner's review, for Windows 11's two-tone command glyphs: `desktop_16_regular` (Large icons and the View button in Large icons), `text_description_ltr_20_regular` (Details), `expand_up_right_20_regular` (Show more options), `panel_right_20_filled` (the open Details pane), `pin_off_20_regular` (Unpin) and `pin_16_filled` (a pinned item). Added on 2026-12-02, also awaiting the owner's review: `caret_up_12_filled` and `caret_down_12_filled` (Gallery's date scrubber). Added on 2026-12-02, also awaiting the owner's review: `globe_desktop_20_regular` (Network and servers in the address bar). Added on 2026-12-02, also awaiting the owner's review: `filter_20_regular` (Home's Filter). Added on 2026-12-08, also awaiting the owner's review: `branch_20_regular` (the Git branch in the status bar, shown only while Settings › Files & folders › "Show Git status and branch in repositories" is on). Added on 2026-12-08, also awaiting the owner's review: `tag_20_regular` (colour tags: the item menu's Tags and the navigation pane's Tags). Added on 2026-12-08, also awaiting the owner's review: `home_20_color` and `laptop_20_color`, which with the bundled `image_20_color`, `document_20_color` and `video_20_color` draw Home, Gallery, This PC and the standard folders in colour in the navigation pane and on tabs, as Windows 11 File Explorer draws them (issue #526). Undo, Redo and Pin
 are drawn in Windows' blue (#0078d4, or #60cdff in the dark theme) by the menu's CSS, and Redo shows
 `arrow_undo_20_regular` mirrored by it (`-gtk-icon-transform`), as Windows
 11 draws them; the files are not changed. Microsoft publishes no colour
@@ -39,6 +39,17 @@ same shapes, with strokes written as fills and grey as the foreground, so
 GTK can recolour them, and the blue kept through its icon palette. As
 CONTRIBUTING.md asks for Fluent icons only, they await the owner's
 acceptance.
+
+**Not Fluent either:** `ox-desktop-20-color.svg`, `ox-downloads-20-color.svg`,
+`ox-music-20-color.svg` and `ox-network-20-color.svg` (Desktop, Downloads,
+Music and Network in colour in the navigation pane and on tabs, issue #526)
+are original colour icons made for OpenXplorer in Fluent's colour style, as
+Microsoft publishes no colour (`_color`) Fluent design of a desktop,
+download, music note or network in 1.1.343 or 1.1.347 (the newest on
+2026-12-08). They reuse only colour values from Fluent's colour icons, have
+no third-party drawing as their source, and are under the project's licence
+(AGPL-3.0-only). Each file here is its drawing in `native/icon-sources/`,
+byte for byte. They too await the owner's acceptance.
 
 The files use the `hicolor/scalable/<context>/` layout of a GTK icon theme and
 are compiled into the application as a GResource (`icons.gresource.xml`, built
@@ -97,6 +108,7 @@ it.
 | `actions/ox-chevron-left-16-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/chevron_left_16_regular.svg` | 51d4eeb4a620aec50aa0aed834830f5d7e035203c0cf15f87cf11a8e76f56bab |
 | `actions/ox-chevron-right-16-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/chevron_right_16_regular.svg` | 44acaeb0e0f9c84a14c7ad635e9d11424e524a4f1b140893281e2329e94767ab |
 | `actions/ox-chevron-up-16-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/chevron_up_16_regular.svg` | 540041d671dfb1c7815bde83212ad161f64100007296adb1246bafe109048fb9 |
+| `actions/ox-branch-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/branch_20_regular.svg` | 746c47859a7d5a1d5952d9f41275ac47556836575ece85bf14a3b235fed50932 |
 | `actions/ox-clipboard-paste-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/clipboard_paste_20_regular.svg` | ec9306a57faababc7c2ea24526b65109d68337b71ef2b3af8edf5eb54e04f386 |
 | `actions/ox-content-view-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/content_view_20_regular.svg` | 9aeafda6180a243f57fcfdaad1b6b3bf9121a9103243a401e8a11869f5a7f2f9 |
 | `actions/ox-copy-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/copy_20_regular.svg` | 069105eaa258ab181db8e66234677d149d26d3e8caed4e034ed6cfdf0c9511f9 |
@@ -145,6 +157,7 @@ it.
 | `actions/ox-settings-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/settings_20_regular.svg` | 082803991d9af2fdb934957c5c8cddb04885665c7669d73d0c3d3dfee7ac7e6a |
 | `actions/ox-share-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/share_20_regular.svg` | c0f5d5c7dd6ea4bb52da116b5809256f349384b24339945891164b6854f98c5a |
 | `actions/ox-square-multiple-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/square_multiple_20_regular.svg` | de601d733420494510b8129cc413f76463435f7366a727faefde9b9e9a457a9f |
+| `actions/ox-tag-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/tag_20_regular.svg` | e89c24a59eac7dde64f14e2533c2e95e829cf73c1e6ea7e83b06ea653a58e37a |
 | `actions/ox-subtract-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/subtract_20_regular.svg` | a724aae5ef54510875cf0b1dda4b49e6bb39dcb9f44dad450cdb1f64d5feb85b |
 | `actions/ox-table-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/table_20_regular.svg` | 01abb91aad998f162fd39dd5989844c43afd428597b9824dcb7ba1e2cd965572 |
 | `actions/ox-text-bullet-list-ltr-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/text_bullet_list_ltr_20_regular.svg` | e3e8e7fc40d3b9a39d731dc8c6886551d489329f792df8f20c80ffed78f3bcee |
@@ -185,13 +198,19 @@ it.
 | `mimetypes/ox-video-32-color.svg` | Fluent UI System Icons 1.1.343 | `icons/video_32_color.svg` | 912cc61ef867de0a02b09a1342e55249db7d29b3287af0700619b3917bcd9873 |
 | `mimetypes/ox-video-48-color.svg` | Fluent UI System Icons 1.1.343 | `icons/video_48_color.svg` | bb04990432790ab4281e5e423ddf2f69df3b7a752a50459fc1291e5664e81f90 |
 | `places/ox-arrow-download-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/arrow_download_20_regular.svg` | cc965b2de3fca74d76e48d93fb2a2c68756e1fab748bb06de904a8e17ca4e5c2 |
+| `places/ox-desktop-20-color.svg` | OpenXplorer, original | `native/icon-sources/desktop-color.svg` | 7c2bd85422c0628ed36648ad330ab814bc2120048a5ad1d41b4bc36f39108987 |
 | `places/ox-desktop-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/desktop_20_regular.svg` | 941d16c07f8f5468d0e2461710b7806affd20e6604f9be15374548370bcdd9e1 |
 | `places/ox-document-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/document_20_regular.svg` | 5f5416510d8a774d427a05e8102dd878aa7317478644480a57a9ab50a1104650 |
+| `places/ox-downloads-20-color.svg` | OpenXplorer, original | `native/icon-sources/downloads-color.svg` | a69cddb8f68dd91e96899dc50b751a752ddba34dccf3afe7db1b36fc2bd045e8 |
 | `places/ox-file-folder-flat.svg` | Fluent Emoji 1ffb34c | `assets/File folder/Flat/file_folder_flat.svg` | 870727aa9758f76359181c035456aba47e87d622a619a0ee80fb60b40070fbd1 |
 | `places/ox-folder-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/folder_20_regular.svg` | d144cc84fe8997e44aede97843ba009454b5302e9d9827e01c6540e8eef4aaa8 |
+| `places/ox-home-20-color.svg` | Fluent UI System Icons 1.1.343 | `icons/home_20_color.svg` | f62b136745de85ab987f20bb67e3345f6a31471aa07a39eb3784cee38c4f7d78 |
 | `places/ox-home-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/home_20_regular.svg` | dac78c102bf3fbd572d213673fc45c4cee38208fd80d42a12fc34ae94016b069 |
 | `places/ox-image-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/image_20_regular.svg` | 0e57f2cad97fe254f56e0997f877e1bb902efc9e2fc9b14f2091d1ce7301226c |
+| `places/ox-laptop-20-color.svg` | Fluent UI System Icons 1.1.343 | `icons/laptop_20_color.svg` | d7bbbd4574260377c79510f6b4a09540a24774344cda9c23dc27cf15abb6c728 |
+| `places/ox-music-20-color.svg` | OpenXplorer, original | `native/icon-sources/music-color.svg` | e1fe5b7917012ece994712cd00e1a27f33a0d00868252176062262ea99e0d22a |
 | `places/ox-music-note-2-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/music_note_2_20_regular.svg` | e23841dcf78e78a5b5f624ab8cd702836e485a21216ba8e5058265f1f3522c69 |
+| `places/ox-network-20-color.svg` | OpenXplorer, original | `native/icon-sources/network-color.svg` | 0e44b20700686cc485b1facd578d17d4713920bc290c25876659e40fd44e8232 |
 | `places/ox-organization-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/organization_20_regular.svg` | b996c1ee7354c2b5bbed026cf8cb6e51298876381954cfb2d63372f1719937bd |
 | `places/ox-video-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/video_20_regular.svg` | 0d08b2e62ce110c379e9f726a954a81f8ee8eeb279d60e2eae4ebcea8a025365 |
 | `status/ox-clock-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/clock_20_regular.svg` | fd5202fb96544171c260e8541138dfb49c29a7db3c1801cdc5a15333f673e067 |

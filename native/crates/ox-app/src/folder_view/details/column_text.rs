@@ -13,6 +13,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::format::{self, DateStyle};
+use ox_core::git::GitStatus;
 use ox_core::search::display_path;
 
 use crate::folder_view::cells::{CellOwners, CellTooltip};
@@ -34,9 +35,12 @@ thread_local! {
 pub(crate) fn cell_text(column: SortColumn, item: &FileItem, dates: DateStyle) -> String {
     let entry = item.entry();
     // "Today at" counts from the clock the date groups count from, so the
-    // rows and their headings follow midnight together.
-    let now = crate::folder_view::groups::local_now();
-    let date_text = |time: Option<i64>| format::column_date_text_at(time, dates, now.as_ref());
+    // rows and their headings follow midnight together. Only date columns
+    // read it: every cell of every row is written through here.
+    let date_text = |time: Option<i64>| {
+        let now = crate::folder_view::groups::local_now();
+        format::column_date_text_at(time, dates, now.as_ref())
+    };
     match column {
         SortColumn::Name => entry.name.clone(),
         SortColumn::Modified => date_text(entry.modified),
@@ -61,6 +65,13 @@ pub(crate) fn cell_text(column: SortColumn, item: &FileItem, dates: DateStyle) -
         },
         SortColumn::Extension => extension_of(item).to_owned(),
         SortColumn::Owner => entry.meta.owner.clone().unwrap_or_default(),
+        // The colours by name, as Windows' Tags column lists tags.
+        SortColumn::Tags => entry
+            .meta
+            .colour_tags
+            .filter(|_| ox_core::tags::enabled())
+            .map(ox_core::tags::ColourTags::labels)
+            .unwrap_or_default(),
         SortColumn::Permissions => entry
             .meta
             .permissions
@@ -76,6 +87,11 @@ pub(crate) fn cell_text(column: SortColumn, item: &FileItem, dates: DateStyle) -
                 )
             })
             .unwrap_or_default(),
+        SortColumn::GitStatus => item
+            .git_status()
+            .map(git_status_text)
+            .unwrap_or_default()
+            .to_owned(),
     }
 }
 
@@ -126,14 +142,25 @@ pub(super) fn cell_tooltip(column: SortColumn) -> CellTooltip {
     }
 }
 
+/// What the Git status column says of an item with `status`.
+pub(crate) fn git_status_text(status: GitStatus) -> &'static str {
+    use ox_core::i18n::gettext_static;
+    match status {
+        GitStatus::Ignored => gettext_static("Ignored"),
+        GitStatus::Untracked => gettext_static("Untracked"),
+        GitStatus::Added => gettext_static("Added"),
+        GitStatus::Renamed => gettext_static("Renamed"),
+        GitStatus::Deleted => gettext_static("Deleted"),
+        GitStatus::Modified => gettext_static("Modified"),
+        GitStatus::Conflicted => gettext_static("Conflicted"),
+    }
+}
+
 /// "1 item" or "12 items".
 pub(crate) fn item_count_text(count: u32) -> String {
-    if count == 1 {
-        "1 item".to_owned()
-    } else {
-        let count = ox_core::format::group_digits(u64::from(count));
-        ox_core::i18n::format_message("{count} items", &[("count", &count)])
-    }
+    let pattern = ox_core::i18n::ngettext("{count} item", "{count} items", u64::from(count));
+    let count = ox_core::format::group_digits(u64::from(count));
+    ox_core::i18n::format_message(&pattern, &[("count", &count)])
 }
 
 /// A file's extension without the dot, as typed; empty for a folder, a
@@ -173,7 +200,7 @@ pub(crate) fn permissions_text(mode: u32) -> String {
 /// measured. The count shows once known, if the cell still shows the
 /// folder; a cell that shows another item by the time a count could
 /// start is skipped, as a row scrolled away is.
-pub(super) fn request_item_count(label: &gtk::Label, item: &FileItem, owners: &Rc<CellOwners>) {
+pub(super) fn request_item_count(label: &gtk::Inscription, item: &FileItem, owners: &Rc<CellOwners>) {
     let entry = item.entry();
     let wanted = owners.counts_items()
         && entry.is_dir
@@ -210,12 +237,12 @@ pub(super) fn request_item_count(label: &gtk::Label, item: &FileItem, owners: &R
         };
         if let Some(label) = shows_item() {
             let counts_items = owners.counts_items();
-            label.set_text(&shown_cell_text(
+            label.set_text(Some(&shown_cell_text(
                 SortColumn::Size,
                 &item,
                 DateStyle::Absolute,
                 counts_items,
-            ));
+            )));
         }
     });
 }

@@ -11,6 +11,13 @@
 //! focus is elsewhere, such as the sidebar or the command bar. The keys
 //! are not application accelerators: GTK runs those in the capture phase,
 //! so Ctrl+A would stop selecting the search box's text.
+//!
+//! GTK's lists have select keys of their own: Ctrl+A and Ctrl+/ select
+//! every item, Ctrl+Shift+A and Ctrl+\ none. While the user gave Select all
+//! keys of their own, or a command one of those keys, the list the
+//! keyboard is in has them off ([`list_select_keys_work`]), so a Ctrl+A
+//! taken from Select all does nothing there and a command's key reaches
+//! the window; text fields keep their Ctrl+A.
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -18,6 +25,7 @@ use gtk::prelude::*;
 use super::folder_pane::PanePage;
 use super::gestures;
 use super::landing;
+use super::shortcut_registry::list_select_keys_work;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
 
@@ -49,6 +57,9 @@ impl WindowKey {
     ];
 }
 
+/// The actions of a GTK list's own select keys.
+const LIST_SELECT_ACTIONS: [&str; 2] = ["list.select-all", "list.unselect-all"];
+
 /// The window-wide selection keys and the actions they match, by
 /// detailed name (the keyboard shortcuts window, CMD-032).
 pub(super) fn selection_key_bindings() -> impl Iterator<Item = (String, &'static str)> {
@@ -67,18 +78,53 @@ impl BrowserWindow {
     pub(super) fn install_selection_keys(&self) {
         let shortcuts = gtk::ShortcutController::new();
         shortcuts.set_propagation_phase(gtk::PropagationPhase::Bubble);
-        for (key, trigger) in WindowKey::ALL {
-            let trigger = gtk::ShortcutTrigger::parse_string(trigger);
-            let run = gtk::CallbackAction::new(move |widget, _| {
-                let Some(window) = widget.downcast_ref::<BrowserWindow>() else {
-                    return glib::Propagation::Proceed;
-                };
-                window.run_selection_key(key)
-            });
-            shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(run)));
-        }
-        self.add_controller(shortcuts);
+        self.add_shortcut_table(&shortcuts, |shortcuts| {
+            let entries = WindowKey::ALL
+                .into_iter()
+                .zip(selection_key_bindings())
+                .map(|((key, _), (name, keys))| (key, name, keys.to_owned()));
+            for bound in super::shortcut_registry::table_keys(entries) {
+                let key = bound.entry;
+                let trigger = gtk::ShortcutTrigger::parse_string(&bound.keys);
+                let run = gtk::CallbackAction::new(move |widget, _| {
+                    let Some(window) = widget.downcast_ref::<BrowserWindow>() else {
+                        return glib::Propagation::Proceed;
+                    };
+                    window.run_selection_key(key)
+                });
+                shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(run)));
+            }
+        });
         self.add_controller(self.prefix_reset_on_any_press());
+        self.add_controller(self.list_select_keys_follow_custom_keys());
+    }
+
+    /// Before a key reaches the list the keyboard is in, turns the list's
+    /// own select keys on or off, as [`list_select_keys_work`] says now;
+    /// the key itself goes on to the list. Every list of the window, in
+    /// every tab and pane, is one the keyboard reaches this way.
+    fn list_select_keys_follow_custom_keys(&self) -> gtk::EventControllerKey {
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, _, _, _| {
+                let work = list_select_keys_work();
+                let focus = GtkWindowExt::focus(&window);
+                for list in
+                    std::iter::successors(focus, WidgetExt::parent).filter(ObjectExt::is::<gtk::ListBase>)
+                {
+                    for action in LIST_SELECT_ACTIONS {
+                        list.action_set_enabled(action, work);
+                    }
+                }
+                glib::Propagation::Proceed
+            }
+        ));
+        keys
     }
 
     /// Runs `key` unless focus is where it means something else: Ctrl+A

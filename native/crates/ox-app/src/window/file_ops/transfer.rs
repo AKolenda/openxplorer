@@ -23,6 +23,9 @@
 //! place among the four that may run at once, and never the browsing
 //! window. After a move, the moved items leave a cut clipboard.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gtk::gio::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::clipboard::{ClipboardFiles, ClipboardMode, TOO_LARGE_TO_PASTE};
@@ -31,10 +34,10 @@ use ox_core::ops::{
     run_answered_items, run_free_items, run_resolved_transfer, scan_name_conflicts, starting_label,
     ConflictScan, Operation, OperationContext, OpsError, TransferOutcome, UndoRecord,
 };
-use ox_core::transfer::{Cancellation, TransferMode};
+use ox_core::transfer::{Cancellation, JournalRun, ResumePoint, TransferMode};
 
 use super::running::FinishedOperation;
-use super::unfinished::mark_unfinished;
+use super::unfinished::{mark_unfinished, start_journal};
 use super::ClipboardContent;
 use crate::dialog;
 use crate::search::changed_folders;
@@ -53,6 +56,16 @@ pub(crate) struct IncomingItems {
     pub(crate) uris: Vec<String>,
     /// The folder they go into.
     pub(crate) destination_folder: String,
+}
+
+/// The interrupted run a copy or move resumes.
+pub(super) struct Resumed {
+    /// Its journal, continued.
+    run: JournalRun,
+    /// The item it was copying, when it had staging.
+    point: Option<ResumePoint>,
+    /// Set once the run starts.
+    started: Rc<Cell<bool>>,
 }
 
 impl IncomingItems {
@@ -92,6 +105,22 @@ impl BrowserWindow {
         let Some(destination_folder) = into.or_else(|| self.current_uri()) else {
             return;
         };
+        // Inside an archive the items are copied into it (ARC-030).
+        if crate::window::archive_edit::is_editable_archive_folder(&destination_folder) {
+            match content {
+                ClipboardContent::Files(files) => {
+                    self.add_to_archive(files.uris().to_vec(), &destination_folder)
+                        .await;
+                }
+                ClipboardContent::Image(_) | ClipboardContent::TooLarge => {
+                    self.show_message(ox_core::i18n::gettext_static(
+                        "Only files and folders can be pasted into an archive.",
+                    ));
+                }
+                ClipboardContent::Nothing => {}
+            }
+            return;
+        }
         self.paste_content(content, destination_folder).await;
     }
 
@@ -173,7 +202,7 @@ impl BrowserWindow {
     /// outcome of a run that finished; `None` when another operation runs,
     /// the check failed or the user cancelled.
     pub(crate) async fn transfer_with_conflicts(&self, incoming: IncomingItems) -> Option<TransferOutcome> {
-        self.transfer_checked(incoming, None, None, None).await
+        self.transfer_checked(incoming, None, None, None, None).await
     }
 
     /// [`Self::transfer_with_conflicts`] for Send to (CMD-038): the copies
@@ -184,7 +213,8 @@ impl BrowserWindow {
         incoming: IncomingItems,
         selected: Vec<String>,
     ) -> Option<TransferOutcome> {
-        self.transfer_checked(incoming, Some(selected), None, None).await
+        self.transfer_checked(incoming, Some(selected), None, None, None)
+            .await
     }
 
     /// [`Self::transfer_with_conflicts`] for a move that is one step of a
@@ -199,7 +229,8 @@ impl BrowserWindow {
         incoming: IncomingItems,
         archive: &str,
     ) -> Option<TransferOutcome> {
-        self.transfer_checked(incoming, None, Some(archive), None).await
+        self.transfer_checked(incoming, None, Some(archive), None, None)
+            .await
     }
 
     /// Merges the folder at `source` into the folder at `target`, as Yes
@@ -243,7 +274,7 @@ impl BrowserWindow {
             uris: items,
             destination_folder: target.to_owned(),
         };
-        self.transfer_checked(incoming, Some(vec![target.to_owned()]), None, Some(source))
+        self.transfer_checked(incoming, Some(vec![target.to_owned()]), None, Some(source), None)
             .await;
     }
 
@@ -259,12 +290,17 @@ impl BrowserWindow {
     /// shows "Copying 1 item from Downloads to Desktop" before it asks, so
     /// the four-job limit and the overlap check count it while it checks
     /// and asks, and the browsing windows stay free meanwhile.
+    ///
+    /// A plain copy or move keeps a transfer journal while it runs, so it
+    /// can be resumed after a crash; `resumed` continues the journal of an
+    /// interrupted one instead.
     async fn transfer_checked(
         &self,
         incoming: IncomingItems,
         kept: Option<Vec<String>>,
         extracted_from: Option<&str>,
         merged_from: Option<&str>,
+        resumed: Option<Resumed>,
     ) -> Option<TransferOutcome> {
         let incoming = incoming.without_items_already_there()?;
         let origin = self.current_uri();
@@ -274,7 +310,7 @@ impl BrowserWindow {
             Some(_) => ox_core::i18n::gettext_static("Preparing extraction…"),
             None => starting_label(mode),
         };
-        let context = self.begin_transfer(label, &incoming.uris, Some(&destination))?;
+        let mut context = self.begin_transfer(label, &incoming.uris, Some(&destination))?;
         // A player of a file the job moves or may overwrite stops before
         // the job starts; a copy's source keeps playing.
         let _players = crate::media_player::hold_players_within(&super::jobs::changed_locations(
@@ -292,9 +328,27 @@ impl BrowserWindow {
             self.end_transfer(&context.cancel);
             return None;
         };
+        // An extraction's items come from a private folder removed
+        // afterwards, and a merge's folder goes once it is empty: neither
+        // can be resumed on its own.
+        let journal = match resumed {
+            Some(resumed) => {
+                resumed.started.set(true);
+                context.resume = resumed.point;
+                let mut run = resumed.run;
+                run.remove_when_dropped();
+                Some(run)
+            }
+            None if extracted_from.is_none() && merged_from.is_none() => {
+                start_journal(mode, &destination, &incoming.uris)
+            }
+            None => None,
+        };
+        context.journal = journal.as_ref().map(JournalRun::journal);
         let mark = mark_unfinished(Some(&destination));
         let outcome = self.run_and_ask(&scan, &context).await;
         drop(mark);
+        drop(journal);
         self.end_transfer(&context.cancel);
         let written = scan
             .items
@@ -353,6 +407,28 @@ impl BrowserWindow {
                 ("error", &ox_core::system_error::message_of(error)),
             ],
         )
+    }
+
+    /// Resume: [`Self::transfer_with_conflicts`] for `incoming`, the items
+    /// of an interrupted run that did not end, continuing its journal.
+    /// Returns whether the run started; one that could not (another job
+    /// holds its files, its destination cannot be checked) keeps the
+    /// journal for the next start.
+    pub(super) async fn transfer_resumed(
+        &self,
+        incoming: IncomingItems,
+        run: JournalRun,
+        point: Option<ResumePoint>,
+    ) -> bool {
+        let started = Rc::new(Cell::new(false));
+        let resumed = Resumed {
+            run,
+            point,
+            started: Rc::clone(&started),
+        };
+        self.transfer_checked(incoming, None, None, None, Some(resumed))
+            .await;
+        started.get()
     }
 
     /// Finds the name conflicts of `incoming`, inside merged folders too:

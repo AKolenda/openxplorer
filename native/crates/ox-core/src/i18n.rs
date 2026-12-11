@@ -296,6 +296,29 @@ pub fn pgettext(context: &str, msgid: &str) -> String {
         .map_or_else(|| msgid.to_owned(), |catalog| catalog.pgettext(context, msgid))
 }
 
+/// [`pgettext`] for a static message, without allocating the result, as
+/// [`gettext_static`] does.
+pub fn pgettext_static(context: &str, msgid: &'static str) -> &'static str {
+    INSTALLED
+        .get()
+        .and_then(|catalog| catalog.lookup(&format!("{context}{CONTEXT_SEPARATOR}{msgid}"), 0))
+        .unwrap_or(msgid)
+}
+
+/// The translation of `msgid` in `context`: `msgid` itself while the
+/// interface is in English, and `None` when the interface's catalogue
+/// has no translation for it, so the caller can fall back to the
+/// system's own words rather than show English in a translated
+/// interface.
+pub fn pgettext_if_translated(context: &str, msgid: &str) -> Option<String> {
+    match INSTALLED.get() {
+        None => Some(msgid.to_owned()),
+        Some(catalog) => catalog
+            .lookup(&format!("{context}{CONTEXT_SEPARATOR}{msgid}"), 0)
+            .map(str::to_owned),
+    }
+}
+
 /// The singular `msgid` or the `plural` form for `count`, in the
 /// interface's language. The text may hold `{count}`, which the caller
 /// replaces.

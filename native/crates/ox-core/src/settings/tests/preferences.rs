@@ -975,6 +975,61 @@ fn running_installed_launchers_is_off_until_chosen() {
     );
 }
 
+/// The details pane's preview height, once the divider under the preview
+/// was moved, is kept within 96 to 640 pixels as `detailsPreviewHeight`;
+/// until then nothing is stored. `null` clears it, as a double-click on
+/// the divider asks, and so does the "Sidebar and column widths" reset.
+///
+/// parity: PROP-040
+#[test]
+fn the_details_preview_height_persists_within_bounds_and_clears() {
+    let root = temporary_folder();
+    let mut store = Settings::open(root.path());
+    assert_eq!(store.snapshot().preferences.details_preview_height, None);
+    for value in [json!(95), json!(641), json!("300"), json!(true)] {
+        save_preferences(&mut store, &json!({"detailsPreviewHeight": value}));
+        assert_eq!(
+            store.snapshot().preferences.details_preview_height,
+            None,
+            "{value}"
+        );
+    }
+    for (value, kept) in [(json!(96), 96), (json!(640), 640), (json!(300.4), 300)] {
+        save_preferences(&mut store, &json!({"detailsPreviewHeight": value}));
+        assert_eq!(
+            Settings::open(root.path())
+                .snapshot()
+                .preferences
+                .details_preview_height,
+            Some(kept),
+            "{value}"
+        );
+    }
+    // A value out of range leaves the kept one alone; null clears it.
+    save_preferences(&mut store, &json!({"detailsPreviewHeight": 9000}));
+    assert_eq!(store.snapshot().preferences.details_preview_height, Some(300));
+    save_preferences(&mut store, &json!({"detailsPreviewHeight": null}));
+    assert_eq!(
+        Settings::open(root.path())
+            .snapshot()
+            .preferences
+            .details_preview_height,
+        None
+    );
+    // The layout reset clears it with the sidebar and column widths.
+    save_preferences(&mut store, &json!({"detailsPreviewHeight": 250}));
+    let mut reset = PreferencesUpdate::default();
+    reset.reset_layout(210.0);
+    assert_eq!(reset.sidebar_width, Some(210.0));
+    assert_eq!(reset.column_widths, Some(Vec::new()));
+    assert_eq!(reset.details_preview_height, Some(None));
+    let mut preferences = store.snapshot().preferences;
+    assert_eq!(preferences.details_preview_height, Some(250));
+    preferences.apply(&reset);
+    assert_eq!(preferences.details_preview_height, None);
+    assert_eq!(preferences.sidebar_width, Some(210));
+}
+
 /// The search box's width, once the divider between it and the address
 /// bar was dragged, is kept within 173 to 1200 pixels, as `searchBoxWidth`;
 /// until then nothing is stored and the window uses Windows' default.
@@ -992,4 +1047,52 @@ fn the_search_box_width_persists_within_bounds() {
     save_preferences(&mut store, &json!({"searchBoxWidth": 420.4}));
     let reread = Settings::open(root.path()).snapshot().preferences;
     assert_eq!(reread.search_box_width, Some(420));
+}
+
+/// The details and Preview panes' width, once the pane's edge was moved,
+/// is kept within 180 to 1600 pixels as `detailsPaneWidth`; until then
+/// nothing is stored. `null` clears it, as a double-click on the edge
+/// asks, and so does the "Sidebar and column widths" reset.
+///
+/// parity: PROP-041
+#[test]
+fn the_details_pane_width_persists_within_bounds_and_clears() {
+    let root = temporary_folder();
+    let mut store = Settings::open(root.path());
+    assert_eq!(store.snapshot().preferences.details_pane_width, None);
+    for value in [json!(179), json!(1601), json!("400"), json!(true)] {
+        save_preferences(&mut store, &json!({"detailsPaneWidth": value}));
+        assert_eq!(store.snapshot().preferences.details_pane_width, None, "{value}");
+    }
+    for (value, kept) in [(json!(180), 180), (json!(1600), 1600), (json!(400.4), 400)] {
+        save_preferences(&mut store, &json!({"detailsPaneWidth": value}));
+        assert_eq!(
+            Settings::open(root.path())
+                .snapshot()
+                .preferences
+                .details_pane_width,
+            Some(kept),
+            "{value}"
+        );
+    }
+    // A value out of range leaves the kept one alone; null clears it.
+    save_preferences(&mut store, &json!({"detailsPaneWidth": 9000}));
+    assert_eq!(store.snapshot().preferences.details_pane_width, Some(400));
+    save_preferences(&mut store, &json!({"detailsPaneWidth": null}));
+    assert_eq!(
+        Settings::open(root.path())
+            .snapshot()
+            .preferences
+            .details_pane_width,
+        None
+    );
+    // The layout reset clears it with the sidebar and column widths.
+    save_preferences(&mut store, &json!({"detailsPaneWidth": 500}));
+    let mut reset = PreferencesUpdate::default();
+    reset.reset_layout(210.0);
+    assert_eq!(reset.details_pane_width, Some(None));
+    let mut preferences = store.snapshot().preferences;
+    assert_eq!(preferences.details_pane_width, Some(500));
+    preferences.apply(&reset);
+    assert_eq!(preferences.details_pane_width, None);
 }

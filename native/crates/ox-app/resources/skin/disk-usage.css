@@ -1,0 +1,71 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Analyze disk usage (src/disk_usage/window.rs): a window of its own with a
+   title bar like a Properties window's, a bar of Up, the breadcrumb, the
+   total, Rescan and Cancel, then the list beside the treemap. The treemap's
+   colours are read from the hidden .treemap-swatch widgets of
+   src/disk_usage/treemap_view.rs, one per kind of item. */
+
+window.ox.ox-disk-usage { background-color: @ox_bg; color: @ox_text; }
+window.ox.ox-disk-usage.csd {
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px @ox_flyout_stroke, 0 8px 24px @ox_shadow_key;
+}
+.disk-usage-titlebar { min-height: 32px; background-color: @ox_chrome; }
+window.ox.ox-disk-usage:backdrop .disk-usage-titlebar { color: @ox_text_tertiary; }
+.disk-usage-title-art { margin: 0 8px 0 10px; }
+.disk-usage-title { margin-right: 8px; }
+.disk-usage-titlebar button.caption { min-width: 46px; min-height: 32px; }
+
+.disk-usage-bar {
+  padding: 6px 12px;
+  background-color: @ox_chrome;
+  border-bottom: 1px solid @ox_border;
+}
+.disk-usage-bar button.disk-usage-up,
+.disk-usage-bar button.disk-usage-crumb,
+.disk-usage-bar button.disk-usage-command {
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+.disk-usage-bar button.disk-usage-up:hover,
+.disk-usage-bar button.disk-usage-crumb:hover,
+.disk-usage-bar button.disk-usage-command:hover { background-color: @ox_hover; }
+.disk-usage-bar button.disk-usage-up:active,
+.disk-usage-bar button.disk-usage-crumb:active,
+.disk-usage-bar button.disk-usage-command:active { background-color: @ox_pressed; }
+.disk-usage-bar button.disk-usage-up:disabled { color: @ox_text_disabled; }
+.disk-usage-bar button.disk-usage-crumb.current { font-weight: 600; }
+.disk-usage-chevron { color: @ox_muted; margin: 0 2px; }
+.disk-usage-total { font-weight: 600; }
+.disk-usage-status { color: @ox_muted; font-size: 0.9em; }
+
+.disk-usage-list-scroller { background-color: @ox_bg; }
+columnview.disk-usage-list { background-color: @ox_bg; }
+columnview.disk-usage-list > listview > row { min-height: 28px; }
+columnview.disk-usage-list > listview > row:hover { background-color: @ox_item_hover; }
+columnview.disk-usage-list > listview > row:selected { background-color: @ox_item_selected; color: @ox_text; }
+.disk-usage-cell { padding: 0 4px; }
+levelbar.disk-usage-share > trough { min-height: 8px; border-radius: 2px; background-color: @ox_capacity_track; }
+levelbar.disk-usage-share > trough > block.filled { border-radius: 2px; background-color: @ox_capacity_used; }
+levelbar.disk-usage-share > trough > block.empty { background: none; }
+
+treemap.disk-usage-treemap {
+  margin: 8px;
+  background-color: @ox_treemap_edge;
+}
+treemap .treemap-name { color: @ox_text; font-size: 0.85em; }
+.treemap-swatch.folder { color: @ox_treemap_folder; }
+.treemap-swatch.image { color: @ox_treemap_image; }
+.treemap-swatch.video { color: @ox_treemap_video; }
+.treemap-swatch.audio { color: @ox_treemap_audio; }
+.treemap-swatch.document { color: @ox_treemap_document; }
+.treemap-swatch.archive { color: @ox_treemap_archive; }
+.treemap-swatch.code { color: @ox_treemap_code; }
+.treemap-swatch.other { color: @ox_treemap_other; }
+.treemap-swatch.edge { color: @ox_treemap_edge; }
+.treemap-swatch.hover { color: @ox_accent; }
+.treemap-swatch.selected { color: @ox_text; }

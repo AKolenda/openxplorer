@@ -80,7 +80,8 @@ impl DetailsPanel {
             .activate_on_single_click(false)
             .css_classes(["details-rows"])
             .build();
-        rows.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::gettext(
+        rows.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::pgettext(
+            "properties tab",
             "Details",
         ))]);
         let scroller = gtk::ScrolledWindow::builder()

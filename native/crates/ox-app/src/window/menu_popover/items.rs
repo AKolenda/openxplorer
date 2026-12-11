@@ -147,6 +147,9 @@ pub(in crate::window) struct MenuItem {
     /// chose that folder; off where the action's picture is another row's,
     /// as on a file's Open.
     pub action_picture: bool,
+    /// A colour tag's dot, drawn by CSS in the glyph's place, as the item
+    /// menu's Tags draws each colour.
+    pub swatch: Option<ox_core::tags::TagColour>,
 }
 
 /// How a menu item's glyph is drawn: as the bundled file draws it, or
@@ -180,6 +183,7 @@ impl MenuItem {
             access_key_at: None,
             legacy_glyph: false,
             action_picture: true,
+            swatch: None,
         }
     }
 

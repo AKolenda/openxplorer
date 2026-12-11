@@ -163,6 +163,9 @@ impl Zip64EndOfDirectory {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct CentralHeader {
     pub(super) signature: u32,
+    /// The version and host system that made the member: the host (the
+    /// high byte) says how its external attributes are to be read.
+    pub(super) version_made_by: u16,
     /// The ZIP version needed to extract, times ten (6.3 is 63).
     pub(super) version_needed: u8,
     pub(super) flags: u16,
@@ -193,7 +196,7 @@ impl CentralHeader {
     /// Reads the fields in order; `None` when too few bytes are left.
     fn read(fields: &mut Fields<'_>) -> Option<Self> {
         let signature = fields.u32()?;
-        let _version_made_by = fields.u16()?;
+        let version_made_by = fields.u16()?;
         let version_needed = fields.u8()?;
         let _reserved = fields.u8()?;
         let flags = fields.u16()?;
@@ -209,6 +212,7 @@ impl CentralHeader {
         let _disk_and_internal_attributes = fields.u32()?;
         Some(Self {
             signature,
+            version_made_by,
             version_needed,
             flags,
             method,

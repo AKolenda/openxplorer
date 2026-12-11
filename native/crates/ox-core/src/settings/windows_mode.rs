@@ -27,6 +27,7 @@ use serde_json::{Map, Value};
 
 use super::choices::{ColumnHeaderStyle, ContextMenu, StripPosition, Theme, ZipOpening};
 use super::preferences::{Preferences, PreferencesUpdate};
+use crate::transfer::CopyVerify;
 
 /// The key `settings.json` stores the earlier values under.
 pub const STORED_KEY: &str = "behaveLikeWindows";
@@ -108,9 +109,11 @@ macro_rules! like_windows {
 #[rustfmt::skip]
 pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("homeQuickAccess", home_quick_access, true, "Open Quick access on Home"),
+    like_windows!("askToMakeDefault", ask_to_make_default, false, "Ask to make OpenXplorer the default file explorer"),
     like_windows!("doubleClickDuplicatesTab", double_click_duplicates_tab, false, "Double-click a tab to duplicate it"),
     like_windows!("offerSplitView", offer_split_view, false, "Offer split view"),
     like_windows!("beginInSplitView", begin_in_split_view, false, "Open new windows in split view"),
+    like_windows!("namedTabSessions", named_tab_sessions, false, "Named tab sessions"),
     like_windows!("fixedPropertiesSize", fixed_properties_size, true, "Keep Properties windows a fixed size (like Windows)"),
     like_windows!("editableLocation", editable_location, false, "Type addresses instead of breadcrumbs in new windows"),
     like_windows!("theme", theme, Theme::System, "Theme"),
@@ -127,6 +130,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("moreTabMenuItems", more_tab_menu_items, false, "Show more items in the tab menu"),
     like_windows!("ownMenuCommands", own_menu_commands, false, "Show OpenXplorer's own commands in menus"),
     like_windows!("selectMatchingInMoreMenu", select_matching_in_more_menu, false, "Show Select items matching… in the … menu"),
+    like_windows!("diskUsageAnalyzer", disk_usage_analyzer, false, "Show Analyze disk usage in menus"),
     like_windows!("confirmFinishedActions", confirm_finished_actions, false, "Confirm finished actions with a short message"),
     like_windows!("markPreviousVersions", mark_previous_versions, false, "Mark tabs that show a previous version"),
     like_windows!("showSettingsButton", show_settings_button, false, "Show the Settings button in the command bar"),
@@ -140,16 +144,24 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("nameColumnWindowsWidth", name_column_windows_width, true, "Name column starts at Windows' width (256 px)"),
     like_windows!("detailsPaneOptionsMenu", details_pane_options_menu, false, "Details pane options menu"),
     like_windows!("lockEmblems", lock_emblems, false, "Mark items you can't change with a lock"),
+    like_windows!("showGitStatus", show_git_status, false, "Show Git status and branch in repositories"),
     like_windows!("systemWindowDecorations", system_window_decorations, false, "Use system window decorations"),
     like_windows!("absoluteDates", absolute_dates, true, "Relative dates (Today, Yesterday)"),
     like_windows!("allowLinuxNameCharacters", allow_linux_name_characters, false, "Allow Linux file name characters when renaming"),
+    like_windows!("advancedBulkRename", advanced_bulk_rename, false, "Offer Bulk Rename for multiple selected items"),
     like_windows!("expandableFolders", expandable_folders, false, "Expandable folders in Details"),
     like_windows!("recycleReplacedFiles", recycle_replaced_files, false, "When replacing a file, move the old one to the Recycle Bin"),
+    like_windows!("copyVerify", copy_verify, CopyVerify::Off, "Verify copied files"),
+    like_windows!("copySpeedLimitMib", copy_speed_limit_mib, 0_u32, "Copy speed limit"),
     like_windows!("deleteRemovablePermanently", delete_removable_permanently, true, "Delete files on removable drives permanently (like Windows)"),
     like_windows!("restoreOverOriginal", restore_over_original, true, "Restore over the original (Windows)"),
+    like_windows!("fileOrganizer", file_organizer, false, "File organizer rules"),
     like_windows!("pastePicturesAsFiles", paste_pictures_as_files, false, "Paste pictures as new files"),
     like_windows!("copyPathsAsText", copy_paths_as_text, false, "Also copy paths as text"),
+    like_windows!("colourTags", colour_tags, false, "Colour tags"),
     like_windows!("extraKeyboardShortcuts", extra_keyboard_shortcuts, false, "Keep OpenXplorer's extra keyboard shortcuts"),
+    like_windows!("commandPalette", command_palette, false, "Command palette"),
+    like_windows!("useCustomShortcuts", use_custom_shortcuts, false, "Use custom keyboard shortcuts"),
     like_windows!("viewOptions.countFolderItems", view_options.count_folder_items, false, "Show the number of items in folders"),
     like_windows!("browseArchives", browse_archives, true, "Open archives as folders"),
     like_windows!("zipOpening", zip_opening, ZipOpening::Folder, "Double-clicking a ZIP"),
@@ -435,6 +447,82 @@ mod tests {
         assert_eq!(windows_mode(&off), WindowsMode::Off);
     }
 
+    /// On stops checking copies and lifts the copy speed limit, as
+    /// Windows copies; off brings back the user's check and limit.
+    #[test]
+    fn on_copies_as_windows_does_and_off_brings_back_the_checks_and_limit() {
+        let mut mine = with(&Preferences::default(), "copyVerify", &json!("full"));
+        mine = with(&mine, "copySpeedLimitMib", &json!(50));
+        assert_eq!(
+            (mine.copy_verify, mine.copy_speed_limit_mib),
+            (CopyVerify::Full, 50)
+        );
+
+        let on = after(&mine, &turn_on(&mine));
+        assert_eq!((on.copy_verify, on.copy_speed_limit_mib), (CopyVerify::Off, 0));
+        assert_eq!(windows_mode(&on), WindowsMode::On);
+
+        let off = after(&on, &turn_off(&on));
+        assert_eq!(
+            (off.copy_verify, off.copy_speed_limit_mib),
+            (CopyVerify::Full, 50)
+        );
+    }
+
+    /// Space's quick preview is an everyday convenience the owner keeps in
+    /// Pure Windows mode (`native/docs/ui-spec.md` §1.2, rule 2): it is
+    /// no line of the registry, so turning the mode on leaves it on, and
+    /// turning it off leaves the user's own choice.
+    #[test]
+    fn pure_windows_mode_keeps_space_quick_preview() {
+        assert!(WINDOWS_SETTINGS
+            .iter()
+            .all(|setting| setting.key != "spaceQuickPreview"));
+        let mine = Preferences::default();
+        assert!(mine.space_quick_preview, "on by default");
+        let on = after(&mine, &turn_on(&mine));
+        assert!(on.space_quick_preview, "Pure Windows mode keeps it on");
+        assert_eq!(windows_mode(&on), WindowsMode::On);
+
+        let chosen_off = with(&on, "spaceQuickPreview", &json!(false));
+        assert_eq!(
+            windows_mode(&chosen_off),
+            WindowsMode::On,
+            "not a Windows setting"
+        );
+        let off = after(&chosen_off, &turn_off(&chosen_off));
+        assert!(!off.space_quick_preview, "the user's own choice stays");
+    }
+
+    /// Custom keyboard shortcuts are no line of the registry, as an object
+    /// cannot be remembered; their switch is. Pure Windows mode turns the
+    /// switch off and keeps the keys, and off again they work again.
+    #[test]
+    fn pure_windows_mode_suspends_custom_shortcuts_and_keeps_them() {
+        assert!(WINDOWS_SETTINGS
+            .iter()
+            .all(|setting| setting.key != "customShortcuts"));
+        let mut mine = Preferences::default();
+        assert!(mine.use_custom_shortcuts, "on by default");
+        mine.apply(
+            &PreferencesUpdate::from_json(&json!({
+                "customShortcuts": {"win.refresh": ["<Control>F12"], "win.help": []}
+            }))
+            .unwrap(),
+        );
+        let keys = mine.custom_shortcuts.clone();
+        assert_eq!(keys.len(), 2);
+
+        let on = after(&mine, &turn_on(&mine));
+        assert!(!on.use_custom_shortcuts, "Windows has only its own keys");
+        assert_eq!(on.custom_shortcuts, keys, "the custom keys are kept");
+        assert_eq!(windows_mode(&on), WindowsMode::On);
+
+        let off = after(&on, &turn_off(&on));
+        assert!(off.use_custom_shortcuts, "they work again");
+        assert_eq!(off.custom_shortcuts, keys);
+    }
+
     /// Off → on → one setting changed on its own row → the switch reads
     /// Custom, not off; off then restores what came before the switch,
     /// that setting too.
@@ -516,5 +604,25 @@ mod tests {
             "a value of the wrong type is not put back"
         );
         assert_eq!(windows_mode(&off), WindowsMode::Off);
+    }
+
+    /// Pure Windows mode turned on before "Ask to make `OpenXplorer` the
+    /// default file explorer" existed reads as having set it: off, with on
+    /// remembered, so the row shows off and turning the mode off turns
+    /// asking back on. Turned on since, the stored
+    /// value stands.
+    #[test]
+    fn the_mode_from_before_the_prompt_setting_turns_asking_off() {
+        let file = json!({STORED_KEY: {"homeQuickAccess": false}, "homeQuickAccess": true});
+        let mut preferences = Preferences::default();
+        preferences.apply(&PreferencesUpdate::from_json(&file).unwrap());
+        assert!(!preferences.ask_to_make_default, "its Windows value");
+        let off = after(&preferences, &turn_off(&preferences));
+        assert!(off.ask_to_make_default, "asking comes back with the mode off");
+
+        let since = json!({STORED_KEY: {"askToMakeDefault": true}});
+        let mut preferences = Preferences::default();
+        preferences.apply(&PreferencesUpdate::from_json(&since).unwrap());
+        assert!(preferences.ask_to_make_default, "turned back on on its row");
     }
 }

@@ -39,9 +39,9 @@
 //! | `tar_writer` | The `.tar.xz` format: ustar headers in an XZ stream |
 //! | `seven_zip_writer` | The `.7z` format: LZMA2 streams and the 7z headers (`sevenz-rust2`) |
 
-mod seven_zip_writer;
-mod tar_writer;
-mod zip_writer;
+pub(super) mod seven_zip_writer;
+pub(super) mod tar_writer;
+pub(super) mod zip_writer;
 
 use std::ffi::OsStr;
 use std::fmt;
@@ -134,25 +134,25 @@ pub enum LeftOutReason {
 
 /// One entry of the new ZIP.
 #[derive(Debug, Clone)]
-struct PlannedEntry {
+pub(super) struct PlannedEntry {
     /// The item to read; `None` for a folder.
-    source: Option<gio::File>,
+    pub(super) source: Option<gio::File>,
     /// The entry's name: `Photos/`, `Photos/a.jpg`.
-    name: String,
+    pub(super) name: String,
     /// When the item was last modified, in seconds since the Unix epoch.
-    modified: Option<u64>,
+    pub(super) modified: Option<u64>,
     /// The file's size, for progress.
-    size: u64,
+    pub(super) size: u64,
     /// The item's `rwx` bits, which a TAR keeps; a ZIP gets fixed ones.
-    mode: Option<u32>,
+    pub(super) mode: Option<u32>,
 }
 
 /// Everything a compression will write.
 #[derive(Debug, Default)]
-struct CompressionPlan {
-    entries: Vec<PlannedEntry>,
-    left_out: Vec<LeftOutItem>,
-    total_bytes: u64,
+pub(super) struct CompressionPlan {
+    pub(super) entries: Vec<PlannedEntry>,
+    pub(super) left_out: Vec<LeftOutItem>,
+    pub(super) total_bytes: u64,
 }
 
 impl CompressionPlan {
@@ -256,7 +256,10 @@ impl ZipCompressor {
         let destination_uri = normalise(&request.destination_uri)?;
         let name = validate_name(&request.archive_name)?.to_owned();
         let destination = self.prepare_destination(&destination_uri, &name, cancel)?;
-        self.report(format!("Preparing {name}…"), 0.0);
+        self.report(
+            crate::i18n::format_message("Preparing {name}…", &[("name", &name)]),
+            0.0,
+        );
         let mut plan = plan(&request.uris, cancel)?;
         if is_local(destination.archive.as_ref()) {
             self.compress_in_place(&plan, destination.archive.as_ref(), &name, cancel)?;
@@ -267,7 +270,10 @@ impl ZipCompressor {
             files_total: plan.file_count(),
             ..JobProgress::default()
         };
-        (self.emit)(finished.finished_report(format!("Compressed {name}")));
+        (self.emit)(finished.finished_report(crate::i18n::format_message(
+            "Compressed {name}",
+            &[("name", &name)],
+        )));
         Ok(CreatedArchive {
             uri: destination.archive.uri(),
             name,
@@ -412,11 +418,13 @@ impl ZipCompressor {
         };
         for (index, entry) in plan.entries.iter().enumerate() {
             cancel.check()?;
-            let label = format!(
-                "Compressing {} ({}/{})",
-                entry.name,
-                index + 1,
-                plan.entries.len()
+            let label = crate::i18n::format_message(
+                "Compressing {name} ({number}/{count})",
+                &[
+                    ("name", &entry.name),
+                    ("number", &(index + 1).to_string()),
+                    ("count", &plan.entries.len().to_string()),
+                ],
             );
             let Some(source) = &entry.source else {
                 self.report(label, fraction(job.bytes_done, plan.total_bytes));
@@ -470,7 +478,7 @@ impl ZipCompressor {
 }
 
 /// Opens a planned source, which may have changed since the tree was read.
-fn open_source(source: &gio::File, cancel: &Cancellation) -> Result<Box<dyn Read>, ArchiveError> {
+pub(super) fn open_source(source: &gio::File, cancel: &Cancellation) -> Result<Box<dyn Read>, ArchiveError> {
     cancel.check()?;
     if source.uri_scheme().as_deref() == Some("file") {
         if let Some(path) = source.path() {
@@ -503,7 +511,7 @@ fn open_source(source: &gio::File, cancel: &Cancellation) -> Result<Box<dyn Read
 
 /// `done` of `total`, between 0 and 1.
 #[expect(clippy::cast_precision_loss, reason = "a progress bar needs no exact bytes")]
-fn fraction(done: u64, total: u64) -> f64 {
+pub(super) fn fraction(done: u64, total: u64) -> f64 {
     if total == 0 {
         return 0.0;
     }
@@ -511,7 +519,7 @@ fn fraction(done: u64, total: u64) -> f64 {
 }
 
 /// Every entry the items at `uris` give, folders before their contents.
-fn plan(uris: &[String], cancel: &Cancellation) -> Result<CompressionPlan, ArchiveError> {
+pub(super) fn plan(uris: &[String], cancel: &Cancellation) -> Result<CompressionPlan, ArchiveError> {
     let mut plan = CompressionPlan::default();
     let mut top_names: Vec<String> = Vec::new();
     for uri in uris {

@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Starts OpenXplorer from its AppImage; native/tools/build_appimage.py fills
+# in the command. The program finds the libraries bundled in the image
+# through its RUNPATH, so LD_LIBRARY_PATH stays as it was and the programs
+# the app opens files with run on the host's own libraries. The image's
+# data folder comes last in XDG_DATA_DIRS: the host's icons, settings
+# schemas and applications come first, and the app's translations, icon
+# and GTK settings schemas are used only where the host has none.
+set -eu
+here=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+export XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:$here/usr/share"
+exec "$here/usr/bin/@COMMAND@" "$@"

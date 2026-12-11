@@ -106,6 +106,7 @@ mod tests {
             header_offset,
             data_limit: 0,
             external_attributes: 0,
+            version_made_by: 0,
             modified: DosDateTime { date: 0, time: 0 },
         }
     }

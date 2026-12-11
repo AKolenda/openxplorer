@@ -73,7 +73,7 @@ pub(crate) use launch_shortcut_service::ShortcutStatus;
 pub(crate) use mime_backend::MimeBackend;
 pub(crate) use open_with_dialog::{Launcher, OpenWithDialog, OpenWithSubject};
 use shortcut_backend::ShortcutBackend;
-pub(crate) use status::{DefaultsReport, IntegrationStatus};
+pub(crate) use status::{DefaultPromptStatus, DefaultsReport, IntegrationStatus};
 pub(crate) use terminal::{open_terminal, terminal_icon};
 pub(crate) use tools::{installed_application, system_information, Tool};
 pub(crate) use type_associations::{

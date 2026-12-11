@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Appearance: the theme, the text size and font, the compact view, the
-//! Details view's column header style, the navigation pane's arrows, the
-//! app's extra navigation pane rows and tab menu items, the right-click
-//! menu, the pane widths and the icons of kinds of item
+//! Appearance: the theme, the text size and font, the window's frame and
+//! density, the navigation pane's arrows and extra rows, the Details
+//! view's columns, the pane widths and the icons of kinds of item
 //! ([`super::file_icons`], LOOK-029), including icons from Windows icon
-//! files the user chooses (LOOK-030).
+//! files the user chooses (LOOK-030). The right-click menu, the other
+//! menus' extra items and the keys are on Menus & shortcuts
+//! ([`super::menus_shortcuts`]).
 //!
-//! Ports the "Appearance & layout" section of `renderSettingsPage`,
-//! `textSizeControls` and `menuPreferenceControls` in
-//! `v2.0.0:desktop/ui/app.js` (SET-005). The theme is chosen from three preview
+//! Ports the "Appearance & layout" section of `renderSettingsPage` and
+//! `textSizeControls` in `v2.0.0:desktop/ui/app.js` (SET-005). The theme is chosen from three preview
 //! cards, as in the settings mockup. Each card's radio button, one group
 //! of three, runs the window's `win.theme` action, as the Appearance menu
 //! does, so every window changes at once; screen readers hear one choice
@@ -17,7 +17,7 @@
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
-use ox_core::settings::{ColumnHeaderStyle, ContextMenu, PreferencesUpdate, StripPosition, Theme};
+use ox_core::settings::{ColumnHeaderStyle, PreferencesUpdate, Theme};
 
 use super::bindings::{position_u32, Choice, PreferenceBinding};
 use super::choice_list::ChoiceButton;
@@ -85,70 +85,6 @@ const LANGUAGE: RowText = RowText {
                   desktop's language or region settings, then start OpenXplorer again.",
     keywords: "language languages translation translations locale localization interface display \
                chinese english region",
-};
-
-const RIGHT_CLICK_MENU: RowText = RowText {
-    title: "Right-click menu",
-    description: "Windows 10 is compact and shows familiar text commands.",
-    keywords: "context menu style windows 10 11 classic compact",
-};
-
-const MENU_BUTTONS: RowText = RowText {
-    title: "Buttons in the right-click menu",
-    description: "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. \
-                  Near the pointer puts them at the top of a menu that opens downward and at the \
-                  bottom of one that opens upward, as Windows does.",
-    keywords: "context menu right-click strip buttons icons cut copy rename share delete paste top \
-               bottom pointer position windows 11 compact",
-};
-
-const SHIFT_F10_CLASSIC: RowText = RowText {
-    title: "Shift+F10 opens the classic menu",
-    description: "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same menu \
-                  as a right-click and the Menu key, as in Windows 11.",
-    keywords: "shift f10 keyboard key context menu right-click classic windows 10 11 compact \
-               show more options",
-};
-
-const OWN_MENU_COMMANDS: RowText = RowText {
-    title: "Show OpenXplorer's own commands in menus",
-    description: "Adds commands Windows doesn't have to the right-click menus and See more (…), such as \
-                  Duplicate, Extract here, Calculate folder size, Cache this folder for search, Safely \
-                  remove and Select items matching…. Off, the menus list only Windows 11's commands. \
-                  Their keyboard shortcuts still work.",
-    keywords: "context menu right-click see more extra own commands duplicate extract here compare \
-               show target calculate folder size cache search sign out safely remove disks select \
-               items matching rename items windows",
-};
-
-const SERVICE_ACTIONS: RowText = RowText {
-    title: "Service actions",
-    description: "Choose which installed programs and scripts the right-click menu offers under \
-                  Service actions, or add your own. The classic menu's Configure service actions… \
-                  opens the same list.",
-    keywords: "service actions service menus scripts nautilus kde programs commands \
-               configure enable trust add action right-click context menu",
-};
-
-const F6_LIKE_WINDOWS: RowText = RowText {
-    title: "F6 moves like Windows",
-    description: "When on, F6 moves only between the tabs, the navigation pane, the file list, the \
-                  Details pane and the status bar, as in Windows 11, and Tab reaches the address bar, \
-                  search box and command bar. When off, F6 visits those three too.",
-    keywords: "f6 shift+f6 keyboard focus panes regions cycle windows 11 address bar search box \
-               command bar tab",
-};
-
-const EXTRA_KEYBOARD_SHORTCUTS: RowText = RowText {
-    title: "Keep OpenXplorer's extra keyboard shortcuts",
-    description: "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pane, Alt+1 to \
-                  Alt+9 for tabs and Ctrl+Shift+T for the last closed tab, and a middle-click on the \
-                  address bar to go to the selected text. Off: they do nothing, as in Windows. Ctrl+, \
-                  always opens Settings.",
-    keywords: "extra keyboard shortcuts keys hotkeys ctrl+q quit f7 f9 folder tree navigation pane \
-               shift+f4 terminal ctrl+shift+f search tool ctrl+shift+t closed tab alt+1 alt+0 ctrl+[ \
-               ctrl+] next previous tab ctrl+alt+c copy path ctrl+alt+n new folder ctrl+? ctrl+h \
-               hidden middle-click address bar windows",
 };
 
 const HIDE_EXPAND_ARROWS: RowText = RowText {
@@ -237,13 +173,6 @@ const DRIVE_LETTERS: RowText = RowText {
                map network drive label",
 };
 
-const MORE_TAB_MENU_ITEMS: RowText = RowText {
-    title: "Show more items in the tab menu",
-    description: "Adds Move tab to new window, Move tab to window… and Open windows… to the menu you \
-                  get when you right-click a tab. Off, the tab menu looks like Windows 11's.",
-    keywords: "tab menu right-click move tab new window open windows extra more items windows",
-};
-
 const CONFIRM_FINISHED_ACTIONS: RowText = RowText {
     title: "Confirm finished actions with a short message",
     description: "Says that an action worked in a short message at the bottom of the window, such \
@@ -251,40 +180,6 @@ const CONFIRM_FINISHED_ACTIONS: RowText = RowText {
                   Messages about something that could not be done always show.",
     keywords: "toast message notification confirm done success copied opened saved feedback quiet \
                windows",
-};
-
-const FOLDER_TREE_AND_TERMINAL_IN_VIEW_MENU: RowText = RowText {
-    title: "Show Folder tree and Terminal in the View menu",
-    description: "The View menu lists Folder tree, a tree of folders under the navigation pane, \
-                  and Terminal, which opens a terminal in the folder shown. Off: it lists neither, \
-                  as in Windows.",
-    keywords: "view menu folder tree terminal console panel items extra more windows",
-};
-
-const MORE_SORT_AND_COLUMN_ITEMS: RowText = RowText {
-    title: "Show more items in the Sort and column menus",
-    description: "Sort lists Folders first, and Permissions and User group under More; the menu \
-                  you get when you right-click the column titles lists File extension, Owner and \
-                  Permissions. Off: these menus look like Windows 11's, folders always come first, \
-                  and those columns are under More... while hidden.",
-    keywords: "sort menu folders first more permissions user group owner column titles header \
-               details columns extra items windows",
-};
-
-const LINUX_FILE_MANAGER_COMMANDS: RowText = RowText {
-    title: "Commands from other Linux file managers",
-    description: "Adds New folder with selection (Ctrl+Alt+N), as in GNOME Files, to the classic \
-                  right-click menu, and Add action…, as in Thunar, to the Service actions dialog. \
-                  Off, neither is offered, as in Windows 11.",
-    keywords: "new folder with selection ctrl alt n nautilus gnome files thunar custom actions add \
-               action service actions extra more commands linux",
-};
-
-const SELECT_MATCHING_IN_MORE_MENU: RowText = RowText {
-    title: "Show Select items matching… in the … menu",
-    description: "Adds Select items matching…, which selects the items whose names match a pattern, \
-                  to the command bar's … menu. Off, the … menu looks like Windows 11's.",
-    keywords: "select items matching pattern wildcard more options menu command bar windows",
 };
 
 const ANIMATE_MENUS: RowText = RowText {
@@ -363,18 +258,6 @@ const PANE_WIDTHS: RowText = RowText {
     keywords: "reset layout widths sidebar resize columns",
 };
 
-/// The right-click menu styles, as `menuPreferenceControls` offers them.
-const MENU_STYLES: [Choice<ContextMenu>; 2] = [
-    Choice {
-        value: ContextMenu::Win10,
-        label: crate::i18n::message_id("Windows 10 · Classic"),
-    },
-    Choice {
-        value: ContextMenu::Win11,
-        label: crate::i18n::message_id("Windows 11 · Compact actions (default)"),
-    },
-];
-
 /// The column header styles, the app's own first, as the default.
 const HEADER_STYLES: [Choice<ColumnHeaderStyle>; 2] = [
     Choice {
@@ -384,23 +267,6 @@ const HEADER_STYLES: [Choice<ColumnHeaderStyle>; 2] = [
     Choice {
         value: ColumnHeaderStyle::Windows,
         label: crate::i18n::message_id("Windows"),
-    },
-];
-
-/// Where the compact menu's buttons go, the pointer's side first, as
-/// Windows 11 draws them.
-const STRIP_POSITIONS: [Choice<StripPosition>; 3] = [
-    Choice {
-        value: StripPosition::Pointer,
-        label: crate::i18n::message_id("Near the pointer (default)"),
-    },
-    Choice {
-        value: StripPosition::Top,
-        label: crate::i18n::message_id("Always at the top"),
-    },
-    Choice {
-        value: StripPosition::Bottom,
-        label: crate::i18n::message_id("Always at the bottom"),
     },
 ];
 
@@ -438,18 +304,22 @@ pub(super) fn build(page: &SettingsPage) -> SettingsSection {
     let category = Category::Appearance;
     let appearance = SettingsSection::new(category.title(), category.lead(), PageKind::Category);
     appearance.append_group(&theme_group(page));
+    appearance.append_group(&window_group(page));
+    appearance.append_group(&navigation_pane_group(page));
+    appearance.append_group(&columns_group(page));
     appearance.append_group(&super::file_icons::group(page));
-    appearance.append_group(&layout_group(page));
     appearance
 }
 
-/// The theme, the text size and the font.
+/// The theme, the selection colors, the text size, the font and the
+/// language.
 fn theme_group(page: &SettingsPage) -> SettingsGroup {
-    let group = SettingsGroup::new(&ox_core::i18n::gettext("Theme"));
+    let group = SettingsGroup::new(&ox_core::i18n::gettext("Theme and text"));
     let row = SettingRow::new(THEME);
     row.add_control(&theme_cards(), ControlName::OwnLabel);
     row.set_roomy_layout(RowLayout::ControlsBelow);
     group.add_row(&row);
+    group.add_row(&neutral_selection_colors_row(page));
     let text_size = SettingRow::new(TEXT_SIZE);
     text_size.add_control(&text_size_choice(page), ControlName::RowTitle);
     group.add_row(&text_size);
@@ -475,78 +345,8 @@ fn theme_group(page: &SettingsPage) -> SettingsGroup {
     group.add_row(&in_view_menu);
     group.add_row(&desktop_font_row(page));
     group.add_row(&sharp_text_row(page));
-    group.add_row(&neutral_selection_colors_row(page));
     group.add_row(&language_row());
     group
-}
-
-/// Settings' "Show Select items matching… in the … menu" switch.
-fn select_matching_row(page: &SettingsPage) -> SettingRow {
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.select_matching_in_more_menu,
-        write: |on| PreferencesUpdate {
-            select_matching_in_more_menu: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    switch_row(page, SELECT_MATCHING_IN_MORE_MENU, binding)
-}
-
-/// A row of `text` with a switch for the preference `binding` reads and
-/// saves.
-fn switch_row(page: &SettingsPage, text: RowText, binding: PreferenceBinding<bool>) -> SettingRow {
-    let row = SettingRow::new(text);
-    row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
-    row
-}
-
-/// "Commands from other Linux file managers": off by default, as Windows
-/// 11 has neither command; each window reads it when a menu or the
-/// Service actions dialog opens.
-fn linux_commands_row(page: &SettingsPage) -> SettingRow {
-    let row = SettingRow::new(LINUX_FILE_MANAGER_COMMANDS);
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.linux_file_manager_commands,
-        write: |on| PreferencesUpdate {
-            linux_file_manager_commands: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
-    row
-}
-
-/// "Show Folder tree and Terminal in the View menu" and "Show more items
-/// in the Sort and column menus": the app's own items beyond Windows 11's
-/// View, Sort and column titles' menus.
-fn menu_items_rows(page: &SettingsPage) -> [SettingRow; 2] {
-    let rows = [
-        (
-            FOLDER_TREE_AND_TERMINAL_IN_VIEW_MENU,
-            PreferenceBinding {
-                read: |preferences| preferences.folder_tree_and_terminal_in_view_menu,
-                write: |on| PreferencesUpdate {
-                    folder_tree_and_terminal_in_view_menu: Some(on),
-                    ..PreferencesUpdate::default()
-                },
-            },
-        ),
-        (
-            MORE_SORT_AND_COLUMN_ITEMS,
-            PreferenceBinding {
-                read: |preferences| preferences.more_sort_and_column_items,
-                write: |on| PreferencesUpdate {
-                    more_sort_and_column_items: Some(on),
-                    ..PreferencesUpdate::default()
-                },
-            },
-        ),
-    ];
-    rows.map(|(text, binding)| {
-        let row = SettingRow::new(text);
-        row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
-        row
-    })
 }
 
 /// "Language": the desktop's language, which the app follows, under the
@@ -723,8 +523,8 @@ pub(super) fn icon_files_rows(page: &SettingsPage) -> [SettingRow; 4] {
     [
         use_files,
         chosen_icon_files_row(page),
-        symbol_font_row(page),
         explorer_icons_row(page),
+        symbol_font_row(page),
     ]
 }
 
@@ -1055,43 +855,6 @@ fn choose_icon_files(page: &SettingsPage) {
     );
 }
 
-/// "Right-click menu": the menu's style.
-fn right_click_menu_row(page: &SettingsPage) -> SettingRow {
-    let menu = SettingRow::new(RIGHT_CLICK_MENU);
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.context_menu,
-        write: |style| PreferencesUpdate {
-            context_menu: Some(style),
-            ..PreferencesUpdate::default()
-        },
-    };
-    menu.add_control(
-        &page.preference_choice(&MENU_STYLES, binding),
-        ControlName::RowTitle,
-    );
-    // The folder views' context menus follow the choice when they open
-    // (CMD-008, src/window/context_menu.rs).
-    menu
-}
-
-/// "Buttons in the right-click menu": where the compact menu's strip sits.
-/// Every compact menu reads it when it opens (`src/window/menu_popover`).
-fn menu_buttons_row(page: &SettingsPage) -> SettingRow {
-    let row = SettingRow::new(MENU_BUTTONS);
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.strip_position,
-        write: |position| PreferencesUpdate {
-            strip_position: Some(position),
-            ..PreferencesUpdate::default()
-        },
-    };
-    row.add_control(
-        &page.preference_choice(&STRIP_POSITIONS, binding),
-        ControlName::RowTitle,
-    );
-    row
-}
-
 /// "Column header style": how the Details view draws its sorted column's
 /// title, which every window follows at once
 /// (`src/window/column_header_style.rs`).
@@ -1108,81 +871,6 @@ fn column_header_style_row(page: &SettingsPage) -> SettingRow {
         &page.preference_choice(&HEADER_STYLES, binding),
         ControlName::RowTitle,
     );
-    row
-}
-
-/// "Shift+F10 opens the classic menu": the switch saves the choice, which
-/// the keyboard menus read when Shift+F10 opens one
-/// (`src/window/context_menu.rs`).
-fn shift_f10_row(page: &SettingsPage) -> SettingRow {
-    let row = SettingRow::new(SHIFT_F10_CLASSIC);
-    let switch = page.preference_switch(PreferenceBinding {
-        read: |preferences| preferences.shift_f10_classic,
-        write: |on| PreferencesUpdate {
-            shift_f10_classic: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    });
-    row.add_control(&switch, ControlName::RowTitle);
-    row
-}
-
-/// The own-commands switch (`ownMenuCommands`): it saves the
-/// choice, which every right-click menu reads when it opens and "…" reads
-/// when it is drawn again (`src/window/context_menu.rs`,
-/// `src/window/place_menus.rs`).
-fn own_menu_commands_row(page: &SettingsPage) -> SettingRow {
-    let row = SettingRow::new(OWN_MENU_COMMANDS);
-    let switch = page.preference_switch(PreferenceBinding {
-        read: |preferences| preferences.own_menu_commands,
-        write: |on| PreferencesUpdate {
-            own_menu_commands: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    });
-    row.add_control(&switch, ControlName::RowTitle);
-    row
-}
-
-/// "Keep … extra keyboard shortcuts" (`extraKeyboardShortcuts`): the
-/// switch saves the choice, which the application gives to its keys
-/// (`src/window/extra_keys.rs`).
-fn extra_keyboard_shortcuts_row(page: &SettingsPage) -> SettingRow {
-    let row = SettingRow::new(EXTRA_KEYBOARD_SHORTCUTS);
-    let switch = page.preference_switch(PreferenceBinding {
-        read: |preferences| preferences.extra_keyboard_shortcuts,
-        write: |on| PreferencesUpdate {
-            extra_keyboard_shortcuts: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    });
-    row.add_control(&switch, ControlName::RowTitle);
-    row
-}
-
-/// "Service actions": Configure… opens the window's Service actions
-/// dialog (`src/window/service_actions.rs`), which the classic menu also
-/// opens while it lists the app's own commands.
-fn service_actions_row() -> SettingRow {
-    let row = SettingRow::new(SERVICE_ACTIONS);
-    let configure = parts::button_with_glyph(&ox_core::i18n::gettext("Configure…"), Icon::Settings);
-    WindowAction::ManageServiceActions.assign_to(&configure);
-    row.add_control(&configure, ControlName::OwnLabel);
-    row
-}
-
-/// "F6 moves like Windows": the switch saves the choice, which F6 reads
-/// each time it moves the keyboard (`src/window/focus_regions.rs`).
-fn f6_like_windows_row(page: &SettingsPage) -> SettingRow {
-    let row = SettingRow::new(F6_LIKE_WINDOWS);
-    let switch = page.preference_switch(PreferenceBinding {
-        read: |preferences| preferences.f6_like_windows,
-        write: |on| PreferencesUpdate {
-            f6_like_windows: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    });
-    row.add_control(&switch, ControlName::RowTitle);
     row
 }
 
@@ -1329,20 +1017,10 @@ fn confirm_finished_actions_row(page: &SettingsPage) -> SettingRow {
     confirm
 }
 
-/// The previous version marks, the Settings gear and the status bar's
-/// notes, each the app's own and off in Windows 11.
+/// The Settings gear, the status bar's notes and the previous version
+/// marks, each the app's own and off in Windows 11.
 fn add_window_extras_rows(page: &SettingsPage, group: &SettingsGroup) {
     let rows = [
-        (
-            PREVIOUS_VERSION_TABS,
-            PreferenceBinding {
-                read: |preferences| preferences.mark_previous_versions,
-                write: |on| PreferencesUpdate {
-                    mark_previous_versions: Some(on),
-                    ..PreferencesUpdate::default()
-                },
-            },
-        ),
         (
             SETTINGS_BUTTON,
             PreferenceBinding {
@@ -1359,6 +1037,16 @@ fn add_window_extras_rows(page: &SettingsPage, group: &SettingsGroup) {
                 read: |preferences| preferences.status_bar_notes,
                 write: |on| PreferencesUpdate {
                     status_bar_notes: Some(on),
+                    ..PreferencesUpdate::default()
+                },
+            },
+        ),
+        (
+            PREVIOUS_VERSION_TABS,
+            PreferenceBinding {
+                read: |preferences| preferences.mark_previous_versions,
+                write: |on| PreferencesUpdate {
+                    mark_previous_versions: Some(on),
                     ..PreferencesUpdate::default()
                 },
             },
@@ -1381,19 +1069,92 @@ fn animate_menus_row(page: &SettingsPage) -> SettingRow {
             ..PreferencesUpdate::default()
         },
     };
-    switch_row(page, ANIMATE_MENUS, binding)
+    page.switch_row(ANIMATE_MENUS, binding)
 }
 
-/// The compact view, the column header style and line, Name's width, the navigation pane's
-/// arrows, the app's extra navigation pane rows, the letters of mapped
-/// network folders, the Places button, the app's extra tab menu items, the
-/// View, Sort and column menus' extra items, the commands from other Linux
-/// file managers, the previous version marks, the Settings gear, the status
-/// bar's notes, the right-click menu, Shift+F10's menu and the pane widths.
-fn layout_group(page: &SettingsPage) -> SettingsGroup {
-    let group = SettingsGroup::new(&ox_core::i18n::gettext("Layout"));
+/// The window's frame and density, the menus' motion, the Settings gear,
+/// the status bar's notes, the previous version marks, the short messages
+/// and the pane widths.
+fn window_group(page: &SettingsPage) -> SettingsGroup {
+    let group = SettingsGroup::new(&ox_core::i18n::gettext("Window and layout"));
     group.add_row(&super::window_decorations::row(page));
     group.add_row(&super::files_folders::compact_view_row(page));
+    group.add_row(&animate_menus_row(page));
+    add_window_extras_rows(page, &group);
+    group.add_row(&confirm_finished_actions_row(page));
+    let row = SettingRow::new(PANE_WIDTHS);
+    let reset = parts::button_with_glyph(&ox_core::i18n::gettext("Reset"), Icon::ArrowClockwise);
+    WindowAction::ResetLayout.assign_to(&reset);
+    row.add_control(&reset, ControlName::OwnLabel);
+    group.add_row(&row);
+    group
+}
+
+/// The navigation pane's arrows, its extra rows and menus, the Places
+/// button that stands in for it, and the letters of mapped network
+/// folders.
+fn navigation_pane_group(page: &SettingsPage) -> SettingsGroup {
+    let group = SettingsGroup::new(&ox_core::i18n::gettext("Navigation pane"));
+    let rows = [
+        (
+            HIDE_EXPAND_ARROWS,
+            PreferenceBinding {
+                read: |preferences| preferences.hide_expand_arrows,
+                write: |hidden| PreferencesUpdate {
+                    hide_expand_arrows: Some(hidden),
+                    ..PreferencesUpdate::default()
+                },
+            },
+        ),
+        (
+            MORE_NAVIGATION_PANE_ITEMS,
+            PreferenceBinding {
+                read: |preferences| preferences.more_navigation_pane_items,
+                write: |on| PreferencesUpdate {
+                    more_navigation_pane_items: Some(on),
+                    ..PreferencesUpdate::default()
+                },
+            },
+        ),
+        // On by default, the owner's choice; off, as in Windows 11 (#273).
+        (
+            RECENT_FILES_IN_NAVIGATION_PANE,
+            PreferenceBinding {
+                read: |preferences| preferences.recent_files_in_navigation_pane,
+                write: |on| PreferencesUpdate {
+                    recent_files_in_navigation_pane: Some(on),
+                    ..PreferencesUpdate::default()
+                },
+            },
+        ),
+    ];
+    for (text, binding) in rows {
+        group.add_row(&page.switch_row(text, binding));
+    }
+    group.add_row(&navigation_pane_menu_items_row(page));
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.show_places_button,
+        write: |on| PreferencesUpdate {
+            show_places_button: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    group.add_row(&page.switch_row(PLACES_BUTTON, binding));
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.show_drive_letters,
+        write: |on| PreferencesUpdate {
+            show_drive_letters: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    group.add_row(&page.switch_row(DRIVE_LETTERS, binding));
+    group
+}
+
+/// How the Details view marks the sorted column, the line under the
+/// column titles and Name's width.
+fn columns_group(page: &SettingsPage) -> SettingsGroup {
+    let group = SettingsGroup::new(&ox_core::i18n::gettext("Columns"));
     group.add_row(&column_header_style_row(page));
     let binding = PreferenceBinding {
         read: |preferences| preferences.column_title_line,
@@ -1402,95 +1163,15 @@ fn layout_group(page: &SettingsPage) -> SettingsGroup {
             ..PreferencesUpdate::default()
         },
     };
-    group.add_row(&switch_row(page, COLUMN_TITLE_LINE, binding));
-    group.add_row(&animate_menus_row(page));
-    let name_width = SettingRow::new(NAME_COLUMN_WINDOWS_WIDTH);
-    let switch = page.preference_switch(PreferenceBinding {
+    group.add_row(&page.switch_row(COLUMN_TITLE_LINE, binding));
+    let binding = PreferenceBinding {
         read: |preferences| preferences.name_column_windows_width,
         write: |on| PreferencesUpdate {
             name_column_windows_width: Some(on),
             ..PreferencesUpdate::default()
         },
-    });
-    name_width.add_control(&switch, ControlName::RowTitle);
-    group.add_row(&name_width);
-    let arrows = SettingRow::new(HIDE_EXPAND_ARROWS);
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.hide_expand_arrows,
-        write: |hidden| PreferencesUpdate {
-            hide_expand_arrows: Some(hidden),
-            ..PreferencesUpdate::default()
-        },
     };
-    arrows.add_control(&page.preference_switch(binding), ControlName::RowTitle);
-    group.add_row(&arrows);
-    let pane_items = SettingRow::new(MORE_NAVIGATION_PANE_ITEMS);
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.more_navigation_pane_items,
-        write: |on| PreferencesUpdate {
-            more_navigation_pane_items: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    pane_items.add_control(&page.preference_switch(binding), ControlName::RowTitle);
-    group.add_row(&pane_items);
-    // On by default, the owner's choice; off, as in Windows 11 (#273).
-    let recent_files = SettingRow::new(RECENT_FILES_IN_NAVIGATION_PANE);
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.recent_files_in_navigation_pane,
-        write: |on| PreferencesUpdate {
-            recent_files_in_navigation_pane: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    recent_files.add_control(&page.preference_switch(binding), ControlName::RowTitle);
-    group.add_row(&recent_files);
-    group.add_row(&navigation_pane_menu_items_row(page));
-    let letters = SettingRow::new(DRIVE_LETTERS);
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.show_drive_letters,
-        write: |on| PreferencesUpdate {
-            show_drive_letters: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    letters.add_control(&page.preference_switch(binding), ControlName::RowTitle);
-    group.add_row(&letters);
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.show_places_button,
-        write: |on| PreferencesUpdate {
-            show_places_button: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    group.add_row(&switch_row(page, PLACES_BUTTON, binding));
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.more_tab_menu_items,
-        write: |on| PreferencesUpdate {
-            more_tab_menu_items: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    group.add_row(&switch_row(page, MORE_TAB_MENU_ITEMS, binding));
-    group.add_row(&select_matching_row(page));
-    group.add_row(&confirm_finished_actions_row(page));
-    add_window_extras_rows(page, &group);
-    for row in menu_items_rows(page) {
-        group.add_row(&row);
-    }
-    group.add_row(&linux_commands_row(page));
-    group.add_row(&right_click_menu_row(page));
-    group.add_row(&menu_buttons_row(page));
-    group.add_row(&shift_f10_row(page));
-    group.add_row(&own_menu_commands_row(page));
-    group.add_row(&service_actions_row());
-    group.add_row(&f6_like_windows_row(page));
-    group.add_row(&extra_keyboard_shortcuts_row(page));
-    let row = SettingRow::new(PANE_WIDTHS);
-    let reset = parts::button_with_glyph(&ox_core::i18n::gettext("Reset"), Icon::ArrowClockwise);
-    WindowAction::ResetLayout.assign_to(&reset);
-    row.add_control(&reset, ControlName::OwnLabel);
-    group.add_row(&row);
+    group.add_row(&page.switch_row(NAME_COLUMN_WINDOWS_WIDTH, binding));
     group
 }
 
@@ -1514,22 +1195,6 @@ mod tests {
                 "200%"
             ]
         );
-    }
-
-    #[test]
-    fn the_menu_styles_are_the_python_choices_classic_first() {
-        let values = MENU_STYLES.map(|choice| choice.value);
-        assert_eq!(values, ContextMenu::ALL);
-        assert_eq!(MENU_STYLES[0].label, "Windows 10 · Classic");
-    }
-
-    /// parity: CMD-008
-    #[test]
-    fn the_strip_positions_offer_the_pointers_side_first_as_the_default() {
-        let values = STRIP_POSITIONS.map(|choice| choice.value);
-        assert_eq!(values, StripPosition::ALL);
-        assert_eq!(StripPosition::default(), StripPosition::Pointer);
-        assert_eq!(STRIP_POSITIONS[0].label, "Near the pointer (default)");
     }
 }
 

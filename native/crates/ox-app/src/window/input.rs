@@ -30,6 +30,20 @@ use super::BrowserWindow;
 /// shortcuts window lists it beside Alt+Left.
 pub(super) const BACK_KEY: &str = "BackSpace";
 
+/// Escape, which clears the selection in the file list.
+const CLEAR_KEY: &str = "Escape";
+
+/// The file list's own keys and the commands they run, by detailed name,
+/// for the registry ([`super::shortcut_registry`]): Backspace goes back
+/// and Escape clears the selection, unless the user gave those commands
+/// other keys. A typed prefix and an Open or Save dialog keep both.
+pub(super) fn file_list_key_bindings() -> [(String, &'static str); 2] {
+    [
+        (WindowAction::Back.detailed_name(), BACK_KEY),
+        (WindowAction::SelectNone.detailed_name(), CLEAR_KEY),
+    ]
+}
+
 /// Whether a press on blank space with `modifiers` held keeps the
 /// selection: Ctrl and Shift do, for the rubber band that may follow, which
 /// toggles its items with Ctrl and adds them with Shift (SEL-012).
@@ -95,6 +109,7 @@ impl BrowserWindow {
             self.folder_input(gallery.upcast_ref());
             self.empty_folder_input(pane);
         }
+        self.follow_keyboard_item();
         self.install_selection_keys();
         self.install_tooltip_hiding();
         self.install_typing_anywhere();
@@ -361,7 +376,6 @@ impl BrowserWindow {
         self.attach_file_drag(view);
         self.attach_details_hover(view);
         self.attach_file_drop_zone(view, DropZone::FolderView);
-        view.add_controller(keyboard_marker(view));
     }
 
     /// A plain Up or Down, the first key after a folder opened from
@@ -614,10 +628,23 @@ impl BrowserWindow {
             // In an Open or Save dialog Escape cancels, as in Windows,
             // even with items selected.
             gdk::Key::Escape if self.is_picking() => self.cancel_picking(),
-            gdk::Key::Escape => self.clear_selection(),
+            gdk::Key::Escape
+                if super::shortcut_registry::file_list_keeps(
+                    &WindowAction::SelectNone.detailed_name(),
+                    CLEAR_KEY,
+                ) =>
+            {
+                self.clear_selection();
+            }
             // BACK_KEY, as the keyboard shortcuts window lists it.
             gdk::Key::BackSpace if prefix_active => self.erase_typed_character(now),
-            gdk::Key::BackSpace => {
+            gdk::Key::BackSpace
+                if self.is_picking()
+                    || super::shortcut_registry::file_list_keeps(
+                        &WindowAction::Back.detailed_name(),
+                        BACK_KEY,
+                    ) =>
+            {
                 let composing = controller
                     .current_event()
                     .is_some_and(|event| input.filter_keypress(&event));
@@ -631,9 +658,13 @@ impl BrowserWindow {
                     self.go_history(Direction::Backward);
                 }
             }
-            // Space selects the current item, unless a prefix is typed. As
-            // in Windows Explorer, it never opens a previewer.
-            gdk::Key::space if !prefix_active => self.select_current_item(),
+            // Space selects the current item, unless a prefix is typed, as
+            // in Windows Explorer; with Settings' quick preview on (the
+            // default), it also shows the item in the quick preview.
+            gdk::Key::space if !prefix_active => {
+                self.select_current_item();
+                self.quick_preview_with_space();
+            }
             _ => return None,
         }
         Some(glib::Propagation::Stop)
@@ -791,29 +822,63 @@ impl BrowserWindow {
     }
 }
 
-/// The class a folder view has while the keyboard is in it, which its
-/// focused row or tile outlines (folder-views.css).
+/// The class the focused row or tile of a folder view has while the
+/// window's keyboard focus is on it, which outlines it (folder-views.css).
 pub(super) const KEYBOARD_IN_CLASS: &str = "keyboard-in";
 
-/// Marks `view` with [`KEYBOARD_IN_CLASS`] while the window's keyboard
-/// focus is inside it, and only then: as in Windows 11 File Explorer, the
-/// focused item draws its outline only while the list has the keyboard,
-/// whatever state GTK leaves on the row it last focused once the
-/// keyboard moves to the navigation pane or the address bar.
-fn keyboard_marker(view: &gtk::Widget) -> gtk::EventControllerFocus {
-    let focus = gtk::EventControllerFocus::new();
-    focus.connect_contains_focus_notify(glib::clone!(
-        #[weak]
-        view,
-        move |focus| {
-            if focus.contains_focus() {
-                view.add_css_class(KEYBOARD_IN_CLASS);
-            } else {
-                view.remove_css_class(KEYBOARD_IN_CLASS);
-            }
+impl BrowserWindow {
+    /// Marks the row or tile of a folder view that has the keyboard with
+    /// [`KEYBOARD_IN_CLASS`], and only it, only while the window is active:
+    /// as in Windows 11 File Explorer, the focused item draws its outline
+    /// only while the list has the keyboard, whatever state GTK leaves on
+    /// the row it last focused once the keyboard moves to the navigation
+    /// pane or the address bar. The class is on the item, not the list: a
+    /// class the list gained or lost made GTK restyle every row of it, two
+    /// hundred at a time, whenever the keyboard came or went, a tab switch
+    /// among those times.
+    fn follow_keyboard_item(&self) {
+        self.connect_focus_widget_notify(BrowserWindow::mark_keyboard_item);
+        self.connect_is_active_notify(BrowserWindow::mark_keyboard_item);
+    }
+
+    /// Moves [`KEYBOARD_IN_CLASS`] to the item that has the keyboard now.
+    fn mark_keyboard_item(&self) {
+        let item = gtk::prelude::GtkWindowExt::focus(self)
+            .filter(|_| self.is_active())
+            .and_then(|focus| keyboard_item(&focus));
+        let marked = &self.imp().keyboard_item;
+        let old = marked.upgrade();
+        if old == item {
+            return;
         }
-    ));
-    focus
+        if let Some(old) = old {
+            old.remove_css_class(KEYBOARD_IN_CLASS);
+        }
+        if let Some(item) = &item {
+            item.add_css_class(KEYBOARD_IN_CLASS);
+        }
+        marked.set(item.as_ref());
+    }
+}
+
+/// The row of a Details list or the tile of an icon view of the folder
+/// views that is `focus` or holds it, if `focus` is in one.
+fn keyboard_item(focus: &gtk::Widget) -> Option<gtk::Widget> {
+    let mut item = focus.clone();
+    loop {
+        let parent = item.parent()?;
+        let view = if parent.is::<gtk::GridView>() {
+            Some(parent.clone())
+        } else if parent.is::<gtk::ListView>() {
+            parent.parent().filter(ObjectExt::is::<gtk::ColumnView>)
+        } else {
+            None
+        };
+        if let Some(view) = view {
+            return view.has_css_class("files").then_some(item);
+        }
+        item = parent;
+    }
 }
 
 #[cfg(test)]

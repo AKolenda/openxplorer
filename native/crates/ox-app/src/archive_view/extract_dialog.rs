@@ -333,20 +333,23 @@ fn refusal_text(error: &ArchiveError) -> String {
 
 /// `3 files · 1 folder · 1.2 MB unpacked`.
 pub(super) fn summary_text(summary: &ExtractionSummary) -> String {
-    let files = summary.file_count;
-    let folders = summary.folder_count;
-    let file_word = if files == 1 { "file" } else { "files" };
-    let folder_word = if folders == 1 { "folder" } else { "folders" };
+    let counted = |pattern: String, count: u64| {
+        ox_core::i18n::format_message(&pattern, &[("count", &count.to_string())])
+    };
+    let files = u64::try_from(summary.file_count).unwrap_or(u64::MAX);
+    let files = counted(
+        ox_core::i18n::ngettext("{count} file", "{count} files", files),
+        files,
+    );
+    let folders = u64::try_from(summary.folder_count).unwrap_or(u64::MAX);
+    let folders = counted(
+        ox_core::i18n::ngettext("{count} folder", "{count} folders", folders),
+        folders,
+    );
     let bytes = format::pretty_bytes(summary.unpacked_bytes);
     ox_core::i18n::format_message(
-        "{files} {file_word} · {folders} {folder_word} · {bytes} unpacked",
-        &[
-            ("files", &files.to_string()),
-            ("file_word", file_word),
-            ("folders", &folders.to_string()),
-            ("folder_word", folder_word),
-            ("bytes", &bytes),
-        ],
+        "{files} · {folders} · {bytes} unpacked",
+        &[("files", &files), ("folders", &folders), ("bytes", &bytes)],
     )
 }
 

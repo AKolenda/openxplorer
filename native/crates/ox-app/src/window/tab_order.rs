@@ -61,6 +61,7 @@ pub(super) enum Stop {
     Places,
     FolderTree,
     SidebarResizer,
+    OrganizerBar,
     NetworkInfoBar,
     SearchStrip,
     Pane(PaneSide),
@@ -77,13 +78,14 @@ pub(super) enum Stop {
 
 impl Stop {
     /// Every stop, in Tab's order.
-    pub(super) const ALL: [Stop; 19] = [
+    pub(super) const ALL: [Stop; 20] = [
         Stop::Address,
         Stop::Search,
         Stop::Commands,
         Stop::Places,
         Stop::FolderTree,
         Stop::SidebarResizer,
+        Stop::OrganizerBar,
         Stop::NetworkInfoBar,
         Stop::SearchStrip,
         Stop::Pane(PaneSide::Start),
@@ -150,6 +152,11 @@ impl BrowserWindow {
             // A dialog shown inside the window keeps Tab within itself, as
             // its own window would (ACC-004), and takes it in its body
             // only for what it has for the keyboard (src/modal.rs).
+            // The quick preview keeps Tab within its card too.
+            if window.tab_round_quick_preview(direction) {
+                window.stop_signal_emission_by_name("move-focus");
+                return;
+            }
             if let Some(frame) = window.dialog_layer().shown() {
                 crate::modal::update_body_tab_stop(&frame.scroller());
                 window.tab_round_dialog(&frame, direction);
@@ -286,6 +293,7 @@ impl BrowserWindow {
             Stop::Places => self.sidebar().list().clone().upcast(),
             Stop::FolderTree => self.sidebar().folder_tree().clone().upcast(),
             Stop::SidebarResizer => self.sidebar_resizer().clone().upcast(),
+            Stop::OrganizerBar => self.organizer_bar().bar.clone().upcast(),
             Stop::NetworkInfoBar => self.network_info_bar().bar.clone().upcast(),
             Stop::SearchStrip => self.search_strip().clone().upcast(),
             Stop::Pane(side) => self.pane_on(side).clone().upcast(),

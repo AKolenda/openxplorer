@@ -112,7 +112,7 @@ impl GroupClock {
         if let Some((start, title)) = periods.into_iter().find(|(start, _)| time >= *start) {
             return Group::numbered(title, start);
         }
-        let year = glib::DateTime::from_unix_local(time).map_or(0, |date| date.year());
+        let year = ox_core::format::from_unix_local(time).map_or(0, |date| date.year());
         Group::numbered(&year.to_string(), i64::from(year) - i64::from(i32::MAX))
     }
 }
@@ -183,7 +183,7 @@ pub(crate) fn local_now() -> Option<glib::DateTime> {
     if let Some(now) = TEST_NOW.with(|shown| shown.borrow().clone()) {
         return Some(now);
     }
-    glib::DateTime::now_local().ok()
+    ox_core::format::now_local().ok()
 }
 
 /// The group `item` falls in under `grouping`, kept with the item while
@@ -289,6 +289,20 @@ pub(crate) fn group_of(by: SortBy, item: &FileItem, clock: &GroupClock) -> Group
         SortBy::Column(SortColumn::Extension) => group_of(SortBy::Role(SortRole::Extension), item, clock),
         SortBy::Column(SortColumn::Owner) => group_of(SortBy::Role(SortRole::Owner), item, clock),
         SortBy::Column(SortColumn::Permissions) => group_of(SortBy::Role(SortRole::Permissions), item, clock),
+        SortBy::Column(SortColumn::GitStatus) => match item.git_status() {
+            Some(status) => Group::texted(
+                crate::folder_view::details::column_text::git_status_text(status),
+                1,
+            ),
+            None => Group::numbered(&gettext("Unchanged"), 0),
+        },
+        SortBy::Column(SortColumn::Tags) => {
+            let colours = entry.meta.colour_tags.unwrap_or_default().labels();
+            text_or(
+                Some(colours.as_str()).filter(|text| !text.is_empty()),
+                &gettext("No tags"),
+            )
+        }
         SortBy::Role(SortRole::Created) => clock.period(entry.meta.created),
         SortBy::Role(SortRole::Accessed) => clock.period(entry.meta.accessed),
         SortBy::Role(SortRole::Taken) => clock.period(photo_date(entry)),

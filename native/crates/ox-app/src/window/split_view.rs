@@ -22,6 +22,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
 use ox_core::location::LocationError;
+use ox_core::search::SearchFacets;
 
 use crate::locations::Page;
 
@@ -51,21 +52,25 @@ struct BesideView {
 }
 
 impl BrowserWindow {
-    /// The folder pane on `side`.
+    /// The folder pane shown on `side`.
     pub(super) fn pane_on(&self, side: PaneSide) -> &FolderPane {
-        match side {
-            PaneSide::Start => &self.imp().folder_pane,
-            PaneSide::End => &self.imp().split_pane,
-        }
+        self.shown_pane(side)
     }
 
-    /// Both folder panes, the left one first.
-    pub(super) fn folder_panes(&self) -> [&FolderPane; 2] {
+    /// Every folder pane, shown or kept out of sight with a tab's items
+    /// ([`super::pane_pool`]), the left side's first: what a setting
+    /// reaches.
+    pub(super) fn folder_panes(&self) -> Vec<&FolderPane> {
+        self.all_panes()
+    }
+
+    /// The two folder panes shown, the left one first.
+    pub(super) fn panes_on_screen(&self) -> [&FolderPane; 2] {
         [self.pane_on(PaneSide::Start), self.pane_on(PaneSide::End)]
     }
 
     /// The column that holds the folder pane on `side` and its caption.
-    fn pane_column(&self, side: PaneSide) -> &gtk::Box {
+    pub(super) fn pane_column(&self, side: PaneSide) -> &gtk::Box {
         match side {
             PaneSide::Start => &self.imp().start_pane_column,
             PaneSide::End => &self.imp().end_pane_column,
@@ -128,6 +133,11 @@ impl BrowserWindow {
             #[weak(rename_to = window)]
             self,
             move |_| {
+                // The keyboard moved along by a pane coming into sight
+                // (pane_pool.rs) is not the user choosing that pane.
+                if window.imp().flipping_panes.get() {
+                    return;
+                }
                 if !window.activate_pane(side) {
                     // Focus goes back where the drag holds the tab, once
                     // GTK has finished moving it here.
@@ -246,10 +256,14 @@ impl BrowserWindow {
     fn close_active_pane(&self) {
         self.leave_pane();
         let remaining_side = self.active_side().other();
+        let closed = self.imp().session.borrow().active_id();
         let remaining = self.imp().session.borrow_mut().close_active_pane();
         if let Some(id) = remaining {
             self.copy_pane_view(remaining_side, PaneSide::Start);
             self.show_tab(id);
+        }
+        if let Some(closed) = closed {
+            self.release_pane_of(closed);
         }
     }
 
@@ -350,7 +364,12 @@ impl BrowserWindow {
         };
         self.show_split_layout(beside.is_some());
         let Some(beside) = beside else { return };
-        let pane = self.pane_on(self.imp().active_side.get().other());
+        let side = self.imp().active_side.get().other();
+        let hidden = self.show_pane_of(beside.id, side);
+        let pane = self.pane_on(side);
+        if let (Some(hidden), Some(uri)) = (hidden, self.beside_location()) {
+            self.sync_flipped_pane_style(pane, hidden, &beside.store, &uri);
+        }
         // A pane that shows this tab at its location already, as the one
         // just left when the other pane becomes active or the pane a split
         // opened from, keeps the style it shows: a choice made there a
@@ -362,7 +381,15 @@ impl BrowserWindow {
             .is_some_and(|uri| pane.is_styled_for(&beside.store, uri));
         self.change_model(|| {
             let model = pane.model();
+            // A pane that showed another tab's items (pane_pool.rs) lets go
+            // of them first, so clearing its search does not list them again.
+            if !model.shows_store(&beside.store) {
+                model.set_store(None::<&gtk::gio::ListStore>);
+            }
             model.set_query("");
+            // A pane may come from a tab that searched with options
+            // (pane_pool.rs); a tab's own search comes back after.
+            model.set_facets(SearchFacets::default(), SearchFacets::default());
             model.set_store(Some(&beside.store));
             model.select_uris(&beside.selected);
         });
@@ -440,6 +467,7 @@ impl BrowserWindow {
             self.render_landing_in(side, &uri, &self.places());
         }
         self.show_pane_captions();
+        self.show_git_state();
     }
 
     /// Writes where each pane of a split tab is above it.

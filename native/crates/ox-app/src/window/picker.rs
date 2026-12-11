@@ -1612,27 +1612,42 @@ impl BrowserWindow {
     /// which still quits everything when `openxplorer --quit` asks. Ctrl+Q
     /// is one of the app's extra keys: with Settings' extra keys off it
     /// goes on to the focused widget, as Windows' dialog has no Ctrl+Q
-    /// ([`super::extra_keys`]).
+    /// ([`super::extra_keys`]). Keys the user gave Quit take its place
+    /// ([`super::shortcut_registry`]).
     fn cancel_on_quit_key(&self) {
         let shortcuts = gtk::ShortcutController::new();
         shortcuts.set_propagation_phase(gtk::PropagationPhase::Capture);
-        super::extra_keys::add_shortcuts(&shortcuts, &QUIT_ACCELERATORS.join("|"), |widget| {
+        let cancel = gtk::CallbackAction::new(|widget, _| {
             if let Some(window) = widget.downcast_ref::<BrowserWindow>() {
                 window.cancel_picking();
             }
             glib::Propagation::Stop
         });
+        let keys = || {
+            let quit = crate::application::AppAction::Quit.detailed_name();
+            super::shortcut_registry::custom_keys(&quit).map_or_else(
+                || {
+                    QUIT_ACCELERATORS
+                        .iter()
+                        .filter(|key| super::extra_keys::works(key))
+                        .map(|key| (*key).to_owned())
+                        .collect()
+                },
+                |custom| super::shortcut_registry::installed_forms(&custom),
+            )
+        };
+        super::shortcut_registry::add_live_shortcuts(&shortcuts, keys, &cancel);
         self.add_controller(shortcuts);
     }
 
     /// Ctrl+Shift+N makes a new folder from File name too, where the
     /// window's file keys, which leave a text field its own keys, do
     /// nothing; the box has no use for the key. As in Windows' dialog,
-    /// the folder keys work from File name.
+    /// the folder keys work from File name. Keys the user gave New folder
+    /// take its place ([`super::shortcut_registry`]).
     fn new_folder_from_name_box(&self) {
         let shortcuts = gtk::ShortcutController::new();
         shortcuts.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let trigger = gtk::ShortcutTrigger::parse_string("<Primary><Shift>n");
         let new_folder = gtk::CallbackAction::new(|widget, _| {
             let Some(window) = widget.downcast_ref::<BrowserWindow>() else {
                 return glib::Propagation::Proceed;
@@ -1646,7 +1661,13 @@ impl BrowserWindow {
             WindowAction::NewFolder.activate_from(window, None);
             glib::Propagation::Stop
         });
-        shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(new_folder)));
+        let keys = || {
+            super::shortcut_registry::command_keys(
+                &WindowAction::NewFolder.detailed_name(),
+                &["<Primary><Shift>n"],
+            )
+        };
+        super::shortcut_registry::add_live_shortcuts(&shortcuts, keys, &new_folder);
         self.add_controller(shortcuts);
     }
 
@@ -2478,6 +2499,30 @@ mod tests {
 
         assert!(!window.star_prompt().is_visible(), "never in a file dialog");
         assert!(context.star_prompt_due(), "still due for a browser window");
+        window.cancel_picking();
+        assert_eq!(Portal::finish(&answer).0, RESPONSE_CANCELLED);
+    }
+
+    /// Another app's Open or Save dialog never asks to make the app the
+    /// default file explorer, and a start for one does not ask later in
+    /// its session either.
+    #[gtk::test]
+    fn an_open_dialog_never_asks_to_make_the_app_the_default() {
+        let fixture = Fixture::empty();
+        let portal = Portal::new();
+        let answer = portal.call(
+            "OpenFile",
+            &[(
+                "current_folder",
+                path_variant(&fixture.root().display().to_string()),
+            )],
+        );
+        let context = &portal.test.context;
+        context.arm_default_prompt();
+
+        let window = &portal.test.window;
+        assert!(window.offer_default_prompt().is_none(), "never in a file dialog");
+        assert!(!context.default_prompt_due(), "nor later this session");
         window.cancel_picking();
         assert_eq!(Portal::finish(&answer).0, RESPONSE_CANCELLED);
     }

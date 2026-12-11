@@ -61,6 +61,7 @@
 //! | `email_portal` | Share: emailing files through the desktop's Email portal | (new) |
 //! | `wallpaper_portal` | Set as background through the desktop's Wallpaper portal | (new) |
 //! | `bluetooth_sender` | Send to ▸ Bluetooth device: the desktop's Bluetooth file sender | (new) |
+//! | `phone_link` | Send to ▸ a phone paired with KDE Connect or GSConnect | (new) |
 //! | `program` | Starting a program the user chose: drops, custom commands | (new) |
 //! | `private_file`, `worker` | Atomic private writes; worker threads | the Python modules' helpers |
 
@@ -84,6 +85,7 @@ pub(crate) mod host_command;
 mod launch_shortcut;
 mod mime_type;
 mod opening;
+mod phone_link;
 mod private_file;
 mod program;
 mod reveal;
@@ -150,12 +152,14 @@ pub use mime_type::MimeType;
 pub use opening::{
     DefaultOpener, Launcher, OpenTarget, PreparedOpen, FOLDER_CONTENT_TYPE, UNKNOWN_CONTENT_TYPE,
 };
+pub use phone_link::{host_sees_path, reachable_phones, send_to_phone, Phone, PhoneError, PhoneService};
 pub use program::spawn_program;
 pub use reveal::{
     DisabledReveal, RevealError, RevealPaths, RevealRegistration, AUTOSTART_FILE, FLATPAK_OPT_IN_FILE,
     MANAGED_MARKER, SERVICE_FILE,
 };
-pub use sandbox::Sandbox;
+pub(crate) use sandbox::host_data_home;
+pub use sandbox::{running_from_appimage, Sandbox};
 pub use terminal::{
     checked_directory, command_in_terminal, desktop_entries_of, desktop_terminals, find_command_terminal,
     find_terminal, launch_terminal, open_terminal_in_background, prepare_directory, session_command_terminal,

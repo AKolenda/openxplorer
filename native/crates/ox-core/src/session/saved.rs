@@ -244,7 +244,7 @@ fn fitting_contents(windows: &[SavedSession]) -> String {
 /// more than its location, the oldest Back entries first, then the
 /// furthest Forward ones, keeping each tab's location. False when no tab
 /// had any to lose.
-fn shorten_histories(session: &mut SavedSession) -> bool {
+pub(super) fn shorten_histories(session: &mut SavedSession) -> bool {
     let mut shortened = false;
     for pane in session.tabs.iter_mut().flat_map(|tab| tab.panes.iter_mut()) {
         let length = pane.history.len();

@@ -13,6 +13,7 @@
 //! |---|---|
 //! | General | Windows & tabs |
 //! | Appearance | Appearance & layout |
+//! | Menus & shortcuts | Appearance & layout (the menus and keys) |
 //! | Files & folders | Appearance & layout, Folder sizes |
 //! | ZIP & archives | Default file explorer (ZIP files) |
 //! | Confirmations | (Dolphin's Confirmations) |
@@ -27,12 +28,16 @@ use crate::icons::Icon;
 pub(crate) enum Category {
     /// Start up, windows and tabs, the address bar and dragging.
     General,
-    /// Theme, text size, the right-click menu and the pane widths.
+    /// Theme, text size, the window, the navigation pane, the columns and
+    /// the icons.
     Appearance,
-    /// Folder views, the details view, the clipboard, previews and folder
-    /// sizes.
+    /// The command palette, the keyboard shortcuts, the right-click menu
+    /// and the other menus' extra items.
+    MenusAndShortcuts,
+    /// Folder views, the details view, previews, copying, the clipboard,
+    /// folder sizes and the power tools.
     FilesAndFolders,
-    /// How ZIP, TAR and 7z archives open.
+    /// How ZIP, TAR, 7z, RAR and ISO archives open.
     Archives,
     /// The questions asked before deleting, running and closing.
     Confirmations,
@@ -47,9 +52,10 @@ pub(crate) enum Category {
 
 impl Category {
     /// Every category, in the order the list shows them.
-    pub(crate) const ALL: [Category; 8] = [
+    pub(crate) const ALL: [Category; 9] = [
         Category::General,
         Category::Appearance,
+        Category::MenusAndShortcuts,
         Category::FilesAndFolders,
         Category::Archives,
         Category::Confirmations,
@@ -64,6 +70,7 @@ impl Category {
         match self {
             Category::General => "general",
             Category::Appearance => "appearance",
+            Category::MenusAndShortcuts => "menus-shortcuts",
             Category::FilesAndFolders => "files",
             Category::Archives => "archives",
             Category::Confirmations => "confirmations",
@@ -78,6 +85,7 @@ impl Category {
         match self {
             Category::General => crate::i18n::message_id("General"),
             Category::Appearance => crate::i18n::message_id("Appearance"),
+            Category::MenusAndShortcuts => crate::i18n::message_id("Menus & shortcuts"),
             Category::FilesAndFolders => crate::i18n::message_id("Files & folders"),
             Category::Archives => crate::i18n::message_id("ZIP & archives"),
             Category::Confirmations => crate::i18n::message_id("Confirmations"),
@@ -91,13 +99,18 @@ impl Category {
     pub(crate) const fn lead(self) -> &'static str {
         match self {
             Category::General => {
-                crate::i18n::message_id("How windows and tabs open, and what the address bar shows.")
+                crate::i18n::message_id("How windows and tabs open, startup behavior, and backups.")
             }
-            Category::Appearance => crate::i18n::message_id("How OpenXplorer looks in every window."),
+            Category::Appearance => {
+                crate::i18n::message_id("Theme, text, window chrome, navigation pane, columns, and icons.")
+            }
+            Category::MenusAndShortcuts => {
+                crate::i18n::message_id("Command palette, keyboard shortcuts, and menu items.")
+            }
             Category::FilesAndFolders => {
-                crate::i18n::message_id("How folders, their items and previews are shown.")
+                crate::i18n::message_id("Views, previews, file transfers, clipboard, and power tools.")
             }
-            Category::Archives => crate::i18n::message_id("How ZIP, TAR and 7z archives open."),
+            Category::Archives => crate::i18n::message_id("How ZIP, TAR, 7z, RAR and ISO archives open."),
             Category::Confirmations => {
                 crate::i18n::message_id("What OpenXplorer asks before it deletes, runs or closes.")
             }
@@ -118,6 +131,7 @@ impl Category {
         match self {
             Category::General => Icon::WindowMultiple,
             Category::Appearance => Icon::PaintBrush,
+            Category::MenusAndShortcuts => Icon::Options24,
             Category::FilesAndFolders => Icon::Folder,
             Category::Archives => Icon::FolderZip,
             Category::Confirmations => Icon::ShieldLock,
@@ -133,6 +147,7 @@ impl Category {
         match self {
             Category::General => "category-general",
             Category::Appearance => "category-appearance",
+            Category::MenusAndShortcuts => "category-menus-shortcuts",
             Category::FilesAndFolders => "category-files",
             Category::Archives => "category-archives",
             Category::Confirmations => "category-confirmations",
@@ -153,14 +168,17 @@ pub(crate) enum Subpage {
     FolderSizes,
     /// The Zorin and Brave setup and troubleshooting steps.
     Troubleshooting,
+    /// Every command's keys, which the user can change.
+    KeyboardShortcuts,
 }
 
 impl Subpage {
     /// Every sub-page.
-    pub(crate) const ALL: [Subpage; 3] = [
+    pub(crate) const ALL: [Subpage; 4] = [
         Subpage::IndexedFolders,
         Subpage::FolderSizes,
         Subpage::Troubleshooting,
+        Subpage::KeyboardShortcuts,
     ];
 
     /// The name of the page in the page stack, and in
@@ -170,6 +188,7 @@ impl Subpage {
             Subpage::IndexedFolders => "indexed-folders",
             Subpage::FolderSizes => "folder-sizes",
             Subpage::Troubleshooting => "troubleshooting",
+            Subpage::KeyboardShortcuts => "keyboard-shortcuts",
         }
     }
 
@@ -179,6 +198,7 @@ impl Subpage {
             Subpage::IndexedFolders => Category::Search,
             Subpage::FolderSizes => Category::FilesAndFolders,
             Subpage::Troubleshooting => Category::DefaultApps,
+            Subpage::KeyboardShortcuts => Category::MenusAndShortcuts,
         }
     }
 }

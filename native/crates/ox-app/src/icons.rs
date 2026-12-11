@@ -69,6 +69,15 @@ const RESOURCE_PATH: &str = "/io/winspace/Development/Native/icons";
 /// frame's glyphs.
 const GLYPH_CLASS: &str = "glyph";
 
+/// Has places drawn as glyphs in the text colour while `high_contrast` is
+/// on, as Windows 11 draws its icons in high contrast, and in their colour
+/// pictures otherwise, redrawing every art image when that changed.
+pub(crate) fn set_high_contrast(high_contrast: bool) {
+    if composition::draw_places_as_glyphs(high_contrast) {
+        user_icons::redraw_art_images();
+    }
+}
+
 /// Registers the bundled icons once per process and adds them to the icon
 /// theme of `display`, so every [`Icon`] resolves there. The desktop's icon
 /// theme cannot replace one: every name starts with `ox-`, which no theme

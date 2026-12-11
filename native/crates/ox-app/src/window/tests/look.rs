@@ -61,8 +61,8 @@ const SURFACES: [Surfaces; 2] = [
         theme: "dark",
         title: "#202020",
         chrome: "#282828",
-        sidebar: "#252525",
-        content: "#202020",
+        sidebar: "#191919",
+        content: "#191919",
     },
 ];
 
@@ -427,7 +427,7 @@ fn menus_and_the_sign_in_dialog_paint_each_appearance() {
     let cases = [
         // The classic menu's light colors are Windows 10's light menu.
         ("light", "#eeeeee", "#f9f9f9", "#ffffff"),
-        ("dark", "#2c2c2c", "#282828", "#202020"),
+        ("dark", "#2c2c2c", "#282828", "#191919"),
     ];
     for (theme, flyout, caption, body) in cases {
         show_theme(&test, theme);
@@ -474,7 +474,7 @@ fn a_dialog_is_510_pixels_with_an_accent_button_in_each_appearance() {
     let _theme = ThemeGuard::keep();
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
-    for (theme, content) in [("light", "#ffffff"), ("dark", "#202020")] {
+    for (theme, content) in [("light", "#ffffff"), ("dark", "#191919")] {
         show_theme(&test, theme);
         // Rename items… asks in a dialog; New folder asks nothing.
         super::file_ops_support::select_names(&test, &["Notes 2.txt", "Notes 10.txt"]);
@@ -726,13 +726,11 @@ fn a_selected_row_keeps_its_fill_and_outlines_only_while_the_list_has_the_keyboa
             "{theme}: the folder left is selected"
         );
         let position = test.position_of("Letters");
-        let view = test.window.folder_pane().view_widget();
-
         let row = row_at(&test, position);
         focus_row(&test, &row, false);
         assert!(
-            view.has_css_class(KEYBOARD_IN_CLASS),
-            "{theme}: the list has the keyboard"
+            row.has_css_class(KEYBOARD_IN_CLASS),
+            "{theme}: the focused row has the keyboard"
         );
         assert_row_paints(
             &row,
@@ -750,7 +748,7 @@ fn a_selected_row_keeps_its_fill_and_outlines_only_while_the_list_has_the_keyboa
         });
         wait_for_frames(&test.window, 2);
         assert!(
-            !view.has_css_class(KEYBOARD_IN_CLASS),
+            !row_at(&test, position).has_css_class(KEYBOARD_IN_CLASS),
             "{theme}: the list lost the keyboard"
         );
         assert_row_paints(
@@ -762,7 +760,7 @@ fn a_selected_row_keeps_its_fill_and_outlines_only_while_the_list_has_the_keyboa
         focus_out_of_the_list(&test);
         wait_for_frames(&test.window, 2);
         assert!(
-            !view.has_css_class(KEYBOARD_IN_CLASS),
+            !row_at(&test, position).has_css_class(KEYBOARD_IN_CLASS),
             "{theme}: the address bar has the keyboard"
         );
         assert_row_paints(

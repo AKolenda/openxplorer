@@ -115,7 +115,7 @@ const WINDOW_KEYS: [(KeyCommand, &str); 23] = [
 
 /// Each of these keys and the action it runs, by its detailed name; a
 /// tab number's as `win.show-tab-number::<n>` (the keyboard shortcuts
-/// window, CMD-032).
+/// window, CMD-032, and the registry, [`super::shortcut_registry`]).
 pub(super) fn window_key_bindings() -> impl Iterator<Item = (String, &'static str)> {
     WINDOW_KEYS.into_iter().map(|(command, keys)| {
         let name = match command {
@@ -130,18 +130,26 @@ pub(super) fn window_key_bindings() -> impl Iterator<Item = (String, &'static st
 
 impl BrowserWindow {
     /// Adds the tab, window and history keys to the window.
+    /// The keys are those the registry gives each command now, the
+    /// user's where they gave it some ([`super::shortcut_registry`]).
     pub(super) fn install_window_keys(&self) {
         let shortcuts = gtk::ShortcutController::new();
         shortcuts.set_propagation_phase(gtk::PropagationPhase::Capture);
-        for (command, keys) in WINDOW_KEYS {
-            super::extra_keys::add_shortcuts(&shortcuts, keys, move |widget| {
-                let Some(window) = widget.downcast_ref::<BrowserWindow>() else {
-                    return glib::Propagation::Proceed;
-                };
-                window.run_window_key(command)
-            });
-        }
-        self.add_controller(shortcuts);
+        self.add_shortcut_table(&shortcuts, |shortcuts| {
+            let entries = WINDOW_KEYS
+                .into_iter()
+                .zip(window_key_bindings())
+                .map(|((command, _), (name, keys))| (command, name, keys.to_owned()));
+            for bound in super::shortcut_registry::table_keys(entries) {
+                let command = bound.entry;
+                super::extra_keys::add_shortcuts(shortcuts, &bound.keys, bound.custom, move |widget| {
+                    let Some(window) = widget.downcast_ref::<BrowserWindow>() else {
+                        return glib::Propagation::Proceed;
+                    };
+                    window.run_window_key(command)
+                });
+            }
+        });
     }
 
     /// Runs `command` for its key, unless focus is where the key belongs
@@ -164,7 +172,7 @@ impl BrowserWindow {
     /// not from a text field, except Ctrl+T and Ctrl+W from the address
     /// bar and the search box, as in Windows 11 File Explorer.
     fn window_key_applies(&self, command: KeyCommand) -> bool {
-        if self.dialog_layer().shown().is_some() {
+        if self.dialog_layer().shown().is_some() || self.shows_quick_preview() {
             return false;
         }
         // A file dialog opens no other window.

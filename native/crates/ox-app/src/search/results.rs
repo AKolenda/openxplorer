@@ -38,8 +38,9 @@ pub(crate) struct MergedResults {
 
 /// The rows of a search for `text` that found `found` in the cache: the
 /// matches in `listing`, when the search is of the current folder, then
-/// the cached items it does not list, without repeating a URI, at most
-/// `limit` (normally [`RESULT_LIMIT`](super::RESULT_LIMIT)).
+/// the cached items it does not list, without repeating an item however
+/// its URI is escaped, at most `limit` (normally
+/// [`RESULT_LIMIT`](super::RESULT_LIMIT)).
 pub(crate) fn merge_results(
     listing: Option<Listing<'_>>,
     text: &str,
@@ -53,14 +54,21 @@ pub(crate) fn merge_results(
     if merged.items.len() == limit && merged.is_truncated {
         return merged;
     }
-    let mut shown: HashSet<String> = merged.items.iter().map(|item| item.entry().uri.clone()).collect();
+    // The cache keeps canonical URIs, which escape `(`, `)`, `,` and the
+    // other sub-delimiters the listing's GIO URIs leave literal (#504).
+    let mut shown: HashSet<String> = merged
+        .items
+        .iter()
+        .map(|item| item.canonical_uri().to_owned())
+        .collect();
     for hit in found.hits {
-        if shown.insert(hit.uri.clone()) {
+        let item = FileItem::new(hit.into_entry());
+        if shown.insert(item.canonical_uri().to_owned()) {
             if merged.items.len() == limit {
                 merged.is_truncated = true;
                 break;
             }
-            merged.items.push(FileItem::new(hit.into_entry()));
+            merged.items.push(item);
         }
     }
     merged
@@ -136,6 +144,7 @@ mod tests {
             cached_at: None,
             root_updated: None,
             root_status: RootStatus::Ready,
+            colour_tags: None,
         }
     }
 

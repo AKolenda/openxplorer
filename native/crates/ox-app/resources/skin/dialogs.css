@@ -169,6 +169,10 @@ window.progress-window { background-color: @ox_bg; color: @ox_text; }
 .progress-header link:hover,
 .file-conflicts-sides link:hover { text-decoration-line: underline; }
 .progress-percent { font-size: 18px; }
+/* "Verifying…" and "Limited to 10 MB/s" under the percentage, in the
+   secondary text colour: only with "Verify copied files" or "Copy speed
+   limit" on, which Windows lacks. */
+.progress-note { color: @ox_muted; font-size: 12px; }
 window.ox button.progress-control { min-width: 28px; min-height: 28px; padding: 0; border-radius: 4px; }
 .progress-action progressbar > trough {
   min-height: 14px;
@@ -300,3 +304,19 @@ popover.ox-menu .context-strip.at-bottom {
 .ox-dialog dropdown.dialog-choice > button:checked,
 .ox-dialog dropdown.dialog-choice > button:active { background-color: @ox_control_fill_pressed; }
 .ox-dialog dropdown.dialog-choice > button arrow { -gtk-icon-size: 12px; color: @ox_muted; }
+
+/* The file organizer's dialog (src/window/organizer_dialog.rs): its two
+   tabs as WinUI's pivot, the selected one underlined in the accent colour
+   on the dialog's own background, over lists of two-line rows. */
+notebook.organizer-tabs { background: none; }
+notebook.organizer-tabs > header {
+  background: none;
+  border: none;
+  border-bottom: 1px solid @ox_border;
+  box-shadow: none;
+}
+notebook.organizer-tabs > stack { background: none; }
+.organizer-list { background: none; }
+.organizer-list > row { padding: 2px 4px; }
+.organizer-row-title { font-weight: 600; }
+.organizer-skipped .organizer-row-title { color: @ox_muted; font-weight: normal; }

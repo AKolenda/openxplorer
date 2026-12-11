@@ -2,11 +2,12 @@
 //! Asking whether to run a program or script that is opened (OPEN-008).
 //!
 //! Dolphin asks "Open" or "Execute" when an executable file is opened.
-//! Here that question is a choice in Settings ("Ask whether to run
-//! programs and scripts"), off by default, so `OpenXplorer` keeps its rule
-//! that opening never runs anything (OPEN-007): without the setting a
-//! program opens in its viewer or editor, as before. There is no setting
-//! that runs programs without asking. Running goes through the same
+//! For a script that question is a choice in Settings ("Running programs
+//! and scripts"), off by default, so a script opens in its editor and
+//! nothing runs. A binary or an `AppImage` the user may execute asks
+//! always (#484): no viewer opens one, so opening it only led to Open
+//! with. Nothing runs without the user's choice either way (OPEN-007), and
+//! there is no setting that runs programs without asking. Running goes through the same
 //! checks as dropping files on a program ([`super::file_drop`]): the
 //! execute permission is checked again, a program on a share or a
 //! removable drive asks again, and a script runs in the terminal.
@@ -37,25 +38,20 @@ pub(super) enum RunChoice {
 }
 
 impl BrowserWindow {
-    /// Whether to run `entry`, open it or do nothing: it opens unless the
-    /// settings ask and it is a program the user may run, and then the
-    /// user decides.
+    /// Whether to run `entry`, open it or do nothing: a binary the user
+    /// may run, or a script when the settings ask, lets the user decide;
+    /// anything else opens.
     pub(super) async fn run_or_open(&self, entry: &Entry) -> RunChoice {
         let preferences = self.context().settings_data().preferences;
-        if preferences.run_installed_launchers {
-            if let Some(launcher) = query_program(entry)
-                .await
-                .filter(|program| program.kind == ProgramKind::Launcher)
-            {
-                return RunChoice::Run(launcher);
-            }
-        }
-        if !preferences.ask_to_run_programs {
-            return RunChoice::Open;
-        }
         let Some(program) = query_program(entry).await else {
             return RunChoice::Open;
         };
+        if preferences.run_installed_launchers && program.kind == ProgramKind::Launcher {
+            return RunChoice::Run(program);
+        }
+        if !asks_to_run(program.kind, preferences.ask_to_run_programs) {
+            return RunChoice::Open;
+        }
         let message = ox_core::i18n::format_message(
             "“{name}” is a program or script. Run it, or open it in its application?",
             &[("name", &program.name)],
@@ -73,5 +69,15 @@ impl BrowserWindow {
             Some(choice) if choice == run => RunChoice::Run(program),
             _ => RunChoice::Cancel,
         }
+    }
+}
+
+/// Whether opening a program of `kind` asks to run it: a binary always,
+/// since no application opens one; a script or a launcher only when
+/// `asked_for` (Settings' "Running programs and scripts").
+fn asks_to_run(kind: ProgramKind, asked_for: bool) -> bool {
+    match kind {
+        ProgramKind::Binary => true,
+        ProgramKind::Script | ProgramKind::Launcher => asked_for,
     }
 }

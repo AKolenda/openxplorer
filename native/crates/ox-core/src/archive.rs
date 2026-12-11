@@ -5,7 +5,8 @@
 //!
 //! Ports `v2.0.0:desktop/archives.py`, `v2.0.0:desktop/zip_extraction.py`, the archive
 //! reader of `v2.0.0:desktop/native_opening.py` and the archive branches of
-//! `dispatch` in `v2.0.0:desktop/winspace.py`. The archive is never changed, and:
+//! `dispatch` in `v2.0.0:desktop/winspace.py`. Browsing, previewing and
+//! extracting never change the archive, and:
 //!
 //! - ARC-003: a listing reads the central directory only; nothing is
 //!   decompressed or written.
@@ -24,6 +25,10 @@
 //!   user gives ([`ArchivePassword`]); without it, or with a wrong one,
 //!   nothing is written. AES and strong encryption are left to an
 //!   archive manager.
+//! - ARC-030: an edit (adding, renaming, removing members, a new folder)
+//!   writes the whole archive again beside it under a private staging
+//!   name and replaces it in one atomic rename, only while it is still
+//!   the file the edit read; see `edit`.
 //! - ARC-023: compressing creates a new ZIP without replacing anything,
 //!   under its final name in local folders and privately staged elsewhere,
 //!   and removes it when it stops; links are never followed.
@@ -40,11 +45,15 @@
 //! | `copies` | Copies of members taken out of a ZIP browsed as a folder | new (Explorer) |
 //! | `extract` | Checking and extracting a whole archive | `zip_extraction.py`, `winspace.py` |
 //! | `create` | Compressing items into a new ZIP | new (Dolphin, Explorer) |
+//! | `edit` | Adding, renaming and removing members in place | new (Explorer) |
 //! | `member_names` | Safe member names, previewable types, suggested folder names | `archives.py`, `zip_extraction.py` |
 //! | `source` | Opening archives: [`ArchiveOpener`] | `archives.py`, `native_opening.py` |
 //! | `gio_reader` | Reading archives on shares in place | `native_opening.py` |
 //! | `password` | The password of a password-protected ZIP | new (Explorer) |
 //! | `zip` | The ZIP format, as Python's `zipfile` reads it | `zipfile` |
+//! | `seven_zip`, `tar` | The 7z and TAR formats, read into ZIP member records | new (Explorer) |
+//! | `rar` | RAR, read by the system's `bsdtar` or `unar` in a sandbox | new (Explorer) |
+//! | `iso` | ISO 9660 disc images with Joliet and Rock Ridge | new (Explorer) |
 //! | `progress` | Progress reports in the terms of a copy | new (Explorer) |
 //! | `worker` | Running operations on a worker thread | `winspace.py` |
 //! | `error` | [`ArchiveError`] with the app's messages | all of them |
@@ -52,13 +61,16 @@
 mod browse;
 mod copies;
 mod create;
+mod edit;
 mod error;
 mod extract;
 mod gio_reader;
+mod iso;
 mod member_names;
 mod password;
 mod preview;
 mod progress;
+mod rar;
 mod seven_zip;
 mod source;
 mod tar;
@@ -77,6 +89,7 @@ pub use copies::{
     copied_member, copies_root, copy_folder_name, prepare_copies_root, remove_old_copies, COPY_LIFETIME,
 };
 pub use create::{CompressionRequest, CreatedArchive, LeftOutItem, LeftOutReason, ZipCompressor};
+pub use edit::{can_edit_archive, ArchiveEdit, ArchiveEditor, EditedArchive};
 pub use error::ArchiveError;
 pub use extract::{
     lift_same_named_folder, lift_single_folder, private_extraction_name, ExtractedFolder, ExtractionLimits,

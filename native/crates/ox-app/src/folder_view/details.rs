@@ -47,6 +47,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::format::DateStyle;
+use ox_core::git::GitStatus;
 use ox_core::settings::{ColumnWidth, ColumnWidths};
 
 pub(crate) use column_choice::{chosen_from_keys, without_leading_name, FOLLOWING_NAME};
@@ -110,7 +111,7 @@ fn text_factory(
     let setup_owners = Rc::clone(owners);
     let positions = Rc::clone(positions);
     factory.connect_setup(move |_, object| {
-        let label = cells::dim_cell_label();
+        let label = cells::dim_cell_text();
         if column == SortColumn::Size {
             // `.file-row .size-cell{text-align:right}`
             label.set_xalign(1.0);
@@ -129,13 +130,13 @@ fn text_factory(
     let dates = Rc::clone(dates);
     factory.connect_bind(move |_, object| {
         let list_item = cells::as_list_item(object);
-        let label = list_item.child().and_downcast::<gtk::Label>();
+        let label = list_item.child().and_downcast::<gtk::Inscription>();
         let is_heading = list_item.item().is_some_and(|item| item.is::<GroupSlot>());
         if let Some(label) = label.as_ref() {
             label.set_visible(true);
             if is_heading {
                 // A heading's row: the line goes on across the column.
-                label.set_text("");
+                label.set_text(None);
                 CellOwners::unstyle_cell(label);
                 list_item.set_selectable(false);
                 list_item.set_activatable(false);
@@ -144,21 +145,35 @@ fn text_factory(
                 list_item.set_activatable(true);
             }
             toggle_class(label, HEADING_RULE_CLASS, is_heading);
+            if column == SortColumn::GitStatus {
+                show_git_status_class(label, None);
+            }
         }
         if let (Some(item), Some(label)) = (cells::bound_item(list_item), label) {
-            label.set_text(&shown_cell_text(
+            label.set_text(Some(&shown_cell_text(
                 column,
                 &item,
                 dates.get(),
                 bind_owners.counts_items(),
-            ));
+            )));
             bind_owners.style_cell(&label, &item);
+            if column == SortColumn::GitStatus {
+                show_git_status_class(&label, item.git_status());
+            }
             if column == SortColumn::Size {
                 column_text::request_item_count(&label, &item, &bind_owners);
             }
         }
     });
     factory
+}
+
+/// Marks a Git status cell with the class of `status` (`git-modified`
+/// and the like, coloured by folder-views.css), and no other.
+fn show_git_status_class(label: &impl IsA<gtk::Widget>, status: Option<GitStatus>) {
+    for other in GitStatus::ALL {
+        toggle_class(label, &format!("git-{}", other.key()), Some(other) == status);
+    }
 }
 
 /// What the columns' cells share: the registry they are kept in, how dates
@@ -234,13 +249,16 @@ pub(crate) enum DetailsListing {
 }
 
 /// Whether `listing` has `column` at all, whatever the room.
-pub(crate) const fn lists_column(listing: DetailsListing, column: SortColumn) -> bool {
+pub(crate) fn lists_column(listing: DetailsListing, column: SortColumn) -> bool {
     match column {
+        // Colour tags, only while they are on.
+        SortColumn::Tags => ox_core::tags::enabled(),
         // The Recycle Bin shows Date modified too, after its own columns,
         // as Windows 11 does.
         SortColumn::Modified => matches!(listing, DetailsListing::Folder | DetailsListing::RecycleBin),
         SortColumn::FolderPath => matches!(listing, DetailsListing::SearchResults),
         SortColumn::OriginalLocation | SortColumn::Deleted => matches!(listing, DetailsListing::RecycleBin),
+        SortColumn::GitStatus => matches!(listing, DetailsListing::Folder),
         _ => true,
     }
 }
@@ -265,12 +283,14 @@ fn saves_width(column: SortColumn, listing: DetailsListing) -> bool {
 
 /// Whether `column` is shown in a window with room for `columns` while it
 /// lists `listing` (the `.searching` rules of `style.css` included), when
-/// the user chose to show the columns in `chosen`.
+/// the user chose to show the columns in `chosen`; Git status shows only
+/// while `in_git` says the folder is in a Git repository.
 fn is_column_shown(
     column: SortColumn,
     columns: DetailsColumns,
     listing: DetailsListing,
     chosen: &[SortColumn],
+    in_git: bool,
 ) -> bool {
     let is_roomy = matches!(columns, DetailsColumns::All);
     let is_search = matches!(listing, DetailsListing::SearchResults);
@@ -278,6 +298,7 @@ fn is_column_shown(
         && match column {
             SortColumn::Name | SortColumn::FolderPath | SortColumn::OriginalLocation => true,
             SortColumn::Deleted => is_roomy,
+            SortColumn::GitStatus => is_roomy && in_git,
             _ if !chosen.contains(&column) => false,
             SortColumn::Size => is_roomy || !is_search,
             _ => is_roomy,
@@ -324,6 +345,9 @@ mod imp {
         pub(super) listing: Cell<DetailsListing>,
         /// The columns the user chose to show after Name, in their order.
         pub(super) chosen: RefCell<Vec<SortColumn>>,
+        /// Whether the folder shown is in a Git repository whose status
+        /// is known, which shows the Git status column.
+        pub(super) in_git: Cell<bool>,
         /// Set while the view puts its own columns in order, which is not
         /// the user reordering them.
         pub(super) arranging: Cell<bool>,
@@ -351,7 +375,10 @@ mod imp {
         pub(super) collapsed: RefCell<super::CollapsedGroups>,
         /// The rows bound now, whose descriptions a screen reader hears
         /// ([`super::DetailsView::describe_bound_rows`]).
-        pub(super) bound_rows: RefCell<Vec<glib::WeakRef<gtk::ColumnViewRow>>>,
+        /// Keyed by the row's address: a bind looks its row up rather
+        /// than walking every bound row, which made binding a folder's
+        /// rows quadratic.
+        pub(super) bound_rows: RefCell<std::collections::HashMap<usize, glib::WeakRef<gtk::ColumnViewRow>>>,
     }
 
     impl std::fmt::Debug for DetailsView {
@@ -721,13 +748,13 @@ impl DetailsView {
     /// a screen reader heard the old columns and dates ("Today at …" after
     /// midnight) until a row was reused.
     fn describe_bound_rows(&self) {
-        let rows: Vec<gtk::ColumnViewRow> = self
-            .imp()
-            .bound_rows
-            .borrow()
-            .iter()
-            .filter_map(glib::WeakRef::upgrade)
-            .collect();
+        let rows: Vec<gtk::ColumnViewRow> = {
+            let mut kept = self.imp().bound_rows.borrow_mut();
+            // Rows GTK freed without unbinding them go, so the map stays
+            // as small as the rows on screen.
+            kept.retain(|_, row| row.upgrade().is_some());
+            kept.values().filter_map(glib::WeakRef::upgrade).collect()
+        };
         for row in &rows {
             self.describe_row(row);
         }
@@ -737,16 +764,14 @@ impl DetailsView {
     /// describes again.
     fn note_bound_row(&self, row: &gtk::ColumnViewRow) {
         let mut rows = self.imp().bound_rows.borrow_mut();
-        rows.retain(|kept| kept.upgrade().is_some_and(|kept| kept != *row));
-        rows.push(row.downgrade());
+        // A row that went away without being unbound leaves an entry that
+        // no longer upgrades; its address may come back for a new row.
+        rows.insert(bound_row_key(row), row.downgrade());
     }
 
     /// Forgets `row`, unbound.
     fn forget_bound_row(&self, row: &gtk::ColumnViewRow) {
-        self.imp()
-            .bound_rows
-            .borrow_mut()
-            .retain(|kept| kept.upgrade().is_some_and(|kept| kept != *row));
+        self.imp().bound_rows.borrow_mut().remove(&bound_row_key(row));
     }
 
     /// The descriptions of the rows bound now, a file's with its name, a
@@ -757,7 +782,7 @@ impl DetailsView {
             .imp()
             .bound_rows
             .borrow()
-            .iter()
+            .values()
             .filter_map(glib::WeakRef::upgrade)
             .collect();
         rows.iter()
@@ -895,6 +920,26 @@ impl DetailsView {
         }
     }
 
+    /// Shows the Git status column while `in_git`, for a folder in a Git
+    /// repository whose status is known, and hides it otherwise. A view
+    /// sorted by Git status goes back to sorting by name when it hides.
+    pub(crate) fn show_git_status_column(&self, in_git: bool) {
+        if self.imp().in_git.replace(in_git) == in_git {
+            return;
+        }
+        self.show_fitting_columns();
+        if !in_git && self.sort_order().column == SortColumn::GitStatus {
+            self.sort_by(SortOrder::DEFAULT);
+        }
+    }
+
+    /// Whether the Git status column may show, for tests.
+    #[cfg(test)]
+    pub(crate) fn shows_git_status_column(&self) -> bool {
+        self.column(SortColumn::GitStatus)
+            .is_some_and(|column| column.is_visible())
+    }
+
     /// What the view lists now: a folder, search results or the Recycle
     /// Bin.
     pub(crate) fn listing(&self) -> DetailsListing {
@@ -927,10 +972,11 @@ impl DetailsView {
         let columns = self.imp().columns.get();
         let listing = self.imp().listing.get();
         let chosen = self.imp().chosen.borrow().clone();
+        let in_git = self.imp().in_git.get();
         let changes: Vec<(gtk::ColumnViewColumn, bool)> = self
             .view_columns()
             .map(|(column, view_column)| {
-                let shown = is_column_shown(column, columns, listing, &chosen);
+                let shown = is_column_shown(column, columns, listing, &chosen, in_git);
                 (view_column, shown)
             })
             .filter(|(view_column, shown)| view_column.is_visible() != *shown)
@@ -1288,6 +1334,12 @@ impl DetailsView {
     }
 }
 
+/// The key [`imp::DetailsView::bound_rows`] keeps `row` under: its
+/// address, which stays the same while the row lives.
+fn bound_row_key(row: &gtk::ColumnViewRow) -> usize {
+    row.as_ptr() as usize
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -1322,7 +1374,7 @@ mod tests {
         let chosen = column_choice::default_chosen();
         let shown = SortColumn::ALL
             .into_iter()
-            .filter(|column| is_column_shown(*column, columns, listing, &chosen));
+            .filter(|column| is_column_shown(*column, columns, listing, &chosen, false));
         shown.collect()
     }
 
@@ -1383,6 +1435,8 @@ mod tests {
     /// parity: VIEW-028, VIEW-042
     #[gtk::test]
     fn a_settled_resize_reports_the_widths_settings_save() {
+        // Colour tags on, as by default: the Tags column is listed too.
+        ox_core::tags::set_enabled(true);
         let view = new_details_view();
         let reported = reported_widths(&view);
         let type_column = view.column(SortColumn::Type).expect("a Type column");
@@ -1419,6 +1473,14 @@ mod tests {
             },
             ColumnWidth {
                 column: Column::Permissions,
+                pixels: 110.0,
+            },
+            ColumnWidth {
+                column: Column::GitStatus,
+                pixels: 100.0,
+            },
+            ColumnWidth {
+                column: Column::Tags,
                 pixels: 110.0,
             },
         ];

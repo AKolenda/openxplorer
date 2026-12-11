@@ -10,9 +10,11 @@
 //! | `query` | Metadata and listings that never follow links (XFER-017) |
 //! | `move_item` | Native moves (XFER-011), no-replace publishing (XFER-007) and MTP renames (XFER-024) |
 //! | `removal` | Trash (XFER-014) and permanent deletion (XFER-015) |
+//! | `host_trash` | The host's Trash written directly, when Flatpak's Trash portal refuses |
 //! | `local_delete` | Deletion relative to pinned folder descriptors |
 //! | `remote_delete` | Deletion by path on shares and phones |
 //! | `into_admin` | Copies into `admin://` that never let root open the source |
+//! | `streams` | Files read and written in blocks, for verified and speed-limited copies |
 //!
 //! Permanent deletion of a local item, and cleanup of local staging, run
 //! relative to pinned folder descriptors, so a folder swapped for a
@@ -23,12 +25,14 @@
 //! it goes to the pinned walk of [`crate::admin_delete`]. MTP behaviour is
 //! regression-tested with simulated devices, not hardware.
 
+mod host_trash;
 mod into_admin;
 mod local_delete;
 mod move_item;
 mod query;
 mod remote_delete;
 mod removal;
+mod streams;
 
 pub(crate) use local_delete::FolderDeletion;
 
@@ -41,7 +45,7 @@ use gio::prelude::*;
 use crate::location::split_location;
 use crate::transfer::{
     check_cancelled, clean_staging, mounted_kind, Cancellation, FilesystemInfo, ItemIdentity, Node, NodeInfo,
-    NodeKind, TransferError, WriteGuard,
+    NodeKind, ReadStream, TransferError, WriteGuard, WriteStream,
 };
 
 /// A file or folder addressed through GIO, including `GVfs` remote backends.
@@ -232,6 +236,38 @@ impl Node for GioNode {
         Ok(())
     }
 
+    fn read_stream(&self, cancel: &Cancellation) -> Result<ReadStream, TransferError> {
+        self.open_for_reading(cancel)
+    }
+
+    fn create_stream(&self, cancel: &Cancellation) -> Result<Box<dyn WriteStream>, TransferError> {
+        self.create_for_writing(cancel)
+    }
+
+    fn read_stream_at(&self, offset: u64, cancel: &Cancellation) -> Result<ReadStream, TransferError> {
+        self.open_for_reading_at(offset, cancel)
+    }
+
+    fn resumes_partial_files(&self) -> bool {
+        self.local_path().is_some()
+    }
+
+    fn append_stream(
+        &self,
+        offset: u64,
+        cancel: &Cancellation,
+    ) -> Result<Box<dyn WriteStream>, TransferError> {
+        self.reopen_for_appending(offset, cancel)
+    }
+
+    fn copy_metadata_to(&self, target: &dyn Node, cancel: &Cancellation) -> Result<bool, TransferError> {
+        self.copy_metadata(target, cancel)
+    }
+
+    fn drop_cached_pages(&self, cancel: &Cancellation) -> Result<(), TransferError> {
+        self.write_out_and_forget(cancel)
+    }
+
     fn move_native(&self, target: &dyn Node, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
         self.refuse_move_into_admin(target)?;
         self.move_item(target, cancel, move_item::Overwrite::Never)
@@ -291,6 +327,10 @@ impl Node for GioNode {
         guard: Option<&WriteGuard>,
     ) -> Result<(), TransferError> {
         self.delete_item_tree(Some(selected.kind), selected.identity, cancel, guard)
+    }
+
+    fn count_tree(&self, cancel: &Cancellation) -> Option<u64> {
+        self.count_items_below(cancel)
     }
 
     fn delete_staging(&self, created: Option<ItemIdentity>) -> Result<(), TransferError> {

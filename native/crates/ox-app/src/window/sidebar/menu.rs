@@ -486,6 +486,7 @@ impl Sidebar {
                 caching: window.as_ref().and_then(|window| window.caching_of(uri)),
                 pinned: true,
                 own_commands: window.as_ref().is_none_or(BrowserWindow::own_menu_commands),
+                disk_usage: false,
             };
             let editable = window.is_some_and(|window| is_own_pin(&window, uri));
             return Some(pin_menu(uri, facts, editable));
@@ -724,12 +725,18 @@ fn hide_place_item(entry: &SidebarEntry) -> Option<MenuEntry> {
 /// "Hide section" for a shown section, or "Show section" for a hidden
 /// one, named `name` and saved as `key`.
 fn section_item(key: &str, name: &str, hidden: bool) -> MenuEntry {
-    let (verb, action) = if hidden {
-        (ox_core::i18n::gettext_static("Show"), WindowAction::ShowSection)
+    let (pattern, action) = if hidden {
+        (
+            ox_core::i18n::gettext("Show section “{name}”"),
+            WindowAction::ShowSection,
+        )
     } else {
-        (ox_core::i18n::gettext_static("Hide"), WindowAction::HideSection)
+        (
+            ox_core::i18n::gettext("Hide section “{name}”"),
+            WindowAction::HideSection,
+        )
     };
-    let label = ox_core::i18n::format_message("{verb} section “{name}”", &[("verb", verb), ("name", name)]);
+    let label = ox_core::i18n::format_message(&pattern, &[("name", name)]);
     MenuItem::with_text_target(&label, Icon::Eye, action, key).into()
 }
 

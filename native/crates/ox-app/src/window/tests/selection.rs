@@ -222,6 +222,35 @@ fn a_rubber_band_selects_the_rows_it_crosses_as_it_moves() {
         (1..last).collect::<Vec<u32>>(),
         "Ctrl toggles the crossed row"
     );
+
+    // With Name at Windows' width a row ends with its last column, as in
+    // Windows 11: a band drawn in the empty space past it touches no row,
+    // however many it passes.
+    test.window.set_default_size(1320, 810);
+    pane.details().set_name_starts_at_windows_width(true);
+    let columns_end = || {
+        let shown = pane.owners().shown_items(&view);
+        shown
+            .iter()
+            .find(|(position, _)| *position == 1)
+            .and_then(|(_, row)| row.compute_bounds(&view))
+            .map_or(f64::MAX, |bounds| f64::from(bounds.x() + bounds.width()))
+    };
+    wait_until("the rows end with their columns, before the view does", || {
+        columns_end() + 60.0 < f64::from(view.width())
+    });
+    let columns_end = columns_end();
+    test.window
+        .begin_band(&view, (columns_end + 20.0, y), BandMode::Replace);
+    test.window.move_band((columns_end + 40.0, center_of(1)));
+    assert!(selected(&test).is_empty(), "a band beside the rows selects none");
+    test.window.move_band((columns_end - 10.0, center_of(1)));
+    assert_eq!(
+        selected(&test),
+        crossed,
+        "the band takes the rows once it reaches their columns"
+    );
+    test.window.end_band();
 }
 
 /// The middle of the name cell of the row at `position` in `view`, and a
@@ -973,6 +1002,9 @@ fn a_created_item_is_selected_and_scrolled_into_view() {
 fn space_selects_the_current_item_and_never_deselects_it() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    // As in Windows: Space only selects (quick_preview.rs tests Space with
+    // Settings' quick preview on, which also selects).
+    test.set_space_quick_preview(false);
     start_at(&test, 0);
     press_key(&test, gdk::Key::Down, gdk::ModifierType::CONTROL_MASK);
     press_key(&test, gdk::Key::space, gdk::ModifierType::empty());

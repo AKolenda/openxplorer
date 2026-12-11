@@ -17,8 +17,6 @@ use ox_core::sizes::{FolderSize, ScanStatus};
 const SCANNING: &str = crate::i18n::message_id("Scanning…");
 /// The Size text of a folder whose scan failed.
 const UNAVAILABLE: &str = crate::i18n::message_id("Unavailable");
-/// The status word of a failed scan in tooltips (`status:'error'`).
-const ERROR_STATUS: &str = "error";
 /// What a measured size counts, when the scan gave no other reason.
 const LOGICAL_BYTES: &str = crate::i18n::message_id("Logical file bytes");
 
@@ -51,13 +49,21 @@ impl FolderSizeState {
     /// `complete · Logical file bytes · <time>` (`renderRows`).
     pub(crate) fn cell_tooltip(&self) -> String {
         match self {
-            FolderSizeState::Unavailable(reason) => format!("{ERROR_STATUS} · {reason} · "),
+            FolderSizeState::Unavailable(reason) => {
+                // The status word of a failed scan (`status:'error'`).
+                let error = ox_core::i18n::pgettext_static("folder size scan", "error");
+                format!("{error} · {reason} · ")
+            }
             FolderSizeState::Measured(size) => {
                 let reason = match size.status.reason() {
                     "" => ox_core::i18n::gettext_static(LOGICAL_BYTES),
                     reason => reason,
                 };
-                format!("{} · {reason} · {}", size.status.as_str(), finished_text(size))
+                format!(
+                    "{} · {reason} · {}",
+                    status_word(size.status),
+                    finished_text(size)
+                )
             }
         }
     }
@@ -74,6 +80,17 @@ impl FolderSizeState {
     /// True for the totals of a scan that counted every item.
     pub(crate) fn is_complete(&self) -> bool {
         matches!(self, FolderSizeState::Measured(size) if size.status == ScanStatus::Complete)
+    }
+}
+
+/// The scan's status word that a Size tooltip starts with
+/// (`status` in `renderRows`), in the interface's language.
+fn status_word(status: ScanStatus) -> &'static str {
+    match status {
+        ScanStatus::Scanning => ox_core::i18n::pgettext_static("folder size scan", "scanning"),
+        ScanStatus::Complete => ox_core::i18n::pgettext_static("folder size scan", "complete"),
+        ScanStatus::Partial(_) => ox_core::i18n::pgettext_static("folder size scan", "partial"),
+        ScanStatus::Cancelled => ox_core::i18n::pgettext_static("folder size scan", "cancelled"),
     }
 }
 

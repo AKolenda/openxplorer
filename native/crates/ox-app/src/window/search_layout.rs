@@ -24,6 +24,8 @@ use ox_core::search::{
     DateFacet, KindFacet, NamePattern, SearchFacets, SearchIn, SizeFacet, TypedOption, TypedQuery,
 };
 
+use ox_core::tags::TagColour;
+
 use super::actions::{choice_action, plain_action, toggle_action};
 use super::window_action::WindowAction;
 use super::BrowserWindow;
@@ -37,6 +39,13 @@ pub(super) const CURRENT_FOLDER: &str = "current";
 /// actions of Search options carry it.
 pub(super) fn option_key(position: usize) -> String {
     position.to_string()
+}
+
+/// Search options' Tag choices: any tag, then each colour.
+fn tag_options() -> Vec<Option<TagColour>> {
+    std::iter::once(None)
+        .chain(TagColour::ALL.into_iter().map(Some))
+        .collect()
 }
 
 /// The option of `options` whose key is `key`.
@@ -74,6 +83,11 @@ impl BrowserWindow {
                 window.take_search_option(TypedOption::Size(size), |facets| facets.size = size)
             })
         });
+        let tag = choice_action(WindowAction::SearchTag, &option_key(0), |window, key| {
+            option_of(&tag_options(), key).is_some_and(|tag| {
+                window.take_search_option(TypedOption::Tag(tag), |facets| facets.tag = tag)
+            })
+        });
         let contents = toggle_action(WindowAction::SearchContents, false, |window, on| {
             let search_in = if on {
                 SearchIn::NamesAndContents
@@ -84,7 +98,7 @@ impl BrowserWindow {
             window.change_search_options(search_in, facets);
         });
         let close = plain_action(WindowAction::CloseSearch, |window| window.search_box().clear());
-        self.add_action_entries([depth, date, kind, size, contents, close]);
+        self.add_action_entries([depth, date, kind, size, tag, contents, close]);
     }
 
     /// Whether a search shows the search filter bar, as Settings > Search
@@ -138,17 +152,24 @@ impl BrowserWindow {
         if self.imp().writes_search_options.replace(Some(on)) == Some(on) {
             return;
         }
+        self.rebuild_search_options_menu(on);
+        if self.is_searching() {
+            self.show_searched_items();
+            self.show_search_state();
+        }
+    }
+
+    /// Builds Search options again, as the settings now read: with or
+    /// without its Any… choices (`in_box`), and Tag while colour tags are
+    /// on.
+    pub(super) fn rebuild_search_options_menu(&self, in_box: bool) {
         let menu = self
             .command_bar()
             .search_options_button()
             .and_then(|button| button.popover())
             .and_downcast::<super::menu_popover::MenuPopover>();
         if let Some(menu) = menu {
-            menu.set_entries(super::command_bar::search_options_menu(on));
-        }
-        if self.is_searching() {
-            self.show_searched_items();
-            self.show_search_state();
+            menu.set_entries(super::command_bar::search_options_menu(in_box));
         }
     }
 
@@ -251,6 +272,8 @@ impl BrowserWindow {
         self.set_action_state(WindowAction::SearchKind, &kind.to_variant());
         let size = key_of(&SizeFacet::ALL, &facets.size);
         self.set_action_state(WindowAction::SearchSize, &size.to_variant());
+        let tag = key_of(&tag_options(), &facets.tag);
+        self.set_action_state(WindowAction::SearchTag, &tag.to_variant());
         let contents = search_in == SearchIn::NamesAndContents;
         self.set_action_state(WindowAction::SearchContents, &contents.to_variant());
         let words = if windows_layout { words } else { Vec::new() };

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The icons the user chose for kinds of item (LOOK-029), as Settings >
-//! Appearance > File icons saves them in `fileIcons`.
+//! Appearance > Icons saves them in `fileIcons`.
 //!
 //! A folder, a ZIP archive or a file of one of the colour icons' types can
 //! show another of the app's pictures, such as a ZIP archive shown as a

@@ -119,6 +119,33 @@
       </object>
     </child>
     <child>
+      <!-- The Git branch of a folder in a repository, shown only while
+           Settings shows Git status; a click copies the branch's name. -->
+      <object class="GtkButton" id="git_branch_button">
+        <property name="visible">false</property>
+        <property name="valign">center</property>
+        <style>
+          <class name="git-branch"/>
+        </style>
+        <property name="child">
+          <object class="GtkBox">
+            <property name="spacing">4</property>
+            <child>
+              <object class="GtkImage" id="git_branch_glyph">
+                <property name="accessible-role">presentation</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="git_branch_label">
+                <property name="ellipsize">middle</property>
+                <property name="max-width-chars">32</property>
+              </object>
+            </child>
+          </object>
+        </property>
+      </object>
+    </child>
+    <child>
       <object class="GtkButton" id="details_view_button">
         <!-- Heard as a toggle button, pressed for the view shown. -->
         <property name="accessible-role">toggle-button</property>

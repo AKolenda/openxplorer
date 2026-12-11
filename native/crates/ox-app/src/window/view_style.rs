@@ -242,6 +242,59 @@ impl BrowserWindow {
         }
     }
 
+    /// Brings `pane`, shown in place of `hidden` by a tab switch
+    /// ([`super::pane_pool`]), to the style the one pane each side had would show
+    /// for the tab whose items are `store` at `uri`. Where each folder keeps
+    /// its own style, a pane kept with the tab's items takes the folder's
+    /// style again, saved meanwhile perhaps in another tab; another pane
+    /// takes it from [`Self::follow_folder_style`], as any pane does. With
+    /// one style for all folders, the pane takes the style `hidden` showed,
+    /// as the one pane kept it, with the folder's groups; or the saved one
+    /// when `hidden` showed a place with a style of its own. A style the pane
+    /// shows already changes nothing, so its rows stay as they are.
+    pub(super) fn sync_flipped_pane_style(
+        &self,
+        pane: &FolderPane,
+        hidden: &FolderPane,
+        store: &gio::ListStore,
+        uri: &str,
+    ) {
+        if uri == ox_core::location::GALLERY_URI {
+            return;
+        }
+        let preferences = self.context().settings_data().preferences;
+        let downloads = self.downloads_location();
+        let saved = preferences.view_in(uri, downloads.as_deref());
+        // As follow_folder_style decides for the pane a tab switch reused:
+        // coming from Gallery, Network or This PC, whose styles are their
+        // own, that pane took the folder's saved style.
+        let left_own_style = super::gallery::shows_gallery_style(hidden) || hidden.is_styled_for_own_place();
+        let style = if preferences.per_folder_views || keeps_own_style(uri) {
+            // A pane not kept for the tab takes it from follow_folder_style.
+            if !pane.is_styled_for(store, uri) {
+                return;
+            }
+            saved
+        } else if left_own_style {
+            saved
+        } else {
+            let mut carried = Self::style_of_pane(hidden);
+            carried.set_grouping(saved.grouping());
+            carried
+        };
+        // A pane that showed Gallery last leaves Gallery's own style, as
+        // the one pane did on leaving it (follow_folder_style).
+        if super::gallery::shows_gallery_style(pane) {
+            pane.set_gallery(false);
+        }
+        if Self::style_of_pane(pane) != style {
+            self.apply_style_to(pane, &style);
+        }
+        // Styled for the tab now: follow_folder_style must not take a
+        // place's style the pane showed before for the tab's own.
+        pane.set_styled_for(store, uri);
+    }
+
     /// Shows the folder at `uri`, in the tab whose items are `store`, in
     /// `pane`, which is not the active one,
     /// as [`Self::follow_folder_style`] shows the active pane's: in the
@@ -402,9 +455,15 @@ impl BrowserWindow {
         self.follow_folder_tree_preference(preferences.folder_tree);
         self.follow_sidebar_icon_size(preferences.sidebar_icon_size);
         self.show_item_check_boxes(preferences.selection_marker);
+        self.details_pane()
+            .follow_preview_height(preferences.details_preview_height);
+        self.details_pane()
+            .follow_saved_width(preferences.details_pane_width);
         self.wait_for_ctrl_with_item_checks(preferences.item_checks_on_ctrl);
         crate::icons::file_icons::follow(&preferences.file_icons);
         crate::icons::follow_lock_emblems(preferences.lock_emblems);
+        self.follow_git_status_preference();
+        self.follow_colour_tags(preferences.colour_tags);
         for pane in self.folder_panes() {
             pane.details().set_date_style(date_style(&preferences));
             self.update_expandability_for(pane);

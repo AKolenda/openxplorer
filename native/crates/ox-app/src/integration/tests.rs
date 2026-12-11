@@ -744,7 +744,7 @@ fn the_brave_dialog_can_make_brave_ask_where_to_save() {
     dialog.click_apply();
     wait_until("the report", || !reports.borrow().is_empty());
 
-    assert_eq!(*reports.borrow(), ["Brave Downloads updated for 1 profile(s)."]);
+    assert_eq!(*reports.borrow(), ["Brave Downloads updated for 1 profile."]);
     // Brave's compact JSON, as the sync writes it.
     let written = std::fs::read_to_string(profile.join("Preferences")).expect("the profile is readable");
     assert!(written.contains(r#""prompt_for_download":true"#), "{written}");

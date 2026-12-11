@@ -42,6 +42,7 @@ mod preferences;
 mod python_conversions;
 mod read;
 mod save;
+mod shortcuts;
 mod stored_location;
 #[cfg(test)]
 mod test_support;
@@ -53,6 +54,7 @@ mod windows_mode;
 use std::path::{Path, PathBuf};
 
 pub use crate::private_storage::{StorageError, StorageRefusal};
+pub use crate::transfer::{CopyVerify, COPY_SPEED_LIMITS};
 pub use choices::{Appearance, ColumnHeaderStyle, ContextMenu, StripPosition, Theme, View, ZipOpening};
 pub use error::SettingsError;
 pub use file_icons::{
@@ -64,8 +66,11 @@ pub use mutate::{BookmarkAction, BookmarkKind, BookmarkRequest};
 pub use pane_options::DetailsPaneOptions;
 pub use preferences::{
     favorite_key, gallery_folder_key, own_style_place, Column, ColumnWidth, ColumnWidths, Preferences,
-    PreferencesUpdate, WindowSize, DEFAULT_TEXT_SIZE, NETWORK_INTERVALS, SIDEBAR_ICON_SIZES, SIDEBAR_WIDTHS,
-    TEXT_SIZES, WINDOW_HEIGHTS, WINDOW_WIDTHS,
+    PreferencesUpdate, WindowSize, DEFAULT_TEXT_SIZE, DETAILS_PANE_WIDTHS, DETAILS_PREVIEW_HEIGHTS,
+    NETWORK_INTERVALS, SIDEBAR_ICON_SIZES, SIDEBAR_WIDTHS, TEXT_SIZES, WINDOW_HEIGHTS, WINDOW_WIDTHS,
+};
+pub use shortcuts::{
+    is_shortcut_command, is_shortcut_key, CustomShortcuts, MAX_CUSTOM_SHORTCUTS, MAX_KEYS_PER_COMMAND,
 };
 pub use view_options::{ViewOptions, DEFAULT_DETAILS_COLUMNS, PREVIEW_SIZE_LIMIT};
 pub use windows_mode::{

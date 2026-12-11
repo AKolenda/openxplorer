@@ -23,7 +23,9 @@ finish-args:
   - --device=dri
   # A file manager shows, copies and changes the user's files wherever they
   # are: the home folder, other disks under /media, /run/media and /mnt, and
-  # /opt and /srv. System folders stay the sandbox's own (/usr, /etc).
+  # /opt and /srv. System folders stay the sandbox's own (/usr, /etc). It
+  # also lets the app move an item to the host's Trash itself when the
+  # Trash portal refuses it, as some portal releases do.
   - --filesystem=host
   # GVfs: the sandbox's GIO asks the host's GVfs daemons for smb://, mtp://,
   # trash:/// and the drive and phone list (org.gtk.vfs.*), reaches their
@@ -49,6 +51,10 @@ finish-args:
   # and mount it again; UDisks checks with polkit, which may ask for the
   # user's password.
   - --system-talk-name=org.freedesktop.UDisks2
+  # Send to ▸ a phone asks KDE Connect's or GSConnect's session service,
+  # when it runs, for the paired phones and hands it the files to send.
+  - --talk-name=org.kde.kdeconnect
+  - --talk-name=org.gnome.Shell.Extensions.GSConnect
   # "Check for updates" asks GitHub whether a newer release exists; Flatpak
   # installs it. SMB and phone traffic goes through GVfs on the host.
   - --share=network

@@ -72,9 +72,15 @@ pub(crate) fn status_text(status: &BraveStatus) -> String {
 /// profile was updated, else the line that stays in the dialog.
 pub(crate) fn sync_report(outcome: &SyncOutcome) -> Result<String, String> {
     if outcome.failures.is_empty() {
+        let count = u64::try_from(outcome.updated.len()).unwrap_or(u64::MAX);
+        let pattern = ox_core::i18n::ngettext(
+            "Brave Downloads updated for {count} profile.",
+            "Brave Downloads updated for {count} profiles.",
+            count,
+        );
         return Ok(ox_core::i18n::format_message(
-            "Brave Downloads updated for {len} profile(s).",
-            &[("len", &outcome.updated.len().to_string())],
+            &pattern,
+            &[("count", &count.to_string())],
         ));
     }
     let reasons: Vec<String> = outcome
@@ -532,7 +538,7 @@ mod tests {
         };
         assert_eq!(
             sync_report(&complete),
-            Ok("Brave Downloads updated for 1 profile(s).".to_owned())
+            Ok("Brave Downloads updated for 1 profile.".to_owned())
         );
         let partial = SyncOutcome {
             failures: vec![ProfileFailure {

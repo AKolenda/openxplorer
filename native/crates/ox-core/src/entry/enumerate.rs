@@ -242,6 +242,7 @@ fn read_folder(uri: &str, cancellable: &gio::Cancellable, mailbox: &Mutex<Mailbo
             Ok(Some(info)) => {
                 let child = enumerator.child(&info);
                 let mut row = entry_from_info(&child, &info);
+                super::info::read_colour_tags(&mut row, &child);
                 list_shortcuts_own_facts(&mut row, &child);
                 rows.push(row);
                 if rows.len() == batch_size {

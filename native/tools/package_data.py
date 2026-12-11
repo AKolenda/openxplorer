@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Install the native app's files into a package's staging folder.
 
-The Debian package, the RPM, the Arch package and the Flatpak all install
-through this tool, so the program, the desktop entry, the AppStream
+The Debian package, the RPM, the Arch package, the Flatpak and the AppImage
+all install through this tool, so the program, the desktop entry, the AppStream
 metainfo, the icon, the D-Bus service file, the licences, the mount helper
 program, the permanent-delete helper with its polkit action and the update
 helper with its polkit action and rule template land in the same places with the same modes whichever format builds them. It ports the file layout of v2.0.0:desktop/tools/build_deb.py;
@@ -159,6 +159,9 @@ class Layout(enum.Enum):
     FHS = 'fhs'
     # /app, the Flatpak's own prefix.
     FLATPAK = 'flatpak'
+    # /usr inside the AppImage's AppDir, which stands for '/' while the
+    # image is mounted; nothing is installed on the host.
+    APPIMAGE = 'appimage'
 
 
 @dataclass(frozen=True)
@@ -189,6 +192,11 @@ class InstalledPaths:
     install_update: PurePosixPath | None = None
     install_update_policy: PurePosixPath | None = None
     install_update_rule_template: PurePosixPath | None = None
+    # Whether the files land in the host's own folders, where the desktop
+    # portal and the systemd user manager read them: true for the host
+    # packages, false for the Flatpak (/app) and the AppImage, whose files
+    # only the running app sees.
+    on_host: bool = True
 
 
 def installed_paths(channel: Channel, layout: Layout) -> InstalledPaths:
@@ -203,7 +211,22 @@ def installed_paths(channel: Channel, layout: Layout) -> InstalledPaths:
             licences=PurePosixPath('/app/share/licenses', channel.app_id),
             mount_helper=None,
             admin_delete=None,
-            admin_delete_policy=None)
+            admin_delete_policy=None,
+            on_host=False)
+    if layout is Layout.APPIMAGE:
+        # No helper: pkexec could not start one from the image's mount,
+        # and polkit reads no action from it. The app says so instead
+        # (helper_path in admin_delete/elevation.rs).
+        return InstalledPaths(
+            program=PurePosixPath('/usr/bin', package),
+            commands=PurePosixPath('/usr/bin'),
+            command=PurePosixPath('/usr/bin', package),
+            share=PurePosixPath('/usr/share'),
+            licences=PurePosixPath('/usr/share/licenses', package),
+            mount_helper=None,
+            admin_delete=None,
+            admin_delete_policy=None,
+            on_host=False)
     has_helper = channel.is_python_replacement
     policy = PurePosixPath('/usr/share/polkit-1/actions', f'{channel.app_id}.policy')
     if layout is Layout.DEBIAN:
@@ -414,9 +437,9 @@ def portal_file_path(paths: InstalledPaths, app_id: str) -> PurePosixPath | None
     """Return where the Open and Save dialog backend's portal file goes.
 
     The host's desktop portal reads only the host's data folders, so a
-    Flatpak (whose share folder is /app/share) installs none.
+    Flatpak (whose share folder is /app/share) and an AppImage install none.
     """
-    if paths.share == PurePosixPath('/app/share'):
+    if not paths.on_host:
         return None
     return paths.share / 'xdg-desktop-portal/portals' / f'{app_id}.portal'
 
@@ -427,10 +450,10 @@ def file_dialogs_generator_path(paths: InstalledPaths, channel: Channel) -> Pure
     The systemd user manager runs every program in this folder; uninstalling
     the package removes it, and with it the variable, so no maintainer
     script has to touch a home folder. Each package names its own, so both
-    channels install side by side. A Flatpak serves no dialogs and installs
-    none.
+    channels install side by side. A Flatpak or an AppImage serves no
+    dialogs and installs none.
     """
-    if paths.share == PurePosixPath('/app/share'):
+    if not paths.on_host:
         return None
     folder = PurePosixPath('/usr/lib/systemd/user-environment-generators')
     return folder / f'60-{channel.package}-file-dialogs'
@@ -594,7 +617,8 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument('--app-id', required=True, choices=[channel.value for channel in Channel],
                         help='the application ID the program was built with (OX_APP_ID)')
     parser.add_argument('--layout', required=True, choices=[layout.value for layout in Layout],
-                        help='debian for the .deb, fhs for RPM and Arch, flatpak for the Flatpak')
+                        help='debian for the .deb, fhs for RPM and Arch, flatpak for the Flatpak, '
+                             'appimage for the AppImage')
     parser.add_argument('--program', required=True, type=Path,
                         help='the openxplorer-native executable Cargo built')
     parser.add_argument('--mount-helper', type=Path,

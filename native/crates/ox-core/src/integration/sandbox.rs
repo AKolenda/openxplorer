@@ -24,6 +24,54 @@ const FLATPAK_ID_VARIABLE: &str = "FLATPAK_ID";
 /// the app has the `host-os` file system permission.
 const HOST_ROOT_IN_FLATPAK: &str = "/run/host";
 
+/// The variable Flatpak sets to the host's `XDG_DATA_HOME`, when the host
+/// sets that.
+const HOST_DATA_HOME_VARIABLE: &str = "HOST_XDG_DATA_HOME";
+
+/// The variable the AppImage runtime sets to the folder it mounted the
+/// image's files at.
+const APPDIR_VARIABLE: &str = "APPDIR";
+
+/// Whether this program runs from a mounted AppImage.
+///
+/// An AppImage runs on the host, like the distribution packages, but
+/// installs nothing there: the desktop has no entry, D-Bus service or
+/// portal file for it, and its program disappears when the image is
+/// unmounted. So the integrations that point the desktop at the installed
+/// app (Make default, Show in folder, the Open and Save dialogs and
+/// Super+E) are unavailable in it.
+///
+/// The runtime's `APPDIR` must name a folder that holds the running
+/// program: a program another AppImage starts inherits that AppImage's
+/// `APPDIR`, so the variable alone is not enough.
+pub fn running_from_appimage() -> bool {
+    let program = env::current_exe().ok();
+    is_inside_appdir(env::var_os(APPDIR_VARIABLE).as_deref(), program.as_deref())
+}
+
+/// Whether `program` lies in the non-empty folder `appdir`.
+fn is_inside_appdir(appdir: Option<&OsStr>, program: Option<&Path>) -> bool {
+    match (appdir.filter(|appdir| !appdir.is_empty()), program) {
+        (Some(appdir), Some(program)) => program.starts_with(appdir),
+        _ => false,
+    }
+}
+
+/// The user's data folder as the host sees it, which holds the home Trash.
+///
+/// Inside Flatpak `XDG_DATA_HOME` is the app's own folder under
+/// `~/.var/app`, so the host's is read where `--filesystem=host` shows it:
+/// `HOST_XDG_DATA_HOME`, otherwise `~/.local/share`.
+pub(crate) fn host_data_home() -> PathBuf {
+    if !Sandbox::detect().is_flatpak() {
+        return glib::user_data_dir();
+    }
+    env::var_os(HOST_DATA_HOME_VARIABLE)
+        .map(PathBuf::from)
+        .filter(|folder| folder.is_absolute())
+        .unwrap_or_else(|| glib::home_dir().join(".local/share"))
+}
+
 /// Where the app runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sandbox {

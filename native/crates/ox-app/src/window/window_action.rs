@@ -143,6 +143,13 @@ pub(crate) enum WindowAction {
     InvertSelection,
     /// Asks for a wildcard pattern and selects the items it matches.
     SelectMatching,
+    /// Opens the file organizer's preview of the folder shown ("…" >
+    /// Organize folder…).
+    OrganizeFolder,
+    /// Opens the organizer's preview from its suggestion bar.
+    ReviewOrganizerSuggestion,
+    /// Hides the organizer's suggestion bar for the folder shown.
+    DismissOrganizerSuggestion,
     /// Pins the one selected folder to Quick access.
     PinSelected,
     /// Pins the current folder to Quick access.
@@ -165,6 +172,9 @@ pub(crate) enum WindowAction {
     DismissNetworkInfoBar,
     /// Opens the keyboard shortcuts window (Ctrl+?, CMD-032).
     KeyboardShortcuts,
+    /// Opens the command palette (Ctrl+Shift+P, "…" > "Command palette…"),
+    /// while Settings keeps it.
+    CommandPalette,
     About,
     /// Opens the folder view's context menu from the keyboard.
     ContextMenu,
@@ -289,6 +299,10 @@ pub(crate) enum WindowAction {
     /// Rename items…: renames several selected items with the "Rename
     /// items" dialog's `#` template (OPS-014).
     RenameItems,
+    /// Bulk rename…: the "Bulk rename" dialog for several selected items,
+    /// with a template, find and replace, a case change and a preview
+    /// (OPS-053), while Settings offers it.
+    BulkRename,
     /// Delete: moves the selection to the Recycle Bin, or deletes it
     /// permanently after asking where the folder has no Trash.
     Trash,
@@ -378,6 +392,15 @@ pub(crate) enum WindowAction {
     /// Lists the other open windows to move a tab into ("Move tab to
     /// window…").
     MoveTabToWindow,
+    /// Asks for a name and saves the window's tabs under it ("Save
+    /// current tabs as session…", TAB-061).
+    SaveTabSession,
+    /// Opens the named tab session whose id is the string target in a new
+    /// window.
+    OpenTabSession,
+    /// Opens the window listing the named tab sessions ("Manage
+    /// sessions…").
+    ManageTabSessions,
     /// Moves a tab into another open window; the target is the tab's id
     /// and the window's.
     MoveTabIntoWindow,
@@ -417,6 +440,12 @@ pub(crate) enum WindowAction {
     /// Opens a disk-usage analyser at the folder whose URI is the string
     /// target.
     AnalyseDiskUsage,
+    /// Opens the app's own Analyze disk usage window at the current
+    /// folder.
+    AnalyzeDiskUsage,
+    /// Opens the app's own Analyze disk usage window at the folder or
+    /// drive whose URI is the string target.
+    AnalyzeDiskUsageOf,
     /// Caches the current folder for search, or stops caching it (a
     /// check item).
     CacheFolder,
@@ -433,6 +462,10 @@ pub(crate) enum WindowAction {
     /// Search options > Size: the size option's position, in the string
     /// target.
     SearchSize,
+    /// Search options > Tag: the colour tag option's position (0 for any
+    /// tag, then the colours in order), in the string target; only while
+    /// colour tags are on.
+    SearchTag,
     /// Search options > File contents: names and contents are searched.
     SearchContents,
     /// Close search: ends the search and shows the folder again.
@@ -561,6 +594,17 @@ pub(crate) enum WindowAction {
     /// Send to ▸ Bluetooth device: the desktop's Bluetooth sender with the
     /// selected files.
     SendToBluetooth,
+    /// Send to ▸ a phone paired with KDE Connect or GSConnect, with its
+    /// target ([`ox_core::integration::Phone::target`]): the selected
+    /// files to that phone.
+    SendToPhone,
+    /// The item menu's Tags ▸ a colour, whose key is the string target
+    /// (`red`): tags every selected item with it, or takes it off when
+    /// each one has it already.
+    ToggleColourTag,
+    /// The navigation pane's Tags ▸ a colour, whose key is the string
+    /// target: searches the home folder for `tag:<colour>`.
+    SearchColourTag,
     /// Open with…: the Open with dialog for the one selected item, or the
     /// folder.
     OpenWith,
@@ -661,6 +705,9 @@ impl WindowAction {
             WindowAction::SelectNone => "select-none",
             WindowAction::InvertSelection => "invert-selection",
             WindowAction::SelectMatching => "select-matching",
+            WindowAction::OrganizeFolder => "organize-folder",
+            WindowAction::ReviewOrganizerSuggestion => "review-organizer-suggestion",
+            WindowAction::DismissOrganizerSuggestion => "dismiss-organizer-suggestion",
             WindowAction::PinSelected => "pin-selected",
             WindowAction::PinFolder => "pin-folder",
             WindowAction::PinLocation => "pin-location",
@@ -671,6 +718,7 @@ impl WindowAction {
             WindowAction::NetworkDiscoveryHelp => "network-discovery-help",
             WindowAction::DismissNetworkInfoBar => "dismiss-network-info-bar",
             WindowAction::KeyboardShortcuts => "keyboard-shortcuts",
+            WindowAction::CommandPalette => "command-palette",
             WindowAction::ContextMenu => "context-menu",
             WindowAction::View => "view",
             WindowAction::Hidden => "hidden",
@@ -720,6 +768,7 @@ impl WindowAction {
             WindowAction::PasteInto => "paste-into",
             WindowAction::Rename => "rename",
             WindowAction::RenameItems => "rename-items",
+            WindowAction::BulkRename => "bulk-rename",
             WindowAction::Trash => "trash",
             WindowAction::DeletePermanently => "delete-permanently",
             WindowAction::Duplicate => "duplicate",
@@ -756,6 +805,9 @@ impl WindowAction {
             WindowAction::OpenWindows => "open-windows",
             WindowAction::MoveTabToNewWindow => "move-tab-to-new-window",
             WindowAction::MoveTabToWindow => "move-tab-to-window",
+            WindowAction::SaveTabSession => "save-tab-session",
+            WindowAction::OpenTabSession => "open-tab-session",
+            WindowAction::ManageTabSessions => "manage-tab-sessions",
             WindowAction::MoveTabIntoWindow => "move-tab-into-window",
             WindowAction::DropChoice => "drop-choice",
             WindowAction::MapNetworkLocation => "map-network-location",
@@ -771,11 +823,14 @@ impl WindowAction {
             WindowAction::RenameDrive => "rename-drive",
             WindowAction::MountDiskImage => "mount-disk-image",
             WindowAction::AnalyseDiskUsage => "analyse-disk-usage",
+            WindowAction::AnalyzeDiskUsage => "analyze-disk-usage",
+            WindowAction::AnalyzeDiskUsageOf => "analyze-disk-usage-of",
             WindowAction::CacheFolder => "cache-folder",
             WindowAction::SearchDepth => "search-depth",
             WindowAction::SearchDate => "search-date",
             WindowAction::SearchKind => "search-kind",
             WindowAction::SearchSize => "search-size",
+            WindowAction::SearchTag => "search-tag",
             WindowAction::SearchContents => "search-contents",
             WindowAction::CloseSearch => "close-search",
             WindowAction::CacheFolderOf => "cache-folder-of",
@@ -825,6 +880,9 @@ impl WindowAction {
             WindowAction::SendToDesktop => "send-to-desktop",
             WindowAction::CreateShortcut => "create-shortcut",
             WindowAction::SendToBluetooth => "send-to-bluetooth",
+            WindowAction::SendToPhone => "send-to-phone",
+            WindowAction::ToggleColourTag => "toggle-colour-tag",
+            WindowAction::SearchColourTag => "search-colour-tag",
             WindowAction::OpenWith => "open-with",
             WindowAction::ChangeApp => "change-app",
             WindowAction::OpenWithOf => "open-with-of",

@@ -59,8 +59,8 @@ impl SnapshotTarget {
 
 /// The date as a medium date in the user's language, such as `5 Sep
 /// 2026`. The web UI used the browser's `Intl` medium format; `GLib` has no
-/// CLDR formats, so the day, the locale's abbreviated month and the year
-/// are written in that order.
+/// CLDR formats, so the day, the abbreviated month and the year are
+/// written in the order the interface's language gives, with its names.
 pub(super) fn medium_date(date: &SnapshotDate) -> String {
     let day = glib::DateTime::from_utc(
         i32::from(date.year),
@@ -70,8 +70,11 @@ pub(super) fn medium_date(date: &SnapshotDate) -> String {
         0,
         0.0,
     );
-    let formatted = day.and_then(|day| day.format("%-d %b %Y"));
-    formatted.map_or_else(|_| date.date_text(), String::from)
+    let pattern = ox_core::i18n::gettext("%-d %b %Y");
+    let formatted = day
+        .ok()
+        .and_then(|day| ox_core::format::format_time(&day, &pattern));
+    formatted.unwrap_or_else(|| date.date_text())
 }
 
 /// The row showing `version` of the item called `name`, whose collection

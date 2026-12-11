@@ -38,6 +38,7 @@
 //! | `name_balloon` | The characters Windows forbids, refused as they are typed in that field |
 //! | `rename_conflict` | The "Rename File" question when a file takes a taken name |
 //! | `batch_rename` | Rename items…: the dialog's `#` template for several items |
+//! | `bulk_rename` | Bulk rename…: template, find and replace, case and a live preview for several items |
 //! | `numbered_rename` | F2 on several items: one name with (1), (2), as in Windows Explorer |
 //! | `hide_confirm` | Asking before a rename hides an item |
 //! | `delete` | Move to Trash and permanent delete, with their confirmations |
@@ -55,6 +56,9 @@
 mod actions;
 mod availability;
 mod batch_rename;
+mod bulk_rename;
+#[cfg(test)]
+pub(in crate::window) use bulk_rename::BulkRenameDialog;
 mod clipboard;
 mod delete;
 #[cfg(test)]
@@ -75,6 +79,7 @@ mod names;
 mod new_items;
 mod numbered_rename;
 mod opendocuments;
+mod organize;
 pub(in crate::window) use opendocuments::document_entries;
 #[cfg(test)]
 pub(crate) use opendocuments::pretend_document_applications;

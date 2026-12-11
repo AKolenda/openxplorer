@@ -116,6 +116,9 @@ pub(crate) struct BrowserWindow {
     /// The generation of the icons chosen in File icons (LOOK-029) the
     /// details pane last showed.
     pub(super) file_icons_shown: Cell<u32>,
+    /// Whether colour tags were on when the window last followed the
+    /// settings; `None` before it first did.
+    pub(super) colour_tags_shown: Cell<Option<bool>>,
     /// Watches the Recycle Bin for its sidebar row.
     pub(super) recycle_bin_watch: RecycleBinWatch,
     /// The Places button shown in the navigation row while the navigation
@@ -127,12 +130,27 @@ pub(crate) struct BrowserWindow {
     /// What a search looked at, above the columns while searching.
     #[template_child]
     pub(super) search_strip: TemplateChild<SearchInfoStrip>,
-    /// The folder pane, on the left of a split tab.
+    /// The first folder pane of the left side, on the left of a split tab
+    /// ([`super::pane_pool`] keeps more).
     #[template_child]
     pub(super) folder_pane: TemplateChild<FolderPane>,
     /// The folder pane on the right of a split tab (VIEW-059).
     #[template_child]
     pub(super) split_pane: TemplateChild<FolderPane>,
+    /// The left side's panes, one shown ([`super::pane_pool`]).
+    #[template_child]
+    pub(super) start_pane_stack: TemplateChild<gtk::Stack>,
+    /// The right side's panes, one shown.
+    #[template_child]
+    pub(super) end_pane_stack: TemplateChild<gtk::Stack>,
+    /// The panes beyond the template's two, and the tab each showed last.
+    pub(super) pane_pool: super::pane_pool::PanePool,
+    /// While a side shows another of its panes, whose keyboard moves
+    /// along without making that pane active.
+    pub(super) flipping_panes: Cell<bool>,
+    /// The row or tile of a folder view marked as having the keyboard
+    /// ([`super::input::KEYBOARD_IN_CLASS`]).
+    pub(super) keyboard_item: glib::WeakRef<gtk::Widget>,
     /// The two folder panes side by side.
     #[template_child]
     pub(super) pane_split: TemplateChild<gtk::Paned>,
@@ -371,6 +389,10 @@ pub(crate) struct BrowserWindow {
     pub(super) tooltips_off: Cell<super::quiet_tooltips::TooltipsOff>,
     /// The widgets whose tooltips were turned off, to turn them on again.
     pub(super) muted_tooltips: RefCell<Vec<glib::WeakRef<gtk::Widget>>>,
+    /// The shortcut controllers of the window's key tables and how each is
+    /// filled, to fill them again when the custom keys change
+    /// ([`super::shortcut_registry`]).
+    pub(super) shortcut_tables: RefCell<Vec<super::shortcut_registry::ShortcutTable>>,
     /// Where the pointer was last seen over the window, in its
     /// coordinates (VIEW-073).
     pub(super) pointer_now: Cell<Option<(f64, f64)>>,
@@ -394,6 +416,8 @@ pub(crate) struct BrowserWindow {
     pub(super) drag_crumb_menu: super::crumb_drop::DragCrumbMenu,
     /// The folder listed to complete the typed address (NAV-030).
     pub(super) completion_listing: super::address_completion::CompletionListing,
+    /// The command palette, once it was first opened.
+    pub(super) command_palette: OnceCell<super::command_palette::CommandPalette>,
     /// The tab drag this window started, while it lasts.
     pub(super) outgoing_tab: RefCell<Option<OutgoingTabDrag>>,
     /// The timer that saves the window's size after a resize.
@@ -416,12 +440,16 @@ pub(crate) struct BrowserWindow {
     /// The in-window dialogs, Properties by tab, and the tabs that
     /// browse snapshots.
     pub(super) item_dialogs: super::item_dialogs::ItemDialogs,
+    /// The quick preview Space opens; set by `install_quick_preview`.
+    pub(super) quick_preview: std::cell::OnceCell<super::quick_preview::QuickPreview>,
     /// The computers under Network in the navigation pane.
     pub(super) network_pane: super::network_pane::NetworkPane,
     /// The folder trees of the navigation pane's drives and shares.
     pub(super) pane_folders: super::pane_folders::PaneFolders,
     /// Network's info bar, shown while discovery cannot run.
     pub(super) network_info_bar: OnceCell<super::network_info_bar::NetworkInfoBar>,
+    /// The file organizer's suggestion bar.
+    pub(super) organizer_bar: OnceCell<super::organizer_bar::OrganizerBar>,
     /// The rename a slow second click on a name scheduled (OPS-011).
     pub(super) slow_click_rename: super::slow_click_rename::SlowClickRename,
     /// Folder Options' single-click mode: the item pressed and the one

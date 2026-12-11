@@ -73,6 +73,14 @@ const TAB_SWITCHES_PANES: RowText = RowText {
     keywords: "switch between split panes with tab split view tab key switch pane focus keyboard",
 };
 
+const NAMED_TAB_SESSIONS: RowText = RowText {
+    title: "Named tab sessions",
+    description: "Right-click a tab and choose Tab sessions to save the window's tabs under a name and \
+                  open them again later. Shown while \"Show more items in the tab menu\" is on. Off: \
+                  as in Windows, tabs cannot be saved as sessions.",
+    keywords: "tab sessions save tabs named tab groups workspace set of tabs manage",
+};
+
 const FIXED_PROPERTIES: RowText = RowText {
     title: "Keep Properties windows a fixed size (like Windows)",
     description: "Every Properties window, for a file, a folder, a drive, a shortcut or several items, \
@@ -205,17 +213,17 @@ fn windows_group(page: &SettingsPage) -> SettingsGroup {
     };
     duplicate.add_control(&page.preference_switch(on_double_click), ControlName::RowTitle);
     group.add_row(&duplicate);
-    let external = SettingRow::new(EXTERNAL_FOLDERS);
-    let in_new_window = PreferenceBinding {
-        read: |preferences| preferences.external_folders_in_new_window,
+    add_split_view_rows(page, &group);
+    let sessions = SettingRow::new(NAMED_TAB_SESSIONS);
+    let offered = PreferenceBinding {
+        read: |preferences| preferences.named_tab_sessions,
         write: |on| PreferencesUpdate {
-            external_folders_in_new_window: Some(on),
+            named_tab_sessions: Some(on),
             ..PreferencesUpdate::default()
         },
     };
-    external.add_control(&page.preference_switch(in_new_window), ControlName::RowTitle);
-    group.add_row(&external);
-    add_split_view_rows(page, &group);
+    sessions.add_control(&page.preference_switch(offered), ControlName::RowTitle);
+    group.add_row(&sessions);
     let fixed = SettingRow::new(FIXED_PROPERTIES);
     let keep_fixed = PreferenceBinding {
         read: |preferences| preferences.fixed_properties_size,
@@ -226,6 +234,16 @@ fn windows_group(page: &SettingsPage) -> SettingsGroup {
     };
     fixed.add_control(&page.preference_switch(keep_fixed), ControlName::RowTitle);
     group.add_row(&fixed);
+    let external = SettingRow::new(EXTERNAL_FOLDERS);
+    let in_new_window = PreferenceBinding {
+        read: |preferences| preferences.external_folders_in_new_window,
+        write: |on| PreferencesUpdate {
+            external_folders_in_new_window: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    external.add_control(&page.preference_switch(in_new_window), ControlName::RowTitle);
+    group.add_row(&external);
     let listing = SettingRow::new(OPEN_WINDOWS);
     listing.add_control(&open_windows_button(), ControlName::OwnLabel);
     group.add_row(&listing);
@@ -304,26 +322,6 @@ fn address_group(page: &SettingsPage) -> SettingsGroup {
     };
     full_path.add_control(&page.preference_switch(show_full_path), ControlName::RowTitle);
     group.add_row(&full_path);
-    let title_path = SettingRow::new(TITLE_PATH);
-    let full_path_in_title = PreferenceBinding {
-        read: |preferences| preferences.full_path_in_title,
-        write: |on| PreferencesUpdate {
-            full_path_in_title: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    title_path.add_control(&page.preference_switch(full_path_in_title), ControlName::RowTitle);
-    group.add_row(&title_path);
-    let editable = SettingRow::new(EDITABLE_ADDRESS);
-    let editable_location = PreferenceBinding {
-        read: |preferences| preferences.editable_location,
-        write: |on| PreferencesUpdate {
-            editable_location: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    editable.add_control(&page.preference_switch(editable_location), ControlName::RowTitle);
-    group.add_row(&editable);
     let history = SettingRow::new(HISTORY_BUTTON);
     let history_button = PreferenceBinding {
         read: |preferences| preferences.address_history_button,
@@ -334,6 +332,26 @@ fn address_group(page: &SettingsPage) -> SettingsGroup {
     };
     history.add_control(&page.preference_switch(history_button), ControlName::RowTitle);
     group.add_row(&history);
+    let editable = SettingRow::new(EDITABLE_ADDRESS);
+    let editable_location = PreferenceBinding {
+        read: |preferences| preferences.editable_location,
+        write: |on| PreferencesUpdate {
+            editable_location: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    editable.add_control(&page.preference_switch(editable_location), ControlName::RowTitle);
+    group.add_row(&editable);
+    let title_path = SettingRow::new(TITLE_PATH);
+    let full_path_in_title = PreferenceBinding {
+        read: |preferences| preferences.full_path_in_title,
+        write: |on| PreferencesUpdate {
+            full_path_in_title: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    title_path.add_control(&page.preference_switch(full_path_in_title), ControlName::RowTitle);
+    group.add_row(&title_path);
     group
 }
 

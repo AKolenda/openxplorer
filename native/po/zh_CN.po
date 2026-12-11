@@ -499,13 +499,28 @@ msgstr "ZIP 保持不变。尚不存在的文件夹会被创建；在已有文�
 msgid "This ZIP has a password, so OpenXplorer cannot extract it. Open it in the archive manager instead."
 msgstr "此 ZIP 设有密码，OpenXplorer 无法解压。需改用归档管理器打开。"
 
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/archive_view/extract_dialog.rs
-msgid "{files} {file_word} · {folders} {folder_word} · {bytes} unpacked"
-msgstr "{files} {file_word} · {folders} {folder_word} · 解压后 {bytes}"
+msgid "{count} file"
+msgid_plural "{count} files"
+msgstr[0] "{count} 个文件"
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/archive_view/extract_dialog.rs
+msgid "{count} folder"
+msgid_plural "{count} folders"
+msgstr[0] "{count} 个文件夹"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/archive_view/extract_dialog.rs
+msgid "{files} · {folders} · {bytes} unpacked"
+msgstr "{files} · {folders} · 解压后 {bytes}"
+
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/archive_view/extraction.rs
-msgid "Extracted {file_count} files into {name}."
-msgstr "已将 {file_count} 个文件解压到 {name}。"
+msgid "Extracted {count} file into {name}."
+msgid_plural "Extracted {count} files into {name}."
+msgstr[0] "已将 {count} 个文件解压到 {name}。"
 
 #: crates/ox-app/src/archive_view/extraction.rs
 msgid "Extraction stopped"
@@ -967,9 +982,11 @@ msgstr "无法启动所选应用。"
 msgid "Asks where to save each file"
 msgstr "询问每个文件的保存位置"
 
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/integration/brave_dialog.rs
-msgid "Brave Downloads updated for {len} profile(s)."
-msgstr "已为 {len} 个配置文件更新 Brave 下载设置。"
+msgid "Brave Downloads updated for {count} profile."
+msgid_plural "Brave Downloads updated for {count} profiles."
+msgstr[0] "已为 {count} 个配置文件更新 Brave 下载设置。"
 
 #: crates/ox-app/src/integration/brave_dialog.rs
 msgid "Brave is closed. Select the profiles to update."
@@ -1150,6 +1167,10 @@ msgstr "打开和保存对话框将使用 OpenXplorer。点击“立即应用”
 #: crates/ox-app/src/integration/file_dialog_service.rs
 msgid "Open and Save dialogs: OpenXplorer. Apps that use the desktop portal show their file dialogs here after Apply now or the next login."
 msgstr "打开和保存对话框：OpenXplorer。使用桌面门户的应用会在点击“立即应用”后或下次登录时在此显示其文件对话框。"
+
+#: crates/ox-app/src/integration/file_dialog_service.rs
+msgid "Open and Save dialogs: available in the installed package, not the AppImage."
+msgstr "打开和保存对话框：安装包中可用，AppImage 版本不支持。"
 
 #: crates/ox-app/src/integration/file_dialog_service.rs
 msgid "Open and Save dialogs: available in the installed package, not the Flatpak."
@@ -2543,6 +2564,10 @@ msgstr "OpenXplorer 是你的默认文件管理器，但不处理打开和保存
 msgid "OpenXplorer isn't your default file explorer yet"
 msgstr "OpenXplorer 还不是你的默认文件管理器"
 
+#: crates/ox-app/src/settings_page/default_apps/view.rs
+msgid "To make OpenXplorer your default file explorer, install its distribution package or the Flatpak. The AppImage does not register itself with the desktop."
+msgstr "要将 OpenXplorer 设为默认文件管理器，请安装发行版软件包或 Flatpak 版本。AppImage 版本不会在桌面中注册自身。"
+
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "A frame of each video, made by the desktop's thumbnailer."
 msgstr "每个视频的一帧画面，由桌面缩略图程序生成。"
@@ -2559,7 +2584,33 @@ msgstr "计算文件夹大小"
 msgid "Compact view"
 msgstr "紧凑视图"
 
-#: crates/ox-app/resources/ui/command-bar.ui crates/ox-app/resources/ui/details-pane.ui crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/shortcuts_window.rs
+#: crates/ox-app/resources/ui/command-bar.ui crates/ox-app/resources/ui/details-pane.ui
+msgctxt "details pane"
+msgid "Details"
+msgstr "详细信息"
+
+#: crates/ox-app/src/properties.rs crates/ox-app/src/properties/details_tab.rs
+msgctxt "properties tab"
+msgid "Details"
+msgstr "详细信息"
+
+#: crates/ox-app/src/properties/drive_tab.rs
+msgctxt "drive properties button"
+msgid "Details"
+msgstr "详细信息"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "settings group"
+msgid "Details"
+msgstr "详细信息"
+
+#: crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/shortcuts_window.rs
+msgctxt "view"
+msgid "Details"
+msgstr "详细信息"
+
+#: crates/ox-app/src/window/empty_page.rs
+msgctxt "error"
 msgid "Details"
 msgstr "详细信息"
 
@@ -3021,9 +3072,10 @@ msgstr "从索引中移除"
 msgid "Stop indexing"
 msgstr "停止索引"
 
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/settings_page/indexed_folders/root_row.rs
-msgid "{names} names · {as_str}"
-msgstr "{names} 个名称 · {as_str}"
+msgid "{names} names · {updates}"
+msgstr "{names} 个名称 · {updates}"
 
 #: crates/ox-app/src/settings_page/indexed_folders/suggestions.rs
 msgid "Cache {label}"
@@ -4032,6 +4084,14 @@ msgstr "自动播放音频和视频"
 #: crates/ox-app/src/window/details_pane/options_menu.rs
 msgid "Show the item under the pointer"
 msgstr "显示指针下的项目"
+
+#: crates/ox-app/src/window/details_pane/preview_divider.rs
+msgid "Resize preview"
+msgstr "调整预览大小"
+
+#: crates/ox-app/src/window/details_pane/width_edge.rs
+msgid "Resize pane"
+msgstr "调整窗格大小"
 
 #: crates/ox-app/src/window/disabled_reasons.rs
 msgid "Only a folder can be pinned to Quick access."
@@ -5400,9 +5460,15 @@ msgstr "显示所有条目"
 msgid "Unpin from Quick access"
 msgstr "从快速访问取消固定"
 
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/sidebar/menu.rs
-msgid "{verb} section “{name}”"
-msgstr "{verb}分区“{name}”"
+msgid "Hide section “{name}”"
+msgstr "隐藏分区“{name}”"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/sidebar/menu.rs
+msgid "Show section “{name}”"
+msgstr "显示分区“{name}”"
 
 #: crates/ox-app/src/window/sidebar/row.rs
 msgid "Collapse {section}"

@@ -52,6 +52,8 @@ fn a_large_copy_from_a_share_is_captured_light_and_dark() {
                     batch_written: written,
                     batch_size: Some(size),
                     file_started: written == 0,
+                    verifying: false,
+                    speed_limit_mib: 0,
                 }),
                 items: Some(ItemCount { done: 0, total: 1 }),
                 name: Some("Holiday video.mkv".to_owned()),

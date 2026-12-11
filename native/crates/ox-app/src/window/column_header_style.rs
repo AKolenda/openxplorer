@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Settings > Appearance > Layout > "Column header style" (VIEW-014): how
+//! Settings > Appearance > Columns > "Column header style" (VIEW-014): how
 //! the Details view draws its sorted column's title. The app's own style,
 //! the default, is the owner's: a chevron after the bright title, in the
 //! accent with a line under it for any sort but Name ascending. Windows'
@@ -19,7 +19,7 @@ use super::BrowserWindow;
 const WINDOWS_CLASS: &str = "windows-column-headers";
 
 /// The window's class while no line runs under its column titles, as in
-/// Windows 11 (Settings > Appearance > Layout > "Show a line under column
+/// Windows 11 (Settings > Appearance > Columns > "Show a line under column
 /// titles" off).
 const NO_TITLE_LINE_CLASS: &str = "no-column-title-line";
 

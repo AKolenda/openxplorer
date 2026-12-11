@@ -91,6 +91,9 @@ fn pinned_rows_line_up_with_home_on_the_32_pixel_pitch() {
     let this_pc = bounds(&test, &row_named(&test, "This PC"));
     let local_disk = bounds(&test, &row_named(&test, "Local Disk"));
     let network = bounds(&test, &row_named(&test, "Network"));
+    // Colour tags are off by default, as Windows 11 has none: no Tags
+    // group between the pins and This PC.
+    assert!(!test.window.sidebar().labels().contains(&"Tags".to_owned()));
     assert_eq!(this_pc.y, last.y + 31 + divider + 1, "a divider after the pins");
     assert_eq!(local_disk.y - this_pc.y, 32, "32 apart as in Windows 11");
     assert_eq!(

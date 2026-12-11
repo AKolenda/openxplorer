@@ -26,6 +26,12 @@
 //!   name exists, grants no right to delete anything.
 //! - XFER-001: the staging stays private in messages too. An error names
 //!   the final item, never the staging it was built in.
+//! - A run that resumes an interrupted one takes the interrupted item's
+//!   private folder back ([`ResumePoint`]) only while it is a folder under
+//!   the same staging name and, locally, the very folder the engine made;
+//!   from then on it is this item's staging, removed like any other on a
+//!   failure. Every new private folder is recorded in the run's transfer
+//!   journal, so a crash leaves it to resume or discard.
 
 use std::ffi::{OsStr, OsString};
 
@@ -35,12 +41,15 @@ use super::copy::Copier;
 use super::engine::SharedAccounting;
 use super::error::TransferError;
 use super::item_failure::ItemFailures;
+use super::journal::{ResumePoint, TransferJournal};
 use super::modes::{secure_local_staging, DirectoryModes};
 use super::names::{child_node, staging_name, PAYLOAD_NAME};
 use super::node::{ItemIdentity, Node, NodeKind, WriteGuard};
+use super::options::Copying;
+use super::parallel::copy_workers;
 use super::source_removal::CopiedItem;
 use super::staged_name::StagedName;
-use super::staging::StagingPlace;
+use super::staging::{clean_staging, StagingPlace};
 use super::types::{ConflictPolicy, Progress};
 use super::unstorable::Unstorable;
 
@@ -157,9 +166,16 @@ pub(crate) struct StagedCopy<'a> {
     /// The run's accounting, which a retried entry takes its bytes back
     /// from.
     pub(crate) accounting: &'a SharedAccounting,
+    /// How files are copied and checked, and the run's speed limit.
+    pub(crate) copying: &'a Copying,
     /// Receives every copied source item below `source` when the copy
     /// finishes a move (XFER-013); `None` for a plain copy.
     pub(crate) copied: Option<&'a mut Vec<CopiedItem>>,
+    /// Records the staging, and a big file's checkpoints, when the run
+    /// keeps a transfer journal.
+    pub(crate) journal: Option<&'a TransferJournal>,
+    /// The item an interrupted run was copying, when this run resumes it.
+    pub(crate) resume: Option<&'a ResumePoint>,
 }
 
 impl StagedCopy<'_> {
@@ -175,7 +191,11 @@ impl StagedCopy<'_> {
     /// Returns whether Replace overwrote or merged into an item that was
     /// there when the copy was published.
     pub(crate) fn run(mut self, staging: &mut ItemStaging) -> Result<bool, TransferError> {
-        let stage_name = staging_name()?;
+        let resumed = self.resumable_staging()?;
+        let stage_name = match &resumed {
+            Some(folder) => folder.display_name(),
+            None => staging_name()?,
+        };
         let folder = self.destination_folder.child(OsStr::new(&stage_name));
         // Only a private folder holds the item under a name of its own; a
         // device builds the item itself as the staging, so its first
@@ -190,22 +210,50 @@ impl StagedCopy<'_> {
             .flat_map(|inner| spellings(folder.as_ref(), inner))
             .collect();
         let name = StagedName::new(&stage_name, &inner, &self.destination.display_name());
-        self.build_and_publish(&name, staging)
+        self.build_and_publish(&name, staging, resumed)
             .map_err(|error| name.apply(error))
     }
 
-    /// [`Self::run`] with the staging named `name`.
+    /// The private folder an interrupted run left for this item, when
+    /// this run resumes it and may take it over: a payload copy into the
+    /// same folder, and the folder is still a folder under its staging
+    /// name and, where its identity was recorded, the very folder the
+    /// engine made. Anything else is copied into new staging, and the old
+    /// one is left for the resumed run's caller to clean up.
+    fn resumable_staging(&self) -> Result<Option<Box<dyn Node>>, TransferError> {
+        let Some(point) = self.resume.filter(|_| self.layout() == Layout::Payload) else {
+            return Ok(None);
+        };
+        let Some(folder) = point.staging_for(self.source, self.destination_folder) else {
+            return Ok(None);
+        };
+        let info = match folder.info(Some(self.cancel)) {
+            Ok(info) => info,
+            Err(error) if error.is_cancelled() => return Err(error),
+            Err(_) => return Ok(None),
+        };
+        let same_folder = match point.staging_identity() {
+            Some(recorded) => info.identity == Some(recorded),
+            None => true,
+        };
+        Ok((info.kind == NodeKind::Directory && same_folder).then_some(folder))
+    }
+
+    /// [`Self::run`] with the staging named `name`, taking over the
+    /// `resumed` private folder of an interrupted run when there is one.
     fn build_and_publish(
         &mut self,
         name: &StagedName,
         staging: &mut ItemStaging,
+        resumed: Option<Box<dyn Node>>,
     ) -> Result<bool, TransferError> {
         let mut modes = DirectoryModes::default();
         staging.place = StagingPlace::of(self.destination_folder);
         let layout = self.layout();
-        match layout {
-            Layout::Sibling => self.build_sibling(name, &mut modes, staging)?,
-            Layout::Payload | Layout::SameDeviceCopy => {
+        match (layout, resumed) {
+            (Layout::Payload, Some(folder)) => self.build_resumed(folder, name, &mut modes, staging)?,
+            (Layout::Sibling, _) => self.build_sibling(name, &mut modes, staging)?,
+            (Layout::Payload | Layout::SameDeviceCopy, _) => {
                 self.build_in_folder(name, layout, &mut modes, staging)?;
             }
         }
@@ -264,11 +312,18 @@ impl StagedCopy<'_> {
                 "Could not reserve a private staging name. Nothing was changed.",
             )));
         }
-        let mut copier = Copier::new(self.cancel, name, modes, &mut *self.unstorable, &mut *self.emit)
-            .accounting(self.accounting)
-            .recording(self.copied.as_deref_mut())
-            .asking(&mut *self.failures)
-            .guarded(self.guard, staged_item.as_ref(), self.destination);
+        let mut copier = Copier::new(
+            self.cancel,
+            name,
+            modes,
+            &mut *self.unstorable,
+            &mut *self.emit,
+            self.copying,
+        )
+        .accounting(self.accounting)
+        .recording(self.copied.as_deref_mut())
+        .asking(&mut *self.failures)
+        .guarded(self.guard, staged_item.as_ref(), self.destination);
         if self.source_kind == NodeKind::Directory {
             // XFER-002: a failed exclusive folder creation grants no right to
             // clean up this path.
@@ -313,16 +368,101 @@ impl StagedCopy<'_> {
         // XFER-004: the folder that was made private is the only one cleanup
         // may empty.
         staging.created = secure_local_staging(stage.root())?;
-        let mut copier = Copier::new(self.cancel, name, modes, &mut *self.unstorable, &mut *self.emit)
-            .accounting(self.accounting)
-            .recording(self.copied.as_deref_mut())
-            .asking(&mut *self.failures)
-            .guarded(self.guard, stage.item(), self.destination);
+        let workers = self.workers(layout);
+        if let Some(journal) = self.journal {
+            journal.staging_created(stage.root(), staging.created);
+        }
+        let mut copier = Copier::new(
+            self.cancel,
+            name,
+            modes,
+            &mut *self.unstorable,
+            &mut *self.emit,
+            self.copying,
+        )
+        .accounting(self.accounting)
+        .recording(self.copied.as_deref_mut())
+        .asking(&mut *self.failures)
+        .guarded(self.guard, stage.item(), self.destination)
+        .parallel(workers)
+        .journaled(self.journal);
         copier.copy(self.source, stage.item(), 0)?;
         if layout == Layout::SameDeviceCopy {
             self.rename_device_copy(stage)?;
         }
         Ok(())
+    }
+
+    /// Takes over `folder`, the private folder an interrupted run left for
+    /// this item, and builds the item in it: a big file continues from its
+    /// checkpoint where everything still matches, anything else is copied
+    /// again from its start.
+    fn build_resumed(
+        &mut self,
+        folder: Box<dyn Node>,
+        name: &StagedName,
+        modes: &mut DirectoryModes,
+        staging: &mut ItemStaging,
+    ) -> Result<(), TransferError> {
+        let item = child_node(folder.as_ref(), OsStr::new(PAYLOAD_NAME))?;
+        let Some(point) = self.resume else {
+            return Err(TransferError::failed(crate::i18n::gettext(
+                "The copy was not staged. Nothing was published.",
+            )));
+        };
+        let identity = secure_local_staging(folder.as_ref())?;
+        // XFER-002: only the folder the engine made is ever taken over, and
+        // so removed on a failure.
+        if point
+            .staging_identity()
+            .is_some_and(|recorded| identity != Some(recorded))
+        {
+            return Err(TransferError::failed(crate::i18n::gettext(
+                "The staging folder of the interrupted copy was replaced, so it was not used. Nothing \
+                 was published.",
+            )));
+        }
+        point.adopt();
+        let stage = staging.stage.insert(Stage::Folder { folder, item });
+        staging.created = identity;
+        if let Some(journal) = self.journal {
+            journal.staging_created(stage.root(), staging.created);
+        }
+        let resume = point.file().filter(|_| self.source_kind == NodeKind::File);
+        // A folder copied again from its start is copied as a new one is.
+        let workers = self.workers(Layout::Payload);
+        let mut copier = Copier::new(
+            self.cancel,
+            name,
+            modes,
+            &mut *self.unstorable,
+            &mut *self.emit,
+            self.copying,
+        )
+        .accounting(self.accounting)
+        .recording(self.copied.as_deref_mut())
+        .asking(&mut *self.failures)
+        .guarded(self.guard, stage.item(), self.destination)
+        .parallel(workers)
+        .journaled(self.journal)
+        .resuming(resume);
+        if resume.is_none() {
+            // Nothing to continue: what the interrupted run copied goes.
+            remove_partial_payload(stage.item())?;
+        }
+        copier.copy(self.source, stage.item(), 0)
+    }
+
+    /// How many small files of the item are copied at once when it is
+    /// built in `layout`: a folder between local solid-state drives
+    /// copies its small files several at a time ([`copy_workers`]);
+    /// anything else one at a time.
+    fn workers(&self, layout: Layout) -> usize {
+        if layout == Layout::Payload && self.source_kind == NodeKind::Directory {
+            copy_workers(self.copying, self.source, self.destination_folder)
+        } else {
+            1
+        }
     }
 
     /// Checks where a same-device copy landed and gives it its final name
@@ -385,6 +525,16 @@ impl StagedCopy<'_> {
         } else {
             publish_staged(stage.item(), self.destination, modes, self.cancel).map(|()| false)
         }
+    }
+}
+
+/// Removes what an interrupted run copied to `payload` in the staging
+/// this run took over; nothing to do when there is none.
+fn remove_partial_payload(payload: &dyn Node) -> Result<(), TransferError> {
+    match payload.info(None) {
+        Ok(_) => clean_staging(payload),
+        Err(error) if error.is_not_found() => Ok(()),
+        Err(error) => Err(error),
     }
 }
 

@@ -102,9 +102,14 @@ impl BlockProblem {
 pub(super) struct Coder {
     pub(super) method: Vec<u8>,
     pub(super) properties: Vec<u8>,
+    /// Where its properties start in the header bytes read.
+    pub(super) properties_at: usize,
     /// How many streams it reads and writes.
     pub(super) inputs: u64,
     pub(super) outputs: u64,
+    /// The size of the one stream it writes, once its block is placed;
+    /// `None` for a coder writing several.
+    pub(super) unpack_size: Option<u64>,
 }
 
 /// One block (a "folder" in `7zFormat.txt`): packed streams decoded
@@ -351,13 +356,21 @@ fn place_blocks(streams: Streams, length: u64) -> Result<Vec<Block>, ArchiveErro
             .try_fold(0u64, |sum, size| sum.checked_add(*size))
             .ok_or(ArchiveError::DamagedSevenZip)?;
         let problem = block_problem(&raw);
+        let unpack_size = raw.unpack_size();
+        let mut coders = raw.coders;
+        // Each coder writing one stream, stream `n` is coder `n`'s.
+        if coders.iter().all(|coder| coder.outputs == 1) {
+            for (coder, size) in coders.iter_mut().zip(&raw.unpack_sizes) {
+                coder.unpack_size = Some(*size);
+            }
+        }
         blocks.push(Block {
-            unpack_size: raw.unpack_size(),
+            unpack_size,
             crc: raw.crc,
             packed_size,
             packed_offset: pack_offsets[first],
             sub_streams: raw.sub_streams,
-            coders: raw.coders,
+            coders,
             problem,
         });
     }
@@ -472,6 +485,13 @@ pub(super) fn lzma2_dictionary(properties: &[u8]) -> Option<u64> {
         0..=39 => Some((2 | u64::from(property & 1)) << (property / 2 + 11)),
         _ => None,
     }
+}
+
+/// The smallest LZMA2 property byte whose dictionary holds `size` bytes.
+pub(super) fn lzma2_property_for(size: u64) -> u8 {
+    (0..40)
+        .find(|property| lzma2_dictionary(&[*property]).is_some_and(|dictionary| dictionary >= size))
+        .unwrap_or(40)
 }
 
 /// Gives every file its block, as `calculate_stream_map` does, and every
@@ -739,11 +759,13 @@ impl<'a> Reader<'a> {
             total_in += inputs;
             total_out += outputs;
             let mut properties = Vec::new();
+            let mut properties_at = self.position;
             if flags & 0x20 != 0 {
                 let size = self.size()?;
                 if size > MAX_PROPERTIES {
                     return Err(ArchiveError::DamagedSevenZip);
                 }
+                properties_at = self.position;
                 properties = self.take(size)?.to_vec();
             }
             // Alternative methods: the reference reader refuses them too.
@@ -753,8 +775,10 @@ impl<'a> Reader<'a> {
             block.coders.push(Coder {
                 method: id,
                 properties,
+                properties_at,
                 inputs,
                 outputs,
+                unpack_size: None,
             });
         }
         if total_out == 0 {

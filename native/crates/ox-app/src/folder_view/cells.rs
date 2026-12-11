@@ -120,13 +120,25 @@ pub(crate) fn bound_item(list_item: &gtk::ListItem) -> Option<FileItem> {
     list_item.item().and_downcast::<FileItem>()
 }
 
-/// An ellipsized, left-aligned label in the muted colour of the date,
-/// type and size columns.
-pub(crate) fn dim_cell_label() -> gtk::Label {
-    dim_cell_label_with("")
+/// A Details text column's cell: an ellipsized, left-aligned text in the
+/// muted colour of the date, type and size columns, on an inscription, which GTK measures without laying its text out and builds
+/// without a label's key bindings. A folder's Details rows each carry
+/// several, two hundred rows at a time.
+pub(crate) fn dim_cell_text() -> gtk::Inscription {
+    let text = gtk::Inscription::new(None);
+    text.set_xalign(0.0);
+    // One line's height, centred in the row as a label's text is: an
+    // inscription that ellipsizes lays its text out in all the height it
+    // is given, so a taller one wraps a long value onto a second line, or
+    // draws it cut short at the top.
+    text.set_valign(gtk::Align::Center);
+    text.set_text_overflow(gtk::InscriptionOverflow::EllipsizeEnd);
+    text.add_css_class("cell-dim");
+    text
 }
 
-/// [`dim_cell_label`] saying `text`.
+/// An ellipsized, left-aligned label saying `text`, in the muted colour
+/// of [`dim_cell_text`]: Content's captions.
 fn dim_cell_label_with(text: &str) -> gtk::Label {
     let label = gtk::Label::new(Some(text).filter(|text| !text.is_empty()));
     label.set_xalign(0.0);
@@ -418,6 +430,9 @@ mod imp {
         pub(super) image: ArtImage,
         /// The item's name.
         pub(super) label: gtk::Label,
+        /// The dots of the item's colour tags (`ox_core::tags`), by the
+        /// name in a row, in the icon's corner on a tile.
+        pub(super) tag_dots_slot: RefCell<Option<gtk::Box>>,
         /// Icon edge in logical pixels.
         pub(super) icon_size: Cell<i32>,
         /// The text field in the name's place while the item is renamed.
@@ -475,27 +490,13 @@ mod imp {
         pub(super) expander: gtk::Button,
         /// The tree row the cell follows, and its handler.
         pub(super) tree_row: RefCell<Option<(gtk::TreeListRow, glib::SignalHandlerId)>>,
-        /// The lines beside the icon of Tiles and Content: the name, and
-        /// under it the type (and on a tile the size). Unused elsewhere.
-        pub(super) lines: gtk::Box,
-        /// The type, under the name.
-        pub(super) kind: gtk::Label,
-        /// A tile's size, under the type; Content's at its right.
-        pub(super) size: gtk::Label,
-        /// Content's date modified, at its right.
-        pub(super) modified: gtk::Label,
+        /// The widgets of Tiles' and Content's lines, made the first time
+        /// a cell lays them out: every other layout, a Details row's among
+        /// them, would build eight widgets per item it never shows.
+        pub(super) line_widgets: std::cell::OnceCell<LineWidgets>,
         /// Content's "Date modified:" and "Size:" lines, each hidden while
         /// it has nothing to say.
         pub(super) properties: RefCell<Vec<gtk::Box>>,
-        /// Content's column of those lines.
-        pub(super) properties_column: gtk::Box,
-        /// Content's column of a picture's "Type:" and "Dimensions:",
-        /// hidden for other items.
-        pub(super) picture_column: gtk::Box,
-        /// A picture's type, in [`Self::picture_column`].
-        pub(super) picture_kind: gtk::Label,
-        /// A picture's width and height, in [`Self::picture_column`].
-        pub(super) picture_dimensions: gtk::Label,
         /// Whether the cell shows [`super::ItemLines`].
         pub(super) shows_item_lines: Cell<bool>,
         /// Whether the cell is a Content row, which shows no type under a
@@ -516,6 +517,37 @@ mod imp {
         /// Which of the item's widgets were shown when a slot took the
         /// cell, to show them again after.
         pub(super) hidden_for_slot: RefCell<Vec<(gtk::Widget, bool)>>,
+    }
+
+    /// The widgets of Tiles' and Content's lines ([`FileCell::line_widgets`]).
+    #[derive(Debug, Default)]
+    pub(crate) struct LineWidgets {
+        /// The lines beside the icon of Tiles and Content: the name, and
+        /// under it the type (and on a tile the size). Unused elsewhere.
+        pub(super) lines: gtk::Box,
+        /// The type, under the name.
+        pub(super) kind: gtk::Label,
+        /// A tile's size, under the type; Content's at its right.
+        pub(super) size: gtk::Label,
+        /// Content's date modified, at its right.
+        pub(super) modified: gtk::Label,
+        /// Content's column of those lines.
+        pub(super) properties_column: gtk::Box,
+        /// Content's column of a picture's "Type:" and "Dimensions:",
+        /// hidden for other items.
+        pub(super) picture_column: gtk::Box,
+        /// A picture's type, in [`Self::picture_column`].
+        pub(super) picture_kind: gtk::Label,
+        /// A picture's width and height, in [`Self::picture_column`].
+        pub(super) picture_dimensions: gtk::Label,
+    }
+
+    impl FileCell {
+        /// The widgets of Tiles' and Content's lines, made now if this is
+        /// the first time they are needed.
+        pub(super) fn line_widgets(&self) -> &LineWidgets {
+            self.line_widgets.get_or_init(LineWidgets::default)
+        }
     }
 
     #[glib::object_subclass]
@@ -603,7 +635,31 @@ impl FileCell {
             CellLayout::Tile => cell.lay_out_with_lines(false),
             CellLayout::ContentRow => cell.lay_out_with_lines(true),
         }
+        cell.place_tag_dots(layout);
         cell
+    }
+
+    /// Puts the dots of the item's colour tags after the name of a row,
+    /// or in the bottom right corner of a tile's icon.
+    fn place_tag_dots(&self, layout: CellLayout) {
+        let imp = self.imp();
+        let dots = crate::folder_view::tag_dots_box();
+        match layout {
+            CellLayout::DetailsRow | CellLayout::CompactItem | CellLayout::SmallIconItem => {
+                self.append(&dots);
+            }
+            CellLayout::IconTile | CellLayout::Tile | CellLayout::ContentRow => {
+                dots.set_halign(gtk::Align::End);
+                dots.set_valign(gtk::Align::End);
+                imp.icon_frame.add_overlay(&dots);
+            }
+        }
+        imp.tag_dots_slot.replace(Some(dots));
+    }
+
+    /// The dots of the item's colour tags, once placed.
+    fn tag_dots(&self) -> Option<gtk::Box> {
+        self.imp().tag_dots_slot.borrow().clone()
     }
 
     /// Shows `slot` of a grouped grid in place of an item: a group's
@@ -887,6 +943,7 @@ impl FileCell {
     /// modified and the size at its right (VIEW-071).
     fn lay_out_with_lines(&self, content: bool) {
         let imp = self.imp();
+        let widgets = imp.line_widgets();
         imp.shows_item_lines.set(true);
         imp.is_content_row.set(content);
         // Tiles and Content draw an item's hover and selection on its cell,
@@ -901,7 +958,7 @@ impl FileCell {
         imp.icon_frame.set_valign(gtk::Align::Center);
         // The name moves into the lines beside the icon.
         self.remove(&imp.label);
-        let lines = &imp.lines;
+        let lines = &widgets.lines;
         lines.set_orientation(gtk::Orientation::Vertical);
         // Content keeps the name on the row's first line, level with its
         // date, whether a line follows it or not, as Windows 11 does.
@@ -917,13 +974,13 @@ impl FileCell {
         label.set_ellipsize(pango::EllipsizeMode::End);
         label.set_single_line_mode(true);
         lines.append(label);
-        for line in [&imp.kind, &imp.size, &imp.modified] {
+        for line in [&widgets.kind, &widgets.size, &widgets.modified] {
             line.set_xalign(0.0);
             line.set_ellipsize(pango::EllipsizeMode::End);
             line.set_single_line_mode(true);
             line.add_css_class("cell-dim");
         }
-        lines.append(&imp.kind);
+        lines.append(&widgets.kind);
         if !content {
             // A tile's name runs onto a second line and is cut with "..."
             // after it, as Windows 11's Tiles; the size then gives way, so
@@ -932,7 +989,7 @@ impl FileCell {
             label.set_wrap(true);
             label.set_wrap_mode(pango::WrapMode::WordChar);
             label.set_lines(TILE_NAME_LINES);
-            lines.append(&imp.size);
+            lines.append(&widgets.size);
             let cell = self.downgrade();
             let frame = TileLines::new(lines, move || {
                 if let Some(cell) = cell.upgrade() {
@@ -944,14 +1001,14 @@ impl FileCell {
             self.append(&frame);
             return;
         }
-        let pictures = &imp.picture_column;
+        let pictures = &widgets.picture_column;
         pictures.set_orientation(gtk::Orientation::Vertical);
         pictures.set_valign(gtk::Align::Start);
         pictures.add_css_class("item-properties");
         pictures.set_visible(false);
         for (caption, value) in [
-            (ox_core::i18n::gettext("Type:"), &imp.picture_kind),
-            (ox_core::i18n::gettext("Dimensions:"), &imp.picture_dimensions),
+            (ox_core::i18n::gettext("Type:"), &widgets.picture_kind),
+            (ox_core::i18n::gettext("Dimensions:"), &widgets.picture_dimensions),
         ] {
             let line = gtk::Box::new(gtk::Orientation::Horizontal, 4);
             line.append(&dim_cell_label_with(&caption));
@@ -961,7 +1018,7 @@ impl FileCell {
             line.append(value);
             pictures.append(&line);
         }
-        let properties = &imp.properties_column;
+        let properties = &widgets.properties_column;
         properties.set_orientation(gtk::Orientation::Vertical);
         properties.set_valign(gtk::Align::Start);
         // ContentColumns places the column; only the name takes the room
@@ -970,8 +1027,8 @@ impl FileCell {
         properties.add_css_class("item-properties");
         let mut captioned = Vec::new();
         for (caption, value) in [
-            (ox_core::i18n::gettext("Date modified:"), &imp.modified),
-            (ox_core::i18n::gettext("Size:"), &imp.size),
+            (ox_core::i18n::gettext("Date modified:"), &widgets.modified),
+            (ox_core::i18n::gettext("Size:"), &widgets.size),
         ] {
             let line = gtk::Box::new(gtk::Orientation::Horizontal, 4);
             let caption = dim_cell_label_with(&caption);
@@ -983,8 +1040,10 @@ impl FileCell {
         }
         // The date is as wide on every row, so the column starts at the
         // same place on each.
-        imp.modified.set_width_chars(CONTENT_DATE_CHARS);
-        imp.modified.set_max_width_chars(CONTENT_DATE_CHARS);
+        widgets.modified.set_width_chars(CONTENT_DATE_CHARS);
+        imp.line_widgets()
+            .modified
+            .set_max_width_chars(CONTENT_DATE_CHARS);
         // Content's columns start where Windows 11 starts them.
         let columns = ContentColumns::new(lines, pictures, properties);
         columns.set_hexpand(true);
@@ -1078,6 +1137,9 @@ impl FileCell {
         }
         self.show_art(item);
         imp.label.set_text(&item.entry().name);
+        if let Some(dots) = self.tag_dots() {
+            crate::folder_view::show_tag_dots(&dots, item.entry().meta.colour_tags);
+        }
         if imp.shows_item_lines.get() {
             let mut lines = ItemLines::of(item);
             let folder_like = opens_as_folder(item);
@@ -1109,11 +1171,11 @@ impl FileCell {
                 .content_type
                 .as_deref()
                 .is_some_and(|kind| kind.starts_with("image/"));
-        imp.picture_column.set_visible(is_picture);
+        imp.line_widgets().picture_column.set_visible(is_picture);
         if !is_picture {
             return;
         }
-        imp.picture_kind.set_text(kind);
+        imp.line_widgets().picture_kind.set_text(kind);
         // Read off the main thread, as a slow drive or a damaged picture
         // would hold the window up, and shown if the cell still shows the
         // item then; known dimensions show at once.
@@ -1170,8 +1232,8 @@ impl FileCell {
         let text = dimensions
             .map(|(width, height)| format!("{width} x {height}"))
             .unwrap_or_default();
-        imp.picture_dimensions.set_text(&text);
-        if let Some(line) = imp.picture_dimensions.parent() {
+        imp.line_widgets().picture_dimensions.set_text(&text);
+        if let Some(line) = imp.line_widgets().picture_dimensions.parent() {
             line.set_visible(!text.is_empty());
         }
     }
@@ -1179,7 +1241,7 @@ impl FileCell {
     /// The dimensions Content's row shows, for tests.
     #[cfg(test)]
     pub(crate) fn shown_picture_dimensions(&self) -> String {
-        self.imp().picture_dimensions.text().to_string()
+        self.imp().line_widgets().picture_dimensions.text().to_string()
     }
 
     /// Shows `item`'s art and emblems, as File icons now has them
@@ -1195,9 +1257,9 @@ impl FileCell {
     fn show_item_lines(&self, lines: &ItemLines) {
         let imp = self.imp();
         for (label, text) in [
-            (&imp.kind, &lines.kind),
-            (&imp.size, &lines.size),
-            (&imp.modified, &lines.modified),
+            (&imp.line_widgets().kind, &lines.kind),
+            (&imp.line_widgets().size, &lines.size),
+            (&imp.line_widgets().modified, &lines.modified),
         ] {
             label.set_text(text);
             label.set_visible(!text.is_empty());
@@ -1218,12 +1280,14 @@ impl FileCell {
     fn make_room_for_a_long_tile_name(&self) {
         let imp = self.imp();
         let wraps = imp.label.layout().line_count() > 1;
-        let shows_size = !wraps && !imp.size.text().is_empty();
-        if imp.size.is_visible() == shows_size && imp.label.has_css_class(WRAPPED_NAME_CLASS) == wraps {
+        let shows_size = !wraps && !imp.line_widgets().size.text().is_empty();
+        if imp.line_widgets().size.is_visible() == shows_size
+            && imp.label.has_css_class(WRAPPED_NAME_CLASS) == wraps
+        {
             return;
         }
         let label = imp.label.downgrade();
-        let size = imp.size.downgrade();
+        let size = imp.line_widgets().size.downgrade();
         glib::idle_add_local_once(move || {
             if let Some(size) = size.upgrade() {
                 size.set_visible(shows_size);
@@ -1240,9 +1304,9 @@ impl FileCell {
     pub(crate) fn shown_item_lines(&self) -> Option<ItemLines> {
         let imp = self.imp();
         imp.shows_item_lines.get().then(|| ItemLines {
-            kind: imp.kind.text().to_string(),
-            size: imp.size.text().to_string(),
-            modified: imp.modified.text().to_string(),
+            kind: imp.line_widgets().kind.text().to_string(),
+            size: imp.line_widgets().size.text().to_string(),
+            modified: imp.line_widgets().modified.text().to_string(),
         })
     }
 

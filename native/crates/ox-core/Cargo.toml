@@ -27,6 +27,12 @@ path = "src/bin/openxplorer-admin-delete.rs"
 name = "openxplorer-install-update"
 path = "src/bin/openxplorer-install-update.rs"
 
+# The developer's benchmark of core operations, which native/tools/bench.py
+# runs. No package builds or installs it.
+[[bin]]
+name = "ox-bench"
+path = "src/bin/ox-bench.rs"
+
 [features]
 # Entry points for the fuzz targets in native/fuzz (`ox_core::fuzzing`).
 # Off in every build of the app.
@@ -52,6 +58,8 @@ rustix = { workspace = true, features = ["event", "process", "termios"] }
 # The search cache; [workspace.dependencies] says why it links the system
 # SQLite.
 rusqlite.workspace = true
+# Colour tags' extended attribute; see the workspace manifest.
+xattr.workspace = true
 oo7.workspace = true
 # Lists an SMB server's shadow copies for Previous Versions; see the workspace
 # manifest.
@@ -63,6 +71,11 @@ bzip2.workspace = true
 lzma-rust2.workspace = true
 sevenz-rust2.workspace = true
 crc32fast.workspace = true
+# Full copy verification: the digest of what was written and read back.
+blake3.workspace = true
+# Bulk rename's find and replace and the file organizer's name patterns; see
+# the workspace manifest.
+regex.workspace = true
 ruzstd.workspace = true
 # The updater's HTTPS client. libsoup is GNOME's HTTP library: it uses the
 # desktop's proxy settings and the system's certificate store through

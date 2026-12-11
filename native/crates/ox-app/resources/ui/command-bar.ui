@@ -118,7 +118,7 @@
         <!-- GTK names a button after a label only when the label is its
              child; this one's label sits in a box beside the glyph. -->
         <accessibility>
-          <property name="label" translatable="yes">Details</property>
+          <property name="label" translatable="yes" context="details pane">Details</property>
         </accessibility>
         <property name="child">
           <object class="GtkBox">
@@ -135,7 +135,7 @@
             </child>
             <child>
               <object class="GtkLabel" id="i18n_1">
-                <property name="label" translatable="yes">Details</property>
+                <property name="label" translatable="yes" context="details pane">Details</property>
               </object>
             </child>
           </object>

@@ -846,6 +846,7 @@ fn homes_more_menu_is_windows_11s() {
             "Invert selection",
             "Select items matching…",
             "-",
+            "Command palette…",
             "Properties",
             "Options"
         ]
@@ -879,6 +880,7 @@ fn homes_more_menu_is_windows_11s() {
             "Select none",
             "Invert selection",
             "-",
+            "Command palette…",
             "Properties",
             "Options"
         ]

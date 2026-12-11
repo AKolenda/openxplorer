@@ -176,3 +176,74 @@ ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-list > row:selec
 ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-list > row:selected .gallery-location-note { color: inherit; }
 ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-buttons { margin-top: 10px; }
 ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-buttons > button { min-height: 30px; min-width: 90px; padding: 0 16px; }
+
+/* ---- The command palette (src/window/command_palette.rs) ---- */
+/* Over the top of the content, on the menus' flyout surface: radius 8,
+   1 px stroke, shadow as a menu's (ui-spec.md R03). Rows are 36 px. */
+.command-palette {
+  background-color: @ox_flyout;
+  color: @ox_text;
+  border: 1px solid @ox_flyout_stroke;
+  border-radius: 8px;
+  box-shadow: 0 0 2px @ox_shadow_ambient, 0 8px 16px @ox_shadow_key;
+  padding: 4px;
+}
+.command-palette entry.palette-entry { min-height: 32px; margin: 4px 4px 6px 4px; }
+.command-palette list.palette-list { background: none; color: @ox_text; }
+.command-palette list.palette-list > row.palette-row {
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 4px;
+  outline: none;
+}
+.command-palette list.palette-list > row.palette-row:hover { background-color: @ox_hover; }
+.command-palette list.palette-list > row.palette-row:selected { background-color: @ox_selected; color: @ox_text; }
+.command-palette .palette-detail { color: @ox_muted; }
+.command-palette .palette-shortcut {
+  color: @ox_muted;
+  background-color: @ox_hover;
+  border: 1px solid @ox_flyout_stroke;
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+/* Bulk rename (OPS-053): the controls beside a preview of every new
+   name, unchanged ones muted, new ones in the accent colour and those
+   that cannot be given in the error colour. */
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-controls .field-label { margin-top: 6px; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-tokens { margin-top: 4px; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-token {
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
+  border: 1px solid @ox_control_stroke;
+  background-color: @ox_control_fill;
+  font-family: monospace;
+  font-size: smaller;
+}
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-token:hover { background-color: @ox_control_fill_hover; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-preview-scroller {
+  border: 1px solid @ox_control_stroke;
+  border-radius: 4px;
+  background-color: @ox_field_bg;
+}
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-preview > listview > row > cell { padding: 3px 8px; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-unchanged { color: @ox_muted; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-changed { color: @ox_accent; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-conflict { color: @ox_error; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-summary { font-weight: 600; }
+/* Its drop-downs as the Create archive dialog's: Windows' combo boxes. */
+ox-dialog-layer .ox-dialog.bulk-rename dropdown > button {
+  min-height: 30px;
+  padding: 0 8px 0 10px;
+  border-radius: 4px;
+  border: 1px solid @ox_control_stroke;
+  border-bottom-color: @ox_control_stroke_bottom;
+  background-color: @ox_control_fill;
+  color: @ox_text;
+  box-shadow: none;
+}
+ox-dialog-layer .ox-dialog.bulk-rename dropdown > button:hover { background-color: @ox_control_fill_hover; }
+ox-dialog-layer .ox-dialog.bulk-rename dropdown > button:checked,
+ox-dialog-layer .ox-dialog.bulk-rename dropdown > button:active { background-color: @ox_control_fill_pressed; }
+ox-dialog-layer .ox-dialog.bulk-rename dropdown > button arrow { -gtk-icon-size: 12px; color: @ox_muted; }

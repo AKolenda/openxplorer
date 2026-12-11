@@ -13,7 +13,7 @@
 
 .sidebar list.places > row:selected { outline: 1px solid @ox_accent; outline-offset: -1px; }
 /* A selected item is ringed 1px in the text color: Windows 11's
-   selection fill alone is #3d3d3d on #202020 in dark (1.5 to 1) and
+   selection fill alone is #3d3d3d on #191919 in dark (1.7 to 1) and
    #cce8ff on white in light (1.2 to 1), close to the fill under the
    pointer. The keyboard's ring below draws over it on the focused item. */
 columnview.files > listview > row:selected,
@@ -34,16 +34,16 @@ gridview.files > child.file-drop-active,
 /* The separators between inactive tabs in the tertiary text colour, as
    strong as the breadcrumb dividers (src/window/tab_strip/edges.rs). */
 .ox-titlebar .tab-separator { background-color: @ox_text_tertiary; }
-columnview.files.keyboard-in > listview > row:focus:not(:focus-visible):not(.file-drop-active),
-gridview.files.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) { outline: 2px solid @ox_text; outline-offset: -2px; }
-gridview.files.tiles.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) > .item-cell:not(.group-slot),
-gridview.files.content.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) > .item-cell:not(.group-slot) { outline: 2px solid @ox_text; outline-offset: -2px; }
-gridview.files.icon-groups.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) > box:not(.group-slot) { outline: 2px solid @ox_text; outline-offset: -2px; }
-gridview.files.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) .icon-name > .name-backdrop { box-shadow: inset 2px -2px @ox_text, inset -2px 0 @ox_text; }
-gridview.files.icon-groups.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) > box.whole-name:not(.group-slot) { outline: none; box-shadow: inset 2px 2px @ox_text, inset -2px 0 @ox_text; }
-gridview.files.tiles.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active),
-gridview.files.content.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active),
-gridview.files.icon-groups.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) { outline: none; }
+columnview.files > listview > row.keyboard-in:focus:not(:focus-visible):not(.file-drop-active),
+gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) { outline: 2px solid @ox_text; outline-offset: -2px; }
+gridview.files.tiles > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > .item-cell:not(.group-slot),
+gridview.files.content > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > .item-cell:not(.group-slot) { outline: 2px solid @ox_text; outline-offset: -2px; }
+gridview.files.icon-groups > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > box:not(.group-slot) { outline: 2px solid @ox_text; outline-offset: -2px; }
+gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) .icon-name > .name-backdrop { box-shadow: inset 2px -2px @ox_text, inset -2px 0 @ox_text; }
+gridview.files.icon-groups > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > box.whole-name:not(.group-slot) { outline: none; box-shadow: inset 2px 2px @ox_text, inset -2px 0 @ox_text; }
+gridview.files.tiles > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active),
+gridview.files.content > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active),
+gridview.files.icon-groups > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) { outline: none; }
 .sidebar list.places > row:focus-visible,
 .folder-tree listview > row:focus-visible,
 columnview.files > listview > row:focus-visible,

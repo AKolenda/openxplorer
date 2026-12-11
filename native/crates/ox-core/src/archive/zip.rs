@@ -36,6 +36,7 @@ pub use error::{Zip64Field, ZipFormatError};
 pub(crate) use member::{
     CompressionMethod, DosDateTime, Encryption, MemberFileType, SevenZipCoding, ZipMember,
 };
+use reader::raw_data;
 pub(crate) use reader::MemberReader;
 
 use crate::archive::{ArchiveError, ArchivePassword};
@@ -98,5 +99,23 @@ impl<S: Read + Seek> ZipArchive<S> {
         let position = i128::from(member.header_offset) + self.shift;
         let header_position = u64::try_from(position).map_err(|_| ZipFormatError::BadHeaderSignature)?;
         MemberReader::open(&mut self.source, member, header_position, password, &self.cancel)
+    }
+
+    /// The compressed bytes of the member at `index`, exactly as stored,
+    /// after the checks [`Self::open_member`] makes of its local header.
+    ///
+    /// # Errors
+    ///
+    /// See [`Self::open_member`].
+    ///
+    /// # Panics
+    ///
+    /// When `index` is not an index of [`Self::members`].
+    pub(crate) fn open_raw(&mut self, index: usize) -> Result<std::io::Take<&mut S>, ArchiveError> {
+        let member = &self.members[index];
+        let position = i128::from(member.header_offset) + self.shift;
+        let header_position = u64::try_from(position).map_err(|_| ZipFormatError::BadHeaderSignature)?;
+        raw_data(&mut self.source, member, header_position)
+            .map_err(|error| error.unless_cancelled(&self.cancel))
     }
 }

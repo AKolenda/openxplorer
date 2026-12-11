@@ -41,7 +41,21 @@ pub(super) fn compare_column(column: SortColumn, a: &FileItem, b: &FileItem) -> 
         SortColumn::Extension => SortRole::Extension.compare(a, b),
         SortColumn::Owner => SortRole::Owner.compare(a, b),
         SortColumn::Permissions => SortRole::Permissions.compare(a, b),
+        // Clean items first, then from ignored to conflicted.
+        SortColumn::GitStatus => a.git_status().cmp(&b.git_status()),
+        // By the colours in their order, untagged items first.
+        SortColumn::Tags => tag_sort_key(a).cmp(&tag_sort_key(b)),
     }
+}
+
+/// What the Tags column sorts by: the colours of the item in their order,
+/// so items with the first colour come together.
+fn tag_sort_key(item: &FileItem) -> Vec<ox_core::tags::TagColour> {
+    item.entry()
+        .meta
+        .colour_tags
+        .map(|colours| colours.iter().collect())
+        .unwrap_or_default()
 }
 
 /// The sorter a details column uses; the column view applies the

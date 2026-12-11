@@ -103,6 +103,7 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         Icon::ChevronUp16 => glyph(0xE70E, "ChevronUp"),
         Icon::CircleSmallFilled => glyph(0xE915, "RadioBullet"),
         Icon::ClipboardPaste => glyph(0xE77F, "Paste"),
+        Icon::Branch => WindowsSource::None("Windows 11 File Explorer shows no Git branch"),
         Icon::Clock => glyph(0xE917, "Clock"),
         Icon::Cloud => glyph(0xE753, "Cloud"),
         Icon::Copy => glyph(0xE8C8, "Copy"),
@@ -152,6 +153,8 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         Icon::Star => glyph(0xE734, "FavoriteStar"),
         Icon::StarFilled => glyph(0xE735, "FavoriteStarFill"),
         Icon::Subtract => glyph(0xE921, "ChromeMinimize"),
+        // Colour tags, which Windows has not; Segoe's own Tag glyph.
+        Icon::Tag => glyph(0xE8EC, "Tag"),
         Icon::TextBulletList => glyph(0xE8FD, "BulletedList"),
         Icon::TextColumnTwo => glyph(0xEA37, "List"),
         Icon::Video => glyph(0xE714, "Video"),
@@ -208,6 +211,7 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         | Icon::Table => WindowsSource::None(UNUSED),
         Icon::CodeColor20
         | Icon::CodeColor24
+        | Icon::DesktopColor20
         | Icon::DismissCircleColor32
         | Icon::DocumentColor20
         | Icon::DocumentColor32
@@ -215,14 +219,19 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         | Icon::DocumentTextColor20
         | Icon::DocumentTextColor32
         | Icon::DocumentTextColor48
+        | Icon::DownloadsColor20
         | Icon::FileFolder
         | Icon::HeadphonesColor20
         | Icon::HeadphonesColor32
         | Icon::HeadphonesColor48
+        | Icon::HomeColor20
         | Icon::ImageColor20
         | Icon::ImageColor32
         | Icon::ImageColor48
+        | Icon::LaptopColor20
         | Icon::MailColor20
+        | Icon::MusicColor20
+        | Icon::NetworkColor20
         | Icon::TableColor20
         | Icon::TableColor32
         | Icon::TableColor48

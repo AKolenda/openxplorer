@@ -99,6 +99,9 @@ pub(crate) enum Icon {
     /// `arrow_download_20_regular`: the Downloads folder and the Brave &
     /// downloads settings.
     ArrowDownload,
+    /// The Downloads folder in colour: an original colour icon made for `OpenXplorer` in Fluent's colour style
+    /// (`native/icon-sources`), as Microsoft publishes no colour design of it.
+    DownloadsColor20,
     /// `arrow_left_20_regular`: Back, Back to files and a settings page's
     /// way back.
     ArrowLeft,
@@ -110,9 +113,9 @@ pub(crate) enum Icon {
     ArrowRight,
     /// `arrow_sort_20_regular`: Sort and its columns.
     ArrowSort,
-    /// `arrow_swap_20_regular`: Invert selection until "…" took Windows
-    /// 11's glyph for it (2026-11-03); still bundled with the approved
-    /// set, for the owner to keep or remove.
+    /// `arrow_swap_20_regular`: the file organizer's Organize folder… in
+    /// "…"; Invert selection's until "…" took Windows 11's glyph for it
+    /// (2026-11-03).
     ArrowSwap,
     /// `arrow_undo_20_regular`: Undo, and "Skip this file" in Replace or
     /// Skip Files.
@@ -160,6 +163,8 @@ pub(crate) enum Icon {
     /// `circle_small_20_filled`: the dot a menu shows beside the chosen view or sort, and the open
     /// Details pane, as Windows 11 marks a choice.
     CircleSmallFilled,
+    /// `branch_20_regular`: the Git branch in the status bar.
+    Branch,
     /// `clipboard_paste_20_regular`: Paste.
     ClipboardPaste,
     /// `clock_20_regular`: Previous versions, and the banner of a tab that
@@ -188,6 +193,10 @@ pub(crate) enum Icon {
     /// windows, Use system appearance, Discovered servers and Settings'
     /// Open windows….
     Desktop,
+    /// The Desktop folder in colour, in the navigation pane and on its tab:
+    /// an original colour icon made for `OpenXplorer` in Fluent's colour style
+    /// (`native/icon-sources`), as Microsoft publishes no colour design of it.
+    DesktopColor20,
     /// Disconnect network drive in This PC's "…": an original icon
     /// made for `OpenXplorer` to match Windows 11's command-bar glyph
     /// (`native/icon-sources`).
@@ -256,6 +265,8 @@ pub(crate) enum Icon {
     History,
     /// `home_20_regular`: Home.
     Home,
+    /// `home_20_color`: Home in colour, in the navigation pane and on its tab.
+    HomeColor20,
     /// `image_20_regular`: the Pictures folder and New ▸ Bitmap image.
     Image,
     /// `image_20_color`: pictures at small sizes.
@@ -273,6 +284,9 @@ pub(crate) enum Icon {
     InvertSelection24,
     /// `laptop_20_regular`: This PC.
     Laptop,
+    /// `laptop_20_color`: This PC in colour, in the navigation pane and on
+    /// its tab.
+    LaptopColor20,
     /// `globe_desktop_20_regular`: the address bar's first icon on Network
     /// and its servers, as Windows 11 draws it (reference ref-27).
     GlobeDesktop,
@@ -294,6 +308,9 @@ pub(crate) enum Icon {
     MoreHorizontal,
     /// `music_note_2_20_regular`: the Music folder.
     MusicNote,
+    /// The Music folder in colour: an original colour icon made for `OpenXplorer` in Fluent's colour style
+    /// (`native/icon-sources`), as Microsoft publishes no colour design of it.
+    MusicColor20,
     /// `open_20_regular`: the details pane's Open and a link's Show target.
     Open,
     /// Options in the "…" menu: an original icon
@@ -303,6 +320,9 @@ pub(crate) enum Icon {
     /// `organization_20_regular`: Network, its page, SMB addresses, Map
     /// network location and a location that cannot be reached.
     Organization,
+    /// Network in colour, in the navigation pane: an original colour icon made for `OpenXplorer` in Fluent's colour style
+    /// (`native/icon-sources`), as Microsoft publishes no colour design of it.
+    NetworkColor20,
     /// `paint_brush_20_regular`: the Appearance settings.
     PaintBrush,
     /// `panel_left_20_regular`: View > Show > Navigation pane.
@@ -337,6 +357,9 @@ pub(crate) enum Icon {
     /// Search options in the command bar while searching, as Windows 11
     /// File Explorer shows it (SRCH-046).
     SearchSettings,
+    /// `tag_20_regular`: colour tags, the item menu's Tags and the
+    /// navigation pane's Tags.
+    Tag,
     /// Select all in the "…" menu: an original icon
     /// made for `OpenXplorer` to match Windows 11's command-bar glyph
     /// (`native/icon-sources`).
@@ -434,6 +457,7 @@ impl Icon {
             Icon::ArrowDown => "ox-arrow-down-20-symbolic",
             Icon::ArrowEject => "ox-arrow-eject-20-symbolic",
             Icon::ArrowDownload => "ox-arrow-download-20-symbolic",
+            Icon::DownloadsColor20 => "ox-downloads-20-color",
             Icon::ArrowLeft => "ox-arrow-left-20-symbolic",
             Icon::ArrowRedo => "ox-arrow-redo-20-symbolic",
             Icon::ArrowReset => "ox-arrow-reset-20-symbolic",
@@ -456,6 +480,7 @@ impl Icon {
             Icon::ChevronRight16 => "ox-chevron-right-16-symbolic",
             Icon::ChevronUp16 => "ox-chevron-up-16-symbolic",
             Icon::CircleSmallFilled => "ox-circle-small-20-filled-symbolic",
+            Icon::Branch => "ox-branch-20-symbolic",
             Icon::ClipboardPaste => "ox-clipboard-paste-20-symbolic",
             Icon::Clock => "ox-clock-20-symbolic",
             Icon::Cloud => "ox-cloud-20-symbolic",
@@ -467,6 +492,7 @@ impl Icon {
             Icon::Delete => "ox-delete-20-symbolic",
             Icon::DeleteDismiss => "ox-delete-dismiss-20-symbolic",
             Icon::Desktop | Icon::ViewExtraLarge | Icon::ViewMedium => "ox-desktop-20-symbolic",
+            Icon::DesktopColor20 => "ox-desktop-20-color",
             Icon::ViewLarge | Icon::Desktop16 => "ox-desktop-16-symbolic",
             Icon::TextDescription => "ox-text-description-ltr-20-symbolic",
             Icon::DisconnectNetworkDrive24 => "ox-disconnect-network-drive-24-symbolic",
@@ -496,6 +522,7 @@ impl Icon {
             Icon::HeadphonesColor48 => "ox-headphones-48-color",
             Icon::History => "ox-history-20-symbolic",
             Icon::Home => "ox-home-20-symbolic",
+            Icon::HomeColor20 => "ox-home-20-color",
             Icon::Image | Icon::SetAsBackground => "ox-image-20-symbolic",
             Icon::ImageColor20 => "ox-image-20-color",
             Icon::ImageColor32 => "ox-image-32-color",
@@ -503,6 +530,7 @@ impl Icon {
             Icon::Info => "ox-info-20-symbolic",
             Icon::InvertSelection24 => "ox-invert-selection-24-symbolic",
             Icon::Laptop => "ox-laptop-20-symbolic",
+            Icon::LaptopColor20 => "ox-laptop-20-color",
             Icon::GlobeDesktop => "ox-globe-desktop-20-symbolic",
             Icon::Link | Icon::CopyAsPath => "ox-link-20-symbolic",
             Icon::MailColor20 => "ox-mail-20-color",
@@ -512,9 +540,11 @@ impl Icon {
             Icon::ShowMoreOptions | Icon::ExpandUpRight => "ox-expand-up-right-20-symbolic",
             Icon::MoreHorizontal => "ox-more-horizontal-20-symbolic",
             Icon::MusicNote => "ox-music-note-2-20-symbolic",
+            Icon::MusicColor20 => "ox-music-20-color",
             Icon::Open => "ox-open-20-symbolic",
             Icon::Options24 => "ox-options-24-symbolic",
             Icon::Organization => "ox-organization-20-symbolic",
+            Icon::NetworkColor20 => "ox-network-20-color",
             Icon::PaintBrush => "ox-paint-brush-20-symbolic",
             Icon::PanelLeft => "ox-panel-left-20-symbolic",
             Icon::PanelRight => "ox-panel-right-20-symbolic",
@@ -544,6 +574,7 @@ impl Icon {
             Icon::Star => "ox-star-20-symbolic",
             Icon::StarFilled => "ox-star-20-filled-symbolic",
             Icon::Subtract => "ox-subtract-20-symbolic",
+            Icon::Tag => "ox-tag-20-symbolic",
             Icon::Table => "ox-table-20-symbolic",
             Icon::TableColor20 => "ox-table-20-color",
             Icon::TableColor32 => "ox-table-32-color",
@@ -577,6 +608,25 @@ impl Icon {
             KnownFolder::Public => None,
         }
     }
+
+    /// The colour picture that stands for a place's glyph where Windows 11
+    /// File Explorer draws the place in colour (its navigation pane and
+    /// tabs): Home, Gallery, This PC, Network and the standard folders.
+    /// `None` for every other glyph, which keeps its tint.
+    pub(crate) const fn in_colour(self) -> Option<Icon> {
+        match self {
+            Icon::Home => Some(Icon::HomeColor20),
+            Icon::Image => Some(Icon::ImageColor20),
+            Icon::Desktop => Some(Icon::DesktopColor20),
+            Icon::ArrowDownload => Some(Icon::DownloadsColor20),
+            Icon::Document => Some(Icon::DocumentColor20),
+            Icon::MusicNote => Some(Icon::MusicColor20),
+            Icon::Video => Some(Icon::VideoColor20),
+            Icon::Laptop => Some(Icon::LaptopColor20),
+            Icon::Organization => Some(Icon::NetworkColor20),
+            _ => None,
+        }
+    }
 }
 
 /// The roles that draw another icon's bundled file but take a glyph of
@@ -602,7 +652,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 136] = [
+pub(crate) const ALL_ICONS: [Icon; 144] = [
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -613,6 +663,7 @@ pub(crate) const ALL_ICONS: [Icon; 136] = [
     Icon::ArrowDown,
     Icon::ArrowEject,
     Icon::ArrowDownload,
+    Icon::DownloadsColor20,
     Icon::ArrowLeft,
     Icon::ArrowRedo,
     Icon::ArrowReset,
@@ -635,6 +686,7 @@ pub(crate) const ALL_ICONS: [Icon; 136] = [
     Icon::ChevronRight16,
     Icon::ChevronUp16,
     Icon::CircleSmallFilled,
+    Icon::Branch,
     Icon::ClipboardPaste,
     Icon::Clock,
     Icon::Cloud,
@@ -646,6 +698,7 @@ pub(crate) const ALL_ICONS: [Icon; 136] = [
     Icon::Delete,
     Icon::DeleteDismiss,
     Icon::Desktop,
+    Icon::DesktopColor20,
     Icon::DisconnectNetworkDrive24,
     Icon::Dismiss,
     Icon::Dismiss16,
@@ -674,6 +727,7 @@ pub(crate) const ALL_ICONS: [Icon; 136] = [
     Icon::HeadphonesColor48,
     Icon::History,
     Icon::Home,
+    Icon::HomeColor20,
     Icon::Image,
     Icon::ImageColor20,
     Icon::ImageColor32,
@@ -681,6 +735,7 @@ pub(crate) const ALL_ICONS: [Icon; 136] = [
     Icon::Info,
     Icon::InvertSelection24,
     Icon::Laptop,
+    Icon::LaptopColor20,
     Icon::GlobeDesktop,
     Icon::Link,
     Icon::MailColor20,
@@ -689,9 +744,11 @@ pub(crate) const ALL_ICONS: [Icon; 136] = [
     Icon::Maximize,
     Icon::MoreHorizontal,
     Icon::MusicNote,
+    Icon::MusicColor20,
     Icon::Open,
     Icon::Options24,
     Icon::Organization,
+    Icon::NetworkColor20,
     Icon::PaintBrush,
     Icon::PanelLeft,
     Icon::PanelRight,
@@ -718,6 +775,7 @@ pub(crate) const ALL_ICONS: [Icon; 136] = [
     Icon::Star,
     Icon::StarFilled,
     Icon::Subtract,
+    Icon::Tag,
     Icon::Table,
     Icon::TableColor20,
     Icon::TableColor32,

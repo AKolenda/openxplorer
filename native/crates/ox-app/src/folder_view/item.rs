@@ -166,6 +166,9 @@ mod imp {
         pub(super) folder_size: RefCell<Option<FolderSizeState>>,
         /// How many items a folder holds, once counted (VIEW-037).
         pub(super) item_count: Cell<Option<u32>>,
+        /// What Git says of the item, while its folder's Git status is
+        /// known and the item is not clean.
+        pub(super) git_status: Cell<Option<ox_core::git::GitStatus>>,
         /// The group the item was last put in, with the grouping and the
         /// clocks it was put in under.
         pub(super) group: RefCell<Option<super::KeptGroup>>,
@@ -346,6 +349,20 @@ impl FileItem {
     pub(crate) fn set_item_count(&self, count: u32) {
         self.imp().item_count.set(Some(count));
         self.imp().group.replace(None);
+    }
+
+    /// What Git says of the item; `None` when it is clean or unknown.
+    pub(crate) fn git_status(&self) -> Option<ox_core::git::GitStatus> {
+        self.imp().git_status.get()
+    }
+
+    /// Records what Git says of the item; true when that changed it.
+    pub(crate) fn set_git_status(&self, status: Option<ox_core::git::GitStatus>) -> bool {
+        let changed = self.imp().git_status.replace(status) != status;
+        if changed {
+            self.imp().group.replace(None);
+        }
+        changed
     }
 
     /// The size the Size column sorts by: a file's size, a folder's

@@ -13,20 +13,17 @@
 //! The app's extra keys are listed only while Settings keeps them
 //! ([`super::extra_keys`]), so a command whose only key is one of them,
 //! such as Quit, drops out of the list with it.
+//!
+//! The command palette lists its commands from the same catalogue
+//! ([`describe`], [`bindings`], [`key_labels`]), so a command reads alike,
+//! with the same key, in both ([`super::command_palette`]).
 
 use std::collections::BTreeMap;
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
-use super::context_menu::{MENU_KEY, SHIFT_F10_KEY};
-use super::file_ops::file_key_bindings;
-use super::focus_regions::region_key_bindings;
-use super::folder_tree::tree_key_bindings;
-use super::input::BACK_KEY;
-use super::navigation_buttons::navigation_key_bindings;
-use super::selection_keys::selection_key_bindings;
-use super::window_keys::{window_key_bindings, REVEAL_KEY_NAME};
+use super::window_keys::REVEAL_KEY_NAME;
 use super::BrowserWindow;
 use super::ButtonStyle;
 use crate::dialog::Dialog;
@@ -34,7 +31,7 @@ use crate::folder_view::grid::IconSize;
 
 /// The tasks the window groups shortcuts by, in its order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Group {
+pub(crate) enum Group {
     Navigation,
     TabsAndWindows,
     Selection,
@@ -46,7 +43,7 @@ pub(super) enum Group {
 
 impl Group {
     /// Every group, in the window's order.
-    const ALL: [Group; 7] = [
+    pub(crate) const ALL: [Group; 7] = [
         Group::Navigation,
         Group::TabsAndWindows,
         Group::Selection,
@@ -57,7 +54,7 @@ impl Group {
     ];
 
     /// The group's heading.
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Group::Navigation => ox_core::i18n::gettext_static("Navigation"),
             Group::TabsAndWindows => ox_core::i18n::gettext_static("Tabs and windows"),
@@ -74,7 +71,7 @@ impl Group {
 fn describe_view(name: &str) -> Option<(Group, String)> {
     if let Some(view) = name.strip_prefix("win.view::") {
         let label = match view {
-            "details" => ox_core::i18n::gettext_static("Details"),
+            "details" => ox_core::i18n::pgettext_static("view", "Details"),
             "compact" => ox_core::i18n::gettext_static("List"),
             "tiles" => ox_core::i18n::gettext_static("Tiles"),
             "content" => ox_core::i18n::gettext_static("Content"),
@@ -98,7 +95,7 @@ fn describe_view(name: &str) -> Option<(Group, String)> {
 
 /// The group and name of the command a binding runs, by the action's
 /// detailed name; `None` for a name the window does not know.
-fn describe(name: &str) -> Option<(Group, String)> {
+pub(super) fn describe(name: &str) -> Option<(Group, String)> {
     if let Some(number) = name.strip_prefix("win.show-tab-number::") {
         let label = match number {
             "0" => ox_core::i18n::gettext_static("Go to the last tab").to_owned(),
@@ -152,6 +149,10 @@ fn describe(name: &str) -> Option<(Group, String)> {
             ox_core::i18n::gettext_static("Keyboard shortcuts"),
         ),
         "win.help" => (Group::TabsAndWindows, ox_core::i18n::gettext_static("Help")),
+        "win.command-palette" => (
+            Group::TabsAndWindows,
+            ox_core::i18n::gettext_static("Command palette"),
+        ),
         "app.quit" => (Group::TabsAndWindows, ox_core::i18n::gettext_static("Quit")),
         "win.select-all" => (Group::Selection, ox_core::i18n::gettext_static("Select all")),
         "win.select-none" => (
@@ -169,6 +170,7 @@ fn describe(name: &str) -> Option<(Group, String)> {
         "win.rename" => (Group::Files, ox_core::i18n::gettext_static("Rename")),
         "win.trash" => (Group::Files, ox_core::i18n::gettext_static("Delete")),
         "win.delete-permanently" => (Group::Files, ox_core::i18n::gettext_static("Delete permanently")),
+        "win.bulk-rename" => (Group::Files, ox_core::i18n::gettext_static("Bulk rename")),
         "win.new-folder" => (Group::Files, ox_core::i18n::gettext_static("New folder")),
         "win.new-folder-with-selection" => (
             Group::Files,
@@ -209,7 +211,7 @@ fn describe_navigation_pane_key(name: &str) -> Option<(Group, String)> {
 /// keys are left out as duplicates while the command has another key, and
 /// kept when it has none, as Size all columns to fit, which only the
 /// keypad's plus runs (VIEW-072).
-fn key_labels<'a>(triggers: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+pub(super) fn key_labels<'a>(triggers: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let keys: Vec<&str> = triggers
         .into_iter()
         .flat_map(|trigger| trigger.split('|'))
@@ -259,11 +261,14 @@ fn key_label(key: gdk::Key, modifiers: gdk::ModifierType) -> String {
 }
 
 /// The modifiers in the order Windows writes them.
-const WINDOWS_MODIFIER_ORDER: [gdk::ModifierType; 4] = [
+const WINDOWS_MODIFIER_ORDER: [gdk::ModifierType; 6] = [
     gdk::ModifierType::CONTROL_MASK,
     gdk::ModifierType::ALT_MASK,
     gdk::ModifierType::SHIFT_MASK,
     gdk::ModifierType::SUPER_MASK,
+    // Keys a user may give a command, which Windows has no names for.
+    gdk::ModifierType::META_MASK,
+    gdk::ModifierType::HYPER_MASK,
 ];
 
 /// A key's name where Microsoft's list names it otherwise than GTK
@@ -418,30 +423,40 @@ fn mouse_keys() -> [(Group, &'static str, String); 5] {
 }
 
 /// Every binding: the action's detailed name and its keys as GTK parses
-/// them, the application's accelerators read from `app`.
-fn bindings(app: &gtk::Application) -> Vec<(String, String)> {
+/// them, the application's accelerators read from `app`, the window's
+/// tables from the registry, the user's keys where they gave a command some
+/// ([`super::shortcut_registry`]).
+pub(super) fn bindings(app: &gtk::Application) -> Vec<(String, String)> {
     let mut bindings: Vec<(String, String)> = Vec::new();
     for name in app.list_action_descriptions() {
-        for keys in app.accels_for_action(&name) {
+        let accelerators = app.accels_for_action(&name);
+        if accelerators.is_empty() {
+            continue;
+        }
+        // The user's keys as they gave them, not the forms the
+        // accelerator was also given so each works as typed
+        // ([`super::shortcut_registry::installed_forms`]).
+        if let Some(custom) = super::shortcut_registry::custom_keys(&name) {
+            bindings.extend(custom.into_iter().map(|keys| (name.to_string(), keys)));
+            continue;
+        }
+        for keys in accelerators {
             bindings.push((name.to_string(), keys.to_string()));
         }
     }
-    let tables = window_key_bindings()
-        .chain(file_key_bindings())
-        .chain(selection_key_bindings())
-        .chain(navigation_key_bindings())
-        .chain(region_key_bindings())
-        .chain(tree_key_bindings())
-        .chain([
-            ("menu-key".to_owned(), MENU_KEY),
-            ("win.context-menu".to_owned(), SHIFT_F10_KEY),
-            // The file list's Backspace goes back (input.rs), as
-            // Microsoft lists it beside Alt+Left.
-            ("win.back".to_owned(), BACK_KEY),
-        ]);
     // The extra keys Settings turned off are left out, as the
-    // accelerators above already are (extra_keys.rs).
-    bindings.extend(tables.filter_map(|(name, keys)| Some((name, super::extra_keys::working(keys)?))));
+    // accelerators above already are (extra_keys.rs); a key the user gave
+    // a command always works.
+    bindings.extend(super::shortcut_registry::table_bindings().into_iter().filter_map(
+        |(name, keys, custom)| {
+            let keys = if custom {
+                keys
+            } else {
+                super::extra_keys::working(&keys)?
+            };
+            Some((name, keys))
+        },
+    ));
     bindings
 }
 
@@ -455,14 +470,15 @@ pub(super) struct ShortcutRow {
 
 /// The window's lines, grouped and in binding order; the names a binding
 /// runs that [`describe`] does not know are returned too, for tests.
-/// New folder with selection is listed only while `linux_commands`, as
-/// its key works only then (OPS-052).
-fn shortcut_rows(app: &gtk::Application, linux_commands: bool) -> (Vec<ShortcutRow>, Vec<String>) {
+/// The commands in `left_out` are not listed, as their keys do not work
+/// now: New folder with selection without the Linux file managers'
+/// commands (OPS-052), Bulk rename without its setting (OPS-053).
+fn shortcut_rows(app: &gtk::Application, left_out: &[&str]) -> (Vec<ShortcutRow>, Vec<String>) {
     let mut rows: Vec<ShortcutRow> = Vec::new();
     let mut triggers: Vec<Vec<String>> = Vec::new();
     let mut unknown = Vec::new();
     for (name, keys) in bindings(app) {
-        if !linux_commands && name == "win.new-folder-with-selection" {
+        if left_out.contains(&name.as_str()) {
             continue;
         }
         let Some((group, label)) = describe(&name) else {
@@ -496,8 +512,15 @@ fn shortcut_rows(app: &gtk::Application, linux_commands: bool) -> (Vec<ShortcutR
 impl BrowserWindow {
     /// The shortcuts the window lists, for its dialog and tests.
     pub(super) fn shortcut_rows(&self) -> (Vec<ShortcutRow>, Vec<String>) {
+        let mut left_out = Vec::new();
+        if !self.linux_file_manager_commands() {
+            left_out.push("win.new-folder-with-selection");
+        }
+        if !self.offers_bulk_rename() {
+            left_out.push("win.bulk-rename");
+        }
         self.application()
-            .map(|app| shortcut_rows(&app, self.linux_file_manager_commands()))
+            .map(|app| shortcut_rows(&app, &left_out))
             .unwrap_or_default()
     }
 
@@ -660,7 +683,7 @@ fn search_words(text: &str) -> Vec<String> {
 /// combinations, in any order, or begins a word of its name or section.
 /// A one-letter word must be a key, so "shift e" finds Ctrl+Shift+E and
 /// not every Shift key whose name has a word starting with "e".
-fn query_matches(query: &str, label: &str, section: &str, combinations: &[String]) -> bool {
+pub(crate) fn query_matches(query: &str, label: &str, section: &str, combinations: &[String]) -> bool {
     let query = query.trim().to_lowercase();
     if query.is_empty() {
         return true;
@@ -1362,6 +1385,8 @@ mod tests {
         assert_eq!(keys_of("Go to tab 1"), ["Alt+1", "Ctrl+1"]);
         assert_eq!(keys_of("Go to tab 9"), ["Alt+9", "Ctrl+9"]);
         assert_eq!(keys_of("Go to the last tab"), ["Alt+0"]);
+        assert_eq!(keys_of("Command palette"), ["Ctrl+Shift+P"]);
+        assert_eq!(keys_of("Help"), ["F1"]);
         assert_eq!(keys_of("Refresh"), ["F5", "Ctrl+R", "Ctrl+F5"]);
         assert_eq!(keys_of("Paste"), ["Ctrl+V", "Shift+Insert"]);
         assert_eq!(
@@ -1378,7 +1403,7 @@ mod tests {
         );
         assert_eq!(keys_of("Expand every folder under the selected one"), ["Num *"]);
 
-        // Settings > Appearance > "Keep OpenXplorer's extra keyboard
+        // Settings > Menus & shortcuts > "Keep OpenXplorer's extra keyboard
         // shortcuts" off: Windows' keys stay, the extras go, and a command
         // with no other key drops out of the list. Ctrl+comma still opens
         // Settings.
@@ -1413,6 +1438,7 @@ mod tests {
             "Open Terminal here",
             "Search tool",
             "Keyboard shortcuts",
+            "Command palette",
             "New folder with selection",
         ] {
             assert_eq!(keys_of(gone), None, "{gone}");

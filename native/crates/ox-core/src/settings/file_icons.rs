@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! File icons (LOOK-029): the icon each kind of item shows, chosen in
-//! Settings > Appearance > File icons, for people who cannot tell a ZIP
+//! Settings > Appearance > Icons, for people who cannot tell a ZIP
 //! archive from a folder, or one type from another, by its usual icon.
 //!
 //! Stored as `fileIcons`, an object from a kind of item to its icon. A kind

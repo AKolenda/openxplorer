@@ -19,6 +19,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::search::{DateFacet, KindFacet, SearchFacets, SearchIn, SizeFacet};
+use ox_core::tags::TagColour;
 
 use super::report::{SearchReport, FRESHNESS_TOOLTIP};
 use super::source::SearchScope;
@@ -111,6 +112,8 @@ mod imp {
         pub(super) date: OnceCell<ChoiceButton>,
         /// How big the files shown are; built by `constructed`.
         pub(super) size: OnceCell<ChoiceButton>,
+        /// Tag: a colour tag, shown while colour tags are on.
+        pub(super) tag: OnceCell<ChoiceButton>,
         /// Set while the strip shows the window's choices in its lists,
         /// so the lists' changes are not reported as the user's.
         pub(super) is_showing: Cell<bool>,
@@ -201,6 +204,7 @@ impl SearchInfoStrip {
         let kinds = KindFacet::ALL.map(KindFacet::label);
         let dates = DateFacet::ALL.map(DateFacet::label);
         let sizes = SizeFacet::ALL.map(SizeFacet::label);
+        let tags = crate::folder_view::tag_option_labels();
         let lists = [
             (
                 &imp.search_in,
@@ -214,6 +218,7 @@ impl SearchInfoStrip {
                 ox_core::i18n::gettext_static("Date modified"),
             ),
             (&imp.size, &sizes[..], ox_core::i18n::gettext_static("Size")),
+            (&imp.tag, &tags[..], ox_core::i18n::gettext_static("Tag")),
         ];
         for (slot, labels, name) in lists {
             let labels: Vec<String> = labels.iter().map(|label| (*label).to_owned()).collect();
@@ -268,10 +273,15 @@ impl SearchInfoStrip {
         let kind = Self::option_list(&imp.kind).choices.selected() as usize;
         let date = Self::option_list(&imp.date).choices.selected() as usize;
         let size = Self::option_list(&imp.size).choices.selected() as usize;
+        let tag = Self::option_list(&imp.tag).choices.selected() as usize;
         SearchFacets {
             kind: KindFacet::ALL.get(kind).copied().unwrap_or_default(),
             date: DateFacet::ALL.get(date).copied().unwrap_or_default(),
             size: SizeFacet::ALL.get(size).copied().unwrap_or_default(),
+            tag: tag
+                .checked_sub(1)
+                .and_then(|colour| TagColour::ALL.get(colour).copied())
+                .filter(|_| ox_core::tags::enabled()),
         }
     }
 
@@ -287,11 +297,20 @@ impl SearchInfoStrip {
         let kind = KindFacet::ALL.iter().position(|shown| *shown == facets.kind);
         let date = DateFacet::ALL.iter().position(|shown| *shown == facets.date);
         let size = SizeFacet::ALL.iter().position(|shown| *shown == facets.size);
+        let tag = facets
+            .tag
+            .and_then(|tag| TagColour::ALL.iter().position(|shown| *shown == tag))
+            .map(|colour| colour + 1);
+        // Tag only while colour tags are on.
+        Self::option_list(&imp.tag)
+            .button
+            .set_visible(ox_core::tags::enabled());
         let shown = [
             (&imp.search_in, search_in_position),
             (&imp.kind, kind),
             (&imp.date, date),
             (&imp.size, size),
+            (&imp.tag, tag),
         ];
         self.showing(|| {
             for (slot, position) in shown {

@@ -138,7 +138,19 @@ impl<'a> Unpacking<'a> {
     fn report_file(&mut self, name: &str, (written, size): (u64, u64)) {
         let file_number = self.files_done + 1;
         let file_count = self.summary.file_count;
-        let label = format!("Extracting {name} · {file_number}/{file_count} files");
+        let label = crate::i18n::ngettext(
+            "Extracting {name} · {number}/{count} file",
+            "Extracting {name} · {number}/{count} files",
+            count(file_count),
+        );
+        let label = crate::i18n::format_message(
+            &label,
+            &[
+                ("name", name),
+                ("number", &file_number.to_string()),
+                ("count", &file_count.to_string()),
+            ],
+        );
         let job = JobProgress {
             bytes_done: self.written.total,
             bytes_total: self.summary.unpacked_bytes,

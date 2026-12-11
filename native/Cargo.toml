@@ -6,7 +6,7 @@ resolver = "2"
 members = ["crates/ox-core", "crates/ox-app"]
 
 [workspace.package]
-version = "2.0.29"
+version = "2.1.1"
 edition = "2021"
 license = "AGPL-3.0-only"
 # The oldest Rust the locked GTK and GIO crates build with. CI checks with
@@ -34,6 +34,10 @@ thiserror = "2"
 # GTK main loop, as the gtk-rs book does.
 async-channel = "2"
 rustix = { version = "1", features = ["fs"] }
+# Reads and writes the `user.xdg.tags` extended attribute that colour tags
+# are kept in (`ox_core::tags`), as KDE's Baloo does. MIT or Apache-2.0, a
+# thin safe wrapper over rustix, which the workspace already builds.
+xattr = { version = "1.6", default-features = false }
 # The search cache is the SQLite database the Python app shares. It links the
 # system SQLite, as Python's sqlite3 module does, so building needs its
 # development files (libsqlite3-dev on Ubuntu). "hooks" provides the progress
@@ -63,8 +67,16 @@ sevenz-rust2 = { version = "=0.20.2", default-features = false, features = ["com
 # Zstandard decompression for .tar.zst archives (ARC-024), pure Rust like the
 # decoders above.
 ruzstd = { version = "0.9", default-features = false, features = ["std"] }
+# Bulk rename's find and replace (OPS-053) and the file organizer's name
+# patterns (ORG-001). Pure Rust, MIT or Apache-2.0, matching in linear time;
+# every pattern is compiled with a size limit, so a pathological one is refused.
+regex = "1"
 # The CRC-32 every extracted or previewed ZIP member is checked against.
 crc32fast = "1.5"
+# The BLAKE3 digests that "Verify copied files" compares when it reads a copy
+# back (Full). Apache-2.0 or CC0. "pure" builds only its Rust code, so no C
+# compiler or assembler runs and the Flatpak build stays as it is.
+blake3 = { version = "1.8", default-features = false, features = ["std", "pure"] }
 tempfile = "3"
 # The Details tab of Properties reads a video's or audio file's streams and
 # tags with GStreamer's discoverer (gst-pbutils), as the GNOME file managers
@@ -88,6 +100,10 @@ smb = { version = "=0.12.1", default-features = false, features = ["single_threa
 # Reads the shadow-copy list as raw bytes: smb's own reply type cannot read
 # an empty list and unwraps what it cannot read. The version smb uses.
 binrw = "0.15"
+syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
+csv = "1.4"
+ttf-parser = "0.25"
+ab_glyph = "0.2.32"
 ox-core = { path = "crates/ox-core" }
 
 # Every crate inherits these lints with `[lints] workspace = true`, so editors,

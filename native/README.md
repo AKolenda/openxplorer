@@ -76,7 +76,7 @@ the check driver fails while the template is out of date.
 
 ### Window decorations
 
-Settings > Appearance > Layout > **Use system window decorations** opts in to
+Settings > Appearance > Window and layout > **Use system window decorations** opts in to
 the desktop's standard title bar, with tabs below it and no duplicate app
 caption buttons. The default remains the integrated Explorer-style title bar.
 A right-click on the empty part of the title bar, or Alt+Space, opens Windows'

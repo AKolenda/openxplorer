@@ -97,6 +97,12 @@ impl AppState {
         self.context.count_launch_for_star_prompt();
     }
 
+    /// Lets the first window of this start ask to make the app the
+    /// default file explorer (`window/default_prompt.rs`).
+    pub(super) fn arm_default_prompt(&self) {
+        self.context.arm_default_prompt();
+    }
+
     /// Shortly after startup, tidies up Super+E after an uninstalled
     /// package of `OpenXplorer` or app (INT-033), and replaces GTK 3
     /// apps' environment file an earlier version wrote with the opt-in
@@ -146,6 +152,7 @@ impl AppState {
         let context = AppContext::new(skin, settings);
         follow_text_size_keys(app, &context);
         follow_extra_keys(app, &context);
+        follow_custom_shortcuts(app, &context);
         context.start_search_cache(CacheLocation::UserCache);
         // Tests mirror pins into temporary lists only, never the user's.
         #[cfg(not(test))]
@@ -604,10 +611,11 @@ fn follow_text_size_keys(app: &gtk::Application, context: &AppContext) {
     context.connect_places_changed(apply);
 }
 
-/// Keeps the app's extra keys working while Settings > Appearance > "Keep
-/// … extra keyboard shortcuts" (`extraKeyboardShortcuts`) is on, now and
-/// whenever the preferences change; the accelerators are set again only
-/// when the setting did change.
+/// Keeps the app's extra keys working while Settings > Menus & shortcuts >
+/// "Keep … extra keyboard shortcuts" (`extraKeyboardShortcuts`) is on, and
+/// the command palette's Ctrl+Shift+P while "Command palette"
+/// (`commandPalette`) is on too, now and whenever the preferences change;
+/// the accelerators are set again only when a setting did change.
 fn follow_extra_keys(app: &gtk::Application, context: &AppContext) {
     let applied = std::cell::Cell::new(None);
     let apply = glib::clone!(
@@ -616,10 +624,36 @@ fn follow_extra_keys(app: &gtk::Application, context: &AppContext) {
         #[weak]
         context,
         move || {
-            let on = context.settings_data().preferences.extra_keyboard_shortcuts;
+            let preferences = context.settings_data().preferences;
+            let on = (preferences.extra_keyboard_shortcuts, preferences.command_palette);
             if applied.replace(Some(on)) != Some(on) {
-                crate::window::set_extra_keys(&app, on);
+                crate::window::set_command_palette(&app, on.1);
+                crate::window::set_extra_keys(&app, on.0);
             }
+        }
+    );
+    apply();
+    context.connect_places_changed(apply);
+}
+
+/// Gives the commands the keys the user chose in Settings > Menus &
+/// shortcuts > "Customize keyboard shortcuts" (`customShortcuts`) while
+/// "Use custom keyboard shortcuts" (`useCustomShortcuts`) is on, now and
+/// whenever the preferences change; the keys are set again only when the
+/// choice did change (`src/window/shortcut_registry.rs`).
+fn follow_custom_shortcuts(app: &gtk::Application, context: &AppContext) {
+    let apply = glib::clone!(
+        #[weak]
+        app,
+        #[weak]
+        context,
+        move || {
+            let preferences = context.settings_data().preferences;
+            crate::window::set_custom_shortcuts(
+                &app,
+                preferences.use_custom_shortcuts,
+                &preferences.custom_shortcuts,
+            );
         }
     );
     apply();

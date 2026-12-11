@@ -53,17 +53,18 @@ impl DetailsPane {
             crate::media_player::Kind::Audio
         };
         let size = |pixels: i32| u32::try_from(pixels).unwrap_or(1) * scale;
+        let height = self.video_height();
         let stream = crate::media_player::PlayerStream::new(
             path,
             source,
             kind,
             size(PREVIEW_WIDTH),
-            size(PREVIEW_HEIGHT),
+            size(height.max(PREVIEW_HEIGHT)),
         );
         let player: gtk::Widget = if is_video {
             let video = gtk::Video::builder().media_stream(&stream).build();
             video.set_hexpand(true);
-            video.set_size_request(-1, PREVIEW_HEIGHT);
+            video.set_size_request(-1, height);
             video.upcast()
         } else {
             let column = gtk::Box::new(gtk::Orientation::Vertical, 6);

@@ -265,6 +265,14 @@ impl BrowserWindow {
                 (remembers || !is_recent) && (shows_recent_files || !is_recent_files)
             }));
         }
+        // Colour tags, above This PC, while they are on.
+        if preferences.colour_tags {
+            let at = entries
+                .iter()
+                .position(|entry| entry.section == super::sidebar::entries::Section::ThisPc)
+                .unwrap_or(entries.len());
+            entries.splice(at..at, super::sidebar::entries::tag_entries());
+        }
         // Drives and shares expand to their folders (SIDE-033).
         let entries = self.add_folder_trees(entries);
         let quick_access_hidden = super::sidebar::entries::Section::QuickAccess
@@ -305,6 +313,7 @@ impl BrowserWindow {
         self.update_index_candidates(&places.quick_access);
         self.remember_more_menu_places();
         self.update_more_menu();
+        self.follow_organizer_preference();
     }
 
     /// Redraws the landing page of each pane on screen that shows one.

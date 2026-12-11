@@ -38,6 +38,11 @@ pub(crate) enum SortColumn {
     Owner,
     /// The permission bits.
     Permissions,
+    /// What Git says of the item; shown, after the others, only in a
+    /// folder of a Git repository while Settings shows Git status.
+    GitStatus,
+    /// The colour tags (`ox_core::tags`), offered while colour tags are on.
+    Tags,
 }
 
 impl SortColumn {
@@ -45,7 +50,7 @@ impl SortColumn {
     /// search Folder path (`columnFields` in app.js) and the Recycle Bin
     /// Original location and Date deleted, in the same place, as Windows
     /// File Explorer and Dolphin do.
-    pub(crate) const ALL: [SortColumn; 11] = [
+    pub(crate) const ALL: [SortColumn; 13] = [
         SortColumn::Name,
         SortColumn::Modified,
         SortColumn::FolderPath,
@@ -57,11 +62,14 @@ impl SortColumn {
         SortColumn::Extension,
         SortColumn::Owner,
         SortColumn::Permissions,
+        SortColumn::GitStatus,
+        SortColumn::Tags,
     ];
 
     /// The columns the header's menu shows and hides; Name and Folder
-    /// path always show where they apply.
-    pub(crate) const CHOOSABLE: [SortColumn; 7] = [
+    /// path always show where they apply. Tags only while colour tags
+    /// are on.
+    pub(crate) const CHOOSABLE: [SortColumn; 8] = [
         SortColumn::Modified,
         SortColumn::Created,
         SortColumn::Type,
@@ -69,6 +77,7 @@ impl SortColumn {
         SortColumn::Extension,
         SortColumn::Owner,
         SortColumn::Permissions,
+        SortColumn::Tags,
     ];
 
     /// The columns the Sort menu offers, as app.js's Sort menu does; a
@@ -94,6 +103,8 @@ impl SortColumn {
             SortColumn::Extension => "extension",
             SortColumn::Owner => "owner",
             SortColumn::Permissions => "permissions",
+            SortColumn::GitStatus => "gitStatus",
+            SortColumn::Tags => "tags",
         }
     }
 
@@ -116,6 +127,8 @@ impl SortColumn {
             SortColumn::Extension => ox_core::i18n::gettext_static("File extension"),
             SortColumn::Owner => ox_core::i18n::gettext_static("Owner"),
             SortColumn::Permissions => ox_core::i18n::gettext_static("Permissions"),
+            SortColumn::GitStatus => ox_core::i18n::gettext_static("Git status"),
+            SortColumn::Tags => ox_core::i18n::gettext_static("Tags"),
         }
     }
 }

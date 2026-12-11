@@ -9,7 +9,10 @@
 //! button. What the pane says is computed by [`pane_content`]
 //! ([`content`]); a photo's, video's or audio file's own rows are read by
 //! Properties' metadata reader ([`metadata`]) without holding up the
-//! rest; the content preview is [`media`]. This module draws it.
+//! rest; the content preview is [`media`], and the divider under it, which
+//! makes it taller or shorter, [`preview_divider`]; the pane's left edge,
+//! which makes it wider or narrower, is [`width_edge`]. This module draws
+//! it.
 //!
 //! [`DetailsPane`] is a widget subclass whose static tree is the template
 //! `resources/ui/details-pane.ui`. This module adds what a template cannot
@@ -25,8 +28,10 @@ mod media;
 mod metadata;
 mod options_menu;
 mod player;
+mod preview_divider;
 mod preview_page;
 mod rich_text;
+mod width_edge;
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -46,6 +51,7 @@ pub(crate) use preview_page::fuzz_text;
 pub(super) use preview_page::PreviewRules;
 #[cfg(feature = "fuzzing")]
 pub(crate) use rich_text::fuzz_rtf;
+pub(super) use width_edge::{LEAST_WIDTH as LEAST_PANE_WIDTH, MOST_WIDTH as MOST_PANE_WIDTH};
 
 /// What the pane at the right shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -60,6 +66,10 @@ pub(super) enum PaneMode {
 
 /// Width of the pane (`.details` in `v2.0.0:desktop/ui/style.css`).
 pub(super) const PANE_WIDTH: i32 = 262;
+
+/// The pane's left border (`.details` in `details-pane.css`), which its
+/// width request includes and its content does not.
+pub(super) const PANE_BORDER: i32 = 1;
 
 /// The large icon of the preview, when there is no picture of the
 /// content: Windows shows its jumbo icon there.
@@ -95,6 +105,7 @@ mod imp {
 
     use crate::folder_view::item::FileItem;
     use crate::icons::ArtImage;
+    use crate::resizer_control::ResizerControl;
 
     /// Private state of [`super::DetailsPane`]: the template's widgets
     /// that change with the selection.
@@ -120,6 +131,9 @@ mod imp {
         /// Counts the pages shown, so a read for an earlier selection is
         /// dropped.
         pub(super) page_generation: Cell<u64>,
+        /// The room the Preview pane's page was read for, in logical
+        /// pixels: a picture's longest side, or a document's width.
+        pub(super) page_read_size: Cell<i32>,
         /// Cancels the read of the page shown.
         pub(super) page_cancellation: RefCell<Option<gtk::gio::Cancellable>>,
         /// The wait before the page shown is read.
@@ -131,6 +145,62 @@ mod imp {
         /// (PROP-011).
         #[template_child]
         pub(super) preview_area: TemplateChild<gtk::CenterBox>,
+        /// The preview with the divider over its bottom edge.
+        #[template_child]
+        pub(super) preview_room: TemplateChild<gtk::Overlay>,
+        /// The divider under the preview (`preview_divider.rs`).
+        #[template_child]
+        pub(super) preview_handle: TemplateChild<ResizerControl>,
+        /// The preview's height the user chose, in this pane: the saved
+        /// one, or one being moved to; `None` while it is as tall as its
+        /// content needs.
+        pub(super) chosen_preview_height: Cell<Option<i32>>,
+        /// The preview's height the settings keep, as last seen.
+        pub(super) saved_preview_height: Cell<Option<i32>>,
+        /// This pane sent a height to be saved and waits for the settings
+        /// to answer with it.
+        pub(super) awaits_preview_height: Cell<bool>,
+        /// The height this pane last sent to be saved.
+        pub(super) sent_preview_height: Cell<Option<i32>>,
+        /// While the divider is dragged: where in the pane the drag began
+        /// and the preview's height then.
+        pub(super) divider_drag: Cell<Option<(f64, i32)>>,
+        /// The press under way is a double-click's second, which returned
+        /// the preview to its content's height: its drag moves nothing.
+        pub(super) resetting_preview: Cell<bool>,
+        /// The wait before a height the keys moved to is saved.
+        pub(super) preview_height_save: RefCell<Option<glib::SourceId>>,
+        /// The wait before the preview is fitted to a new pane height.
+        pub(super) preview_fit: RefCell<Option<glib::SourceId>>,
+        /// The most height the picture shown was decoded for.
+        pub(super) decoded_room: Cell<i32>,
+        /// The most width the picture shown was decoded for.
+        pub(super) decoded_width: Cell<i32>,
+        /// The width the user gave the pane, as it is drawn while there is
+        /// room: its natural width, never its least, so a wide pane never
+        /// keeps the window from narrowing.
+        pub(super) natural_width: Cell<Option<i32>>,
+        /// The pane's left edge (`width_edge.rs`).
+        #[template_child]
+        pub(super) width_handle: TemplateChild<ResizerControl>,
+        /// The pane's width the user chose, in this window: the saved one,
+        /// or one being moved to; `None` while the window's size sets it.
+        pub(super) chosen_width: Cell<Option<i32>>,
+        /// The pane's width the settings keep, as last seen.
+        pub(super) saved_width: Cell<Option<i32>>,
+        /// This pane sent a width to be saved and waits for the settings
+        /// to answer with it.
+        pub(super) awaits_width: Cell<bool>,
+        /// The width this pane last sent to be saved.
+        pub(super) sent_width: Cell<Option<i32>>,
+        /// While the edge is dragged: where across the window the drag
+        /// began and the pane's width then.
+        pub(super) width_drag: Cell<Option<(f64, i32)>>,
+        /// The press under way is a double-click's second, which returned
+        /// the pane to the window's width: its drag moves nothing.
+        pub(super) resetting_width: Cell<bool>,
+        /// The wait before a width the keys moved to is saved.
+        pub(super) width_save: RefCell<Option<glib::SourceId>>,
         /// The row of the small icon and the name.
         #[template_child]
         pub(super) title_row: TemplateChild<gtk::Box>,
@@ -233,8 +303,8 @@ mod imp {
         type ParentType = gtk::Widget;
 
         fn class_init(klass: &mut Self::Class) {
-            klass.set_layout_manager_type::<gtk::BinLayout>();
             ArtImage::ensure_type();
+            ResizerControl::ensure_type();
             klass.bind_template();
         }
 
@@ -255,6 +325,8 @@ mod imp {
             pane.show_placeholder();
             pane.set_mode(super::PaneMode::Details);
             pane.attach_options_menu();
+            pane.install_preview_divider();
+            pane.install_width_edge();
             // A pane shown again catches up with the selection, whose
             // preview was not read while it was hidden.
             // It waits for the main loop: the pane is shown while the
@@ -286,11 +358,49 @@ mod imp {
         fn dispose(&self) {
             self.obj().stop_reading();
             self.obj().stop_media_reading();
+            self.obj().stop_divider();
+            self.obj().stop_width_edge();
             self.dispose_template();
         }
     }
 
-    impl WidgetImpl for DetailsPane {}
+    /// The pane lays its pages and its edge over each other, as a
+    /// `GtkBinLayout` would, but measures itself, as a layout manager
+    /// would leave no room for the natural width the user gave it: its
+    /// natural width is that one, or else its width request, so the row
+    /// it is in ([`super::super::pane_row`]) draws it at that width.
+    impl WidgetImpl for DetailsPane {
+        fn measure(&self, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
+            let widget = self.obj();
+            let (mut least, mut natural) = (0, 0);
+            for child in std::iter::successors(widget.first_child(), WidgetExt::next_sibling) {
+                if child.should_layout() {
+                    let (child_least, child_natural, _, _) = child.measure(orientation, for_size);
+                    least = least.max(child_least);
+                    natural = natural.max(child_natural);
+                }
+            }
+            if orientation == gtk::Orientation::Horizontal {
+                // GTK raises both to the width request.
+                // A chosen width counts the pane's border, as a width
+                // request does; GTK adds the border to what is measured.
+                natural = self
+                    .natural_width
+                    .get()
+                    .map_or(least, |chosen| (chosen - super::PANE_BORDER).max(least));
+            }
+            (least, natural, -1, -1)
+        }
+
+        fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
+            let widget = self.obj();
+            for child in std::iter::successors(widget.first_child(), WidgetExt::next_sibling) {
+                if child.should_layout() {
+                    child.allocate(width, height, baseline, None);
+                }
+            }
+        }
+    }
 }
 
 glib::wrapper! {
@@ -327,9 +437,34 @@ impl DetailsPane {
     }
 
     /// Makes the pane `width` pixels wide ([`PANE_WIDTH`], or less in a
-    /// narrower window).
+    /// narrower window). A width the user chose is the pane's natural
+    /// width over a least of [`LEAST_PANE_WIDTH`], so the window can still
+    /// narrow before the pane is fitted to it.
     pub(super) fn set_width(&self, width: i32) {
-        self.set_width_request(width);
+        let imp = self.imp();
+        let (least, natural) = match self.chosen_width() {
+            Some(_) => (LEAST_PANE_WIDTH, Some(width)),
+            None => (width, None),
+        };
+        if self.width_request() == least && imp.natural_width.get() == natural {
+            return;
+        }
+        imp.natural_width.set(natural);
+        self.set_width_request(least);
+        self.queue_resize();
+        // A picture as wide as the pane is fitted to the new width at
+        // once, or it would hold the pane at the old one.
+        self.fit_preview();
+        self.announce_width();
+    }
+
+    /// The width the pane is given ([`Self::set_width`]), whether or not
+    /// it has been laid out at it yet.
+    pub(super) fn target_width(&self) -> i32 {
+        self.imp()
+            .natural_width
+            .get()
+            .unwrap_or_else(|| self.width_request())
     }
 
     /// The pane's options: the saved ones, or the defaults while the
@@ -438,6 +573,10 @@ impl DetailsPane {
         let details = imp.mode.get() == PaneMode::Details;
         let hint = imp.shows_hint.get();
         imp.title_row.set_visible(details);
+        // Only the Details pane's preview has a divider under it; the
+        // Preview pane's is as tall as its content needs.
+        imp.preview_handle.set_visible(details);
+        self.fit_preview();
         imp.small_art.set_visible(imp.small_icon.get());
         imp.hint_row.set_visible(details && hint);
         self.show_heading();

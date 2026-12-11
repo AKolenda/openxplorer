@@ -89,6 +89,53 @@ pub enum ArchiveError {
     )]
     DecoderMemoryLimit,
 
+    /// A RAR archive the program reading it could not read: damaged, cut
+    /// short, encrypted, split into volumes or of a kind it lacks.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This RAR archive is damaged, encrypted or uses a feature that isn't supported. To open it, use a different archive app."
+        )
+    )]
+    DamagedRar,
+
+    /// ARC-016: a RAR member is encrypted, which the reader cannot
+    /// decrypt.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This RAR archive is encrypted, which isn't supported. To open it, use a different archive app."
+        )
+    )]
+    RarEncryption,
+
+    /// Neither program that reads RAR is installed.
+    #[error(
+        "{}",
+        crate::i18n::gettext("Install libarchive-tools (bsdtar) or unar to open RAR archives.")
+    )]
+    RarToolMissing,
+
+    /// Only `unar` is installed, which reads only RAR archives with a
+    /// local path.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "To open RAR archives on a network location, install libarchive-tools (bsdtar), or copy the archive to this computer."
+        )
+    )]
+    RarNotLocal,
+
+    /// An ISO 9660 image whose descriptors or folders are damaged or cut
+    /// short, or a file named `.iso` that holds no ISO 9660 image.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This disc image is damaged or has no ISO 9660 file system. To open it, mount it instead."
+        )
+    )]
+    DamagedIso,
+
     // Reading: v2.0.0:desktop/archives.py and v2.0.0:desktop/native_opening.py.
     /// ARC-005: the central directory is over 32 MiB.
     #[error(
@@ -415,6 +462,68 @@ pub enum ArchiveError {
         /// Why it could not be removed.
         cleanup: TransferError,
     },
+
+    // Editing an archive in place: new in the native app (ARC-030).
+    /// ARC-030: the archive is not a ZIP, TAR or 7z file on this PC, a
+    /// format the editor writes, or is a link to one.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "OpenXplorer can change only ZIP, TAR and 7z archives stored on this PC. Extract this archive to change its contents."
+        )
+    )]
+    EditNotSupported,
+    /// ARC-030: the archive's file or its folder may not be written.
+    #[error(
+        "{}",
+        crate::i18n::gettext("This archive is read-only, so OpenXplorer cannot change it.")
+    )]
+    ArchiveReadOnly,
+    /// ARC-030: the archive holds encrypted items, which it cannot be
+    /// rewritten without.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This archive is password-protected, so OpenXplorer cannot change it. Use an archive manager."
+        )
+    )]
+    EditEncrypted,
+    /// ARC-030: the archive holds hard links, special files or items with
+    /// altered names, which a rewritten archive could not keep.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This archive holds items that OpenXplorer cannot keep when it changes the archive. Use an archive manager."
+        )
+    )]
+    EditWouldLoseItems,
+    /// ARC-030: another program changed, moved or replaced the archive
+    /// while it was being rewritten; the edit was not saved.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "Another program changed the archive while OpenXplorer was updating it. Your change was not saved."
+        )
+    )]
+    ArchiveChangedDuringEdit,
+    /// ARC-030: an item inside the archive already has the name.
+    #[error(
+        "{}",
+        crate::i18n::format_message(
+            "This archive already holds an item named {name}. Nothing was changed.",
+            &[("name", name)]
+        )
+    )]
+    MemberExists {
+        /// The name that is taken.
+        name: String,
+    },
+    /// ARC-030: an item the edit names is no longer in the archive.
+    #[error(
+        "{}",
+        crate::i18n::gettext("An item is no longer in this archive. Refresh the folder and try again.")
+    )]
+    MemberMissing,
 }
 
 impl ArchiveError {

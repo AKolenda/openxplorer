@@ -106,7 +106,8 @@ mod imp {
         pub(super) anything_hidden: Cell<bool>,
         /// The sections collapsed with their chevron or the arrow keys
         /// (SIDE-033). Network starts collapsed, as in Windows 11, where
-        /// expanding it looks for the computers on the network.
+        /// expanding it looks for the computers on the network; so do the
+        /// colour tags, which Windows has not, so This PC stays in view.
         pub(super) collapsed: RefCell<Vec<Section>>,
         /// The collapsed section a drag is held over, and the wait before
         /// it expands (DND-027).
@@ -126,7 +127,7 @@ mod imp {
     impl ObjectImpl for Sidebar {
         fn constructed(&self) {
             self.parent_constructed();
-            self.collapsed.replace(vec![Section::Network]);
+            self.collapsed.replace(vec![Section::Network, Section::Tags]);
             self.obj().build_pane();
         }
 
@@ -435,10 +436,10 @@ impl Sidebar {
                 glib::Propagation::Stop
             }
         ));
-        for key in ["<Alt>Return", "<Alt>KP_Enter"] {
-            let trigger = gtk::ShortcutTrigger::parse_string(key);
-            shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(properties.clone())));
-        }
+        // Alt+Enter, or the keys the user gave Properties.
+        let keys =
+            || super::shortcut_registry::command_keys("win.properties", &["<Alt>Return", "<Alt>KP_Enter"]);
+        super::shortcut_registry::add_live_shortcuts(&shortcuts, keys, &properties);
         shortcuts
     }
 
@@ -598,7 +599,11 @@ impl Sidebar {
         let entries = self.imp().entries.borrow();
         match &entries.get(index)?.target {
             RowTarget::Location(uri) => Some(uri.clone()),
-            RowTarget::MountVolume(_) | RowTarget::PinDropTail | RowTarget::SavedSearch(_) => None,
+            RowTarget::MountVolume(_)
+            | RowTarget::PinDropTail
+            | RowTarget::SavedSearch(_)
+            | RowTarget::TagSearch(_)
+            | RowTarget::ToggleSection(_) => None,
         }
     }
 
@@ -818,7 +823,11 @@ fn tab_action_for_click(modifiers: gdk::ModifierType) -> Option<WindowAction> {
 fn closest_place(entries: &[SidebarEntry], uri: &str) -> Option<usize> {
     let location = |entry: &SidebarEntry| match &entry.target {
         RowTarget::Location(candidate) => Some(candidate.clone()),
-        RowTarget::MountVolume(_) | RowTarget::PinDropTail | RowTarget::SavedSearch(_) => None,
+        RowTarget::MountVolume(_)
+        | RowTarget::PinDropTail
+        | RowTarget::SavedSearch(_)
+        | RowTarget::TagSearch(_)
+        | RowTarget::ToggleSection(_) => None,
     };
     let exact = entries
         .iter()

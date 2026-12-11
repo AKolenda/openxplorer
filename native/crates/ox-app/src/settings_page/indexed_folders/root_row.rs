@@ -66,8 +66,8 @@ impl ChipTone {
 pub(crate) fn names_and_updates(root: &IndexRoot) -> String {
     let names = ox_core::format::group_digits(root.entry_count);
     ox_core::i18n::format_message(
-        "{names} names · {as_str}",
-        &[("names", &names), ("as_str", root.update_mode.as_str())],
+        "{names} names · {updates}",
+        &[("names", &names), ("updates", root.update_mode.label())],
     )
 }
 
@@ -162,7 +162,7 @@ fn status_chip(root: &IndexRoot) -> gtk::Label {
     let text = if status == RootStatus::Incomplete && root.uri.starts_with("file:") && only_unreadable {
         ox_core::i18n::gettext("Indexed, some folders could not be read")
     } else {
-        status.as_str().to_owned()
+        status.label().to_owned()
     };
     gtk::Label::builder()
         .label(&text)
