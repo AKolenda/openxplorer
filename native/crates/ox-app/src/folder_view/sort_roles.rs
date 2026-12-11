@@ -115,7 +115,7 @@ impl SortRole {
         };
         match self {
             SortRole::Created => a.meta.created.cmp(&b.meta.created),
-            SortRole::Accessed => a.meta.accessed.cmp(&b.meta.accessed),
+            SortRole::Accessed => accessed_date(a).cmp(&accessed_date(b)),
             SortRole::Extension => natural(
                 text(extension(&a.name, a.is_dir)),
                 text(extension(&b.name, b.is_dir)),
@@ -134,6 +134,11 @@ impl SortRole {
             | SortRole::NetworkLocation => Ordering::Equal,
         }
     }
+}
+
+/// 最近使用视图用“最近使用时间”作为访问时间，普通目录则回退到文件系统的访问时间。
+pub(crate) fn accessed_date(entry: &ox_core::entry::Entry) -> Option<i64> {
+    entry.meta.recent_used.or(entry.meta.accessed)
 }
 
 /// The date Gallery files a photo under: when it was taken, from its

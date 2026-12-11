@@ -15,6 +15,7 @@
 //! [`Entry::is_hidden`] set: the view filters them, so toggling Show hidden
 //! files does not read the folder again.
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::future::poll_fn;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -222,13 +223,23 @@ fn list_shortcuts_own_facts(row: &mut Entry, child: &gio::File) {
     row.modified = Some(std::os::unix::fs::MetadataExt::mtime(&metadata));
 }
 
+/// 仅在枚举 `recent:` 时附带请求 `recent::modified`，避免对普通目录增加属性查询开销。
+fn listing_attributes(uri: &str) -> Cow<'static, str> {
+    if crate::location::scheme(uri).as_deref() == Some("recent") {
+        Cow::Owned(format!("{ATTRIBUTES},recent::modified"))
+    } else {
+        Cow::Borrowed(ATTRIBUTES)
+    }
+}
+
 /// Reads the folder at `uri` into `mailbox`, the first
 /// [`FIRST_BATCH_SIZE`] rows on their own, then [`LATER_BATCH_SIZE`] at a
 /// time, until the end, a failure or the listing is dropped.
 fn read_folder(uri: &str, cancellable: &gio::Cancellable, mailbox: &Mutex<Mailbox>) {
     let folder = gio::File::for_uri(uri);
+    let attributes = listing_attributes(uri);
     let enumerator =
-        match folder.enumerate_children(ATTRIBUTES, gio::FileQueryInfoFlags::NONE, Some(cancellable)) {
+        match folder.enumerate_children(&attributes, gio::FileQueryInfoFlags::NONE, Some(cancellable)) {
             Ok(enumerator) => enumerator,
             Err(error) => {
                 send(mailbox, Read::Failed(error.into()));
