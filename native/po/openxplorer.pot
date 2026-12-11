@@ -4687,6 +4687,10 @@ msgid "A frame of each video, made by the desktop's thumbnailer."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Add “ - Shortcut” to new shortcuts"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Allow Linux file name characters when renaming"
 msgstr ""
 
@@ -4928,6 +4932,10 @@ msgid "Scans include hidden files, but skip links, nested filesystem mounts and 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Shortcuts made by dragging, Create shortcut or Send to are named “Report - Shortcut”, as in Windows. Off: they keep the item's own name and add (2) only when that name is taken."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show Analyze disk usage in menus"
 msgstr ""
 
@@ -5105,6 +5113,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "replace overwrite file conflict copy move paste drag restore recycle bin trash undo old replaced keep windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "shortcut suffix symbolic link symlink drag alt drop send to desktop create shortcut name naming windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs

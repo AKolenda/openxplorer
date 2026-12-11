@@ -15,7 +15,7 @@ use ox_core::location::file_uri;
 use ox_core::network::NetworkError;
 use ox_core::ops::JournalDirection;
 use ox_core::places::{FolderLocations, KnownFolder};
-use ox_core::settings::ContextMenu;
+use ox_core::settings::{ContextMenu, PreferencesUpdate, Settings};
 
 use super::context_menus::{choose_menu_style, position_of};
 use super::file_ops_support::{require_private_trash, select_names};
@@ -217,6 +217,43 @@ fn create_shortcut_makes_one_beside_the_item_and_selects_it() {
         fs::read(&original).expect("the file"),
         b"Synthetic quarterly figures"
     );
+}
+
+#[gtk::test]
+fn desktop_and_create_shortcut_without_suffix_keep_the_items_name() {
+    let folders = Folders::new();
+    let test = folders.open_menu_on_report();
+    let original = folders.path("Work/report.txt");
+    let update = PreferencesUpdate {
+        shortcut_suffix: Some(false),
+        ..PreferencesUpdate::default()
+    };
+    Settings::open(test.settings_directory())
+        .update_preferences(&update)
+        .expect("the settings file takes the choice");
+    test.context.reload_settings();
+    wait_until("the window to read shortcut_suffix = false", || {
+        !test.context.settings_data().preferences.shortcut_suffix
+    });
+
+    let before = test.window.journal_label(JournalDirection::Undo);
+    test.activate("send-to-desktop", None);
+    let desktop_link = folders.path("Desktop/report.txt");
+    wait_until("the desktop shortcut", || desktop_link.symlink_metadata().is_ok());
+    wait_for_operation_after(&test, &before);
+    assert_eq!(fs::read_link(&desktop_link).expect("a link"), original);
+
+    test.window.context_menu().popdown();
+    select_names(&test, &["report.txt"]);
+    test.activate("create-shortcut", None);
+    let beside_link = folders.path("Work/report (2).txt");
+    wait_until("the shortcut beside the item", || {
+        beside_link.symlink_metadata().is_ok()
+    });
+    wait_until("the shortcut operation to finish", || {
+        test.window.imp().file_operations.borrow().is_idle()
+    });
+    assert_eq!(fs::read_link(&beside_link).expect("a link"), original);
 }
 
 /// Where the folder cannot take a shortcut, Create shortcut asks, as

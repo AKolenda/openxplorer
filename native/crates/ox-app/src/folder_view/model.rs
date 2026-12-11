@@ -712,9 +712,12 @@ impl FolderModel {
         let count = self.n_items();
         let selected = gtk::Bitset::new_empty();
         for position in 0..count {
-            let is_wanted = self
-                .item(position)
-                .is_some_and(|item| wanted.contains(item.entry().uri.as_str()));
+            // `ox-core` operations return canonical `file_uri` strings where
+            // sub-delimiters such as `(` and `)` are percent-encoded, whereas
+            // `Entry::uri` comes from `gio::File::uri()` with them literal.
+            let is_wanted = self.item(position).is_some_and(|item| {
+                wanted.contains(item.entry().uri.as_str()) || wanted.contains(item.canonical_uri())
+            });
             if is_wanted {
                 selected.add(position);
             }
@@ -769,6 +772,17 @@ mod tests {
         model.select_all();
         model.select_uris(&[]);
         assert!(model.selected_uris().is_empty());
+    }
+
+    #[gtk::test]
+    fn select_uris_matches_canonical_uris_with_parentheses() {
+        let (model, _store) = model_with(&["Notes 2.txt", "Notes 2 (2).txt"]);
+        let canonical = ox_core::location::file_uri(std::path::Path::new("/tmp/ox-test/Notes 2 (2).txt"));
+        assert_ne!(canonical, uri("Notes 2 (2).txt"));
+
+        model.select_uris(&[canonical]);
+
+        assert_eq!(model.selected_uris(), [uri("Notes 2 (2).txt")]);
     }
 
     #[gtk::test]

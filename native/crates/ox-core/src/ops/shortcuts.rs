@@ -40,7 +40,9 @@ use super::links::LinkRequest;
 use super::results::{AskedItem, ItemQuestions};
 use super::run_transfer::TransferOutcome;
 use super::undo::UndoRecord;
-use crate::location::{file_uri, fitted_name, normalise, ItemKind};
+use crate::location::{
+    file_uri, fitted_name, kept_both_name, normalise, validate_name, ItemKind, LocationError,
+};
 use crate::network::local_path;
 use crate::transfer::{TransferMode, MAX_ITEMS};
 
@@ -64,18 +66,40 @@ pub enum ShortcutNames {
     /// hidden, as they are by default. A folder's name, and an extension
     /// of digits alone ("Notes v2.1"), stay whole, as the view shows them.
     WithoutExtension,
+    /// Keeps the item's own name without adding " - Shortcut" (such as
+    /// "report.txt" or "Reports"), numbering collisions as "(2)" before
+    /// the extension.
+    WithoutSuffix,
 }
 
 impl ShortcutNames {
     /// The part of `name`, the name of an item of `kind`, that a shortcut
     /// is named after.
     fn base(self, name: &str, kind: ItemKind) -> &str {
-        if self == Self::WholeName || kind == ItemKind::Folder {
+        if matches!(self, Self::WholeName | Self::WithoutSuffix) || kind == ItemKind::Folder {
             return name;
         }
         let hidden = crate::entry::known_extension(name)
             .filter(|extension| !extension[1..].chars().all(|character| character.is_ascii_digit()));
         hidden.map_or(name, |extension| &name[..name.len() - extension.len()])
+    }
+
+    /// Returns the candidate link name for the `number`-th attempt.
+    fn candidate(self, name: &str, number: u32, kind: ItemKind) -> Result<String, LocationError> {
+        match self {
+            Self::WholeName | Self::WithoutExtension => {
+                fitted_name(name, kind, |name| shortcut_name(name, number))
+            }
+            Self::WithoutSuffix => {
+                // Keep the item's name as-is and fall back to "keep both"
+                // numbering before the extension only when a collision occurs.
+                if number <= 1 {
+                    validate_name(name).map(ToOwned::to_owned)
+                } else {
+                    kept_both_name(name, number, kind)
+                }
+            }
+        }
     }
 }
 
@@ -144,7 +168,7 @@ pub fn create_shortcut_named(
     for number in 1..=MAX_NUMBER {
         // A long name loses whole characters before its extension, so the
         // extension and " - Shortcut (2)" are kept within 255 bytes.
-        let candidate = fitted_name(&name, kind, |name| shortcut_name(name, number))?;
+        let candidate = names.candidate(&name, number, kind)?;
         let link = folder.child(&candidate);
         match link.make_symbolic_link(&path, gio::Cancellable::NONE) {
             Ok(()) => return Ok(link_uri(&link)),
@@ -517,5 +541,98 @@ mod tests {
             })
         );
         assert!(refused.is_err(), "{refused:?}");
+    }
+
+    #[test]
+    fn without_suffix_keeps_the_items_name_and_numbers_collisions_before_the_extension() {
+        let folder = temporary_folder();
+        let item = folder.path().join("report.txt");
+        std::fs::write(&item, b"quarterly figures").expect("fixture file");
+        let reports = folder.path().join("Reports");
+        std::fs::create_dir(&reports).expect("fixture folder");
+        let long_name = format!("{}.txt", "a".repeat(251));
+        assert_eq!(long_name.len(), 255);
+        let long_item = folder.path().join(&long_name);
+        std::fs::write(&long_item, b"long name").expect("fixture file");
+
+        let desktop = folder.path().join("Desktop");
+        std::fs::create_dir(&desktop).expect("fixture folder");
+
+        let first = create_shortcut_named(
+            &file_uri(&item),
+            &file_uri(&desktop),
+            None,
+            ShortcutNames::WithoutSuffix,
+        );
+        let second = create_shortcut_named(
+            &file_uri(&item),
+            &file_uri(&desktop),
+            None,
+            ShortcutNames::WithoutSuffix,
+        );
+        // A broken link holds (3); the next shortcut skips to (4) without replacing it.
+        assert!(desktop.join("report (2).txt").symlink_metadata().is_ok());
+        symlink("/no/such/item", desktop.join("report (3).txt")).expect("fixture link");
+        let fourth = create_shortcut_named(
+            &file_uri(&item),
+            &file_uri(&desktop),
+            None,
+            ShortcutNames::WithoutSuffix,
+        );
+
+        assert_eq!(first, Ok(file_uri(&desktop.join("report.txt"))));
+        assert_eq!(second, Ok(file_uri(&desktop.join("report (2).txt"))));
+        assert_eq!(fourth, Ok(file_uri(&desktop.join("report (4).txt"))));
+        assert_eq!(
+            std::fs::read_link(desktop.join("report (3).txt")).expect("kept"),
+            PathBuf::from("/no/such/item")
+        );
+
+        let folder_first = create_shortcut_named(
+            &file_uri(&reports),
+            &file_uri(&desktop),
+            None,
+            ShortcutNames::WithoutSuffix,
+        );
+        let folder_second = create_shortcut_named(
+            &file_uri(&reports),
+            &file_uri(&desktop),
+            None,
+            ShortcutNames::WithoutSuffix,
+        );
+        assert_eq!(folder_first, Ok(file_uri(&desktop.join("Reports"))));
+        assert_eq!(folder_second, Ok(file_uri(&desktop.join("Reports (2)"))));
+
+        let drive_first = create_shortcut_named(
+            "file:///",
+            &file_uri(&desktop),
+            Some("Local Disk"),
+            ShortcutNames::WithoutSuffix,
+        );
+        let drive_second = create_shortcut_named(
+            "file:///",
+            &file_uri(&desktop),
+            Some("Local Disk"),
+            ShortcutNames::WithoutSuffix,
+        );
+        assert_eq!(drive_first, Ok(file_uri(&desktop.join("Local Disk"))));
+        assert_eq!(drive_second, Ok(file_uri(&desktop.join("Local Disk (2)"))));
+
+        let long_first = create_shortcut_named(
+            &file_uri(&long_item),
+            &file_uri(&desktop),
+            None,
+            ShortcutNames::WithoutSuffix,
+        );
+        let long_second = create_shortcut_named(
+            &file_uri(&long_item),
+            &file_uri(&desktop),
+            None,
+            ShortcutNames::WithoutSuffix,
+        );
+        let long_second_name = format!("{} (2).txt", "a".repeat(247));
+        assert_eq!(long_second_name.len(), 255);
+        assert_eq!(long_first, Ok(file_uri(&desktop.join(&long_name))));
+        assert_eq!(long_second, Ok(file_uri(&desktop.join(&long_second_name))));
     }
 }

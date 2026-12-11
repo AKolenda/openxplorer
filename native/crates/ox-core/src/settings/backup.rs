@@ -442,7 +442,7 @@ mod tests {
             "neutralSelectionColors": true, "recentFilesInNavigationPane": false,
             "systemWindowDecorations": true,
             "connectExternalShares": true, "modalDialogsOnGnome": true,
-            "allowLinuxNameCharacters": true, "advancedBulkRename": false,
+            "allowLinuxNameCharacters": true, "shortcutSuffix": false, "advancedBulkRename": false,
             "searchSystemDirectories": false,
             "searchCompressedFiles": true, "enabledServiceActions": ["0123abcd"],
             "desktopFont": true, "sharpText": true, "hideSidebar": true, "hideExpandArrows": true,
