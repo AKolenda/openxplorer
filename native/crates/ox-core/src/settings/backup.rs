@@ -455,7 +455,7 @@ mod tests {
             "detailsPaneOptionsMenu": false, "searchOptionsInBox": true, "openWithSearchField": false,
             "doubleClickDuplicatesTab": false, "namedTabSessions": false, "markPreviousVersions": false,
             "showPlacesButton": false, "showSettingsButton": false, "statusBarNotes": false,
-            "lockEmblems": false, "showGitStatus": false,
+            "lockEmblems": false, "sortFolderShortcutsWithFolders": true, "showGitStatus": false,
             "lockEmblems": false, "colourTags": true,
             "hiddenSidebarSections": ["network"],
             "hiddenSidebarPlaces": ["file:///media/demo/USB"], "openTabsAtEnd": true,

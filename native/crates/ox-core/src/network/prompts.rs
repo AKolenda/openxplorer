@@ -68,9 +68,10 @@ use crate::location::{normalise, LocationError};
 pub(super) const CHALLENGE_LIFETIME: Duration = Duration::from_secs(180);
 
 /// Shown when a credential that worked could not be saved.
-pub const KEYRING_SAVE_NOTICE: &str =
+pub const KEYRING_SAVE_NOTICE: &str = crate::i18n::message_id(
     "Credentials work in this window, but could not be saved in the system \
-     keyring. Session reuse after closing OpenXplorer is not available until the keyring works.";
+     keyring. Session reuse after closing OpenXplorer is not available until the keyring works.",
+);
 
 /// The window's sign-in dialog, supplied by the interface.
 pub trait SignInPrompter {

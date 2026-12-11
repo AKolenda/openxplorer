@@ -242,7 +242,7 @@ impl BrowserWindow {
         let selection = name_selection(entry);
         let folder = parent_location(&entry.uri).unwrap_or_default();
         let request = NameRequest {
-            title: "Rename",
+            title: ox_core::i18n::gettext_static("Rename"),
             initial_name: &entry.name,
             selection,
             folder: &folder,
@@ -267,7 +267,7 @@ impl BrowserWindow {
         let selection = name_selection(entry);
         let folder = parent_location(&entry.uri).unwrap_or_default();
         let request = NameRequest {
-            title: "Rename",
+            title: ox_core::i18n::gettext_static("Rename"),
             initial_name: &entry.name,
             selection,
             folder: &folder,

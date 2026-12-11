@@ -84,7 +84,10 @@ impl BrowserWindow {
                 .map(|(_, uri)| uri.as_str());
             let snapshot = uri.and_then(|uri| self.snapshot_of_tab(view.id, uri));
             if let Some(snapshot) = snapshot {
-                view.tooltip.push_str(" · Previous version · ");
+                view.tooltip.push_str(" · ");
+                view.tooltip
+                    .push_str(ox_core::i18n::gettext_static("Previous version"));
+                view.tooltip.push_str(" · ");
                 view.tooltip.push_str(snapshot.label());
                 view.previous_version = Some(snapshot.label().to_owned());
             }

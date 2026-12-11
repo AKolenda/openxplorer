@@ -192,9 +192,9 @@ pub(crate) fn open_local_staging(
     if let Some(created) = created {
         let metadata = directory.metadata()?;
         if (metadata.dev(), metadata.ino()) != (created.device, created.inode) {
-            return Err(TransferError::failed(format!(
-                "{} was replaced while it was being extracted.",
-                path.display()
+            return Err(TransferError::failed(crate::i18n::format_message(
+                "{path} was replaced while it was being extracted.",
+                &[("path", &path.display().to_string())],
             )));
         }
     }
