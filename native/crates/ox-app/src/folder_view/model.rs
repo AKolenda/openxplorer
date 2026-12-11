@@ -27,9 +27,7 @@ use crate::folder_view::tree::FolderTree;
 mod sorters;
 
 pub(crate) use sorters::column_sorter;
-use sorters::{
-    as_item, folders_first, group_sorter, names_ascending, role_sorter, SharedOptions, SortOptions,
-};
+use sorters::{as_item, group_sorter, item_sorter, SharedOptions, SortOptions};
 
 /// Counts for the status bar.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -140,8 +138,10 @@ pub(crate) struct FolderModel {
     tree: FolderTree,
     selection: gtk::MultiSelection,
     sort_options: SharedOptions,
-    folders_first: gtk::CustomSorter,
-    role_sorter: gtk::CustomSorter,
+    /// Single sorter for folder/file separation, role or column, and name
+    /// tie-break; created once `attach_column_sorter` supplies the details
+    /// view's sorter.
+    item_sorter: RefCell<Option<gtk::CustomSorter>>,
     /// Sorts the items into their groups; replaced by a new one when the
     /// items are grouped another way.
     group_sorter: RefCell<gtk::CustomSorter>,
@@ -177,6 +177,18 @@ fn any_hidden(store: &gio::ListStore, position: u32, count: u32) -> bool {
     (position..position.saturating_add(count))
         .filter_map(|position| store.item(position).and_downcast::<FileItem>())
         .any(|item| item.visibility() == Visibility::Hidden)
+}
+
+/// The primary sort direction of a details column view's sorter, or
+/// ascending when unsorted or not a `ColumnViewSorter`.
+fn column_sorter_direction(column_sorter: &gtk::Sorter) -> SortDirection {
+    let Some(sorter) = column_sorter.downcast_ref::<gtk::ColumnViewSorter>() else {
+        return SortDirection::Ascending;
+    };
+    if sorter.primary_sort_column().is_none() {
+        return SortDirection::Ascending;
+    }
+    SortDirection::from_sort_type(sorter.primary_sort_order())
 }
 
 impl FolderModel {
@@ -215,8 +227,7 @@ impl FolderModel {
             sort_model,
             tree,
             selection,
-            folders_first: folders_first(&sort_options),
-            role_sorter: role_sorter(&sort_options),
+            item_sorter: RefCell::default(),
             group_sorter: RefCell::new(group_sorter(&sort_options)),
             sort_options,
             collapsed: CollapsedGroups::default(),
@@ -227,25 +238,39 @@ impl FolderModel {
         }
     }
 
-    /// Completes the sorter once the details view exists: folders first,
-    /// then a further sort key while one is chosen, then `column_sorter`
-    /// (the column view's sorter, which applies the chosen direction), then
-    /// names ascending.
+    /// Completes the sorter once the details view exists: folders separated
+    /// from files (folders first ascending, files first descending, as in
+    /// Windows 11), then a further sort key while one is chosen, else
+    /// `column_sorter` (the column view's sorter, which applies the chosen
+    /// direction), then names in the active sort direction as a tie-break.
     pub(crate) fn attach_column_sorter(&self, column_sorter: &gtk::Sorter) {
-        let sorter = gtk::MultiSorter::new();
-        sorter.append(self.folders_first.clone());
-        sorter.append(self.role_sorter.clone());
-        sorter.append(column_sorter.clone());
-        sorter.append(names_ascending());
+        let mut options = self.sort_options.get();
+        options.column_direction = column_sorter_direction(column_sorter);
+        self.sort_options.set(options);
+
+        let sorter = item_sorter(&self.sort_options, column_sorter.clone());
+        self.item_sorter.replace(Some(sorter.clone()));
         self.sort_model.set_sorter(Some(&sorter));
+
+        let shared = Rc::clone(&self.sort_options);
+        column_sorter.connect_changed(move |column_sorter, _| {
+            let direction = column_sorter_direction(column_sorter);
+            let mut current = shared.get();
+            current.column_direction = direction;
+            shared.set(current);
+            if current.role.is_none() {
+                sorter.changed(gtk::SorterChange::Different);
+            }
+        });
     }
 
-    /// Lists folders before files when `first`, else among them.
+    /// Lists folders before files (ascending) or after files (descending)
+    /// when `first`, else mixes them together.
     pub(crate) fn set_folders_first(&self, first: bool) {
-        self.change_sort_options(&self.folders_first, |options| options.folders_first = first);
+        self.change_item_sort_options(|options| options.folders_first = first);
     }
 
-    /// Whether folders are listed before files.
+    /// Whether folders are separated from files.
     pub(crate) fn folders_first(&self) -> bool {
         self.sort_options.get().folders_first
     }
@@ -253,7 +278,7 @@ impl FolderModel {
     /// Lists shortcuts to folders with folders when `with_folders`, else
     /// among files.
     pub(crate) fn set_folder_shortcuts_with_folders(&self, with_folders: bool) {
-        self.change_sort_options(&self.folders_first, |options| {
+        self.change_item_sort_options(|options| {
             options.folder_shortcuts_with_folders = with_folders;
         });
     }
@@ -261,7 +286,7 @@ impl FolderModel {
     /// Sorts by a further key and direction, or by the details view's
     /// column again with `None`.
     pub(crate) fn set_sort_role(&self, role: Option<(SortRole, SortDirection)>) {
-        self.change_sort_options(&self.role_sorter, |options| options.role = role);
+        self.change_item_sort_options(|options| options.role = role);
     }
 
     /// The further key the model sorts by, if one is chosen.
@@ -382,6 +407,20 @@ impl FolderModel {
     /// The titles of the groups collapsed under their headings.
     pub(crate) fn collapsed_groups(&self) -> &CollapsedGroups {
         &self.collapsed
+    }
+
+    /// Applies `change` to the sort options and sorts again once when they
+    /// changed.
+    fn change_item_sort_options(&self, change: impl FnOnce(&mut SortOptions)) {
+        let mut options = self.sort_options.get();
+        change(&mut options);
+        if options == self.sort_options.get() {
+            return;
+        }
+        self.sort_options.set(options);
+        if let Some(sorter) = self.item_sorter.borrow().as_ref() {
+            sorter.changed(gtk::SorterChange::Different);
+        }
     }
 
     /// Applies `change` to the sort options and sorts again with `sorter`
