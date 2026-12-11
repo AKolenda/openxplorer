@@ -29,8 +29,10 @@ use crate::location::{normalise, split_location};
 
 /// Shown under the discovered servers: discovery cannot promise to find
 /// every host.
-pub const DISCOVERY_NOTE: &str = "Finds servers advertising on this network. Firewalls, VLANs, disabled \
-     discovery or missing GVfs services can hide devices. Enter a server address manually when needed.";
+pub const DISCOVERY_NOTE: &str = crate::i18n::message_id(
+    "Finds servers advertising on this network. Firewalls, VLANs, disabled \
+     discovery or missing GVfs services can hide devices. Enter a server address manually when needed.",
+);
 
 /// `GVfs`'s combined network browser.
 const NETWORK_ROOT: &str = "network:///";

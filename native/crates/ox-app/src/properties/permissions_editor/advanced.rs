@@ -7,11 +7,23 @@
 use gtk::prelude::*;
 
 /// The classes of the grid's rows, with how far their bits are shifted.
-const CLASSES: [(&str, u32); 3] = [("Owner", 6), ("Group", 3), ("Others", 0)];
+const CLASSES: [(&str, u32); 3] = [
+    (crate::i18n::message_id("Owner"), 6),
+    (crate::i18n::message_id("Group"), 3),
+    (crate::i18n::message_id("Others"), 0),
+];
 /// The columns of the grid, with their bit within a class.
-const ACCESSES: [(&str, u32); 3] = [("Read", 0o4), ("Write", 0o2), ("Exec", 0o1)];
+const ACCESSES: [(&str, u32); 3] = [
+    (crate::i18n::message_id("Read"), 0o4),
+    (crate::i18n::message_id("Write"), 0o2),
+    (crate::i18n::message_id("Exec"), 0o1),
+];
 /// The special bits, with their labels.
-const SPECIAL: [(&str, u32); 3] = [("Set UID", 0o4000), ("Set GID", 0o2000), ("Sticky", 0o1000)];
+const SPECIAL: [(&str, u32); 3] = [
+    (crate::i18n::message_id("Set UID"), 0o4000),
+    (crate::i18n::message_id("Set GID"), 0o2000),
+    (crate::i18n::message_id("Sticky"), 0o1000),
+];
 
 /// The expander and its check boxes, each with the bit it sets.
 #[derive(Debug, Clone)]
@@ -26,22 +38,26 @@ impl AdvancedBits {
         let grid = gtk::Grid::builder().column_spacing(12).row_spacing(4).build();
         let mut checks = Vec::new();
         for (column, (name, _)) in (1..).zip(ACCESSES) {
-            grid.attach(&heading(name), column, 0, 1, 1);
+            grid.attach(&heading(ox_core::i18n::gettext_static(name)), column, 0, 1, 1);
         }
         for (line, (class, shift)) in (1..).zip(CLASSES) {
-            grid.attach(&heading(class), 0, line, 1, 1);
+            grid.attach(&heading(ox_core::i18n::gettext_static(class)), 0, line, 1, 1);
             for (column, (access, bit)) in (1..).zip(ACCESSES) {
                 let bit = bit << shift;
                 let check = gtk::CheckButton::new();
                 check.set_active(mode & bit != 0);
-                check.update_property(&[gtk::accessible::Property::Label(&format!("{class} {access}"))]);
+                check.update_property(&[gtk::accessible::Property::Label(&format!(
+                    "{} {}",
+                    ox_core::i18n::gettext_static(class),
+                    ox_core::i18n::gettext_static(access)
+                ))]);
                 grid.attach(&check, column, line, 1, 1);
                 checks.push((check, bit));
             }
         }
         let special = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         for (label, bit) in SPECIAL {
-            let check = gtk::CheckButton::with_label(label);
+            let check = gtk::CheckButton::with_label(ox_core::i18n::gettext_static(label));
             check.set_active(mode & bit != 0);
             special.append(&check);
             checks.push((check, bit));

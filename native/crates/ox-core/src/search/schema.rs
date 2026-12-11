@@ -135,7 +135,7 @@ const FULL_TEXT_TRIGGERS: &str = "
 const REBUILD_FULL_TEXT: &str = "INSERT INTO names_fts(names_fts) VALUES('rebuild')";
 
 /// The message a recovered root shows.
-const INTERRUPTED_MESSAGE: &str = "Refresh to finish the interrupted scan.";
+const INTERRUPTED_MESSAGE: &str = crate::i18n::message_id("Refresh to finish the interrupted scan.");
 
 /// Creates missing tables, adds missing columns and returns the matching
 /// engine this SQLite supports.
@@ -177,7 +177,7 @@ pub(super) fn recover_interrupted(connection: &Connection) -> rusqlite::Result<(
         "UPDATE roots SET status=?1, error=?2 WHERE status IN (?3, ?4)",
         (
             RootStatus::Interrupted.as_str(),
-            INTERRUPTED_MESSAGE,
+            crate::i18n::gettext_static(INTERRUPTED_MESSAGE),
             RootStatus::Indexing.as_str(),
             RootStatus::Queued.as_str(),
         ),

@@ -627,14 +627,16 @@ fn default_after_launch(
     // folder's handler is changed only in Settings > Default apps. Always
     // was asked for and not done, so this one says so.
     if prepared.is_folder {
-        return Some("Opened the folder. Its default file-manager association was not changed.");
+        return Some(ox_core::i18n::gettext_static(
+            "Opened the folder. Its default file-manager association was not changed.",
+        ));
     }
     // A file without an extension has nothing to give a default
     // (default_target); the dialog does not offer Always for it.
     let target = prepared.default_target.as_ref()?;
-    set_default(app, target)
-        .err()
-        .map(|_| "Opened the file, but the default application could not be changed.")
+    set_default(app, target).err().map(|_| {
+        ox_core::i18n::gettext_static("Opened the file, but the default application could not be changed.")
+    })
 }
 
 #[cfg(test)]

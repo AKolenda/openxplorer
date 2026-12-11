@@ -39,8 +39,9 @@ use super::worker::on_worker;
 pub const APP_ID: &str = "io.winspace.Development.desktop";
 
 /// The note Restore previous returns, word for word from the Python app.
-pub const RESTORE_NOTE: &str =
-    "Restored recorded handlers. Types with no previous handler must be changed in desktop settings.";
+pub const RESTORE_NOTE: &str = crate::i18n::message_id(
+    "Restored recorded handlers. Types with no previous handler must be changed in desktop settings.",
+);
 
 /// The record's file name in the settings folder.
 const RECORD_FILE_NAME: &str = "previous-defaults.json";

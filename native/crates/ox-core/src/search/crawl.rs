@@ -20,10 +20,11 @@ use super::text::unix_now;
 const MAX_DEPTH: usize = 128;
 
 /// Reported when folders deeper than [`MAX_DEPTH`] were skipped.
-const TOO_DEEP_MESSAGE: &str = "Some directories exceed the 128-level traversal limit.";
+const TOO_DEEP_MESSAGE: &str =
+    crate::i18n::message_id("Some directories exceed the 128-level traversal limit.");
 
 /// Put before the first error of a scan that could not read everything.
-pub const UNREADABLE_PREFIX: &str = "Some folders could not be read. ";
+pub const UNREADABLE_PREFIX: &str = crate::i18n::message_id("Some folders could not be read. ");
 
 /// How often a running scan reports its progress.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(800);
@@ -230,7 +231,7 @@ impl Crawl<'_> {
                 continue;
             }
             if folder.depth > MAX_DEPTH {
-                self.errors.push(TOO_DEEP_MESSAGE.to_owned());
+                self.errors.push(crate::i18n::gettext(TOO_DEEP_MESSAGE));
                 continue;
             }
             self.shared.watch_folder(&root, &folder.uri, self.storage);
@@ -256,7 +257,7 @@ impl Crawl<'_> {
         match self.errors.first() {
             None => ScanOutcome::Complete,
             Some(first) => ScanOutcome::Incomplete {
-                error: format!("{UNREADABLE_PREFIX}{first}"),
+                error: format!("{}{first}", crate::i18n::gettext_static(UNREADABLE_PREFIX)),
             },
         }
     }
