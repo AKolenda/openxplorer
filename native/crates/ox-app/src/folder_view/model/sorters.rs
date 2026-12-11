@@ -72,6 +72,7 @@ pub(crate) fn column_sorter(column: SortColumn) -> gtk::CustomSorter {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct SortOptions {
     pub(super) folders_first: bool,
+    pub(super) folder_shortcuts_with_folders: bool,
     pub(super) role: Option<(SortRole, SortDirection)>,
     pub(super) grouping: Option<(Grouping, GroupClocks)>,
 }
@@ -80,6 +81,7 @@ impl Default for SortOptions {
     fn default() -> Self {
         Self {
             folders_first: true,
+            folder_shortcuts_with_folders: false,
             role: None,
             grouping: None,
         }
@@ -98,7 +100,8 @@ pub(super) fn folders_first(options: &SharedOptions) -> gtk::CustomSorter {
         let options = options.get();
         let (a, b) = (as_item(a).entry(), as_item(b).entry());
         let folders = if options.folders_first {
-            sorts_as_folder(b).cmp(&sorts_as_folder(a))
+            sorts_as_folder(b, options.folder_shortcuts_with_folders)
+                .cmp(&sorts_as_folder(a, options.folder_shortcuts_with_folders))
         } else {
             Ordering::Equal
         };
@@ -106,11 +109,11 @@ pub(super) fn folders_first(options: &SharedOptions) -> gtk::CustomSorter {
     })
 }
 
-/// Whether `entry` sorts among the folders: a folder, but not a shortcut
-/// to one, which sorts among the files, as Windows 11 sorts a folder's
-/// shortcut (checked in a Windows 11 VM).
-fn sorts_as_folder(entry: &ox_core::entry::Entry) -> bool {
-    entry.is_dir && !entry.is_shortcut()
+/// Whether `entry` sorts among the folders: a folder, and a shortcut
+/// to one only when `shortcuts_with_folders` is on (off matches
+/// Windows 11, which sorts folder shortcuts among the files).
+fn sorts_as_folder(entry: &ox_core::entry::Entry, shortcuts_with_folders: bool) -> bool {
+    entry.is_dir && (shortcuts_with_folders || !entry.is_shortcut())
 }
 
 /// Sorts by the further key while one is chosen; the column view is then
@@ -181,6 +184,33 @@ mod tests {
             gtk::Ordering::Equal,
             "sorted with the files by name"
         );
+    }
+
+    #[gtk::test]
+    fn a_folder_shortcut_sorts_with_folders_when_enabled() {
+        let options: SharedOptions = Rc::new(Cell::new(SortOptions {
+            folder_shortcuts_with_folders: true,
+            ..SortOptions::default()
+        }));
+        let sorter = folders_first(&options);
+        let folder = FileItem::new(crate::test_support::folder_entry("Reports"));
+        let mut link = crate::test_support::folder_entry("Projects - Shortcut");
+        link.is_symlink = true;
+        let shortcut = FileItem::new(link);
+        let file = FileItem::new(file_entry("agenda.txt"));
+
+        let order = |a: &FileItem, b: &FileItem| gtk::prelude::SorterExt::compare(&sorter, a, b);
+        assert_eq!(order(&folder, &shortcut), gtk::Ordering::Equal);
+        assert_eq!(order(&shortcut, &file), gtk::Ordering::Smaller);
+        assert_eq!(order(&folder, &file), gtk::Ordering::Smaller);
+
+        options.set(SortOptions {
+            folders_first: false,
+            folder_shortcuts_with_folders: true,
+            ..SortOptions::default()
+        });
+        assert_eq!(order(&folder, &shortcut), gtk::Ordering::Equal);
+        assert_eq!(order(&shortcut, &file), gtk::Ordering::Equal);
     }
 
     /// Sizes sort by value; folders never measured and files of unknown

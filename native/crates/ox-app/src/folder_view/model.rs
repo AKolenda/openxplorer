@@ -250,6 +250,14 @@ impl FolderModel {
         self.sort_options.get().folders_first
     }
 
+    /// Lists shortcuts to folders with folders when `with_folders`, else
+    /// among files.
+    pub(crate) fn set_folder_shortcuts_with_folders(&self, with_folders: bool) {
+        self.change_sort_options(&self.folders_first, |options| {
+            options.folder_shortcuts_with_folders = with_folders;
+        });
+    }
+
     /// Sorts by a further key and direction, or by the details view's
     /// column again with `None`.
     pub(crate) fn set_sort_role(&self, role: Option<(SortRole, SortDirection)>) {

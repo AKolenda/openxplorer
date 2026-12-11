@@ -817,3 +817,36 @@ fn zooming_changes_and_saves_the_view() {
     test.window.zoom_view(1);
     assert_eq!(test.window.folder_pane().view().as_str(), "icons-56");
 }
+
+#[gtk::test]
+fn sorting_folder_shortcuts_with_folders_follows_the_setting() {
+    let fixture = Fixture::empty();
+    std::fs::create_dir(fixture.path("Zebra")).expect("fixture folder");
+    fixture.write("alpha.txt");
+    std::os::unix::fs::symlink(fixture.path("Zebra"), fixture.path("beta-link")).expect("folder symlink");
+
+    let test = TestWindow::open(&fixture.uri());
+    assert_eq!(test.names(), ["Zebra", "alpha.txt", "beta-link"]);
+
+    super::view_styles::change_preferences(
+        &test,
+        &ox_core::settings::PreferencesUpdate {
+            sort_folder_shortcuts_with_folders: Some(true),
+            ..ox_core::settings::PreferencesUpdate::default()
+        },
+    );
+    wait_until("folder shortcut to sort with folders", || {
+        test.names() == ["beta-link", "Zebra", "alpha.txt"]
+    });
+
+    super::view_styles::change_preferences(
+        &test,
+        &ox_core::settings::PreferencesUpdate {
+            sort_folder_shortcuts_with_folders: Some(false),
+            ..ox_core::settings::PreferencesUpdate::default()
+        },
+    );
+    wait_until("folder shortcut to sort among files again", || {
+        test.names() == ["Zebra", "alpha.txt", "beta-link"]
+    });
+}

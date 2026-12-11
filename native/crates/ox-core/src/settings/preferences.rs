@@ -667,6 +667,11 @@ pub struct Preferences {
     /// Windows 11.
     #[serde(skip_serializing_if = "is_true")]
     pub lock_emblems: bool,
+    /// Symbolic links to folders sort with folders instead of among files
+    /// when Folders first is on. Off by default, matching Windows 11
+    /// (VIEW-074). Stored as `sortFolderShortcutsWithFolders`, only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sort_folder_shortcuts_with_folders: bool,
     /// Folders in a Git repository show each item's Git status in the
     /// Details view and the branch in the status bar, which Windows 11
     /// has not. On by default; stored only when off.
@@ -1165,6 +1170,7 @@ impl Default for Preferences {
             show_settings_button: true,
             status_bar_notes: true,
             lock_emblems: true,
+            sort_folder_shortcuts_with_folders: false,
             show_git_status: true,
             colour_tags: false,
             folder_tree_and_terminal_in_view_menu: true,
@@ -1651,6 +1657,10 @@ impl Preferences {
         replace_if_some(&mut self.show_settings_button, update.show_settings_button);
         replace_if_some(&mut self.status_bar_notes, update.status_bar_notes);
         replace_if_some(&mut self.lock_emblems, update.lock_emblems);
+        replace_if_some(
+            &mut self.sort_folder_shortcuts_with_folders,
+            update.sort_folder_shortcuts_with_folders,
+        );
         replace_if_some(&mut self.show_git_status, update.show_git_status);
         replace_if_some(&mut self.colour_tags, update.colour_tags);
     }
@@ -1945,6 +1955,8 @@ pub struct PreferencesUpdate {
     pub status_bar_notes: Option<bool>,
     /// Mark items the user cannot change with a lock, or not.
     pub lock_emblems: Option<bool>,
+    /// See [`Preferences::sort_folder_shortcuts_with_folders`].
+    pub sort_folder_shortcuts_with_folders: Option<bool>,
     /// Show Git status and the branch in repositories, or not.
     pub show_git_status: Option<bool>,
     /// Offer colour tags, or not.
@@ -2228,6 +2240,7 @@ impl PreferencesUpdate {
             show_settings_button: flag("showSettingsButton"),
             status_bar_notes: flag("statusBarNotes"),
             lock_emblems: flag("lockEmblems"),
+            sort_folder_shortcuts_with_folders: flag("sortFolderShortcutsWithFolders"),
             show_git_status: flag("showGitStatus"),
             colour_tags: flag("colourTags"),
             folder_tree_and_terminal_in_view_menu: flag("folderTreeAndTerminalInViewMenu"),
@@ -3019,6 +3032,26 @@ mod tests {
         let mut read = Preferences::default();
         read.apply(&PreferencesUpdate::from_json(&stored).unwrap());
         assert!(read.delete_removable_permanently, "read back");
+    }
+
+    #[test]
+    fn sort_folder_shortcuts_with_folders_is_off_by_default_and_stored_only_when_on() {
+        let mut preferences = Preferences::default();
+        assert!(!preferences.sort_folder_shortcuts_with_folders);
+        assert!(serde_json::to_value(&preferences)
+            .unwrap()
+            .get("sortFolderShortcutsWithFolders")
+            .is_none());
+
+        preferences
+            .apply(&PreferencesUpdate::from_json(&json!({"sortFolderShortcutsWithFolders": true})).unwrap());
+
+        assert!(preferences.sort_folder_shortcuts_with_folders);
+        let stored = serde_json::to_value(&preferences).unwrap();
+        assert_eq!(stored["sortFolderShortcutsWithFolders"], json!(true));
+        let mut read = Preferences::default();
+        read.apply(&PreferencesUpdate::from_json(&stored).unwrap());
+        assert!(read.sort_folder_shortcuts_with_folders, "read back");
     }
 
     /// The progress window's "More details" stays as it was last left,

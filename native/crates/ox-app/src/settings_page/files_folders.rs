@@ -65,6 +65,14 @@ const LOCK_EMBLEMS: RowText = RowText {
     keywords: "lock emblem overlay read-only readonly permissions write protected icon badge windows",
 };
 
+const SORT_FOLDER_SHORTCUTS_WITH_FOLDERS: RowText = RowText {
+    title: "Sort folder shortcuts with folders",
+    description:
+        "Symbolic links to folders appear above files with regular folders when Folders first is on. \
+                  Off: they sort among files, as in Windows 11.",
+    keywords: "sort folder shortcuts symbolic links symlinks folders first above files order windows",
+};
+
 const COLOUR_TAGS: RowText = RowText {
     title: "Colour tags",
     description: "Mark files and folders on this computer with a colour: a dot by the name, the \
@@ -426,6 +434,16 @@ fn folder_views_group(page: &SettingsPage) -> SettingsGroup {
                 read: |preferences| preferences.lock_emblems,
                 write: |on| PreferencesUpdate {
                     lock_emblems: Some(on),
+                    ..PreferencesUpdate::default()
+                },
+            },
+        ),
+        (
+            SORT_FOLDER_SHORTCUTS_WITH_FOLDERS,
+            PreferenceBinding {
+                read: |preferences| preferences.sort_folder_shortcuts_with_folders,
+                write: |on| PreferencesUpdate {
+                    sort_folder_shortcuts_with_folders: Some(on),
                     ..PreferencesUpdate::default()
                 },
             },

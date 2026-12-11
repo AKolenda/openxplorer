@@ -4964,7 +4964,15 @@ msgid "Skip very large files"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Sort folder shortcuts with folders"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Space or Esc closes it, the arrow keys go to the next item. Off: Space only selects, as in Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Symbolic links to folders appear above files with regular folders when Folders first is on. Off: they sort among files, as in Windows 11."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5113,6 +5121,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "skip previews of large files thumbnails size limit big files"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "sort folder shortcuts symbolic links symlinks folders first above files order windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
