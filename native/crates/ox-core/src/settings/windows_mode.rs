@@ -110,6 +110,7 @@ macro_rules! like_windows {
 pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("homeQuickAccess", home_quick_access, true, "Open Quick access on Home"),
     like_windows!("askToMakeDefault", ask_to_make_default, false, "Ask to make OpenXplorer the default file explorer"),
+    like_windows!("middleClickDuplicatesTab", middle_click_duplicates_tab, false, "Middle-click the new tab button to duplicate the current tab"),
     like_windows!("doubleClickDuplicatesTab", double_click_duplicates_tab, false, "Double-click a tab to duplicate it"),
     like_windows!("offerSplitView", offer_split_view, false, "Offer split view"),
     like_windows!("beginInSplitView", begin_in_split_view, false, "Open new windows in split view"),

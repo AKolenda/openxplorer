@@ -641,6 +641,9 @@ pub struct Preferences {
     /// double-click on a tab doing nothing, as in Windows 11.
     #[serde(skip_serializing_if = "is_true")]
     pub double_click_duplicates_tab: bool,
+    /// A middle-click on the new tab button duplicates the active tab.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub middle_click_duplicates_tab: bool,
     /// A tab's menu offers Tab sessions: the window's tabs saved under a
     /// name, to open again later (TAB-061). On by default; stored only
     /// when off, which leaves the tab menu without it, as in Windows 11.
@@ -1172,6 +1175,7 @@ impl Default for Preferences {
             search_options_in_box: false,
             open_with_search_field: true,
             double_click_duplicates_tab: true,
+            middle_click_duplicates_tab: false,
             named_tab_sessions: true,
             mark_previous_versions: true,
             show_places_button: true,
@@ -1660,6 +1664,10 @@ impl Preferences {
             &mut self.double_click_duplicates_tab,
             update.double_click_duplicates_tab,
         );
+        replace_if_some(
+            &mut self.middle_click_duplicates_tab,
+            update.middle_click_duplicates_tab,
+        );
         replace_if_some(&mut self.named_tab_sessions, update.named_tab_sessions);
         replace_if_some(&mut self.mark_previous_versions, update.mark_previous_versions);
         replace_if_some(&mut self.show_places_button, update.show_places_button);
@@ -1954,6 +1962,8 @@ pub struct PreferencesUpdate {
     pub open_with_search_field: Option<bool>,
     /// Let a double-click on a tab copy it, or do nothing.
     pub double_click_duplicates_tab: Option<bool>,
+    /// Duplicate the active tab on a middle-click on the new tab button.
+    pub middle_click_duplicates_tab: Option<bool>,
     /// Offer Tab sessions in the tab menu, or not, as Windows.
     pub named_tab_sessions: Option<bool>,
     /// Mark tabs that show a previous version, or show them plainly.
@@ -2246,6 +2256,7 @@ impl PreferencesUpdate {
             search_options_in_box: flag("searchOptionsInBox"),
             open_with_search_field: flag("openWithSearchField"),
             double_click_duplicates_tab: flag("doubleClickDuplicatesTab"),
+            middle_click_duplicates_tab: flag("middleClickDuplicatesTab"),
             named_tab_sessions: flag("namedTabSessions"),
             mark_previous_versions: flag("markPreviousVersions"),
             show_places_button: flag("showPlacesButton"),

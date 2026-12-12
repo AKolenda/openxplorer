@@ -314,6 +314,12 @@ fn middle_clicking_the_new_tab_button_duplicates_the_active_tab() {
 
     let button = &*test.window.imp().new_tab_button;
     middle_click_at(button, (1.0, 1.0));
+    assert_eq!(tab_ids(&test), [first, second]);
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        middle_click_duplicates_tab: Some(true),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
+    middle_click_at(button, (1.0, 1.0));
     test.wait_for_listing("the duplicated tab");
 
     let after_middle = tab_ids(&test);

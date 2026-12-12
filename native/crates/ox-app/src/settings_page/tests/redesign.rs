@@ -320,6 +320,7 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Search options write into the search box",
         "Show a search field in Open with",
         // The app's own extras, each off in Pure Windows mode (SET-020).
+        "Middle-click the new tab button to duplicate the current tab",
         "Double-click a tab to duplicate it",
         "Show a Places button while the navigation pane is hidden",
         "Mark tabs that show a previous version",
