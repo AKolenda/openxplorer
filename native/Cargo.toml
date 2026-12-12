@@ -54,7 +54,7 @@ oo7 = { version = "0.6", default-features = false, features = ["async-std", "nat
 # C library is linked.
 flate2 = "1.1"
 bzip2 = "0.6"
-lzma-rust2 = { version = "0.25", default-features = false, features = ["std", "optimization", "xz", "encoder"] }
+lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "optimization", "xz", "encoder"] }
 # Writing .7z archives for Compress to › 7z File, as Windows 11 offers it
 # (ARC-023), and decoding the data of the 7z archives the app browses and
 # extracts (ARC-022, ARC-024). Pure Rust, Apache-2.0. Pinned: 0.20.2 is the
