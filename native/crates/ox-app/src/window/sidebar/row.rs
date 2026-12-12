@@ -170,7 +170,12 @@ fn row_content(entry: &SidebarEntry, look: RowLook, collapsed: bool) -> gtk::Box
         pin.add_css_class("pin");
         content.append(&pin);
     }
-    if let Some(eject) = &entry.eject {
+    // Network controls follow “Show more items in the navigation pane”.
+    if let Some(eject) = entry
+        .eject
+        .as_ref()
+        .filter(|_| look.capacity_bars || !matches!(entry.menu, Some(PlaceMenu::Network(_))))
+    {
         content.append(&eject_button(eject));
     }
     content

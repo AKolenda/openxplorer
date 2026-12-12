@@ -458,7 +458,7 @@ fn mount_tile(
     let filesystem = crate::properties::drive_kind_and_filesystem(&location.uri)
         .filter(|(kind, _)| kind == &ox_core::i18n::gettext("Network Drive"))
         .map_or_else(String::new, |(_, fs)| fs);
-    network_tile(
+    let tile = network_tile(
         NetworkTile {
             art: Art::for_network_row(location),
             name,
@@ -470,7 +470,9 @@ fn mount_tile(
         locations,
         shape,
         order,
-    )
+    );
+    tile.child.add_css_class(DRIVE_TILE_CLASS);
+    tile
 }
 
 /// A saved share's art: the share, or the drive its label maps it to, on

@@ -66,6 +66,11 @@ impl BrowserWindow {
             if same_location(uri, LOCAL_DISK) {
                 return Some(local_disk.clone());
             }
+            if let Some(mount) = places.network.iter().find(|location| {
+                location.kind == ox_core::places::NetworkKind::Mount && same_location(&location.uri, uri)
+            }) {
+                return Some(places.shown_label(&mount.label).to_owned());
+            }
             places.drives.iter().find_map(|row| match &row.state {
                 VolumeState::Mounted { uri: root, .. } if same_location(root, uri) => Some(row.label.clone()),
                 _ => None,
