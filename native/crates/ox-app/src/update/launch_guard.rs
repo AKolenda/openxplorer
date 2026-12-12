@@ -220,17 +220,20 @@ fn confirm_restart(status: &InstanceStatus) -> bool {
     if gtk::init().is_err() {
         return false;
     }
-    let running = status
-        .running
-        .as_ref()
-        .map_or("an older release", |identity| identity.version.as_str());
+    let running = status.running.as_ref().map_or_else(
+        || ox_core::i18n::gettext_static("an older release"),
+        |identity| identity.version.as_str(),
+    );
     let detail = ox_core::i18n::format_message("The installed version is {running_version}; the existing background process is {running}. A restart closes existing windows. File operations must finish first; they will not be force-stopped.", &[("running_version", &running_version().to_string()), ("running", running)]);
     let dialog = gtk::AlertDialog::builder()
         .message(ox_core::i18n::gettext_static(
             "Restart OpenXplorer to finish updating",
         ))
         .detail(detail)
-        .buttons(["Not now", "Restart OpenXplorer"])
+        .buttons([
+            ox_core::i18n::gettext_static("Not now"),
+            ox_core::i18n::gettext_static("Restart OpenXplorer"),
+        ])
         .cancel_button(0)
         .default_button(1)
         .modal(true)

@@ -101,23 +101,23 @@ impl BrowserWindow {
     /// enabled: the one rule both the enabled state and the explanation
     /// come from.
     fn archive_command_refusals(&self) -> [(WindowAction, Option<&'static str>); 6] {
-        let busy = self
-            .is_writing_files()
-            .then_some("Wait for the running file operation to finish.");
+        let busy = self.is_writing_files().then_some(ox_core::i18n::gettext_static(
+            "Wait for the running file operation to finish.",
+        ));
         let no_archive = self
             .selected_archive()
             .is_none()
-            .then_some("Select one ZIP archive.");
+            .then_some(ox_core::i18n::gettext_static("Select one ZIP archive."));
         // A row selected on Home is compressed beside its file (HOME-036).
         let home_file = self.selected_home_file();
         let nothing_selected = (self.folder_pane().model().summary().count == 0 && home_file.is_none())
-            .then_some("Select the items to compress.");
+            .then_some(ox_core::i18n::gettext_static("Select the items to compress."));
         let destination = home_file
             .as_deref()
             .and_then(ox_core::location::parent_location)
             .or_else(|| self.current_uri());
         let read_only = !destination.is_some_and(|uri| self.is_writable_folder(&uri));
-        let read_only = read_only.then_some("This folder is read-only.");
+        let read_only = read_only.then_some(ox_core::i18n::gettext_static("This folder is read-only."));
         [
             (WindowAction::ExtractAll, busy.or(no_archive)),
             (WindowAction::ExtractHere, busy.or(no_archive).or(read_only)),

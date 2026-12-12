@@ -28,7 +28,11 @@ use crate::window::ButtonStyle;
 const FOLDER_ART: i32 = 20;
 
 /// The table's columns, as its heading names them.
-const COLUMN_TITLES: [&str; 3] = ["Folder", "Suggested because", "Location"];
+const COLUMN_TITLES: [&str; 3] = [
+    crate::i18n::message_id("Folder"),
+    crate::i18n::message_id("Suggested because"),
+    crate::i18n::message_id("Location"),
+];
 
 mod imp {
     use std::cell::{OnceCell, RefCell};
@@ -168,7 +172,7 @@ impl IndexSuggestions {
         }
         for (column, title) in (1..).zip(COLUMN_TITLES) {
             let heading = gtk::Label::builder()
-                .label(title)
+                .label(ox_core::i18n::gettext_static(title))
                 .xalign(0.0)
                 .css_classes(["suggestion-heading"])
                 .build();

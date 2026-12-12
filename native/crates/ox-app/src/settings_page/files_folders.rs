@@ -65,6 +65,14 @@ const LOCK_EMBLEMS: RowText = RowText {
     keywords: "lock emblem overlay read-only readonly permissions write protected icon badge windows",
 };
 
+const SORT_FOLDER_SHORTCUTS_WITH_FOLDERS: RowText = RowText {
+    title: "Sort folder shortcuts with folders",
+    description:
+        "Symbolic links to folders appear above files with regular folders when Folders first is on. \
+                  Off: they sort among files, as in Windows 11.",
+    keywords: "sort folder shortcuts symbolic links symlinks folders first above files order windows",
+};
+
 const COLOUR_TAGS: RowText = RowText {
     title: "Colour tags",
     description: "Mark files and folders on this computer with a colour: a dot by the name, the \
@@ -110,6 +118,15 @@ const LINUX_NAME_CHARACTERS: RowText = RowText {
                   share or a USB drive as it is. Off, these are refused as in Windows.",
     keywords: "rename name characters colon asterisk question mark quote pipe forbidden invalid \
                linux windows balloon",
+};
+
+const SHORTCUT_SUFFIX: RowText = RowText {
+    title: "Add “ - Shortcut” to new shortcuts",
+    description: "Shortcuts made by dragging, Create shortcut or Send to are named “Report - Shortcut”, \
+                  as in Windows. Off: they keep the item's own name and add (2) only when that name is \
+                  taken.",
+    keywords: "shortcut suffix symbolic link symlink drag alt drop send to desktop create shortcut name \
+               naming windows",
 };
 
 const BULK_RENAME: RowText = RowText {
@@ -335,14 +352,18 @@ const HOW_SIZES_ARE_COUNTED: RowText = RowText {
 
 /// The two paragraphs of the Python "Folder sizes" section.
 const FOLDER_SIZES_HELP: [&str; 2] = [
-    "Right-click a folder → Calculate folder size. Scans run on demand, outside the browsing worker \
-     pool. Size is the logical file bytes; Size on disk is the space the files take, which on \
-     ZFS is the compressed space. Neither is snapshot usage. Results are kept only for this \
-     window session. Recalculate to pick up later changes.",
-    "Scans include hidden files, but skip links, nested filesystem mounts and snapshot \
-     collections. Each folder is limited to 1 million entries or 5 minutes between I/O calls. \
-     Inaccessible or excluded entries produce a partial total. Cancel stops the active scan and \
-     any queued folders.",
+    crate::i18n::message_id(
+        "Right-click a folder → Calculate folder size. Scans run on demand, outside the browsing worker \
+         pool. Size is the logical file bytes; Size on disk is the space the files take, which on \
+         ZFS is the compressed space. Neither is snapshot usage. Results are kept only for this \
+         window session. Recalculate to pick up later changes.",
+    ),
+    crate::i18n::message_id(
+        "Scans include hidden files, but skip links, nested filesystem mounts and snapshot \
+         collections. Each folder is limited to 1 million entries or 5 minutes between I/O calls. \
+         Inaccessible or excluded entries produce a partial total. Cancel stops the active scan and \
+         any queued folders.",
+    ),
 ];
 
 /// How a switch reads and changes one of the folder views' options.
@@ -422,6 +443,16 @@ fn folder_views_group(page: &SettingsPage) -> SettingsGroup {
                 read: |preferences| preferences.lock_emblems,
                 write: |on| PreferencesUpdate {
                     lock_emblems: Some(on),
+                    ..PreferencesUpdate::default()
+                },
+            },
+        ),
+        (
+            SORT_FOLDER_SHORTCUTS_WITH_FOLDERS,
+            PreferenceBinding {
+                read: |preferences| preferences.sort_folder_shortcuts_with_folders,
+                write: |on| PreferencesUpdate {
+                    sort_folder_shortcuts_with_folders: Some(on),
                     ..PreferencesUpdate::default()
                 },
             },
@@ -559,6 +590,17 @@ fn transfers_group(page: &SettingsPage) -> SettingsGroup {
         read: |preferences| preferences.allow_linux_name_characters,
         write: |on| PreferencesUpdate {
             allow_linux_name_characters: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&row);
+    // On by default to match Windows; off, shortcuts keep the item's name without " - Shortcut".
+    let row = SettingRow::new(SHORTCUT_SUFFIX);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.shortcut_suffix,
+        write: |on| PreferencesUpdate {
+            shortcut_suffix: Some(on),
             ..PreferencesUpdate::default()
         },
     };
@@ -810,11 +852,11 @@ fn add_folder_size_rows(page: &SettingsPage, group: &SettingsGroup) {
 pub(super) fn build_folder_sizes() -> SettingsSection {
     let sizes = SettingsSection::new(
         &ox_core::i18n::gettext("Folder sizes"),
-        "How Calculate folder size counts a folder, and what it leaves out.",
+        ox_core::i18n::gettext_static("How Calculate folder size counts a folder, and what it leaves out."),
         PageKind::Subpage,
     );
     for paragraph in FOLDER_SIZES_HELP {
-        sizes.append_text(&parts::paragraph(paragraph));
+        sizes.append_text(&parts::paragraph(ox_core::i18n::gettext_static(paragraph)));
     }
     sizes
 }

@@ -59,7 +59,7 @@ impl BrowserWindow {
         let selection = name_selection(edited);
         let folder = parent_location(&edited.uri).unwrap_or_default();
         let request = NameRequest {
-            title: "Rename",
+            title: ox_core::i18n::gettext_static("Rename"),
             initial_name: &edited.name,
             selection,
             folder: &folder,

@@ -403,7 +403,7 @@ fn snapshot_save_call(app: &gtk::Application, start: Option<&str>) -> ox_core::i
         ("current_folder", path_variant(&folder.to_string_lossy())),
         ("current_name", "Untitled.txt".to_variant()),
     ]);
-    let request = ChooserRequest::from_call("SaveFile", "Save File", &options)
+    let request = ChooserRequest::from_call("SaveFile", &ox_core::i18n::gettext("Save File"), &options)
         .expect("a Save call for a plain name is valid");
     let connection = app
         .dbus_connection()

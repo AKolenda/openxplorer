@@ -18,7 +18,7 @@ use crate::location::{decode_uri_component, split_location};
 
 /// The label of a snapshot collection folder itself, which holds
 /// snapshots rather than being one.
-pub const SNAPSHOT_COLLECTION: &str = "Snapshot collection";
+pub const SNAPSHOT_COLLECTION: &str = crate::i18n::message_id("Snapshot collection");
 
 /// Where among the snapshots a location is: at a snapshot collection
 /// folder itself, or inside one snapshot.
@@ -55,7 +55,7 @@ impl SnapshotLocation {
     /// [`SNAPSHOT_COLLECTION`] for a collection.
     pub fn label(&self) -> &str {
         match self {
-            Self::Collection { .. } => SNAPSHOT_COLLECTION,
+            Self::Collection { .. } => crate::i18n::gettext_static(SNAPSHOT_COLLECTION),
             Self::Snapshot { name, .. } => name,
         }
     }

@@ -66,7 +66,10 @@ impl SavedSearch {
         Self::checked(
             folder,
             text,
-            &format!("Search for {} in {folder_name}", text.trim()),
+            &crate::i18n::format_message(
+                "Search for {query} in {folder}",
+                &[("query", text.trim()), ("folder", folder_name)],
+            ),
         )
     }
 
@@ -84,7 +87,7 @@ impl SavedSearch {
         Ok(Self {
             folder,
             text: text.to_owned(),
-            label: safe_label(label, "Saved search")?,
+            label: safe_label(label, &crate::i18n::gettext("Saved search"))?,
             search_in: SearchIn::default(),
             all_cached_folders: false,
         })

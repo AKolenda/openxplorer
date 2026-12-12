@@ -29,7 +29,7 @@ const MAX_SNAPSHOTS_PER_COLLECTION: usize = 100;
 const MAX_WARNINGS: usize = 8;
 
 /// The name under which the app presents where versions come from.
-pub const PROVIDER_NAME: &str = "Exposed snapshot folders";
+pub const PROVIDER_NAME: &str = crate::i18n::message_id("Exposed snapshot folders");
 
 /// The explanation shown when a lookup finds no version.
 pub const NO_VERSIONS_FOUND: &str = crate::i18n::message_id(

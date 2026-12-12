@@ -132,8 +132,9 @@ fn kind_of(file_type: FileType) -> SizeEntryKind {
 fn local_path(uri: &str) -> Result<PathBuf, EntryError> {
     let parts = split_location(uri)?;
     if parts.kind() != LocationKind::Local {
-        return Err(EntryError::NotSupported(format!(
-            "{uri} is not on this computer."
+        return Err(EntryError::NotSupported(crate::i18n::format_message(
+            "{uri} is not on this computer.",
+            &[("uri", uri)],
         )));
     }
     let bytes: Vec<u8> = percent_decode_str(&parts.path).collect();

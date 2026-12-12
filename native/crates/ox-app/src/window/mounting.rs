@@ -280,11 +280,14 @@ impl BrowserWindow {
     /// Stops reading the tabs on the drive, then removes it.
     fn run_removal(&self, uri: &str, removal: Removal) {
         let label = self.drive_label(uri);
-        let moved = self.move_tabs_away_from(uri);
         let mounts = crate::volume_monitor::mounts();
+        let activity = self.write_activity();
+        // A saved folder may be below the root that GIO will disconnect.
+        let root = ox_core::network::mount_to_remove(&mounts, uri, activity)
+            .map_or_else(|_| uri.to_owned(), |mount| mount.root().uri().to_string());
+        let moved = self.move_tabs_away_from(&root);
         let retry = Rc::new(Cell::new(false));
         let operation = self.removal_operation(&label, Rc::clone(&retry));
-        let activity = self.write_activity();
         let uri = uri.to_owned();
         let window = self.downgrade();
         glib::spawn_future_local(async move {
@@ -292,7 +295,7 @@ impl BrowserWindow {
                 .perform(&mounts, &uri, operation.upcast_ref(), activity)
                 .await;
             if let Some(window) = window.upgrade() {
-                window.finish_removal(&uri, &label, removal, removed, &moved);
+                window.finish_removal(&root, &label, removal, removed, &moved);
                 // Try Again in the box about a drive still in use.
                 if retry.get() {
                     window.run_removal(&uri, removal);

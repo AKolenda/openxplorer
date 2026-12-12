@@ -259,7 +259,10 @@ impl BrowserWindow {
                 self,
                 move |result| {
                     if let Err(error) = result {
-                        window.show_message(&format!("Could not save service actions: {error}"));
+                        window.show_message(&ox_core::i18n::format_message(
+                            "Could not save service actions: {error}",
+                            &[("error", &error.to_string())],
+                        ));
                     }
                 }
             ),

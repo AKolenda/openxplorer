@@ -2036,6 +2036,18 @@ fn the_new_switches_start_at_the_owners_defaults_and_save_their_keys() {
         },
         NewSwitch {
             category: Category::FilesAndFolders,
+            title: "Add “ - Shortcut” to new shortcuts",
+            key: "shortcutSuffix",
+            default: true,
+        },
+        NewSwitch {
+            category: Category::FilesAndFolders,
+            title: "Sort folder shortcuts with folders",
+            key: "sortFolderShortcutsWithFolders",
+            default: false,
+        },
+        NewSwitch {
+            category: Category::FilesAndFolders,
             title: "Show check boxes only while Ctrl is held",
             key: "itemChecksOnCtrl",
             default: true,

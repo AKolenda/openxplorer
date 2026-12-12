@@ -14,7 +14,7 @@ use super::paths::SMB_VERSION_PREFIX;
 pub const DATE_UNAVAILABLE: &str = crate::i18n::message_id("Date unavailable");
 
 /// Where the date of a snapshot whose name has none would come from.
-pub const NO_DATE_IN_NAME: &str = "No date in name";
+pub const NO_DATE_IN_NAME: &str = crate::i18n::message_id("No date in name");
 
 /// The tooltip of [`DATE_UNAVAILABLE`].
 pub const NO_DATE_EXPLANATION: &str = crate::i18n::message_id(
@@ -23,7 +23,7 @@ pub const NO_DATE_EXPLANATION: &str = crate::i18n::message_id(
 );
 
 /// Where the date of a snapshot whose name has one comes from.
-pub const DATE_FROM_NAME: &str = "From snapshot name";
+pub const DATE_FROM_NAME: &str = crate::i18n::message_id("From snapshot name");
 
 /// The characters that may separate a date from its time: `T`, `_`, a
 /// space or `-`.

@@ -367,14 +367,18 @@ fn file_location_items(facts: &ItemFacts) -> Vec<MenuEntry> {
     let mut entries = Vec::new();
     if facts.has_file_location {
         let locations = [
-            ("Open file location", Icon::Folder, WindowAction::OpenFileLocation),
             (
-                "Open file location in new tab",
+                ox_core::i18n::gettext_static("Open file location"),
+                Icon::Folder,
+                WindowAction::OpenFileLocation,
+            ),
+            (
+                ox_core::i18n::gettext_static("Open file location in new tab"),
                 Icon::Add,
                 WindowAction::OpenFileLocationInTab,
             ),
             (
-                "Open file location in new window",
+                ox_core::i18n::gettext_static("Open file location in new window"),
                 Icon::WindowNew,
                 WindowAction::OpenFileLocationInWindow,
             ),

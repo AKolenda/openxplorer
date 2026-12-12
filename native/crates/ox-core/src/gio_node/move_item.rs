@@ -199,9 +199,9 @@ impl GioNode {
 
 /// The refusal of a move or publication onto a name that is taken.
 fn name_taken(target: &dyn Node) -> TransferError {
-    TransferError::Exists(format!(
-        "An item named “{}” already exists. Nothing was overwritten.",
-        target.display_name()
+    TransferError::Exists(crate::i18n::format_message(
+        "An item named “{name}” already exists. Nothing was overwritten.",
+        &[("name", &target.display_name())],
     ))
 }
 
@@ -233,9 +233,8 @@ fn move_error(error: glib::Error, overwrite: Overwrite) -> TransferError {
 /// as `v2.0.0:desktop/gio_backend.py` reports it. The user sees it when they
 /// declined to finish the move by copying, or nobody could be asked.
 fn native_move_unsupported() -> TransferError {
-    TransferError::NotSupported(
+    TransferError::NotSupported(crate::i18n::gettext(
         "A native move is not supported here. Cross-filesystem/cross-share moves are \
-         deliberately disabled. Copy, verify, then trash the source separately."
-            .into(),
-    )
+         deliberately disabled. Copy, verify, then trash the source separately.",
+    ))
 }

@@ -546,6 +546,13 @@ pub struct Preferences {
     /// `allowLinuxNameCharacters`, only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub allow_linux_name_characters: bool,
+    /// Shortcuts made by dragging, Create shortcut or Send to get a
+    /// " - Shortcut" suffix ("report - Shortcut" or "report.txt - Shortcut"),
+    /// as in Windows 11. On by default; off, they keep the item's own name
+    /// and add "(2)" only when that name is taken. Stored as
+    /// `shortcutSuffix`, only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub shortcut_suffix: bool,
     /// Several selected items offer "Bulk rename…" in the right-click menu
     /// and "…", and Ctrl+Shift+F2 opens it (OPS-053), a power tool Windows
     /// lacks. On by default; stored as `advancedBulkRename` only when off,
@@ -667,6 +674,11 @@ pub struct Preferences {
     /// Windows 11.
     #[serde(skip_serializing_if = "is_true")]
     pub lock_emblems: bool,
+    /// Symbolic links to folders sort with folders instead of among files
+    /// when Folders first is on. Off by default, matching Windows 11
+    /// (VIEW-074). Stored as `sortFolderShortcutsWithFolders`, only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sort_folder_shortcuts_with_folders: bool,
     /// Folders in a Git repository show each item's Git status in the
     /// Details view and the branch in the status bar, which Windows 11
     /// has not. On by default; stored only when off.
@@ -1148,6 +1160,7 @@ impl Default for Preferences {
             connect_external_shares: false,
             modal_dialogs_on_gnome: false,
             allow_linux_name_characters: false,
+            shortcut_suffix: true,
             advanced_bulk_rename: true,
             enabled_service_actions: Vec::new(),
             desktop_font: false,
@@ -1170,6 +1183,7 @@ impl Default for Preferences {
             show_settings_button: true,
             status_bar_notes: true,
             lock_emblems: true,
+            sort_folder_shortcuts_with_folders: false,
             show_git_status: true,
             colour_tags: false,
             folder_tree_and_terminal_in_view_menu: true,
@@ -1355,6 +1369,7 @@ impl Preferences {
             &mut self.allow_linux_name_characters,
             update.allow_linux_name_characters,
         );
+        replace_if_some(&mut self.shortcut_suffix, update.shortcut_suffix);
         replace_if_some(&mut self.advanced_bulk_rename, update.advanced_bulk_rename);
         replace_if_some(&mut self.confirm_close_tabs, update.confirm_close_tabs);
         replace_if_some(&mut self.ask_to_run_programs, update.ask_to_run_programs);
@@ -1661,6 +1676,10 @@ impl Preferences {
         replace_if_some(&mut self.show_settings_button, update.show_settings_button);
         replace_if_some(&mut self.status_bar_notes, update.status_bar_notes);
         replace_if_some(&mut self.lock_emblems, update.lock_emblems);
+        replace_if_some(
+            &mut self.sort_folder_shortcuts_with_folders,
+            update.sort_folder_shortcuts_with_folders,
+        );
         replace_if_some(&mut self.show_git_status, update.show_git_status);
         replace_if_some(&mut self.colour_tags, update.colour_tags);
     }
@@ -1730,6 +1749,14 @@ impl Preferences {
     fn own_place_style(&self, place: &str) -> ViewProperties {
         let mut style = self.view_for(place);
         let Some((saved, _)) = super::view_properties::saved_style_for(&self.folder_views, place) else {
+            // 最近文件和最近位置保留用户常规视图模式，默认按使用时间倒序排列（最新使用的在前）。
+            if matches!(place, location::RECENT_URI | location::RECENT_LOCATIONS_URI) {
+                style.set_grouping(GroupBy::None);
+                "accessed".clone_into(&mut style.sort);
+                style.descending = true;
+                style.folders_first = false;
+                return style;
+            }
             NETWORK_MODE.clone_into(&mut style.mode);
             style.set_grouping(GroupBy::Type);
             // Windows 11 sorts This PC by type, drives before locations.
@@ -1779,13 +1806,18 @@ impl Preferences {
 /// The view Network and This PC start in: Windows 11's Tiles.
 const NETWORK_MODE: &str = "tiles";
 
-/// The place among Network and This PC that `uri` is, if it is one: the
+/// The place among Network, This PC, Recent files and Recent locations that `uri` is, if it is one: the
 /// places that keep a style of their own whether or not each folder does,
 /// as Windows 11 keeps theirs.
 pub fn own_style_place(uri: &str) -> Option<&'static str> {
-    [location::NETWORK_URI, location::PC_URI]
-        .into_iter()
-        .find(|place| location::same_location(uri, place))
+    [
+        location::NETWORK_URI,
+        location::PC_URI,
+        location::RECENT_URI,
+        location::RECENT_LOCATIONS_URI,
+    ]
+    .into_iter()
+    .find(|place| location::same_location(uri, place))
 }
 
 /// A partial preferences change; `None` leaves a preference unchanged and
@@ -1888,6 +1920,8 @@ pub struct PreferencesUpdate {
     pub modal_dialogs_on_gnome: Option<bool>,
     /// See [`Preferences::allow_linux_name_characters`].
     pub allow_linux_name_characters: Option<bool>,
+    /// See [`Preferences::shortcut_suffix`].
+    pub shortcut_suffix: Option<bool>,
     /// See [`Preferences::advanced_bulk_rename`].
     pub advanced_bulk_rename: Option<bool>,
     /// Ask before closing a window with several tabs.
@@ -1942,6 +1976,8 @@ pub struct PreferencesUpdate {
     pub status_bar_notes: Option<bool>,
     /// Mark items the user cannot change with a lock, or not.
     pub lock_emblems: Option<bool>,
+    /// See [`Preferences::sort_folder_shortcuts_with_folders`].
+    pub sort_folder_shortcuts_with_folders: Option<bool>,
     /// Show Git status and the branch in repositories, or not.
     pub show_git_status: Option<bool>,
     /// Offer colour tags, or not.
@@ -2201,6 +2237,7 @@ impl PreferencesUpdate {
             connect_external_shares: flag("connectExternalShares"),
             modal_dialogs_on_gnome: flag("modalDialogsOnGnome"),
             allow_linux_name_characters: flag("allowLinuxNameCharacters"),
+            shortcut_suffix: flag("shortcutSuffix"),
             advanced_bulk_rename: flag("advancedBulkRename"),
             confirm_close_tabs: flag("confirmCloseTabs"),
             ask_to_run_programs: flag("askToRunPrograms"),
@@ -2227,6 +2264,7 @@ impl PreferencesUpdate {
             show_settings_button: flag("showSettingsButton"),
             status_bar_notes: flag("statusBarNotes"),
             lock_emblems: flag("lockEmblems"),
+            sort_folder_shortcuts_with_folders: flag("sortFolderShortcutsWithFolders"),
             show_git_status: flag("showGitStatus"),
             colour_tags: flag("colourTags"),
             folder_tree_and_terminal_in_view_menu: flag("folderTreeAndTerminalInViewMenu"),
@@ -3019,6 +3057,45 @@ mod tests {
         let mut read = Preferences::default();
         read.apply(&PreferencesUpdate::from_json(&stored).unwrap());
         assert!(read.delete_removable_permanently, "read back");
+    }
+
+    #[test]
+    fn shortcut_suffix_is_on_by_default_and_stored_only_when_off() {
+        let mut preferences = Preferences::default();
+        assert!(preferences.shortcut_suffix);
+        assert!(serde_json::to_value(&preferences)
+            .unwrap()
+            .get("shortcutSuffix")
+            .is_none());
+
+        preferences.apply(&PreferencesUpdate::from_json(&json!({"shortcutSuffix": false})).unwrap());
+
+        assert!(!preferences.shortcut_suffix);
+        let stored = serde_json::to_value(&preferences).unwrap();
+        assert_eq!(stored["shortcutSuffix"], json!(false));
+        let mut read = Preferences::default();
+        read.apply(&PreferencesUpdate::from_json(&stored).unwrap());
+        assert!(!read.shortcut_suffix, "read back");
+    }
+
+    #[test]
+    fn sort_folder_shortcuts_with_folders_is_off_by_default_and_stored_only_when_on() {
+        let mut preferences = Preferences::default();
+        assert!(!preferences.sort_folder_shortcuts_with_folders);
+        assert!(serde_json::to_value(&preferences)
+            .unwrap()
+            .get("sortFolderShortcutsWithFolders")
+            .is_none());
+
+        preferences
+            .apply(&PreferencesUpdate::from_json(&json!({"sortFolderShortcutsWithFolders": true})).unwrap());
+
+        assert!(preferences.sort_folder_shortcuts_with_folders);
+        let stored = serde_json::to_value(&preferences).unwrap();
+        assert_eq!(stored["sortFolderShortcutsWithFolders"], json!(true));
+        let mut read = Preferences::default();
+        read.apply(&PreferencesUpdate::from_json(&stored).unwrap());
+        assert!(read.sort_folder_shortcuts_with_folders, "read back");
     }
 
     /// The progress window's "More details" stays as it was last left,
