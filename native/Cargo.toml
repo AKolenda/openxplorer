@@ -96,7 +96,7 @@ kamadak-exif = "0.6.1"
 # sign-in crate (sspi) uses only on other platforms or for Kerberos, which is
 # not enabled. Signing and encryption let it reach shares that require them.
 # Pinned, as its sub-crates are pinned to the same version.
-smb = { version = "=0.12.1", default-features = false, features = ["single_threaded", "sign", "encrypt"] }
+smb = { version = "=0.13.0", default-features = false, features = ["single_threaded", "sign", "encrypt"] }
 # Reads the shadow-copy list as raw bytes: smb's own reply type cannot read
 # an empty list and unwraps what it cannot read. The version smb uses.
 binrw = "0.15"
