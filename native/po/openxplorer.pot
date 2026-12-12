@@ -5220,6 +5220,10 @@ msgid "Keep Properties windows a fixed size (like Windows)"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
+msgid "Middle-click the new tab button to duplicate the current tab"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/general.rs
 msgid "Move tabs between windows"
 msgstr ""
 
@@ -5300,6 +5304,10 @@ msgid "Tab key switches between split panes"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
+msgid "The copy opens next to the current tab with the same folder and history."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/general.rs
 msgid "Type addresses instead of breadcrumbs in new windows"
 msgstr ""
 
@@ -5337,6 +5345,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
 msgid "make the address bar editable in new windows breadcrumbs location bar type text"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/general.rs
+msgid "middle click tab duplicate copy mouse"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs

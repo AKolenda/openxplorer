@@ -213,6 +213,22 @@ fn windows_group(page: &SettingsPage) -> SettingsGroup {
     };
     duplicate.add_control(&page.preference_switch(on_double_click), ControlName::RowTitle);
     group.add_row(&duplicate);
+    let middle = SettingRow::new(RowText {
+        title: "Middle-click the new tab button to duplicate the current tab",
+        description: "The copy opens next to the current tab with the same folder and history.",
+        keywords: "middle click tab duplicate copy mouse",
+    });
+    middle.add_control(
+        &page.preference_switch(PreferenceBinding {
+            read: |preferences| preferences.middle_click_duplicates_tab,
+            write: |on| PreferencesUpdate {
+                middle_click_duplicates_tab: Some(on),
+                ..PreferencesUpdate::default()
+            },
+        }),
+        ControlName::RowTitle,
+    );
+    group.add_row(&middle);
     add_split_view_rows(page, &group);
     let sessions = SettingRow::new(NAMED_TAB_SESSIONS);
     let offered = PreferenceBinding {

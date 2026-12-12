@@ -163,6 +163,12 @@ impl BrowserWindow {
         let new_tab = &*self.imp().new_tab_button;
         new_tab.set_child(Some(&icons::image(Icon::Add, NEW_TAB_GLYPH)));
         WindowAction::NewTab.assign_to(new_tab);
+        // 中键点击 "+" 复制当前标签页而非打开主文件夹；middle_click 会 claim 按下事件，防止触发 GtkWindowHandle 的标题栏中键动作
+        new_tab.add_controller(super::gestures::middle_click(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_, _, _| window.duplicate_active_tab()
+        )));
     }
 }
 

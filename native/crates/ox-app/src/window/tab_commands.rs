@@ -145,6 +145,22 @@ impl BrowserWindow {
         }
     }
 
+    /// 复制当前标签页并切到前台（用于中键点击标签栏 "+" 按钮）。
+    pub(super) fn duplicate_active_tab(&self) {
+        if !self
+            .context()
+            .settings_data()
+            .preferences
+            .middle_click_duplicates_tab
+        {
+            return;
+        }
+        let Some(id) = self.imp().session.borrow().active_id() else {
+            return;
+        };
+        self.duplicate_tab(id);
+    }
+
     /// Closes every tab but `keep`, which comes to the front.
     fn close_other_tabs(&self, keep: TabId) {
         let others: Vec<TabId> = {

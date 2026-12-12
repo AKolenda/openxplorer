@@ -453,7 +453,7 @@ mod tests {
             "moreSortAndColumnItems": false,
             "moreNavigationPaneMenuItems": false, "confirmFinishedActions": false,
             "detailsPaneOptionsMenu": false, "searchOptionsInBox": true, "openWithSearchField": false,
-            "doubleClickDuplicatesTab": false, "namedTabSessions": false, "markPreviousVersions": false,
+            "middleClickDuplicatesTab": true, "doubleClickDuplicatesTab": false, "namedTabSessions": false, "markPreviousVersions": false,
             "showPlacesButton": false, "showSettingsButton": false, "statusBarNotes": false,
             "lockEmblems": false, "sortFolderShortcutsWithFolders": true, "showGitStatus": false,
             "lockEmblems": false, "colourTags": true,

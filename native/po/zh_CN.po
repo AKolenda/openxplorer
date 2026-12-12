@@ -5191,6 +5191,10 @@ msgid "Keep Properties windows a fixed size (like Windows)"
 msgstr "保持“属性”窗口大小固定（与 Windows 相同）"
 
 #: crates/ox-app/src/settings_page/general.rs
+msgid "Middle-click the new tab button to duplicate the current tab"
+msgstr "中键单击新建标签页按钮以复制当前标签页"
+
+#: crates/ox-app/src/settings_page/general.rs
 msgid "Move tabs between windows"
 msgstr "在窗口之间移动标签页"
 
@@ -5271,6 +5275,10 @@ msgid "Tab key switches between split panes"
 msgstr "Tab 键在分栏窗格之间切换"
 
 #: crates/ox-app/src/settings_page/general.rs
+msgid "The copy opens next to the current tab with the same folder and history."
+msgstr "副本在当前标签页旁打开，保留相同的文件夹和历史记录。"
+
+#: crates/ox-app/src/settings_page/general.rs
 msgid "Type addresses instead of breadcrumbs in new windows"
 msgstr "在新窗口中输入地址而非使用面包屑导航"
 
@@ -5309,6 +5317,10 @@ msgstr "拖放 拖拽 移动 复制 链接 快捷方式 alt ctrl shift 右键 �
 #: crates/ox-app/src/settings_page/general.rs
 msgid "make the address bar editable in new windows breadcrumbs location bar type text"
 msgstr "使地址栏在新窗口中可编辑 面包屑 位置栏 输入文本"
+
+#: crates/ox-app/src/settings_page/general.rs
+msgid "middle click tab duplicate copy mouse"
+msgstr "中键 单击 标签页 复制 鼠标"
 
 #: crates/ox-app/src/settings_page/general.rs
 msgid "open folders from other apps in a new window xdg-open command line external new tab window"
