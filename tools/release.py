@@ -4,9 +4,10 @@
 
 The release is the native app (native/): the stable Debian package
 openxplorer_<version>_all.deb, which the in-app updater of OpenXplorer 1.1.x
-downloads and installs, any RPM, Arch package and Flatpak bundle built for
-the release, the corresponding-source archive and their SHA256SUMS, all in
-dist/. The Python app of 1.x is retired (tag v1.1.4) and no longer shipped.
+downloads and installs, any RPM, Arch package, Flatpak bundle and AppImage
+with its update sidecar built for the release, the corresponding-source
+archive and their SHA256SUMS, all in dist/. The Python app of 1.x is retired
+(tag v1.1.4) and no longer shipped.
 
 The Debian package is built here unless --packages names a folder that
 already holds it (the continuous-integration build); --flatpak also builds
@@ -58,7 +59,7 @@ OMITTED_DIRECTORIES = frozenset({
 OMITTED_NAMES = (
     '.env*', '.dev.vars*', '.private-demo-terms*', 'private-terms.json',
     '.ds_store', '.coverage*', '*.py[cod]', '*.tsbuildinfo', '*.deb', '*.zip',
-    '*.rpm', '*.pkg.tar.zst', '*.flatpak', '*.appimage',
+    '*.rpm', '*.pkg.tar.zst', '*.flatpak', '*.appimage', '*.appimage.zsync',
     '*.log', '*.log.*', '*.sqlite', '*.sqlite-*', '*.sqlite3', '*.sqlite3-*',
     '*.db', '*.db-*', '*.pem', '*.key', '*.p12', '*.pfx', '*.credentials',
     'credentials.json', 'credentials.toml', 'credentials.yaml', 'credentials.yml',
@@ -92,9 +93,10 @@ FLATPAK_WORK = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') 
 # (openxplorer-native..., ...Development.Native.flatpak,
 # OpenXplorer-Native-...) and packages of another version never match.
 EXTRA_PACKAGE_PATTERNS = ('openxplorer-{version}-*.rpm', 'openxplorer-{version}-*.pkg.tar.zst',
-                          FLATPAK_BUNDLE, 'OpenXplorer-{version}-*.AppImage')
+                          FLATPAK_BUNDLE, 'OpenXplorer-{version}-*.AppImage',
+                          'OpenXplorer-{version}-*.AppImage.zsync')
 # Suffixes of the artifacts an earlier build left in dist/.
-ARTIFACT_SUFFIXES = ('.zip', '.deb', '.rpm', '.zst', '.flatpak', '.AppImage')
+ARTIFACT_SUFFIXES = ('.zip', '.deb', '.rpm', '.zst', '.flatpak', '.AppImage', '.AppImage.zsync')
 
 # Download folders in the website trees, removed by every release.
 WEBSITE_DOWNLOADS = (
@@ -206,7 +208,7 @@ def remove_website_downloads() -> None:
 
 def is_previous_artifact(path: Path) -> bool:
     """Return whether path is a package, archive or checksum list of an earlier build."""
-    return path.is_file() and (path.suffix in ARTIFACT_SUFFIXES or path.name == 'SHA256SUMS')
+    return path.is_file() and (path.name.endswith(ARTIFACT_SUFFIXES) or path.name == 'SHA256SUMS')
 
 
 def prepare_output_directories() -> None:
@@ -247,13 +249,22 @@ def verify_debian_package(package: Path) -> None:
 
 
 def copy_extra_packages(version: str, packages: Path | None) -> list[Path]:
-    """Copy the release's RPMs, Arch packages, Flatpak bundle and AppImage from packages into dist/."""
+    """Copy the release's optional packages and AppImage sidecars into dist/."""
     if packages is None:
         return []
     copied = []
     for path in extra_package_files(version, packages):
         shutil.copyfile(path, DIST / path.name)
         copied.append(DIST / path.name)
+    for sidecar in copied:
+        if sidecar.name.endswith('.AppImage.zsync'):
+            # zsync records the complete target's SHA-1 before the binary block checksums.
+            with sidecar.with_suffix('').open('rb') as image:
+                digest = hashlib.file_digest(image, 'sha1').hexdigest()
+            with sidecar.open('rb') as source:
+                header = source.read(8192).partition(b'\n\n')[0]
+            if f'SHA-1: {digest}'.encode() not in header.splitlines():
+                raise OSError(f'{sidecar.name} does not match the staged AppImage')
     return copied
 
 
@@ -351,11 +362,18 @@ def build_release(arguments: argparse.Namespace) -> None:
 
 
 def validate_package_directory(packages: Path, version: str) -> None:
-    """Refuse inputs that cleanup would delete, before changing any output."""
+    """Check required inputs and refuse any that cleanup would delete."""
     required = packages / debian_package_name(version)
     if not required.is_file():
         raise FileNotFoundError(f'{required} is missing; build the stable Debian package first')
-    inputs = [packages, required, *extra_package_files(version, packages)]
+    extras = extra_package_files(version, packages)
+    extra_paths = set(extras)
+    for path in extras:
+        if path.suffix == '.AppImage' and path.with_suffix('.AppImage.zsync') not in extra_paths:
+            raise FileNotFoundError(f'{path} is missing its .zsync sidecar')
+        if path.name.endswith('.AppImage.zsync') and path.with_suffix('') not in extra_paths:
+            raise FileNotFoundError(f'{path} is missing its AppImage')
+    inputs = [packages, required, *extras]
     for path in inputs:
         resolved = path.resolve()
         if resolved.is_relative_to(DIST.resolve()):

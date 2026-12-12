@@ -550,10 +550,13 @@ python3 native/tools/build_appimage.py --app-id io.winspace.Development
 ```
 
 builds `dist/native/OpenXplorer-<version>-x86_64.AppImage` (the preview's is
-`OpenXplorer-Native-…`). It needs what the Debian package needs, on Ubuntu
-24.04: an image runs only where the C library is at least as new as the
-one it was built against, so Ubuntu 24.04 (Zorin OS 18), Debian 13 and
-anything newer, and not Debian 12, whose users install the Flatpak.
+`OpenXplorer-Native-…`). Stable builds also need Ubuntu's `zsync` package.
+They embed the GitHub Releases update feed and produce a matching `.AppImage.zsync`
+file, which is published alongside the AppImage. Build on Ubuntu 24.04 with
+the Debian package's build dependencies. The image needs a C library at
+least as new as the one it was built against, so it runs on Ubuntu 24.04
+(Zorin OS 18), Debian 13 and newer distributions. Debian 12 users can use the
+Flatpak.
 
 `package_data.py` installs the app's files into an AppDir with the
 `appimage` layout (`/usr/bin` and `/usr/share` inside the image, no

@@ -84,6 +84,9 @@ jobs:
           persist-credentials: false
       - name: Install the build, check and packaging tools
         run: sh native/packaging/ci/prepare-container.sh "${{ matrix.family }}"
+      - name: Install the AppImage delta update tool
+        if: matrix.format == 'appimage'
+        run: apt-get install -y --no-install-recommends zsync
       - name: Install Rust 1.92.0 and stable with rustup
         run: runuser -u builder -- sh native/packaging/ci/install-rust.sh
       # The AppImage is built from the same sources on the same image as

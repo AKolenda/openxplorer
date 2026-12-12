@@ -4,7 +4,7 @@ Install the stable release without replacing your desktop.
 
 ## Requirements
 
-For the .deb: Zorin OS 18, Ubuntu 24.04 or newer, or Debian 13 on x86-64, with GTK 4.14 or newer, GIO/GVfs and a graphical user session. The .deb declares its runtime dependencies; APT resolves them. Fedora, openSUSE and Arch users install the release's .rpm or Arch package when it lists one. The AppImage runs on x86-64 distributions as new as Ubuntu 24.04 or Debian 13 without installing anything; every other distribution, including Debian 12, installs the Flatpak.
+For the .deb: Zorin OS 18, Ubuntu 24.04 or newer, or Debian 13 on x86-64, with GTK 4.14 or newer, GIO/GVfs and a graphical user session. The .deb declares its runtime dependencies; APT resolves them. Fedora, openSUSE and Arch users install the release's .rpm or Arch package when it lists one. The AppImage runs on x86-64 distributions as new as Ubuntu 24.04 or Debian 13 with the host libraries listed below; every other distribution, including Debian 12, installs the Flatpak.
 
 There are no Node.js, pnpm or Python requirements for the application itself. The optional persistent mount helper, openxplorer-mount-share, is a Rust program in the .deb, .rpm and Arch packages (not the Flatpak or the AppImage); it needs cifs-utils.
 
@@ -43,9 +43,11 @@ flatpak install --user https://openxplorer.app/openxplorer.flatpakref
 
 ## Run the AppImage
 
-Look for OpenXplorer-<version>-x86_64.AppImage under the Assets of a release after 2.0.31. If it is listed, download it, make it executable and run it, with its version in place of VERSION in the commands below; nothing is installed and no administrator password is needed. It needs GVfs and GStreamer from your distribution, which every desktop installs. To add it to the app menu, use a tool such as Gear Lever or AppImageLauncher.
+Download OpenXplorer-<version>-x86_64.AppImage from GitHub Releases. Replace VERSION in the commands below with the version you downloaded. To add the app to your menu, use Gear Lever or AppImageLauncher.
 
-The AppImage does not update itself: download the new file from GitHub Releases when OpenXplorer says a new version is out. It cannot make OpenXplorer your default file explorer, handle Show in folder or other apps' Open and Save dialogs, or delete a whole folder as administrator; install the .deb, .rpm, Arch package or Flatpak for those. It shares its settings and saved passwords with an installed package.
+The AppImage uses your distribution’s GStreamer and GVfs packages. KDE Plasma and other desktops may lack the GVfs components for Windows shares. On Fedora, run sudo dnf install gvfs gvfs-smb gvfs-fuse and sign out and back in. The SMB backend opens shares and the FUSE bridge gives media players a local path to shared files.
+
+Download a new AppImage to update manually. If your image includes embedded update information, you can also use a compatible AppImage manager. The matching .zsync file lets compatible managers download only the changed parts. It cannot make OpenXplorer your default file explorer, handle Show in folder or other apps' Open and Save dialogs, or delete a whole folder as administrator; install the .deb, .rpm, Arch package or Flatpak for those. It shares its settings and saved passwords with an installed package.
 
 ```sh
 chmod +x ./OpenXplorer-VERSION-x86_64.AppImage
@@ -58,7 +60,7 @@ Once a day, a few seconds after OpenXplorer starts, it asks the public OpenXplor
 
 The installed Debian app downloads the release installer, verifies its GitHub SHA-256 digest and package identity, then asks for an administrator's password through polkit before a small helper downloads, verifies and installs only the latest official release. Administrators at the computer install updates without the password: Settings › About › Install updates without asking for a password is on by default. Turning it back on asks for an administrator's password, and upgrades keep your choice. It applies only to administrators at the computer; other accounts still approve with an administrator's password. Removing the package turns it off. APT installs the update without removing packages. Choose Restart now when finished; restarting closes existing windows and tabs.
 
-Older releases need one manual upgrade to 1.1.0 before this control is available; 1.1.x offers the newest 2.x release there. Earlier releases need one manual upgrade from GitHub Releases. Source checkouts, RPM, Arch and Flatpak installations update through their own package manager; the AppImage is replaced by downloading the new one. Updates are not live code patches; the running app must restart. GitHub HTTPS and asset digests are the trust boundary, not an independent publisher signature. To go back to 1.1.4, install its .deb with sudo apt install --allow-downgrades; settings and saved passwords are shared.
+Older releases need one manual upgrade to 1.1.0 before this control is available; 1.1.x offers the newest 2.x release there. Earlier releases need one manual upgrade from GitHub Releases. Source checkouts, RPM, Arch and Flatpak installations update through their own package manager; see Run the AppImage above for manual and manager updates. Updates are not live code patches; the running app must restart. GitHub HTTPS and asset digests are the trust boundary, not an independent publisher signature. To go back to 1.1.4, install its .deb with sudo apt install --allow-downgrades; settings and saved passwords are shared.
 
 ## Upgrading from Winspace
 
