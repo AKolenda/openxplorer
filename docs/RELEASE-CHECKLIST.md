@@ -51,7 +51,10 @@ in `native/packaging/data/`, `package.json`, `apps/web/package.json`,
 starts with the release's entry (the workflow publishes its first section as
 the release notes). On `main`, `checks.yml` builds the stable `.deb` (Ubuntu
 24.04), the RPMs (Fedora, openSUSE), the Arch package and the Flatpak bundle on
-hosted runners, and the release job verifies and publishes them.
+hosted runners, and the release job verifies them, attests each asset's build
+provenance with `actions/attest-build-provenance`, and publishes them.
+After downloading an asset, check its provenance with
+`gh attestation verify <file> --repo AKolenda/openxplorer`.
 
 ## Native desktop gate (owner task on real hardware)
 
