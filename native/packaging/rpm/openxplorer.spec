@@ -21,7 +21,7 @@
 %global debug_package %{nil}
 
 Name:           %{package_name}
-Version:        2.1.1
+Version:        2.1.2
 Release:        1%{?dist}
 Summary:        %{summary_text}
 # The program is AGPL-3.0-only; the Rust crates compiled into it are MIT,
@@ -158,6 +158,12 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 %endif
 
 %changelog
+* Fri Dec 11 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.2-1
+- OpenXplorer 2.1.2: faster Details rows and tab switching, resizable
+  Details and Preview panes, local Flatpak Recycle Bin fallback, Recent sorted
+  newest first, folder shortcut sorting and suffix settings, and complete
+  Simplified Chinese translation.
+
 * Wed Dec 09 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.1-1
 - OpenXplorer 2.1.1: JSON the app reads, such as the update server's answer,
   can no longer crash it by nesting too deeply; serde_json is updated to

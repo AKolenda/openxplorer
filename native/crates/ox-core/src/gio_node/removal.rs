@@ -109,10 +109,9 @@ fn trash_error(error: glib::Error) -> TransferError {
 /// The Python app's explanation for a location without a Trash, which
 /// says the item was kept.
 fn no_trash_here() -> TransferError {
-    TransferError::NotSupported(
+    TransferError::NotSupported(crate::i18n::gettext(
         "Trash is not supported at this location. The original item was not \
          permanently deleted. Delete it permanently instead, or use the server’s \
-         recycle-bin policy."
-            .into(),
-    )
+         recycle-bin policy.",
+    ))
 }

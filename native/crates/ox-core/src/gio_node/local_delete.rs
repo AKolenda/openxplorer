@@ -210,10 +210,12 @@ fn open_parent(path: &Path) -> Result<OwnedFd, TransferError> {
     }
     let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC;
     fs::open(path, flags, Mode::empty()).map_err(|errno| {
-        TransferError::failed(format!(
-            "The folder {} could not be opened for deletion. {}",
-            path.display(),
-            std::io::Error::from(errno)
+        TransferError::failed(crate::i18n::format_message(
+            "The folder {path} could not be opened for deletion. {error}",
+            &[
+                ("path", &path.display().to_string()),
+                ("error", &std::io::Error::from(errno).to_string()),
+            ],
         ))
     })
 }

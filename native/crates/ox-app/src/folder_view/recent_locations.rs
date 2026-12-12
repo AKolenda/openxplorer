@@ -22,6 +22,14 @@ const MAX_RECENT_LOCATIONS: usize = 50;
 /// The folders of the desktop's recently used list, newest visit first,
 /// within the desktop's privacy settings.
 pub(crate) fn recent_folder_uris() -> Vec<String> {
+    recent_folders_with_time()
+        .into_iter()
+        .map(|(uri, _)| uri)
+        .collect()
+}
+
+/// 返回桌面最近使用列表中的文件夹及其访问时间（Unix 秒），按最近访问倒序排列并遵守隐私策略。
+fn recent_folders_with_time() -> Vec<(String, i64)> {
     let policy = crate::app_context::desktop_recent_policy();
     if !policy.remember {
         return Vec::new();
@@ -37,21 +45,27 @@ pub(crate) fn recent_folder_uris() -> Vec<String> {
         })
         .collect();
     folders.sort_by_key(|info| std::cmp::Reverse(info.visited().to_unix()));
-    newest_of_each(folders.iter().map(|info| info.uri().to_string()))
-        .take(MAX_RECENT_LOCATIONS)
-        .collect()
+    newest_of_each_with(
+        folders
+            .iter()
+            .map(|info| (info.uri().to_string(), info.visited().to_unix())),
+        |(uri, _)| uri.as_str(),
+    )
+    .take(MAX_RECENT_LOCATIONS)
+    .collect()
 }
 
-/// `uris`, newest first, each folder once: two spellings of one SMB folder
-/// that differ only in case (`smb://nas/Private` and `smb://nas/private`,
-/// as a share typed and the share mounted spell it) are one folder, as SMB
-/// names ignore case, and its newest visit stands for it.
-fn newest_of_each(uris: impl Iterator<Item = String>) -> impl Iterator<Item = String> {
+/// 按 SMB 大小写不敏感规则对同一位置的多个拼写去重，保留最先出现（最新访问）的项。
+fn newest_of_each_with<T>(
+    items: impl Iterator<Item = T>,
+    uri_of: impl Fn(&T) -> &str,
+) -> impl Iterator<Item = T> {
     let mut seen = Vec::new();
-    uris.filter(move |uri| {
+    items.filter(move |item| {
+        let uri = uri_of(item);
         let key = match ox_core::places::network_key(uri) {
             Ok(key) if ox_core::location::is_smb_location(uri) => format!("{key:?}"),
-            _ => uri.clone(),
+            _ => uri.to_owned(),
         };
         let is_new = !seen.contains(&key);
         seen.push(key);
@@ -59,8 +73,17 @@ fn newest_of_each(uris: impl Iterator<Item = String>) -> impl Iterator<Item = St
     })
 }
 
+/// `uris`, newest first, each folder once: two spellings of one SMB folder
+/// that differ only in case (`smb://nas/Private` and `smb://nas/private`,
+/// as a share typed and the share mounted spell it) are one folder, as SMB
+/// names ignore case, and its newest visit stands for it.
+#[cfg(test)]
+fn newest_of_each(uris: impl Iterator<Item = String>) -> impl Iterator<Item = String> {
+    newest_of_each_with(uris, String::as_str)
+}
+
 /// The entry of the folder at `uri`, if it can be read now.
-async fn folder_entry(uri: &str) -> Option<Entry> {
+async fn folder_entry(uri: &str, visited: i64) -> Option<Entry> {
     let file = gio::File::for_uri(uri);
     let info = file
         .query_info_future(
@@ -74,6 +97,8 @@ async fn folder_entry(uri: &str) -> Option<Entry> {
     if !entry.is_dir {
         return None;
     }
+    // 使用最近记录的访问时间而非目录自身的 mtime/atime，使最近位置按访问先后排序。
+    entry.meta.recent_used = Some(visited);
     // Its colour tags, read off the main thread, as a listing reads them.
     if ox_core::tags::enabled() {
         let uri = entry.uri.clone();
@@ -88,10 +113,10 @@ async fn folder_entry(uri: &str) -> Option<Entry> {
 /// Lists the recent folders that still exist, in one batch.
 pub(crate) async fn list_recent_locations(on_batch: impl Fn(Vec<Entry>)) -> Result<(), EntryError> {
     let mut entries = Vec::new();
-    for uri in recent_folder_uris() {
+    for (uri, visited) in recent_folders_with_time() {
         // A folder that was removed, or a share that is not connected now,
         // is left out rather than listed broken.
-        entries.extend(folder_entry(&uri).await);
+        entries.extend(folder_entry(&uri, visited).await);
         if !crate::app_context::desktop_recent_policy().remember {
             entries.clear();
             break;

@@ -47,9 +47,17 @@ impl BrowserWindow {
             return;
         };
         let (glyph, name, action) = if loading {
-            (Icon::Dismiss, "Stop", WindowAction::Stop)
+            (
+                Icon::Dismiss,
+                ox_core::i18n::gettext_static("Stop"),
+                WindowAction::Stop,
+            )
         } else {
-            (Icon::ArrowClockwise, "Refresh", WindowAction::Refresh)
+            (
+                Icon::ArrowClockwise,
+                ox_core::i18n::gettext_static("Refresh"),
+                WindowAction::Refresh,
+            )
         };
         if button.action_name().as_deref() == Some(action.detailed_name().as_str()) {
             return;
@@ -58,7 +66,7 @@ impl BrowserWindow {
         button.update_property(&[gtk::accessible::Property::Label(name)]);
         action.assign_to(&button);
         if loading {
-            button.set_tooltip_text(Some("Stop"));
+            button.set_tooltip_text(Some(ox_core::i18n::gettext_static("Stop")));
         } else {
             // Refresh names the folder it lists again.
             self.show_navigation_tooltips();

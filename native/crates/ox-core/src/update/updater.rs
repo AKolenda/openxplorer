@@ -63,10 +63,16 @@ pub enum InstallProgress {
 impl fmt::Display for InstallProgress {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Downloading(version) => write!(formatter, "Downloading OpenXplorer {version}…"),
-            Self::AwaitingApproval => formatter
-                .write_str("Approve the system administrator prompt to install. Do not close OpenXplorer…"),
-            Self::Installed => formatter.write_str("Update installed. Restart OpenXplorer to use it."),
+            Self::Downloading(version) => formatter.write_str(&crate::i18n::format_message(
+                "Downloading OpenXplorer {version}…",
+                &[("version", &version.to_string())],
+            )),
+            Self::AwaitingApproval => formatter.write_str(crate::i18n::gettext_static(
+                "Approve the system administrator prompt to install. Do not close OpenXplorer…",
+            )),
+            Self::Installed => formatter.write_str(crate::i18n::gettext_static(
+                "Update installed. Restart OpenXplorer to use it.",
+            )),
         }
     }
 }

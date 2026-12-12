@@ -60,7 +60,7 @@ const SAVED_PERMANENTLY: &str = crate::i18n::message_id("Saved in your system ke
 const SAVED_FOR_SESSION: &str =
     crate::i18n::message_id("Reused for this server during your Linux login session. Not saved permanently.");
 /// OK's label while the answer is checked.
-const CONNECTING: &str = "Connecting…";
+const CONNECTING: &str = crate::i18n::message_id("Connecting…");
 
 /// A handler of [`SignInDialog::connect_answered`].
 type AnswerHandler = Rc<dyn Fn(&SignInDialog, Answer)>;
@@ -108,7 +108,7 @@ impl SignInDialog {
     fn show_connecting(&self) {
         let connect = &self.imp().connect_button;
         connect.set_sensitive(false);
-        connect.set_label(CONNECTING);
+        connect.set_label(ox_core::i18n::gettext_static(CONNECTING));
     }
 
     /// Closes the dialog for good: its challenge was answered, replaced,

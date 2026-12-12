@@ -120,27 +120,84 @@ pub(super) fn open_folder_on_middle_click(widget: &impl IsA<gtk::Widget>, uri: &
     widget.add_controller(gesture);
 }
 
+/// The regular mouse button modifier masks (buttons 1 through 5).
+const HELD_REGULAR_BUTTONS: gdk::ModifierType = gdk::ModifierType::BUTTON1_MASK
+    .union(gdk::ModifierType::BUTTON2_MASK)
+    .union(gdk::ModifierType::BUTTON3_MASK)
+    .union(gdk::ModifierType::BUTTON4_MASK)
+    .union(gdk::ModifierType::BUTTON5_MASK);
+
 /// Calls `step_history` with the button's direction when a mouse side
-/// button is pressed anywhere in `window`. Other buttons pass through
-/// untouched.
+/// button is clicked anywhere in `window` while `can_step` allows
+/// navigation. Other buttons pass through untouched.
+///
+/// Uses [`gtk::EventControllerLegacy`] rather than [`gtk::GestureClick`]
+/// and releases GTK's implicit grab on button release:
+/// - In GTK 4, buttons above 5 (X11 buttons 8 and 9) have no modifier mask
+///   bit in `GdkModifierType`, so GTK's implicit pointer grab started on
+///   `ButtonPress` is not cleared on `ButtonRelease`; pointer crossing and
+///   `:hover` (`PRELIGHT`) then stop working across the window until the
+///   next click. When no regular button (1–5) is held, toggling sensitivity
+///   off and back on inside `freeze_notify` (before any frame paints) drops
+///   that stuck grab without triggering `notify::focus-widget` with `None`
+///   or closing focus-sensitive overlays such as the command palette.
+/// - [`gtk::GestureClick`] also cancels side-button presses on any motion
+///   event while held for the same reason, so listening to `ButtonPress`
+///   and `ButtonRelease` directly ensures a slight mouse movement during
+///   the click still navigates.
 pub(super) fn connect_history_buttons(
     window: &impl IsA<gtk::Widget>,
+    can_step: impl Fn() -> bool + 'static,
     step_history: impl Fn(Direction) + 'static,
 ) {
-    let gesture = gtk::GestureClick::new();
-    // Every button reaches the handler, which denies all but the side
-    // buttons, so other clicks go on to the widgets below.
-    gesture.set_button(EVERY_BUTTON);
-    gesture.set_propagation_phase(gtk::PropagationPhase::Capture);
-    gesture.connect_pressed(move |gesture, _, _, _| {
-        let Some(direction) = history_direction(gesture.current_button()) else {
-            gesture.set_state(gtk::EventSequenceState::Denied);
-            return;
+    let controller = gtk::EventControllerLegacy::new();
+    controller.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let pressed: Rc<Cell<Option<Direction>>> = Rc::new(Cell::new(None));
+    controller.connect_event(move |controller, event| {
+        let Some(button) = event.downcast_ref::<gdk::ButtonEvent>() else {
+            return glib::Propagation::Proceed;
         };
-        gesture.set_state(gtk::EventSequenceState::Claimed);
-        step_history(direction);
+        let Some(direction) = history_direction(button.button()) else {
+            return glib::Propagation::Proceed;
+        };
+        match event.event_type() {
+            gdk::EventType::ButtonPress => {
+                pressed.set(can_step().then_some(direction));
+                glib::Propagation::Stop
+            }
+            gdk::EventType::ButtonRelease => {
+                if !event.modifier_state().intersects(HELD_REGULAR_BUTTONS) {
+                    if let Some(window) = controller.widget().and_downcast::<gtk::Window>() {
+                        clear_stuck_side_button_grab(&window);
+                    }
+                }
+                if pressed.take() == Some(direction) {
+                    step_history(direction);
+                }
+                glib::Propagation::Stop
+            }
+            _ => glib::Propagation::Proceed,
+        }
     });
-    window.add_controller(gesture);
+    window.add_controller(controller);
+}
+
+/// Drops the implicit pointer grab GTK 4 leaves behind after a mouse side
+/// button (button 8 or 9) is released, preserving keyboard focus without
+/// emitting a transient focus-loss notification.
+fn clear_stuck_side_button_grab(window: &gtk::Window) {
+    if !window.is_sensitive() {
+        return;
+    }
+    let focus = GtkWindowExt::focus(window);
+    let _freeze = window.freeze_notify();
+    window.set_sensitive(false);
+    window.set_sensitive(true);
+    if let Some(focus) = focus {
+        if focus.is_sensitive() && focus.is_mapped() {
+            focus.grab_focus();
+        }
+    }
 }
 
 /// Scrolls `scroller` sideways with a plain mouse wheel, as the

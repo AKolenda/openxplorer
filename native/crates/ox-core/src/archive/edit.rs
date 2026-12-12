@@ -1043,7 +1043,10 @@ impl Staging {
     /// existing item.
     fn create(folder: &Path, cancel: &Cancellation) -> Result<(Self, gio::FileOutputStream), ArchiveError> {
         let digits = random_hex(NAME_BYTES).map_err(|error| {
-            TransferError::failed(format!("Could not reserve a private staging name. {error}"))
+            TransferError::failed(crate::i18n::format_message(
+                "Could not reserve a private staging name. {error}",
+                &[("error", &error.to_string())],
+            ))
         })?;
         let path = folder.join(format!("{STAGING_PREFIX}{digits}{STAGING_SUFFIX}"));
         let output = gio::File::for_path(&path)

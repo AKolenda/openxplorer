@@ -703,3 +703,78 @@ fn the_details_pane_shows_a_recent_file_location() {
             .any(|row| row.name == "File location" && row.value == folder)
     });
 }
+
+/// 最近使用的文件按 `recent::modified` 使用时间倒序排列（最新使用的在最前），而非按文件名排列；
+/// 同时验证从真实 `GVfs` `recent:///` 枚举出的条目已读取 `recent_used` 时间戳。
+///
+/// parity: SIDE-026
+#[gtk::test]
+fn recent_files_sort_by_recent_used_time_descending() {
+    let (_fixture, test) = recent_files_listing("Budget.txt");
+    let id = test.window.imp().session.borrow().active_id().expect("a tab");
+    let store = test.window.tab_store(id).expect("the tab's items");
+    let enumerated_budget = store
+        .iter::<crate::folder_view::item::FileItem>()
+        .filter_map(Result::ok)
+        .find(|item| item.entry().name == "Budget.txt")
+        .expect("Budget.txt in store");
+    assert!(
+        enumerated_budget.entry().meta.recent_used.is_some(),
+        "real recent:/// enumeration reads recent::modified"
+    );
+
+    let mut older = recent_row(
+        "alpharow",
+        "Alpha.txt",
+        "text/plain",
+        "file:///tmp/Alpha.txt",
+        gtk::gio::FileType::Regular,
+    );
+    older.meta.recent_used = Some(1_000_000_000);
+    let mut newer = recent_row(
+        "zebrarow",
+        "Zebra.txt",
+        "text/plain",
+        "file:///tmp/Zebra.txt",
+        gtk::gio::FileType::Regular,
+    );
+    newer.meta.recent_used = Some(2_000_000_000);
+    list_recent_rows(&test, vec![older, newer]);
+
+    wait_until("Zebra.txt sorted before Alpha.txt", || {
+        let names = test.names();
+        let zebra = names.iter().position(|name| name == "Zebra.txt");
+        let alpha = names.iter().position(|name| name == "Alpha.txt");
+        matches!((zebra, alpha), (Some(z), Some(a)) if z < a)
+    });
+}
+
+/// 最近使用的位置按最近访问记录的时间戳倒序排列（最新访问的在最前），而非按目录名排列。
+///
+/// parity: SIDE-026
+#[gtk::test]
+fn recent_locations_sort_by_visited_time_descending() {
+    require_private_trash();
+    crate::folder_view::recent_locations::clear_recent_locations();
+    let fixture = Fixture::standard();
+    fs::create_dir(fixture.path("Alpha")).expect("Alpha folder");
+    fs::create_dir(fixture.path("Zebra")).expect("Zebra folder");
+    let alpha = fixture.uri_of("Alpha");
+    let zebra = fixture.uri_of("Zebra");
+    add_to_desktop_history(&alpha, FOLDER_CONTENT_TYPE);
+    // GtkRecentManager 以秒级精度记录 visited，等待跨秒以确保 Zebra 的访问时间严格晚于 Alpha。
+    wait_for(std::time::Duration::from_millis(1100));
+    add_to_desktop_history(&zebra, FOLDER_CONTENT_TYPE);
+
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("go-to", Some(RECENT_LOCATIONS_URI));
+    wait_until("Recent locations sorted by visited time", || {
+        if test.window.current_uri().as_deref() != Some(RECENT_LOCATIONS_URI) || test.window.is_loading() {
+            return false;
+        }
+        let names = test.names();
+        let zebra_pos = names.iter().position(|name| name == "Zebra");
+        let alpha_pos = names.iter().position(|name| name == "Alpha");
+        matches!((zebra_pos, alpha_pos), (Some(z), Some(a)) if z < a)
+    });
+}

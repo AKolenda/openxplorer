@@ -62,9 +62,9 @@ impl LocationPanel {
         match checked {
             Ok(checked) => {
                 let kind = if checked.is_network {
-                    "Mounted network folder"
+                    ox_core::i18n::gettext_static("Mounted network folder")
                 } else {
-                    "Local folder"
+                    ox_core::i18n::gettext_static("Local folder")
                 };
                 let path = checked.path.to_string_lossy().into_owned();
                 self.set_field_text(&path);
