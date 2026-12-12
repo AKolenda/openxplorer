@@ -557,9 +557,12 @@ impl AddressBar {
 fn address_options_menu() -> gio::Menu {
     let menu = gio::Menu::new();
     let editable = WindowAction::EditableLocation.detailed_name();
-    menu.append(Some("Keep address editable"), Some(&editable));
     menu.append(
-        Some("Show full path"),
+        Some(&ox_core::i18n::gettext("Keep address editable")),
+        Some(&editable),
+    );
+    menu.append(
+        Some(&ox_core::i18n::gettext("Show full path")),
         Some(&WindowAction::ShowFullPath.detailed_name()),
     );
     menu

@@ -1689,7 +1689,7 @@ impl BrowserWindow {
         };
         let name = suggested.map(|suggested| {
             let entry = gtk::Entry::builder().text(suggested).hexpand(true).build();
-            attach_field(&fields, row, "File _name:", &entry);
+            attach_field(&fields, row, ox_core::i18n::gettext_static("File _name:"), &entry);
             row += 1;
             entry
         });
@@ -1709,9 +1709,9 @@ impl BrowserWindow {
                 place_open_type_list(&fields, &list);
             } else {
                 let caption = if name.is_some() {
-                    "Save as _type:"
+                    ox_core::i18n::gettext_static("Save as _type:")
                 } else {
-                    "File _type:"
+                    ox_core::i18n::gettext_static("File _type:")
                 };
                 attach_field(&fields, row, caption, &list);
                 row += 1;
@@ -1727,7 +1727,7 @@ impl BrowserWindow {
             .css_classes(["picker-button", ButtonStyle::Accent.css_class()])
             .build();
         let cancel = gtk::Button::builder()
-            .label("Cancel")
+            .label(ox_core::i18n::gettext_static("Cancel"))
             .css_classes(["picker-button", ButtonStyle::Bordered.css_class()])
             .build();
         buttons.append(&accept);
@@ -1900,7 +1900,9 @@ fn place_open_type_list(fields: &gtk::Grid, list: &gtk::DropDown) {
     list.set_hexpand(false);
     list.add_css_class("picker-type-list");
     // Unlabeled on screen, still named for screen readers.
-    list.update_property(&[gtk::accessible::Property::Label("File type")]);
+    list.update_property(&[gtk::accessible::Property::Label(ox_core::i18n::gettext_static(
+        "File type",
+    ))]);
     fields.attach(list, 2, 0, 1, 1);
 }
 
@@ -2016,7 +2018,7 @@ fn select_stem(entry: &gtk::Entry) {
 
 /// The message for a choice outside the local file system.
 fn not_local() -> String {
-    "Choose a folder on this computer or a connected drive.".to_owned()
+    ox_core::i18n::gettext("Choose a folder on this computer or a connected drive.")
 }
 
 /// Keeps the cancelled-or-chosen bookkeeping in one type for the window's

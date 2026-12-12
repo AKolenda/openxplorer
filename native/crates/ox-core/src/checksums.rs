@@ -105,7 +105,10 @@ pub fn compute(uri: &str, kind: ChecksumKind, cancel: &Cancellation) -> Result<S
         return Err(not_a_file());
     }
     let Some(mut checksum) = glib::Checksum::new(kind.glib_type()) else {
-        return Err(EntryError::Failed(format!("{} is not available.", kind.label())));
+        return Err(EntryError::Failed(crate::i18n::format_message(
+            "{kind} is not available.",
+            &[("kind", kind.label())],
+        )));
     };
     let mut block = vec![0; BLOCK_BYTES];
     if let Some(path) = file.path().filter(|_| file.is_native()) {

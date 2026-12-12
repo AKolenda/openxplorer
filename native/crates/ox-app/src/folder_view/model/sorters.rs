@@ -68,10 +68,13 @@ pub(crate) fn column_sorter(column: SortColumn) -> gtk::CustomSorter {
 }
 
 /// How the model sorts beyond the details view's column: folders first or
-/// not, a further sort key (VIEW-019) and groups (VIEW-022).
+/// not, the active column's direction, a further sort key (VIEW-019) and
+/// groups (VIEW-022).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct SortOptions {
     pub(super) folders_first: bool,
+    pub(super) folder_shortcuts_with_folders: bool,
+    pub(super) column_direction: SortDirection,
     pub(super) role: Option<(SortRole, SortDirection)>,
     pub(super) grouping: Option<(Grouping, GroupClocks)>,
 }
@@ -80,9 +83,20 @@ impl Default for SortOptions {
     fn default() -> Self {
         Self {
             folders_first: true,
+            folder_shortcuts_with_folders: false,
+            column_direction: SortDirection::Ascending,
             role: None,
             grouping: None,
         }
+    }
+}
+
+impl SortOptions {
+    /// The active sort direction: the further sort key's while one is
+    /// chosen, else the details column's.
+    pub(super) fn direction(&self) -> SortDirection {
+        self.role
+            .map_or(self.column_direction, |(_, direction)| direction)
     }
 }
 
@@ -90,39 +104,55 @@ impl Default for SortOptions {
 /// the model.
 pub(super) type SharedOptions = Rc<Cell<SortOptions>>;
 
-/// Sorts folders before files, whichever way the column sorts, while
-/// folders come first.
-pub(super) fn folders_first(options: &SharedOptions) -> gtk::CustomSorter {
+/// Separates folders from files while folders-first is on: folders before
+/// files when sorting ascending, and files before folders when sorting
+/// descending, matching Windows 11 File Explorer.
+fn compare_folders(a: &FileItem, b: &FileItem, options: &SortOptions) -> Ordering {
+    if !options.folders_first {
+        return Ordering::Equal;
+    }
+    let order = sorts_as_folder(b.entry(), options.folder_shortcuts_with_folders)
+        .cmp(&sorts_as_folder(a.entry(), options.folder_shortcuts_with_folders));
+    directed(order, options.direction())
+}
+
+/// Whether `entry` sorts among the folders: a folder, and a shortcut
+/// to one only when `shortcuts_with_folders` is on (off matches
+/// Windows 11, which sorts folder shortcuts among the files).
+fn sorts_as_folder(entry: &ox_core::entry::Entry, shortcuts_with_folders: bool) -> bool {
+    entry.is_dir && (shortcuts_with_folders || !entry.is_shortcut())
+}
+
+/// Compares two items in full: folders separated from files (folders first
+/// ascending, files first descending, as in Windows 11), then a further
+/// sort key while one is chosen, else `column_sorter`, then names in the
+/// active sort direction as a tie-break.
+///
+/// Doing every step in one `CustomSorter` ensures a sort or direction
+/// change triggers a single sort pass instead of several.
+pub(super) fn item_sorter(options: &SharedOptions, column_sorter: gtk::Sorter) -> gtk::CustomSorter {
     let options = Rc::clone(options);
     gtk::CustomSorter::new(move |a, b| {
         let options = options.get();
-        let (a, b) = (as_item(a).entry(), as_item(b).entry());
-        let folders = if options.folders_first {
-            sorts_as_folder(b).cmp(&sorts_as_folder(a))
+        let direction = options.direction();
+        let (item_a, item_b) = (as_item(a), as_item(b));
+        let folder_order = compare_folders(item_a, item_b, &options);
+        if folder_order != Ordering::Equal {
+            return folder_order.into();
+        }
+        if let Some((role, role_direction)) = options.role {
+            let role_order = role.compare(item_a, item_b);
+            if role_order != Ordering::Equal {
+                return directed(role_order, role_direction).into();
+            }
         } else {
-            Ordering::Equal
-        };
-        folders.into()
-    })
-}
-
-/// Whether `entry` sorts among the folders: a folder, but not a shortcut
-/// to one, which sorts among the files, as Windows 11 sorts a folder's
-/// shortcut (checked in a Windows 11 VM).
-fn sorts_as_folder(entry: &ox_core::entry::Entry) -> bool {
-    entry.is_dir && !entry.is_shortcut()
-}
-
-/// Sorts by the further key while one is chosen; the column view is then
-/// unsorted.
-pub(super) fn role_sorter(options: &SharedOptions) -> gtk::CustomSorter {
-    let options = Rc::clone(options);
-    gtk::CustomSorter::new(move |a, b| {
-        let Some((role, direction)) = options.get().role else {
-            return gtk::Ordering::Equal;
-        };
-        let order = role.compare(as_item(a), as_item(b));
-        directed(order, direction).into()
+            let column_order = column_sorter.compare(a, b);
+            if column_order != gtk::Ordering::Equal {
+                return column_order;
+            }
+        }
+        let name_order = sorting::compare_names(item_a.sort_name(), item_b.sort_name());
+        directed(name_order, direction).into()
     })
 }
 
@@ -147,14 +177,6 @@ fn directed(order: Ordering, direction: SortDirection) -> Ordering {
     }
 }
 
-/// Breaks ties by name, always ascending.
-pub(super) fn names_ascending() -> gtk::CustomSorter {
-    gtk::CustomSorter::new(|a, b| {
-        let order = sorting::compare_names(as_item(a).sort_name(), as_item(b).sort_name());
-        order.into()
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,21 +188,44 @@ mod tests {
     /// parity: VIEW-074
     #[gtk::test]
     fn a_folder_shortcut_sorts_among_the_files() {
-        let options: SharedOptions = Rc::default();
-        let sorter = folders_first(&options);
+        let options = SortOptions::default();
         let folder = FileItem::new(crate::test_support::folder_entry("Reports"));
         let mut link = crate::test_support::folder_entry("Projects - Shortcut");
         link.is_symlink = true;
         let shortcut = FileItem::new(link);
         let file = FileItem::new(file_entry("agenda.txt"));
 
-        let order = |a: &FileItem, b: &FileItem| gtk::prelude::SorterExt::compare(&sorter, a, b);
-        assert_eq!(order(&folder, &shortcut), gtk::Ordering::Smaller);
+        assert_eq!(compare_folders(&folder, &shortcut, &options), Ordering::Less);
         assert_eq!(
-            order(&shortcut, &file),
-            gtk::Ordering::Equal,
+            compare_folders(&shortcut, &file, &options),
+            Ordering::Equal,
             "sorted with the files by name"
         );
+    }
+
+    #[gtk::test]
+    fn a_folder_shortcut_sorts_with_folders_when_enabled() {
+        let options = SortOptions {
+            folder_shortcuts_with_folders: true,
+            ..SortOptions::default()
+        };
+        let folder = FileItem::new(crate::test_support::folder_entry("Reports"));
+        let mut link = crate::test_support::folder_entry("Projects - Shortcut");
+        link.is_symlink = true;
+        let shortcut = FileItem::new(link);
+        let file = FileItem::new(file_entry("agenda.txt"));
+
+        assert_eq!(compare_folders(&folder, &shortcut, &options), Ordering::Equal);
+        assert_eq!(compare_folders(&shortcut, &file, &options), Ordering::Less);
+        assert_eq!(compare_folders(&folder, &file, &options), Ordering::Less);
+
+        let mixed = SortOptions {
+            folders_first: false,
+            folder_shortcuts_with_folders: true,
+            ..SortOptions::default()
+        };
+        assert_eq!(compare_folders(&folder, &shortcut, &mixed), Ordering::Equal);
+        assert_eq!(compare_folders(&shortcut, &file, &mixed), Ordering::Equal);
     }
 
     /// Sizes sort by value; folders never measured and files of unknown
@@ -199,6 +244,64 @@ mod tests {
         assert_eq!(
             compare_column(SortColumn::Size, &folder, &unknown),
             Ordering::Equal
+        );
+    }
+
+    /// Sorting descending places files before folders and reverses name
+    /// tie-breaks, matching Windows 11 File Explorer.
+    #[gtk::test]
+    fn descending_sort_places_files_before_folders_and_reverses_ties() {
+        let options: SharedOptions = Rc::default();
+        let equal_column = gtk::CustomSorter::new(|_, _| gtk::Ordering::Equal).upcast();
+        let sorter = item_sorter(&options, equal_column);
+        let folder = FileItem::new(crate::test_support::folder_entry("Alpha"));
+        let file = FileItem::new(file_entry("alpha.txt"));
+        let other_file = FileItem::new(file_entry("beta.txt"));
+
+        assert_eq!(
+            gtk::prelude::SorterExt::compare(&sorter, &folder, &file),
+            gtk::Ordering::Smaller
+        );
+        assert_eq!(
+            gtk::prelude::SorterExt::compare(&sorter, &file, &other_file),
+            gtk::Ordering::Smaller
+        );
+
+        options.set(SortOptions {
+            column_direction: SortDirection::Descending,
+            ..SortOptions::default()
+        });
+        assert_eq!(
+            gtk::prelude::SorterExt::compare(&sorter, &folder, &file),
+            gtk::Ordering::Larger,
+            "files sort before folders when descending"
+        );
+        assert_eq!(
+            gtk::prelude::SorterExt::compare(&sorter, &file, &other_file),
+            gtk::Ordering::Larger,
+            "name tie-break reverses when descending"
+        );
+
+        options.set(SortOptions {
+            column_direction: SortDirection::Ascending,
+            role: Some((SortRole::Created, SortDirection::Descending)),
+            ..SortOptions::default()
+        });
+        assert_eq!(
+            gtk::prelude::SorterExt::compare(&sorter, &folder, &file),
+            gtk::Ordering::Larger,
+            "descending sort role also places files before folders"
+        );
+
+        options.set(SortOptions {
+            folders_first: false,
+            column_direction: SortDirection::Descending,
+            ..SortOptions::default()
+        });
+        assert_eq!(
+            gtk::prelude::SorterExt::compare(&sorter, &folder, &file),
+            gtk::Ordering::Larger,
+            "turning Folders first off compares alpha.txt vs Alpha by descending name"
         );
     }
 }

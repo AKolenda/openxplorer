@@ -24,6 +24,8 @@ pub struct EntryMeta {
     pub permissions: Option<u32>,
     /// Where a symbolic link points.
     pub link_target: Option<String>,
+    /// 最近使用列表（`recent:`）或最近访问位置记录的使用时间，Unix 时间戳秒数；其他项目为 `None`。
+    pub recent_used: Option<i64>,
     /// For a row of Recently used files (`recent:`), the file it stands
     /// for: `GVfs` names it only in `standard::target-uri`, as the row's own
     /// name is a hash of it. Kept only when it normalises to a real
@@ -69,6 +71,10 @@ impl EntryMeta {
                 .then(|| info.symlink_target())
                 .flatten()
                 .map(|target| target.display().to_string()),
+            // GIO 在 `recent::modified` 中用有符号 64 位整数保存最近使用时间，而非 `time::*` 的 uint64。
+            recent_used: info
+                .has_attribute("recent::modified")
+                .then(|| info.attribute_int64("recent::modified")),
             recent_target: None,
             trash_file: None,
             web_target: None,
@@ -116,11 +122,13 @@ mod tests {
     fn listed_properties_are_read_and_permissions_written_as_ls_does() {
         let info = gio::FileInfo::new();
         info.set_attribute_uint64("time::created", 100);
+        info.set_attribute_int64("recent::modified", 1_700_000_000);
         info.set_attribute_string("owner::user", "ada");
         info.set_attribute_uint32("unix::mode", 0o100_754);
         let meta = EntryMeta::from_info(&info);
         assert_eq!(meta.created, Some(100));
         assert_eq!(meta.accessed, None);
+        assert_eq!(meta.recent_used, Some(1_700_000_000));
         assert_eq!(meta.owner.as_deref(), Some("ada"));
         assert_eq!(meta.permissions, Some(0o754));
         assert_eq!(meta.permissions_text(), "rwxr-xr--");

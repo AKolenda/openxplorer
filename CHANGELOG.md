@@ -1,3 +1,36 @@
+# 2.1.2 — 2026-12-11
+
+Opening, switching and closing tabs is faster: Details builds rows with less work, and recently used tabs keep their rows built so switching back is much faster. The Details and Preview panes can be widened or narrowed by dragging their left edge. In Flatpak, deleting a local file moves it to the Recycle Bin when the Trash portal refuses it and Trash storage is available, and Home's Recent files and Recent locations sort by time used descending by default. Settings adds options to sort folder shortcuts with folders and to omit the " - Shortcut" suffix on new shortcuts, and the Simplified Chinese translation is complete.
+
+## What's Changed
+* perf(details): Build Details rows with less work, so tabs open and switch faster by @AKolenda in https://github.com/AKolenda/openxplorer/pull/544
+* fix(flatpak): Move files to the Recycle Bin when the Trash portal refuses them by @AKolenda in https://github.com/AKolenda/openxplorer/pull/546
+* feat(details-pane): Drag the pane's left edge to make the details and Preview panes wider by @AKolenda in https://github.com/AKolenda/openxplorer/pull/547
+* perf(tabs): Keep each tab's rows built, so switching and closing tabs is instant by @AKolenda in https://github.com/AKolenda/openxplorer/pull/549
+* chore(deps): bump next from 16.4.6 to 16.5.0 by @dependabot[bot] in https://github.com/AKolenda/openxplorer/pull/494
+* chore(deps-dev): bump @types/node from 26.6.10 to 26.6.11 by @dependabot[bot] in https://github.com/AKolenda/openxplorer/pull/495
+* feat(i18n): Complete Simplified Chinese translation and wire remaining hardcoded UI strings by @clansty in https://github.com/AKolenda/openxplorer/pull/554
+* chore(deps-dev): bump wrangler from 4.168.0 to 4.171.1 by @dependabot[bot] in https://github.com/AKolenda/openxplorer/pull/496
+* fix(recent): Sort Recent files and Recent locations by time used descending by default by @clansty in https://github.com/AKolenda/openxplorer/pull/557
+* feat(sorting): Add a setting to sort folder shortcuts with folders by @clansty in https://github.com/AKolenda/openxplorer/pull/552
+* feat(shortcuts): Add a setting to omit the " - Shortcut" suffix on new shortcuts by @clansty in https://github.com/AKolenda/openxplorer/pull/551
+
+## Packages
+Download them from the assets below.
+
+| Package | For |
+| --- | --- |
+| `openxplorer_2.1.2_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.1.2-1.fc*.x86_64.rpm` | Fedora |
+| `openxplorer-2.1.2-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.1.2-1-x86_64.pkg.tar.zst` | Arch Linux |
+| `io.winspace.Development.flatpak` | Any distribution with Flatpak |
+| `OpenXplorer-2.1.2-x86_64.AppImage` | x86-64 distributions as new as Ubuntu 24.04 or Debian 13 |
+| `openxplorer-2.1.2-source.zip` | Corresponding source (AGPL-3.0-only) |
+| `SHA256SUMS` | Checksums of every file above |
+
+**Full Changelog**: https://github.com/AKolenda/openxplorer/compare/v2.1.1...v2.1.2
+
 # 2.1.1 — 2026-12-09
 
 JSON the app reads, such as the update server's answer, can no longer crash it by nesting too deeply. serde_json, the library that reads it, is updated to 1.0.157 for three security advisories (RUSTSEC-2026-0649, -0650 and -0659).

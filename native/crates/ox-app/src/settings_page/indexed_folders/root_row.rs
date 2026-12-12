@@ -155,10 +155,11 @@ fn origin_tag(glyph: Icon, name: &str) -> gtk::Box {
 fn status_chip(root: &IndexRoot) -> gtk::Label {
     let status = root.status;
     let tone = ChipTone::of(status);
-    let only_unreadable = root
-        .error
-        .as_deref()
-        .is_some_and(|error| error.starts_with(ox_core::search::UNREADABLE_PREFIX));
+    // 兼容已翻译与未翻译的错误前缀
+    let only_unreadable = root.error.as_deref().is_some_and(|error| {
+        error.starts_with(ox_core::i18n::gettext_static(ox_core::search::UNREADABLE_PREFIX))
+            || error.starts_with(ox_core::search::UNREADABLE_PREFIX)
+    });
     let text = if status == RootStatus::Incomplete && root.uri.starts_with("file:") && only_unreadable {
         ox_core::i18n::gettext("Indexed, some folders could not be read")
     } else {

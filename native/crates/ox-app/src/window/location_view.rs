@@ -357,7 +357,8 @@ fn tab_view(
     let is_search = tab.history.current_search().is_some();
     let mut tooltip = locations.display_location(uri);
     if locations.is_network_location(uri) {
-        tooltip.push_str(" · Network location");
+        tooltip.push_str(" · ");
+        tooltip.push_str(ox_core::i18n::gettext_static("Network location"));
     }
     TabView {
         id: tab.id,

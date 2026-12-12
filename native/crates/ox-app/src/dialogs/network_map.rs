@@ -243,7 +243,11 @@ pub(crate) fn network_location_dialog(
     let dialog = Dialog::with_title_bar(parent, &title, ox_core::i18n::gettext_static(MESSAGE));
     let fields = ServerFields::add_to(&dialog);
     fields.choose(Protocol::WebDavs);
-    let label = address_field(&dialog, "Display name (optional)", "Projects (Z:)");
+    let label = address_field(
+        &dialog,
+        ox_core::i18n::gettext_static("Display name (optional)"),
+        "Projects (Z:)",
+    );
     let save = dialog.add_check_button(
         &ox_core::i18n::gettext("Save in the sidebar · reconnect when opened"),
         true,
@@ -353,10 +357,14 @@ impl ServerFields {
         let labels = Protocol::ALL.map(Protocol::label);
         let protocol = gtk::DropDown::from_strings(&labels);
         dialog.add_labelled(ox_core::i18n::gettext_static("Type"), &protocol);
-        let folder = address_field(dialog, "Folder", Protocol::Smb.placeholder());
-        let port = address_field(dialog, "Port (optional)", "");
+        let folder = address_field(
+            dialog,
+            ox_core::i18n::gettext_static("Folder"),
+            Protocol::Smb.placeholder(),
+        );
+        let port = address_field(dialog, ox_core::i18n::gettext_static("Port (optional)"), "");
         port.set_input_purpose(gtk::InputPurpose::Digits);
-        let user = address_field(dialog, "User name (optional)", "");
+        let user = address_field(dialog, ox_core::i18n::gettext_static("User name (optional)"), "");
         let fields = Self {
             protocol,
             folder,

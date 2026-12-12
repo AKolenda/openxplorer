@@ -289,10 +289,10 @@ impl ChooserRequest {
         }
         match &self.mode {
             ChooserMode::Open { directory: true, .. } | ChooserMode::SaveFiles { .. } => {
-                "Select Folder".to_owned()
+                crate::i18n::gettext("Select Folder")
             }
-            ChooserMode::Open { .. } => "Open".to_owned(),
-            ChooserMode::Save { .. } => "Save As".to_owned(),
+            ChooserMode::Open { .. } => crate::i18n::gettext("Open"),
+            ChooserMode::Save { .. } => crate::i18n::gettext("Save As"),
         }
     }
 
@@ -310,9 +310,9 @@ impl ChooserRequest {
             return label.replace('_', "");
         }
         match &self.mode {
-            ChooserMode::Open { directory: true, .. } => "Select folder".to_owned(),
-            ChooserMode::Open { .. } => "Open".to_owned(),
-            ChooserMode::Save { .. } | ChooserMode::SaveFiles { .. } => "Save".to_owned(),
+            ChooserMode::Open { directory: true, .. } => crate::i18n::gettext("Select folder"),
+            ChooserMode::Open { .. } => crate::i18n::gettext("Open"),
+            ChooserMode::Save { .. } | ChooserMode::SaveFiles { .. } => crate::i18n::gettext("Save"),
         }
     }
 

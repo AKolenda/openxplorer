@@ -1,6 +1,6 @@
 {
   "name": "@openxplorer/web",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "private": true,
   "license": "AGPL-3.0-only",
   "scripts": {
@@ -9,12 +9,12 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "next": "16.4.6",
+    "next": "16.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@types/node": "26.6.10",
+    "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "typescript": "7.0.2"

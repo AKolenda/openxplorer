@@ -370,7 +370,7 @@ impl Inner {
             let saved = gio::spawn_blocking(move || credentials.persist(&uri, &credential, generation)).await;
             let is_saved = matches!(saved, Ok(Ok(())));
             if let Some(prompter) = prompter.upgrade().filter(|_| !is_saved) {
-                prompter.show_notice(KEYRING_SAVE_NOTICE);
+                prompter.show_notice(crate::i18n::gettext_static(KEYRING_SAVE_NOTICE));
             }
         });
     }

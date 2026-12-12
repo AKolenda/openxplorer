@@ -491,6 +491,8 @@ impl BrowserWindow {
         // its choice. Both panes, as a split tab in the background comes
         // back with its other pane as it left it.
         for pane in self.folder_panes() {
+            pane.model()
+                .set_folder_shortcuts_with_folders(preferences.sort_folder_shortcuts_with_folders);
             if !pane.shows_gallery() {
                 pane.model()
                     .set_folders_first(self.lists_folders_first(pane.chosen_folders_first()));

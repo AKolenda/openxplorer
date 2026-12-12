@@ -229,7 +229,7 @@ fn status_card(page: &SettingsPage) -> StatusCard {
     ));
     let status = StatusText {
         glyph: Icon::Search,
-        title: "Instant search",
+        title: ox_core::i18n::gettext_static("Instant search"),
         text: ox_core::i18n::gettext_static(NOTHING_INDEXED),
         notice: None,
     };

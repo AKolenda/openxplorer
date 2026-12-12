@@ -26,8 +26,14 @@ const SOURCE_INTRO: &str = crate::i18n::message_id(
 
 /// The layouts the form offers, with their labels.
 const LAYOUTS: [(SnapshotLayout, &str); 2] = [
-    (SnapshotLayout::Direct, "snapshot-name / relative path"),
-    (SnapshotLayout::Snapper, "snapshot-id / snapshot / relative path"),
+    (
+        SnapshotLayout::Direct,
+        crate::i18n::message_id("snapshot-name / relative path"),
+    ),
+    (
+        SnapshotLayout::Snapper,
+        crate::i18n::message_id("snapshot-id / snapshot / relative path"),
+    ),
 ];
 
 /// What the form's buttons do once they are pressed.
@@ -99,7 +105,10 @@ pub(super) fn fill_source_form(
         &ox_core::i18n::gettext("Snapshot collection folder"),
         &suggested_collection(&shown_live),
     );
-    let labels: Vec<&str> = LAYOUTS.iter().map(|(_, label)| *label).collect();
+    let labels: Vec<&str> = LAYOUTS
+        .iter()
+        .map(|(_, label)| ox_core::i18n::gettext_static(label))
+        .collect();
     let layout = gtk::DropDown::from_strings(&labels);
     layout.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::gettext(
         "Snapshot layout",
