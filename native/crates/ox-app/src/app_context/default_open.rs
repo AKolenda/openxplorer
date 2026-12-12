@@ -120,7 +120,8 @@ pub(crate) fn add_to_desktop_history(uri: &str, content_type: &str) {
 /// chooser without choosing one.
 async fn launch(prepared: &PreparedOpen, window: &gtk::Window) -> Result<bool, String> {
     let file = match &prepared.target {
-        OpenTarget::LocalPath(path) => gio::File::for_path(path),
+        // The default VFS can translate a GVfs FUSE path back to smb://.
+        OpenTarget::LocalPath(path) => gio::Vfs::local().file_for_path(path),
         OpenTarget::Uri(uri) => gio::File::for_uri(uri),
     };
     match &prepared.launcher {

@@ -45,6 +45,8 @@ APPRUN_TEMPLATE = REPOSITORY / 'native' / 'packaging' / 'appimage' / 'AppRun.in'
 # image, from the pinned release's source (THIRD_PARTY_NOTICES.md).
 RUNTIME_LICENCE = REPOSITORY / 'native' / 'packaging' / 'appimage' / 'type2-runtime-LICENSE'
 CARGO_PROGRAM = 'openxplorer-native'
+RELEASE_REPOSITORY = 'AKolenda/openxplorer'
+RELEASE_HOMEPAGE = f'https://github.com/{RELEASE_REPOSITORY}'
 
 # Where the downloaded tools are kept between builds.
 TOOL_CACHE = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / \
@@ -118,8 +120,12 @@ class AppImageBuild:
 
 def image_name(channel: Channel, version: str, architecture: str) -> str:
     """Return the AppImage's file name."""
-    product = 'OpenXplorer' if channel is Channel.STABLE else 'OpenXplorer-Native'
-    return f'{product}-{version}-{architecture}.AppImage'
+    return f'{image_product(channel)}-{version}-{architecture}.AppImage'
+
+
+def image_product(channel: Channel) -> str:
+    """Return the product name used in AppImage asset names."""
+    return 'OpenXplorer' if channel is Channel.STABLE else 'OpenXplorer-Native'
 
 
 def build_program(channel: Channel) -> Path:
@@ -205,7 +211,7 @@ def bundle_libraries(appdir: Path, channel: Channel, apprun: Path, linuxdeploy: 
     subprocess.run(command, check=True, env=tool_environment(), stdout=sys.stderr)
 
 
-def write_launcher_entry(appdir: Path, channel: Channel) -> None:
+def write_launcher_entry(appdir: Path, channel: Channel, version: str, architecture: str) -> None:
     """Replace linuxdeploy's link to the desktop entry at the top of the AppDir with a copy without TryExec.
 
     Tools that add an AppImage to the app menu copy this entry and point
@@ -216,6 +222,14 @@ def write_launcher_entry(appdir: Path, channel: Channel) -> None:
     name = f'{channel.app_id}.desktop'
     installed = package_data.installed_paths(channel, Layout.APPIMAGE).share / 'applications' / name
     lines = (appdir / installed.relative_to('/')).read_text(encoding='utf-8').splitlines()
+    metadata = [f'X-AppImage-Homepage={RELEASE_HOMEPAGE}',
+                f'X-AppImage-Name={image_product(channel)}',
+                f'X-AppImage-Version={version}',
+                f'X-AppImage-Arch={architecture}']
+    if channel is Channel.STABLE:
+        metadata.append(f'X-AppImage-UpdateURL={RELEASE_HOMEPAGE}')
+    first_key = lines.index('[Desktop Entry]') + 1
+    lines[first_key:first_key] = metadata
     entry = appdir / name
     entry.unlink(missing_ok=True)
     entry.write_text(''.join(f'{line}\n' for line in lines if not line.startswith('TryExec=')),
@@ -296,11 +310,26 @@ def needed_libraries(program: Path) -> list[str]:
             if '(NEEDED)' in line]
 
 
-def pack(appdir: Path, output: Path, tools: dict[str, Path]) -> None:
-    """Pack the AppDir into the image at output."""
-    command = [str(tools['appimagetool-x86_64.AppImage']), '--no-appstream',
-               '--runtime-file', str(tools['runtime-x86_64']), str(appdir), str(output)]
-    subprocess.run(command, check=True, env=tool_environment(), stdout=sys.stderr)
+def pack(appdir: Path, output: Path, tools: dict[str, Path], update_info: str | None) -> None:
+    """Pack the AppDir and, for a stable image, generate its zsync sidecar."""
+    command = [str(tools['appimagetool-x86_64.AppImage'].resolve()), '--no-appstream',
+               '--runtime-file', str(tools['runtime-x86_64'].resolve())]
+    if update_info is not None:
+        command += ['--updateinformation', update_info]
+    # zsyncmake writes in its working directory, even with an absolute input path.
+    environment = tool_environment()
+    environment.pop('VERSION', None)  # appimagetool would override the desktop entry's version.
+    subprocess.run([*command, str(appdir.resolve()), output.name], cwd=output.parent, check=True,
+                   env=environment, stdout=sys.stderr)
+    if update_info is not None:
+        sidecar = output.with_suffix('.AppImage.zsync')
+        if not sidecar.is_file() or not sidecar.stat().st_size:
+            raise BuildError(f'appimagetool did not generate {sidecar.name}.')
+        runtime = os.environ.copy()
+        runtime.pop('APPIMAGE_EXTRACT_AND_RUN', None)
+        embedded = subprocess.check_output([str(output), '--appimage-updateinfo'], text=True, env=runtime)
+        if embedded.strip() != update_info:
+            raise BuildError(f'{output.name} did not embed the expected update information.')
 
 
 def check_image_starts(image: Path) -> None:
@@ -313,15 +342,20 @@ def check_image_starts(image: Path) -> None:
 
 def build(request: AppImageBuild) -> Path:
     """Build the AppImage and return its path."""
-    if platform.machine() != 'x86_64':
+    architecture = platform.machine()
+    if architecture != 'x86_64':
         raise BuildError('The pinned AppImage tools are for x86_64 only.')
     version = cargo_version()
     program = request.program or build_program(request.channel)
     tools = fetch_tools()
     request.output_directory.mkdir(parents=True, exist_ok=True)
-    output = request.output_directory.resolve() / image_name(request.channel, version,
-                                                           platform.machine())
-    with tempfile.TemporaryDirectory(prefix='openxplorer-appimage-') as temporary:
+    output = request.output_directory.resolve() / image_name(request.channel, version, architecture)
+    update_info = None
+    if request.channel is Channel.STABLE:
+        owner, repository = RELEASE_REPOSITORY.split('/')
+        pattern = image_name(request.channel, '*', architecture)
+        update_info = f'gh-releases-zsync|{owner}|{repository}|latest|{pattern}.zsync'
+    with tempfile.TemporaryDirectory(prefix='.openxplorer-appimage-', dir=output.parent) as temporary:
         work = Path(temporary)
         appdir = work / 'AppDir'
         package_data.install(InstallRequest(request.channel, Layout.APPIMAGE, program, appdir),
@@ -329,20 +363,25 @@ def build(request: AppImageBuild) -> Path:
         install_gtk_schemas(appdir)
         apprun = install_apprun(request.channel, work)
         bundle_libraries(appdir, request.channel, apprun, tools['linuxdeploy-x86_64.AppImage'])
-        write_launcher_entry(appdir, request.channel)
+        write_launcher_entry(appdir, request.channel, version, architecture)
         write_library_sources(appdir, request.channel)
         verify_appdir(appdir, request.channel, version)
-        output.unlink(missing_ok=True)
-        pack(appdir, output, tools)
-    check_image_starts(output)
+        packed = work / output.name
+        pack(appdir, packed, tools, update_info)
+        check_image_starts(packed)
+        packed.replace(output)
+        if update_info is not None:
+            packed.with_suffix('.AppImage.zsync').replace(output.with_suffix('.AppImage.zsync'))
     return output
 
 
-def missing_tools() -> list[str]:
+def missing_tools(channel: Channel) -> list[str]:
     """Return the build tools that are not on PATH."""
     # appimagetool runs file on the AppDir's programs.
     tools = ('cargo', 'rustc', 'glib-compile-schemas', 'readelf', 'dpkg', 'dpkg-query', 'file',
              'desktop-file-validate', 'appstreamcli')
+    if channel is Channel.STABLE:
+        tools += ('zsyncmake',)
     return [tool for tool in tools if shutil.which(tool) is None]
 
 
@@ -363,15 +402,15 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     """Build the AppImage, print its path and return the exit status."""
     arguments = parse_arguments(argv)
-    missing = missing_tools()
+    channel = Channel(arguments.app_id)
+    missing = missing_tools(channel)
     if missing:
         print(f'Building the AppImage needs {", ".join(missing)}. Build it on Ubuntu 24.04: '
-              'sudo apt install libgtk-4-dev desktop-file-utils appstream, and Rust from '
+              'sudo apt install libgtk-4-dev desktop-file-utils appstream zsync, and Rust from '
               'rustup.rs.',
               file=sys.stderr)
         return 2
-    request = AppImageBuild(Channel(arguments.app_id), arguments.program,
-                            arguments.output_directory)
+    request = AppImageBuild(channel, arguments.program, arguments.output_directory)
     try:
         print(build(request))
     except (BuildError, OSError, RuntimeError, subprocess.CalledProcessError,

@@ -499,7 +499,8 @@ impl LaunchTarget {
     /// The target as a GIO file.
     pub(crate) fn to_file(&self) -> gio::File {
         match self {
-            Self::Path(path) => gio::File::for_path(path),
+            // The default VFS can translate a GVfs FUSE path back to smb://.
+            Self::Path(path) => gio::Vfs::local().file_for_path(path),
             Self::Uri(uri) => gio::File::for_uri(uri),
         }
     }
