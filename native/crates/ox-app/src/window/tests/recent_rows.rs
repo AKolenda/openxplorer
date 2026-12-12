@@ -661,11 +661,12 @@ fn several_recent_folders_open_in_view_order_when_the_first_is_slow() {
     fs::create_dir(fixture.path("Beta")).expect("a folder");
     let (alpha, beta) = (fixture.uri_of("Alpha"), fixture.uri_of("Beta"));
     let folder = gtk::gio::FileType::Directory;
-    let rows = vec![
-        recent_row("alpharow", "Alpha", "inode/directory", &alpha, folder),
-        recent_row("betarow", "Beta", "inode/directory", &beta, folder),
-    ];
-    list_recent_rows(&test, rows);
+    // Recent sorts newest first. Keep the slow folder first without relying on a name tie-break.
+    let mut first = recent_row("alpharow", "Alpha", "inode/directory", &alpha, folder);
+    first.meta.recent_used = Some(2_000_000_000);
+    let mut second = recent_row("betarow", "Beta", "inode/directory", &beta, folder);
+    second.meta.recent_used = Some(1_000_000_000);
+    list_recent_rows(&test, vec![first, second]);
     select_names(&test, &["Alpha", "Beta"]);
     let slow = held::hold(&held::lookup_key(&alpha));
 

@@ -1,3 +1,36 @@
+# 2.1.3 — 2026-12-11
+
+With Folders first enabled, descending sorts now put files before folders, as in Windows 11. Folder highlighting keeps working after you use the Back button on your mouse. You can create files on SMB shares again, and media players receive a local path when one is available. This PC no longer lists the same kernel-mounted SMB share under both Devices and drives and Network locations. Two new options in Settings let you duplicate a tab by middle-clicking the new tab button or return to your previous folder when disconnecting a drive. Both are off by default and in Pure Windows mode.
+
+Starting with this release, compatible AppImage managers can use the embedded update feed and matching .zsync file to download only the parts that change in future releases. GitHub build attestations are available for the release assets.
+
+## What's Changed
+* fix(sorting): Put files before folders when sorting descending, like Windows 11 by @AKolenda in https://github.com/AKolenda/openxplorer/pull/559
+* fix(navigation): Keep folder hover working after pressing mouse Back by @AKolenda in https://github.com/AKolenda/openxplorer/pull/561
+* fix(new): Create new files on SMB shares again by @AKolenda in https://github.com/AKolenda/openxplorer/pull/560
+* ci(release): Attest the release assets by @lordra9-svg in https://github.com/AKolenda/openxplorer/pull/550
+* feat(tabs): Duplicate the active tab when middle-clicking the new-tab button by @clansty in https://github.com/AKolenda/openxplorer/pull/553
+* feat(mounting): Add setting to return to the previous folder when disconnecting a mount by @clansty in https://github.com/AKolenda/openxplorer/pull/555
+* fix(places): Deduplicate kernel fstab network mounts under This PC and show capacity bars on connected network rows by @clansty in https://github.com/AKolenda/openxplorer/pull/556
+* fix(appimage): Publish delta updates and preserve local paths for shared files by @AKolenda in https://github.com/AKolenda/openxplorer/pull/565
+
+## Packages
+Choose a package from the release assets below. Availability varies by distribution.
+
+| Package | For |
+| --- | --- |
+| `openxplorer_2.1.3_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.1.3-1.fc*.x86_64.rpm` | Fedora |
+| `openxplorer-2.1.3-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.1.3-1-x86_64.pkg.tar.zst` | Arch Linux |
+| `io.winspace.Development.flatpak` | Any distribution with Flatpak |
+| `OpenXplorer-2.1.3-x86_64.AppImage` | x86-64 distributions as new as Ubuntu 24.04 or Debian 13 |
+| `OpenXplorer-2.1.3-x86_64.AppImage.zsync` | Delta updates for compatible AppImage managers |
+| `openxplorer-2.1.3-source.zip` | Corresponding source (AGPL-3.0-only) |
+| `SHA256SUMS` | Checksums of every file above |
+
+**Full Changelog**: https://github.com/AKolenda/openxplorer/compare/v2.1.2...v2.1.3
+
 # 2.1.2 — 2026-12-11
 
 Opening, switching and closing tabs is faster: Details builds rows with less work, and recently used tabs keep their rows built so switching back is much faster. The Details and Preview panes can be widened or narrowed by dragging their left edge. In Flatpak, deleting a local file moves it to the Recycle Bin when the Trash portal refuses it and Trash storage is available, and Home's Recent files and Recent locations sort by time used descending by default. Settings adds options to sort folder shortcuts with folders and to omit the " - Shortcut" suffix on new shortcuts, and the Simplified Chinese translation is complete.

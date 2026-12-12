@@ -21,7 +21,7 @@
 %global debug_package %{nil}
 
 Name:           %{package_name}
-Version:        2.1.2
+Version:        2.1.3
 Release:        1%{?dist}
 Summary:        %{summary_text}
 # The program is AGPL-3.0-only; the Rust crates compiled into it are MIT,
@@ -158,6 +158,11 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 %endif
 
 %changelog
+* Fri Dec 11 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.3-1
+- Restore file creation on SMB shares, preserve local paths for media
+  players, fix network drive listings, descending sort and Back navigation.
+- Add optional tab and disconnect settings and AppImage delta updates.
+
 * Fri Dec 11 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.2-1
 - OpenXplorer 2.1.2: faster Details rows and tab switching, resizable
   Details and Preview panes, local Flatpak Recycle Bin fallback, Recent sorted
