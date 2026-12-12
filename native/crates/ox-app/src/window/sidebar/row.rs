@@ -115,8 +115,15 @@ pub(super) struct RowLook {
 /// much is free.
 fn name_and_capacity(entry: &SidebarEntry, with_capacity: bool) -> gtk::Widget {
     let name = name_label(&entry.label);
+    // 已连接的网络共享与 fstab 挂载在有容量信息时同样显示容量条，GIO 无法测出空间时会静默跳过。
     let uri = match &entry.menu {
         Some(PlaceMenu::Drive { uri, .. }) if with_capacity => uri,
+        Some(PlaceMenu::Network(location))
+            if with_capacity
+                && (location.is_connected || location.kind == ox_core::places::NetworkKind::Mount) =>
+        {
+            &location.uri
+        }
         _ => return name.upcast(),
     };
     let texts = gtk::Box::builder()
@@ -163,7 +170,12 @@ fn row_content(entry: &SidebarEntry, look: RowLook, collapsed: bool) -> gtk::Box
         pin.add_css_class("pin");
         content.append(&pin);
     }
-    if let Some(eject) = &entry.eject {
+    // Network controls follow “Show more items in the navigation pane”.
+    if let Some(eject) = entry
+        .eject
+        .as_ref()
+        .filter(|_| look.capacity_bars || !matches!(entry.menu, Some(PlaceMenu::Network(_))))
+    {
         content.append(&eject_button(eject));
     }
     content

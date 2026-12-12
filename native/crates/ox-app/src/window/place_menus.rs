@@ -481,7 +481,8 @@ fn network_entries(location: &NetworkLocation, facts: PlaceFacts) -> Vec<MenuEnt
     }
     // SFTP, FTP, WebDAV and NFS keep no OpenXplorer credentials to forget:
     // their connection is ended as a mount, as Dolphin and Files do.
-    if is_remote && location.is_connected {
+    // 内核挂载的 fstab 网络共享同样由会话卸载，仅在卷监视器允许卸载时提供断开。
+    if (is_remote && location.is_connected) || (location.kind == NetworkKind::Mount && facts.can_unmount) {
         entries.push(item(
             ox_core::i18n::gettext_static("Disconnect"),
             Icon::ArrowEject,
@@ -599,6 +600,10 @@ fn recent_locations_entries() -> Vec<MenuEntry> {
 
 /// What a place's menu shows besides the place itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one independent fact about the place"
+)]
 pub(in crate::window) struct PlaceFacts {
     /// Whether the place is cached for search; `None` where it cannot be.
     pub caching: Option<Caching>,
@@ -612,6 +617,8 @@ pub(in crate::window) struct PlaceFacts {
     /// A drive's menu offers the app's own Analyze disk usage… (Settings'
     /// "Show Analyze disk usage in menus", with the app's own commands).
     pub disk_usage: bool,
+    /// 内核挂载的 fstab 网络共享是否允许卸载（卷监视器报告 `can_unmount`）。
+    pub can_unmount: bool,
 }
 
 impl Default for PlaceFacts {
@@ -623,6 +630,7 @@ impl Default for PlaceFacts {
             pinned: false,
             own_commands: true,
             disk_usage: false,
+            can_unmount: false,
         }
     }
 }
@@ -933,6 +941,17 @@ impl BrowserWindow {
             );
         }
     }
+
+    /// 检查 `target_uri` 在卷监视器中是否允许卸载，决定 fstab 挂载右键菜单是否显示“断开”。
+    fn can_unmount_mount(&self, target_uri: &str) -> bool {
+        self.imp().volumes.borrow().iter().any(|row| {
+            matches!(
+                &row.state,
+                crate::volumes::VolumeState::Mounted { uri, controls }
+                    if controls.can_unmount && ox_core::location::same_location(uri, target_uri)
+            )
+        })
+    }
 }
 
 /// The widget a card's menu is parented to: the folder pane the card is
@@ -976,11 +995,18 @@ pub(super) fn facts_in(menu: &PlaceMenu, widget: &impl IsA<gtk::Widget>) -> Plac
         (PlaceMenu::Drive { uri, .. }, Some(window)) => window.offers_disk_usage(uri),
         _ => false,
     };
+    let can_unmount = match (menu, window.as_ref()) {
+        (PlaceMenu::Network(location), Some(window)) if location.kind == NetworkKind::Mount => {
+            window.can_unmount_mount(&location.uri)
+        }
+        _ => false,
+    };
     PlaceFacts {
         caching: caching_in(menu, widget),
         pinned,
         own_commands: window.as_ref().is_none_or(BrowserWindow::own_menu_commands),
         disk_usage,
+        can_unmount,
     }
 }
 

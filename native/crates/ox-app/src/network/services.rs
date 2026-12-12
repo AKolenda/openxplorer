@@ -183,6 +183,10 @@ impl NetworkServices {
 /// Reads the kernel SMB mounts off the main thread. An unreadable mount
 /// table lists none, as an empty one would; the reason goes to the log.
 pub(crate) async fn read_stable_mounts() -> Vec<StableMount> {
+    // 测试环境不读取宿主机真实 /proc/self/mountinfo 中的 SMB 挂载，避免环境差异污染窗口测试；需要时由测试通过 replace_stable_mounts 注入。
+    if cfg!(test) {
+        return Vec::new();
+    }
     let read = gio::spawn_blocking(read_stable_smb_mounts).await;
     match read {
         Ok(Ok(mounts)) => mounts,

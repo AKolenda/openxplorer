@@ -487,6 +487,7 @@ impl Sidebar {
                 pinned: true,
                 own_commands: window.as_ref().is_none_or(BrowserWindow::own_menu_commands),
                 disk_usage: false,
+                can_unmount: false,
             };
             let editable = window.is_some_and(|window| is_own_pin(&window, uri));
             return Some(pin_menu(uri, facts, editable));
