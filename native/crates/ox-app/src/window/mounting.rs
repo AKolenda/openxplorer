@@ -58,6 +58,25 @@ pub(super) fn is_inside(uri: &str, root: &str) -> bool {
     file.equal(&root) || file.has_prefix(&root)
 }
 
+/// 确定卸载 `root` 时受影响标签页应返回的目录：优先沿历史向前寻找进入挂载前的首个位置，
+/// 找不到（如标签页直接在挂载中打开）则按启动目录、主目录、此电脑的顺序回退，避免留在已失效的路径上。
+fn target_before_mount(tab: &super::session::Tab, root: &str, startup: &str, home: &str) -> String {
+    for index in (0..tab.history.position()).rev() {
+        if let Some((uri, _)) = tab.history.step(index) {
+            if !is_inside(uri, root) {
+                return uri.to_owned();
+            }
+        }
+    }
+    if !is_inside(startup, root) {
+        startup.to_owned()
+    } else if !is_inside(home, root) {
+        home.to_owned()
+    } else {
+        Page::ThisPc.uri().to_owned()
+    }
+}
+
 thread_local! {
     /// The roots of the drives the app is unmounting on purpose, to mount
     /// them again ([`unmount_on_purpose`]).
@@ -261,11 +280,14 @@ impl BrowserWindow {
     /// Stops reading the tabs on the drive, then removes it.
     fn run_removal(&self, uri: &str, removal: Removal) {
         let label = self.drive_label(uri);
-        let moved = self.move_tabs_home_from(uri);
         let mounts = crate::volume_monitor::mounts();
+        let activity = self.write_activity();
+        // A saved folder may be below the root that GIO will disconnect.
+        let root = ox_core::network::mount_to_remove(&mounts, uri, activity)
+            .map_or_else(|_| uri.to_owned(), |mount| mount.root().uri().to_string());
+        let moved = self.move_tabs_away_from(&root);
         let retry = Rc::new(Cell::new(false));
         let operation = self.removal_operation(&label, Rc::clone(&retry));
-        let activity = self.write_activity();
         let uri = uri.to_owned();
         let window = self.downgrade();
         glib::spawn_future_local(async move {
@@ -273,7 +295,7 @@ impl BrowserWindow {
                 .perform(&mounts, &uri, operation.upcast_ref(), activity)
                 .await;
             if let Some(window) = window.upgrade() {
-                window.finish_removal(&uri, &label, removal, removed, &moved);
+                window.finish_removal(&root, &label, removal, removed, &moved);
                 // Try Again in the box about a drive still in use.
                 if retry.get() {
                     window.run_removal(&uri, removal);
@@ -287,7 +309,7 @@ impl BrowserWindow {
     /// went back onto the drive meanwhile shows This PC. When the drive
     /// could not be removed, the tabs `moved` to Home go back to where
     /// they were, as Windows leaves its windows on a drive still in use.
-    fn finish_removal(
+    pub(super) fn finish_removal(
         &self,
         uri: &str,
         label: &str,
@@ -304,15 +326,41 @@ impl BrowserWindow {
         }
         let was_inside = self.current_uri().is_some_and(|current| is_inside(&current, uri));
         self.mark_stale_inside(uri);
-        match removal {
-            Removal::Disconnect => {
+        let return_previous = self
+            .context()
+            .settings_data()
+            .preferences
+            .return_before_mount_on_unmount;
+        if return_previous {
+            if matches!(removal, Removal::Disconnect) {
                 self.forget_mapped_drives_inside(uri);
-                self.navigate_or_report(Page::Network.uri());
             }
-            Removal::Eject | Removal::SafelyRemove if was_inside => {
-                self.navigate_or_report(Page::ThisPc.uri());
+            // 开启“返回进入挂载前的位置”时，仅在异步卸载期间用户又回到挂载内才再次退出，
+            // 且不再强行跳转到 Network 或 This PC，以免打断原本不在该挂载中的页面。
+            if was_inside {
+                let startup = crate::application::state::startup_location(self.context());
+                let home = file_uri(&glib::home_dir());
+                let target = self
+                    .imp()
+                    .session
+                    .borrow()
+                    .active()
+                    .map(|tab| target_before_mount(tab, uri, &startup, &home));
+                if let Some(target) = target {
+                    self.navigate_or_report(&target);
+                }
             }
-            Removal::Eject | Removal::SafelyRemove => {}
+        } else {
+            match removal {
+                Removal::Disconnect => {
+                    self.forget_mapped_drives_inside(uri);
+                    self.navigate_or_report(Page::Network.uri());
+                }
+                Removal::Eject | Removal::SafelyRemove if was_inside => {
+                    self.navigate_or_report(Page::ThisPc.uri());
+                }
+                Removal::Eject | Removal::SafelyRemove => {}
+            }
         }
         if let Some(message) = removal.done_message(label) {
             self.show_message(&message);
@@ -356,24 +404,51 @@ impl BrowserWindow {
         self.move_tabs_from(root, &file_uri(&glib::home_dir()))
     }
 
+    /// 根据设置决定将位于 `root` 内的标签页移回进入挂载前的位置，或回退到默认的 Home。
+    pub(super) fn move_tabs_away_from(&self, root: &str) -> MovedTabs {
+        if !self
+            .context()
+            .settings_data()
+            .preferences
+            .return_before_mount_on_unmount
+        {
+            return self.move_tabs_home_from(root);
+        }
+        let startup = crate::application::state::startup_location(self.context());
+        let home = file_uri(&glib::home_dir());
+        self.move_tabs_with(root, |tab| target_before_mount(tab, root, &startup, &home))
+    }
+
     /// Moves every tab inside `root` to `home`, as
     /// [`Self::move_tabs_home_from`] moves them to Home.
     pub(super) fn move_tabs_from(&self, root: &str, home: &str) -> MovedTabs {
-        let home = home.to_owned();
+        self.move_tabs_with(root, |_| home.to_owned())
+    }
+
+    /// 将所有位于 `root` 内的标签页/分栏移至 `target_for` 决定的目标位置并记录历史标记，
+    /// 以便卸载失败时按原步骤回滚。
+    fn move_tabs_with(
+        &self,
+        root: &str,
+        mut target_for: impl FnMut(&super::session::Tab) -> String,
+    ) -> MovedTabs {
         let mut behind = Vec::new();
-        let (stale, front): (Vec<gio::ListStore>, Option<TabId>) = {
+        let (stale, front): (Vec<gio::ListStore>, Option<(TabId, String)>) = {
             let mut session = self.imp().session.borrow_mut();
             let active = session.active_id();
             let front = session
                 .active()
                 .filter(|tab| is_inside(tab.uri(), root))
-                .map(|tab| tab.id);
+                .map(|tab| (tab.id, target_for(tab)));
             let mut stale = Vec::new();
             session.change_panes(|tab| {
-                if Some(tab.id) != active && is_inside(tab.uri(), root) && tab.history.push(&home) {
-                    behind.push((tab.id, tab.history.mark()));
-                    tab.forget_location_state();
-                    stale.push(tab.mark_stale());
+                if Some(tab.id) != active && is_inside(tab.uri(), root) {
+                    let target = target_for(tab);
+                    if tab.history.push(&target) {
+                        behind.push((tab.id, tab.history.mark()));
+                        tab.forget_location_state();
+                        stale.push(tab.mark_stale());
+                    }
                 }
             });
             (stale, front)
@@ -383,13 +458,13 @@ impl BrowserWindow {
                 items.remove_all();
             }
         });
-        if front.is_some() {
-            self.navigate_or_report(&home);
+        if let Some((_, ref target)) = front {
+            self.navigate_or_report(target);
         }
-        // The step the navigation added, if it went to Home.
-        let front = front.and_then(|id| {
+        // The step the navigation added, if it went to the target location.
+        let front = front.and_then(|(id, target)| {
             let session = self.imp().session.borrow();
-            let tab = session.tab(id).filter(|tab| tab.uri() == home)?;
+            let tab = session.tab(id).filter(|tab| tab.uri() == target)?;
             Some((id, tab.history.mark()))
         });
         self.render_tabs();

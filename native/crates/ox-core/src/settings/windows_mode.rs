@@ -116,6 +116,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("beginInSplitView", begin_in_split_view, false, "Open new windows in split view"),
     like_windows!("namedTabSessions", named_tab_sessions, false, "Named tab sessions"),
     like_windows!("fixedPropertiesSize", fixed_properties_size, true, "Keep Properties windows a fixed size (like Windows)"),
+    like_windows!("returnBeforeMountOnUnmount", return_before_mount_on_unmount, false, "Return to the previous folder when disconnecting a mount"),
     like_windows!("editableLocation", editable_location, false, "Type addresses instead of breadcrumbs in new windows"),
     like_windows!("theme", theme, Theme::System, "Theme"),
     like_windows!("ctrlPlusMinusTextSize", ctrl_plus_minus_text_size, false, "Ctrl+plus and Ctrl+minus change text size"),

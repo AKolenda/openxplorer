@@ -168,7 +168,7 @@ pub async fn safely_remove_location(
 /// [`NetworkError::WriteInProgress`] while this window writes, the
 /// location error of an invalid address, or
 /// [`NetworkError::NoUserMount`] for a location outside every mount.
-fn mount_to_remove<'a>(
+pub fn mount_to_remove<'a>(
     mounts: &'a [gio::Mount],
     uri: &str,
     activity: WriteActivity,

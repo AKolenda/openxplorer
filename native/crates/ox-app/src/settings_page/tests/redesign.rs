@@ -365,6 +365,7 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // in Pure Windows mode.
         "Customize keyboard shortcuts",
         "Use custom keyboard shortcuts",
+        "Return to the previous folder when disconnecting a mount",
     ];
     for title in added_since {
         settings.row(title);
