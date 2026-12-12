@@ -55,7 +55,9 @@ use std::path::{Path, PathBuf};
 
 pub use crate::private_storage::{StorageError, StorageRefusal};
 pub use crate::transfer::{CopyVerify, COPY_SPEED_LIMITS};
-pub use choices::{Appearance, ColumnHeaderStyle, ContextMenu, StripPosition, Theme, View, ZipOpening};
+pub use choices::{
+    Appearance, ColumnHeaderStyle, ContextMenu, IconSpacing, StripPosition, Theme, View, ZipOpening,
+};
 pub use error::SettingsError;
 pub use file_icons::{
     file_name_ending, is_file_icon, is_file_icon_kind, FileIcons, FILE_ICON_ARTS, FILE_ICON_KINDS,

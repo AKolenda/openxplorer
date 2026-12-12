@@ -34,11 +34,13 @@ impl BrowserWindow {
         self.show_text_size();
     }
 
-    /// Draws both folder panes' items at the skin's text size.
+    /// Draws both folder panes' items at the skin's text size and icon spacing.
     fn show_text_size(&self) {
         let size = self.skin().drawn_text_size();
+        let spacing = self.skin().icon_spacing();
         for pane in self.folder_panes() {
             pane.set_text_size(size);
+            pane.set_icon_spacing(spacing);
         }
         // Larger text widens the navigation pane at its default width,
         // and the details pane.

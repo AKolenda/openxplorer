@@ -9,6 +9,8 @@
 //! [`IconSize`]; the named ones keep the keys and CSS classes the icon view
 //! had before it zoomed (VIEW-005, VIEW-010).
 
+use ox_core::settings::IconSpacing;
+
 use crate::i18n::message_id;
 use crate::text_size::{self, TextSize};
 
@@ -200,6 +202,82 @@ pub(crate) fn cell_size(size: IconSize, text_size: TextSize) -> CellSize {
 /// Pixels between an icon item's box and its icon above, and its name
 /// below, as Windows 11 draws them.
 pub(crate) const TILE_BOX_PADDING: i32 = 2;
+
+/// Vertical padding inside an icon tile's box for `spacing`.
+pub(crate) const fn tile_box_padding(spacing: IconSpacing) -> i32 {
+    match spacing {
+        IconSpacing::Windows => TILE_BOX_PADDING,
+        IconSpacing::Comfortable => 6,
+        IconSpacing::Spacious => 8,
+        IconSpacing::ExtraSpacious => 12,
+    }
+}
+
+/// Top and bottom outer margin on each icon tile's box for `spacing`.
+pub(crate) const fn tile_vertical_margin(spacing: IconSpacing) -> i32 {
+    match spacing {
+        IconSpacing::Windows => 0,
+        IconSpacing::Comfortable => 4,
+        IconSpacing::Spacious => 6,
+        IconSpacing::ExtraSpacious => 8,
+    }
+}
+
+/// Whether icon columns spread across the pane's width rather than leaving
+/// spare room at the right like Windows 11.
+pub(crate) const fn spreads_across_pane(spacing: IconSpacing) -> bool {
+    !matches!(spacing, IconSpacing::Windows)
+}
+
+/// Cell size for `size` and `text_size` using the chosen `spacing`.
+pub(crate) fn cell_size_with_spacing(size: IconSize, text_size: TextSize, spacing: IconSpacing) -> CellSize {
+    if size == IconSize::SMALL || spacing == IconSpacing::Windows {
+        return cell_size(size, text_size);
+    }
+    let metrics = text_size::metrics(text_size);
+    let pixels = size.pixels();
+    let (base_width, extra_h) = match spacing {
+        IconSpacing::Windows => unreachable!(),
+        IconSpacing::Comfortable => (windows_spacing(pixels).0 + 32.0, 14),
+        IconSpacing::Spacious => (f64::from(pixels + 79), 29),
+        IconSpacing::ExtraSpacious => (f64::from(pixels + 104), 44),
+    };
+    let pad = tile_box_padding(spacing);
+    let vgap = tile_vertical_margin(spacing);
+    CellSize {
+        width: text_size::ceil_pixels(base_width * metrics.scale.max(1.0)),
+        height: pixels
+            + text_size::ceil_pixels(2.0 * tile_name_line(metrics.scale))
+            + 2 * pad
+            + 2 * vgap
+            + extra_h,
+    }
+}
+
+/// Left and right outer margins on an icon tile's box for `spacing`.
+pub(crate) fn icon_side_margins_for(size: IconSize, spacing: IconSpacing) -> (i32, i32) {
+    match spacing {
+        IconSpacing::Windows => icon_side_margins(size),
+        IconSpacing::Comfortable => (6, 6),
+        IconSpacing::Spacious => (8, 8),
+        IconSpacing::ExtraSpacious => (12, 12),
+    }
+}
+
+/// Horizontal padding inside an icon tile's box for `spacing`.
+pub(crate) fn icon_side_padding_for(size: IconSize, spacing: IconSpacing) -> i32 {
+    match spacing {
+        IconSpacing::Windows => icon_side_padding(size),
+        IconSpacing::Comfortable => {
+            let pixels = size.pixels();
+            #[expect(clippy::cast_possible_truncation, reason = "a box of a few hundred pixels")]
+            let beside = ((windows_spacing(pixels).0 + 32.0 - 12.0 - f64::from(pixels)) / 2.0).floor() as i32;
+            beside.max(8)
+        }
+        IconSpacing::Spacious => 31,
+        IconSpacing::ExtraSpacious => 40,
+    }
+}
 
 /// The distance between two lines of an icon's name at `scale`: 14.5
 /// pixels at 100%, so a box with a two-line name stands 289 pixels high
@@ -514,6 +592,23 @@ mod tests {
                 "{} pixels",
                 case.pane_width
             );
+        }
+    }
+
+    #[test]
+    fn icon_spacing_levels_increase_monotonically_and_spacious_matches_classic_width() {
+        let normal = TextSize::from_percent(100);
+        let size_56 = IconSize::nearest(56);
+        assert_eq!(
+            cell_size_with_spacing(size_56, normal, IconSpacing::Spacious).width,
+            135
+        );
+        for size in [IconSize::MEDIUM, size_56, IconSize::LARGE] {
+            let w_win = cell_size_with_spacing(size, normal, IconSpacing::Windows).width;
+            let w_comf = cell_size_with_spacing(size, normal, IconSpacing::Comfortable).width;
+            let w_spac = cell_size_with_spacing(size, normal, IconSpacing::Spacious).width;
+            let w_extra = cell_size_with_spacing(size, normal, IconSpacing::ExtraSpacious).width;
+            assert!(w_win < w_comf && w_comf < w_spac && w_spac < w_extra);
         }
     }
 }

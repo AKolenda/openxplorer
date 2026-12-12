@@ -25,7 +25,7 @@
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::choices::{ColumnHeaderStyle, ContextMenu, StripPosition, Theme, ZipOpening};
+use super::choices::{ColumnHeaderStyle, ContextMenu, IconSpacing, StripPosition, Theme, ZipOpening};
 use super::preferences::{Preferences, PreferencesUpdate};
 use crate::transfer::CopyVerify;
 
@@ -141,6 +141,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("moreSortAndColumnItems", more_sort_and_column_items, false, "Show more items in the Sort and column menus"),
     like_windows!("addressHistoryButton", address_history_button, false, "Show the address bar's history button"),
     like_windows!("columnHeaderStyle", column_header_style, ColumnHeaderStyle::Windows, "Column header style"),
+    like_windows!("iconSpacing", icon_spacing, IconSpacing::Windows, "Icon grid spacing"),
     like_windows!("columnTitleLine", column_title_line, false, "Show a line under column titles"),
     like_windows!("animateMenus", animate_menus, false, "Animate menus when they open"),
     like_windows!("nameColumnWindowsWidth", name_column_windows_width, true, "Name column starts at Windows' width (256 px)"),

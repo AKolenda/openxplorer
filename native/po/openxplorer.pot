@@ -3520,6 +3520,10 @@ msgid "Columns"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Comfortable"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Confirm finished actions with a short message"
 msgstr ""
 
@@ -3549,6 +3553,10 @@ msgid "English: no translation for {language} is installed"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Extra spacious"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Fonts"
 msgstr ""
 
@@ -3561,7 +3569,15 @@ msgid "Hover and selection in the file list and the navigation pane keep Windows
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "How much space surrounds items in icon views. Windows keeps Windows 11's compact grid; Comfortable, Spacious and Extra spacious add breathing room and spread columns evenly across the pane."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Icon grid spacing"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3714,6 +3730,10 @@ msgid "Sidebar and column widths"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Spacious (classic 2.0)"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "System"
 msgstr ""
 
@@ -3778,6 +3798,10 @@ msgid "Windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Windows (default)"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Windows Explorer icons folder"
 msgstr ""
 
@@ -3824,6 +3848,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "hide expand arrows chevron expander triangle sidebar navigation pane tree folders windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "icon grid spacing padding margin density comfortable spacious classic 2.0 room spread wide"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs

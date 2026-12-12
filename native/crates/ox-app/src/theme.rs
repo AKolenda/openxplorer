@@ -23,7 +23,7 @@ use gtk::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
 
 pub(crate) use appearance_button::{tooltip, AppearanceExt};
-use ox_core::settings::{Appearance, Theme};
+use ox_core::settings::{Appearance, IconSpacing, Theme};
 
 use crate::icons;
 use crate::text_size::TextSize;
@@ -44,6 +44,7 @@ const TEXT_SIZE_CHANGED: &str = "text-size-changed";
 struct DrawnText {
     size: TextSize,
     family: Option<String>,
+    icon_spacing: IconSpacing,
 }
 
 mod imp {
@@ -54,7 +55,9 @@ mod imp {
     use gtk::glib::subclass::Signal;
     use gtk::subclass::prelude::*;
 
-    use super::{Accent, Appearance, Contrast, DesktopText, DrawnText, Providers, TextSize, Theme};
+    use super::{
+        Accent, Appearance, Contrast, DesktopText, DrawnText, IconSpacing, Providers, TextSize, Theme,
+    };
     use super::{APPEARANCE_CHANGED, TEXT_SIZE_CHANGED};
 
     /// Private state of [`super::Skin`].
@@ -73,6 +76,8 @@ mod imp {
         pub(super) contrast: Cell<Contrast>,
         /// The text size the user chose.
         pub(super) text_size: Cell<TextSize>,
+        /// The icon grid spacing the user chose.
+        pub(super) icon_spacing: Cell<IconSpacing>,
         /// The text size and desktop font family drawn, once drawn.
         pub(super) drawn_text: RefCell<Option<DrawnText>>,
         /// What the desktop asks of text.
@@ -281,20 +286,35 @@ impl Skin {
         self.imp().sharp_text.get()
     }
 
+    /// The icon grid spacing the user chose.
+    pub(crate) fn icon_spacing(&self) -> IconSpacing {
+        self.imp().icon_spacing.get()
+    }
+
+    /// Chooses `spacing` for icon views and redraws tile CSS when changed.
+    pub(crate) fn set_icon_spacing(&self, spacing: IconSpacing) {
+        if self.imp().icon_spacing.replace(spacing) != spacing {
+            self.draw_text();
+        }
+    }
+
     /// Draws text at the chosen size, the desktop's factor and the font in
     /// use; tells the windows and returns true when that changed anything.
     fn draw_text(&self) -> bool {
         let imp = self.imp();
         let uses_desktop_font = imp.uses_desktop_font.get();
         let desktop = imp.desktop_text.borrow().clone();
+        let icon_spacing = imp.icon_spacing.get();
         let text = DrawnText {
             size: drawn_text_size(imp.text_size.get(), desktop.factor(uses_desktop_font)),
             family: desktop.family.filter(|_| uses_desktop_font),
+            icon_spacing,
         };
         if imp.drawn_text.borrow().as_ref() == Some(&text) {
             return false;
         }
-        self.providers().draw_text_size(text.size, text.family.as_deref());
+        self.providers()
+            .draw_text_size(text.size, text.family.as_deref(), text.icon_spacing);
         imp.drawn_text.replace(Some(text));
         self.emit_by_name::<()>(TEXT_SIZE_CHANGED, &[]);
         true

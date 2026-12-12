@@ -299,6 +299,8 @@ impl BrowserWindow {
         self.follow_item_check_boxes_preference();
         self.follow_expand_arrows_preference();
         self.follow_column_header_style_preference();
+        self.skin()
+            .set_icon_spacing(self.context().settings_data().preferences.icon_spacing);
         self.follow_column_title_line_preference();
         self.follow_name_column_preference();
         self.follow_places_button_preference();

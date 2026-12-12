@@ -143,6 +143,7 @@ impl AppState {
         skin.set_sharp_text(preferences.sharp_text);
         skin.set_neutral_selection_colors(preferences.neutral_selection_colors);
         skin.set_text_size(TextSize::from_percent(preferences.text_size));
+        skin.set_icon_spacing(preferences.icon_spacing);
         let desktop_text = follow_desktop_text(&skin);
         let system_scheme = follow_system_scheme(&skin, gtk_desktop);
         let contrast_setting = follow_contrast(&skin);

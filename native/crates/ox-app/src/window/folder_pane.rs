@@ -21,6 +21,8 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 
+use ox_core::settings::IconSpacing;
+
 use crate::folder_view::cells::CellOwners;
 use crate::folder_view::details::DetailsView;
 use crate::folder_view::grid::{GroupedSelection, IconView};
@@ -1072,6 +1074,11 @@ impl FolderPane {
     pub(super) fn set_text_size(&self, size: TextSize) {
         self.icon_view().set_text_size(size);
         self.details().set_text_scale(size.scale());
+    }
+
+    /// Spaces icon cells according to `spacing`.
+    pub(super) fn set_icon_spacing(&self, spacing: IconSpacing) {
+        self.icon_view().set_icon_spacing(spacing);
     }
 }
 
