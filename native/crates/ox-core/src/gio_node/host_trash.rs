@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Moving a local item to the host's Trash directly, as the freedesktop
-//! Trash specification describes, for when the Trash portal refuses.
+//! Trash specification describes, for when the Trash portal refuses or
+//! `GLib` cannot name the item's description.
 //!
 //! Inside Flatpak, GIO sends every local move to the Trash through
 //! xdg-desktop-portal's Trash portal. The portal releases from 1.20.4 on
@@ -14,6 +15,12 @@
 //! write the `.trashinfo` description, then rename the item into the
 //! Trash's `files` folder. The host's `GVfs`, which lists the Recycle Bin,
 //! sees the item like any other.
+//!
+//! On every package, `GLib` also fails to trash an item whose name is more
+//! than 238 bytes long: it writes the description through a temporary
+//! `NAME.trashinfo.XXXXXX`, which passes the 255-byte limit on a file name.
+//! Here the name the item takes in the Trash is shortened instead, and the
+//! description keeps its full original path.
 //!
 //! The rules `GLib`'s `g_local_file_trash` follows:
 //!
@@ -535,6 +542,45 @@ mod tests {
         let name = unique_name(OsStr::new(&long), 9);
         assert!(name.len() + TRASHINFO.len() <= NAME_MAX);
         assert!(name.to_str().is_some_and(|name| name.ends_with(".10")));
+    }
+
+    /// parity: XFER-014
+    #[test]
+    fn a_name_too_long_for_its_description_is_shortened_in_the_trash_only() {
+        let root = tempfile::tempdir().unwrap();
+        let data_home = root.path().join("share");
+        // A browser download named up to the 255-byte limit: 250 bytes,
+        // which `GLib` cannot trash.
+        let name = format!(
+            "{}, Monthly and weekly report a.xlsx",
+            "Quarterly totals 2026-Q1".repeat(9)
+        );
+        assert_eq!(name.len(), 250);
+        let item = root.path().join("Downloads").join(&name);
+        fs::create_dir_all(item.parent().unwrap()).unwrap();
+        fs::write(&item, b"demo").unwrap();
+
+        trash_in(&data_home)
+            .trash(&item, &Cancellation::new(), no_trash)
+            .unwrap();
+
+        assert!(!item.exists());
+        let trash = data_home.join("Trash");
+        let stored: Vec<_> = fs::read_dir(trash.join(FILES))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        let [stored] = stored.as_slice() else {
+            panic!("one item in the Trash, found {stored:?}");
+        };
+        assert_eq!(stored.len() + TRASHINFO.len(), NAME_MAX);
+        assert!(stored.as_bytes().ends_with(b".xlsx"));
+        assert_eq!(fs::read(trash.join(FILES).join(stored)).unwrap(), b"demo");
+        let mut info_name = stored.clone();
+        info_name.push(TRASHINFO);
+        let info = fs::read_to_string(trash.join(INFO).join(info_name)).unwrap();
+        let escaped = percent_encode(item.as_os_str().as_bytes(), PATH_ESCAPES).to_string();
+        assert!(info.contains(&format!("\nPath={escaped}\n")));
     }
 
     #[test]
