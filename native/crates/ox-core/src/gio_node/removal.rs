@@ -109,9 +109,14 @@ impl GioNode {
 
 /// Whether a local item GIO failed to trash with `error` goes to the
 /// host's Trash directly: always inside Flatpak, and anywhere when its name
-/// is too long for `GLib`'s description of it.
+/// is too long for `GLib`'s description of it. A name of 239 to 245 bytes
+/// leaves room for `NAME.trashinfo` but not for the temporary file `GLib`
+/// writes it through, which fails in the file-error domain instead of the
+/// I/O one.
 fn trashes_directly(error: &glib::Error, is_flatpak: bool) -> bool {
-    is_flatpak || error.matches(gio::IOErrorEnum::FilenameTooLong)
+    is_flatpak
+        || error.matches(gio::IOErrorEnum::FilenameTooLong)
+        || error.matches(glib::FileError::Nametoolong)
 }
 
 /// Maps a failed move to the Trash. A location without a Trash gets the
@@ -145,6 +150,14 @@ mod tests {
     fn a_name_too_long_for_glib_goes_to_the_trash_directly_outside_flatpak_too() {
         assert!(trashes_directly(&error(gio::IOErrorEnum::FilenameTooLong), false));
         assert!(trashes_directly(&error(gio::IOErrorEnum::FilenameTooLong), true));
+    }
+
+    #[test]
+    fn a_name_too_long_for_glibs_temporary_description_goes_to_the_trash_directly_too() {
+        let error = glib::Error::new(glib::FileError::Nametoolong, "demo");
+        assert!(trashes_directly(&error, false));
+        let error = glib::Error::new(glib::FileError::Acces, "demo");
+        assert!(!trashes_directly(&error, false));
     }
 
     #[test]
