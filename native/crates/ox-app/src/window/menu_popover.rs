@@ -167,6 +167,11 @@ mod imp {
         /// Whether the menu is a classic right-click menu drawn as
         /// Windows 11 draws its Win32 menu (`legacy`).
         pub(super) legacy: Cell<bool>,
+        /// Whether a legacy menu is drawn as Windows 10 File Explorer
+        /// draws its context menu (`win10`), because Settings' Right-click
+        /// menu asks for Windows 10, rather than as Windows 11's classic
+        /// menu behind "Show more options".
+        pub(super) windows_10: Cell<bool>,
         /// Whether a legacy menu underlines its access keys: it was
         /// opened from the keyboard.
         pub(super) keyboard_cues: Cell<bool>,
@@ -791,6 +796,7 @@ impl MenuPopover {
         let menu: Self = glib::Object::new();
         menu.imp().is_submenu.set(true);
         menu.set_legacy_look(parent.imp().legacy.get(), parent.imp().keyboard_cues.get());
+        menu.set_windows_10_look(parent.imp().windows_10.get());
         // On Hyprland, a grab of its own beside the one of the menu it
         // opens from, so the pointer reaches it (see the module's notes).
         menu.set_autohide(parent.is_autohide() && pointer_reaches_only_grabbing_popups(&parent.display()));
@@ -798,7 +804,9 @@ impl MenuPopover {
         menu.set_valign(gtk::Align::Start);
         // Up by the menu's border and padding, and a compact row's margin,
         // so the first item's top is level with the row's.
+        // Windows 10's menu has 4px above its first row inside the border.
         let inset = match style {
+            _ if parent.imp().windows_10.get() => 5,
             _ if parent.imp().legacy.get() => 4,
             MenuStyle::Classic => 4,
             MenuStyle::Compact => 5,
@@ -828,6 +836,23 @@ impl MenuPopover {
             self.add_css_class("legacy");
         } else {
             self.remove_css_class("legacy");
+            self.set_windows_10_look(false);
+        }
+    }
+
+    /// Draws a legacy menu as Windows 10 File Explorer draws its context
+    /// menu (`win10`, resources/skin/menus.css): its colours, 22-pixel
+    /// rows, separators and drop shadow, in place of Windows 11's classic
+    /// menu. Only the Windows 10 choice of Settings' Right-click menu asks
+    /// for it; "Show more options" and Shift+right-click under Windows 11
+    /// keep Windows 11's look. Its submenus take it too.
+    pub(super) fn set_windows_10_look(&self, windows_10: bool) {
+        let windows_10 = windows_10 && self.imp().legacy.get();
+        self.imp().windows_10.set(windows_10);
+        if windows_10 {
+            self.add_css_class("win10");
+        } else {
+            self.remove_css_class("win10");
         }
     }
 
@@ -2556,7 +2581,7 @@ fn legacy_item_content(item: &MenuItem, check: CheckMark, look: RowLook) -> gtk:
     }
     label.set_attributes(Some(&attributes));
     content.append(&label);
-    if let Some(shortcut) = shown_shortcut(item) {
+    let has_shortcut = if let Some(shortcut) = shown_shortcut(item) {
         let shortcut = gtk::Label::builder()
             .label(&shortcut)
             .css_classes(["shortcut"])
@@ -2569,11 +2594,19 @@ fn legacy_item_content(item: &MenuItem, check: CheckMark, look: RowLook) -> gtk:
             shortcut.set_attributes(Some(&bold));
         }
         content.append(&shortcut);
-    }
+        true
+    } else {
+        false
+    };
     let arrow_slot = gtk::Box::builder()
         .css_classes(["legacy-arrow-slot"])
         .halign(gtk::Align::End)
         .build();
+    // Windows 10's menu ends the shortcut text near the right edge, in the
+    // room the other rows keep after their labels (resources/skin/menus.css).
+    if has_shortcut {
+        arrow_slot.add_css_class("after-shortcut");
+    }
     if !item.submenu.is_empty() {
         let chevron = icons::image(Icon::ChevronRight16, ROW_GLYPH);
         chevron.add_css_class("submenu-arrow");

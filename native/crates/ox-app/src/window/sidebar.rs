@@ -550,6 +550,7 @@ impl Sidebar {
         };
         let menu = self.imp().menu.get().expect("constructed builds the menu");
         menu.set_legacy_look(style == MenuStyle::Classic, by_keyboard);
+        menu.set_windows_10_look(super::context_menu::windows_10_menus(self));
         menu.set_entries(entries);
         menu.set_style_and_strip(style, strip);
         #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]

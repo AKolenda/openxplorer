@@ -44,7 +44,7 @@ use crate::folder_view::grid::GroupSlot;
 use entries::{
     background_menu, compact_background_menu, compact_recycle_bin_background_menu,
     compact_recycle_bin_item_menu, compact_zip_background_menu, item_menu, page_background_menu,
-    recycle_bin_background_menu, recycle_bin_item_menu, zip_background_menu, zip_item_menu,
+    recycle_bin_background_menu, recycle_bin_item_menu, windows_10_look, zip_background_menu, zip_item_menu,
     BackgroundSubmenus, Comparison, ContextMenu, ItemFacts, ItemLocation, ItemShape, UndoRedo,
 };
 pub(super) use entries::{classic_look, more_options_item, SendToDrive, SendToPhone, SendToTargets};
@@ -163,6 +163,14 @@ impl BrowserWindow {
         }
     }
 
+    /// Whether the classic right-click menus take Windows 10's look: the
+    /// Settings choice "Right-click menu" is Windows 10. Under Windows 11,
+    /// "Show more options" and Shift+right-click keep Windows 11's classic
+    /// menu.
+    pub(super) fn menus_look_like_windows_10(&self) -> bool {
+        self.context().settings_data().preferences.context_menu == MenuStyleChoice::Win10
+    }
+
     /// A right-click on an unselected item selects only it; on blank space
     /// it clears the selection.
     fn select_for_context_menu(&self, view: &gtk::Widget, x: f64, y: f64) {
@@ -236,10 +244,14 @@ impl BrowserWindow {
             );
         }
         add_extras(&mut menu.entries, extras);
-        if style == MenuStyle::Classic {
+        let windows_10 = style == MenuStyle::Classic && self.menus_look_like_windows_10();
+        if windows_10 {
+            menu.entries = windows_10_look(menu.entries);
+        } else if style == MenuStyle::Classic {
             menu.entries = classic_look(menu.entries);
         }
         popover.set_legacy_look(style == MenuStyle::Classic, by_keyboard);
+        popover.set_windows_10_look(windows_10);
         popover.set_entries(menu.entries);
         popover.set_style_and_strip(style, menu.strip);
         popover.set_pointing_to(Some(point));
@@ -836,6 +848,15 @@ fn gray_terminal(entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
             other => other,
         })
         .collect()
+}
+
+/// Whether the classic menus of `widget`'s window take Windows 10's look
+/// ([`BrowserWindow::menus_look_like_windows_10`]).
+pub(super) fn windows_10_menus(widget: &impl IsA<gtk::Widget>) -> bool {
+    widget
+        .root()
+        .and_downcast::<BrowserWindow>()
+        .is_some_and(|window| window.menus_look_like_windows_10())
 }
 
 /// The context menu popover attached to `view`.

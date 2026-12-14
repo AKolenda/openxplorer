@@ -842,6 +842,7 @@ pub(super) fn popup_place_menu_in(
     // ([`MenuPopover::kept_by`]).
     let popover = MenuPopover::kept_by(owner, PLACE_MENU);
     popover.set_legacy_look(style == MenuStyle::Classic, opened_by_keyboard(owner, &popover));
+    popover.set_windows_10_look(super::context_menu::windows_10_menus(owner));
     popover.set_entries(entries);
     popover.set_style_and_strip(style, strip);
     popover.set_offset(0, 0);

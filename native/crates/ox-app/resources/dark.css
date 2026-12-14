@@ -191,6 +191,20 @@
 @define-color ox_legacy_menu_text #ffffff;
 @define-color ox_legacy_menu_text_disabled #6d6d6d;
 
+/* Windows 10 File Explorer's context menu (Settings › Menus & shortcuts ›
+   Right-click menu › Windows 10; resources/skin/menus.css,
+   popover.ox-menu.legacy.win10), as Windows 10 (1809 and later) draws it
+   in dark mode (ui-spec.md §4.9): a #2b2b2b fill, #414141 under the
+   pointer, #808080 for the 1px border and the separators (the values in
+   its DarkMode menu theme), white text and #6d6d6d for a disabled row
+   (estimated from a reduced capture). */
+@define-color ox_win10_menu #2b2b2b;
+@define-color ox_win10_menu_border #808080;
+@define-color ox_win10_menu_separator #808080;
+@define-color ox_win10_menu_hover #414141;
+@define-color ox_win10_menu_text #ffffff;
+@define-color ox_win10_menu_text_disabled #6d6d6d;
+
 /* Colour tags (ox_core::tags): the dot by a tagged item's name, in the
    menus' Tags and the Search options' Tag list; the same in both themes
    (resources/skin/folder-views.css, .tag-dot). */

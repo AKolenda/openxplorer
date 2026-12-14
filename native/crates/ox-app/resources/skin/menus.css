@@ -144,6 +144,55 @@ popover.ox-menu.legacy list > row .legacy-arrow-slot { min-width: 16px; margin-l
    menu's edge, in the text's color, and resting on the text's baseline
    (measured on Windows 11's desktop menu, View, 1x dark, 2026-11-25). */
 popover.ox-menu.legacy list > row image.legacy-check { margin-top: 4px; }
+
+/* ---- Windows 10's context menu (Settings › Menus & shortcuts ›
+   Right-click menu › Windows 10; src/window/menu_popover.rs, win10) ----
+   The classic right-click menus, their submenus included, as Windows 10
+   (21H2/22H2) File Explorer draws its context menu at 100 % (ui-spec.md
+   §4.9, measured on Windows 10 captures): square corners, a 1px border and
+   Windows' small drop shadow to the right and below only (CS_DROPSHADOW);
+   4px inside the border above the first row and below the last and 2px at
+   the sides; 22px rows (src/theme/fonts.rs) whose highlight stops 2px
+   short of the border; the icon 11px in from the menu's edge and the text
+   36px in; a 1px separator in a 7px band, 3px below the row above, from
+   10px in at the left to 6px in at the right; a submenu's chevron about
+   8px in from the right edge and the longest label ending about 76px
+   before the menu's edge; Undo's and Redo's shortcut text in the text's
+   colour. Windows 11's classic menu ("Show more options", Shift+right-click
+   under Windows 11) keeps the rules above. Without animations, and
+   always, it opens at once, as .legacy does. */
+popover.ox-menu.legacy.win10 > contents {
+  background-color: @ox_win10_menu;
+  color: @ox_win10_menu_text;
+  border: 1px solid @ox_win10_menu_border;
+  border-radius: 0;
+  padding: 4px 2px;
+  box-shadow: 3px 3px 3px -1px alpha(black, .6);
+}
+popover.ox-menu.legacy.win10 list { color: @ox_win10_menu_text; }
+popover.ox-menu.legacy.win10 list > row { padding: 0 0 0 8px; }
+popover.ox-menu.legacy.win10 list > row:hover,
+popover.ox-menu.legacy.win10 list > row:focus-visible,
+popover.ox-menu.legacy.win10 list > row.submenu-open,
+popover.ox-menu.legacy.win10 list > row:active,
+popover.ox-menu.legacy.win10 list > row:disabled:hover { background-color: @ox_win10_menu_hover; }
+popover.ox-menu.legacy.win10 list > row:disabled { color: @ox_win10_menu_text_disabled; }
+popover.ox-menu.legacy.win10 list > separator {
+  min-height: 1px;
+  margin: 3px 3px 3px 7px;
+  background-color: @ox_win10_menu_separator;
+}
+/* The icon column 16px wide on every row, an empty one too, whose size
+   request GTK would otherwise share with its margin. */
+popover.ox-menu.legacy.win10 list > row .legacy-glyph { min-width: 16px; margin-right: 9px; }
+/* Segoe UI's capitals 6px below the row's top, as in Windows 10's row. */
+popover.ox-menu.legacy.win10 list > row label { margin-top: 0; margin-bottom: 1px; }
+popover.ox-menu.legacy.win10 list > row .shortcut { color: @ox_win10_menu_text; padding-left: 24px; }
+popover.ox-menu.legacy.win10 list > row:disabled .shortcut { color: @ox_win10_menu_text_disabled; }
+popover.ox-menu.legacy.win10 list > row .submenu-arrow { color: @ox_win10_menu_text; }
+popover.ox-menu.legacy.win10 list > row:disabled .submenu-arrow { color: @ox_win10_menu_text_disabled; }
+popover.ox-menu.legacy.win10 list > row .legacy-arrow-slot { margin-left: 57px; margin-right: 0; }
+popover.ox-menu.legacy.win10 list > row .legacy-arrow-slot.after-shortcut { margin-left: 0; }
 /* The title bar's window menu (src/window/title_bar_menu.rs), as Windows 11
    draws its system menu (measured in the VM on 2026-11-24, 100 %): 22px
    rows (src/theme/fonts.rs), the small glyph's ink 16px in from the
