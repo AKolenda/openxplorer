@@ -324,12 +324,19 @@ impl BrowserWindow {
             hidden_items: self.hidden_items(),
         };
         let cache = self.context().search_cache().clone();
-        let removed = self.imp().search.borrow().removed().clone();
         let window = self.downgrade();
         glib::spawn_future_local(async move {
+            let outcome = cache.search(query, run.cancellable.clone()).await;
             // The cache reads a folder the window deleted from only after
-            // a pause; until then it may still find the deleted items.
-            let outcome = match cache.search(query, run.cancellable.clone()).await {
+            // a pause; until then it may still find the deleted items. Read
+            // once it answered, so a deletion that ended meanwhile counts.
+            let Some(removed) = window
+                .upgrade()
+                .map(|window| window.imp().search.borrow().removed().clone())
+            else {
+                return;
+            };
+            let outcome = match outcome {
                 Ok(found) if !removed.is_empty() => Ok(removed.drop_gone_hits(found).await),
                 outcome => outcome,
             };
@@ -344,11 +351,10 @@ impl BrowserWindow {
     /// results at once, as in Windows 11, rather than when the cache has
     /// read their folders again (#572).
     pub(super) fn remove_from_search(&self, uris: &[String]) {
-        let rows = self.imp().search.borrow_mut().remove_items(uris);
-        let Some(rows) = rows else {
+        let removal = self.imp().search.borrow_mut().remove_items(uris);
+        let Some((rows, removed)) = removal else {
             return;
         };
-        let removed = self.imp().search.borrow().removed().clone();
         self.change_model(|| removed.drop_rows(&rows));
         self.show_search_state();
     }

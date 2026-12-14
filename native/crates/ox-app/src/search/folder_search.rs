@@ -404,13 +404,16 @@ impl FolderSearch {
     /// The items at `uris` were deleted or moved to the Recycle Bin while
     /// something is searched: they are remembered, so the cache's later
     /// answers leave them out while they are gone. Returns the rows to
-    /// take them out of now, as Windows 11 does (#572).
-    pub(crate) fn remove_items(&mut self, uris: &[String]) -> Option<gio::ListStore> {
+    /// take them out of now, as Windows 11 does (#572), with these items
+    /// alone: one removed before may be back, as after Undo.
+    pub(crate) fn remove_items(&mut self, uris: &[String]) -> Option<(gio::ListStore, RemovedItems)> {
         if !self.is_active() || uris.is_empty() {
             return None;
         }
         self.removed.add(uris);
-        self.results.clone()
+        let mut now = RemovedItems::default();
+        now.add(uris);
+        Some((self.results.clone()?, now))
     }
 
     /// The items the window removed while searching here.
