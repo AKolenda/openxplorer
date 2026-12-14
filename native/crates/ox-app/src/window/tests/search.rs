@@ -11,7 +11,9 @@ use ox_core::search::{
     Caching, GioFolderReader, HiddenItems, IndexService, RootOrigin, RootStatus, SearchIndex,
 };
 
-use super::file_ops_support::{is_enabled, select_names};
+use super::file_ops_support::{
+    is_enabled, open_dialog, require_private_trash, select_names, wait_for_no_dialog,
+};
 use crate::folder_view::sorting::SortColumn;
 use crate::search::SearchScope;
 use crate::test_support::harness::{
@@ -485,6 +487,67 @@ fn file_operations_tell_the_search_cache_which_folders_changed() {
     written(fixture.uri());
     test.search_for("notes 2");
     assert_eq!(test.names(), ["Notes 2.txt"]);
+}
+
+/// Delete, and Shift+Delete once its Yes is pressed, take a result out of
+/// a cached search as soon as the item is gone, as Windows 11 does, though
+/// the cache, which updates nothing here, still holds it (#572); No keeps
+/// the row.
+///
+/// parity: SRCH-033
+#[gtk::test]
+fn a_deleted_result_leaves_the_search_at_once() {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    fs::create_dir(fixture.path("Documents/Deep")).expect("fixture subfolder");
+    fs::write(fixture.path("Documents/Deep/notes archive.txt"), b"x").expect("fixture file");
+    fs::write(fixture.path("Documents/Deep/notes draft.txt"), b"x").expect("fixture file");
+    let test = TestWindow::open(&fixture.uri());
+    test.start_search_cache();
+    test.index_folder(&fixture.uri());
+    let update = ox_core::settings::PreferencesUpdate {
+        auto_index: Some(false),
+        ..ox_core::settings::PreferencesUpdate::default()
+    };
+    ox_core::settings::Settings::open(test.settings_directory())
+        .update_preferences(&update)
+        .expect("the settings file takes the change");
+    test.context.reload_settings();
+    test.search_for("notes");
+    assert_eq!(
+        test.names(),
+        [
+            "Notes 2.txt",
+            "Notes 10.txt",
+            "notes archive.txt",
+            "notes draft.txt"
+        ]
+    );
+    let removed = |name: &str| {
+        let path = fixture.path(&format!("Documents/Deep/{name}"));
+        wait_until("the deletion to end", || {
+            !path.exists() && !test.window.is_writing_files()
+        });
+        !test.names().iter().any(|shown| shown == name)
+    };
+
+    select_names(&test, &["notes archive.txt"]);
+    test.activate("trash", None);
+    assert!(removed("notes archive.txt"), "the row went with the file");
+    test.window.run_search_again();
+    wait_until("the cache to answer again", || !test.window.is_search_running());
+    assert_eq!(test.names(), ["Notes 2.txt", "Notes 10.txt", "notes draft.txt"]);
+
+    select_names(&test, &["notes draft.txt"]);
+    test.activate("delete-permanently", None);
+    open_dialog(&test).press("No");
+    wait_for_no_dialog(&test);
+    assert!(fixture.path("Documents/Deep/notes draft.txt").is_file());
+    assert_eq!(test.names(), ["Notes 2.txt", "Notes 10.txt", "notes draft.txt"]);
+    test.activate("delete-permanently", None);
+    open_dialog(&test).press("Yes");
+    assert!(removed("notes draft.txt"), "the row went with the file");
+    assert_eq!(test.names(), ["Notes 2.txt", "Notes 10.txt"]);
 }
 
 /// parity: SRCH-014, SRCH-015

@@ -18,6 +18,7 @@
 //! | `folder_search` | One window's search and its runs | `app.js` |
 //! | `source` | The scope, and where a search looks | `app.js` |
 //! | `results` | The rows of a cached search | `app.js` |
+//! | `removed` | The rows a deletion took out of a search (#572) | new |
 //! | `report` | The strip's, status bar's and empty page's wording | `app.js` |
 //! | `info_strip` | The [`SearchInfoStrip`] widget | `app.js`, `style.css` |
 //! | `writes` | The folders a file operation changed (SRCH-033) | `winspace.py` |
@@ -29,6 +30,7 @@ mod folder_search;
 mod indexer;
 mod info_strip;
 mod pin_sync;
+mod removed;
 mod report;
 mod results;
 mod source;
