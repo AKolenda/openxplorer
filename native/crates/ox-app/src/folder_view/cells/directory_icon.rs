@@ -57,15 +57,12 @@ pub(crate) fn enabled() -> bool {
 }
 
 /// Follows the setting; a change has every view draw its items again.
-/// Whether it changed.
-pub(crate) fn follow(on: bool) -> bool {
-    let changed = ENABLED.replace(on) != on;
-    if changed {
+pub(crate) fn follow(on: bool) {
+    if ENABLED.replace(on) != on {
         KEPT.with_borrow_mut(HashMap::clear);
         THEME_ICONS.with_borrow_mut(HashMap::clear);
         crate::icons::file_icons::count_new_generation();
     }
-    changed
 }
 
 /// The local path of the folder at `uri`, if it has one.
@@ -106,7 +103,20 @@ pub(crate) async fn icon_uri(folder_uri: &str) -> Option<String> {
             icon
         }
     };
-    picture_of(&icon?)
+    let icon = icon?;
+    if icon.starts_with('/') {
+        // A picture's path, which a `.directory` from anywhere may name:
+        // only a regular file, never a FIFO or a device.
+        let path = PathBuf::from(&icon);
+        let regular = READING
+            .with(Rc::clone)
+            .blocking(move |_| std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file()))
+            .await?;
+        if !regular {
+            return None;
+        }
+    }
+    picture_of(&icon)
 }
 
 /// The location of the picture `icon`, a `.directory`'s `Icon=`, names:
