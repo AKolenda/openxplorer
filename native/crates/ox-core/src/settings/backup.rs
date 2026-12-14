@@ -421,7 +421,7 @@ mod tests {
             "theme": "dark", "view": "grid", "details": true, "showHidden": true,
             "autoIndex": false, "contextMenu": "win10", "classicMenuChosen": true,
             "itemCountsChosen": true, "remotePreviewsOffChosen": true,
-            "menuStripPosition": "top", "columnHeaderStyle": "windows", "columnTitleLine": false,
+            "menuStripPosition": "top", "columnHeaderStyle": "windows", "iconSpacing": "spacious", "columnTitleLine": false,
             "shiftF10Classic": true, "f6LikeWindows": true, "networkInterval": 300,
             "showDriveLetters": false, "textSize": 125, "sidebarWidth": 300, "searchBoxWidth": 320,
             "detailsPreviewHeight": 300, "detailsPaneWidth": 400,

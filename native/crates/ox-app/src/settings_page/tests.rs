@@ -557,6 +557,7 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "Language",
             "Use system window decorations",
             "Compact view",
+            "Icon grid spacing",
             "Animate menus when they open",
             "Show the Settings button in the command bar",
             "Show more in the status bar",

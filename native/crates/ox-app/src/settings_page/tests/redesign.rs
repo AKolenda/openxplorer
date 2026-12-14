@@ -366,6 +366,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Customize keyboard shortcuts",
         "Use custom keyboard shortcuts",
         "Return to the previous folder when disconnecting a mount",
+        // Icon views' spacing, Windows 11's in Pure Windows mode.
+        "Icon grid spacing",
     ];
     for title in added_since {
         settings.row(title);

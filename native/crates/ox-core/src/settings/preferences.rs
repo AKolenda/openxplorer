@@ -11,7 +11,7 @@ use std::ops::RangeInclusive;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::choices::{ColumnHeaderStyle, ContextMenu, StripPosition, Theme, View, ZipOpening};
+use super::choices::{ColumnHeaderStyle, ContextMenu, IconSpacing, StripPosition, Theme, View, ZipOpening};
 use super::file_icons::{canonical_file_icons, read_file_icons, FileIcons};
 use super::pane_options::DetailsPaneOptions;
 use super::shortcuts::{canonical_custom_shortcuts, read_custom_shortcuts, CustomShortcuts};
@@ -305,6 +305,9 @@ pub struct Preferences {
         skip_serializing_if = "ColumnHeaderStyle::is_openxplorer"
     )]
     pub column_header_style: ColumnHeaderStyle,
+    /// Cell spacing in icon views; stored only when not Windows' default.
+    #[serde(rename = "iconSpacing", skip_serializing_if = "IconSpacing::is_windows")]
+    pub icon_spacing: IconSpacing,
     /// A line under the Details view's column titles. On by default, the
     /// owner's choice; Windows 11 draws none. Stored as `columnTitleLine`,
     /// only when off.
@@ -1118,6 +1121,7 @@ impl Default for Preferences {
             context_menu: ContextMenu::default(),
             strip_position: StripPosition::Pointer,
             column_header_style: ColumnHeaderStyle::OpenXplorer,
+            icon_spacing: IconSpacing::Windows,
             column_title_line: true,
             animate_menus: false,
             name_column_windows_width: false,
@@ -1610,6 +1614,7 @@ impl Preferences {
         replace_if_some(&mut self.zip_opening, update.zip_opening);
         replace_if_some(&mut self.strip_position, update.strip_position);
         replace_if_some(&mut self.column_header_style, update.column_header_style);
+        replace_if_some(&mut self.icon_spacing, update.icon_spacing);
         replace_if_some(&mut self.column_title_line, update.column_title_line);
         replace_if_some(&mut self.animate_menus, update.animate_menus);
         replace_if_some(
@@ -1864,6 +1869,8 @@ pub struct PreferencesUpdate {
     pub strip_position: Option<StripPosition>,
     /// How the Details view draws the sorted column's title.
     pub column_header_style: Option<ColumnHeaderStyle>,
+    /// Cell spacing in icon views.
+    pub icon_spacing: Option<IconSpacing>,
     /// Whether a line runs under the Details view's column titles.
     pub column_title_line: Option<bool>,
     /// See [`Preferences::animate_menus`].
@@ -2210,6 +2217,7 @@ impl PreferencesUpdate {
             context_menu: text("contextMenu").and_then(ContextMenu::from_key),
             strip_position: text("menuStripPosition").and_then(StripPosition::from_key),
             column_header_style: text("columnHeaderStyle").and_then(ColumnHeaderStyle::from_key),
+            icon_spacing: text("iconSpacing").and_then(IconSpacing::from_key),
             column_title_line: flag("columnTitleLine"),
             animate_menus: flag("animateMenus"),
             name_column_windows_width: flag("nameColumnWindowsWidth"),

@@ -9,10 +9,12 @@
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
+use ox_core::settings::IconSpacing;
+
 use super::accent::{self, Accent};
 use super::contrast::Contrast;
 use super::desktop_text::font_family_rule;
-use super::fonts::css_for_text_size;
+use super::fonts::{css_for_text_size, css_for_text_size_with_spacing};
 use super::stylesheets;
 use super::Appearance;
 use crate::icons;
@@ -123,10 +125,10 @@ impl Providers {
             .load_from_string(&accent::stylesheet(accent, appearance, neutral_items));
     }
 
-    /// Loads the font sizes and heights of `size`, and the font `family`
-    /// over the Windows stack when one is given.
-    pub(super) fn draw_text_size(&self, size: TextSize, family: Option<&str>) {
-        let mut css = css_for_text_size(size);
+    /// Loads the font sizes and heights of `size`, `icon_spacing`, and the
+    /// font `family` over the Windows stack when one is given.
+    pub(super) fn draw_text_size(&self, size: TextSize, family: Option<&str>, icon_spacing: IconSpacing) {
+        let mut css = css_for_text_size_with_spacing(size, icon_spacing);
         if let Some(family) = family {
             css.push_str(&font_family_rule(family));
         }

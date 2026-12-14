@@ -261,6 +261,55 @@ impl ZipOpening {
     }
 }
 
+/// Horizontal and vertical cell spacing in icon views (`preferences.iconSpacing`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IconSpacing {
+    /// Compact Windows 11 measurements (default).
+    #[default]
+    Windows,
+    /// Slightly wider spacing than Windows 11.
+    Comfortable,
+    /// Classic `OpenXplorer` 2.0.x roomy grid spacing.
+    Spacious,
+    /// Extra-wide grid spacing for long filenames.
+    ExtraSpacious,
+}
+
+impl IconSpacing {
+    /// Every spacing option, in display order.
+    pub const ALL: [IconSpacing; 4] = [
+        IconSpacing::Windows,
+        IconSpacing::Comfortable,
+        IconSpacing::Spacious,
+        IconSpacing::ExtraSpacious,
+    ];
+
+    /// The value stored in `settings.json`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            IconSpacing::Windows => "windows",
+            IconSpacing::Comfortable => "comfortable",
+            IconSpacing::Spacious => "spacious",
+            IconSpacing::ExtraSpacious => "extra-spacious",
+        }
+    }
+
+    /// The spacing option stored as `key`, or `None` for anything else.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|spacing| spacing.as_str() == key)
+    }
+
+    /// True for Windows 11's default spacing, which is not stored.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes the field by reference"
+    )]
+    pub(super) fn is_windows(&self) -> bool {
+        *self == IconSpacing::Windows
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::{json, Value};

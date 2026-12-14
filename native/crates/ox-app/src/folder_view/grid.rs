@@ -35,10 +35,12 @@ pub(crate) use grouped::{CollapsedGroups, GroupSlot, GroupedSelection, SlotKind}
 use crate::folder_view::cells::{self, CellLayout, CellOwners, PositionMap};
 use crate::folder_view::details::GroupTitle;
 use crate::folder_view::group_slots::{GroupTarget, RowHeights};
-pub(crate) use crate::folder_view::icon_size::{cell_size, IconSize};
+use ox_core::settings::IconSpacing;
+
+pub(crate) use crate::folder_view::icon_size::{cell_size, cell_size_with_spacing, IconSize};
 use crate::folder_view::icon_size::{
     compact_density_details_row, compact_density_heading_row, compact_density_tiles_row, compact_row,
-    content_row, group_heading_row, tiles_cell, CONTENT_ICON, TILES_ICON,
+    content_row, group_heading_row, spreads_across_pane, tiles_cell, CONTENT_ICON, TILES_ICON,
 };
 use crate::text_size::TextSize;
 
@@ -134,7 +136,7 @@ mod imp {
     use gtk::prelude::*;
     use gtk::subclass::prelude::*;
 
-    use super::{GridLayout, IconSize, SharedGrouping, TileRegistries};
+    use super::{GridLayout, IconSize, IconSpacing, SharedGrouping, TileRegistries};
     use crate::folder_view::details::GroupTitle;
     use crate::text_size::TextSize;
 
@@ -160,6 +162,8 @@ mod imp {
         pub(super) icon_size: Cell<IconSize>,
         /// The text size, which sizes the cells too.
         pub(super) text_size: Cell<TextSize>,
+        /// The icon grid spacing.
+        pub(super) icon_spacing: Cell<IconSpacing>,
         /// The folder's selection model, while the view shows it.
         pub(super) items: RefCell<Option<gtk::MultiSelection>>,
         /// Names each item's group while the folder is grouped.
@@ -195,6 +199,7 @@ mod imp {
                 layout: Cell::new(GridLayout::Icons(IconSize::LARGE)),
                 icon_size: Cell::new(IconSize::LARGE),
                 text_size: Cell::new(TextSize::DEFAULT),
+                icon_spacing: Cell::new(IconSpacing::Windows),
                 items: RefCell::default(),
                 group_title: RefCell::default(),
                 grouping: SharedGrouping::default(),
@@ -380,9 +385,10 @@ impl IconView {
         let page = self.scroll_adjustment().page_size();
         if let GridLayout::Icons(size) = self.layout() {
             // Compact view leaves the icon sizes' rows as they are.
+            let spacing = self.imp().icon_spacing.get();
             return RowHeights {
                 page,
-                item: cell_size(size, text_size).height,
+                item: cell_size_with_spacing(size, text_size, spacing).height,
                 heading: group_heading_row(text_size),
             };
         }
@@ -512,6 +518,13 @@ impl IconView {
         self.fit_lines();
     }
 
+    /// Spaces icon cells according to `spacing`.
+    pub(crate) fn set_icon_spacing(&self, spacing: IconSpacing) {
+        if self.imp().icon_spacing.replace(spacing) != spacing {
+            self.fit_lines();
+        }
+    }
+
     /// Gives the grid the lines its size holds at the current layout and
     /// text size: columns of tiles across its width (see
     /// [`super::icon_size::CellSize::columns_in`]), compact rows down its
@@ -519,6 +532,7 @@ impl IconView {
     pub(crate) fn fit_lines(&self) {
         let imp = self.imp();
         let text_size = imp.text_size.get();
+        let icon_spacing = imp.icon_spacing.get();
         let width = imp.scroller.width();
         let layout = imp.layout.get();
         let lines = match layout {
@@ -534,7 +548,9 @@ impl IconView {
                 let rows = imp.scroller.height() / row.max(1);
                 u32::try_from(rows.max(1)).unwrap_or(1)
             }
-            GridLayout::Icons(size) => cell_size(size, text_size).columns_in(width - GRID_SIDE_PADDING),
+            GridLayout::Icons(size) => {
+                cell_size_with_spacing(size, text_size, icon_spacing).columns_in(width - GRID_SIDE_PADDING)
+            }
             GridLayout::Tiles => tiles_cell(text_size).columns_in(width - GRID_SIDE_PADDING),
             // List flows sideways above; Content is one column.
             GridLayout::Compact | GridLayout::Content => 1,
@@ -549,9 +565,11 @@ impl IconView {
         // clears the selection, a band starts and a drop lands, as in
         // Windows.
         let pitch = match layout {
-            GridLayout::Icons(size) => cell_size(size, text_size).width,
+            GridLayout::Icons(size) if size == IconSize::SMALL || !spreads_across_pane(icon_spacing) => {
+                cell_size_with_spacing(size, text_size, icon_spacing).width
+            }
             GridLayout::Tiles => tiles_cell(text_size).width,
-            GridLayout::Compact | GridLayout::Content => 0,
+            GridLayout::Icons(_) | GridLayout::Compact | GridLayout::Content => 0,
         };
         let spare = if pitch > 0 {
             let inner = width - GRID_SIDE_PADDING;

@@ -17,7 +17,7 @@
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
-use ox_core::settings::{ColumnHeaderStyle, PreferencesUpdate, Theme};
+use ox_core::settings::{ColumnHeaderStyle, IconSpacing, PreferencesUpdate, Theme};
 
 use super::bindings::{position_u32, Choice, PreferenceBinding};
 use super::choice_list::ChoiceButton;
@@ -213,6 +213,15 @@ const COLUMN_HEADER_STYLE: RowText = RowText {
                windows 11 style look",
 };
 
+const ICON_SPACING: RowText = RowText {
+    title: "Icon grid spacing",
+    description: "How much space surrounds items in icon views. Windows keeps Windows 11's compact \
+                  grid; Comfortable, Spacious and Extra spacious add breathing room and spread columns \
+                  evenly across the pane.",
+    keywords: "icon grid spacing padding margin density comfortable spacious classic 2.0 room \
+               spread wide",
+};
+
 const ICON_FILES: RowText = RowText {
     title: "Icons from Windows icon files",
     description: "Shows folders, the standard folders, drives, Home, Gallery, This PC, Network, the \
@@ -267,6 +276,26 @@ const HEADER_STYLES: [Choice<ColumnHeaderStyle>; 2] = [
     Choice {
         value: ColumnHeaderStyle::Windows,
         label: crate::i18n::message_id("Windows"),
+    },
+];
+
+/// Icon grid spacing choices, Windows 11's compact grid first as default.
+const ICON_SPACINGS: [Choice<IconSpacing>; 4] = [
+    Choice {
+        value: IconSpacing::Windows,
+        label: crate::i18n::message_id("Windows (default)"),
+    },
+    Choice {
+        value: IconSpacing::Comfortable,
+        label: crate::i18n::message_id("Comfortable"),
+    },
+    Choice {
+        value: IconSpacing::Spacious,
+        label: crate::i18n::message_id("Spacious (classic 2.0)"),
+    },
+    Choice {
+        value: IconSpacing::ExtraSpacious,
+        label: crate::i18n::message_id("Extra spacious"),
     },
 ];
 
@@ -1072,6 +1101,23 @@ fn animate_menus_row(page: &SettingsPage) -> SettingRow {
     page.switch_row(ANIMATE_MENUS, binding)
 }
 
+/// "Icon grid spacing": how much room surrounds items in icon views.
+fn icon_spacing_row(page: &SettingsPage) -> SettingRow {
+    let row = SettingRow::new(ICON_SPACING);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.icon_spacing,
+        write: |spacing| PreferencesUpdate {
+            icon_spacing: Some(spacing),
+            ..PreferencesUpdate::default()
+        },
+    };
+    row.add_control(
+        &page.preference_choice(&ICON_SPACINGS, binding),
+        ControlName::RowTitle,
+    );
+    row
+}
+
 /// The window's frame and density, the menus' motion, the Settings gear,
 /// the status bar's notes, the previous version marks, the short messages
 /// and the pane widths.
@@ -1079,6 +1125,7 @@ fn window_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Window and layout"));
     group.add_row(&super::window_decorations::row(page));
     group.add_row(&super::files_folders::compact_view_row(page));
+    group.add_row(&icon_spacing_row(page));
     group.add_row(&animate_menus_row(page));
     add_window_extras_rows(page, &group);
     group.add_row(&confirm_finished_actions_row(page));

@@ -519,6 +519,7 @@ impl AppContext {
                 skin.set_sharp_text(preferences.sharp_text);
                 skin.set_neutral_selection_colors(preferences.neutral_selection_colors);
                 skin.set_text_size(crate::text_size::TextSize::from_percent(preferences.text_size));
+                skin.set_icon_spacing(preferences.icon_spacing);
             }
             let missing =
                 std::mem::take(&mut *missing.lock().unwrap_or_else(std::sync::PoisonError::into_inner));

@@ -34,7 +34,8 @@ use super::landing::Capacity;
 use super::window_action::WindowAction;
 use crate::folder_view::grid::IconSize;
 use crate::folder_view::icon_size::{
-    cell_size, compact_density_details_row, content_row, tiles_cell, CellSize,
+    cell_size, cell_size_with_spacing, compact_density_details_row, content_row, tile_vertical_margin,
+    tiles_cell, CellSize,
 };
 use crate::folder_view::sort_roles::{SortBy, SortRole};
 use crate::folder_view::sorting::{SortColumn, SortDirection};
@@ -42,6 +43,7 @@ use crate::icons::{self, Icon};
 use crate::text_size::{self, TextSize};
 use ox_core::grouping::GroupBy;
 use ox_core::i18n::message_id;
+use ox_core::settings::IconSpacing;
 
 /// What This PC's tiles are sorted by, as Windows 11 sorts its drives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,6 +151,8 @@ pub(super) struct ThisPcLayout {
     pub(super) group: Option<ThisPcGroup>,
     /// Windows' Compact view, whose Details rows stand closer.
     pub(super) compact: bool,
+    /// The icon grid spacing preference, for Medium, Large and Extra large icons.
+    pub(super) icon_spacing: IconSpacing,
 }
 
 impl Default for ThisPcLayout {
@@ -160,6 +164,7 @@ impl Default for ThisPcLayout {
             descending: false,
             group: Some(ThisPcGroup::Type),
             compact: false,
+            icon_spacing: IconSpacing::Windows,
         }
     }
 }
@@ -173,6 +178,7 @@ impl ThisPcLayout {
         direction: SortDirection,
         group_by: GroupBy,
         compact: bool,
+        icon_spacing: IconSpacing,
     ) -> Self {
         Self {
             view,
@@ -180,6 +186,7 @@ impl ThisPcLayout {
             descending: direction == SortDirection::Descending,
             group: ThisPcGroup::of(group_by),
             compact,
+            icon_spacing,
         }
     }
 
@@ -195,7 +202,20 @@ impl ThisPcLayout {
             FolderView::Icons(size) if size.pixels() <= IconSize::SMALL.pixels() => {
                 Shape::Line(cell_size(IconSize::SMALL, text_size))
             }
-            FolderView::Icons(size) => Shape::Icon(size.pixels(), cell_size(size, text_size)),
+            FolderView::Icons(size) => Shape::Icon(
+                size.pixels(),
+                cell_size_with_spacing(size, text_size, self.icon_spacing),
+            ),
+        }
+    }
+
+    /// Vertical gap between rows of tiles in this layout.
+    pub(super) fn icon_row_spacing(self) -> u32 {
+        match self.view {
+            FolderView::Icons(size) if size.pixels() > IconSize::SMALL.pixels() => {
+                u32::try_from(2 * tile_vertical_margin(self.icon_spacing)).unwrap_or(0)
+            }
+            _ => 0,
         }
     }
 
@@ -885,5 +905,74 @@ mod tests {
         );
         assert_eq!(ThisPcGroup::of(GroupBy::Size), Some(ThisPcGroup::TotalSize));
         assert_eq!(ThisPcGroup::of(GroupBy::None), None);
+    }
+
+    #[test]
+    fn this_pc_icon_spacing_widens_medium_large_and_extra_large_icons() {
+        let normal = TextSize::from_percent(100);
+        let spacings = [
+            IconSpacing::Windows,
+            IconSpacing::Comfortable,
+            IconSpacing::Spacious,
+            IconSpacing::ExtraSpacious,
+        ];
+        for size in [IconSize::MEDIUM, IconSize::LARGE, IconSize::EXTRA_LARGE] {
+            let mut widths = Vec::new();
+            let mut row_spacings = Vec::new();
+            for spacing in spacings {
+                let layout = ThisPcLayout {
+                    view: FolderView::Icons(size),
+                    icon_spacing: spacing,
+                    ..ThisPcLayout::default()
+                };
+                assert_eq!(
+                    layout.shape(normal),
+                    Shape::Icon(size.pixels(), cell_size_with_spacing(size, normal, spacing))
+                );
+                let Shape::Icon(_, cell) = layout.shape(normal) else {
+                    unreachable!("icon layout produces Shape::Icon");
+                };
+                widths.push(cell.width);
+                row_spacings.push(layout.icon_row_spacing());
+            }
+            assert!(
+                widths.windows(2).all(|pair| pair[0] < pair[1]),
+                "widths should strictly increase for {size:?}: {widths:?}"
+            );
+            assert_eq!(row_spacings[0], 0);
+            assert!(
+                row_spacings.windows(2).all(|pair| pair[0] < pair[1]),
+                "row spacings should strictly increase for {size:?}: {row_spacings:?}"
+            );
+        }
+
+        for view in [
+            FolderView::Icons(IconSize::SMALL),
+            FolderView::Compact,
+            FolderView::Tiles,
+            FolderView::Details,
+            FolderView::Content,
+        ] {
+            let extra = ThisPcLayout {
+                view,
+                icon_spacing: IconSpacing::ExtraSpacious,
+                ..ThisPcLayout::default()
+            };
+            assert_eq!(extra.icon_row_spacing(), 0, "{view:?}");
+        }
+
+        for view in [FolderView::Icons(IconSize::SMALL), FolderView::Tiles] {
+            let win = ThisPcLayout {
+                view,
+                icon_spacing: IconSpacing::Windows,
+                ..ThisPcLayout::default()
+            };
+            let extra = ThisPcLayout {
+                view,
+                icon_spacing: IconSpacing::ExtraSpacious,
+                ..ThisPcLayout::default()
+            };
+            assert_eq!(win.shape(normal), extra.shape(normal), "{view:?}");
+        }
     }
 }
