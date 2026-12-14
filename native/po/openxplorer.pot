@@ -1076,7 +1076,7 @@ msgid_plural "{count} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/ox-app/src/folder_view/details/select_all.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/shortcuts_window.rs
+#: crates/ox-app/src/folder_view/details/select_all.rs crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Select all"
 msgstr ""
 
@@ -4788,7 +4788,15 @@ msgid "Details pane options menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Do nothing (default)"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Documents and other files"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Double-click on empty space"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4825,6 +4833,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Full (read back and check contents)"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Go up one folder"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
@@ -5040,6 +5052,10 @@ msgid "Verify copied files"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "What a double-click on the empty space of a folder or search results does: go up one folder, as Up (Alt+Up) does, or select all, as Ctrl+A does. Windows does nothing."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "When replacing a file, move the old one to the Recycle Bin"
 msgstr ""
 
@@ -5093,6 +5109,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "disk usage analyzer analyse space treemap biggest largest files folders du baobab filelight"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "double-click double click empty space blank area background go up parent folder select all mouse windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs

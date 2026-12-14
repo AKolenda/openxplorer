@@ -11,7 +11,10 @@ use std::ops::RangeInclusive;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::choices::{ColumnHeaderStyle, ContextMenu, IconSpacing, StripPosition, Theme, View, ZipOpening};
+use super::choices::{
+    ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, IconSpacing, StripPosition, Theme, View,
+    ZipOpening,
+};
 use super::file_icons::{canonical_file_icons, read_file_icons, FileIcons};
 use super::pane_options::DetailsPaneOptions;
 use super::shortcuts::{canonical_custom_shortcuts, read_custom_shortcuts, CustomShortcuts};
@@ -685,6 +688,15 @@ pub struct Preferences {
     /// (VIEW-074). Stored as `sortFolderShortcutsWithFolders`, only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sort_folder_shortcuts_with_folders: bool,
+    /// What a double-click on the empty space of the file view does: go
+    /// up a folder or select every item, as KDE Dolphin offers. Nothing by
+    /// default, as in Windows 11. Stored as `emptySpaceDoubleClick`, only
+    /// when not nothing.
+    #[serde(
+        rename = "emptySpaceDoubleClick",
+        skip_serializing_if = "EmptySpaceDoubleClick::is_nothing"
+    )]
+    pub empty_space_double_click: EmptySpaceDoubleClick,
     /// Folders in a Git repository show each item's Git status in the
     /// Details view and the branch in the status bar, which Windows 11
     /// has not. On by default; stored only when off.
@@ -1200,6 +1212,7 @@ impl Default for Preferences {
             status_bar_notes: true,
             lock_emblems: true,
             sort_folder_shortcuts_with_folders: false,
+            empty_space_double_click: EmptySpaceDoubleClick::Nothing,
             show_git_status: true,
             colour_tags: false,
             folder_tree_and_terminal_in_view_menu: true,
@@ -1703,6 +1716,10 @@ impl Preferences {
             &mut self.sort_folder_shortcuts_with_folders,
             update.sort_folder_shortcuts_with_folders,
         );
+        replace_if_some(
+            &mut self.empty_space_double_click,
+            update.empty_space_double_click,
+        );
         replace_if_some(&mut self.show_git_status, update.show_git_status);
         replace_if_some(&mut self.colour_tags, update.colour_tags);
     }
@@ -2005,6 +2022,8 @@ pub struct PreferencesUpdate {
     pub lock_emblems: Option<bool>,
     /// See [`Preferences::sort_folder_shortcuts_with_folders`].
     pub sort_folder_shortcuts_with_folders: Option<bool>,
+    /// See [`Preferences::empty_space_double_click`].
+    pub empty_space_double_click: Option<EmptySpaceDoubleClick>,
     /// Show Git status and the branch in repositories, or not.
     pub show_git_status: Option<bool>,
     /// Offer colour tags, or not.
@@ -2296,6 +2315,7 @@ impl PreferencesUpdate {
             status_bar_notes: flag("statusBarNotes"),
             lock_emblems: flag("lockEmblems"),
             sort_folder_shortcuts_with_folders: flag("sortFolderShortcutsWithFolders"),
+            empty_space_double_click: text("emptySpaceDoubleClick").and_then(EmptySpaceDoubleClick::from_key),
             show_git_status: flag("showGitStatus"),
             colour_tags: flag("colourTags"),
             folder_tree_and_terminal_in_view_menu: flag("folderTreeAndTerminalInViewMenu"),
@@ -3128,6 +3148,46 @@ mod tests {
         let mut read = Preferences::default();
         read.apply(&PreferencesUpdate::from_json(&stored).unwrap());
         assert!(read.sort_folder_shortcuts_with_folders, "read back");
+    }
+
+    /// A double-click on empty space does nothing by default, as in
+    /// Windows, which is not stored; each other choice is stored under its
+    /// key and read back, and an unknown value is ignored.
+    #[test]
+    fn empty_space_double_click_is_nothing_by_default_and_stored_only_when_changed() {
+        let mut preferences = Preferences::default();
+        assert_eq!(
+            preferences.empty_space_double_click,
+            EmptySpaceDoubleClick::Nothing
+        );
+        assert!(serde_json::to_value(&preferences)
+            .unwrap()
+            .get("emptySpaceDoubleClick")
+            .is_none());
+        for (key, choice) in [
+            ("go-up", EmptySpaceDoubleClick::GoUp),
+            ("select-all", EmptySpaceDoubleClick::SelectAll),
+        ] {
+            preferences.apply(&PreferencesUpdate::from_json(&json!({"emptySpaceDoubleClick": key})).unwrap());
+            assert_eq!(preferences.empty_space_double_click, choice);
+            let stored = serde_json::to_value(&preferences).unwrap();
+            assert_eq!(stored["emptySpaceDoubleClick"], json!(key));
+            let mut read = Preferences::default();
+            read.apply(&PreferencesUpdate::from_json(&stored).unwrap());
+            assert_eq!(read.empty_space_double_click, choice, "read back");
+        }
+        preferences.apply(&PreferencesUpdate::from_json(&json!({"emptySpaceDoubleClick": "Up"})).unwrap());
+        assert_eq!(
+            preferences.empty_space_double_click,
+            EmptySpaceDoubleClick::SelectAll,
+            "an unknown value changes nothing"
+        );
+        preferences
+            .apply(&PreferencesUpdate::from_json(&json!({"emptySpaceDoubleClick": "nothing"})).unwrap());
+        assert!(serde_json::to_value(&preferences)
+            .unwrap()
+            .get("emptySpaceDoubleClick")
+            .is_none());
     }
 
     /// The progress window's "More details" stays as it was last left,

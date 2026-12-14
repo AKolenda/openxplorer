@@ -349,7 +349,8 @@ impl BrowserWindow {
     }
 
     /// Gives `view` type-to-select, the window's key handling, prefix
-    /// resets on clicks, deselection by a click on blank space, rename by
+    /// resets on clicks, deselection by a click on blank space, the
+    /// double-click on it that Settings chooses, rename by
     /// a slow second click on a name, Folder Options' single-click mode,
     /// middle-click to open a folder, the context menu, and file drag and
     /// drop.
@@ -367,6 +368,7 @@ impl BrowserWindow {
         ));
         view.add_controller(keys);
         view.add_controller(self.blank_space_press(view));
+        self.attach_empty_space_double_click(view);
         self.attach_slow_click_rename(view);
         self.attach_single_click(view);
         // After the press, which clears the selection the band starts from.
