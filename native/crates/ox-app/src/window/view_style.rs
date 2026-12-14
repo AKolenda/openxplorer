@@ -462,7 +462,10 @@ impl BrowserWindow {
             .follow_saved_width(preferences.details_pane_width);
         self.wait_for_ctrl_with_item_checks(preferences.item_checks_on_ctrl);
         crate::icons::file_icons::follow(&preferences.file_icons);
-        crate::folder_view::directory_icon::follow(preferences.directory_file_icons);
+        if crate::folder_view::directory_icon::follow(preferences.directory_file_icons) {
+            // A folder the Details pane shows reads its picture again.
+            self.details_pane().reread_shown_media();
+        }
         crate::icons::follow_lock_emblems(preferences.lock_emblems);
         self.follow_git_status_preference();
         self.follow_colour_tags(preferences.colour_tags);

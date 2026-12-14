@@ -240,6 +240,15 @@ impl DetailsPane {
 
     /// Reads again the picture of the item at `uri`, if the pane shows
     /// it: its custom icon or folder picture changed. True when it did.
+    /// Reads what the pane shows again, as after "Keep custom folder
+    /// icons in the folder" changed what a folder's picture is.
+    pub(in crate::window) fn reread_shown_media(&self) {
+        let shown = self.imp().shown_media.take();
+        if shown.is_some() {
+            self.show_media(shown.as_ref());
+        }
+    }
+
     pub(in crate::window) fn reread_picture_of(&self, uri: &str) -> bool {
         let imp = self.imp();
         let shown = imp.shown_media.borrow().clone();

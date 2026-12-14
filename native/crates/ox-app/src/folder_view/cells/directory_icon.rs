@@ -57,12 +57,15 @@ pub(crate) fn enabled() -> bool {
 }
 
 /// Follows the setting; a change has every view draw its items again.
-pub(crate) fn follow(on: bool) {
-    if ENABLED.replace(on) != on {
+/// Whether it changed.
+pub(crate) fn follow(on: bool) -> bool {
+    let changed = ENABLED.replace(on) != on;
+    if changed {
         KEPT.with_borrow_mut(HashMap::clear);
         THEME_ICONS.with_borrow_mut(HashMap::clear);
         crate::icons::file_icons::count_new_generation();
     }
+    changed
 }
 
 /// The local path of the folder at `uri`, if it has one.

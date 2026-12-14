@@ -564,7 +564,9 @@ async fn own_icon(uri: &str, icon: Option<String>, reads_directory_file: bool) -
 /// sensible size.
 fn decode(uri: &str) -> Option<gdk::Texture> {
     let path = gio::File::for_uri(uri).path()?;
-    let size = std::fs::metadata(&path).ok()?.len();
+    // Only a regular file: a `.directory` may name a FIFO or a device.
+    let metadata = std::fs::metadata(&path).ok().filter(std::fs::Metadata::is_file)?;
+    let size = metadata.len();
     if size > MAX_ICON_BYTES {
         return None;
     }

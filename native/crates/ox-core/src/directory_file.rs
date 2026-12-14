@@ -229,12 +229,13 @@ fn escape(value: &str) -> String {
     text
 }
 
-/// Opens the folder at `folder` to work inside it.
-fn open_folder(folder: &Path) -> io::Result<OwnedFd> {
+/// Opens the folder at `folder` to work inside it; with `NOFOLLOW`, a
+/// folder that is a symbolic link is refused.
+fn open_folder(folder: &Path, flags: OFlags) -> io::Result<OwnedFd> {
     Ok(fs::openat(
         CWD,
         folder,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | flags,
         Mode::empty(),
     )?)
 }
@@ -285,7 +286,9 @@ fn read_text(file: std::fs::File) -> io::Result<String> {
 /// not read again ([`ReadIcon::Unchanged`]). A file that cannot be read,
 /// a link or one too large counts as [`ReadIcon::Missing`].
 pub fn read_icon(folder: &Path, known: Option<Stamp>) -> ReadIcon {
-    let Ok(Some((file, stamp))) = open_folder(folder).and_then(|folder| open_existing(&folder)) else {
+    let Ok(Some((file, stamp))) =
+        open_folder(folder, OFlags::empty()).and_then(|folder| open_existing(&folder))
+    else {
         return ReadIcon::Missing;
     };
     if known == Some(stamp) {
@@ -305,10 +308,12 @@ pub fn read_icon(folder: &Path, known: Option<Stamp>) -> ReadIcon {
 ///
 /// # Errors
 ///
-/// When the folder cannot be written, or its `.directory` is a link, not
-/// a regular file, too large or not text: it is then left as it was.
+/// When the folder cannot be written or is a link, or its `.directory`
+/// is a link, not a regular file, too large or not text: it is then left
+/// as it was.
 pub fn write_icon(folder: &Path, icon: Option<&str>) -> io::Result<()> {
-    let folder = open_folder(folder)?;
+    // Never written through a link, the folder's included.
+    let folder = open_folder(folder, OFlags::NOFOLLOW)?;
     let existing = open_existing(&folder)?;
     let (text, mode) = match existing {
         Some((file, _)) => {
@@ -485,6 +490,15 @@ mod tests {
             "[Desktop Entry]\nIcon=folder\n"
         );
         assert!(folder.join(FILE_NAME).is_symlink(), "the link stays");
+    }
+
+    #[test]
+    fn a_linked_folder_is_not_written_through() {
+        let (dir, folder) = folder();
+        let link = dir.path().join("Link");
+        std::os::unix::fs::symlink(&folder, &link).expect("a link");
+        assert!(write_icon(&link, Some("folder-print")).is_err());
+        assert!(!folder.join(FILE_NAME).exists());
     }
 
     #[test]

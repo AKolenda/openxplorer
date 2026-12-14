@@ -2817,9 +2817,11 @@ fn a_folders_directory_file_icon_shows_only_while_kept_in_the_folder() {
     );
     wait_for(std::time::Duration::from_millis(500));
     assert!(shows_custom(false), "off, the .directory is not read");
+    capture(&test.window, "directory-icon-off.png");
 
     keep_folder_icons_in_the_folder(&test, true);
     wait_until("the icon the .directory names", || shows_custom(true));
+    capture(&test.window, "directory-icon-on.png");
 
     test.select_named("Prints");
     test.activate("properties", None);
