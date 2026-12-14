@@ -525,7 +525,11 @@ fn tile_rule(icon_size: IconSize, text_size: TextSize, icon_spacing: IconSpacing
     let (left, right) = icon_size::icon_side_margins_for(icon_size, icon_spacing);
     let beside = icon_size::icon_side_padding_for(icon_size, icon_spacing);
     let pad = icon_size::tile_box_padding(icon_spacing);
-    let vgap = icon_size::tile_vertical_margin(icon_spacing);
+    // Windows' spacing has no vertical margin, written as CSS's bare 0.
+    let vgap = match icon_size::tile_vertical_margin(icon_spacing) {
+        0 => "0".to_owned(),
+        pixels => format!("{pixels}px"),
+    };
     // The name may run wider than the icon, to 5 pixels inside the box,
     // as Windows 11's (59 pixels of a Medium name in a 70-pixel box).
     let wider = (beside - NAME_INSET_IN_BOX).max(0);
@@ -534,7 +538,7 @@ fn tile_rule(icon_size: IconSize, text_size: TextSize, icon_spacing: IconSpacing
     format!(
         "gridview.files.{class} > child {{ min-width: {width}px; min-height: {row}px; }}\n\
          gridview.files.{class} > child.heading-row {{ min-height: 0; }}\n\
-         gridview.files.{class} > child > box:not(.group-slot) {{ margin: {vgap}px {right}px {vgap}px {left}px; \
+         gridview.files.{class} > child > box:not(.group-slot) {{ margin: {vgap} {right}px {vgap} {left}px; \
          padding: {pad}px {beside}px {below}px; }}\n\
          gridview.files.{class} > child .icon-name {{ margin: 0 -{wider}px; }}\n\
          gridview.files.{class} > child label {{ line-height: {line}px; }}"

@@ -1101,9 +1101,6 @@ fn animate_menus_row(page: &SettingsPage) -> SettingRow {
     page.switch_row(ANIMATE_MENUS, binding)
 }
 
-/// The window's frame and density, the menus' motion, the Settings gear,
-/// the status bar's notes, the previous version marks, the short messages
-/// and the pane widths.
 /// "Icon grid spacing": how much room surrounds items in icon views.
 fn icon_spacing_row(page: &SettingsPage) -> SettingRow {
     let row = SettingRow::new(ICON_SPACING);
@@ -1121,6 +1118,9 @@ fn icon_spacing_row(page: &SettingsPage) -> SettingRow {
     row
 }
 
+/// The window's frame and density, the menus' motion, the Settings gear,
+/// the status bar's notes, the previous version marks, the short messages
+/// and the pane widths.
 fn window_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Window and layout"));
     group.add_row(&super::window_decorations::row(page));
