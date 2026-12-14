@@ -28,6 +28,7 @@
 //! | [`versions`] | Previous versions and the read-only rule for snapshots | `previous_versions.py`, `file_services.py`, `ui/snapshot-meta.js` |
 //! | [`sizes`] | On-demand folder sizes | `folder_sizes.py`, `mount_support.py` |
 //! | [`checksums`] | File checksums for Properties | (new, after Dolphin) |
+//! | [`directory_file`] | A folder's icon in its `.directory` file, shared with Dolphin | (new, after Dolphin) |
 //! | [`permissions`] | Editing POSIX permissions from Properties | (new, after Dolphin) |
 //! | [`integration`] | Default apps, Show in folder, Brave's download folder, opening files, Open in Terminal | `desktop_integration.py`, `reveal_integration.py`, `filemanager_bus.py`, `brave_integration.py`, `activation.py`, `native_opening.py`, `terminal_integration.py`, `app_catalog.py` |
 //! | [`update`] | Update checks, installation, restart and the running-instance guard | `updater.py`, `runtime_guard.py`, `winspace.py` |
@@ -43,6 +44,7 @@ pub mod admin_delete;
 pub mod archive;
 pub mod checksums;
 pub mod clipboard;
+pub mod directory_file;
 pub mod drive;
 pub mod entry;
 pub mod folder_locations;

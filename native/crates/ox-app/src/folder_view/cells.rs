@@ -18,6 +18,7 @@ use content_columns::ContentColumns;
 use overflow_name::OverflowName;
 use tile_lines::TileLines;
 mod custom_icon;
+pub(crate) mod directory_icon;
 mod expander;
 mod folder_contents;
 mod folder_picture;
