@@ -291,6 +291,8 @@ impl BrowserWindow {
         if let Some(uri) = self.current_uri() {
             self.sidebar().select(&uri);
         }
+        self.skin()
+            .set_icon_spacing(self.context().settings_data().preferences.icon_spacing);
         self.render_landing_with(&places);
         self.follow_gallery_collection();
         self.follow_full_path_preference();
@@ -299,8 +301,6 @@ impl BrowserWindow {
         self.follow_item_check_boxes_preference();
         self.follow_expand_arrows_preference();
         self.follow_column_header_style_preference();
-        self.skin()
-            .set_icon_spacing(self.context().settings_data().preferences.icon_spacing);
         self.follow_column_title_line_preference();
         self.follow_name_column_preference();
         self.follow_places_button_preference();

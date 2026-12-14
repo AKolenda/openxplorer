@@ -1006,7 +1006,7 @@ fn tile_group(page: &gtk::Box, group: Option<Group>, mut tiles: Vec<Tile>, layou
             MOST_TILES_PER_ROW
         })
         .column_spacing(0)
-        .row_spacing(0)
+        .row_spacing(layout.icon_row_spacing())
         .valign(gtk::Align::Start)
         .css_classes(["drive-tiles", layout.css_class()])
         .build();

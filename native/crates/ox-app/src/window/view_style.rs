@@ -424,6 +424,7 @@ impl BrowserWindow {
             sort.direction,
             group_by,
             self.has_css_class("compact-density"),
+            self.skin().icon_spacing(),
         )
     }
 

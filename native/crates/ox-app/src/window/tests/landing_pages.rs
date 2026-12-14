@@ -1209,3 +1209,49 @@ fn every_selected_drive_pastes_as_its_own_shortcut() {
     assert_eq!(target("Backup - Shortcut"), fixture.path(""));
     assert_eq!(target("USB - Shortcut"), fixture.path("Documents"));
 }
+
+#[gtk::test]
+fn this_pc_icon_views_follow_icon_spacing() {
+    let fixture = Fixture::standard();
+    let test = this_pc_with_drives(&fixture);
+    test.activate("view", Some("large"));
+    wait_for_frames(&test.window, 2);
+
+    let first_tile_metrics = || {
+        let landing = test.window.folder_pane().landing();
+        let (flow, tiles) = landing::tile_groups(landing)
+            .into_iter()
+            .next()
+            .expect("This PC has a drive group");
+        let tile = tiles.into_iter().next().expect("the drive group has a tile");
+        let content = tile.child().expect("tile child content");
+        (content.width_request(), flow.row_spacing())
+    };
+
+    let (win_width, win_row_spacing) = first_tile_metrics();
+    assert_eq!(win_row_spacing, 0);
+
+    test.window
+        .skin()
+        .set_icon_spacing(ox_core::settings::IconSpacing::Spacious);
+    wait_for_frames(&test.window, 2);
+    let (spacious_width, spacious_row_spacing) = first_tile_metrics();
+    assert!(spacious_width > win_width);
+    assert!(spacious_row_spacing > 0);
+
+    test.window
+        .skin()
+        .set_icon_spacing(ox_core::settings::IconSpacing::ExtraSpacious);
+    wait_for_frames(&test.window, 2);
+    let (extra_width, extra_row_spacing) = first_tile_metrics();
+    assert!(extra_width > spacious_width);
+    assert!(extra_row_spacing > spacious_row_spacing);
+
+    test.window
+        .skin()
+        .set_icon_spacing(ox_core::settings::IconSpacing::Windows);
+    wait_for_frames(&test.window, 2);
+    let (reset_width, reset_row_spacing) = first_tile_metrics();
+    assert_eq!(reset_width, win_width);
+    assert_eq!(reset_row_spacing, 0);
+}

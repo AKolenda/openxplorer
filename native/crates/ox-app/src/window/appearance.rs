@@ -48,7 +48,7 @@ impl BrowserWindow {
         if self.width() > 0 {
             self.fit_details_pane_width(self.width());
         }
-        // This PC's tiles are as large as the Tiles view's.
+        // This PC's tiles and icon views follow the text size and icon spacing.
         self.render_landing();
     }
 
