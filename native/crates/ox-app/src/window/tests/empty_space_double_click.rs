@@ -13,10 +13,12 @@ use gtk::prelude::*;
 use ox_core::location::{file_uri, same_location};
 use ox_core::settings::{EmptySpaceDoubleClick, PreferencesUpdate};
 
+use super::pointer_feedback::points_round_an_icon;
 use super::right_drag::{blank_on_screen, PROBE};
 use super::selection::show_view;
-use crate::test_support::harness::{wait_for, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
+use crate::window::folder_pane::PanePage;
 use crate::window::widget_tree::children;
 
 /// Longer than the double-click time, so the next press starts a new
@@ -238,4 +240,79 @@ fn only_a_double_click_wholly_on_empty_space_goes_up() {
     wait_until("the folder above", || {
         shows(&test, &file_uri(fixture.root().parent().expect("a parent")))
     });
+}
+
+/// A click right after a short rubber band, both within the double-click
+/// time and distance, is no double-click on empty space: GTK counts the
+/// band's press as the first click, but the band took it.
+#[gtk::test]
+fn a_click_after_a_short_band_does_not_go_up() {
+    let fixture = Fixture::standard();
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    choose(&test, EmptySpaceDoubleClick::GoUp);
+    for view in VIEWS {
+        show_view(&test, view);
+        let blank = blank_on_screen(&mut pointer, &test);
+        let moved = (blank.0 + 3, blank.1 - 3);
+        wait_for(APART);
+        pointer.move_to(blank.0, blank.1);
+        pointer.press(Button::Primary);
+        pointer.glide(blank, moved, 3);
+        pointer.release(Button::Primary);
+        pointer.tap(Button::Primary);
+        settle();
+        assert!(
+            shows(&test, &fixture.uri()),
+            "{view}: a band and a click do not go up"
+        );
+    }
+}
+
+/// Between two icons, where a press is the rubber band's at once, a
+/// double-click is on empty space too.
+#[gtk::test]
+fn a_double_click_between_two_icons_selects_all() {
+    let fixture = Fixture::standard();
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    choose(&test, EmptySpaceDoubleClick::SelectAll);
+    show_view(&test, "large");
+    wait_for_frames(&test.window, 3);
+    let view = test.window.folder_pane().input_widget();
+    let [_, between, _] = points_round_an_icon(&test, &view);
+    assert!(test.window.is_blank_space(&view, between.0, between.1));
+    let between = screen_point(&mut pointer, &view, between, PROBE);
+    double_click_at(&mut pointer, between);
+    wait_until("every item to be selected", || {
+        test.selected_names().len() == test.names().len()
+    });
+}
+
+/// A double-click goes up from an empty folder, whose list shows a note,
+/// and from a search without matches, which shows a page with its message
+/// instead of the list, as Up does from both.
+#[gtk::test]
+fn go_up_works_in_an_empty_folder_and_a_search_without_matches() {
+    let fixture = Fixture::standard();
+    std::fs::create_dir(fixture.path("Empty")).expect("an empty fixture folder");
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri_of("Empty"));
+    choose(&test, EmptySpaceDoubleClick::GoUp);
+    test.wait_for_listing("the empty folder");
+    wait_for_frames(&test.window, 3);
+    let blank = blank_on_screen(&mut pointer, &test);
+    double_click_at(&mut pointer, blank);
+    wait_until("the folder above the empty one", || shows(&test, &fixture.uri()));
+
+    test.wait_for_listing("the folder");
+    test.window.search_box().entry().set_text("zzz-no-such-item");
+    wait_until("the no-matches page", || {
+        !test.window.is_loading() && test.window.folder_pane().page() == Some(PanePage::Empty)
+    });
+    wait_for_frames(&test.window, 3);
+    let blank = blank_on_screen(&mut pointer, &test);
+    double_click_at(&mut pointer, blank);
+    let above = file_uri(fixture.root().parent().expect("the fixture has a parent"));
+    wait_until("the folder above the search", || shows(&test, &above));
 }

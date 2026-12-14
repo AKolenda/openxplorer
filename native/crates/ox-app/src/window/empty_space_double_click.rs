@@ -10,17 +10,18 @@
 //! space count: not on an item, the empty part of a details row (which
 //! selects the row), a group's heading or the column titles, and neither a
 //! double-click whose first press was on an item nor one held with Ctrl or
-//! Shift, which change the selection instead. It runs on the second
-//! release, so a band dragged from the second press, which claims the
-//! press and cancels the gesture, does nothing more; a single click on
-//! empty space still only clears the selection. Every view of the file
-//! list (Details, List, the icon sizes, Tiles, Content and Gallery) takes
-//! it, in folders and search results alike.
+//! Shift, which change the selection instead. It runs once GTK ends the
+//! double-click, and not when a rubber band was drawn from either press; a
+//! single click on empty space still only clears the selection. Every view
+//! of the file list (Details, List, the icon sizes, Tiles, Content and
+//! Gallery) takes it, in folders and search results alike, and so does the
+//! page of an empty folder or a search without results, beside its message.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use gtk::prelude::*;
+use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
 use ox_core::settings::EmptySpaceDoubleClick;
 
@@ -44,12 +45,28 @@ fn presses_on_empty_space(earlier: i32, presses: i32, on_empty_space: bool) -> i
 
 impl BrowserWindow {
     /// Gives `view` the double-click on its empty space that Settings
-    /// chooses.
-    pub(super) fn attach_empty_space_double_click(&self, view: &gtk::Widget) {
+    /// chooses; `is_empty_space` says where that is.
+    pub(super) fn attach_empty_space_double_click(
+        &self,
+        view: &gtk::Widget,
+        is_empty_space: fn(&BrowserWindow, &gtk::Widget, f64, f64) -> bool,
+    ) {
         let click = gtk::GestureClick::new();
         click.set_button(gdk::BUTTON_PRIMARY);
         click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        // The presses on empty space so far, and how many bands the window
+        // had drawn at the first press. A band takes the press from the
+        // gesture without GTK stopping its count, so a band between the
+        // presses is told by the window's. A double-click on empty space
+        // arms the action, which runs when GTK ends the click, after its
+        // double-click time: a third press disarms it, and the views'
+        // other gestures have finished with the presses by then. Selecting
+        // every item while they had not could corrupt GTK's memory in the
+        // icon views (seen with Select all right after a double-click
+        // between two icons, also on Ctrl+A).
         let on_empty_space = Rc::new(Cell::new(0_i32));
+        let bands_at_first_press = Rc::new(Cell::new(0_u32));
+        let armed = Rc::new(Cell::new(false));
         click.connect_pressed(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -57,10 +74,18 @@ impl BrowserWindow {
             view,
             #[strong]
             on_empty_space,
+            #[strong]
+            bands_at_first_press,
+            #[strong]
+            armed,
             move |click, presses, x, y| {
+                armed.set(false);
+                if presses == 1 {
+                    bands_at_first_press.set(window.imp().bands_drawn.get());
+                }
                 let plain = !held_modifiers(click)
                     .intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK);
-                let empty = plain && window.is_empty_space_to_double_click(&view, x, y);
+                let empty = plain && is_empty_space(&window, &view, x, y);
                 on_empty_space.set(presses_on_empty_space(on_empty_space.get(), presses, empty));
             }
         ));
@@ -70,20 +95,26 @@ impl BrowserWindow {
             #[weak]
             view,
             #[strong]
-            on_empty_space,
+            bands_at_first_press,
+            #[strong]
+            armed,
             move |_, presses, x, y| {
                 let both_on_empty_space = presses == 2 && on_empty_space.get() == 2;
-                if both_on_empty_space && window.is_empty_space_to_double_click(&view, x, y) {
+                let no_band = window.imp().bands_drawn.get() == bands_at_first_press.get();
+                armed.set(both_on_empty_space && no_band && is_empty_space(&window, &view, x, y));
+            }
+        ));
+        click.connect_stopped(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[weak]
+            view,
+            move |_| {
+                let no_band = window.imp().bands_drawn.get() == bands_at_first_press.get();
+                if armed.take() && no_band {
                     window.run_empty_space_double_click(&view);
                 }
             }
-        ));
-        // A band that claims the press, or a click GTK stops counting,
-        // starts again from none.
-        click.connect_cancel(glib::clone!(
-            #[strong]
-            on_empty_space,
-            move |_, _| on_empty_space.set(0)
         ));
         view.add_controller(click);
     }
@@ -92,7 +123,7 @@ impl BrowserWindow {
     /// acts on: blank space, but not the empty part of a details row, whose
     /// double-click opens the row, and nothing while a dialog is in front
     /// or item clicks are paused after a drag.
-    fn is_empty_space_to_double_click(&self, view: &gtk::Widget, x: f64, y: f64) -> bool {
+    pub(super) fn is_empty_space_to_double_click(&self, view: &gtk::Widget, x: f64, y: f64) -> bool {
         !self.dialog_in_front()
             && !self.are_item_clicks_paused()
             && self.is_blank_space(view, x, y)

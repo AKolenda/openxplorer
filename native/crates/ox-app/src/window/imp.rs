@@ -326,6 +326,10 @@ pub(crate) struct BrowserWindow {
     pub(super) gallery_locations: RefCell<Option<super::gallery_locations::GalleryLocations>>,
     /// The rubber band being drawn, while one is (SEL-012).
     pub(super) rubber_band: super::rubber_band::BandState,
+    /// How many times a press has moved far enough to draw a rubber band,
+    /// so a double-click on empty space knows a band came between its
+    /// presses.
+    pub(super) bands_drawn: Cell<u32>,
     /// Set until the file list takes keyboard focus in a new window or
     /// after Settings hides; see
     /// [`super::BrowserWindow::focus_new_file_list`].

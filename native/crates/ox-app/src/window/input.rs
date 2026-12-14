@@ -51,6 +51,17 @@ fn press_keeps_selection(modifiers: gdk::ModifierType) -> bool {
     modifiers.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK)
 }
 
+/// Whether (`x`, `y`) in the empty page `area` is on a part that takes
+/// its own clicks: the message, which can be selected and copied, or Try
+/// again.
+fn is_on_focusable_part(area: &gtk::Widget, x: f64, y: f64) -> bool {
+    area.pick(x, y, gtk::PickFlags::DEFAULT).is_some_and(|picked| {
+        std::iter::successors(Some(picked), WidgetExt::parent)
+            .take_while(|widget| widget != area)
+            .any(|widget| widget.is_focusable())
+    })
+}
+
 /// How a folder opened with `modifiers` held opens (TAB-026): Ctrl in a new
 /// tab behind, Ctrl+Shift in a new tab in front, Shift in a new window;
 /// `None` opens it in place.
@@ -368,7 +379,7 @@ impl BrowserWindow {
         ));
         view.add_controller(keys);
         view.add_controller(self.blank_space_press(view));
-        self.attach_empty_space_double_click(view);
+        self.attach_empty_space_double_click(view, Self::is_empty_space_to_double_click);
         self.attach_slow_click_rename(view);
         self.attach_single_click(view);
         // After the press, which clears the selection the band starts from.
@@ -469,18 +480,15 @@ impl BrowserWindow {
             move |_, _, x, y| {
                 // The message can be selected and copied, and Try again
                 // pressed: a click on them keeps its own focus.
-                let area = pane.empty_area();
-                let on_focusable_part = area.pick(x, y, gtk::PickFlags::DEFAULT).is_some_and(|picked| {
-                    std::iter::successors(Some(picked), WidgetExt::parent)
-                        .take_while(|widget| widget != &area)
-                        .any(|widget| widget.is_focusable())
-                });
-                if !on_focusable_part {
+                if !is_on_focusable_part(&pane.empty_area(), x, y) {
                     pane.focus_view();
                 }
             }
         ));
         area.add_controller(press);
+        self.attach_empty_space_double_click(area, |window, area, x, y| {
+            !window.dialog_in_front() && !is_on_focusable_part(area, x, y)
+        });
         self.attach_context_menu(area);
         self.attach_file_drop_zone(area, DropZone::FolderView);
         // A landing page's blank space (Home, This PC) has the page's menu,
