@@ -294,6 +294,78 @@ fn trash_support_reports_an_unmounted_share_instead_of_denying_trash() {
     assert_eq!(local_missing, Ok(false));
 }
 
+/// Whether the test runs in check.py's isolated session, whose home, data
+/// folder and Trash are disposable.
+fn isolated() -> bool {
+    let temporary = std::env::temp_dir();
+    std::env::var_os("OX_ISOLATED_SESSION").is_some_and(|marker| marker == "1")
+        && temporary != Path::new("/tmp")
+        && ["HOME", "XDG_DATA_HOME"].into_iter().all(|name| {
+            std::env::var_os(name)
+                .map(PathBuf::from)
+                .is_some_and(|path| path.starts_with(&temporary))
+        })
+}
+
+/// `GLib` cannot trash a name of more than 238 bytes: it writes the
+/// description through a temporary `NAME.trashinfo.XXXXXX`, past the
+/// 255-byte limit. Browsers save downloads with such names, so Delete
+/// failed with `ERROR_FILENAME_EXCED_RANGE` on every package. Up to 245
+/// bytes only the temporary file is too long, which `GLib` reports as a
+/// file error; past that `NAME.trashinfo` is too, an I/O error.
+///
+/// parity: XFER-014
+#[test]
+fn an_item_with_a_name_too_long_for_glib_still_goes_to_the_trash() {
+    if !isolated() {
+        eprintln!("skipped: moves a file to the Trash, so it runs only through native/tools/check.py");
+        return;
+    }
+    for length in [239, 245, 250] {
+        trash_an_item_named_with(length);
+    }
+}
+
+/// Trashes an item whose name is `length` bytes long and checks that the
+/// Trash holds it with its full original name in its description.
+fn trash_an_item_named_with(length: usize) {
+    // Under the isolated home, on the same mount as its Trash.
+    let root = tempfile::tempdir_in(glib::home_dir()).expect("temporary folder in the isolated home");
+    let marker = format!("Quarterly totals {length} ");
+    let suffix = ", Monthly and weekly report a.xlsx";
+    let filler = "2026-Q1 ".repeat(40);
+    let name = format!(
+        "{marker}{}{suffix}",
+        &filler[..length - marker.len() - suffix.len()]
+    );
+    assert_eq!(name.len(), length);
+    let item = root.path().join(&name);
+    fs::write(&item, b"demo").unwrap();
+
+    node(&item)
+        .trash(&Cancellation::new())
+        .unwrap_or_else(|error| panic!("{length}-byte name moved to the Trash: {error:?}"));
+
+    assert!(!item.exists());
+    let trash = glib::user_data_dir().join("Trash");
+    let stored: Vec<_> = fs::read_dir(trash.join("files"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .filter(|stored| stored.to_string_lossy().starts_with(&marker))
+        .collect();
+    let [stored] = stored.as_slice() else {
+        panic!("one {length}-byte item in the Trash, found {stored:?}");
+    };
+    assert_eq!(fs::read(trash.join("files").join(stored)).unwrap(), b"demo");
+    let mut info_name = stored.clone();
+    info_name.push(".trashinfo");
+    let info = fs::read_to_string(trash.join("info").join(info_name)).unwrap();
+    assert!(
+        info.contains("Monthly%20and%20weekly%20report%20a.xlsx\n"),
+        "{info}"
+    );
+}
+
 /// parity: OPS-035, XFER-019
 #[test]
 fn roots_and_whole_network_shares_are_refused_before_mutation() {

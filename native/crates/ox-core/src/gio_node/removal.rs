@@ -23,10 +23,20 @@ impl GioNode {
     /// the Python app's explanation where there is no Trash, and the
     /// backend's error otherwise.
     ///
-    /// Inside Flatpak GIO trashes local items through the Trash portal,
-    /// which some releases refuse for ordinary files; a local item the
-    /// portal refused is moved to the host's Trash directly
-    /// ([`HostTrash`]).
+    /// A local item GIO could not trash is moved to the host's Trash
+    /// directly ([`HostTrash`]) when:
+    ///
+    /// - the app runs inside Flatpak, where GIO trashes local items through
+    ///   the Trash portal, which some releases refuse for ordinary files;
+    /// - GIO failed because the name is too long. `GLib` names the item's
+    ///   description `NAME.trashinfo` and writes it through a temporary
+    ///   `NAME.trashinfo.XXXXXX`, so a name of more than 238 of the 255
+    ///   bytes a file name may have cannot be trashed at all
+    ///   (`ERROR_FILENAME_EXCED_RANGE`). Browsers save downloads with names
+    ///   up to the limit. [`HostTrash`] shortens the name the item takes in
+    ///   the Trash and keeps the full original path in its description, as
+    ///   the Trash specification allows, so Restore still returns it under
+    ///   its own name.
     pub(super) fn trash_item(&self, cancel: &Cancellation) -> Result<(), TransferError> {
         cancel.check()?;
         self.require_item()?;
@@ -35,7 +45,7 @@ impl GioNode {
         };
         cancel.check()?;
         match self.local_path() {
-            Some(path) if Sandbox::detect().is_flatpak() => {
+            Some(path) if trashes_directly(&error, Sandbox::detect().is_flatpak()) => {
                 HostTrash::of_user().trash(&path, cancel, no_trash_here)
             }
             _ => Err(trash_error(error)),
@@ -97,6 +107,18 @@ impl GioNode {
     }
 }
 
+/// Whether a local item GIO failed to trash with `error` goes to the
+/// host's Trash directly: always inside Flatpak, and anywhere when its name
+/// is too long for `GLib`'s description of it. A name of 239 to 245 bytes
+/// leaves room for `NAME.trashinfo` but not for the temporary file `GLib`
+/// writes it through, which fails in the file-error domain instead of the
+/// I/O one.
+fn trashes_directly(error: &glib::Error, is_flatpak: bool) -> bool {
+    is_flatpak
+        || error.matches(gio::IOErrorEnum::FilenameTooLong)
+        || error.matches(glib::FileError::Nametoolong)
+}
+
 /// Maps a failed move to the Trash. A location without a Trash gets the
 /// Python app's explanation, which says the item was kept.
 fn trash_error(error: glib::Error) -> TransferError {
@@ -114,4 +136,37 @@ fn no_trash_here() -> TransferError {
          permanently deleted. Delete it permanently instead, or use the server’s \
          recycle-bin policy.",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn error(code: gio::IOErrorEnum) -> glib::Error {
+        glib::Error::new(code, "demo")
+    }
+
+    #[test]
+    fn a_name_too_long_for_glib_goes_to_the_trash_directly_outside_flatpak_too() {
+        assert!(trashes_directly(&error(gio::IOErrorEnum::FilenameTooLong), false));
+        assert!(trashes_directly(&error(gio::IOErrorEnum::FilenameTooLong), true));
+    }
+
+    #[test]
+    fn a_name_too_long_for_glibs_temporary_description_goes_to_the_trash_directly_too() {
+        let error = glib::Error::new(glib::FileError::Nametoolong, "demo");
+        assert!(trashes_directly(&error, false));
+        let error = glib::Error::new(glib::FileError::Acces, "demo");
+        assert!(!trashes_directly(&error, false));
+    }
+
+    #[test]
+    fn other_failures_go_to_the_trash_directly_only_inside_flatpak() {
+        assert!(trashes_directly(&error(gio::IOErrorEnum::PermissionDenied), true));
+        assert!(!trashes_directly(
+            &error(gio::IOErrorEnum::PermissionDenied),
+            false
+        ));
+        assert!(!trashes_directly(&error(gio::IOErrorEnum::NotSupported), false));
+    }
 }
