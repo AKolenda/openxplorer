@@ -747,6 +747,7 @@ keyboard from the field and hides at the next key or after 5 s. Tag: visible.
 | Overlay (GNOME `overlay-scrolling` true, GTK's default) | slider 3 px thick when idle, **8** px under the pointer or while dragging (6 now); 2 px from the edge; radius 3; `@ox_scrollbar_thumb`; minimum length 30; transitions per M05; trough transparent when idle, `alpha(@ox_flyout, .85)` while `.hovering` | panning indicator 2 px (SB#L714); thumb min width 8, min length 30 (SB#L181–182); offset 2 (SB#L177); radius 3 (SB#L190); expanded track fill AcrylicInAppFillColorDefault (SB#L143) |
 | Always visible (`overlay-scrolling` false) | trough 12 px, slider 8 px centred, radius 3, `@ox_scrollbar_thumb`, no arrow buttons | ScrollBarSize 12 (SB#L180) |
 | Web app (legacy) | 9 px bar, thumb `#aaa8` with a 2 px transparent border ✓ | — |
+| Scrolled edges | nothing: no band, glow or line where a list is scrolled past its end or more content hides. GTK's theme draws a dark band with a soft glow there (`scrolledwindow > overshoot`) and a line on some lists (`undershoot`); the skin clears both in every theme (#573) | File Explorer draws no edge effect (observed) |
 
 Tag: safe.
 

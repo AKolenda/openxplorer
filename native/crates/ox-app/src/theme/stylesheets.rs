@@ -386,6 +386,31 @@ mod tests {
         assert!(code.contains("gridview.files.tiles > child:focus-visible > .item-cell:not(.group-slot)"));
     }
 
+    /// File Explorer draws nothing at a scrolled edge, so the skin clears
+    /// GTK's overshoot (a dark band with a soft glow on the edge of a list
+    /// scrolled past its end, which lingered beside the Details pane) and
+    /// undershoot in every scrolling area, and no other rule, the
+    /// high-contrast ones included, draws them again (#573).
+    #[test]
+    fn scrolled_edges_draw_no_glow() {
+        let code = without_comments(RULES);
+        let cleared = rule_starting(
+            &code,
+            "scrolledwindow > overshoot,\nscrolledwindow > undershoot {",
+        );
+        for declaration in ["background: none;", "border: none;", "box-shadow: none;"] {
+            assert!(cleared.contains(declaration), "{declaration}");
+        }
+        for edge in ["overshoot", "undershoot"] {
+            assert_eq!(
+                code.matches(edge).count(),
+                1,
+                "only the clearing rule names {edge}"
+            );
+            assert!(!without_comments(HIGH_CONTRAST_RULES).contains(edge), "{edge}");
+        }
+    }
+
     #[gtk::test]
     fn every_stylesheet_parses_without_errors() {
         let text_sizes = TextSize::all().map(css_for_text_size);
