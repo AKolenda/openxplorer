@@ -327,10 +327,36 @@ impl BrowserWindow {
         let window = self.downgrade();
         glib::spawn_future_local(async move {
             let outcome = cache.search(query, run.cancellable.clone()).await;
+            // The cache reads a folder the window deleted from only after
+            // a pause; until then it may still find the deleted items. Read
+            // once it answered, so a deletion that ended meanwhile counts.
+            let Some(removed) = window
+                .upgrade()
+                .map(|window| window.imp().search.borrow().removed().clone())
+            else {
+                return;
+            };
+            let outcome = match outcome {
+                Ok(found) if !removed.is_empty() => Ok(removed.drop_gone_hits(found).await),
+                outcome => outcome,
+            };
             if let Some(window) = window.upgrade() {
                 window.finish_search(&run, outcome);
             }
         });
+    }
+
+    /// The items at `uris` were deleted or moved to the Recycle Bin: their
+    /// rows, and those of the items inside them, leave the search's
+    /// results at once, as in Windows 11, rather than when the cache has
+    /// read their folders again (#572).
+    pub(super) fn remove_from_search(&self, uris: &[String]) {
+        let removal = self.imp().search.borrow_mut().remove_items(uris);
+        let Some((rows, removed)) = removal else {
+            return;
+        };
+        self.change_model(|| removed.drop_rows(&rows));
+        self.show_search_state();
     }
 
     /// Whether "Show hidden files" is on.

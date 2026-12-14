@@ -14,6 +14,7 @@ use gtk::gio;
 use gtk::prelude::*;
 use ox_core::search::{walks_subfolders, IndexRoot, SearchFacets, SearchIn, TypedQuery};
 
+use super::removed::RemovedItems;
 use super::report::{SearchProgress, SearchReport};
 use super::source::{SearchScope, SearchSource};
 
@@ -86,6 +87,9 @@ pub(crate) struct FolderSearch {
     report: Option<SearchReport>,
     /// The rows of the last cached search, shown in place of the listing.
     results: Option<gio::ListStore>,
+    /// The items the window deleted while searching here, which the
+    /// cache may still hold for a moment.
+    removed: RemovedItems,
 }
 
 impl FolderSearch {
@@ -140,6 +144,7 @@ impl FolderSearch {
         self.current_folder_only = false;
         self.facets = SearchFacets::default();
         self.report = None;
+        self.removed.clear();
     }
 
     /// Where a search of `folder` looks: a search of contents walks the
@@ -394,6 +399,26 @@ impl FolderSearch {
     /// shown, filtered.
     pub(crate) fn results(&self) -> Option<&gio::ListStore> {
         self.results.as_ref()
+    }
+
+    /// The items at `uris` were deleted or moved to the Recycle Bin while
+    /// something is searched: they are remembered, so the cache's later
+    /// answers leave them out while they are gone. Returns the rows to
+    /// take them out of now, as Windows 11 does (#572), with these items
+    /// alone: one removed before may be back, as after Undo.
+    pub(crate) fn remove_items(&mut self, uris: &[String]) -> Option<(gio::ListStore, RemovedItems)> {
+        if !self.is_active() || uris.is_empty() {
+            return None;
+        }
+        self.removed.add(uris);
+        let mut now = RemovedItems::default();
+        now.add(uris);
+        Some((self.results.clone()?, now))
+    }
+
+    /// The items the window removed while searching here.
+    pub(crate) fn removed(&self) -> &RemovedItems {
+        &self.removed
     }
 
     /// Cancels the running search and starts a new generation, so its

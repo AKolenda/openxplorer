@@ -342,6 +342,11 @@ impl BrowserWindow {
         let Some(outcome) = self.run_request(request).await else {
             return;
         };
+        if let Ok(outcome) = &outcome {
+            // Only the items that went: a failed, skipped or cancelled
+            // one keeps its row.
+            self.remove_from_search(&outcome.result.done);
+        }
         let finished = outcome.map(|outcome| FinishedOperation {
             select_after: next.map(str::to_owned).into_iter().collect(),
             ..FinishedOperation::of_transfer(outcome)
