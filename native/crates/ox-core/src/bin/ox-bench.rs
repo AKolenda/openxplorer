@@ -36,6 +36,7 @@ use ox_core::archive::{
     CompressionRequest, ExtractionRequest, GioArchiveOpener, GioExtractionOutput, ZipCompressor, ZipExtractor,
 };
 use ox_core::gio_node::GioNode;
+use ox_core::integration::ChooserListing;
 use ox_core::location::file_uri;
 use ox_core::search::{
     walk_search, Caching, FacetMatcher, GioFolderReader, HiddenItems, IndexService, IndexSettings,
@@ -157,6 +158,7 @@ fn search_live(folder: &Path, text: &str) -> Result<Measured, String> {
         limit: DEFAULT_RESULT_LIMIT,
         search_in: SearchIn::Names,
         filter: FacetMatcher::default(),
+        chooser: ChooserListing::default(),
         subfolders: true,
         system_directories: false,
         archives: None,

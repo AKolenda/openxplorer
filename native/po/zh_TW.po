@@ -3235,8 +3235,8 @@ msgid "No items found in this folder or its subfolders."
 msgstr "在此資料夾或其子資料夾中找不到任何項目。"
 
 #: crates/ox-app/src/search/report.rs
-msgid "Only this folder is being filtered. Enable its search cache to include subfolders."
-msgstr "只會篩選此資料夾。啟用其搜尋快取即可包含子資料夾。"
+msgid "No items found in this folder."
+msgstr "在此資料夾中找不到任何項目。"
 
 #: crates/ox-app/src/search/report.rs
 msgid "Other subfolders are not indexed."

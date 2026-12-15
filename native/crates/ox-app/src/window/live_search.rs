@@ -13,9 +13,7 @@ use gtk::subclass::prelude::*;
 use std::collections::{HashMap, HashSet};
 
 use ox_core::entry::Entry;
-use ox_core::search::{
-    matches_by_contents, walk_search, walks_subfolders, LiveSearch, NamePattern, SearchError, SearchIn,
-};
+use ox_core::search::{matches_by_contents, walk_search, LiveSearch, NamePattern, SearchError, SearchIn};
 
 use crate::folder_view::filter::Visibility;
 use crate::folder_view::item::FileItem;
@@ -67,6 +65,7 @@ impl BrowserWindow {
     /// listing's own (SRCH-035). A newer edit cancels the walk.
     pub(super) fn walk_folder(&self, run: SearchRun) {
         let filter = run.typed.matcher(&local_now());
+        let chooser = self.chooser_listing();
         let limit = self.live_search_limit();
         // Folder Options' Search tab: system folders and archives.
         let preferences = self.context().settings_data().preferences;
@@ -88,6 +87,7 @@ impl BrowserWindow {
                 items: &store,
                 folder: &run.folder,
                 shows_hidden,
+                chooser: &chooser,
             };
             let listed = listed_matches_passing(listing, &run.text, &filter, limit);
             is_truncated = listed.is_truncated;
@@ -112,6 +112,7 @@ impl BrowserWindow {
             limit,
             search_in: run.search_in,
             filter,
+            chooser,
             subfolders: run.subfolders,
             system_directories: preferences.search_system_directories,
             archives: preferences
@@ -184,19 +185,23 @@ impl BrowserWindow {
             return;
         };
         let shows_hidden = self.hidden_files_shown();
+        let chooser = self.chooser_listing();
         let listing = Listing {
             items: &store,
             folder: &folder,
             shows_hidden,
+            chooser: &chooser,
         };
         let limit = self.live_search_limit();
         let listed = listed_matches_passing(listing, &text, &filter, limit).items;
         let listed_uris: HashSet<String> = listed.iter().map(|item| item.entry().uri.clone()).collect();
         // A search of contents: the folder's files as listed now, for the
         // ones it found by their text.
-        let searches_contents = self.imp().search.borrow().search_in() == SearchIn::NamesAndContents;
+        let searches_contents =
+            self.imp().search.borrow().search_in_folder(&folder) == SearchIn::NamesAndContents;
         let still_listed: HashMap<String, Entry> = if searches_contents {
             searched_entries(&store, shows_hidden)
+                .filter(|entry| chooser.passes(entry))
                 .map(|entry| (entry.uri.clone(), entry))
                 .collect()
         } else {
@@ -226,7 +231,7 @@ impl BrowserWindow {
             .filter_map(Result::ok)
             .map(|item| item.entry().uri.clone())
             .collect();
-        let unlisted = self.contents_to_check(&folder, &still_listed, &shown, &listed_uris);
+        let unlisted = self.contents_to_check(&still_listed, &shown, &listed_uris);
         self.recheck_contents(&rows, &text, changed, unlisted);
         let room = limit.saturating_sub(rows.n_items() as usize);
         let new: Vec<FileItem> = listed
@@ -244,13 +249,12 @@ impl BrowserWindow {
     /// disks are read, as the walk reads them.
     fn contents_to_check(
         &self,
-        folder: &str,
         still_listed: &HashMap<String, Entry>,
         shown: &HashSet<String>,
         listed: &HashSet<String>,
     ) -> Vec<Entry> {
         let mut checked = self.imp().contents_checked.borrow_mut();
-        if still_listed.is_empty() || !walks_subfolders(folder) {
+        if still_listed.is_empty() {
             checked.clear();
             return Vec::new();
         }

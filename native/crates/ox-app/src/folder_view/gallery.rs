@@ -33,9 +33,10 @@ use std::time::Duration;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::entry::{Entry, EntryError};
+use ox_core::integration::ChooserListing;
 use ox_core::search::{
-    walk_search, FacetMatcher, HiddenItems, KindFacet, LiveSearch, NamePattern, SearchFacets, SearchIn,
-    TreeWatch,
+    is_local_search_folder, walk_search, FacetMatcher, HiddenItems, KindFacet, LiveSearch, NamePattern,
+    SearchFacets, SearchIn, TreeWatch,
 };
 
 use super::loader::Listing;
@@ -181,7 +182,10 @@ fn walk_folders(
             limit: usize::MAX,
             search_in: SearchIn::Names,
             filter,
-            subfolders: true,
+            chooser: ChooserListing::default(),
+            // Gallery opens automatically and reads photo data. Only
+            // an explicit search may walk an SMB share by name.
+            subfolders: is_local_search_folder(folder),
             system_directories: true,
             archives: None,
             // The newest photos are shown first: their folders are read

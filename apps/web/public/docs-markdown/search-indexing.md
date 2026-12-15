@@ -1,8 +1,18 @@
 # Search & indexing
 
-Search names and paths from a local index. Keep the boundaries clear.
+Find files in a folder or SMB share and choose which locations to index for faster searches.
+
+## Search a folder and its subfolders
+
+Open the folder or SMB share you want to search, press Ctrl+F and type a filename or extension. A search for .step matches both base.step and Bracket.STEP. Use ext:step for an exact extension or ext:(step OR stp) for either extension.
+
+Search options → All subfolders starts at the folder you opened. To include sibling folders, start one level higher. To search a different share, open it first. Current folder limits the search to the level you can see. In an Open dialog, the requesting app’s file type filter also applies.
+
+If the index covers the folder, OpenXplorer uses it for filename searches. Otherwise it reads the local or SMB folder tree as you search, even when only a few subfolders are indexed. Results appear as they arrive. Editing the search or closing it stops the previous search. On SMB, the search reads names and metadata only. File contents and searching inside archives are available on local disks.
 
 ## Choose what gets indexed
+
+Opening or searching an SMB folder does not add it to the index. For repeated searches, right-click the folder in the main window and choose Cache this folder for search.
 
 Settings → Search → Indexed folders → Manage lists folders, SMB shares and mounted volumes. Check a root or add a custom path to index its filenames and metadata. The initial scan does not download file contents. Settings → Search → Cache this folder for search indexes the folder you opened Settings from, as a folder's right-click menu does.
 

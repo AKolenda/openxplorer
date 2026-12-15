@@ -130,7 +130,9 @@ pub use facets::{
 };
 pub use frequent::FrequentIndexing;
 pub use index::SearchIndex;
-pub use live::{matches_by_contents, walk_search, walks_subfolders, LiveSearch, LiveSearchEnd};
+pub use live::{
+    is_local_search_folder, matches_by_contents, walk_search, walks_subfolders, LiveSearch, LiveSearchEnd,
+};
 pub use pattern::{extension_words, is_wildcard, set_extension_words, ExtensionWords, NamePattern};
 pub use pins::PinIndexing;
 pub use query::{

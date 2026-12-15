@@ -13,17 +13,21 @@
 //! and at most 128 levels deep. A subfolder that cannot be read is left
 //! out; only the searched folder itself failing is an error. A search of
 //! names and contents also reads the text of the files whose names do not
-//! match ([`super::contents`], SRCH-036). A folder on the network is not
-//! walked, as Nautilus searches only local folders recursively by
-//! default: [`walks_subfolders`] tells the caller, and a walk of one reads
-//! the folder itself only, by name. The caller runs it off the main
-//! thread and cancels it when the search changes.
+//! match ([`super::contents`], SRCH-036) on local disks only. On an SMB
+//! share a search walks the requested tree by name without indexing it.
+//! Other network locations keep their top-level filter. The caller runs
+//! the walk off the main thread and cancels it when the search changes.
 //!
 //! As Folder Options' Search tab says (as Windows' does for non-indexed
 //! locations): with "Include system directories" off, the system's own
 //! folders, such as `/usr` and `/etc`, are not entered either; with
 //! "Include compressed files" on, the files and folders inside a ZIP, 7Z
 //! or TAR archive the walk passes are found by name too.
+
+mod tree;
+
+use tree::SearchTree;
+pub use tree::{is_local_search_folder, walks_subfolders};
 
 use std::collections::VecDeque;
 use std::mem;
@@ -33,13 +37,14 @@ use gio::prelude::*;
 use super::contents::{lowercase_text, SearchIn};
 use super::error::{check_cancelled, SearchError};
 use super::facets::FacetMatcher;
-use super::mounts::read_mounts;
+use super::mounts::{read_mounts, Mount};
 use super::pattern::NamePattern;
-use super::policy::{IndexScope, RootStorage};
+use super::policy::IndexScope;
 use super::root::HiddenItems;
 use crate::archive::{is_supported_archive, ArchiveBrowser};
-use crate::entry::{entry_from_info, Entry, EntryError, EntryKind, ATTRIBUTES};
-use crate::location::{normalise, ArchiveLocation};
+use crate::entry::{Entry, EntryError, EntryKind, FolderSpelling};
+use crate::integration::ChooserListing;
+use crate::location::{normalise, normalise_item, ArchiveLocation};
 use crate::transfer::Cancellation;
 
 /// Deepest level walked below the searched folder (`MAX_DEPTH` of a scan).
@@ -71,6 +76,8 @@ pub struct LiveSearch {
     /// The search options a match must pass too, such as those typed
     /// into the box (SRCH-044), so the limit counts only items shown.
     pub filter: FacetMatcher,
+    /// The file dialog's type filter, applied before counting matches.
+    pub chooser: ChooserListing,
     /// Whether subfolders are walked too; false reads the folder itself
     /// only, as Search options > Current folder asks (SRCH-046).
     pub subfolders: bool,
@@ -101,13 +108,6 @@ pub fn matches_by_contents(pattern: &NamePattern, entry: &Entry) -> bool {
     lowercase_text(entry).is_some_and(|text| pattern.matches_lowercase(&name, &text))
 }
 
-/// Whether a live search of `folder` walks its subfolders: only a folder
-/// on this computer's own disks is walked. A share, a network mount, or
-/// any folder while the mount table cannot be read is filtered only.
-pub fn walks_subfolders(folder: &str) -> bool {
-    RootStorage::current(folder) == RootStorage::Local
-}
-
 /// How a walk that was not cancelled ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LiveSearchEnd {
@@ -133,13 +133,21 @@ pub fn walk_search(
     cancellable: &gio::Cancellable,
     found: &mut dyn FnMut(Vec<Entry>),
 ) -> Result<LiveSearchEnd, SearchError> {
+    walk_with_mounts(search, &read_mounts()?, cancellable, found)
+}
+
+/// Runs a search against one snapshot of the mounted filesystems.
+fn walk_with_mounts(
+    search: &LiveSearch,
+    mounts: &[Mount],
+    cancellable: &gio::Cancellable,
+    found: &mut dyn FnMut(Vec<Entry>),
+) -> Result<LiveSearchEnd, SearchError> {
     let folder = normalise(&search.folder)?;
-    let mounts = read_mounts()?;
-    let is_local = RootStorage::of(&folder, Some(&mounts)) == RootStorage::Local;
     let mut walk = Walk {
         search,
-        scope: IndexScope::for_walk(&folder, &mounts),
-        is_local,
+        scope: IndexScope::for_walk(&folder, mounts).cancelled_by(cancellable),
+        tree: SearchTree::of(&folder, Some(mounts)),
         cancellable,
         found,
         batch: Vec::new(),
@@ -155,7 +163,8 @@ pub fn walk_search(
         match walk.read(&folder) {
             Ok(Some(subfolders)) => pending.extend(subfolders),
             Ok(None) => return Ok(walk.end(true)),
-            Err(error) if is_first || matches!(error, SearchError::Cancelled) => return Err(error),
+            Err(error) if error.is_cancelled() => return Err(SearchError::Cancelled),
+            Err(error) if is_first => return Err(error),
             // A subfolder that cannot be read is left out.
             Err(_) => {}
         }
@@ -170,9 +179,8 @@ struct Walk<'a> {
     search: &'a LiveSearch,
     /// What a scan of the searched folder would index.
     scope: IndexScope,
-    /// Whether the searched folder is on this computer's own disks; only
-    /// then are subfolders entered and files read.
-    is_local: bool,
+    /// Whether the walk may enter folders and read files.
+    tree: SearchTree,
     cancellable: &'a gio::Cancellable,
     found: &'a mut dyn FnMut(Vec<Entry>),
     batch: Vec<Entry>,
@@ -184,11 +192,16 @@ impl Walk<'_> {
     /// or `None` once more than the limit matched.
     fn read(&mut self, folder: &PendingFolder) -> Result<Option<Vec<PendingFolder>>, SearchError> {
         let file = gio::File::for_uri(&folder.uri);
+        let (attributes, flags) = self.tree.attributes();
         let enumerator = file
-            .enumerate_children(ATTRIBUTES, gio::FileQueryInfoFlags::NONE, Some(self.cancellable))
+            .enumerate_children(attributes, flags, Some(self.cancellable))
             .map_err(EntryError::from)?;
+        let spelling = FolderSpelling::new(&folder.uri, &enumerator.container());
         let mut subfolders: Vec<(Option<i64>, PendingFolder)> = Vec::new();
         let outcome = loop {
+            if self.cancellable.is_cancelled() {
+                break Err(SearchError::Cancelled);
+            }
             let info = match enumerator.next_file(Some(self.cancellable)) {
                 Ok(Some(info)) => info,
                 Ok(None) => break Ok(Some(())),
@@ -199,10 +212,7 @@ impl Walk<'_> {
             if self.search.hidden_items == HiddenItems::Skip && info.boolean("standard::is-hidden") {
                 continue;
             }
-            let child = enumerator.child(&info);
-            let mut entry = entry_from_info(&child, &info);
-            // On the walk's thread, for `tag:` and the dots.
-            crate::entry::read_colour_tags(&mut entry, &child);
+            let entry = self.tree.entry(&spelling, &enumerator.child(&info), &info);
             if self.search.subfolders && self.enters(&entry) && folder.depth < MAX_DEPTH {
                 subfolders.push((
                     entry.modified,
@@ -233,8 +243,15 @@ impl Walk<'_> {
     /// or shortcut, inside what a scan would index.
     fn enters(&self, entry: &Entry) -> bool {
         let is_real_folder = entry.kind == EntryKind::Directory && !entry.is_symlink && !entry.is_virtual;
-        let is_left_out = !self.search.system_directories && is_os_folder(&entry.uri);
-        self.is_local && is_real_folder && !is_left_out && self.scope.admits(&entry.uri)
+        if !is_real_folder || self.tree == SearchTree::ListingOnly {
+            return false;
+        }
+        if self.tree == SearchTree::Local && !self.search.system_directories && is_os_folder(&entry.uri) {
+            return false;
+        }
+        // The scope's root and excluded mounts are canonical, while GIO
+        // can leave punctuation such as parentheses unescaped.
+        normalise_item(&entry.uri).is_ok_and(|uri| self.scope.admits(&uri))
     }
 
     /// The members of the archive `entry` whose names match, when the walk
@@ -247,7 +264,7 @@ impl Walk<'_> {
         let is_archive = entry.kind == EntryKind::File
             && !entry.is_symlink
             && is_supported_archive(&entry.name, entry.content_type.as_deref());
-        if !self.is_local || !is_archive {
+        if self.tree != SearchTree::Local || !is_archive {
             return Vec::new();
         }
         let pattern = &self.search.pattern;
@@ -281,12 +298,15 @@ impl Walk<'_> {
         if search.pattern.matches_lowercase(&name, "") {
             return true;
         }
-        let reads_contents = self.is_local && search.search_in == SearchIn::NamesAndContents;
+        let reads_contents = self.tree == SearchTree::Local && search.search_in == SearchIn::NamesAndContents;
         reads_contents && matches_by_contents(&search.pattern, entry)
     }
 
     /// Keeps a match; false once more than the limit matched.
     fn keep(&mut self, entry: Entry) -> bool {
+        if !self.search.chooser.passes(&entry) {
+            return true;
+        }
         self.matched += 1;
         if self.matched > self.search.limit {
             return false;
@@ -319,7 +339,7 @@ mod tests {
 
     use super::*;
 
-    fn search_of(folder: &std::path::Path, text: &str, limit: usize) -> LiveSearch {
+    pub(super) fn search_of(folder: &std::path::Path, text: &str, limit: usize) -> LiveSearch {
         LiveSearch {
             folder: gio::File::for_path(folder).uri().into(),
             pattern: NamePattern::new(text),
@@ -327,6 +347,7 @@ mod tests {
             limit,
             search_in: SearchIn::Names,
             filter: FacetMatcher::default(),
+            chooser: ChooserListing::default(),
             subfolders: true,
             system_directories: true,
             archives: None,
@@ -369,7 +390,7 @@ mod tests {
         assert_eq!(pdfs, ["Report Q1.PDF"]);
         assert!(!end.is_truncated);
         assert!(walks_subfolders(&gio::File::for_path(root).uri()));
-        assert!(!walks_subfolders("smb://server/share/Work"));
+        assert!(walks_subfolders("smb://server/share/Work"));
     }
 
     /// `tag:blue` typed alone walks the folder and its subfolders for the

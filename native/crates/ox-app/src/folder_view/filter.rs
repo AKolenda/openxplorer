@@ -14,33 +14,8 @@
 
 use gtk::glib;
 use ox_core::entry::Entry;
-use ox_core::integration::FileFilter;
+pub(crate) use ox_core::integration::ChooserListing;
 use ox_core::search::{FacetMatcher, NamePattern, SearchFacets};
-
-/// Which items a file dialog lists (INT-032). Folders always pass, so the
-/// user can still move between them.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct ChooserListing {
-    /// Only folders are listed: a folder dialog, or saving several files.
-    pub(crate) folders_only: bool,
-    /// The type chosen in the dialog's list, if any.
-    pub(crate) filter: Option<FileFilter>,
-}
-
-impl ChooserListing {
-    /// Whether `entry` is listed.
-    pub(crate) fn passes(&self, entry: &Entry) -> bool {
-        if entry.is_dir {
-            return true;
-        }
-        if self.folders_only {
-            return false;
-        }
-        self.filter
-            .as_ref()
-            .is_none_or(|filter| filter.matches(&entry.name, entry.content_type.as_deref()))
-    }
-}
 
 /// Whether GIO marks an item hidden (a dot file, or one named in its
 /// folder's `.hidden` file).
@@ -154,7 +129,7 @@ fn now() -> glib::DateTime {
 
 #[cfg(test)]
 mod tests {
-    use ox_core::integration::FilterPattern;
+    use ox_core::integration::{FileFilter, FilterPattern};
 
     use super::*;
 
@@ -195,6 +170,28 @@ mod tests {
         });
         assert!(!filter.passes_chooser(&entry("Shot.png", false, None)));
         assert!(filter.passes_chooser(&entry("Pictures", true, None)));
+    }
+
+    /// A mounted share can report STEP data as plain text, while a
+    /// metadata-only walk or an index has just the name.
+    ///
+    /// parity: INT-032
+    #[test]
+    fn step_files_match_the_model_filter_even_when_listed_as_text() {
+        let listing = |mime: &str| ChooserListing {
+            folders_only: false,
+            filter: Some(FileFilter {
+                name: mime.to_owned(),
+                patterns: vec![FilterPattern::MimeType(mime.to_owned())],
+            }),
+        };
+        let models = listing("model/step");
+        let part = entry("Part.STEP", false, Some("text/plain"));
+        assert!(models.passes(&part));
+        assert!(listing("text/plain").passes(&part));
+        assert!(models.passes(&entry("Part.stp", false, Some("application/octet-stream"))));
+        assert!(!models.passes(&entry("Part.step.bak", false, Some("text/plain"))));
+        assert!(!models.passes(&entry("Part.step", false, Some("image/png"))));
     }
 
     /// A filter searching for `query` with hidden files not shown.

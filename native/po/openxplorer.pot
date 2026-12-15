@@ -3300,7 +3300,7 @@ msgid "No items found in this folder or its subfolders."
 msgstr ""
 
 #: crates/ox-app/src/search/report.rs
-msgid "Only this folder is being filtered. Enable its search cache to include subfolders."
+msgid "No items found in this folder."
 msgstr ""
 
 #: crates/ox-app/src/search/report.rs

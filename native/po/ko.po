@@ -3235,8 +3235,8 @@ msgid "No items found in this folder or its subfolders."
 msgstr "이 폴더나 하위 폴더에서 항목을 찾을 수 없습니다."
 
 #: crates/ox-app/src/search/report.rs
-msgid "Only this folder is being filtered. Enable its search cache to include subfolders."
-msgstr "이 폴더만 필터링하고 있습니다. 하위 폴더를 포함하려면 이 폴더의 검색 캐시를 사용하도록 설정하세요."
+msgid "No items found in this folder."
+msgstr "이 폴더에서 항목을 찾을 수 없습니다."
 
 #: crates/ox-app/src/search/report.rs
 msgid "Other subfolders are not indexed."

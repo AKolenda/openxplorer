@@ -37,6 +37,7 @@ mod thumbnail;
 mod type_label;
 
 pub use enumerate::enumerate_folder;
+pub(crate) use enumerate::FolderSpelling;
 pub use error::EntryError;
 pub use extension::known_extension;
 pub use info::entry_from_info;

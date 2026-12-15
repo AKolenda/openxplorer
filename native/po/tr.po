@@ -3246,8 +3246,8 @@ msgid "No items found in this folder or its subfolders."
 msgstr "Bu klasörde veya alt klasörlerinde öğe bulunamadı."
 
 #: crates/ox-app/src/search/report.rs
-msgid "Only this folder is being filtered. Enable its search cache to include subfolders."
-msgstr "Yalnızca bu klasör filtreleniyor. Alt klasörleri dahil etmek için klasörün arama önbelleğini etkinleştirin."
+msgid "No items found in this folder."
+msgstr "Bu klasörde öğe bulunamadı."
 
 #: crates/ox-app/src/search/report.rs
 msgid "Other subfolders are not indexed."

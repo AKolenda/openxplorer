@@ -140,6 +140,53 @@ impl FileFilter {
     }
 }
 
+/// Which items a file dialog lists (INT-032). Folders always pass, so the
+/// user can still move between them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChooserListing {
+    /// Only folders are listed: a folder dialog, or saving several files.
+    pub folders_only: bool,
+    /// The type chosen in the dialog's list, if any.
+    pub filter: Option<FileFilter>,
+}
+
+impl ChooserListing {
+    /// Whether an item belongs in the listing or its search results.
+    pub fn passes(&self, entry: &crate::entry::Entry) -> bool {
+        entry.is_dir || self.passes_file(&entry.name, entry.content_type.as_deref())
+    }
+
+    /// A cached file has no content type. For MIME filters only, infer
+    /// it from the name without opening the file.
+    pub(crate) fn passes_file(&self, name: &str, content_type: Option<&str>) -> bool {
+        if self.folders_only {
+            return false;
+        }
+        let Some(filter) = &self.filter else { return true };
+        if filter.matches(name, content_type) {
+            return true;
+        }
+        let unknown = content_type.is_none_or(gio::content_type_is_unknown);
+        // Older MIME databases can report STEP data as plain text in a
+        // listing and unknown in the metadata-only walk. Keep both views
+        // consistent without overriding a more specific reported type.
+        if (unknown || content_type == Some("text/plain"))
+            && name
+                .rsplit_once('.')
+                .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("step") || ext.eq_ignore_ascii_case("stp"))
+            && filter.matches(name, Some("model/step"))
+        {
+            return true;
+        }
+        unknown
+            && filter
+                .patterns
+                .iter()
+                .any(|p| matches!(p, FilterPattern::MimeType(_)))
+            && filter.matches(name, Some(&gio::content_type_guess(Some(name), None).0))
+    }
+}
+
 /// An extra choice the caller adds to the dialog, such as an encoding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {

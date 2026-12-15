@@ -94,6 +94,7 @@ pub use discovery::{
 };
 pub use error::NetworkError;
 pub use keyring::{Keyring, KeyringCollection, KeyringError, NewSecret, SecretAttributes};
+pub(crate) use local_path::in_smb_export;
 pub use local_path::{fuse_export_location, fuse_export_path, local_path, outside_location};
 pub use mount_helper::mount_share_command;
 pub use mount_plan::{mount_plan, DesktopUser, MountPlan, MountPlanError};

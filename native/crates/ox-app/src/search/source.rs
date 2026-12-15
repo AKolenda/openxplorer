@@ -44,9 +44,8 @@ pub(crate) enum SearchSource {
     /// listing is filtered (SRCH-003), then its tree is walked live
     /// (SRCH-035).
     CurrentFolder,
-    /// As [`SearchSource::CurrentFolder`], for a folder on the network,
-    /// whose tree is not walked: its listing is only filtered, as Python
-    /// filtered every such folder.
+    /// The listing alone, for Search options > Current folder or a
+    /// location where a live search cannot descend.
     CurrentFolderOnly,
     /// Only folders inside it are indexed: the listing's matches, then
     /// the cached ones below it (SRCH-007).

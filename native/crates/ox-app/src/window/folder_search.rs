@@ -322,6 +322,7 @@ impl BrowserWindow {
                 RESULT_LIMIT
             },
             hidden_items: self.hidden_items(),
+            chooser: self.chooser_listing(),
         };
         let cache = self.context().search_cache().clone();
         let window = self.downgrade();
@@ -408,10 +409,12 @@ impl BrowserWindow {
         let store = active.and_then(|id| self.tab_store(id));
         let shows_hidden = self.hidden_files_shown();
         let listing = store.as_ref().filter(|_| run.scope == SearchScope::ThisFolder);
+        let chooser = self.chooser_listing();
         let listing = listing.map(|items| Listing {
             items,
             folder: &run.folder,
             shows_hidden,
+            chooser: &chooser,
         });
         // Showing every match, the first [`RESULT_LIMIT`] hits show at once
         // and the rest follow a batch at a time (`add_results_in_batches`).
