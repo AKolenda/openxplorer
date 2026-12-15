@@ -8,6 +8,8 @@ Deleting a search result now takes it out of the results at once, and searches f
 * fix(trash): Move files with names too long for GLib to the Recycle Bin by @ivancandelas in https://github.com/AKolenda/openxplorer/pull/576
 * fix(views): Draw no glow at a scrolled list's edge by @AKolenda in https://github.com/AKolenda/openxplorer/pull/577
 * fix(views): Scroll the icon grid only once it has laid out its tiles by @AKolenda in https://github.com/AKolenda/openxplorer/pull/583
+* test(trash): Find a long name in the Trash however GLib stores it by @AKolenda in https://github.com/AKolenda/openxplorer/pull/587
+* fix(rename): Wait for an icon view just shown to lay out before renaming by @AKolenda in https://github.com/AKolenda/openxplorer/pull/588
 * feat(menus): Draw the Windows 10 right-click menu as Windows 10 does by @AKolenda in https://github.com/AKolenda/openxplorer/pull/581
 * feat(views): Add configurable icon grid spacing by @Matt-Adroited in https://github.com/AKolenda/openxplorer/pull/571
 * feat(icons): Keep custom folder icons in the folder's .directory file by @AKolenda in https://github.com/AKolenda/openxplorer/pull/579
@@ -18,13 +20,12 @@ Deleting a search result now takes it out of the results at once, and searches f
 * chore(deps): bump next from 16.5.0 to 16.5.1 by @dependabot[bot] in https://github.com/AKolenda/openxplorer/pull/569
 
 ## Packages
-Choose a package from the release assets below. Availability varies by distribution.
+Choose a package from the release assets below. Availability varies by distribution. This release has no openSUSE RPM: the openSUSE package mirror was unavailable when it was built.
 
 | Package | For |
 | --- | --- |
 | `openxplorer_2.1.4_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
 | `openxplorer-2.1.4-1.fc*.x86_64.rpm` | Fedora |
-| `openxplorer-2.1.4-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
 | `openxplorer-2.1.4-1-x86_64.pkg.tar.zst` | Arch Linux |
 | `io.winspace.Development.flatpak` | Any distribution with Flatpak |
 | `OpenXplorer-2.1.4-x86_64.AppImage` | x86-64 distributions as new as Ubuntu 24.04 or Debian 13 |
