@@ -341,17 +341,25 @@ fn trash_an_item_named_with(length: usize) {
     assert_eq!(name.len(), length);
     let item = root.path().join(&name);
     fs::write(&item, b"demo").unwrap();
+    // GLib may shorten a long stored name, 2.84 from its end and newer
+    // releases from its front, so the new entry is told by what was there
+    // before rather than by its name.
+    let trash = glib::user_data_dir().join("Trash");
+    let entries = || -> Vec<std::ffi::OsString> {
+        fs::read_dir(trash.join("files"))
+            .map(|entries| entries.map(|entry| entry.unwrap().file_name()).collect())
+            .unwrap_or_default()
+    };
+    let before = entries();
 
     node(&item)
         .trash(&Cancellation::new())
         .unwrap_or_else(|error| panic!("{length}-byte name moved to the Trash: {error:?}"));
 
     assert!(!item.exists());
-    let trash = glib::user_data_dir().join("Trash");
-    let stored: Vec<_> = fs::read_dir(trash.join("files"))
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name())
-        .filter(|stored| stored.to_string_lossy().starts_with(&marker))
+    let stored: Vec<_> = entries()
+        .into_iter()
+        .filter(|stored| !before.contains(stored))
         .collect();
     let [stored] = stored.as_slice() else {
         panic!("one {length}-byte item in the Trash, found {stored:?}");
@@ -361,8 +369,9 @@ fn trash_an_item_named_with(length: usize) {
     info_name.push(".trashinfo");
     let info = fs::read_to_string(trash.join("info").join(info_name)).unwrap();
     assert!(
-        info.contains("Monthly%20and%20weekly%20report%20a.xlsx\n"),
-        "{info}"
+        info.contains(&marker.replace(' ', "%20"))
+            && info.contains("Monthly%20and%20weekly%20report%20a.xlsx\n"),
+        "the full original name in {info}"
     );
 }
 
