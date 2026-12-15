@@ -123,10 +123,11 @@ fn right_clicking_a_file_selects_it_and_opens_the_classic_menu() {
         [
             "Open",
             "Add to Favorites",
+            // Windows 10 lists Share just above Open with.
+            "Share",
             "Open with…",
             "-",
             "Copy as path",
-            "Share",
             "Restore previous versions",
             "-",
             "Send to",

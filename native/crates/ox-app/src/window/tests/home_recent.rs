@@ -571,6 +571,28 @@ fn a_recent_text_files_classic_menu_is_windows_11s() {
     classic.popdown();
 }
 
+/// Under the Windows 10 choice a Recent file's menu is Windows 10's
+/// classic menu: drawn with its look, and Share just above Open with, as
+/// Windows 10 lists it.
+///
+/// parity: HOME-036, LOOK-019
+#[gtk::test]
+fn a_recent_files_menu_under_windows_10_puts_share_above_open_with() {
+    let (_fixture, test) = recent_home(&["extra_2.txt"]);
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win10);
+    let mut pointer = Pointer::connect();
+    let menu = recent_row_menu(&mut pointer, &test, "extra_2");
+    assert!(menu.has_css_class("win10"), "Windows 10's look");
+    let rows = menu.row_labels();
+    let open_with = rows
+        .iter()
+        .position(|label| label.starts_with("Open with"))
+        .expect("Open with");
+    let share = rows.iter().position(|label| label == "Share").expect("Share");
+    assert_eq!(share + 1, open_with, "Share just above Open with: {rows:?}");
+    menu.popdown();
+}
+
 /// With a Recent row selected, Send to, Share with and Create shortcut can
 /// run on its file, as in Windows 11, where Share with is enabled: Send to
 /// ▸ Compressed (zipped) folder makes the ZIP beside the file.

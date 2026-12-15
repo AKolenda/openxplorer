@@ -616,6 +616,7 @@ fn popup_heading_menu(page: &gtk::Box, group: &Group, point: gtk::graphene::Poin
         style == MenuStyle::Classic,
         super::place_menus::opened_by_keyboard(&owner, &popover),
     );
+    popover.set_windows_10_look(super::context_menu::windows_10_menus(&owner));
     popover.set_entries(classic_or_compact(entries, style));
     popover.set_style_and_strip(style, Vec::new());
     popover.set_offset(0, 0);

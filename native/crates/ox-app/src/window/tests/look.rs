@@ -354,9 +354,10 @@ fn the_command_bar_keeps_its_right_group_and_shows_details_as_selected() {
     assert!(!pane.is_drawable(), "one color while closed");
 }
 
-/// The classic menu is Windows 11's Win32 menu: 24-pixel rows at 100%
-/// text, and as wide as its longest row, with no least width; the compact
-/// menu is at least 276 pixels, with the 50-pixel labeled strip.
+/// The classic menu is a Win32 menu as wide as its longest row, with no
+/// least width, Windows 10's 22-pixel rows at 100% text under the Windows
+/// 10 choice; the compact menu is at least 276 pixels, with the 50-pixel
+/// labeled strip.
 ///
 /// parity: LOOK-019
 #[gtk::test]
@@ -381,7 +382,7 @@ fn classic_and_compact_menus_have_the_current_apps_widths_and_rows() {
         "the classic width is its longest row's"
     );
     let row = menu.rows().into_iter().next().expect("a row");
-    assert_eq!(row.height(), 24, "the classic row");
+    assert_eq!(row.height(), 22, "Windows 10's row");
     menu.popdown();
 
     choose_menu_style(&test, ContextMenu::Win11);
@@ -411,6 +412,159 @@ fn classic_and_compact_menus_have_the_current_apps_widths_and_rows() {
     menu.popdown();
 }
 
+/// The pixels `menu` paints along row `y`, as un-premultiplied colours
+/// with their coverage, from the left.
+fn painted_line(painted_rows: &[Vec<super::icons::Pixel>], y: i32) -> Vec<(gtk::gdk::RGBA, u8)> {
+    let row = &painted_rows[usize::try_from(y).expect("a point inside the menu")];
+    row.iter()
+        .map(|pixel| {
+            let [red, green, blue] = if pixel[3] == 0 {
+                [0.0; 3]
+            } else {
+                super::icons::unpremultiplied_rgb(*pixel)
+            };
+            (gtk::gdk::RGBA::new(red, green, blue, 1.0), pixel[3])
+        })
+        .collect()
+}
+
+/// The Windows 10 choice draws Windows 10 File Explorer's context menu
+/// (ui-spec.md §4.9): square corners in a 1-pixel #a0a0a0 border with
+/// Windows' drop shadow to the right and below only, 22-pixel rows 4
+/// pixels below the border and 2 in from its sides, the text 36 pixels in
+/// from the menu's edge, #919191 separators 3 pixels below a row and 10
+/// pixels in from the left edge; its submenus take the look too. Under
+/// Windows 11, "Show more options" keeps Windows 11's classic menu, with
+/// its 24-pixel rows and no shadow.
+///
+/// parity: LOOK-019, CMD-008
+#[gtk::test]
+fn the_windows_10_choice_draws_windows_10s_menu_and_show_more_options_keeps_windows_11s() {
+    let _theme = ThemeGuard::keep();
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    show_theme(&test, "light");
+    choose_menu_style(&test, ContextMenu::Win10);
+    test.window.right_click(Some(position_of(&test, "Notes 2.txt")));
+    let menu = test.window.context_menu();
+    wait_until("the menu to be drawn", || menu.is_mapped() && menu.width() > 0);
+    wait_for_frames(&test.window, 2);
+    assert!(
+        menu.has_css_class("legacy") && menu.has_css_class("win10"),
+        "Windows 10's look"
+    );
+    let rows = menu.rows();
+    let first = rows.first().expect("a row");
+    assert!(
+        rows.iter().all(|row| row.height() == 22),
+        "Windows 10's 22-pixel rows"
+    );
+    let place = bounds_in(first, &menu);
+    let pixels = pixel_rows(&painted(&menu));
+    let border = css_colour("#a0a0a0");
+    let line = painted_line(&pixels, place.y + place.height / 2);
+    let is_border = |(colour, coverage): &(gtk::gdk::RGBA, u8)| {
+        *coverage == u8::MAX && super::icons::is_same_colour(*colour, border)
+    };
+    let left_edge = line.iter().position(is_border).expect("the left border");
+    let right_edge = line.iter().rposition(is_border).expect("the right border");
+    let left_edge = i32::try_from(left_edge).expect("a small menu");
+    let right_edge = i32::try_from(right_edge).expect("a small menu");
+    assert_eq!(
+        place.x - left_edge,
+        3,
+        "the row 2 pixels inside the 1-pixel border"
+    );
+    assert_eq!(
+        right_edge - (place.x + place.width),
+        2,
+        "and 2 pixels short of the right border"
+    );
+    // Windows' drop shadow: to the right of the menu, none to the left.
+    let (_, shadow) = line[usize::try_from(right_edge + 1).expect("inside")];
+    assert!(shadow > 0, "a shadow beside the right border");
+    if left_edge > 0 {
+        let (_, outside) = line[usize::try_from(left_edge - 1).expect("inside")];
+        assert_eq!(outside, 0, "no shadow beside the left border");
+    }
+    let column: Vec<(gtk::gdk::RGBA, u8)> = pixels
+        .iter()
+        .map(|row| {
+            let pixel = row[usize::try_from(place.x + 4).expect("inside")];
+            let [red, green, blue] = if pixel[3] == 0 {
+                [0.0; 3]
+            } else {
+                super::icons::unpremultiplied_rgb(pixel)
+            };
+            (gtk::gdk::RGBA::new(red, green, blue, 1.0), pixel[3])
+        })
+        .collect();
+    let top_edge = column.iter().position(is_border).expect("the top border");
+    let top_edge = i32::try_from(top_edge).expect("a small menu");
+    assert_eq!(
+        place.y - top_edge,
+        5,
+        "the first row 4 pixels inside the 1-pixel border"
+    );
+    // The text 36 pixels in from the menu's edge, past the icon column.
+    let text = descendants::<gtk::Label>(first)
+        .into_iter()
+        .next()
+        .expect("a label");
+    let text_x = bounds_in(&text, &menu).x;
+    assert_eq!(text_x - left_edge, 36, "the text 36 pixels in");
+    // Every row's text lines up there, a row with an icon (Share) too.
+    for label in ["Share", "Cut", "Properties"] {
+        let row = menu.row(label);
+        let text = descendants::<gtk::Label>(&row)
+            .into_iter()
+            .next()
+            .expect("a label");
+        assert_eq!(bounds_in(&text, &menu).x, text_x, "{label}'s text lines up");
+    }
+    // A separator 3 pixels below the row above it, from 10 pixels in.
+    let separator = descendants::<gtk::Separator>(&menu)
+        .into_iter()
+        .find(WidgetExt::is_drawable)
+        .expect("a separator");
+    let separator_place = bounds_in(&separator, &menu);
+    assert_eq!(separator_place.height, 1, "a 1-pixel separator");
+    assert_eq!(separator_place.x - left_edge, 10, "the separator 10 pixels in");
+    let above = rows
+        .iter()
+        .map(|row| bounds_in(row, &menu))
+        .filter(|row| row.y + row.height <= separator_place.y)
+        .map(|row| row.y + row.height)
+        .max()
+        .expect("a row above the separator");
+    assert_eq!(separator_place.y - above, 3, "3 pixels below the row above");
+    let separator_colour = painted_colour(&menu, separator_place.x + 4, separator_place.y);
+    assert_same_colour(separator_colour, css_colour("#919191"), "Windows 10's separator");
+    let send_to = menu.open_submenu_of("Send to");
+    assert!(
+        send_to.has_css_class("win10"),
+        "a submenu has Windows 10's look too"
+    );
+    send_to.popdown();
+    menu.popdown();
+
+    // Windows 11's own classic menu, behind "Show more options".
+    choose_menu_style(&test, ContextMenu::Win11);
+    test.window.right_click(Some(position_of(&test, "Notes 2.txt")));
+    let menu = test.window.context_menu();
+    menu.row("Show more options").emit_activate();
+    wait_until("the classic menu", || {
+        menu.is_visible() && menu.style() == crate::window::menu_popover::MenuStyle::Classic
+    });
+    wait_until("the menu to be drawn", || menu.is_mapped() && menu.width() > 0);
+    wait_for_frames(&test.window, 2);
+    assert!(menu.has_css_class("legacy"), "Windows 11's Win32 menu");
+    assert!(!menu.has_css_class("win10"), "not Windows 10's look");
+    let row = menu.rows().into_iter().next().expect("a row");
+    assert_eq!(row.height(), 24, "Windows 11's 24-pixel classic row");
+    menu.popdown();
+}
+
 /// Menus and the SMB sign-in dialog switch with the appearance: the
 /// context menu paints the flyout colour, and the sign-in dialog its
 /// caption bar and body, in the tokens of each appearance.
@@ -425,9 +579,9 @@ fn menus_and_the_sign_in_dialog_paint_each_appearance() {
     // menu is the default.
     choose_menu_style(&test, ContextMenu::Win10);
     let cases = [
-        // The classic menu's light colors are Windows 10's light menu.
+        // Windows 10's menu, light and dark.
         ("light", "#eeeeee", "#f9f9f9", "#ffffff"),
-        ("dark", "#2c2c2c", "#282828", "#191919"),
+        ("dark", "#2b2b2b", "#282828", "#191919"),
     ];
     for (theme, flyout, caption, body) in cases {
         show_theme(&test, theme);
@@ -439,7 +593,7 @@ fn menus_and_the_sign_in_dialog_paint_each_appearance() {
         wait_for_frames(&test.window, 2);
         let contents = menu.child().expect("the menu has contents");
         let place = bounds_in(&contents, &menu);
-        // Inside the menu's 4 pixels of padding, left of its rows.
+        // Inside the menu's 2 pixels of padding, left of its rows.
         let menu_colour = painted_colour(&menu, place.x - 2, place.y + place.height / 2);
         assert_same_colour(menu_colour, css_colour(flyout), &format!("{theme} menu"));
         menu.popdown();

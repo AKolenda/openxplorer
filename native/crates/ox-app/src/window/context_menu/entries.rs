@@ -1085,6 +1085,54 @@ pub(crate) fn classic_look(entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
         .collect()
 }
 
+/// The rows whose shortcut text Windows 10's menu shows: Undo and Redo,
+/// as "Undo Move  Ctrl+Z" (ui-spec.md §4.9).
+const SHORTCUT_SHOWN_IN_WINDOWS_10: [WindowAction; 2] = [WindowAction::Undo, WindowAction::Redo];
+
+/// `entries` as Windows 10 File Explorer orders and draws its context menu
+/// (Settings › Menus & shortcuts › Right-click menu › Windows 10): as
+/// [`classic_look`], except that Undo and Redo keep their shortcut text,
+/// as Windows 10 lists "Undo Move  Ctrl+Z", and a file's Share sits just
+/// above Open with, in the group of the commands that open it, where
+/// Windows 10 (1903 and later) lists it, not below Open with beside
+/// Restore previous versions as Windows 11's classic menu does.
+pub(crate) fn windows_10_look(entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
+    let shortcuts: Vec<Option<&'static str>> = entries
+        .iter()
+        .map(|entry| match entry {
+            MenuEntry::Item(item)
+                if matches!(item.action, MenuAction::Window(action) if SHORTCUT_SHOWN_IN_WINDOWS_10.contains(&action)) =>
+            {
+                item.shortcut
+            }
+            _ => None,
+        })
+        .collect();
+    let mut entries: Vec<MenuEntry> = classic_look(entries)
+        .into_iter()
+        .zip(shortcuts)
+        .map(|(entry, shortcut)| match entry {
+            MenuEntry::Item(item) if shortcut.is_some() => MenuEntry::Item(MenuItem { shortcut, ..item }),
+            entry => entry,
+        })
+        .collect();
+    let is_action = |entry: &MenuEntry, wanted: WindowAction| matches!(entry, MenuEntry::Item(item) if item.action == MenuAction::Window(wanted));
+    let share = entries
+        .iter()
+        .position(|entry| is_action(entry, WindowAction::Share));
+    let open_with = entries
+        .iter()
+        .position(|entry| is_action(entry, WindowAction::OpenWith));
+    if let Some((share, open_with)) = share
+        .zip(open_with)
+        .filter(|(share, open_with)| share > open_with)
+    {
+        let share = entries.remove(share);
+        entries.insert(open_with, share);
+    }
+    entries
+}
+
 /// `item` without shortcut text, nor its submenu's rows.
 fn without_shortcut(item: MenuItem) -> MenuItem {
     let submenu = item
@@ -2907,6 +2955,65 @@ mod tests {
         assert_eq!(strip, ["Cut", "Copy", "Rename", "Share", "Delete"]);
         let unshared = labels(&item_menu(&file(), MenuStyle::Compact).entries);
         assert!(!unshared.contains(&"Share with".to_owned()), "{unshared:?}");
+    }
+
+    /// Drawn as Windows 10 File Explorer's menu (the Windows 10 choice), a
+    /// file's Share sits just above Open with, as Windows 10 (1903 and
+    /// later) lists it, and the folder menu's Undo and Redo keep their
+    /// shortcut text, "Ctrl+Z" and "Ctrl+Y", which no other row shows; the
+    /// rest is the classic look.
+    ///
+    /// parity: CMD-009, CMD-011, LOOK-019
+    #[test]
+    fn windows_10s_look_puts_share_above_open_with_and_shows_undos_keys() {
+        let facts = ItemFacts {
+            can_share: true,
+            ..file()
+        };
+        let entries = windows_10_look(item_menu(&facts, MenuStyle::Classic).entries);
+        let names = labels(&entries);
+        assert_eq!(
+            &names[..7],
+            [
+                "Open",
+                "Share",
+                "Open with…",
+                "-",
+                "Copy as path",
+                "Restore previous versions",
+                "-"
+            ],
+            "{names:?}"
+        );
+        assert!(
+            items_of(&entries).all(|item| item.shortcut.is_none()),
+            "no shortcut text on an item's menu"
+        );
+        assert_eq!(
+            items_of(&entries)
+                .filter(|item| item.emphasised)
+                .map(|item| item.label.as_str())
+                .collect::<Vec<_>>(),
+            ["Open"]
+        );
+        // The classic look of Windows 11 is unchanged.
+        let classic = labels(&classic_look(item_menu(&facts, MenuStyle::Classic).entries));
+        assert_eq!(
+            &classic[..5],
+            ["Open", "Open with…", "-", "Copy as path", "Share"]
+        );
+
+        let background = windows_10_look(background_menu(
+            "Undo Rename",
+            "Redo Delete",
+            &[],
+            submenus(),
+            true,
+        ));
+        let shortcuts: Vec<(&str, &str)> = items_of(&background)
+            .filter_map(|item| item.shortcut.map(|keys| (item.label.as_str(), keys)))
+            .collect();
+        assert_eq!(shortcuts, [("Undo Rename", "Ctrl+Z"), ("Redo Delete", "Ctrl+Y")]);
     }
 
     /// A file's classic menu, in the order of Windows 11's "Show more
