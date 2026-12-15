@@ -834,7 +834,14 @@ pub(super) fn popup_place_menu_in(
     if entries.is_empty() {
         return None;
     }
-    let entries = finish_menu(entries, style, WindowAction::PlaceMoreOptions);
+    // Windows 10's order and shortcut text too (a Recent file's Share
+    // above Open with) under the Windows 10 choice.
+    let windows_10 = style == MenuStyle::Classic && super::context_menu::windows_10_menus(owner);
+    let entries = if windows_10 {
+        super::context_menu::windows_10_look(entries)
+    } else {
+        finish_menu(entries, style, WindowAction::PlaceMoreOptions)
+    };
     if let Some(window) = owner.root().and_downcast::<BrowserWindow>() {
         window.remember_place_menu(menu.clone(), owner, point, opener);
     }
@@ -842,7 +849,7 @@ pub(super) fn popup_place_menu_in(
     // ([`MenuPopover::kept_by`]).
     let popover = MenuPopover::kept_by(owner, PLACE_MENU);
     popover.set_legacy_look(style == MenuStyle::Classic, opened_by_keyboard(owner, &popover));
-    popover.set_windows_10_look(super::context_menu::windows_10_menus(owner));
+    popover.set_windows_10_look(windows_10);
     popover.set_entries(entries);
     popover.set_style_and_strip(style, strip);
     popover.set_offset(0, 0);

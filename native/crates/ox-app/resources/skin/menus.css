@@ -167,7 +167,7 @@ popover.ox-menu.legacy.win10 > contents {
   border: 1px solid @ox_win10_menu_border;
   border-radius: 0;
   padding: 4px 2px;
-  box-shadow: 3px 3px 3px -1px alpha(black, .6);
+  box-shadow: 3px 3px 3px -1px @ox_win10_menu_shadow;
 }
 popover.ox-menu.legacy.win10 list { color: @ox_win10_menu_text; }
 popover.ox-menu.legacy.win10 list > row { padding: 0 0 0 8px; }

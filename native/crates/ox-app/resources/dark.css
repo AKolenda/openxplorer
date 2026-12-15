@@ -204,6 +204,8 @@
 @define-color ox_win10_menu_hover #414141;
 @define-color ox_win10_menu_text #ffffff;
 @define-color ox_win10_menu_text_disabled #6d6d6d;
+/* Its drop shadow, the same in both modes (skin/menus.css, ui-spec.md E03). */
+@define-color ox_win10_menu_shadow alpha(black, .6);
 
 /* Colour tags (ox_core::tags): the dot by a tagged item's name, in the
    menus' Tags and the Search options' Tag list; the same in both themes

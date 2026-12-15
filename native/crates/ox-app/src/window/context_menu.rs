@@ -44,10 +44,12 @@ use crate::folder_view::grid::GroupSlot;
 use entries::{
     background_menu, compact_background_menu, compact_recycle_bin_background_menu,
     compact_recycle_bin_item_menu, compact_zip_background_menu, item_menu, page_background_menu,
-    recycle_bin_background_menu, recycle_bin_item_menu, windows_10_look, zip_background_menu, zip_item_menu,
+    recycle_bin_background_menu, recycle_bin_item_menu, zip_background_menu, zip_item_menu,
     BackgroundSubmenus, Comparison, ContextMenu, ItemFacts, ItemLocation, ItemShape, UndoRedo,
 };
-pub(super) use entries::{classic_look, more_options_item, SendToDrive, SendToPhone, SendToTargets};
+pub(super) use entries::{
+    classic_look, more_options_item, windows_10_look, SendToDrive, SendToPhone, SendToTargets,
+};
 
 /// How far into a row, and from the view's corner without one, a menu
 /// opened from the keyboard points.
