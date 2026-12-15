@@ -172,6 +172,28 @@ mod tests {
         assert!(filter.passes_chooser(&entry("Pictures", true, None)));
     }
 
+    /// A mounted share can report STEP data as plain text, while a
+    /// metadata-only walk or an index has just the name.
+    ///
+    /// parity: INT-032
+    #[test]
+    fn step_files_match_the_model_filter_even_when_listed_as_text() {
+        let listing = |mime: &str| ChooserListing {
+            folders_only: false,
+            filter: Some(FileFilter {
+                name: mime.to_owned(),
+                patterns: vec![FilterPattern::MimeType(mime.to_owned())],
+            }),
+        };
+        let models = listing("model/step");
+        let part = entry("Part.STEP", false, Some("text/plain"));
+        assert!(models.passes(&part));
+        assert!(listing("text/plain").passes(&part));
+        assert!(models.passes(&entry("Part.stp", false, Some("application/octet-stream"))));
+        assert!(!models.passes(&entry("Part.step.bak", false, Some("text/plain"))));
+        assert!(!models.passes(&entry("Part.step", false, Some("image/png"))));
+    }
+
     /// A filter searching for `query` with hidden files not shown.
     fn searching(query: &str) -> FilterState {
         let mut filter = FilterState::default();
