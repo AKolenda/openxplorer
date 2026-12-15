@@ -214,8 +214,18 @@ pub(crate) fn gio_transfer_engine(
     context: &OperationContext,
     progress: impl FnMut(Progress) + Send + 'static,
 ) -> TransferEngine {
+    gio_transfer_engine_reporting_all(context, throttled(progress))
+}
+
+/// The engine of [`gio_transfer_engine`], with every report reaching
+/// `emit` as the engine makes it: a caller that counts what the reports
+/// say throttles them itself, after counting.
+pub(crate) fn gio_transfer_engine_reporting_all(
+    context: &OperationContext,
+    emit: impl FnMut(Progress) + Send + 'static,
+) -> TransferEngine {
     let factory: NodeFactory = Arc::new(|uri: &str| Ok(Box::new(GioNode::new(uri)) as Box<dyn Node>));
-    let engine = TransferEngine::new(factory).with_progress(throttled(progress));
+    let engine = TransferEngine::new(factory).with_progress(emit);
     context.install(engine)
 }
 

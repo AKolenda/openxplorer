@@ -109,8 +109,8 @@ impl From<glib::Error> for TransferError {
 
 /// Maps local I/O errors: `ENOENT` is a definite absence and `EEXIST` a
 /// taken name, exactly like `FileNotFoundError`/`FileExistsError` in Python;
-/// a denied permission, a full drive and a busy item keep their meaning as
-/// GIO's do.
+/// a denied permission, a full drive or quota and a busy item keep their
+/// meaning as GIO's do.
 impl From<std::io::Error> for TransferError {
     fn from(error: std::io::Error) -> Self {
         let message = describe_io(&error);
@@ -118,7 +118,8 @@ impl From<std::io::Error> for TransferError {
             std::io::ErrorKind::NotFound => Self::NotFound(message),
             std::io::ErrorKind::AlreadyExists => Self::Exists(message),
             std::io::ErrorKind::PermissionDenied => Self::PermissionDenied(message),
-            std::io::ErrorKind::StorageFull => Self::NoSpace(message),
+            // GIO reads a full quota as no space too (`EDQUOT`).
+            std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded => Self::NoSpace(message),
             std::io::ErrorKind::ResourceBusy | std::io::ErrorKind::ExecutableFileBusy => Self::Busy(message),
             _ => Self::Failed(message),
         }
@@ -217,6 +218,8 @@ mod tests {
         ));
         let full = std::io::Error::from_raw_os_error(28);
         assert!(matches!(TransferError::from(full), TransferError::NoSpace(_)));
+        let quota = std::io::Error::from_raw_os_error(122);
+        assert!(matches!(TransferError::from(quota), TransferError::NoSpace(_)));
         let busy = std::io::Error::from_raw_os_error(16);
         assert!(matches!(TransferError::from(busy), TransferError::Busy(_)));
     }

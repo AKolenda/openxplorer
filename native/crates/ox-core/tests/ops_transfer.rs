@@ -18,8 +18,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use ox_core::ops::{
-    run_resolved_transfer, run_transfer, scan_name_conflicts, OperationContext, OpsError, ReplacedFiles,
-    Resolution, TransferRequest, UndoRecord,
+    run_answered_items, run_free_items, run_resolved_transfer, run_transfer, scan_name_conflicts,
+    OperationContext, OpsError, ReplacedFiles, Resolution, TransferRequest, UndoRecord,
 };
 use ox_core::transfer::{Cancellation, ConflictPolicy, ItemCount, Progress, ProgressScope, TransferMode};
 
@@ -343,6 +343,82 @@ fn a_paste_run_as_one_group_counts_its_items() {
 
     let last = reports.lock().unwrap().last().and_then(|report| report.items);
     assert_eq!(last, Some(ItemCount { done: 1, total: 1 }));
+}
+
+/// A paste with name conflicts copies the items without one first, then
+/// the answered ones, in several steps. Each step's reports are the whole
+/// paste's: what the paste writes, the conflicts included until they are
+/// answered, and its files, so the percentage, the time remaining and the
+/// items remaining move while the first step copies instead of staying at
+/// 0% until it ends (issue 586).
+///
+/// parity: OPS-021, OPS-028
+#[test]
+fn a_paste_run_in_groups_reports_the_whole_pastes_size_and_items() {
+    const MIB: usize = 1024 * 1024;
+    let folders = Folders::new();
+    let files = [("new 1.bin", MIB), ("new 2.bin", 2 * MIB), ("taken.bin", 3 * MIB)];
+    for (name, size) in files {
+        fs::write(folders.source().join(name), vec![1_u8; size]).unwrap();
+    }
+    fs::write(folders.destination().join("taken.bin"), "old").unwrap();
+    let whole = 6 * MIB as u64;
+    let uris: Vec<String> = files
+        .iter()
+        .map(|(name, _)| file_uri(&folders.source().join(name)))
+        .collect();
+    let scan = block_on(scan_name_conflicts(
+        TransferMode::Copy,
+        &uris,
+        &file_uri(&folders.destination()),
+        &Cancellation::new(),
+    ))
+    .unwrap();
+    let context = overwriting();
+    let first_step: Arc<Mutex<Vec<Progress>>> = Arc::default();
+    let answered: Arc<Mutex<Vec<Progress>>> = Arc::default();
+
+    let sink = Arc::clone(&first_step);
+    let done = block_on(run_free_items(&scan, &context, move |progress| {
+        sink.lock().unwrap().push(progress);
+    }))
+    .unwrap();
+    let sink = Arc::clone(&answered);
+    block_on(run_answered_items(
+        &scan,
+        &[Resolution::Replace],
+        done,
+        &context,
+        move |progress| sink.lock().unwrap().push(progress),
+    ))
+    .unwrap();
+
+    let first_step = first_step.lock().unwrap();
+    let bytes: Vec<_> = first_step.iter().filter_map(|report| report.bytes).collect();
+    assert!(
+        bytes.iter().all(|bytes| bytes.batch_size == Some(whole)),
+        "{bytes:?}"
+    );
+    assert!(
+        bytes
+            .iter()
+            .any(|bytes| bytes.batch_written > 0 && bytes.batch_written < whole),
+        "the percentage moves during the first step: {bytes:?}"
+    );
+    let counts: Vec<ItemCount> = first_step.iter().filter_map(|report| report.items).collect();
+    assert!(!counts.is_empty(), "items remaining during the first step");
+    assert!(
+        counts.iter().all(|count| count.total == 3 && count.done <= 2),
+        "{counts:?}"
+    );
+    let answered = answered.lock().unwrap();
+    let last_bytes = answered.iter().rev().find_map(|report| report.bytes);
+    assert_eq!(
+        last_bytes.map(|bytes| (bytes.batch_written, bytes.batch_size)),
+        Some((whole, Some(whole)))
+    );
+    let last_count = answered.iter().rev().find_map(|report| report.items);
+    assert_eq!(last_count, Some(ItemCount { done: 3, total: 3 }));
 }
 
 /// A paste without name conflicts runs as one step, so its byte reports
