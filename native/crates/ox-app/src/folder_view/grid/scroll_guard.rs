@@ -11,11 +11,12 @@
 //! clicked and selected before the grid had laid them out.
 //!
 //! A grid's tiles all get their size when it is allocated, so the guard
-//! counts the grid as laid out from the frame after its allocation until
-//! its model is replaced or changes or it is mapped again. A scroll asked
-//! for meanwhile selects at once, as GTK's would, and moves the focus and
-//! the view once the grid has been laid out, in the order asked, each
-//! following its item as the model changes. A scroll can also split a
+//! counts the grid as laid out from the frame clock's layout phase that
+//! allocated it until its model is replaced or changes or it is mapped
+//! again. A scroll asked for meanwhile selects at once, as GTK's would, and
+//! moves the focus and the view right after GTK's layout, in the order
+//! asked, each following its item as the model changes; GDK runs the
+//! layout phase again for it, so it still shows in that frame. A scroll can also split a
 //! tile of items without widgets into tiles without a size; a second
 //! scroll into one of those in the same frame is left to GTK, as keyboard
 //! moves need their scrolls at once and none was seen to go wrong.
@@ -43,7 +44,7 @@ const MOST_PENDING: usize = 8;
 pub(super) struct ScrollGuard {
     laid_out: Cell<bool>,
     pending: RefCell<VecDeque<PendingScroll>>,
-    paint_watch: RefCell<Option<(gdk::FrameClock, glib::SignalHandlerId)>>,
+    layout_watch: RefCell<Option<(gdk::FrameClock, glib::SignalHandlerId)>>,
     model_watch: RefCell<Option<(gio::ListModel, glib::SignalHandlerId)>>,
 }
 
@@ -61,7 +62,7 @@ impl ScrollGuard {
             self,
             move |_| {
                 guard.laid_out.set(false);
-                if let Some((clock, handler)) = guard.paint_watch.take() {
+                if let Some((clock, handler)) = guard.layout_watch.take() {
                     clock.disconnect(handler);
                 }
             }
@@ -82,23 +83,28 @@ impl ScrollGuard {
         }
     }
 
-    /// Follows the frames of `grid`'s window: each paint comes after the
-    /// layout, so a grid mapped with a size by then has its tiles' sizes.
+    /// Follows the layout phases of `grid`'s window: after GTK's own
+    /// layout, a grid mapped with a size has its tiles' sizes.
     fn watch_frames(self: &Rc<Self>, grid: &gtk::GridView) {
         let Some(clock) = grid.frame_clock() else {
             return;
         };
-        if let Some((old, handler)) = self.paint_watch.take() {
+        if let Some((old, handler)) = self.layout_watch.take() {
             old.disconnect(handler);
         }
-        let handler = clock.connect_after_paint(glib::clone!(
-            #[weak(rename_to = guard)]
-            self,
-            #[weak]
-            grid,
-            move |_| guard.painted(&grid)
-        ));
-        self.paint_watch.replace(Some((clock, handler)));
+        let guard = Rc::downgrade(self);
+        let grid = grid.downgrade();
+        // After the window's own handler, which lays the widgets out.
+        let handler = clock.connect_closure(
+            "layout",
+            true,
+            glib::closure_local!(move |_: gdk::FrameClock| {
+                if let (Some(guard), Some(grid)) = (guard.upgrade(), grid.upgrade()) {
+                    guard.laid_out_now(&grid);
+                }
+            }),
+        );
+        self.layout_watch.replace(Some((clock, handler)));
     }
 
     /// Counts the grid as not laid out whenever its model, a new one or
@@ -134,9 +140,9 @@ impl ScrollGuard {
         self.model_watch.replace(Some((model, handler)));
     }
 
-    /// A frame was painted: the grid is laid out if it is shown with a
-    /// size, and the waiting scroll runs.
-    fn painted(&self, grid: &gtk::GridView) {
+    /// GTK has laid the window out: the grid is laid out if it is shown
+    /// with a size, and the waiting scrolls run.
+    fn laid_out_now(&self, grid: &gtk::GridView) {
         if !grid.is_mapped() || grid.width() <= 0 || grid.height() <= 0 {
             return;
         }
@@ -186,7 +192,12 @@ impl ScrollGuard {
             pending.pop_front();
         }
         pending.push_back(PendingScroll { slot, flags, scroll });
-        grid.queue_draw();
+        grid.queue_allocate();
+    }
+
+    /// Whether the grid has laid out its tiles since they last changed.
+    pub(super) fn is_laid_out(&self) -> bool {
+        self.laid_out.get()
     }
 
     /// Whether a scroll waits for the grid to be laid out.

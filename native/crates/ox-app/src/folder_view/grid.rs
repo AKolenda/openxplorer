@@ -346,6 +346,12 @@ impl IconView {
         }
     }
 
+    /// Whether the grid has laid out its tiles since they last changed:
+    /// until then it has no rows for them and scrolls wait (#582).
+    pub(crate) fn is_laid_out(&self) -> bool {
+        self.imp().scroll_guard.is_laid_out()
+    }
+
     /// Whether a scroll waits for the grid to lay out its tiles.
     #[cfg(test)]
     pub(crate) fn waits_to_scroll(&self) -> bool {

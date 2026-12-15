@@ -982,6 +982,13 @@ impl FolderPane {
             && bounds.y() + bounds.height() <= height + 0.5
     }
 
+    /// Whether the icon view shown has not laid out its tiles since they
+    /// changed, as right after the view changed: it has no rows for them
+    /// yet, and its scrolls wait for the layout (#582).
+    pub(super) fn awaits_layout(&self) -> bool {
+        !self.shows_gallery_page() && self.view() != FolderView::Details && !self.icon_view().is_laid_out()
+    }
+
     /// Scrolls `position` into view without moving keyboard focus or the
     /// selection.
     pub(super) fn scroll_into_view(&self, position: u32) {
