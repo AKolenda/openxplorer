@@ -13,11 +13,15 @@
 //!   once and becomes the folder's icon. Restore Default, beside it while
 //!   the folder has its own icon, goes back to the standard folder. The choice is stored as `GVfs` metadata
 //!   (`metadata::custom-icon`, the key Files uses), so both file managers
-//!   show it.
+//!   show it. With "Keep custom folder icons in the folder" on, it is
+//!   written into the folder's `.directory` too, as KDE's Dolphin keeps
+//!   it, and a folder whose `.directory` names an icon shows it here as
+//!   its own ([`crate::folder_view::directory_icon`]).
 //!
-//! Every choice waits for OK or Apply, and none writes into the folder:
-//! the template goes to the app's settings, beside each folder's view,
-//! and the pictures to the user's `GVfs` metadata store.
+//! Every choice waits for OK or Apply, and, but for that `.directory`,
+//! none writes into the folder: the template goes to the app's settings,
+//! beside each folder's view, and the pictures to the user's `GVfs`
+//! metadata store.
 
 mod folder_picture;
 mod folder_type;
@@ -29,7 +33,7 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 
 use super::window::{group, paragraph, push_button, ApplyFuture, Pending, PropertiesWindow};
-use crate::folder_view::CUSTOM_ICON;
+use crate::folder_view::{directory_icon, CUSTOM_ICON};
 use crate::icons::{Art, ArtImage};
 
 /// The size of the icon preview.
@@ -87,6 +91,9 @@ impl Pending for IconChoice {
             set_custom_icon(&uri, icon.clone())
                 .await
                 .map_err(|error| ox_core::system_error::message_of(&error))?;
+            // Kept in the folder too, where it can be; a folder that
+            // cannot be written to keeps it in the store above only.
+            directory_icon::store(&uri, icon.as_deref()).await;
             self.current.replace(icon);
             if let Some(opener) = self.window.upgrade().and_then(|window| window.opener()) {
                 opener.announce_item_icon(&uri);
@@ -139,12 +146,33 @@ pub(super) fn customize_tab(
         restore: restore.clone(),
     });
     choice.show(current);
+    if current.is_none() && directory_icon::enabled() {
+        show_directory_icon(&choice);
+    }
     let chosen = Rc::clone(&choice);
     change.connect_clicked(move |button| choose_icon(button, &chosen));
     let chosen = Rc::clone(&choice);
     restore.connect_clicked(move |_| chosen.choose(None));
     window.add_pending(choice);
     page
+}
+
+/// Shows the icon the folder's `.directory` names as its own, once read,
+/// unless the user chose another meanwhile.
+fn show_directory_icon(choice: &Rc<IconChoice>) {
+    let choice = Rc::clone(choice);
+    glib::spawn_future_local(async move {
+        let uri = choice.uri.borrow().clone();
+        let Some(icon) = directory_icon::icon_uri(&uri).await else {
+            return;
+        };
+        let untouched = choice.current.borrow().is_none() && choice.chosen.borrow().is_none();
+        if untouched {
+            choice.current.replace(Some(icon.clone()));
+            choice.chosen.replace(Some(icon.clone()));
+            choice.show(Some(&icon));
+        }
+    });
 }
 
 /// Opens Change Icon over the Properties window, with the icon chosen so

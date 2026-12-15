@@ -7,7 +7,9 @@
 //! dropped. Pictures are decoded once at icon size and kept, so scrolling
 //! back to an item does not decode its picture again. An item without a
 //! custom icon shows its preview in the same place, when it has one
-//! ([`crate::thumbnails`]). A folder without one shows the picture chosen
+//! ([`crate::thumbnails`]). With "Keep custom folder icons in the folder"
+//! on, a folder without one shows the icon its `.directory` names
+//! ([`super::directory_icon`]). A folder without one shows the picture chosen
 //! for it ([`super::folder_picture`]). Last comes a picture the user chose
 //! in File icons for the item's kind (LOOK-029).
 
@@ -101,6 +103,7 @@ impl FileCell {
             return;
         }
         let is_folder = entry.is_dir;
+        let reads_directory_file = is_folder && super::directory_icon::enabled();
         let on_the_folder = imp.is_tile.get() && imp.icon_size.get() >= SMALLEST_PICTURE_ICON;
         let cell = self.downgrade();
         let PreviewStart {
@@ -111,10 +114,7 @@ impl FileCell {
         } = started;
         let lookup = glib::spawn_future_local(async move {
             let own = own_pictures(&uri).await;
-            let mut texture = match own.icon {
-                Some(icon) => icon_texture(icon).await,
-                None => None,
-            };
+            let mut texture = own_icon(&uri, own.icon, reads_directory_file).await;
             // Only a custom icon that could be drawn takes the preview's
             // place; one missing or damaged leaves it.
             own_found.set(texture.is_some());
@@ -542,6 +542,22 @@ async fn own_pictures(uri: &str) -> OwnPictures {
         icon: named(CUSTOM_ICON),
         folder_picture: named(FOLDER_PICTURE),
     }
+}
+
+/// The custom icon of the item at `uri`, whose own store names `icon`;
+/// for a folder that `reads_directory_file`, else the one its
+/// `.directory` names: the app's own choice wins over the folder's.
+async fn own_icon(uri: &str, icon: Option<String>, reads_directory_file: bool) -> Option<gdk::Texture> {
+    if let Some(texture) = match icon {
+        Some(icon) => icon_texture(icon).await,
+        None => None,
+    } {
+        return Some(texture);
+    }
+    if !reads_directory_file {
+        return None;
+    }
+    icon_texture(super::directory_icon::icon_uri(uri).await?).await
 }
 
 /// The picture at `uri` at icon size, if it is a local image of a

@@ -368,6 +368,9 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Return to the previous folder when disconnecting a mount",
         // Icon views' spacing, Windows 11's in Pure Windows mode.
         "Icon grid spacing",
+        // Folder icons kept in the folder's .directory, off in Pure
+        // Windows mode.
+        "Keep custom folder icons in the folder",
     ];
     for title in added_since {
         settings.row(title);

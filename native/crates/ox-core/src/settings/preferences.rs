@@ -791,6 +791,14 @@ pub struct Preferences {
     /// [`Self::icon_files`] (LOOK-030). Off by default; stored only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub use_icon_files: bool,
+    /// Keep a folder's custom icon in the folder itself, in its
+    /// `.directory` file as KDE's Dolphin does, and show the icon such a
+    /// file names (PROP-016), so the icon travels with the folder and
+    /// Dolphin shows it too. Windows keeps a folder's icon in its
+    /// `desktop.ini`, which Linux file managers do not read, so Windows'
+    /// value is off. Off by default; stored only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub directory_file_icons: bool,
     /// The Windows icon files the user chose (`.dll`, `.mun` or `.exe`),
     /// as absolute paths, in the order chosen; only the paths are stored,
     /// never the icons. Stored only when there is one.
@@ -1212,6 +1220,7 @@ impl Default for Preferences {
             home_folded: Vec::new(),
             gallery_folders: Vec::new(),
             use_icon_files: false,
+            directory_file_icons: false,
             icon_files: Vec::new(),
             symbol_font: None,
             explorer_icons: None,
@@ -1425,6 +1434,7 @@ impl Preferences {
             self.gallery_folders = canonical_gallery_folders(folders);
         }
         replace_if_some(&mut self.use_icon_files, update.use_icon_files);
+        replace_if_some(&mut self.directory_file_icons, update.directory_file_icons);
         if let Some(files) = &update.icon_files {
             self.icon_files = canonical_icon_files(files);
         }
@@ -2040,6 +2050,8 @@ pub struct PreferencesUpdate {
     pub gallery_folders: Option<Vec<String>>,
     /// Turn icons from Windows icon files on or off.
     pub use_icon_files: Option<bool>,
+    /// See [`Preferences::directory_file_icons`].
+    pub directory_file_icons: Option<bool>,
     /// Replaces the chosen Windows icon files; see
     /// [`Preferences::icon_files`].
     pub icon_files: Option<Vec<String>>,
@@ -2307,6 +2319,7 @@ impl PreferencesUpdate {
             home_folded: values.get("homeFolded").and_then(read_keys),
             gallery_folders: values.get("galleryFolders").and_then(read_keys),
             use_icon_files: flag("useIconFiles"),
+            directory_file_icons: flag("directoryFileIcons"),
             icon_files: values.get("iconFiles").and_then(read_keys),
             symbol_font: text("symbolFont").map(str::to_owned),
             explorer_icons: text("explorerIcons").map(str::to_owned),

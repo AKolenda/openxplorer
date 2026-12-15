@@ -240,6 +240,17 @@ impl DetailsPane {
 
     /// Reads again the picture of the item at `uri`, if the pane shows
     /// it: its custom icon or folder picture changed. True when it did.
+    /// Reads the picture of the folder the pane shows again, as after
+    /// "Keep custom folder icons in the folder" changed what it is.
+    pub(in crate::window) fn reread_shown_folder(&self) {
+        let imp = self.imp();
+        let is_folder = matches!(*imp.shown_media.borrow(), Some(MediaPreview::Folder { .. }));
+        if is_folder {
+            let shown = imp.shown_media.take();
+            self.show_media(shown.as_ref());
+        }
+    }
+
     pub(in crate::window) fn reread_picture_of(&self, uri: &str) -> bool {
         let imp = self.imp();
         let shown = imp.shown_media.borrow().clone();
@@ -491,14 +502,21 @@ impl DetailsPane {
 /// Both are announced the same way: OK or Apply on the Customize tab
 /// calls `BrowserWindow::refresh_item_icon` in every window, which has
 /// the pane read its picture again ([`DetailsPane::reread_picture_of`]).
+///
+/// After it, with "Keep custom folder icons in the folder" on, the icon
+/// the folder's `.directory` names, as the file list draws it.
 async fn folder_picture(uri: &str) -> Option<String> {
-    let info = gio::File::for_uri(uri)
+    let own = gio::File::for_uri(uri)
         .query_info_future(CUSTOM_ICON, gio::FileQueryInfoFlags::NONE, glib::Priority::LOW)
         .await
-        .ok()?;
-    info.attribute_string(CUSTOM_ICON)
+        .ok()
+        .and_then(|info| info.attribute_string(CUSTOM_ICON))
         .filter(|picture| !picture.is_empty())
-        .map(|picture| picture.to_string())
+        .map(|picture| picture.to_string());
+    match own {
+        Some(picture) => Some(picture),
+        None => crate::folder_view::directory_icon::icon_uri(uri).await,
+    }
 }
 
 /// The local file a picture's location names: a `file:` URI or a path.

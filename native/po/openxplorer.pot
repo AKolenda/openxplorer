@@ -4528,6 +4528,10 @@ msgid ".zip files, which look like folders unless you choose another icon."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid "A folder's icon chosen in its Properties is also saved in a hidden .directory file in the folder, as KDE's Dolphin does, so the icon stays with the folder and Dolphin shows it too. A folder whose .directory names an icon shows that icon; one chosen in OpenXplorer comes first. Windows keeps folder icons its own way, so this is off in Pure Windows mode."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid "A picture of yours"
 msgstr ""
 
@@ -4586,6 +4590,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid "Icons"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Keep custom folder icons in the folder"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
@@ -4684,6 +4692,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid "file icons icon zip archive archives compressed folder zipped kind type change vision accessibility tell apart"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "folder icon custom directory .directory dolphin kde desktop entry keep in folder portable"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs

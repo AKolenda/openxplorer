@@ -315,8 +315,10 @@ fn the_search_filters_rows_across_every_category() {
         },
         SearchCase {
             typed: "dolphin",
-            categories: &[Category::DefaultApps],
-            shown: &["Folders"],
+            // Folder icons kept in the folder as Dolphin keeps them, and
+            // the default file manager.
+            categories: &[Category::Appearance, Category::DefaultApps],
+            shown: &["Keep custom folder icons in the folder", "Folders"],
         },
         SearchCase {
             typed: "brave",
@@ -574,6 +576,7 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "Show a line under column titles",
             "Name column starts at Windows' width (256 px)",
             "Folder icon",
+            "Keep custom folder icons in the folder",
             "ZIP archive icon",
             "Document icon",
             "Text file icon",

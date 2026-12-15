@@ -2758,6 +2758,107 @@ fn a_custom_icon_shows_in_the_view_until_the_default_is_restored() {
     assert_eq!(stored, None);
 }
 
+/// Saves "Keep custom folder icons in the folder" `on` and waits for the
+/// window to read it.
+fn keep_folder_icons_in_the_folder(test: &TestWindow, on: bool) {
+    let update = ox_core::settings::PreferencesUpdate {
+        directory_file_icons: Some(on),
+        ..ox_core::settings::PreferencesUpdate::default()
+    };
+    ox_core::settings::Settings::open(test.settings_directory())
+        .update_preferences(&update)
+        .expect("the settings file takes the choice");
+    test.context.reload_settings();
+    wait_until("the window to read the choice", || {
+        crate::folder_view::directory_icon::enabled() == on
+    });
+}
+
+/// A folder whose `.directory` names an icon, as KDE's Dolphin writes
+/// it, shows that icon only while "Keep custom folder icons in the
+/// folder" is on; the hidden `.directory` itself is not listed. Restore
+/// Default takes the icon out of the file and keeps Dolphin's other
+/// settings there.
+///
+/// parity: PROP-016
+#[gtk::test]
+fn a_folders_directory_file_icon_shows_only_while_kept_in_the_folder() {
+    use crate::folder_view::cells::FileCell;
+
+    let fixture = Fixture::standard();
+    let prints = fixture.path("Prints");
+    fs::create_dir(&prints).expect("a folder");
+    let pixels = glib::Bytes::from_owned(vec![0x80_u8; 2 * 2 * 4]);
+    let picture = gtk::gdk::MemoryTexture::new(2, 2, gtk::gdk::MemoryFormat::R8g8b8a8, &pixels, 8);
+    picture
+        .save_to_png(fixture.path("Printer.png"))
+        .expect("an icon picture");
+    let dolphin = "[Dolphin]\nViewMode=1\n";
+    fs::write(
+        prints.join(".directory"),
+        format!(
+            "[Desktop Entry]\nIcon={}\n\n{dolphin}",
+            fixture.path("Printer.png").display()
+        ),
+    )
+    .expect("a .directory");
+    let test = TestWindow::open(&fixture.uri());
+    test.wait_for_listing("the folder");
+    let cells = || descendants::<FileCell>(&test.window);
+    let shows_custom = |wanted: bool| {
+        cells()
+            .iter()
+            .any(|cell| cell.name() == "Prints" && cell.shows_custom_icon() == wanted)
+    };
+    wait_until("the folder", || shows_custom(false));
+    assert!(
+        !cells().iter().any(|cell| cell.name() == ".directory"),
+        "the .directory file is hidden like other dotfiles"
+    );
+    wait_for(std::time::Duration::from_millis(500));
+    assert!(shows_custom(false), "off, the .directory is not read");
+    capture(&test.window, "directory-icon-off.png");
+
+    keep_folder_icons_in_the_folder(&test, true);
+    wait_until("the icon the .directory names", || shows_custom(true));
+    capture(&test.window, "directory-icon-on.png");
+
+    test.select_named("Prints");
+    test.activate("properties", None);
+    let window = test.wait_for_properties("Prints Properties");
+    let customize = group_box(&tab(&window, "customize"), "Folder icons");
+    wait_until("the folder's icon as its own", || {
+        button(&customize, "Restore Default").is_visible()
+    });
+    press(&customize, "Restore Default");
+    window.ok_button().emit_clicked();
+    wait_until("the default art", || shows_custom(false));
+    assert_eq!(
+        fs::read_to_string(prints.join(".directory")).expect("Dolphin's settings stay"),
+        dolphin
+    );
+
+    // A picture chosen again is written back as its path, before
+    // Dolphin's settings.
+    let done = std::rc::Rc::new(std::cell::Cell::new(false));
+    let finished = std::rc::Rc::clone(&done);
+    let (folder, icon) = (fixture.uri_of("Prints"), fixture.uri_of("Printer.png"));
+    glib::spawn_future_local(async move {
+        crate::folder_view::directory_icon::store(&folder, Some(&icon)).await;
+        finished.set(true);
+    });
+    wait_until("the icon to be written", || done.get());
+    assert_eq!(
+        fs::read_to_string(prints.join(".directory")).expect("written"),
+        format!(
+            "[Desktop Entry]\nIcon={}\n\n{dolphin}",
+            fixture.path("Printer.png").display()
+        )
+    );
+
+    keep_folder_icons_in_the_folder(&test, false);
+}
+
 /// The group box of the Customize tab titled `title`.
 fn group_box(page: &gtk::Widget, title: &str) -> gtk::Widget {
     descendants::<gtk::Frame>(page)

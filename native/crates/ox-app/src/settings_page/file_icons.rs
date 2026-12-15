@@ -17,8 +17,9 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
-use ox_core::settings::{file_name_ending, Preferences};
+use ox_core::settings::{file_name_ending, Preferences, PreferencesUpdate};
 
+use super::bindings::PreferenceBinding;
 use super::group::SettingsGroup;
 use super::parts;
 use super::row::{ControlName, RowLayout, SettingRow};
@@ -132,6 +133,16 @@ static KINDS: [Kind; 9] = [
     },
 ];
 
+const DIRECTORY_FILE_ICONS: RowText = RowText {
+    title: "Keep custom folder icons in the folder",
+    description: "A folder's icon chosen in its Properties is also saved in a hidden .directory file in \
+                  the folder, as KDE's Dolphin does, so the icon stays with the folder and Dolphin shows \
+                  it too. A folder whose .directory names an icon shows that icon; one chosen in \
+                  OpenXplorer comes first. Windows keeps folder icons its own way, so this is off in \
+                  Pure Windows mode.",
+    keywords: "folder icon custom directory .directory dolphin kde desktop entry keep in folder portable",
+};
+
 const ENDINGS: RowText = RowText {
     title: "File name endings",
     description: "Give files whose names end a certain way, such as .iso or .tar.gz, an icon of their \
@@ -144,6 +155,20 @@ pub(super) fn group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new_folded(&ox_core::i18n::gettext("Icons"));
     for kind in &KINDS {
         group.add_row(&kind_row(page, kind));
+        if kind.key == "folder" {
+            // Beside the folder icon, where a folder's own icon is
+            // mentioned.
+            group.add_row(&page.switch_row(
+                DIRECTORY_FILE_ICONS,
+                PreferenceBinding {
+                    read: |preferences| preferences.directory_file_icons,
+                    write: |on| PreferencesUpdate {
+                        directory_file_icons: Some(on),
+                        ..PreferencesUpdate::default()
+                    },
+                },
+            ));
+        }
     }
     group.add_row(&endings_row(page));
     // Windows icon files, one more source of the same icons, after the
