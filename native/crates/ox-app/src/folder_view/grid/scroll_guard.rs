@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Keeps `gtk_grid_view_scroll_to` off tiles GTK has not laid out (#582).
+//!
+//! GTK 4.18 and older give an item whose tile has no size yet a rectangle
+//! whose width and height are never set (`gtk_grid_view_get_allocation`),
+//! and `gtk_list_base_scroll_to_item` anchors the grid with it; GTK's main
+//! branch now sets that rectangle to zero first. With the stack's garbage
+//! there the grid's anchor and the widgets it keeps came from uninitialised
+//! memory (Valgrind showed it), and the app crashed later, for example on
+//! closing a window, after Large icons was chosen and its items were
+//! clicked and selected before the grid had laid them out.
+//!
+//! A grid's tiles all get their size when it is allocated, so the guard
+//! counts the grid as laid out from the frame after its allocation until
+//! its model is replaced or changes or it is mapped again. A scroll asked
+//! for meanwhile selects at once, as GTK's would, and moves the focus and
+//! the view once the grid has been laid out; only the latest waits, as
+//! GTK keeps only the latest focus and anchor. A scroll can also split a
+//! tile of items without widgets into tiles without a size; a second
+//! scroll into one of those in the same frame is left to GTK, as keyboard
+//! moves need their scrolls at once and none was seen to go wrong.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use gtk::prelude::*;
+use gtk::{gdk, gio, glib};
+
+/// A scroll asked for before the grid was laid out.
+struct PendingScroll {
+    slot: u32,
+    flags: gtk::ListScrollFlags,
+    scroll: Option<gtk::ScrollInfo>,
+}
+
+/// Whether one grid is laid out, and the scroll that waits until it is.
+#[derive(Default)]
+pub(super) struct ScrollGuard {
+    laid_out: Cell<bool>,
+    pending: RefCell<Option<PendingScroll>>,
+    paint_watch: RefCell<Option<(gdk::FrameClock, glib::SignalHandlerId)>>,
+    model_watch: RefCell<Option<(gio::ListModel, glib::SignalHandlerId)>>,
+}
+
+impl ScrollGuard {
+    /// Watches `grid`: its frame clock tells when it has been laid out,
+    /// and its model and mapping when its tiles change.
+    pub(super) fn watch(self: &Rc<Self>, grid: &gtk::GridView) {
+        grid.connect_realize(glib::clone!(
+            #[weak(rename_to = guard)]
+            self,
+            move |grid| guard.watch_frames(grid)
+        ));
+        grid.connect_unrealize(glib::clone!(
+            #[weak(rename_to = guard)]
+            self,
+            move |_| {
+                guard.laid_out.set(false);
+                if let Some((clock, handler)) = guard.paint_watch.take() {
+                    clock.disconnect(handler);
+                }
+            }
+        ));
+        grid.connect_map(glib::clone!(
+            #[weak(rename_to = guard)]
+            self,
+            move |_| guard.laid_out.set(false)
+        ));
+        grid.connect_model_notify(glib::clone!(
+            #[weak(rename_to = guard)]
+            self,
+            move |grid| guard.watch_model(grid)
+        ));
+        self.watch_model(grid);
+        if grid.is_realized() {
+            self.watch_frames(grid);
+        }
+    }
+
+    /// Follows the frames of `grid`'s window: each paint comes after the
+    /// layout, so a grid mapped with a size by then has its tiles' sizes.
+    fn watch_frames(self: &Rc<Self>, grid: &gtk::GridView) {
+        let Some(clock) = grid.frame_clock() else {
+            return;
+        };
+        if let Some((old, handler)) = self.paint_watch.take() {
+            old.disconnect(handler);
+        }
+        let handler = clock.connect_after_paint(glib::clone!(
+            #[weak(rename_to = guard)]
+            self,
+            #[weak]
+            grid,
+            move |_| guard.painted(&grid)
+        ));
+        self.paint_watch.replace(Some((clock, handler)));
+    }
+
+    /// Counts the grid as not laid out whenever its model, a new one or
+    /// the same one changed, has new tiles.
+    fn watch_model(self: &Rc<Self>, grid: &gtk::GridView) {
+        self.laid_out.set(false);
+        if let Some((old, handler)) = self.model_watch.take() {
+            old.disconnect(handler);
+        }
+        let Some(model) = grid.model().map(Cast::upcast::<gio::ListModel>) else {
+            return;
+        };
+        let handler = model.connect_items_changed(glib::clone!(
+            #[weak(rename_to = guard)]
+            self,
+            move |_, _, _, _| guard.laid_out.set(false)
+        ));
+        self.model_watch.replace(Some((model, handler)));
+    }
+
+    /// A frame was painted: the grid is laid out if it is shown with a
+    /// size, and the waiting scroll runs.
+    fn painted(&self, grid: &gtk::GridView) {
+        if !grid.is_mapped() || grid.width() <= 0 || grid.height() <= 0 {
+            return;
+        }
+        self.laid_out.set(true);
+        let pending = self.pending.take();
+        if let Some(PendingScroll { slot, flags, scroll }) = pending {
+            scroll_now(grid, slot, flags, scroll);
+        }
+    }
+
+    /// Moves to `slot` with `flags` now if `grid` is laid out, or selects
+    /// at once and moves once it is.
+    pub(super) fn scroll_to(
+        &self,
+        grid: &gtk::GridView,
+        slot: u32,
+        flags: gtk::ListScrollFlags,
+        scroll: Option<gtk::ScrollInfo>,
+    ) {
+        if self.laid_out.get() {
+            self.pending.take();
+            scroll_now(grid, slot, flags, scroll);
+            return;
+        }
+        if flags.contains(gtk::ListScrollFlags::SELECT) {
+            if let Some(model) = grid.model() {
+                model.select_item(slot, true);
+            }
+        }
+        self.pending.replace(Some(PendingScroll { slot, flags, scroll }));
+        grid.queue_draw();
+    }
+
+    /// Whether a scroll waits for the grid to be laid out.
+    #[cfg(test)]
+    pub(super) fn waits(&self) -> bool {
+        self.pending.borrow().is_some()
+    }
+}
+
+/// Calls GTK's scroll on a laid-out grid, for an item it still has.
+fn scroll_now(grid: &gtk::GridView, slot: u32, flags: gtk::ListScrollFlags, scroll: Option<gtk::ScrollInfo>) {
+    let count = grid.model().map_or(0, |model| model.n_items());
+    if slot < count {
+        grid.scroll_to(slot, flags, scroll);
+    }
+}

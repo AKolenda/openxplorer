@@ -14,7 +14,7 @@ use gtk::prelude::*;
 use gtk::{gdk, glib};
 
 use super::file_ops_support::{is_triggered_by, press_shortcut_where_focused, shortcuts_of};
-use crate::test_support::harness::{capture, descendants, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{capture, descendants, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::window::rubber_band::{BandMode, RELEASE_WATCH};
 
 /// A folder long enough to scroll.
@@ -397,6 +397,9 @@ pub(super) fn show_view(test: &TestWindow, view: &str) {
                 .widget_at(0)
                 .is_some_and(|cell| cell.is_ancestor(&shown) && cell.height() > 0)
     });
+    // Cells sized by the view before may pass at once: a frame lays out
+    // the new view's tiles, whose scrolls wait until then (#582).
+    wait_for_frames(&test.window, 2);
 }
 
 /// Selects `position` and makes it the list's current item.
@@ -1034,4 +1037,27 @@ fn a_type_ahead_match_becomes_the_range_anchor() {
     assert_eq!(selected(&test), [3]);
     press_key(&test, gdk::Key::Up, gdk::ModifierType::SHIFT_MASK);
     assert_eq!(selected(&test), [2, 3], "Shift+Up extends from the match");
+}
+
+/// Selecting an item right after Large icons is chosen, before the grid
+/// has laid out its tiles, selects it at once and gives it the keyboard
+/// once the grid is laid out: GTK 4.18 is never asked to scroll to a tile
+/// without a size, whose rectangle it leaves unset (#582).
+#[gtk::test]
+fn a_reveal_before_the_icons_are_laid_out_waits_for_them() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    show_view(&test, "details");
+    let pane = test.window.folder_pane();
+    pane.focus_view();
+    test.activate("view", Some("large"));
+    pane.select_and_reveal(2);
+    assert_eq!(pane.model().selected_positions(), [2], "selected at once");
+    assert!(
+        pane.icon_view().waits_to_scroll(),
+        "GTK is not asked to scroll before the grid is laid out"
+    );
+    wait_until("the keyboard on the item", || pane.focused_position() == Some(2));
+    assert!(!pane.icon_view().waits_to_scroll());
+    assert_eq!(pane.model().selected_positions(), [2]);
 }

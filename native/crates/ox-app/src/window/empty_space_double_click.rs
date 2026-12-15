@@ -61,10 +61,10 @@ impl BrowserWindow {
         // presses is told by the window's. The action runs the double-click
         // time after the second release, unless another press came since,
         // or another pane or location is shown by then: the views' other
-        // gestures have finished with the presses. Selecting every item
-        // while they had not could corrupt GTK's memory in the icon views
-        // (seen with Select all right after a double-click between two
-        // icons, also on Ctrl+A).
+        // gestures have finished with the presses. (The crash once seen
+        // with Select all right after such a double-click came from
+        // scrolling the icon grid before it was laid out, which the grid
+        // now waits for; see `folder_view::grid::scroll_guard`, #582.)
         let on_empty_space = Rc::new(Cell::new(0_i32));
         let bands_at_first_press = Rc::new(Cell::new(0_u32));
         let presses_seen = Rc::new(Cell::new(0_u32));
