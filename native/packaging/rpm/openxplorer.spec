@@ -21,7 +21,7 @@
 %global debug_package %{nil}
 
 Name:           %{package_name}
-Version:        2.1.3
+Version:        2.1.4
 Release:        1%{?dist}
 Summary:        %{summary_text}
 # The program is AGPL-3.0-only; the Rust crates compiled into it are MIT,
@@ -158,6 +158,13 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 %endif
 
 %changelog
+* Tue Dec 15 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.4-1
+- Remove deleted search results at once, search unindexed SMB subfolders,
+  trash local files with very long names, fix a crash after clicking in Large
+  icons before they were laid out, and drop the scrolled-edge glow.
+- Add a Windows 10 right-click menu look, icon grid spacing, .directory
+  folder icons and a double-click on empty space setting.
+
 * Fri Dec 11 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.3-1
 - Restore file creation on SMB shares, preserve local paths for media
   players, fix network drive listings, descending sort and Back navigation.
