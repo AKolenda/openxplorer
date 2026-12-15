@@ -17,7 +17,7 @@
 
 use gtk::glib;
 use gtk::prelude::*;
-use ox_core::settings::{CopyVerify, PreferencesUpdate, ViewOptions};
+use ox_core::settings::{CopyVerify, EmptySpaceDoubleClick, PreferencesUpdate, ViewOptions};
 
 use super::bindings::{Choice, PreferenceBinding};
 use super::group::SettingsGroup;
@@ -72,6 +72,32 @@ const SORT_FOLDER_SHORTCUTS_WITH_FOLDERS: RowText = RowText {
                   Off: they sort among files, as in Windows 11.",
     keywords: "sort folder shortcuts symbolic links symlinks folders first above files order windows",
 };
+
+const EMPTY_SPACE_DOUBLE_CLICK: RowText = RowText {
+    title: "Double-click on empty space",
+    description: "What a double-click on the empty space of a folder or search results does: go up \
+                  one folder, as Up (Alt+Up) does, or select all, as Ctrl+A does. Windows does \
+                  nothing.",
+    keywords: "double-click double click empty space blank area background go up parent folder \
+               select all mouse windows",
+};
+
+/// What a double-click on empty space does, Windows' nothing first as
+/// default.
+const EMPTY_SPACE_DOUBLE_CLICKS: [Choice<EmptySpaceDoubleClick>; 3] = [
+    Choice {
+        value: EmptySpaceDoubleClick::Nothing,
+        label: crate::i18n::message_id("Do nothing (default)"),
+    },
+    Choice {
+        value: EmptySpaceDoubleClick::GoUp,
+        label: crate::i18n::message_id("Go up one folder"),
+    },
+    Choice {
+        value: EmptySpaceDoubleClick::SelectAll,
+        label: crate::i18n::message_id("Select all"),
+    },
+];
 
 const COLOUR_TAGS: RowText = RowText {
     title: "Colour tags",
@@ -402,8 +428,9 @@ pub(super) fn compact_view_row(page: &SettingsPage) -> SettingRow {
 
 /// "Remember each folder's view settings", the hidden files, the file
 /// name extensions, which Folder Options, View > Show and Ctrl+H change,
-/// the lock on items the user cannot change, and the row that opens
-/// Folder Options for the rest of its options.
+/// the lock on items the user cannot change, what a double-click on empty
+/// space does, and the row that opens Folder Options for the rest of its
+/// options.
 fn folder_views_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Folder views"));
     let rows = [
@@ -463,12 +490,31 @@ fn folder_views_group(page: &SettingsPage) -> SettingsGroup {
         row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
         group.add_row(&row);
     }
+    group.add_row(&empty_space_double_click_row(page));
     let options = SettingRow::new(FOLDER_OPTIONS);
     let open = parts::button_with_glyph(&ox_core::i18n::gettext("Open Folder Options"), Icon::Options24);
     WindowAction::FolderOptions.assign_to(&open);
     options.add_control(&open, ControlName::OwnLabel);
     group.add_row(&options);
     group
+}
+
+/// "Double-click on empty space": go up a folder, select every item or,
+/// as in Windows, nothing.
+fn empty_space_double_click_row(page: &SettingsPage) -> SettingRow {
+    let row = SettingRow::new(EMPTY_SPACE_DOUBLE_CLICK);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.empty_space_double_click,
+        write: |choice| PreferencesUpdate {
+            empty_space_double_click: Some(choice),
+            ..PreferencesUpdate::default()
+        },
+    };
+    row.add_control(
+        &page.preference_choice(&EMPTY_SPACE_DOUBLE_CLICKS, binding),
+        ControlName::RowTitle,
+    );
+    row
 }
 
 /// What the views show of each item, and folder sizes.

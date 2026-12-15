@@ -371,6 +371,9 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // Folder icons kept in the folder's .directory, off in Pure
         // Windows mode.
         "Keep custom folder icons in the folder",
+        // Dolphin's double-click on empty space, nothing in Pure Windows
+        // mode, as in Windows.
+        "Double-click on empty space",
     ];
     for title in added_since {
         settings.row(title);

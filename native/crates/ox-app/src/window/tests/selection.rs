@@ -386,7 +386,7 @@ fn invert_selection_swaps_selected_and_unselected_items() {
 
 /// Shows `view` (`details` or an icon size) and waits until its items
 /// are laid out.
-fn show_view(test: &TestWindow, view: &str) {
+pub(super) fn show_view(test: &TestWindow, view: &str) {
     test.activate("view", Some(view));
     let pane = test.window.folder_pane();
     wait_until("the view to lay out its items", || {

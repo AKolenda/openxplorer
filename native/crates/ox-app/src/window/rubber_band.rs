@@ -175,6 +175,8 @@ impl BrowserWindow {
                 if let Some(band) = window.imp().rubber_band.borrow_mut().as_mut() {
                     band.mode = BandMode::from_modifiers(drag.current_event_state());
                 }
+                let drawn = &window.imp().bands_drawn;
+                drawn.set(drawn.get().wrapping_add(1));
                 drag.set_state(gtk::EventSequenceState::Claimed);
                 window.move_band((x + dx, y + dy));
             }

@@ -85,6 +85,7 @@ mod disk_usage;
 mod drag_surface;
 mod drive_shortcuts;
 mod empty_page;
+mod empty_space_double_click;
 mod environment;
 mod expand_arrows;
 mod expanding;

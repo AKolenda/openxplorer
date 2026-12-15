@@ -310,6 +310,54 @@ impl IconSpacing {
     }
 }
 
+/// What a double-click on the empty space of the file view does
+/// (`preferences.emptySpaceDoubleClick`), as KDE Dolphin offers it.
+/// Windows 11 File Explorer does nothing there.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EmptySpaceDoubleClick {
+    /// Nothing happens, as in Windows (default).
+    #[default]
+    Nothing,
+    /// Opens the folder that contains the current one, as Up (Alt+Up).
+    GoUp,
+    /// Selects every item, as Ctrl+A.
+    SelectAll,
+}
+
+impl EmptySpaceDoubleClick {
+    /// Every choice, in display order.
+    pub const ALL: [EmptySpaceDoubleClick; 3] = [
+        EmptySpaceDoubleClick::Nothing,
+        EmptySpaceDoubleClick::GoUp,
+        EmptySpaceDoubleClick::SelectAll,
+    ];
+
+    /// The value stored in `settings.json`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            EmptySpaceDoubleClick::Nothing => "nothing",
+            EmptySpaceDoubleClick::GoUp => "go-up",
+            EmptySpaceDoubleClick::SelectAll => "select-all",
+        }
+    }
+
+    /// The choice stored as `key`, or `None` for anything else.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|choice| choice.as_str() == key)
+    }
+
+    /// True for doing nothing, Windows' behaviour and the default, which
+    /// is not stored.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes the field by reference"
+    )]
+    pub(super) fn is_nothing(&self) -> bool {
+        *self == EmptySpaceDoubleClick::Nothing
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::{json, Value};
@@ -334,6 +382,10 @@ mod tests {
         for style in ContextMenu::ALL {
             assert_eq!(stored(style), json!(style.as_str()));
             assert_eq!(ContextMenu::from_key(style.as_str()), Some(style));
+        }
+        for choice in EmptySpaceDoubleClick::ALL {
+            assert_eq!(stored(choice), json!(choice.as_str()));
+            assert_eq!(EmptySpaceDoubleClick::from_key(choice.as_str()), Some(choice));
         }
     }
 
