@@ -79,7 +79,10 @@ pub async fn enumerate_folder(uri: &str, on_batch: impl FnMut(Vec<Entry>)) -> Re
 /// How to keep the addresses of a listing, search and index under the
 /// folder the user opened. Choose once per folder on the reader thread.
 pub(crate) enum FolderSpelling<'a> {
-    Smb(&'a str),
+    Smb {
+        requested: &'a str,
+        resolved: glib::GString,
+    },
     Export(gio::File),
     Unchanged,
 }
@@ -87,7 +90,13 @@ pub(crate) enum FolderSpelling<'a> {
 impl<'a> FolderSpelling<'a> {
     pub(crate) fn new(uri: &'a str, folder: &gio::File) -> Self {
         if crate::location::is_smb_location(uri) {
-            Self::Smb(uri)
+            let requested = uri.trim_end_matches('/');
+            let resolved = folder.uri();
+            if requested == resolved.trim_end_matches('/') {
+                Self::Unchanged
+            } else {
+                Self::Smb { requested, resolved }
+            }
         } else if uri.starts_with("file:") && folder.has_uri_scheme("smb") {
             // GVfs resolved a literal FUSE path to an SMB address. Keep
             // using its enumerator, but name the children by their paths.
@@ -99,7 +108,25 @@ impl<'a> FolderSpelling<'a> {
 
     pub(crate) fn apply(&self, row: &mut Entry, info: &gio::FileInfo) {
         match self {
-            Self::Smb(folder) => keep_folder_spelling(row, folder),
+            Self::Smb { requested, resolved } => {
+                // GVfs can change the share's case, omit the default port
+                // or escape the folder differently. Rebase only a direct
+                // child of the enumerator's actual container. A shortcut
+                // target elsewhere keeps its own address.
+                let parent = resolved.trim_end_matches('/');
+                let rebase = |uri: &mut String| {
+                    if uri
+                        .rsplit_once('/')
+                        .is_some_and(|(folder, name)| folder == parent && !name.is_empty())
+                    {
+                        uri.replace_range(..parent.len(), requested);
+                    }
+                };
+                rebase(&mut row.uri);
+                if let Some(target) = row.target_uri.as_mut() {
+                    rebase(target);
+                }
+            }
             Self::Export(folder) if info.has_attribute("standard::name") => {
                 let name = info.name();
                 if name.file_name() == Some(name.as_os_str()) {
@@ -112,45 +139,6 @@ impl<'a> FolderSpelling<'a> {
             }
             _ => {}
         }
-    }
-}
-
-/// Gives `row`, read in the SMB folder `folder`, the folder's spelling.
-///
-/// SMB names ignore case, and `GVfs` names everything inside a mounted
-/// share as the share was first mounted (`smb://nas/projects/Plans` after
-/// `projects` was typed once), whatever spelling the folder was opened
-/// with. A row whose location starts with the folder's in another case
-/// takes the folder's, so the address bar, the tab and Recent locations
-/// keep the spelling the share was opened with, the server's own when it
-/// was opened from the server's list.
-fn keep_folder_spelling(row: &mut Entry, folder: &str) {
-    let folder = folder.trim_end_matches('/');
-    let inside = |uri: &str| {
-        uri.get(..folder.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(folder))
-            && uri[folder.len()..].starts_with('/')
-    };
-    let respell = |uri: &mut String| {
-        if uri.starts_with(folder) {
-            return;
-        }
-        // GIO can leave punctuation such as parentheses unescaped.
-        // The listing and a live search must give the row the same URI.
-        if !inside(uri) {
-            let Ok(canonical) = crate::location::normalise_item(uri) else {
-                return;
-            };
-            if !inside(&canonical) {
-                return;
-            }
-            *uri = canonical;
-        }
-        uri.replace_range(..folder.len(), folder);
-    };
-    respell(&mut row.uri);
-    if let Some(target) = row.target_uri.as_mut() {
-        respell(target);
     }
 }
 
@@ -280,7 +268,6 @@ fn listing_attributes(uri: &str) -> Cow<'static, str> {
 /// time, until the end, a failure or the listing is dropped.
 fn read_folder(uri: &str, cancellable: &gio::Cancellable, mailbox: &Mutex<Mailbox>) {
     let folder = gio::File::for_uri(uri);
-    let spelling = FolderSpelling::new(uri, &folder);
     let attributes = listing_attributes(uri);
     let enumerator =
         match folder.enumerate_children(&attributes, gio::FileQueryInfoFlags::NONE, Some(cancellable)) {
@@ -290,6 +277,7 @@ fn read_folder(uri: &str, cancellable: &gio::Cancellable, mailbox: &Mutex<Mailbo
                 return;
             }
         };
+    let spelling = FolderSpelling::new(uri, &enumerator.container());
     let mut batch_size = FIRST_BATCH_SIZE;
     let mut rows = Vec::with_capacity(batch_size);
     let outcome = loop {
@@ -395,11 +383,13 @@ mod tests {
         info.set_file_type(gio::FileType::Directory);
         info.set_display_name("Plans");
         let mut row = entry_for_uri("smb://harbornas.local/projects/Plans", &info);
-        keep_folder_spelling(&mut row, "smb://harbornas.local/Projects/");
+        let mount = gio::File::for_uri("smb://harbornas.local/projects");
+        let spelling = FolderSpelling::new("smb://harbornas.local/Projects/", &mount);
+        spelling.apply(&mut row, &info);
         assert_eq!(row.uri, "smb://harbornas.local/Projects/Plans");
 
         let mut elsewhere = entry_for_uri("smb://harbornas.local/projectsold/Plans", &info);
-        keep_folder_spelling(&mut elsewhere, "smb://harbornas.local/Projects");
+        spelling.apply(&mut elsewhere, &info);
         assert_eq!(elsewhere.uri, "smb://harbornas.local/projectsold/Plans");
 
         let mut local = entry_for_uri("file:///tmp/a/B", &info);

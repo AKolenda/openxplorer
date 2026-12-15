@@ -56,7 +56,6 @@ impl FolderReader for GioFolderReader {
     ) -> Result<(), SearchError> {
         let folder = normalise(folder)?;
         let file = gio::File::for_uri(&folder);
-        let spelling = FolderSpelling::new(&folder, &file);
         let enumerator = file
             .enumerate_children(
                 ATTRIBUTES,
@@ -64,6 +63,7 @@ impl FolderReader for GioFolderReader {
                 Some(cancellable),
             )
             .map_err(EntryError::from)?;
+        let spelling = FolderSpelling::new(&folder, &enumerator.container());
         let result = read_batches(&enumerator, &spelling, hidden_items, cancellable, receive);
         // Closing only releases the enumerator; the listing's own result is
         // what the scan reports.
@@ -136,6 +136,7 @@ mod tests {
         info.set_file_type(gio::FileType::Directory);
         for address in [
             "smb://files.invalid/Projects",
+            "smb://files.invalid:445/Projects",
             "file:///fixtures/gvfs/smb-share:server=files.invalid,share=projects",
         ] {
             let root = normalise(address).unwrap();

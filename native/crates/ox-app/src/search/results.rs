@@ -13,7 +13,7 @@ use gtk::gio;
 use gtk::prelude::*;
 use ox_core::search::{display_path, FacetMatcher, NamePattern, SearchResults};
 
-use crate::folder_view::filter::Visibility;
+use crate::folder_view::filter::{ChooserListing, Visibility};
 use crate::folder_view::item::FileItem;
 
 /// The listing a search of the current folder merges in.
@@ -25,6 +25,8 @@ pub(crate) struct Listing<'a> {
     pub folder: &'a str,
     /// Whether hidden items are shown.
     pub shows_hidden: bool,
+    /// Files hidden by the dialog do not count against the result limit.
+    pub chooser: &'a ChooserListing,
 }
 
 /// The bounded rows of a cached or live search.
@@ -110,7 +112,10 @@ fn matching_items(
     let items = listing.items.iter::<FileItem>().filter_map(Result::ok);
     let mut matching = items.filter(|item| {
         let is_listed = listing.shows_hidden || item.visibility() == Visibility::Visible;
-        is_listed && pattern.matches_lowercase(item.lowercase_name(), folder) && filter.matches(item.entry())
+        is_listed
+            && pattern.matches_lowercase(item.lowercase_name(), folder)
+            && filter.matches(item.entry())
+            && listing.chooser.passes(item.entry())
     });
     let items = matching.by_ref().take(limit).collect();
     let is_truncated = matching.next().is_some();
@@ -176,6 +181,7 @@ mod tests {
             items: &store,
             folder: FOLDER,
             shows_hidden: false,
+            chooser: &ChooserListing::default(),
         };
         let listed_again = SearchHit {
             uri: store
@@ -210,6 +216,7 @@ mod tests {
             items: &store,
             folder: "file:///home/demo/Work",
             shows_hidden: false,
+            chooser: &ChooserListing::default(),
         };
 
         let matches = |text| listing_matches(listing, text, RESULT_LIMIT).items.len();
@@ -241,6 +248,7 @@ mod tests {
                 items: &store,
                 folder: FOLDER,
                 shows_hidden: false,
+                chooser: &ChooserListing::default(),
             };
 
             let live = listed_matches_passing(listing, "file", &FacetMatcher::default(), RESULT_LIMIT);
@@ -266,6 +274,7 @@ mod tests {
             items: &store,
             folder: FOLDER,
             shows_hidden: false,
+            chooser: &ChooserListing::default(),
         };
         let all = listed_matches_passing(listing, "file", &FacetMatcher::default(), usize::MAX);
         assert_eq!(all.items.len(), count);
@@ -283,6 +292,7 @@ mod tests {
             items: &store,
             folder: FOLDER,
             shows_hidden: false,
+            chooser: &ChooserListing::default(),
         };
         let duplicate = SearchHit {
             uri: store

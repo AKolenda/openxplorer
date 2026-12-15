@@ -18,6 +18,7 @@ use super::pattern::NamePattern;
 use super::root::{HiddenItems, RootStatus, SearchEngine};
 use super::text::{display_path, fold, folder_prefix, whole_seconds};
 use crate::entry::EntryKind;
+use crate::integration::ChooserListing;
 use crate::location::normalise;
 use crate::tags::ColourTags;
 
@@ -62,6 +63,8 @@ pub struct SearchQuery {
     pub limit: usize,
     /// Whether hidden items are returned (the "Hidden items" setting).
     pub hidden_items: HiddenItems,
+    /// Apply a file dialog's type filter before limiting the results.
+    pub chooser: ChooserListing,
 }
 
 impl SearchQuery {
@@ -73,6 +76,7 @@ impl SearchQuery {
             scope: None,
             limit: DEFAULT_RESULT_LIMIT,
             hidden_items: HiddenItems::Skip,
+            chooser: ChooserListing::default(),
         }
     }
 }
@@ -177,7 +181,7 @@ impl SearchIndex {
             limit,
         );
         let mut connection = self.connect()?;
-        add_match_function(&connection, pattern)?;
+        add_match_function(&connection, pattern, query.chooser.clone())?;
         let mut hits = run_cancellable(&mut connection, &plan, cancellable)?;
         let is_truncated = hits.len() > limit;
         hits.truncate(limit);
@@ -258,7 +262,7 @@ impl QueryPlan {
             conditions.push("instr(e.search_text, ?)>0".to_owned());
             plan.values.push(Value::Text(word.clone()));
         }
-        conditions.push(format!("{MATCH_FUNCTION}(e.name, e.parent)"));
+        conditions.push(format!("{MATCH_FUNCTION}(e.name, e.parent, e.is_dir)"));
         if let Some(scope) = scope {
             conditions.push(plan.scope_condition(scope));
         }
@@ -336,12 +340,19 @@ const MATCH_FUNCTION: &str = "ox_matches";
 /// (SRCH-008), matches `pattern`, as the folder's filter decides.
 /// `SQLite`'s own `lower()` and `GLOB` fold ASCII only and read an unclosed
 /// `[` differently, so `über*` would miss `Überblick.pdf`.
-fn add_match_function(connection: &Connection, pattern: NamePattern) -> rusqlite::Result<()> {
+fn add_match_function(
+    connection: &Connection,
+    pattern: NamePattern,
+    chooser: ChooserListing,
+) -> rusqlite::Result<()> {
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
-    connection.create_scalar_function(MATCH_FUNCTION, 2, flags, move |context| {
+    connection.create_scalar_function(MATCH_FUNCTION, 3, flags, move |context| {
         let name = context.get_raw(0).as_str().unwrap_or_default();
         let parent = context.get_raw(1).as_str().unwrap_or_default();
-        Ok(pattern.matches_lowercase(&fold(name), &fold(&display_path(parent))))
+        Ok(
+            pattern.matches_lowercase(&fold(name), &fold(&display_path(parent)))
+                && (context.get::<bool>(2)? || chooser.passes_file(name, None)),
+        )
     })
 }
 

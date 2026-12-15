@@ -14,33 +14,8 @@
 
 use gtk::glib;
 use ox_core::entry::Entry;
-use ox_core::integration::FileFilter;
+pub(crate) use ox_core::integration::ChooserListing;
 use ox_core::search::{FacetMatcher, NamePattern, SearchFacets};
-
-/// Which items a file dialog lists (INT-032). Folders always pass, so the
-/// user can still move between them.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct ChooserListing {
-    /// Only folders are listed: a folder dialog, or saving several files.
-    pub(crate) folders_only: bool,
-    /// The type chosen in the dialog's list, if any.
-    pub(crate) filter: Option<FileFilter>,
-}
-
-impl ChooserListing {
-    /// Whether `entry` is listed.
-    pub(crate) fn passes(&self, entry: &Entry) -> bool {
-        if entry.is_dir {
-            return true;
-        }
-        if self.folders_only {
-            return false;
-        }
-        self.filter
-            .as_ref()
-            .is_none_or(|filter| filter.matches(&entry.name, entry.content_type.as_deref()))
-    }
-}
 
 /// Whether GIO marks an item hidden (a dot file, or one named in its
 /// folder's `.hidden` file).
@@ -154,7 +129,7 @@ fn now() -> glib::DateTime {
 
 #[cfg(test)]
 mod tests {
-    use ox_core::integration::FilterPattern;
+    use ox_core::integration::{FileFilter, FilterPattern};
 
     use super::*;
 

@@ -65,6 +65,7 @@ impl BrowserWindow {
     /// listing's own (SRCH-035). A newer edit cancels the walk.
     pub(super) fn walk_folder(&self, run: SearchRun) {
         let filter = run.typed.matcher(&local_now());
+        let chooser = self.chooser_listing();
         let limit = self.live_search_limit();
         // Folder Options' Search tab: system folders and archives.
         let preferences = self.context().settings_data().preferences;
@@ -86,6 +87,7 @@ impl BrowserWindow {
                 items: &store,
                 folder: &run.folder,
                 shows_hidden,
+                chooser: &chooser,
             };
             let listed = listed_matches_passing(listing, &run.text, &filter, limit);
             is_truncated = listed.is_truncated;
@@ -110,6 +112,7 @@ impl BrowserWindow {
             limit,
             search_in: run.search_in,
             filter,
+            chooser,
             subfolders: run.subfolders,
             system_directories: preferences.search_system_directories,
             archives: preferences
@@ -182,10 +185,12 @@ impl BrowserWindow {
             return;
         };
         let shows_hidden = self.hidden_files_shown();
+        let chooser = self.chooser_listing();
         let listing = Listing {
             items: &store,
             folder: &folder,
             shows_hidden,
+            chooser: &chooser,
         };
         let limit = self.live_search_limit();
         let listed = listed_matches_passing(listing, &text, &filter, limit).items;
@@ -196,6 +201,7 @@ impl BrowserWindow {
             self.imp().search.borrow().search_in_folder(&folder) == SearchIn::NamesAndContents;
         let still_listed: HashMap<String, Entry> = if searches_contents {
             searched_entries(&store, shows_hidden)
+                .filter(|entry| chooser.passes(entry))
                 .map(|entry| (entry.uri.clone(), entry))
                 .collect()
         } else {

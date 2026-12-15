@@ -185,14 +185,15 @@ mod tests {
     /// and leave punctuation unescaped. It must stay in the search tree.
     #[test]
     fn a_share_keeps_the_spelling_of_the_folder_being_searched() {
-        let folder = "smb://files.example.test/Projects/Parts%28new%29";
+        let folder = "smb://files.example.test:445/%C3%89tudes/Parts%28new%29";
         let tree = SearchTree::of(folder, None);
         assert_eq!(tree, SearchTree::Smb);
-        let child = gio::File::for_uri("smb://files.example.test/projects/Parts(new)/Plans");
+        let container = gio::File::for_uri("smb://files.example.test/%C3%A9tudes/Parts(new)");
+        let child = container.child("Plans");
         let info = gio::FileInfo::new();
         info.set_file_type(gio::FileType::Directory);
         info.set_display_name("Plans");
-        let spelling = FolderSpelling::new(folder, &gio::File::for_uri(folder));
+        let spelling = FolderSpelling::new(folder, &container);
         let entry = tree.entry(&spelling, &child, &info);
         let mut listed = entry_from_info(&child, &info);
         spelling.apply(&mut listed, &info);

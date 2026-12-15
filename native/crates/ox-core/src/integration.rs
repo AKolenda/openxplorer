@@ -128,9 +128,9 @@ pub use file_chooser_bus::{
     PORTAL_BACKEND_PATH,
 };
 pub use file_chooser_request::{
-    checked_name, glob_matches, options_from_entries, path_variant, Choice, ChooserAnswer, ChooserMethod,
-    ChooserMode, ChooserRequest, ChooserRequestError, FileFilter, FilterPattern, FILE_CHOOSER_INTERFACE,
-    MAX_LIST_ITEMS, RESPONSE_CANCELLED, RESPONSE_OTHER, RESPONSE_SUCCESS,
+    checked_name, glob_matches, options_from_entries, path_variant, Choice, ChooserAnswer, ChooserListing,
+    ChooserMethod, ChooserMode, ChooserRequest, ChooserRequestError, FileFilter, FilterPattern,
+    FILE_CHOOSER_INTERFACE, MAX_LIST_ITEMS, RESPONSE_CANCELLED, RESPONSE_OTHER, RESPONSE_SUCCESS,
 };
 pub use file_dialogs::{
     desktops_from, preferred_value, with_preference, without_preference, DisabledFileDialogs,

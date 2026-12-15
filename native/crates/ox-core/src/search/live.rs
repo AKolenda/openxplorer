@@ -43,6 +43,7 @@ use super::policy::IndexScope;
 use super::root::HiddenItems;
 use crate::archive::{is_supported_archive, ArchiveBrowser};
 use crate::entry::{Entry, EntryError, EntryKind, FolderSpelling};
+use crate::integration::ChooserListing;
 use crate::location::{normalise, normalise_item, ArchiveLocation};
 use crate::transfer::Cancellation;
 
@@ -75,6 +76,8 @@ pub struct LiveSearch {
     /// The search options a match must pass too, such as those typed
     /// into the box (SRCH-044), so the limit counts only items shown.
     pub filter: FacetMatcher,
+    /// The file dialog's type filter, applied before counting matches.
+    pub chooser: ChooserListing,
     /// Whether subfolders are walked too; false reads the folder itself
     /// only, as Search options > Current folder asks (SRCH-046).
     pub subfolders: bool,
@@ -189,11 +192,11 @@ impl Walk<'_> {
     /// or `None` once more than the limit matched.
     fn read(&mut self, folder: &PendingFolder) -> Result<Option<Vec<PendingFolder>>, SearchError> {
         let file = gio::File::for_uri(&folder.uri);
-        let spelling = FolderSpelling::new(&folder.uri, &file);
         let (attributes, flags) = self.tree.attributes();
         let enumerator = file
             .enumerate_children(attributes, flags, Some(self.cancellable))
             .map_err(EntryError::from)?;
+        let spelling = FolderSpelling::new(&folder.uri, &enumerator.container());
         let mut subfolders: Vec<(Option<i64>, PendingFolder)> = Vec::new();
         let outcome = loop {
             if self.cancellable.is_cancelled() {
@@ -301,6 +304,9 @@ impl Walk<'_> {
 
     /// Keeps a match; false once more than the limit matched.
     fn keep(&mut self, entry: Entry) -> bool {
+        if !self.search.chooser.passes(&entry) {
+            return true;
+        }
         self.matched += 1;
         if self.matched > self.search.limit {
             return false;
@@ -341,6 +347,7 @@ mod tests {
             limit,
             search_in: SearchIn::Names,
             filter: FacetMatcher::default(),
+            chooser: ChooserListing::default(),
             subfolders: true,
             system_directories: true,
             archives: None,

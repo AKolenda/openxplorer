@@ -877,6 +877,11 @@ impl BrowserWindow {
             .collect()
     }
 
+    /// Apply the same file type to the search worker as to the view.
+    pub(super) fn chooser_listing(&self) -> ChooserListing {
+        self.picker().map(|picker| picker.listing()).unwrap_or_default()
+    }
+
     /// Narrows both folder panes to what the dialog may choose and the type
     /// chosen, so a pane split off in the dialog lists what the other does.
     pub(super) fn apply_chooser_listing(&self) {
@@ -1804,6 +1809,8 @@ impl BrowserWindow {
                     if window.is_picking() {
                         window.rename_for_chosen_type();
                         window.apply_chooser_listing();
+                        // The earlier search counted only the previous type.
+                        window.run_search();
                         window.update_status();
                     }
                 }
@@ -3389,10 +3396,15 @@ mod tests {
         fixture.write("Plans/base.step");
         fixture.write("Plans/Revision 2/Bracket.STEP");
         fixture.write("Plans/Revision 2/notes.step.txt");
+        // Files the chosen type hides cannot use up the results before
+        // the walk reaches the subfolders.
+        for number in 0..crate::search::RESULT_LIMIT {
+            fixture.write(&format!("{number}.step.bak"));
+        }
         let portal = Portal::new();
         let filters = [
             ("Customised Files", vec![(0_u32, "*.step")]),
-            ("All files", vec![(0_u32, "*")]),
+            ("Text", vec![(0_u32, "*.txt")]),
         ];
         let answer = dialog_on(
             &portal,
@@ -3409,7 +3421,7 @@ mod tests {
 
         let types = picker.types.as_ref().expect("the caller's type list");
         types.set_selected(1);
-        wait_until("the text file too", || test.names().len() == 3);
+        wait_until("the text file alone", || test.names() == ["notes.step.txt"]);
         types.set_selected(0);
         wait_until("only the STEP files", || test.names().len() == 2);
         test.select_named("Bracket.STEP");
@@ -3417,6 +3429,35 @@ mod tests {
         let (response, uris) = Portal::finish(&answer);
         assert_eq!(response, RESPONSE_SUCCESS);
         assert_eq!(uris, [fixture.uri_of("Plans/Revision 2/Bracket.STEP")]);
+    }
+
+    /// The cache has names but no content types. A caller can ask for
+    /// just a MIME type, with no glob to fall back on.
+    ///
+    /// parity: INT-032, SRCH-007
+    #[gtk::test]
+    fn a_mime_only_filter_finds_a_cached_file_by_its_name() {
+        let fixture = Fixture::empty();
+        fs::create_dir(fixture.path("Plans")).unwrap();
+        fixture.write("Plans/Bracket.STEP");
+        for number in 0..crate::search::RESULT_LIMIT {
+            fixture.write(&format!("{number}.step.bak"));
+        }
+        let portal = Portal::new();
+        let test = &portal.test;
+        test.start_search_cache();
+        test.index_folder(&fixture.uri());
+        let filters = [("Models", vec![(1_u32, "model/step")])];
+        let answer = dialog_on(
+            &portal,
+            &fixture,
+            "OpenFile",
+            vec![("filters", filters.to_variant())],
+        );
+        test.window.search_box().entry().set_text(".step");
+        wait_until("the cached model alone", || test.names() == ["Bracket.STEP"]);
+        test.window.cancel_picking();
+        assert_eq!(Portal::finish(&answer).0, RESPONSE_CANCELLED);
     }
 
     /// Sets the modification time of `name` in `fixture` to `seconds` ago.
