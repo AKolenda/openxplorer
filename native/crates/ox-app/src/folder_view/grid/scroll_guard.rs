@@ -14,13 +14,14 @@
 //! counts the grid as laid out from the frame after its allocation until
 //! its model is replaced or changes or it is mapped again. A scroll asked
 //! for meanwhile selects at once, as GTK's would, and moves the focus and
-//! the view once the grid has been laid out; only the latest waits, as
-//! GTK keeps only the latest focus and anchor. A scroll can also split a
+//! the view once the grid has been laid out, in the order asked, each
+//! following its item as the model changes. A scroll can also split a
 //! tile of items without widgets into tiles without a size; a second
 //! scroll into one of those in the same frame is left to GTK, as keyboard
 //! moves need their scrolls at once and none was seen to go wrong.
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 use gtk::prelude::*;
@@ -33,11 +34,15 @@ struct PendingScroll {
     scroll: Option<gtk::ScrollInfo>,
 }
 
-/// Whether one grid is laid out, and the scroll that waits until it is.
+/// The most scrolls that wait, the newest kept: a grid hidden behind
+/// another view may be asked for many.
+const MOST_PENDING: usize = 8;
+
+/// Whether one grid is laid out, and the scrolls that wait until it is.
 #[derive(Default)]
 pub(super) struct ScrollGuard {
     laid_out: Cell<bool>,
-    pending: RefCell<Option<PendingScroll>>,
+    pending: RefCell<VecDeque<PendingScroll>>,
     paint_watch: RefCell<Option<(gdk::FrameClock, glib::SignalHandlerId)>>,
     model_watch: RefCell<Option<(gio::ListModel, glib::SignalHandlerId)>>,
 }
@@ -97,9 +102,12 @@ impl ScrollGuard {
     }
 
     /// Counts the grid as not laid out whenever its model, a new one or
-    /// the same one changed, has new tiles.
+    /// the same one changed, has new tiles. A new model drops the waiting
+    /// scrolls; a change moves them with their items, or drops those
+    /// whose item went.
     fn watch_model(self: &Rc<Self>, grid: &gtk::GridView) {
         self.laid_out.set(false);
+        self.pending.borrow_mut().clear();
         if let Some((old, handler)) = self.model_watch.take() {
             old.disconnect(handler);
         }
@@ -109,7 +117,19 @@ impl ScrollGuard {
         let handler = model.connect_items_changed(glib::clone!(
             #[weak(rename_to = guard)]
             self,
-            move |_, _, _, _| guard.laid_out.set(false)
+            move |_, position, removed, added| {
+                guard.laid_out.set(false);
+                guard.pending.borrow_mut().retain_mut(|pending| {
+                    if pending.slot < position {
+                        true
+                    } else if pending.slot < position + removed {
+                        false
+                    } else {
+                        pending.slot = pending.slot - removed + added;
+                        true
+                    }
+                });
+            }
         ));
         self.model_watch.replace(Some((model, handler)));
     }
@@ -121,8 +141,23 @@ impl ScrollGuard {
             return;
         }
         self.laid_out.set(true);
-        let pending = self.pending.take();
-        if let Some(PendingScroll { slot, flags, scroll }) = pending {
+        self.run_pending(grid);
+    }
+
+    /// Runs the waiting scrolls in the order they were asked for. One
+    /// that selects still selects only if the selection is still its item
+    /// alone, as it was made at once: a newer selection stays.
+    fn run_pending(&self, grid: &gtk::GridView) {
+        let pending = std::mem::take(&mut *self.pending.borrow_mut());
+        for PendingScroll {
+            slot,
+            mut flags,
+            scroll,
+        } in pending
+        {
+            if flags.contains(gtk::ListScrollFlags::SELECT) && !selects_only(grid, slot) {
+                flags.remove(gtk::ListScrollFlags::SELECT);
+            }
             scroll_now(grid, slot, flags, scroll);
         }
     }
@@ -137,7 +172,7 @@ impl ScrollGuard {
         scroll: Option<gtk::ScrollInfo>,
     ) {
         if self.laid_out.get() {
-            self.pending.take();
+            self.run_pending(grid);
             scroll_now(grid, slot, flags, scroll);
             return;
         }
@@ -146,15 +181,27 @@ impl ScrollGuard {
                 model.select_item(slot, true);
             }
         }
-        self.pending.replace(Some(PendingScroll { slot, flags, scroll }));
+        let mut pending = self.pending.borrow_mut();
+        if pending.len() == MOST_PENDING {
+            pending.pop_front();
+        }
+        pending.push_back(PendingScroll { slot, flags, scroll });
         grid.queue_draw();
     }
 
     /// Whether a scroll waits for the grid to be laid out.
     #[cfg(test)]
     pub(super) fn waits(&self) -> bool {
-        self.pending.borrow().is_some()
+        !self.pending.borrow().is_empty()
     }
+}
+
+/// Whether `grid`'s selection is the item at `slot` alone.
+fn selects_only(grid: &gtk::GridView, slot: u32) -> bool {
+    grid.model().is_some_and(|model| {
+        let selection = model.selection();
+        selection.size() == 1 && selection.contains(slot)
+    })
 }
 
 /// Calls GTK's scroll on a laid-out grid, for an item it still has.
