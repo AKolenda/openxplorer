@@ -152,6 +152,19 @@ fn go_up_opens_the_folder_above_as_up_does() {
         wait_until("the folder above", || shows(&test, &above));
         back_in(&test, &fixture, view);
     }
+
+    // A second press held past the double-click time still goes up once
+    // it is released.
+    let blank = blank_on_screen(&mut pointer, &test);
+    wait_for(APART);
+    pointer.move_to(blank.0, blank.1);
+    pointer.tap(Button::Primary);
+    pointer.press(Button::Primary);
+    wait_for(APART);
+    pointer.release(Button::Primary);
+    wait_until("the folder above after a held second press", || {
+        shows(&test, &above)
+    });
 }
 
 /// Only a double-click wholly on empty space counts: not one whose first
