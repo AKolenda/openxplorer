@@ -196,12 +196,17 @@ impl ScrollGuard {
     }
 }
 
-/// Whether `grid`'s selection is the item at `slot` alone.
+/// Whether `grid`'s selection is the item at `slot` alone: in a grouped
+/// grid, the folder's, which also holds items of collapsed groups.
 fn selects_only(grid: &gtk::GridView, slot: u32) -> bool {
-    grid.model().is_some_and(|model| {
-        let selection = model.selection();
-        selection.size() == 1 && selection.contains(slot)
-    })
+    let Some(model) = grid.model() else {
+        return false;
+    };
+    let (selection, target) = match model.downcast_ref::<super::GroupedSelection>() {
+        Some(grouped) => (grouped.items().selection(), grouped.item_at(slot)),
+        None => (model.selection(), Some(slot)),
+    };
+    target.is_some_and(|target| selection.size() == 1 && selection.contains(target))
 }
 
 /// Calls GTK's scroll on a laid-out grid, for an item it still has.
