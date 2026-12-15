@@ -1,3 +1,39 @@
+# 2.1.4 — 2026-12-15
+
+Deleting a search result now takes it out of the results at once, and searches find files in SMB subfolders that are not indexed. Local files whose names are too long for GLib now go to the Recycle Bin, scrolled lists no longer show a dark glow at their edges, and a crash that could follow clicking or selecting in Large icons before the icons were laid out is fixed. The Windows 10 · Classic right-click menu now looks like Windows 10's. Three new options in Settings set the icon grid spacing, keep custom folder icons in a folder's .directory file as KDE Dolphin does, and choose what a double-click on empty space does; Pure Windows mode keeps Windows 11's spacing and leaves the other two off.
+
+## What's Changed
+* fix(search): Take a deleted result out of the search at once by @AKolenda in https://github.com/AKolenda/openxplorer/pull/578
+* fix(search): Find files in unindexed SMB subfolders by @AKolenda in https://github.com/AKolenda/openxplorer/pull/584
+* fix(trash): Move files with names too long for GLib to the Recycle Bin by @ivancandelas in https://github.com/AKolenda/openxplorer/pull/576
+* fix(views): Draw no glow at a scrolled list's edge by @AKolenda in https://github.com/AKolenda/openxplorer/pull/577
+* fix(views): Scroll the icon grid only once it has laid out its tiles by @AKolenda in https://github.com/AKolenda/openxplorer/pull/583
+* feat(menus): Draw the Windows 10 right-click menu as Windows 10 does by @AKolenda in https://github.com/AKolenda/openxplorer/pull/581
+* feat(views): Add configurable icon grid spacing by @Matt-Adroited in https://github.com/AKolenda/openxplorer/pull/571
+* feat(icons): Keep custom folder icons in the folder's .directory file by @AKolenda in https://github.com/AKolenda/openxplorer/pull/579
+* feat(views): Add a setting for what a double-click on empty space does by @AKolenda in https://github.com/AKolenda/openxplorer/pull/580
+* chore(deps): bump lzma-rust2 from 0.25.0 to 0.26.0 in /native by @dependabot[bot] in https://github.com/AKolenda/openxplorer/pull/492
+* chore(deps): bump serde from 1.0.229 to 1.0.230 in /native by @dependabot[bot] in https://github.com/AKolenda/openxplorer/pull/567
+* chore(deps-dev): bump wrangler from 4.171.1 to 4.172.1 by @dependabot[bot] in https://github.com/AKolenda/openxplorer/pull/570
+* chore(deps): bump next from 16.5.0 to 16.5.1 by @dependabot[bot] in https://github.com/AKolenda/openxplorer/pull/569
+
+## Packages
+Choose a package from the release assets below. Availability varies by distribution.
+
+| Package | For |
+| --- | --- |
+| `openxplorer_2.1.4_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.1.4-1.fc*.x86_64.rpm` | Fedora |
+| `openxplorer-2.1.4-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.1.4-1-x86_64.pkg.tar.zst` | Arch Linux |
+| `io.winspace.Development.flatpak` | Any distribution with Flatpak |
+| `OpenXplorer-2.1.4-x86_64.AppImage` | x86-64 distributions as new as Ubuntu 24.04 or Debian 13 |
+| `OpenXplorer-2.1.4-x86_64.AppImage.zsync` | Delta updates for compatible AppImage managers |
+| `openxplorer-2.1.4-source.zip` | Corresponding source (AGPL-3.0-only) |
+| `SHA256SUMS` | Checksums of every file above |
+
+**Full Changelog**: https://github.com/AKolenda/openxplorer/compare/v2.1.3...v2.1.4
+
 # 2.1.3 — 2026-12-11
 
 With Folders first enabled, descending sorts now put files before folders, as in Windows 11. Folder highlighting keeps working after you use the Back button on your mouse. You can create files on SMB shares again, and media players receive a local path when one is available. This PC no longer lists the same kernel-mounted SMB share under both Devices and drives and Network locations. Two new options in Settings let you duplicate a tab by middle-clicking the new tab button or return to your previous folder when disconnecting a drive. Both are off by default and in Pure Windows mode.
