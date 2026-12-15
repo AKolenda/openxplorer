@@ -138,6 +138,10 @@ impl BrowserWindow {
     /// laid it out there.
     async fn shown_cell(&self, position: u32) -> Option<FileCell> {
         let pane = self.folder_pane();
+        if pane.awaits_layout() {
+            // An icon view just shown has its rows after its layout.
+            glib::timeout_future_with_priority(glib::Priority::DEFAULT_IDLE, std::time::Duration::ZERO).await;
+        }
         let view = pane.view_widget();
         let cell = pane.owners().file_cell_at(position, &view)?;
         if is_in_sight(&cell, &view) {

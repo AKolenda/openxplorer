@@ -393,7 +393,7 @@ impl BrowserWindow {
             pane.details().column_view().scroll_to(slot, None, flags, None);
             pane.details().column_view().clone().upcast()
         } else if pane.icon_view().grouped().as_ref() == Some(&model) {
-            pane.icon_view().grid().scroll_to(slot, flags, None);
+            pane.icon_view().scroll_to_slot(slot, flags, None);
             pane.icon_view().grid().clone().upcast()
         } else {
             return;

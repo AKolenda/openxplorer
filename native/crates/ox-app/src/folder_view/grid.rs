@@ -22,6 +22,7 @@
 //! fits its lines to its size.
 
 mod grouped;
+mod scroll_guard;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -173,6 +174,8 @@ mod imp {
         /// The groups collapsed under their headings, which the folder
         /// model shares.
         pub(super) collapsed: RefCell<super::CollapsedGroups>,
+        /// Keeps scrolls off tiles the grid has not laid out (#582).
+        pub(super) scroll_guard: std::rc::Rc<super::scroll_guard::ScrollGuard>,
     }
 
     impl std::fmt::Debug for IconView {
@@ -204,6 +207,7 @@ mod imp {
                 group_title: RefCell::default(),
                 grouping: SharedGrouping::default(),
                 collapsed: RefCell::default(),
+                scroll_guard: std::rc::Rc::default(),
             }
         }
     }
@@ -233,6 +237,7 @@ mod imp {
             super::cells::label_view(self.grid.upcast_ref());
             self.scroller.set_child(Some(&self.grid));
             self.scroller.set_parent(&*self.obj());
+            self.scroll_guard.watch(&self.grid);
             self.obj().fit_lines_to_size();
         }
 
@@ -337,8 +342,33 @@ impl IconView {
             None => Some(position),
         };
         if let Some(slot) = slot {
-            self.imp().grid.scroll_to(slot, flags, scroll);
+            self.scroll_to_slot(slot, flags, scroll);
         }
+    }
+
+    /// Whether the grid has laid out its tiles since they last changed:
+    /// until then it has no rows for them and scrolls wait (#582).
+    pub(crate) fn is_laid_out(&self) -> bool {
+        self.imp().scroll_guard.is_laid_out()
+    }
+
+    /// Whether a scroll waits for the grid to lay out its tiles.
+    #[cfg(test)]
+    pub(crate) fn waits_to_scroll(&self) -> bool {
+        self.imp().scroll_guard.waits()
+    }
+
+    /// Moves to the grid's `slot` with `flags`, scrolling as `scroll`
+    /// allows: at once once the grid has laid out its tiles, else once it
+    /// has, as GTK 4.18 must not scroll to a tile without a size (#582).
+    pub(crate) fn scroll_to_slot(
+        &self,
+        slot: u32,
+        flags: gtk::ListScrollFlags,
+        scroll: Option<gtk::ScrollInfo>,
+    ) {
+        let imp = self.imp();
+        imp.scroll_guard.scroll_to(&imp.grid, slot, flags, scroll);
     }
 
     /// Scrolls up to the heading of the group of the item at the

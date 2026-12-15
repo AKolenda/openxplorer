@@ -429,10 +429,11 @@ impl OverflowName {
             let Some(item) = frame.item_widget().filter(|_| frame.imp().grows.get()) else {
                 return;
             };
-            if let (Some(grid), Some(position)) =
-                (item.parent().and_downcast::<gtk::GridView>(), position_of(&item))
-            {
-                grid.scroll_to(position, gtk::ListScrollFlags::NONE, None);
+            let view = item
+                .ancestor(crate::folder_view::grid::IconView::static_type())
+                .and_downcast::<crate::folder_view::grid::IconView>();
+            if let (Some(view), Some(position)) = (view, position_of(&item)) {
+                view.scroll_to_slot(position, gtk::ListScrollFlags::NONE, None);
             }
         });
     }
