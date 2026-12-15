@@ -572,8 +572,8 @@ fn a_recent_text_files_classic_menu_is_windows_11s() {
 }
 
 /// Under the Windows 10 choice a Recent file's menu is Windows 10's
-/// classic menu: drawn with its look, and Share, where the desktop can
-/// share, just above Open with, as Windows 10 lists it.
+/// classic menu: drawn with its look, and Share just above Open with, as
+/// Windows 10 lists it.
 ///
 /// parity: HOME-036, LOOK-019
 #[gtk::test]
@@ -588,9 +588,8 @@ fn a_recent_files_menu_under_windows_10_puts_share_above_open_with() {
         .iter()
         .position(|label| label.starts_with("Open with"))
         .expect("Open with");
-    if let Some(share) = rows.iter().position(|label| label == "Share") {
-        assert_eq!(share + 1, open_with, "Share just above Open with: {rows:?}");
-    }
+    let share = rows.iter().position(|label| label == "Share").expect("Share");
+    assert_eq!(share + 1, open_with, "Share just above Open with: {rows:?}");
     menu.popdown();
 }
 
