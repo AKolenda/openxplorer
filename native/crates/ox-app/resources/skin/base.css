@@ -161,6 +161,17 @@ window.ox scrollbar.vertical:not(.overlay-indicator) slider { min-width: 8px; }
 window.ox scrollbar.horizontal.hovering slider, window.ox scrollbar.horizontal.dragging slider,
 window.ox scrollbar.horizontal:not(.overlay-indicator) slider { min-height: 8px; }
 window.ox scrollbar.overlay-indicator.hovering > range > trough { background-color: @ox_scrollbar_trough; }
+/* No glow at a scrolled edge: GTK's theme draws a dark band and a soft
+   radial glow on the edge of a list scrolled past its end (overshoot),
+   which lingers beside the Details pane, and a line where more content
+   hides (undershoot). File Explorer draws neither, so every scrolling
+   area clears both, in each theme and in high contrast (#573). */
+scrolledwindow > overshoot,
+scrolledwindow > undershoot {
+  background: none;
+  border: none;
+  box-shadow: none;
+}
 
 /* ---- Tooltips (§4.10, E04) ---- */
 tooltip.background {
