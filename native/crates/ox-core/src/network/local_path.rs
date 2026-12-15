@@ -202,6 +202,26 @@ fn belongs_to_current_user(folder: &Path) -> bool {
         .is_ok_and(|metadata| metadata.is_dir() && metadata.uid() == rustix::process::getuid().as_raw())
 }
 
+/// Whether a path on a known `GVfs` mount is in an SMB share. A search
+/// chooses its scope on the UI thread, so only inspect the export name.
+pub(crate) fn in_smb_export(path: &Path, mount: &Path) -> bool {
+    let Ok(relative) = path.strip_prefix(mount) else {
+        return false;
+    };
+    let Some(Component::Normal(export)) = relative.components().next() else {
+        return false;
+    };
+    let Some(fields) = export
+        .to_str()
+        .and_then(|name| name.strip_prefix(FUSE_SHARE_PREFIX))
+    else {
+        return false;
+    };
+    ["server", "share"]
+        .iter()
+        .all(|key| fuse_field(fields, key).is_some_and(|value| !value.is_empty()))
+}
+
 /// True when the FUSE directory `name` exports `share` of `server`.
 fn exports_share(name: &str, server: &ServerKey, share: &str) -> bool {
     let Some(fields) = name.strip_prefix(FUSE_SHARE_PREFIX) else {

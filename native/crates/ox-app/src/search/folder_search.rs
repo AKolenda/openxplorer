@@ -12,7 +12,9 @@
 
 use gtk::gio;
 use gtk::prelude::*;
-use ox_core::search::{walks_subfolders, IndexRoot, SearchFacets, SearchIn, TypedQuery};
+use ox_core::search::{
+    is_local_search_folder, walks_subfolders, IndexRoot, SearchFacets, SearchIn, TypedQuery,
+};
 
 use super::removed::RemovedItems;
 use super::report::{SearchProgress, SearchReport};
@@ -147,12 +149,21 @@ impl FolderSearch {
         self.removed.clear();
     }
 
-    /// Where a search of `folder` looks: a search of contents walks the
-    /// folder, because the cache holds names only, a folder on the
-    /// network is only filtered, and a local folder that only some cached
-    /// subfolders cover is walked whole.
+    /// The File contents choice stays set when visiting a share, but only
+    /// local searches read the files, including after a listing refresh.
+    pub(crate) fn search_in_folder(&self, folder: &str) -> SearchIn {
+        if self.search_in == SearchIn::NamesAndContents && is_local_search_folder(folder) {
+            SearchIn::NamesAndContents
+        } else {
+            SearchIn::Names
+        }
+    }
+
+    /// A search of contents walks the folder because the cache holds
+    /// names only. Local and SMB trees with only some subfolders cached
+    /// are walked whole.
     fn source(&self, roots: &[IndexRoot], folder: &str) -> SearchSource {
-        let reads_contents = self.search_in == SearchIn::NamesAndContents;
+        let reads_contents = self.search_in_folder(folder) == SearchIn::NamesAndContents;
         // The cache finds names by their words: options typed alone, as
         // `kind:folder`, are looked for by walking the folder.
         let options_only = self.typed.words.is_empty();
@@ -165,7 +176,7 @@ impl FolderSearch {
         if self.current_folder_only && self.scope == SearchScope::ThisFolder {
             // Names are found in the listing; the files' text only by
             // reading them, which a walk of the folder alone does.
-            return if reads_contents && walks_subfolders(folder) {
+            return if reads_contents {
                 SearchSource::CurrentFolder
             } else {
                 SearchSource::CurrentFolderOnly
@@ -173,11 +184,8 @@ impl FolderSearch {
         }
         match source {
             SearchSource::CurrentFolder if !walks_subfolders(folder) => SearchSource::CurrentFolderOnly,
-            // A folder on this computer with only some subfolders cached,
-            // such as the home folder with pinned folders, or Windows 11's
-            // Home, which has no listing of its own: its whole tree is
-            // walked, its own matches first, so files in the subfolders
-            // nobody cached are found too (SRCH-007, HOME-035).
+            // A cached child does not cover its siblings. Walk the tree
+            // so those siblings are searched too (SRCH-007, HOME-035).
             SearchSource::CurrentFolderAndCachedSubfolders if walks_subfolders(folder) => {
                 SearchSource::CurrentFolder
             }
@@ -336,7 +344,7 @@ impl FolderSearch {
             scope: self.scope,
             source,
             coverage,
-            search_in: self.search_in,
+            search_in: self.search_in_folder(folder),
             subfolders: !self.current_folder_only,
             refreshes,
             cancellable,
@@ -488,21 +496,71 @@ mod tests {
         assert_eq!(report.caption(), "Current folder + subfolders");
     }
 
-    /// A share nobody indexed is filtered only, not walked over the
-    /// network.
+    /// All subfolders searches names from a share root or a folder
+    /// inside it, even if only one branch has been indexed.
     ///
-    /// parity: SRCH-003, SRCH-035
+    /// parity: SRCH-003, SRCH-007, SRCH-035, SRCH-046
     #[test]
-    fn a_share_nobody_indexed_is_only_filtered() {
-        let share = "smb://server/share/Work";
+    fn a_step_search_walks_an_uncached_share_and_its_subfolders() {
+        for folder in ["smb://server/Projects", "smb://server/Projects/Work"] {
+            let branch = enabled_root(&format!("{folder}/Plans"));
+            for roots in [&[][..], std::slice::from_ref(&branch)] {
+                let mut search = FolderSearch::default();
+                search.edit(".step", folder, roots);
+                let run = search.begin(folder, roots).expect("the share's tree is walked");
+                assert_eq!(run.source, SearchSource::CurrentFolder);
+                assert!(run.subfolders);
+                assert_eq!(run.text, ".step");
+                assert!(search.report().unwrap().offers_to_cache_folder());
+
+                search.set_current_folder_only(true);
+                assert!(search.begin(folder, roots).is_none());
+                assert!(run.cancellable.is_cancelled());
+                let report = search.report().expect("a search is reported");
+                assert_eq!(report.caption(), "Current folder only");
+                assert_eq!(report.empty_message(), "No items found in this folder.");
+            }
+        }
+    }
+
+    /// A server's list of shares is never walked.
+    #[test]
+    fn a_server_listing_is_only_filtered() {
+        let server = "smb://server/";
         let mut search = FolderSearch::default();
-        search.edit("report", share, &[]);
-
-        assert!(search.begin(share, &[]).is_none(), "nothing is walked");
-
+        search.edit("report", server, &[]);
+        assert!(search.begin(server, &[]).is_none());
         let report = search.report().expect("a search is reported");
         assert_eq!(report.caption(), "Current folder only");
-        assert!(report.offers_to_cache_folder());
+    }
+
+    /// A File contents choice remembered from a local folder never makes
+    /// a share read files or bypass an index that covers the whole folder.
+    ///
+    /// parity: SRCH-007, SRCH-035, SRCH-036
+    #[test]
+    fn a_share_searches_names_and_uses_a_covering_cache() {
+        let folder = "smb://server/Projects/Work";
+        let mut search = FolderSearch::default();
+        search.set_search_in(SearchIn::NamesAndContents);
+        search.edit(".step", folder, &[]);
+        let walk = search.begin(folder, &[]).expect("a live search");
+        assert_eq!(walk.source, SearchSource::CurrentFolder);
+        assert_eq!(walk.search_in, SearchIn::Names);
+
+        let cached = search
+            .begin(folder, &[enabled_root("smb://server/Projects")])
+            .expect("a cached search");
+        assert_eq!(cached.source, SearchSource::Cache);
+        assert_eq!(
+            search.search_in(),
+            SearchIn::NamesAndContents,
+            "kept for local folders"
+        );
+
+        search.set_scope(SearchScope::AllCachedFolders);
+        let all = search.begin(folder, &[]).expect("a cached search");
+        assert_eq!(all.source, SearchSource::Cache);
     }
 
     /// A change in the cache while a folder nobody indexed is walked, as

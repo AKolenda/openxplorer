@@ -3150,8 +3150,8 @@ msgid "No items found in this folder or its subfolders."
 msgstr "No se encontraron elementos en esta carpeta ni en sus subcarpetas."
 
 #: crates/ox-app/src/search/report.rs
-msgid "Only this folder is being filtered. Enable its search cache to include subfolders."
-msgstr "Solo se está filtrando esta carpeta. Habilita su caché de búsqueda para incluir las subcarpetas."
+msgid "No items found in this folder."
+msgstr "No se encontraron elementos en esta carpeta."
 
 #: crates/ox-app/src/search/report.rs
 msgid "Other subfolders are not indexed."

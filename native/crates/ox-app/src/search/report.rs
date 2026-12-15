@@ -106,9 +106,9 @@ impl SearchReport {
             SearchSource::CurrentFolder => {
                 ox_core::i18n::gettext_static("No items found in this folder or its subfolders.")
             }
-            SearchSource::CurrentFolderOnly => ox_core::i18n::gettext_static(
-                "Only this folder is being filtered. Enable its search cache to include subfolders.",
-            ),
+            SearchSource::CurrentFolderOnly => {
+                ox_core::i18n::gettext_static("No items found in this folder.")
+            }
             SearchSource::Cache | SearchSource::CurrentFolderAndCachedSubfolders => {
                 ox_core::i18n::gettext_static(
                     "No cached matches. Refresh the cache if this folder changed, or try another search.",

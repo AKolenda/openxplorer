@@ -3378,6 +3378,47 @@ mod tests {
         assert_eq!(uris, [fixture.uri_of("letter.odt")]);
     }
 
+    /// An Open dialog keeps the caller's type filter during a search
+    /// and returns the selected result from its real subfolder.
+    ///
+    /// parity: INT-032, SRCH-035
+    #[gtk::test]
+    fn a_step_search_in_an_open_dialog_finds_and_returns_nested_files() {
+        let fixture = Fixture::empty();
+        fs::create_dir_all(fixture.path("Plans/Revision 2")).expect("nested folders");
+        fixture.write("Plans/base.step");
+        fixture.write("Plans/Revision 2/Bracket.STEP");
+        fixture.write("Plans/Revision 2/notes.step.txt");
+        let portal = Portal::new();
+        let filters = [
+            ("Customised Files", vec![(0_u32, "*.step")]),
+            ("All files", vec![(0_u32, "*")]),
+        ];
+        let answer = dialog_on(
+            &portal,
+            &fixture,
+            "OpenFile",
+            vec![("filters", filters.to_variant())],
+        );
+        let test = &portal.test;
+        let picker = test.window.picker().expect("an Open dialog");
+        test.window.search_box().entry().set_text(".step");
+        wait_until("STEP files in both subfolders", || {
+            test.names() == ["base.step", "Bracket.STEP"]
+        });
+
+        let types = picker.types.as_ref().expect("the caller's type list");
+        types.set_selected(1);
+        wait_until("the text file too", || test.names().len() == 3);
+        types.set_selected(0);
+        wait_until("only the STEP files", || test.names().len() == 2);
+        test.select_named("Bracket.STEP");
+        picker.accept.emit_clicked();
+        let (response, uris) = Portal::finish(&answer);
+        assert_eq!(response, RESPONSE_SUCCESS);
+        assert_eq!(uris, [fixture.uri_of("Plans/Revision 2/Bracket.STEP")]);
+    }
+
     /// Sets the modification time of `name` in `fixture` to `seconds` ago.
     fn date_file(fixture: &Fixture, name: &str, seconds: u64) {
         fs::File::options()
