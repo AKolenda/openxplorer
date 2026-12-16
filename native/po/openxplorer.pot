@@ -11972,6 +11972,10 @@ msgstr ""
 msgid "Only files, folders and links can be copied as administrator."
 msgstr ""
 
+#: crates/ox-core/src/gio_node/kernel_copy.rs crates/ox-core/src/transfer/stream_copy.rs
+msgid "The original changed while it was copied, so the copy was not kept. Nothing was published."
+msgstr ""
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/gio_node/local_delete.rs
 msgid "A drive or share is mounted at {path}, inside the item being deleted. Nothing was deleted. Unmount it first."
@@ -12362,6 +12366,10 @@ msgstr ""
 
 #: crates/ox-core/src/integration/terminal/emulator.rs
 msgid "Konsole"
+msgstr ""
+
+#: crates/ox-core/src/integration/terminal/emulator.rs
+msgid "MATE Terminal"
 msgstr ""
 
 #: crates/ox-core/src/integration/terminal/emulator.rs
@@ -14326,10 +14334,6 @@ msgstr ""
 
 #: crates/ox-core/src/transfer/stream_copy.rs
 msgid "The copy's modification date does not match the original's, so it was not kept. Nothing was published."
-msgstr ""
-
-#: crates/ox-core/src/transfer/stream_copy.rs
-msgid "The original changed while it was copied, so the copy was not kept. Nothing was published."
 msgstr ""
 
 #: crates/ox-core/src/transfer/types.rs

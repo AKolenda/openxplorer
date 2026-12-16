@@ -104,7 +104,7 @@ mod tests {
     fn a_program_follows_the_terminals_own_command_option() {
         let folder = Path::new("/home/ada/My scripts");
         let command = vec![OsString::from("/usr/bin/htop")];
-        let cases: [(TerminalKind, &[&str]); 9] = [
+        let cases: [(TerminalKind, &[&str]); 10] = [
             (
                 TerminalKind::GnomeTerminal,
                 &["--working-directory=/home/ada/My scripts", "--", "/usr/bin/htop"],
@@ -154,6 +154,11 @@ mod tests {
                     "-x",
                     "/usr/bin/htop",
                 ],
+            ),
+            // MATE Terminal runs the rest of its arguments after -x.
+            (
+                TerminalKind::MateTerminal,
+                &["--working-directory=/home/ada/My scripts", "-x", "/usr/bin/htop"],
             ),
             (TerminalKind::XTerm, &["-e", "/usr/bin/htop"]),
         ];
