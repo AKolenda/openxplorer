@@ -388,25 +388,40 @@ mod tests {
 
     /// File Explorer draws nothing at a scrolled edge, so the skin clears
     /// GTK's overshoot (a dark band with a soft glow on the edge of a list
-    /// scrolled past its end, which lingered beside the Details pane) and
-    /// undershoot in every scrolling area, and no other rule, the
-    /// high-contrast ones included, draws them again (#573).
+    /// scrolled past its end, which lingered beside the Details pane and
+    /// on Home while scrolling with nowhere left to go) and undershoot in
+    /// every scrolling area, in each direction and background property,
+    /// and no other rule, the high-contrast ones included, draws them
+    /// again (#573, #592).
     #[test]
     fn scrolled_edges_draw_no_glow() {
         let code = without_comments(RULES);
         let cleared = rule_starting(
             &code,
-            "scrolledwindow > overshoot,\nscrolledwindow > undershoot {",
+            "scrolledwindow > overshoot.top,\nscrolledwindow > overshoot.bottom,",
         );
-        for declaration in ["background: none;", "border: none;", "box-shadow: none;"] {
+        for declaration in [
+            "background: none;",
+            "background-image: none;",
+            "background-color: transparent;",
+            "background-size: auto;",
+            "background-position: 0% 0%;",
+            "background-repeat: repeat;",
+            "border: none;",
+            "box-shadow: none;",
+        ] {
             assert!(cleared.contains(declaration), "{declaration}");
         }
         for edge in ["overshoot", "undershoot"] {
-            assert_eq!(
-                code.matches(edge).count(),
-                1,
-                "only the clearing rule names {edge}"
-            );
+            for side in ["top", "bottom", "left", "right"] {
+                let selector = format!("scrolledwindow > {edge}.{side}");
+                assert!(cleared.contains(&selector), "{selector}");
+                assert_eq!(
+                    code.matches(&selector).count(),
+                    1,
+                    "only the clearing rule names {selector}"
+                );
+            }
             assert!(!without_comments(HIGH_CONTRAST_RULES).contains(edge), "{edge}");
         }
     }

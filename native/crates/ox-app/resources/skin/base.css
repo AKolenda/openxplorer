@@ -165,10 +165,25 @@ window.ox scrollbar.overlay-indicator.hovering > range > trough { background-col
    radial glow on the edge of a list scrolled past its end (overshoot),
    which lingers beside the Details pane, and a line where more content
    hides (undershoot). File Explorer draws neither, so every scrolling
-   area clears both, in each theme and in high contrast (#573). */
-scrolledwindow > overshoot,
-scrolledwindow > undershoot {
+   area clears both, in each theme and in high contrast (#573). The
+   theme styles each edge's direction class (`overshoot.top`), so name
+   every direction and clear the background's longhands as well as the
+   shorthand, including on Home's scroller with nowhere left to scroll
+   (#592). */
+scrolledwindow > overshoot.top,
+scrolledwindow > overshoot.bottom,
+scrolledwindow > overshoot.left,
+scrolledwindow > overshoot.right,
+scrolledwindow > undershoot.top,
+scrolledwindow > undershoot.bottom,
+scrolledwindow > undershoot.left,
+scrolledwindow > undershoot.right {
   background: none;
+  background-image: none;
+  background-color: transparent;
+  background-size: auto;
+  background-position: 0% 0%;
+  background-repeat: repeat;
   border: none;
   box-shadow: none;
 }
