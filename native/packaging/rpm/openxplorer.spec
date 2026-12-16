@@ -21,7 +21,7 @@
 %global debug_package %{nil}
 
 Name:           %{package_name}
-Version:        2.1.4
+Version:        2.1.5
 Release:        1%{?dist}
 Summary:        %{summary_text}
 # The program is AGPL-3.0-only; the Rust crates compiled into it are MIT,
@@ -158,6 +158,11 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 %endif
 
 %changelog
+* Wed Dec 16 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.5-1
+- Keep the progress window moving through large copies and pastes with
+  name conflicts, open MATE Terminal, and complete the Spanish translation.
+- Offer Open with on a folder with the Linux file managers' commands.
+
 * Tue Dec 15 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.4-1
 - Remove deleted search results at once, search unindexed SMB subfolders,
   trash local files with very long names, fix a crash after clicking in Large
