@@ -726,9 +726,10 @@ pub struct Preferences {
     #[serde(skip_serializing_if = "is_true")]
     pub more_sort_and_column_items: bool,
     /// Commands other Linux file managers have and Windows 11 File
-    /// Explorer lacks: New folder with selection (OPS-052) and Add action…
-    /// in the Service actions dialog (CMD-024). Off by default; stored
-    /// only when on.
+    /// Explorer lacks: New folder with selection (OPS-052), Add action…
+    /// in the Service actions dialog (CMD-024) and Open with on a folder's
+    /// Windows 11 right-click menu, as GNOME Files has it (OPEN-013, #595).
+    /// Off by default, as in Windows; stored only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub linux_file_manager_commands: bool,
     /// The command bar's "…" menu has the app's own Select items

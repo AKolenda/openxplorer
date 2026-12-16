@@ -118,7 +118,9 @@ pub(crate) struct ItemFacts {
     /// usage.
     pub(crate) disk_usage: bool,
     /// Settings' "Commands from other Linux file managers" is on, so the
-    /// classic menu offers New folder with selection (OPS-052).
+    /// classic menu offers New folder with selection (OPS-052) and, with
+    /// the app's own commands, the compact menu offers Open with on a
+    /// folder, as GNOME Files does (#595).
     pub(crate) linux_file_manager_commands: bool,
     /// Settings offers Bulk rename for several selected items (the switch
     /// `advancedBulkRename`, OPS-053), a power tool Windows lacks.
@@ -502,11 +504,15 @@ pub(super) fn classic_application_items(facts: &ItemFacts) -> Vec<MenuEntry> {
 
 /// The compact menu's "Open with" submenu, as Windows 11 Explorer's. Windows
 /// 11's compact menu has no Open with on a folder; the classic menu keeps
-/// it.
+/// it, and the compact menu offers it too while Settings' "Commands from
+/// other Linux file managers" and the app's own commands are on, as GNOME
+/// Files' folder menu has Open With (#595).
 fn compact_open_with(facts: &ItemFacts) -> Option<MenuEntry> {
+    let offered =
+        facts.shape != ItemShape::Folder || (facts.own_commands && facts.linux_file_manager_commands);
     // Left out, not grayed, for several items, as Windows 11's menu has
     // none for a multi-selection.
-    (facts.shape != ItemShape::Folder && facts.is_single).then(|| open_with_submenu(facts))
+    (offered && facts.is_single).then(|| open_with_submenu(facts))
 }
 
 /// A file's "Open with" submenu, as Windows 11 lists it: each of its apps
@@ -2680,6 +2686,66 @@ mod tests {
         assert_eq!(without_applications[1], "Open with…");
     }
 
+    /// A folder's Windows 11 menu has no Open with, as Windows 11's has
+    /// none; with Settings' "Commands from other Linux file managers" on,
+    /// one folder's has the "Open with" submenu a file has, after Open, as
+    /// GNOME Files' folder menu has Open With (#595). Several folders, or
+    /// the app's own commands off, leave it out.
+    ///
+    /// parity: OPEN-013
+    #[test]
+    fn a_folders_compact_menu_offers_open_with_only_with_the_linux_file_managers_commands() {
+        let files = ApplicationChoice {
+            id: "org.gnome.Nautilus.desktop".to_owned(),
+            name: "Files".to_owned(),
+            is_default: true,
+            is_recommended: true,
+            is_available: true,
+            icon: None,
+        };
+        let on = ItemFacts {
+            applications: vec![files],
+            linux_file_manager_commands: true,
+            ..folder()
+        };
+        let off = ItemFacts {
+            linux_file_manager_commands: false,
+            ..on.clone()
+        };
+        let without_own_commands = ItemFacts {
+            own_commands: false,
+            ..on.clone()
+        };
+        let several = ItemFacts {
+            is_single: false,
+            ..on.clone()
+        };
+
+        let entries = item_menu(&on, MenuStyle::Compact).entries;
+
+        let names = labels(&entries);
+        assert_eq!(names[..3], ["Open", "Open with", "Open in new tab"], "{names:?}");
+        let MenuEntry::Item(open_with) = &entries[1] else {
+            panic!("Open with is an item");
+        };
+        assert_eq!(labels(&open_with.submenu), ["Files", "-", "Choose another app"]);
+        for facts in [off, without_own_commands, several] {
+            let names = labels(&item_menu(&facts, MenuStyle::Compact).entries);
+            assert!(
+                !names
+                    .iter()
+                    .any(|name| name.starts_with("Open with") || name.starts_with("Open folder with")),
+                "{names:?}"
+            );
+        }
+        let no_applications = ItemFacts {
+            applications: Vec::new(),
+            ..on
+        };
+        let names = labels(&item_menu(&no_applications, MenuStyle::Compact).entries);
+        assert_eq!(names[1], "Open folder with…", "{names:?}");
+    }
+
     /// An editor's item carries the editor's desktop ID for its icon, and
     /// every item a menu disables says why.
     ///
@@ -2854,13 +2920,16 @@ mod tests {
     /// only while there is something to paste), Rename and Delete in the
     /// strip, with no Share, then Open, Open in new tab, Open in new
     /// window, Pin to Quick access, Compress to, Copy as path, Properties,
-    /// Open in Terminal and "Show more options".
+    /// Open in Terminal and "Show more options". Settings' "Commands from
+    /// other Linux file managers" is at its default, off, so there is no
+    /// Open with.
     ///
     /// parity: CMD-008, CMD-010
     #[test]
     fn the_compact_menu_puts_the_edit_commands_in_its_strip() {
         let facts = ItemFacts {
             can_share: true,
+            linux_file_manager_commands: false,
             ..folder()
         };
         let menu = item_menu(&facts, MenuStyle::Compact);

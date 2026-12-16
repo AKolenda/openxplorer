@@ -5848,7 +5848,7 @@ msgid "Adds Move tab to new window, Move tab to window… and Open windows… to
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Adds New folder with selection (Ctrl+Alt+N), as in GNOME Files, to the classic right-click menu, and Add action…, as in Thunar, to the Service actions dialog. Off, neither is offered, as in Windows 11."
+msgid "Adds Open with to a folder's Windows 11 right-click menu and New folder with selection (Ctrl+Alt+N) to the classic one, as in GNOME Files, and Add action…, as in Thunar, to the Service actions dialog. Off, they are left out, as in Windows 11."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -6024,7 +6024,7 @@ msgid "keyboard shortcuts keys rebind remap custom pure windows mode suspend"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "new folder with selection ctrl alt n nautilus gnome files thunar custom actions add action service actions extra more commands linux"
+msgid "new folder with selection ctrl alt n nautilus gnome files thunar custom actions add action service actions extra more commands linux open with folder application app"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs

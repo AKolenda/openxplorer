@@ -142,11 +142,11 @@ const MORE_SORT_AND_COLUMN_ITEMS: RowText = RowText {
 
 const LINUX_FILE_MANAGER_COMMANDS: RowText = RowText {
     title: "Commands from other Linux file managers",
-    description: "Adds New folder with selection (Ctrl+Alt+N), as in GNOME Files, to the classic \
-                  right-click menu, and Add action…, as in Thunar, to the Service actions dialog. \
-                  Off, neither is offered, as in Windows 11.",
+    description: "Adds Open with to a folder's Windows 11 right-click menu and New folder with \
+                  selection (Ctrl+Alt+N) to the classic one, as in GNOME Files, and Add action…, as \
+                  in Thunar, to the Service actions dialog. Off, they are left out, as in Windows 11.",
     keywords: "new folder with selection ctrl alt n nautilus gnome files thunar custom actions add \
-               action service actions extra more commands linux",
+               action service actions extra more commands linux open with folder application app",
 };
 
 const SELECT_MATCHING_IN_MORE_MENU: RowText = RowText {
@@ -198,7 +198,7 @@ fn select_matching_row(page: &SettingsPage) -> SettingRow {
 }
 
 /// "Commands from other Linux file managers": off by default, as Windows
-/// 11 has neither command; each window reads it when a menu or the
+/// 11 has none of its commands; each window reads it when a menu or the
 /// Service actions dialog opens.
 fn linux_commands_row(page: &SettingsPage) -> SettingRow {
     let row = SettingRow::new(LINUX_FILE_MANAGER_COMMANDS);
