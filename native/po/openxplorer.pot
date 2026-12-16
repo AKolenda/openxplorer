@@ -14844,6 +14844,10 @@ msgid "The \"Behave like Windows Explorer\" switch is now called Pure Windows mo
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "The copy progress window now moves from the start of a paste with name conflicts and through large files, instead of staying at 0% with a speed of 0 bytes per second, including on SMB shares mounted with CIFS. Open in Terminal opens MATE Terminal on Linux Mint MATE and follows MATE's preferred terminal, and the Spanish translation has the 101 messages it was missing. With “Commands from other Linux file managers” turned on in Settings, a folder's right-click menu now offers Open with, as GNOME Files does; it stays off by default and in Pure Windows mode, as Windows 11 has no Open with on a folder."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "The dark appearance"
 msgstr ""
 

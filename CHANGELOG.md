@@ -1,3 +1,31 @@
+# 2.1.5 — 2026-12-16
+
+The copy progress window now moves from the start of a paste with name conflicts and through large files, instead of staying at 0% with a speed of 0 bytes per second, including on SMB shares mounted with CIFS. Open in Terminal opens MATE Terminal on Linux Mint MATE and follows MATE's preferred terminal, and the Spanish translation has the 101 messages it was missing. With “Commands from other Linux file managers” turned on in Settings, a folder's right-click menu now offers Open with, as GNOME Files does; it stays off by default and in Pure Windows mode, as Windows 11 has no Open with on a folder.
+
+## What's Changed
+* fix(transfers): Keep the progress window moving through large copies and conflicts by @AKolenda in https://github.com/AKolenda/openxplorer/pull/591
+* fix(terminal): Open in Terminal in MATE Terminal by @AKolenda in https://github.com/AKolenda/openxplorer/pull/596
+* fix(i18n): Translate the 101 missing Spanish messages by @HeyTurcios in https://github.com/AKolenda/openxplorer/pull/589
+* feat(menus): Offer Open with on a folder with the Linux file managers' commands by @AKolenda in https://github.com/AKolenda/openxplorer/pull/597
+* docs(changelog): List the PRs 2.1.4 shipped after its release PR by @AKolenda in https://github.com/AKolenda/openxplorer/pull/590
+
+## Packages
+Choose a package from the release assets below. Availability varies by distribution.
+
+| Package | For |
+| --- | --- |
+| `openxplorer_2.1.5_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.1.5-1.fc*.x86_64.rpm` | Fedora |
+| `openxplorer-2.1.5-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.1.5-1-x86_64.pkg.tar.zst` | Arch Linux |
+| `io.winspace.Development.flatpak` | Any distribution with Flatpak |
+| `OpenXplorer-2.1.5-x86_64.AppImage` | x86-64 distributions as new as Ubuntu 24.04 or Debian 13 |
+| `OpenXplorer-2.1.5-x86_64.AppImage.zsync` | Delta updates for compatible AppImage managers |
+| `openxplorer-2.1.5-source.zip` | Corresponding source (AGPL-3.0-only) |
+| `SHA256SUMS` | Checksums of every file above |
+
+**Full Changelog**: https://github.com/AKolenda/openxplorer/compare/v2.1.4...v2.1.5
+
 # 2.1.4 — 2026-12-15
 
 Deleting a search result now takes it out of the results at once, and searches find files in SMB subfolders that are not indexed. Local files whose names are too long for GLib now go to the Recycle Bin, scrolled lists no longer show a dark glow at their edges, and a crash that could follow clicking or selecting in Large icons before the icons were laid out is fixed. The Windows 10 · Classic right-click menu now looks like Windows 10's. Three new options in Settings set the icon grid spacing, keep custom folder icons in a folder's .directory file as KDE Dolphin does, and choose what a double-click on empty space does; Pure Windows mode keeps Windows 11's spacing and leaves the other two off.
