@@ -90,6 +90,37 @@ fn debians_gnome_wrapper_alternative_runs_the_real_gnome_terminal() {
     assert_eq!(terminal, expected);
 }
 
+/// Linux Mint MATE points Debian's alternative to MATE Terminal's
+/// wrapper, and installs `XTerm` beside it (#593).
+///
+/// parity: OPEN-018
+#[test]
+fn mates_wrapper_alternative_runs_mate_terminal() {
+    let root = temporary_folder();
+    let usr_bin = root.path().join("usr/bin");
+    install_program(&usr_bin.join("mate-terminal.wrapper"), "#!/bin/sh\n");
+    install_program(&usr_bin.join("mate-terminal"), "#!/bin/sh\n");
+    install_program(&usr_bin.join("xterm"), "#!/bin/sh\n");
+    fs::create_dir_all(root.path().join("etc/alternatives")).expect("alternatives");
+    symlink(
+        "/usr/bin/mate-terminal.wrapper",
+        root.path().join("etc/alternatives/x-terminal-emulator"),
+    )
+    .expect("alternative");
+    symlink(
+        "/etc/alternatives/x-terminal-emulator",
+        usr_bin.join("x-terminal-emulator"),
+    )
+    .expect("link");
+
+    let terminal = find_terminal(&ExecutableSearch::under(root.path())).expect("a terminal");
+
+    let expected =
+        Terminal::new("/usr/bin/mate-terminal".into(), TerminalKind::MateTerminal).expect("absolute");
+    assert_eq!(terminal, expected);
+    assert_eq!(terminal.label(), "MATE Terminal");
+}
+
 /// parity: OPEN-018
 #[test]
 fn the_debian_alternative_wins_over_the_preference_order() {
@@ -130,7 +161,7 @@ fn the_desktops_configured_terminal_wins_when_it_is_installed() {
     .expect("a terminal");
     let gnome = find_terminal(&search.preferring(vec![
         PreferredTerminal::Listed(Some(TerminalKind::Konsole)),
-        PreferredTerminal::Gnome(TerminalKind::Console),
+        PreferredTerminal::Setting(TerminalKind::Console),
     ]))
     .expect("a terminal");
 
@@ -179,7 +210,7 @@ fn xdg_terminal_exec_starts_a_configured_terminal_the_app_cannot_start() {
     let gnome = find_terminal(
         &search
             .clone()
-            .preferring(vec![PreferredTerminal::Gnome(TerminalKind::Alacritty)]),
+            .preferring(vec![PreferredTerminal::Setting(TerminalKind::Alacritty)]),
     )
     .expect("a terminal");
 
@@ -301,10 +332,11 @@ fn each_terminal_gets_its_own_working_directory_option() {
     let root = temporary_folder();
     let folder = real_path(root.path());
     let joined = |option: &str| vec![format!("{option}{}", folder.display())];
-    let styles: [(TerminalKind, Vec<String>); 15] = [
+    let styles: [(TerminalKind, Vec<String>); 16] = [
         (TerminalKind::Console, joined("--working-directory=")),
         (TerminalKind::GnomeTerminal, joined("--working-directory=")),
         (TerminalKind::XfceTerminal, joined("--working-directory=")),
+        (TerminalKind::MateTerminal, joined("--working-directory=")),
         (TerminalKind::Konsole, joined("--workdir=")),
         (TerminalKind::Kitty, joined("--directory=")),
         (TerminalKind::Ghostty, joined("--working-directory=")),

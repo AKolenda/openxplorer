@@ -3,9 +3,9 @@
 //!
 //! Ports `TERMINALS`, `SYSTEM_PATH`, `Terminal` and `find_terminal` in
 //! `v2.0.0:desktop/terminal_integration.py` (OPEN-018, OPEN-020), with the
-//! desktop's configured terminal first (OPEN-019). kitty, Ptyxis, Ghostty,
-//! Alacritty, `WezTerm`, foot, Tilix and Terminator are native additions to
-//! the ported list, and `xdg-terminal-exec` starts a configured terminal
+//! desktop's configured terminal first (OPEN-019). MATE Terminal, kitty,
+//! Ptyxis, Ghostty, Alacritty, `WezTerm`, foot, Tilix and Terminator are
+//! native additions to the ported list, and `xdg-terminal-exec` starts a configured terminal
 //! the app does not know.
 
 use std::fs;
@@ -45,6 +45,8 @@ pub enum TerminalKind {
     Ptyxis,
     /// Xfce Terminal (`xfce4-terminal`).
     XfceTerminal,
+    /// MATE Terminal (`mate-terminal`), Linux Mint MATE's terminal.
+    MateTerminal,
     /// Konsole (`konsole`).
     Konsole,
     /// kitty (`kitty`).
@@ -107,11 +109,12 @@ pub(super) enum CommandStyle {
 
 impl TerminalKind {
     /// Every terminal, in the order they are preferred.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::GnomeTerminal,
         Self::Console,
         Self::Ptyxis,
         Self::XfceTerminal,
+        Self::MateTerminal,
         Self::Konsole,
         Self::Kitty,
         Self::Ghostty,
@@ -131,6 +134,7 @@ impl TerminalKind {
             Self::Console => "kgx",
             Self::Ptyxis => "ptyxis",
             Self::XfceTerminal => "xfce4-terminal",
+            Self::MateTerminal => "mate-terminal",
             Self::Konsole => "konsole",
             Self::Kitty => "kitty",
             Self::Ghostty => "ghostty",
@@ -152,6 +156,7 @@ impl TerminalKind {
             Self::Console => crate::i18n::gettext_static("Console"),
             Self::Ptyxis => crate::i18n::gettext_static("Ptyxis"),
             Self::XfceTerminal => crate::i18n::gettext_static("Xfce Terminal"),
+            Self::MateTerminal => crate::i18n::gettext_static("MATE Terminal"),
             Self::Konsole => crate::i18n::gettext_static("Konsole"),
             Self::Kitty => crate::i18n::gettext_static("kitty"),
             Self::Ghostty => crate::i18n::gettext_static("Ghostty"),
@@ -193,6 +198,7 @@ impl TerminalKind {
             | Self::Console
             | Self::Ptyxis
             | Self::XfceTerminal
+            | Self::MateTerminal
             | Self::Ghostty
             | Self::Alacritty
             | Self::Foot
@@ -214,7 +220,7 @@ impl TerminalKind {
             Self::GnomeTerminal | Self::Console | Self::Ptyxis | Self::WezTerm | Self::XdgTerminalExec => {
                 CommandStyle::After("--")
             }
-            Self::XfceTerminal | Self::Terminator => CommandStyle::After("-x"),
+            Self::XfceTerminal | Self::MateTerminal | Self::Terminator => CommandStyle::After("-x"),
             Self::Konsole | Self::Alacritty | Self::XTerm | Self::UXTerm => CommandStyle::After("-e"),
             Self::Kitty | Self::Foot => CommandStyle::Trailing,
             Self::Tilix => CommandStyle::QuotedAfter("-e"),
@@ -402,7 +408,7 @@ fn find_terminal_through(
     for preferred in &search.preferred {
         let (kind, listed) = match *preferred {
             PreferredTerminal::Listed(kind) => (kind, true),
-            PreferredTerminal::Gnome(kind) => (Some(kind), false),
+            PreferredTerminal::Setting(kind) => (Some(kind), false),
         };
         if let Some(terminal) = kind.and_then(installed) {
             return Ok(terminal);

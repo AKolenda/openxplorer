@@ -6,10 +6,11 @@
 //! `xdg-terminal-exec` (a desktop's own list, such as
 //! `gnome-xdg-terminals.list`, before the shared one, in the user's
 //! configuration folder before the system's, and the distribution's lists
-//! in the data folders last), and GNOME's
-//! `org.gnome.desktop.default-applications.terminal` `exec` key when the
-//! user set it, which comes before the distribution's lists, since those
-//! are defaults the user did not choose. [`super::find_terminal`] starts a listed terminal the app
+//! in the data folders last), and the `exec` key of GNOME's
+//! `org.gnome.desktop.default-applications.terminal` or, failing that,
+//! MATE's `org.mate.applications-terminal` (its Preferred Applications)
+//! when the user set it, which comes before the distribution's lists,
+//! since those are defaults the user did not choose. [`super::find_terminal`] starts a listed terminal the app
 //! knows itself, and hands one it does not know to `xdg-terminal-exec`;
 //! either is looked for in the system folders only.
 
@@ -32,8 +33,13 @@ const DATA_SUBFOLDER: &str = "xdg-terminal-exec";
 /// host sets that.
 const HOST_CONFIG_HOME_VARIABLE: &str = "HOST_XDG_CONFIG_HOME";
 
-/// GNOME's terminal setting.
-const GNOME_TERMINAL_SCHEMA: &str = "org.gnome.desktop.default-applications.terminal";
+/// The desktops' terminal settings, each with an `exec` key naming the
+/// program, in the order they are read: GNOME's, then MATE's Preferred
+/// Applications.
+const TERMINAL_SCHEMAS: [&str; 2] = [
+    "org.gnome.desktop.default-applications.terminal",
+    "org.mate.applications-terminal",
+];
 
 /// The largest list read; a real one names a few desktop entries.
 const LIST_SIZE_LIMIT: u64 = 64 * 1024;
@@ -101,21 +107,22 @@ pub enum PreferredTerminal {
     /// start: the terminal it names, or `None` for one the app does not
     /// know.
     Listed(Option<TerminalKind>),
-    /// GNOME's `exec` key, naming a terminal the app knows.
-    Gnome(TerminalKind),
+    /// GNOME's or MATE's terminal setting, naming a terminal the app
+    /// knows.
+    Setting(TerminalKind),
 }
 
 /// The terminals the desktop is configured to use, most preferred first:
 /// the entries of the `xdg-terminals.list` files in the configuration
-/// folders, in the order `xdg-terminal-exec` tries them, then GNOME's
-/// choice when the user set it, then the entries of the distribution's
-/// lists in the data folders.
+/// folders, in the order `xdg-terminal-exec` tries them, then the
+/// desktop's terminal setting when the user set it, then the entries of
+/// the distribution's lists in the data folders.
 pub fn desktop_terminals(config: &DesktopTerminalConfig) -> Vec<PreferredTerminal> {
-    ordered_terminals(config, gnome_terminal())
+    ordered_terminals(config, chosen_terminal())
 }
 
-/// [`desktop_terminals`], with `gnome` as GNOME's choice.
-fn ordered_terminals(config: &DesktopTerminalConfig, gnome: Option<TerminalKind>) -> Vec<PreferredTerminal> {
+/// [`desktop_terminals`], with `chosen` as the desktop's terminal setting.
+fn ordered_terminals(config: &DesktopTerminalConfig, chosen: Option<TerminalKind>) -> Vec<PreferredTerminal> {
     let data_folders: Vec<PathBuf> = config
         .data_dirs
         .iter()
@@ -127,7 +134,7 @@ fn ordered_terminals(config: &DesktopTerminalConfig, gnome: Option<TerminalKind>
             .map(|entry| PreferredTerminal::Listed(kind_of_desktop_entry(&entry)))
     };
     listed(&config.config_dirs)
-        .chain(gnome.map(PreferredTerminal::Gnome))
+        .chain(chosen.map(PreferredTerminal::Setting))
         .chain(listed(&data_folders))
         .collect()
 }
@@ -181,6 +188,7 @@ const KNOWN_DESKTOP_ENTRIES: &[&str] = &[
     "ptyxis",
     "xfce4-terminal",
     "org.xfce.terminal",
+    "mate-terminal",
     "org.kde.konsole",
     "konsole",
     "kitty",
@@ -220,6 +228,7 @@ fn kind_of_desktop_entry(entry: &str) -> Option<TerminalKind> {
         "org.gnome.Console" | "kgx" => Some(TerminalKind::Console),
         "org.gnome.Ptyxis" | "ptyxis" => Some(TerminalKind::Ptyxis),
         "xfce4-terminal" | "org.xfce.terminal" => Some(TerminalKind::XfceTerminal),
+        "mate-terminal" => Some(TerminalKind::MateTerminal),
         "org.kde.konsole" | "konsole" => Some(TerminalKind::Konsole),
         "kitty" => Some(TerminalKind::Kitty),
         "com.mitchellh.ghostty" | "ghostty" => Some(TerminalKind::Ghostty),
@@ -234,13 +243,20 @@ fn kind_of_desktop_entry(entry: &str) -> Option<TerminalKind> {
     }
 }
 
-/// The terminal of GNOME's `exec` key, when the user set it.
-fn gnome_terminal() -> Option<TerminalKind> {
-    let schema = gio::SettingsSchemaSource::default()?.lookup(GNOME_TERMINAL_SCHEMA, true)?;
+/// The known terminal of the first of [`TERMINAL_SCHEMAS`] whose `exec`
+/// key the user set.
+fn chosen_terminal() -> Option<TerminalKind> {
+    TERMINAL_SCHEMAS.into_iter().find_map(terminal_of_setting)
+}
+
+/// The terminal of `schema_id`'s `exec` key, when the schema is installed,
+/// the user set the key and the app knows the terminal.
+fn terminal_of_setting(schema_id: &str) -> Option<TerminalKind> {
+    let schema = gio::SettingsSchemaSource::default()?.lookup(schema_id, true)?;
     if !schema.has_key("exec") {
         return None;
     }
-    let settings = gio::Settings::new(GNOME_TERMINAL_SCHEMA);
+    let settings = gio::Settings::new(schema_id);
     let program = settings.user_value("exec")?.get::<String>()?;
     let name = Path::new(&program).file_name()?.to_str()?;
     TerminalKind::from_program_name(name)
@@ -268,7 +284,7 @@ mod tests {
             .into_iter()
             .map(|terminal| match terminal {
                 PreferredTerminal::Listed(kind) => kind,
-                PreferredTerminal::Gnome(kind) => panic!("no GNOME choice was given: {kind:?}"),
+                PreferredTerminal::Setting(kind) => panic!("no desktop setting was given: {kind:?}"),
             })
             .collect()
     }
@@ -365,7 +381,7 @@ mod tests {
         assert_eq!(
             ordered_terminals(&config, Some(TerminalKind::Alacritty)),
             [
-                PreferredTerminal::Gnome(TerminalKind::Alacritty),
+                PreferredTerminal::Setting(TerminalKind::Alacritty),
                 PreferredTerminal::Listed(Some(TerminalKind::Ptyxis)),
             ]
         );
@@ -378,7 +394,7 @@ mod tests {
             ordered_terminals(&config, Some(TerminalKind::Alacritty)),
             [
                 PreferredTerminal::Listed(Some(TerminalKind::Kitty)),
-                PreferredTerminal::Gnome(TerminalKind::Alacritty),
+                PreferredTerminal::Setting(TerminalKind::Alacritty),
                 PreferredTerminal::Listed(Some(TerminalKind::Ptyxis)),
             ],
             "a configuration folder's list still comes first"
@@ -401,6 +417,7 @@ mod tests {
             ("com.gexperts.Tilix.desktop", TerminalKind::Tilix),
             ("terminator.desktop", TerminalKind::Terminator),
             ("kitty.desktop", TerminalKind::Kitty),
+            ("mate-terminal.desktop", TerminalKind::MateTerminal),
         ];
 
         for (entry, kind) in cases {
