@@ -35,29 +35,37 @@
 //! merged folder it emptied, as Windows does; one still holding a skipped
 //! file stays. A cancellation stops the steps that have not started.
 //!
+//! A transfer of several steps is measured whole before its first step,
+//! as Windows counts every item before it copies, so its progress is the
+//! whole transfer's from the start: the percentage, the time and the
+//! items remaining move while a step copies, not only when it ends
+//! (OPS-021). The conflicts count until they are answered; a skipped one
+//! is then done, and what a step leaves unwritten no longer comes.
+//!
 //! [`scan_name_conflicts`]: super::scan_name_conflicts
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::conflicts::{ConflictScan, NameConflict, PlannedItem, PlannedKind};
 use super::context::{on_worker, OperationContext, ReplacedFiles};
 use super::error::OpsError;
 use super::folder_groups::FolderGroups;
+use super::progress::throttled;
 use super::recycle_bin::restore_trashed_since;
 use super::results::{merge_results, ItemQuestions};
 use super::run_transfer::{
-    gio_transfer_engine, run_on_engine, run_renamed_on_engine, unix_seconds_now, TransferOutcome,
-    TransferRequest,
+    gio_transfer_engine, gio_transfer_engine_reporting_all, run_on_engine, run_renamed_on_engine,
+    unix_seconds_now, TransferOutcome, TransferRequest,
 };
 use super::undo::{MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, ItemKind};
 use crate::transfer::{
-    ConflictPolicy, Landed, Node, Operation, Progress, ProgressScope, TransferEngine, TransferMode,
-    TransferResult, MAX_ITEMS,
+    written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, Landed, Node, Operation,
+    Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals, MAX_ITEMS,
 };
 use crate::transfer::{SourceChange, Unreadable};
 
@@ -92,6 +100,9 @@ pub struct FreeItemsDone {
     before: u64,
     /// The merged folders a move emptied and removed.
     removed_folders: Vec<String>,
+    /// How far the whole transfer is, which the answered items go on
+    /// from.
+    job: JobProgress,
 }
 
 impl FreeItemsDone {
@@ -139,6 +150,7 @@ pub async fn run_resolved_transfer(
     on_worker(move || {
         preflight(&scan, &context)?;
         let mut run = Run::new(&scan, &answers, &context, progress, None);
+        run.measure()?;
         let ran = run
             .free_items()
             .and_then(|cancelled| if cancelled { Ok(()) } else { run.answered_items() });
@@ -164,6 +176,7 @@ pub async fn run_free_items(
     on_worker(move || {
         preflight(&scan, &context)?;
         let mut run = Run::new(&scan, &[], &context, progress, None);
+        run.measure()?;
         let ran = run.free_items().map(|_| ());
         run.record_late_error(ran)?;
         Ok(run.into_free_items_done())
@@ -264,9 +277,9 @@ struct Run<'a> {
     kept: Vec<PathBuf>,
     /// Where incoming files overwrote files that are gone.
     overwritten: HashSet<String>,
-    /// The planned items before the running step, and the step's own,
-    /// which place a step's progress in the whole transfer.
-    place: Arc<Mutex<(u64, u64)>>,
+    /// How far the whole transfer is, which places each step's progress
+    /// in it.
+    job: Arc<Mutex<JobProgress>>,
     /// How many planned items the steps so far handled.
     before: u64,
     /// The merged folders a move emptied and removed.
@@ -283,50 +296,25 @@ impl<'a> Run<'a> {
         scan: &'a ConflictScan,
         answers: &'a [Resolution],
         context: &'a OperationContext,
-        mut progress: impl FnMut(Progress) + Send + 'static,
+        progress: impl FnMut(Progress) + Send + 'static,
         earlier: Option<FreeItemsDone>,
     ) -> Self {
         let all_items = u64::try_from(scan.items.len()).unwrap_or(u64::MAX).max(1);
-        // One step's item counts are the transfer's; several steps' are not.
+        // One step's sizes and item counts are the transfer's; several
+        // steps' are not, and the measure of the whole replaces them.
         let several_steps = planned_steps(scan) > 1;
-        let place = Arc::new(Mutex::new((0_u64, 0_u64)));
-        let step_place = Arc::clone(&place);
-        let mut previous_steps = 0_u64;
-        let mut current_step = 0_u64;
-        let engine = gio_transfer_engine(context, move |mut report: Progress| {
-            if let Some(bytes) = report.bytes.as_mut() {
-                current_step = bytes.batch_written;
-                bytes.batch_written = bytes.batch_written.saturating_add(previous_steps);
-                // Several steps' sizes are not the whole job's; a single
-                // step's is, and it moves the percentage and the time
-                // remaining while one large file is copied (OPS-021).
-                if several_steps {
-                    bytes.batch_size = None;
-                }
-            } else if report.scope == ProgressScope::Batch && report.fraction >= 1.0 {
-                previous_steps = previous_steps.saturating_add(current_step);
-                current_step = 0;
-            }
-            // A step's fraction is its own: the transfer is done only when
-            // its last step is, so a step's share of the items places it.
-            if report.scope == ProgressScope::Batch {
-                let (before, items) = *step_place.lock().unwrap_or_else(PoisonError::into_inner);
-                #[expect(
-                    clippy::cast_precision_loss,
-                    reason = "a progress bar needs far less precision than f64 keeps"
-                )]
-                let fraction =
-                    (before as f64 + report.fraction.clamp(0.0, 1.0) * items as f64) / all_items as f64;
-                report.fraction = fraction.min(1.0);
-            }
-            if several_steps {
-                report.items = None;
-            }
-            progress(report);
-        });
         let earlier = earlier.unwrap_or_else(|| FreeItemsDone {
             started: unix_seconds_now(),
             ..FreeItemsDone::default()
+        });
+        let job = Arc::new(Mutex::new(earlier.job));
+        let step_job = Arc::clone(&job);
+        // Every report is counted, a file's first one too, before the
+        // throttle leaves some out.
+        let mut deliver = throttled(progress);
+        let engine = gio_transfer_engine_reporting_all(context, move |mut report: Progress| {
+            lock(&step_job).place(&mut report, several_steps, all_items);
+            deliver(report);
         });
         Self {
             scan,
@@ -338,11 +326,25 @@ impl<'a> Run<'a> {
             landed: earlier.landed,
             kept: Vec::new(),
             overwritten: HashSet::new(),
-            place,
+            job,
             before: earlier.before,
             removed_folders: earlier.removed_folders,
             questions: ItemQuestions::new(context, scan.mode),
         }
+    }
+
+    /// Measures what the whole transfer writes before its first step,
+    /// when it has several.
+    ///
+    /// # Errors
+    ///
+    /// Only [`OpsError::Cancelled`].
+    fn measure(&mut self) -> Result<(), OpsError> {
+        if planned_steps(self.scan) > 1 {
+            let measured = JobProgress::measured(self.scan, &self.context.cancel)?;
+            *lock(&self.job) = measured;
+        }
+        Ok(())
     }
 
     /// Keeps an error that came after some item was done in the outcome,
@@ -371,21 +373,32 @@ impl<'a> Run<'a> {
         Ok(self.finish())
     }
 
-    /// The next step handles `items` planned items.
-    fn start_step(&mut self, items: usize) {
-        let items = u64::try_from(items).unwrap_or(u64::MAX);
-        *self.place.lock().unwrap_or_else(PoisonError::into_inner) = (self.before, items);
+    /// Runs one step, `run`, over the planned items `uris`, and adds
+    /// what it did to the outcome; true when the user cancelled. A step
+    /// that fails still ends, so the steps after it count on from it.
+    fn step(
+        &mut self,
+        uris: &[String],
+        run: impl FnOnce(&mut Self) -> Result<TransferOutcome, OpsError>,
+    ) -> Result<bool, OpsError> {
+        let items = u64::try_from(uris.len()).unwrap_or(u64::MAX);
+        lock(&self.job).start_step(self.before, items, uris);
         self.before = self.before.saturating_add(items);
+        let part = run(self);
+        lock(&self.job).end_step();
+        Ok(self.add(part?))
     }
 
     /// What the items without a conflict did, to go on with later.
     fn into_free_items_done(self) -> FreeItemsDone {
+        let job = lock(&self.job).clone();
         FreeItemsDone {
             total: self.total,
             landed: self.landed,
             started: self.started,
             before: self.before,
             removed_folders: self.removed_folders,
+            job,
         }
     }
 
@@ -406,9 +419,8 @@ impl<'a> Run<'a> {
                         destination_folder: Some(folder.clone()),
                         policy,
                     };
-                    self.start_step(chunk.len());
-                    let part = run_on_engine(&mut self.engine, &request, self.context)?;
-                    if self.add(part) {
+                    let ran = |run: &mut Self| run_on_engine(&mut run.engine, &request, run.context);
+                    if self.step(chunk, ran)? {
                         return Ok(true);
                     }
                 }
@@ -429,21 +441,21 @@ impl<'a> Run<'a> {
                 _ => None,
             })
             .collect();
-        for (_, conflict, _) in answered
+        for (item, conflict, _) in answered
             .iter()
             .filter(|(_, _, answer)| *answer == Resolution::Skip)
         {
             self.total.result.skipped.push(conflict.incoming_uri.clone());
             self.before = self.before.saturating_add(1);
+            lock(&self.job).skip(&item.uri);
         }
         for resolution in [Resolution::KeepBoth, Resolution::Replace] {
             for (item, conflict, _) in answered.iter().filter(|(_, _, answer)| *answer == resolution) {
-                self.start_step(1);
-                let part = match resolution {
-                    Resolution::KeepBoth => self.keep_both(item, conflict)?,
-                    _ => self.replace(item, conflict)?,
+                let ran = |run: &mut Self| match resolution {
+                    Resolution::KeepBoth => run.keep_both(item, conflict),
+                    _ => run.replace(item, conflict),
                 };
-                if self.add(part) {
+                if self.step(std::slice::from_ref(&item.uri), ran)? {
                     return Ok(());
                 }
             }
@@ -673,6 +685,183 @@ fn planned_steps(scan: &ConflictScan) -> usize {
     chunks(&free) + chunks(&own) + scan.conflicts.len()
 }
 
+/// How far a transfer is as a whole, across its steps (OPS-021). Each
+/// step is a run of the engine, whose reports count from the step's
+/// start, and whose own measure is only the step's. They are placed in
+/// the whole: the bytes after what earlier steps wrote, the batch
+/// fraction at the step's share of the items, and, for a transfer of
+/// several steps, the size and the files of the whole, measured before
+/// its first step, with the files done so far.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct JobProgress {
+    /// What each planned item writes, by URI, once measured.
+    planned: HashMap<String, TreeTotals>,
+    /// What the whole transfer writes; `None` when it was not measured
+    /// (one step, whose own measure is the transfer's) or holds no file.
+    totals: Option<TreeTotals>,
+    /// The planned items before the running step, and the step's own.
+    items_before: u64,
+    step_items: u64,
+    /// The bytes the steps that ended wrote.
+    bytes_before: u64,
+    /// The files of the steps that ended and of the skipped conflicts.
+    files_before: u64,
+    /// What the running step was measured to write.
+    step_planned: TreeTotals,
+    /// The bytes the running step has written.
+    step_bytes: u64,
+    /// The files the running step has started.
+    step_files: u64,
+}
+
+impl JobProgress {
+    /// What every planned item of `scan` writes, measured as the engine's
+    /// free-space check measures a run's items.
+    ///
+    /// # Errors
+    ///
+    /// Only [`OpsError::Cancelled`].
+    fn measured(scan: &ConflictScan, cancel: &Cancellation) -> Result<Self, OpsError> {
+        let mut job = Self::default();
+        let mut filesystems: HashMap<&str, FilesystemInfo> = HashMap::new();
+        let mut totals = TreeTotals::default();
+        for item in &scan.items {
+            // Only a move asks: it writes only between file systems.
+            let destination = filesystems
+                .entry(item.destination_folder.as_str())
+                .or_insert_with(|| match scan.mode {
+                    TransferMode::Move => GioNode::new(&item.destination_folder)
+                        .filesystem(Some(cancel))
+                        .unwrap_or_default(),
+                    _ => FilesystemInfo::default(),
+                });
+            let written = written_totals(scan.mode, &GioNode::new(&item.uri), destination, cancel)?;
+            totals = totals.plus(written);
+            job.planned.insert(item.uri.clone(), written);
+        }
+        job.totals = Some(totals).filter(|totals| totals.files > 0);
+        Ok(job)
+    }
+
+    /// The next step handles `items` planned items, `uris`, after
+    /// `items_before` others.
+    fn start_step(&mut self, items_before: u64, items: u64, uris: &[String]) {
+        self.items_before = items_before;
+        self.step_items = items;
+        self.step_planned = uris
+            .iter()
+            .filter_map(|uri| self.planned.get(uri))
+            .fold(TreeTotals::default(), |total, item| total.plus(*item));
+        self.step_bytes = 0;
+        self.step_files = 0;
+    }
+
+    /// The running step ended. Its files are done, and the whole is what
+    /// it wrote rather than what it was measured to write: what an item
+    /// skipped or failed left unwritten no longer comes, and what it wrote
+    /// beyond the measure, a file that grew, came.
+    fn end_step(&mut self) {
+        let total = self.whole_bytes();
+        self.bytes_before = self.bytes_before.saturating_add(self.step_bytes);
+        self.files_before = self.files_before.saturating_add(self.step_planned.files);
+        let unwritten = self.step_planned.bytes.saturating_sub(self.step_bytes);
+        if let (Some(totals), Some(total)) = (self.totals.as_mut(), total) {
+            totals.bytes = total;
+        }
+        self.lower_total(unwritten);
+        self.step_planned = TreeTotals::default();
+        self.step_bytes = 0;
+        self.step_files = 0;
+    }
+
+    /// What the whole writes as far as is known now: the measure, and
+    /// what the running step wrote beyond its own.
+    fn whole_bytes(&self) -> Option<u64> {
+        let beyond = self.step_bytes.saturating_sub(self.step_planned.bytes);
+        self.totals.map(|totals| totals.bytes.saturating_add(beyond))
+    }
+
+    /// The user skipped the conflict `uri`: it writes nothing, and its
+    /// files are done.
+    fn skip(&mut self, uri: &str) {
+        let planned = self.planned.get(uri).copied().unwrap_or_default();
+        self.files_before = self.files_before.saturating_add(planned.files);
+        self.lower_total(planned.bytes);
+    }
+
+    /// `bytes` of the whole will not be written, never below what was.
+    fn lower_total(&mut self, bytes: u64) {
+        let written = self.bytes_before;
+        if let Some(totals) = self.totals.as_mut() {
+            totals.bytes = totals.bytes.saturating_sub(bytes).max(written);
+        }
+    }
+
+    /// Makes `report`, the running step's, the whole transfer's, which
+    /// has `all_items` planned items in `several_steps` or one.
+    fn place(&mut self, report: &mut Progress, several_steps: bool, all_items: u64) {
+        if let Some(bytes) = report.bytes.as_mut() {
+            self.step_bytes = bytes.batch_written;
+            if bytes.file_started {
+                self.step_files = self.step_files.saturating_add(1);
+            }
+            // The engine's own count of the step's files, once its
+            // free-space check counted them, takes back a retried file's
+            // first attempt: it is the one kept.
+            if let Some(items) = report.items {
+                self.step_files = items.done.saturating_add(1);
+            }
+            bytes.batch_written = self.bytes_before.saturating_add(self.step_bytes);
+            if several_steps {
+                bytes.batch_size = self.whole_bytes().map(|total| total.max(bytes.batch_written));
+            }
+        }
+        // A step's fraction is its own: the transfer is done only when
+        // its last step is, so a step's share of the items places it.
+        if report.scope == ProgressScope::Batch {
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "a progress bar needs far less precision than f64 keeps"
+            )]
+            let fraction = (self.items_before as f64
+                + report.fraction.clamp(0.0, 1.0) * self.step_items as f64)
+                / all_items as f64;
+            report.fraction = fraction.min(1.0);
+        }
+        if several_steps {
+            report.items = self
+                .totals
+                .zip(self.files_done(report))
+                .map(|(totals, done)| ItemCount {
+                    done: done.min(totals.files),
+                    total: totals.files,
+                });
+        }
+    }
+
+    /// The files of the whole done when `report` comes, counted as the
+    /// engine counts a run's: a byte report's file is not done yet, an
+    /// item report's are, and the step's last item report ends all of
+    /// its files. `None` for a report that counts nothing.
+    fn files_done(&self, report: &Progress) -> Option<u64> {
+        let in_step = match (report.bytes, report.items) {
+            (Some(_), _) => self.step_files.saturating_sub(1),
+            (None, Some(items)) if items.done >= items.total => self.step_planned.files,
+            (None, Some(_)) => self.step_files,
+            (None, None) => return None,
+        };
+        Some(
+            self.files_before
+                .saturating_add(in_step.min(self.step_planned.files)),
+        )
+    }
+}
+
+/// The progress of the whole transfer, whichever thread holds it.
+fn lock(job: &Mutex<JobProgress>) -> MutexGuard<'_, JobProgress> {
+    job.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// The items `keep` selects, grouped by the folder they go into.
 fn grouped(items: &[PlannedItem], keep: impl Fn(&PlannedItem) -> bool) -> Vec<(String, Vec<String>)> {
     let mut groups = FolderGroups::default();
@@ -754,5 +943,94 @@ pub(super) fn failed(name: &str, error: &OpsError) -> TransferOutcome {
     TransferOutcome {
         result,
         ..TransferOutcome::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::transfer::ByteProgress;
+
+    /// A transfer measured to write `items`, each (URI, bytes, files).
+    fn measured(items: &[(&str, u64, u64)]) -> JobProgress {
+        let mut job = JobProgress::default();
+        let mut totals = TreeTotals::default();
+        for &(uri, bytes, files) in items {
+            let item = TreeTotals { bytes, files };
+            job.planned.insert(uri.to_owned(), item);
+            totals = totals.plus(item);
+        }
+        job.totals = Some(totals);
+        job
+    }
+
+    /// A step's report after it wrote `written` bytes of its own.
+    fn written(written: u64) -> Progress {
+        Progress {
+            label: String::new(),
+            fraction: 0.0,
+            scope: ProgressScope::File,
+            bytes: Some(ByteProgress {
+                file_written: 0,
+                file_size: 0,
+                batch_written: written,
+                batch_size: None,
+                file_started: false,
+                verifying: false,
+                speed_limit_mib: 0,
+            }),
+            items: None,
+            name: None,
+        }
+    }
+
+    /// What a step leaves unwritten and a skipped conflict no longer come:
+    /// their files count as done and their bytes leave the whole, so the
+    /// bytes and the time remaining are what is still to be written.
+    ///
+    /// parity: OPS-021
+    #[test]
+    fn skipped_and_unwritten_items_leave_the_whole() {
+        let mut job = measured(&[("a", 10, 1), ("b", 20, 1), ("c", 30, 2)]);
+        let free = ["a".to_owned(), "b".to_owned()];
+        job.start_step(0, 2, &free);
+        let mut report = written(10);
+
+        job.place(&mut report, true, 3);
+        let bytes = report.bytes.unwrap();
+        assert_eq!((bytes.batch_written, bytes.batch_size), (10, Some(60)));
+        // "b" failed: its 20 bytes never come.
+        job.end_step();
+        assert_eq!(job.totals, Some(TreeTotals { bytes: 40, files: 4 }));
+        job.skip("c");
+
+        let mut report = written(0);
+        job.place(&mut report, true, 3);
+        let bytes = report.bytes.unwrap();
+        assert_eq!((bytes.batch_written, bytes.batch_size), (10, Some(10)));
+        assert_eq!(report.items, Some(ItemCount { done: 4, total: 4 }));
+    }
+
+    /// An item that writes more than it was measured to, a file that grew
+    /// before its copy began, raises the whole, so the bar never reads
+    /// full while a later step still copies.
+    ///
+    /// parity: OPS-021
+    #[test]
+    fn an_item_that_writes_more_than_measured_raises_the_whole() {
+        let mut job = measured(&[("a", 10, 1), ("b", 10, 1)]);
+        job.start_step(0, 1, &["a".to_owned()]);
+        let mut report = written(25);
+
+        job.place(&mut report, true, 2);
+        let bytes = report.bytes.unwrap();
+        assert_eq!((bytes.batch_written, bytes.batch_size), (25, Some(35)));
+        job.end_step();
+        job.start_step(1, 1, &["b".to_owned()]);
+        let mut report = written(5);
+        job.place(&mut report, true, 2);
+
+        let bytes = report.bytes.unwrap();
+        assert_eq!((bytes.batch_written, bytes.batch_size), (30, Some(35)));
     }
 }

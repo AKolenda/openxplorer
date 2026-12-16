@@ -257,15 +257,8 @@ impl Incoming<'_> {
     /// that turns out to need a copy still stops at a full disk, item by
     /// item, without publishing anything partial.
     fn writes(&self, source: &dyn Node, cancel: &Cancellation) -> bool {
-        if self.mode == TransferMode::Move {
-            let source_id = source.filesystem(Some(cancel)).and_then(|info| info.id);
-            let crosses_filesystems = matches!(
-                (&source_id, &self.filesystem.id),
-                (Some(source_id), Some(destination_id)) if source_id != destination_id
-            );
-            if !crosses_filesystems {
-                return false;
-            }
+        if !writes_bytes(self.mode, source, self.filesystem, cancel) {
+            return false;
         }
         // Checked under the source's own name. A name the destination
         // forbids is never taken there, so an item that will be renamed
@@ -277,6 +270,47 @@ impl Incoming<'_> {
         }
         true
     }
+}
+
+/// True when copying or moving (`mode`) `source` into a folder on the
+/// file system `destination` writes its bytes: always for a copy; for a
+/// move only when both file systems are known to differ, as a move
+/// within one renames.
+fn writes_bytes(
+    mode: TransferMode,
+    source: &dyn Node,
+    destination: &FilesystemInfo,
+    cancel: &Cancellation,
+) -> bool {
+    if mode != TransferMode::Move {
+        return true;
+    }
+    let source_id = source.filesystem(Some(cancel)).and_then(|info| info.id);
+    matches!(
+        (&source_id, &destination.id),
+        (Some(source_id), Some(destination_id)) if source_id != destination_id
+    )
+}
+
+/// What copying or moving (`mode`) `source` into a folder on the file
+/// system `destination` writes, counted as the free-space check counts
+/// it: nothing for a move that only renames, and nothing for an item
+/// that cannot be measured.
+///
+/// # Errors
+///
+/// Only [`TransferError::Cancelled`].
+pub(crate) fn written_totals(
+    mode: TransferMode,
+    source: &dyn Node,
+    destination: &FilesystemInfo,
+    cancel: &Cancellation,
+) -> Result<TreeTotals, TransferError> {
+    if !writes_bytes(mode, source, destination, cancel) {
+        cancel.check()?;
+        return Ok(TreeTotals::default());
+    }
+    tree_size(source, cancel, 0, &mut || {})
 }
 
 /// What the free-space check found.
@@ -338,6 +372,16 @@ pub(crate) struct TreeTotals {
     pub(crate) bytes: u64,
     /// How many files they hold, for the items remaining (OPS-021).
     pub(crate) files: u64,
+}
+
+impl TreeTotals {
+    /// These totals and `other`'s together.
+    pub(crate) fn plus(self, other: Self) -> Self {
+        Self {
+            bytes: self.bytes.saturating_add(other.bytes),
+            files: self.files.saturating_add(other.files),
+        }
+    }
 }
 
 /// The bytes and the number of the files in `node`'s tree, links not
