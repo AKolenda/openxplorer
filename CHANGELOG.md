@@ -10,18 +10,21 @@ The copy progress window now moves from the start of a paste with name conflicts
 * docs(changelog): List the PRs 2.1.4 shipped after its release PR by @AKolenda in https://github.com/AKolenda/openxplorer/pull/590
 
 ## Packages
-Choose a package from the release assets below. Availability varies by distribution. An intermittent test failure blocked the Fedora RPM. The Arch package was added after a successful rebuild.
+Choose a package from the release assets below. Availability varies by distribution. The Fedora and Arch packages were added after a successful rebuild.
 
 | Package | For |
 | --- | --- |
 | `openxplorer_2.1.5_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.1.5-1.fc45.x86_64.rpm` | Fedora 45 |
 | `openxplorer-2.1.5-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
 | `openxplorer-2.1.5-1-x86_64.pkg.tar.zst` | Arch Linux |
 | `io.winspace.Development.flatpak` | Any distribution with Flatpak |
 | `OpenXplorer-2.1.5-x86_64.AppImage` | x86-64 distributions as new as Ubuntu 24.04 or Debian 13 |
 | `OpenXplorer-2.1.5-x86_64.AppImage.zsync` | Delta updates for compatible AppImage managers |
 | `openxplorer-2.1.5-source.zip` | Corresponding source (AGPL-3.0-only) |
-| `SHA256SUMS` | Checksums of the original assets, excluding the Arch package |
+| `SHA256SUMS` | Checksums of the original assets, excluding the Fedora and Arch packages |
+
+Fedora 45 SHA-256: `5c7c27c6038804b8ba88974c60228e07c444d499cbbfe33a661fbb5f4041ab56`
 
 Arch Linux SHA-256: `db28ff23d7b0f0191a209d2bfc40e47aa64badb35921693e89cee6b41a721384`
 
