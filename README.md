@@ -33,7 +33,9 @@
 
 ## Contribute
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+Want to report a bug, request a code change, or suggest something else? [Open a pull request](https://github.com/AKolenda/openxplorer/compare). Only collaborators can open issues.
+
+If you don’t have a fix yet, a [draft PR](CONTRIBUTING.md#pull-requests) with a small example that reproduces the problem or a proposed documentation change is welcome. Please [report security vulnerabilities privately](SECURITY.md).
 
 ## License
 

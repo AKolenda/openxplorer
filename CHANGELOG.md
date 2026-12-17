@@ -10,17 +10,20 @@ The copy progress window now moves from the start of a paste with name conflicts
 * docs(changelog): List the PRs 2.1.4 shipped after its release PR by @AKolenda in https://github.com/AKolenda/openxplorer/pull/590
 
 ## Packages
-Choose a package from the release assets below. Availability varies by distribution. This release has no Fedora RPM or Arch package: a test that fails intermittently stopped both builds.
+Choose a package from the release assets below. Availability varies by distribution. An intermittent test failure blocked the Fedora RPM. The Arch package was added after a successful rebuild.
 
 | Package | For |
 | --- | --- |
 | `openxplorer_2.1.5_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
 | `openxplorer-2.1.5-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.1.5-1-x86_64.pkg.tar.zst` | Arch Linux |
 | `io.winspace.Development.flatpak` | Any distribution with Flatpak |
 | `OpenXplorer-2.1.5-x86_64.AppImage` | x86-64 distributions as new as Ubuntu 24.04 or Debian 13 |
 | `OpenXplorer-2.1.5-x86_64.AppImage.zsync` | Delta updates for compatible AppImage managers |
 | `openxplorer-2.1.5-source.zip` | Corresponding source (AGPL-3.0-only) |
-| `SHA256SUMS` | Checksums of every file above |
+| `SHA256SUMS` | Checksums of the original assets, excluding the Arch package |
+
+Arch Linux SHA-256: `db28ff23d7b0f0191a209d2bfc40e47aa64badb35921693e89cee6b41a721384`
 
 **Full Changelog**: https://github.com/AKolenda/openxplorer/compare/v2.1.4...v2.1.5
 
