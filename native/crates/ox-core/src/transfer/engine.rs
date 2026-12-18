@@ -213,6 +213,8 @@ enum ItemOutcome {
 
 /// A selected item, resolved and inspected without following links.
 struct SelectedItem {
+    /// 调用方传入的项目 URI，保留与 `result.done` 一致的拼写。
+    uri: String,
     node: Box<dyn Node>,
     kind: NodeKind,
     /// What it was when selected, before anything changed it.
@@ -938,6 +940,7 @@ impl TransferEngine {
             name: Some(name),
         });
         Ok(SelectedItem {
+            uri: uri.to_owned(),
             node,
             kind: info.kind,
             info,
@@ -1132,7 +1135,7 @@ impl TransferEngine {
             replaced = self.copy_item(placement, selected, destination, batch.cancel, staging, None)?;
         }
         state.result.landed.push(Landed {
-            source: source.uri(),
+            source: selected.uri.clone(),
             destination: destination.uri(),
         });
         if replaced {

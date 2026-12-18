@@ -62,7 +62,7 @@ use super::run_transfer::{
 };
 use super::undo::{MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
-use crate::location::{kept_both_name, ItemKind};
+use crate::location::{kept_both_name, require_item_uri, ItemKind};
 use crate::transfer::{
     written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, Landed, Node, Operation,
     Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals, MAX_ITEMS,
@@ -234,7 +234,7 @@ fn preflight(scan: &ConflictScan, context: &OperationContext) -> Result<(), OpsE
     for uri in &scan.selection {
         let source = GioNode::new(uri);
         let target = destination.child(&source.name());
-        let merged = scan.merged_folders.iter().any(|folder| folder == uri);
+        let merged = scan.merged_folders.iter().any(|folder| same_item(folder, uri));
         let unreadable = if merged {
             Unreadable::Fails
         } else {
@@ -445,7 +445,10 @@ impl<'a> Run<'a> {
             .iter()
             .filter(|(_, _, answer)| *answer == Resolution::Skip)
         {
-            self.total.result.skipped.push(conflict.incoming_uri.clone());
+            self.total
+                .result
+                .skipped
+                .push(canonical_item(&conflict.incoming_uri));
             self.before = self.before.saturating_add(1);
             lock(&self.job).skip(&item.uri);
         }
@@ -559,12 +562,13 @@ impl<'a> Run<'a> {
         let context = self.context;
         let skip = request(ConflictPolicy::Skip);
         let engine = &mut self.engine;
+        let expected = canonical_item(&item.uri);
         let (part, kept) = replace_through_recycle_bin(
             &existing,
             &path,
             context,
             || run_on_engine(engine, &skip, context),
-            |part| part.result.done.contains(&item.uri),
+            |part| part.result.done.contains(&expected),
         )?;
         if kept {
             self.kept.push(path);
@@ -591,9 +595,14 @@ impl<'a> Run<'a> {
         let destination = GioNode::new(&self.scan.destination_folder);
         let mut created = Vec::new();
         for uri in &self.scan.selection {
-            if let Some(landed) = self.landed.iter().find(|landed| &landed.source == uri) {
+            if let Some(landed) = self.landed.iter().find(|landed| same_item(&landed.source, uri)) {
                 created.push(landed.destination.clone());
-            } else if self.scan.merged_folders.contains(uri) {
+            } else if self
+                .scan
+                .merged_folders
+                .iter()
+                .any(|folder| same_item(folder, uri))
+            {
                 created.push(destination.child(&GioNode::new(uri).name()).uri());
             }
         }
@@ -601,7 +610,7 @@ impl<'a> Run<'a> {
         // A selected folder that a move merged and then removed has moved
         // whole, so a cut paste takes it off the clipboard.
         for uri in &self.scan.selection {
-            let removed = self.removed_folders.contains(&GioNode::new(uri).uri());
+            let removed = self.removed_folders.iter().any(|folder| same_item(folder, uri));
             if removed && !self.total.result.done.contains(uri) {
                 self.total.result.done.push(uri.clone());
             }
@@ -855,6 +864,17 @@ impl JobProgress {
                 .saturating_add(in_step.min(self.step_planned.files)),
         )
     }
+}
+
+/// 统一为 `require_item_uri` 规范化后的 URI，以便与 `run_on_engine` 写入
+/// `result.done` 的拼写对齐，即使调用方传入的 `ConflictScan` 含有 GIO 原始拼写。
+fn canonical_item(uri: &str) -> String {
+    require_item_uri(uri).unwrap_or_else(|_| uri.to_owned())
+}
+
+/// 比较两个项目 URI 是否指向同一路径；先做字面比较，不一致时再按规范化 URI 比较。
+fn same_item(a: &str, b: &str) -> bool {
+    a == b || canonical_item(a) == canonical_item(b)
 }
 
 /// The progress of the whole transfer, whichever thread holds it.
