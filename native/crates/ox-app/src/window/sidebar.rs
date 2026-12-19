@@ -564,17 +564,21 @@ impl Sidebar {
     /// button, and returns the sidebar's menu, for tests.
     #[cfg(test)]
     pub(super) fn right_click_row(&self, label: &str) -> MenuPopover {
-        let index = self
-            .labels()
-            .iter()
-            .position(|shown| shown == label)
-            .unwrap_or_else(|| panic!("the sidebar shows {label}"));
-        let row = i32::try_from(index)
-            .ok()
-            .and_then(|index| self.list().row_at_index(index))
-            .expect("every entry has a row");
-        let bounds = row.compute_bounds(self.list()).expect("a shown row has bounds");
-        let middle = f64::from(bounds.y() + bounds.height() / 2.0);
+        // A refresh can replace the rows before GTK lays them out. Resolve
+        // the current row each time and hit-test it just as menu_at does.
+        let row_middle = || {
+            let index = self.labels().iter().position(|shown| shown == label)?;
+            let row = self.list().row_at_index(i32::try_from(index).ok()?)?;
+            let bounds = row.compute_bounds(self.list())?;
+            let middle = bounds.y() + bounds.height() / 2.0;
+            #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
+            let hit = self.list().row_at_y(middle as i32)?;
+            (bounds.height() > 0.0 && hit == row).then_some(f64::from(middle))
+        };
+        crate::test_support::harness::wait_until(&format!("the sidebar row {label} to be laid out"), || {
+            row_middle().is_some()
+        });
+        let middle = row_middle().expect("the right-clicked row is laid out");
         let right_click = self
             .list()
             .observe_controllers()
