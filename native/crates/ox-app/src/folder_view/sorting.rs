@@ -218,6 +218,10 @@ pub(crate) struct SortKey(String);
 impl SortKey {
     /// The key of `text`.
     pub(crate) fn new(text: &str) -> Self {
+        // ASCII is already decomposed and has no combining marks.
+        if text.is_ascii() {
+            return Self(text.to_ascii_lowercase());
+        }
         let decomposed = glib::normalize(text, glib::NormalizeMode::Default);
         let folded = decomposed
             .chars()

@@ -33,7 +33,7 @@ use crate::properties::FolderSizeState;
 #[derive(Debug)]
 struct PreparedEntry {
     name_sort_key: SortKey,
-    type_sort_key: SortKey,
+    type_sort_key: OnceCell<SortKey>,
     lowercase_name: String,
     /// The art with no icon chosen in File icons.
     art: Art,
@@ -130,7 +130,7 @@ impl PreparedEntry {
     fn new(entry: Entry) -> Self {
         Self {
             name_sort_key: SortKey::new(&entry.name),
-            type_sort_key: SortKey::new(&entry.type_label),
+            type_sort_key: OnceCell::new(),
             lowercase_name: entry.name.to_lowercase(),
             art: Art::usual_for_entry(&entry),
             emblems: Emblems::for_entry(&entry),
@@ -236,7 +236,10 @@ impl FileItem {
 
     /// Natural-order key of the type label.
     pub(crate) fn type_sort_key(&self) -> &SortKey {
-        &self.prepared().type_sort_key
+        let prepared = self.prepared();
+        prepared
+            .type_sort_key
+            .get_or_init(|| SortKey::new(&prepared.entry.type_label))
     }
 
     /// Lower-cased name for the search filter.

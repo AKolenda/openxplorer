@@ -18,7 +18,7 @@
 use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::future::poll_fn;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::task::{Poll, Waker};
 use std::time::{Duration, Instant};
 
@@ -51,7 +51,44 @@ const MERGE_WINDOW: Duration = Duration::from_millis(250);
 /// The GIO failure, sorted by [`EntryError`]. When it is
 /// [`EntryError::NotMounted`], mount the location and list it again.
 pub async fn enumerate_folder(uri: &str, on_batch: impl FnMut(Vec<Entry>)) -> Result<(), EntryError> {
-    let reader = Reader::start(uri)?;
+    deliver(Reader::start(uri, None)?, on_batch).await
+}
+
+/// A live folder reader paused after at most one screenful. Dropping
+/// the handle cancels pending I/O and wakes a paused worker.
+#[derive(Debug)]
+pub struct FolderPreload {
+    reader: Reader,
+    resume: mpsc::Sender<()>,
+}
+
+impl FolderPreload {
+    /// Begin a speculative listing without mounting or prompting.
+    ///
+    /// # Errors
+    ///
+    /// The reader thread could not be started.
+    pub fn start(uri: &str) -> Result<Self, EntryError> {
+        let (resume, gate) = mpsc::channel();
+        Ok(Self {
+            reader: Reader::start(uri, Some(gate))?,
+            resume,
+        })
+    }
+
+    /// Take over the same enumeration when the folder opens.
+    ///
+    /// # Errors
+    ///
+    /// As [`enumerate_folder`].
+    pub async fn finish(self, on_batch: impl FnMut(Vec<Entry>)) -> Result<(), EntryError> {
+        // A short listing can already have ended.
+        let _ = self.resume.send(());
+        deliver(self.reader, on_batch).await
+    }
+}
+
+async fn deliver(reader: Reader, on_batch: impl FnMut(Vec<Entry>)) -> Result<(), EntryError> {
     let mut batches = BatchCoalescer::new(on_batch);
     loop {
         match reader.next().await {
@@ -165,6 +202,7 @@ struct Mailbox {
 }
 
 /// A reader thread listing one folder; dropping it stops the reader.
+#[derive(Debug)]
 struct Reader {
     mailbox: Arc<Mutex<Mailbox>>,
     cancellable: gio::Cancellable,
@@ -172,13 +210,13 @@ struct Reader {
 
 impl Reader {
     /// Starts reading the folder at `uri` on a thread of its own.
-    fn start(uri: &str) -> Result<Self, EntryError> {
+    fn start(uri: &str, gate: Option<mpsc::Receiver<()>>) -> Result<Self, EntryError> {
         let mailbox = Arc::new(Mutex::new(Mailbox::default()));
         let cancellable = gio::Cancellable::new();
         let (shared, cancel, uri) = (Arc::clone(&mailbox), cancellable.clone(), uri.to_owned());
         std::thread::Builder::new()
             .name("ox-list-folder".into())
-            .spawn(move || read_folder(&uri, &cancel, &shared))
+            .spawn(move || read_folder(&uri, &cancel, &shared, gate))
             .map_err(|error| EntryError::Failed(error.to_string()))?;
         Ok(Self { mailbox, cancellable })
     }
@@ -266,7 +304,12 @@ fn listing_attributes(uri: &str) -> Cow<'static, str> {
 /// Reads the folder at `uri` into `mailbox`, the first
 /// [`FIRST_BATCH_SIZE`] rows on their own, then [`LATER_BATCH_SIZE`] at a
 /// time, until the end, a failure or the listing is dropped.
-fn read_folder(uri: &str, cancellable: &gio::Cancellable, mailbox: &Mutex<Mailbox>) {
+fn read_folder(
+    uri: &str,
+    cancellable: &gio::Cancellable,
+    mailbox: &Mutex<Mailbox>,
+    mut gate: Option<mpsc::Receiver<()>>,
+) {
     let folder = gio::File::for_uri(uri);
     let attributes = listing_attributes(uri);
     let enumerator =
@@ -290,11 +333,14 @@ fn read_folder(uri: &str, cancellable: &gio::Cancellable, mailbox: &Mutex<Mailbo
                 spelling.apply(&mut row, &info);
                 rows.push(row);
                 if rows.len() == batch_size {
-                    batch_size = LATER_BATCH_SIZE;
-                    let full = std::mem::replace(&mut rows, Vec::with_capacity(batch_size));
-                    if !send(mailbox, Read::Rows(full)) {
+                    if !send(mailbox, Read::Rows(std::mem::take(&mut rows))) {
                         break None;
                     }
+                    if gate.take().is_some_and(|gate| gate.recv().is_err()) {
+                        break None;
+                    }
+                    batch_size = LATER_BATCH_SIZE;
+                    rows = Vec::with_capacity(batch_size);
                 }
             }
             Ok(None) => break Some(Read::End),
@@ -488,6 +534,33 @@ mod tests {
             .expect("the folder lists");
         assert_eq!(batch_sizes.first(), Some(&first_batch_len()));
         assert_eq!(batch_sizes.iter().sum::<usize>(), first_batch_len() + 10);
+    }
+
+    /// parity: PERF-002
+    #[test]
+    fn a_preload_resumes_with_the_rest_of_the_same_listing() {
+        let folder = folder_with_files(first_batch_len() + 10);
+        let uri = folder_uri(&folder);
+        let preload = FolderPreload::start(&uri).expect("reader");
+        let mut names = Vec::new();
+        let context = glib::MainContext::new();
+        context.block_on(async {
+            let first = preload.reader.next().await;
+            let Read::Rows(rows) = &first else {
+                panic!("expected first rows")
+            };
+            assert_eq!(rows.len(), first_batch_len());
+            let mut mailbox = lock(&preload.reader.mailbox);
+            assert!(mailbox.reads.is_empty());
+            mailbox.reads.push_front(first);
+        });
+        context
+            .block_on(preload.finish(|batch| names.extend(batch.into_iter().map(|row| row.name))))
+            .expect("the folder lists");
+        assert_eq!(names.len(), first_batch_len() + 10);
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), first_batch_len() + 10);
     }
 
     /// Lists `uri` on `context` until the first rows arrive, then drops the

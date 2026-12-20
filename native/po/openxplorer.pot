@@ -4932,6 +4932,10 @@ msgid "Power tools"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Preload folders on hover"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Press Space to quick-preview files"
 msgstr ""
 
@@ -5032,6 +5036,10 @@ msgid "Space shows the item with focus over the window: pictures, videos, text, 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Start listing a folder when the pointer rests on it so it opens faster. Includes folders on connected SMB shares when network thumbnails are on."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Symbolic links to folders appear above files with regular folders when Folders first is on. Off: they sort among files, as in Windows 11."
 msgstr ""
 
@@ -5125,6 +5133,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "git repository branch status modified untracked staged ignored conflict commit version control developer column"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "hover preload folders navigation speed network smb"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
