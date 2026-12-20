@@ -1,3 +1,30 @@
+# 2.1.6 — 2026-12-20
+
+OpenXplorer starts reading a folder when you pause over it, so the first items can appear sooner when you open it. Folder copies reuse file sizes and types from directory listings to reduce repeated lookups. The Details and Preview panes can now show pictures directly from SMB shares when network thumbnails are enabled.
+
+**Preload folders on hover** is on by default under **Settings → Files & folders**. After 100 ms over a folder, OpenXplorer reads up to 64 entries in advance. Each window keeps at most one pending listing and releases it when you move away or after 1.5 seconds. Preloading skips file contents and requires network thumbnails on SMB shares. Pure Windows mode turns it off.
+
+## What's Changed
+* [Preload hovered folders, streamline copies and restore SMB image previews](https://github.com/AKolenda/openxplorer/pull/613)
+* [Wait for the sidebar row to be ready in the right-click test](https://github.com/AKolenda/openxplorer/pull/604)
+
+## Packages
+Choose a package from the release assets below. Availability varies by distribution.
+
+| Package | For |
+| --- | --- |
+| `openxplorer_2.1.6_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.1.6-1.fc*.x86_64.rpm` | Fedora |
+| `openxplorer-2.1.6-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.1.6-1-x86_64.pkg.tar.zst` | Arch Linux |
+| `io.winspace.Development.flatpak` | Any distribution with Flatpak |
+| `OpenXplorer-2.1.6-x86_64.AppImage` | x86-64 distributions as new as Ubuntu 24.04 or Debian 13 |
+| `OpenXplorer-2.1.6-x86_64.AppImage.zsync` | Delta updates for compatible AppImage managers |
+| `openxplorer-2.1.6-source.zip` | Corresponding source (AGPL-3.0-only) |
+| `SHA256SUMS` | Checksums of the published packages and source archive |
+
+**[Full changelog](https://github.com/AKolenda/openxplorer/compare/v2.1.5...v2.1.6)**
+
 # 2.1.5 — 2026-12-16
 
 The copy progress window now moves from the start of a paste with name conflicts and through large files, instead of staying at 0% with a speed of 0 bytes per second, including on SMB shares mounted with CIFS. Open in Terminal opens MATE Terminal on Linux Mint MATE and follows MATE's preferred terminal, and the Spanish translation has the 101 messages it was missing. With “Commands from other Linux file managers” turned on in Settings, a folder's right-click menu now offers Open with, as GNOME Files does; it stays off by default and in Pure Windows mode, as Windows 11 has no Open with on a folder.
