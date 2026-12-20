@@ -14880,6 +14880,10 @@ msgid "Two folders side by side in split panes"
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "When you copy a folder with many small files to or from an SMB share, OpenXplorer now adjusts how many files it copies at once. Ctrl+C also prepares the selected paths in the background so Paste can get started sooner."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "With Folders first enabled, descending sorts now put files before folders, as in Windows 11. Folder highlighting keeps working after you use the Back button on your mouse. You can create files on SMB shares again, and media players receive a local path when one is available. This PC no longer lists the same kernel-mounted SMB share under both Devices and drives and Network locations. Two new options in Settings let you duplicate a tab by middle-clicking the new tab button or return to your previous folder when disconnecting a drive. Both are off by default and in Pure Windows mode."
 msgstr ""
 
