@@ -290,11 +290,17 @@ def isolated_command(root: Path, command: Sequence[str]) -> list[str]:
     exits normally, so a run stopped by a timeout would leave the directory
     behind. Arch Linux's makes one in any case; see isolated_environment.
     """
+    # The scale test asks for 680 x 480 logical pixels at 2x. A 1000-pixel
+    # screen leaves only 20 logical pixels for both edges of GTK's frame.
+    # Give the frame room without changing the content or reference pixels.
+    screen = XVFB_SERVER_ARGUMENTS
+    if Path(command[0]).name.startswith('display_scale-'):
+        screen = '-screen 0 1920x1200x24'
     return [
         'xvfb-run',
         '--auto-servernum',
         f'--auth-file={root / "Xauthority"}',
-        f'--server-args={XVFB_SERVER_ARGUMENTS}',
+        f'--server-args={screen}',
         'dbus-run-session',
         '--',
         *command,
