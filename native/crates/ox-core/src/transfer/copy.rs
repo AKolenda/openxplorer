@@ -32,7 +32,7 @@
 //!   a speed limit) copies regular files through the engine's own streams
 //!   and checks each before it is published ([`copy_checked`]); without
 //!   them, the backend copies each file by itself.
-//! - Between local solid-state drives, a folder's runs of small files are
+//! - On suitable storage, a folder's runs of small files are
 //!   copied several at a time by a [`FilePool`]; everything else, and
 //!   every question, report and check above, stays on this thread in the
 //!   folder's order ([`super::parallel`]).
@@ -56,9 +56,9 @@ use super::modes::{
     PRIVATE_DIRECTORY_MODE,
 };
 use super::names::child_node;
-use super::node::{Node, NodeInfo, NodeKind, WriteGuard};
+use super::node::{ListedChild, Node, NodeInfo, NodeKind, WriteGuard};
 use super::options::Copying;
-use super::parallel::{FileJob, FilePool, Finished, Handled, MIN_SMALL_FILES, SMALL_FILE};
+use super::parallel::{FileJob, FilePool, Finished, Handled, Workers, MIN_SMALL_FILES, SMALL_FILE};
 use super::source_removal::CopiedItem;
 use super::staged_name::StagedName;
 use super::staging::clean_staging;
@@ -100,7 +100,7 @@ pub(crate) struct Copier<'a> {
     stopped: bool,
     /// How many small files of a folder are copied at once; 1 copies
     /// one file at a time.
-    workers: usize,
+    workers: Workers,
     /// Records the item's file and its checkpoints, when the run keeps a
     /// transfer journal.
     journal: Option<&'a TransferJournal>,
@@ -133,7 +133,7 @@ impl<'a> Copier<'a> {
             guard: None,
             entry_path: Vec::new(),
             stopped: false,
-            workers: 1,
+            workers: Workers::Fixed(1),
             journal: None,
             resume: None,
         }
@@ -141,8 +141,8 @@ impl<'a> Copier<'a> {
 
     /// Copies up to `workers` small files of a folder at once
     /// ([`super::parallel::copy_workers`]).
-    pub(crate) fn parallel(mut self, workers: usize) -> Self {
-        self.workers = workers.max(1);
+    pub(crate) fn parallel(mut self, workers: Workers) -> Self {
+        self.workers = workers;
         self
     }
 
@@ -316,14 +316,13 @@ impl<'a> Copier<'a> {
         target: &dyn Node,
         depth: usize,
     ) -> Result<(), TransferError> {
-        let children = source.children(Some(self.cancel))?;
         // XFER-028: on a drive that renames names it cannot store, or
         // folds case, two entries can take one name; one at a time, the
         // second finds it taken and stops the item.
-        if self.workers > 1 && self.unstorable.rules == StorageRules::default() {
-            return self.copy_children_in_parallel(children, target, depth);
+        if self.workers.maximum() > 1 && self.unstorable.rules == StorageRules::default() {
+            return self.copy_children_in_parallel(source.planning_children(self.cancel)?, target, depth);
         }
-        for child in children {
+        for child in source.children(Some(self.cancel))? {
             self.copy_one(child, target, depth)?;
         }
         Ok(())
@@ -344,104 +343,71 @@ impl<'a> Copier<'a> {
         copied
     }
 
-    /// [`Copier::copy_children`] between local solid-state drives: in a
-    /// folder of at least [`MIN_SMALL_FILES`] small files, each run of
-    /// small files that follow one another is copied several at a time;
-    /// the other entries one at a time, in the folder's order, after the
-    /// files before them are done. What each entry is was read up front
-    /// to find the runs; an entry copied one at a time is read again, as
-    /// is a run that comes after one, and a worker reads its file again as
-    /// it starts copying it, so nothing is copied or checked by what it was
-    /// long before (XFER-013).
+    /// Use the directory listing to schedule runs, never to decide what
+    /// to write. On SMB this saves a serialized stat per file. Backends
+    /// without listing facts get the same no-follow query as before.
     fn copy_children_in_parallel(
         &mut self,
-        children: Vec<Box<dyn Node>>,
+        mut entries: Vec<ListedChild>,
         target: &dyn Node,
         depth: usize,
     ) -> Result<(), TransferError> {
-        // XFER-017: what each entry is, without following a link.
-        let mut entries = Vec::with_capacity(children.len());
-        for child in children {
-            self.cancel.check()?;
-            let info = child.info(Some(self.cancel)).ok();
-            entries.push((child, info));
+        let small =
+            |entry: &ListedChild| matches!(entry.facts, Some((NodeKind::File, size)) if size <= SMALL_FILE);
+        if entries.len() >= MIN_SMALL_FILES {
+            for entry in &mut entries {
+                self.cancel.check()?;
+                if entry.facts.is_none() {
+                    entry.facts = entry
+                        .node
+                        .info(Some(self.cancel))
+                        .ok()
+                        .map(|info| (info.kind, info.size));
+                }
+            }
         }
-        let small = |info: &Option<NodeInfo>| info.as_ref().is_some_and(is_small_file);
-        let count = entries.iter().filter(|(_, info)| small(info)).count();
-        let mut entries = entries.into_iter().enumerate().peekable();
-        // Whether the entries' metadata is still as read above.
-        let mut fresh = true;
-        while let Some((index, (child, info))) = entries.next() {
-            let starts_run = count >= MIN_SMALL_FILES
-                && small(&info)
-                && entries.peek().is_some_and(|(_, (_, next))| small(next));
-            match info {
-                Some(info) if starts_run => {
-                    let mut run = vec![(index, child, info)];
-                    while let Some((index, (child, Some(info)))) =
-                        entries.next_if(|(_, (_, info))| small(info))
-                    {
-                        run.push((index, child, info));
-                    }
-                    self.copy_small_files(run, !fresh, target, depth)?;
-                }
-                _ => {
-                    self.copy_one(child, target, depth)?;
-                    fresh = false;
-                }
+        let parallel = entries.iter().filter(|entry| small(entry)).count() >= MIN_SMALL_FILES;
+        let mut entries = entries.into_iter();
+        // Borrow runs directly from the listing. Only the jobs in the
+        // bounded worker queue need storage of their own.
+        while !entries.as_slice().is_empty() {
+            let count = if parallel {
+                entries.as_slice().iter().take_while(|entry| small(entry)).count()
+            } else {
+                0
+            };
+            if count >= 2 {
+                self.copy_small_files(entries.by_ref().take(count), target, depth)?;
+            } else if let Some(entry) = entries.next() {
+                self.copy_one(entry.node, target, depth)?;
             }
         }
         Ok(())
     }
 
-    /// Copies a run of small files of one folder into the folder `target`
-    /// several at a time. Each is checked, named and guarded here, in
-    /// order, before a worker copies its bytes; each is reported once it
-    /// is done. A file that failed is asked about here, in the folder's
-    /// order, once the files before it are done, and is copied again one
-    /// at a time. With `reread`, each file's metadata is read again first,
-    /// and one that is no longer a small file is copied one at a time.
-    /// The worker reads it once more as it starts, and the copy is checked
-    /// and reported by what it was then; one that is no longer a regular
-    /// file by then is copied here one at a time, in the folder's order,
-    /// as a failed one is asked about. At most two files per worker are
-    /// handed out ahead, none while the user pauses, and none once one
-    /// failed until it is asked about.
+    /// Name and guard each file in order. Workers inspect it again just
+    /// before copying. Changed kinds and large files return to the serial
+    /// path, and failed files are asked about in the folder's order.
     fn copy_small_files(
         &mut self,
-        run: Vec<(usize, Box<dyn Node>, NodeInfo)>,
-        reread: bool,
+        run: impl ExactSizeIterator<Item = ListedChild>,
         target: &dyn Node,
         depth: usize,
     ) -> Result<(), TransferError> {
         let (cancel, copying) = (self.cancel, self.copying);
-        let workers = self.workers.min(run.len());
-        FilePool::run(workers, cancel, copying, |pool| {
+        let workers = self.workers.maximum().min(run.len());
+        FilePool::run(workers, self.workers == Workers::Smb, cancel, copying, |pool| {
             let mut failed = Vec::new();
-            for (index, child, info) in run {
+            for (index, entry) in run.enumerate() {
+                let child = entry.node;
                 self.cancel.wait_while_paused();
                 self.check_item(child.as_ref(), depth)?;
-                self.make_room(pool, &mut failed, workers * 2, target, depth)?;
-                let info = if reread {
-                    match child.info(Some(self.cancel)) {
-                        Ok(info) if is_small_file(&info) => info,
-                        // It changed, or cannot be read: one at a time,
-                        // after the files before it.
-                        _ => {
-                            self.settle(pool, &mut failed, target, depth)?;
-                            self.copy_one(child, target, depth)?;
-                            continue;
-                        }
-                    }
-                } else {
-                    info
-                };
+                self.make_room(pool, &mut failed, target, depth)?;
                 let mut made = None;
-                match self.place_small_file(child.as_ref(), &info, target, &mut made) {
+                match self.place(child.as_ref(), NodeKind::File, target, &mut made) {
                     Ok(Some(child_target)) => pool.submit(FileJob {
                         index,
                         source: child,
-                        info,
                         target: child_target,
                     }),
                     Ok(None) => {}
@@ -467,15 +433,14 @@ impl<'a> Copier<'a> {
         })
     }
 
-    /// Takes in the files workers finished, until fewer than `limit` are
-    /// handed out; once one of them failed or was not copied, waits for
+    /// Takes in the files workers finished, until the pool has room
+    /// for another; once one of them failed or was not copied, waits for
     /// the rest and deals with it ([`Copier::settle`]) before handing out
     /// more.
     fn make_room(
         &mut self,
         pool: &mut FilePool<'_>,
         failed: &mut Vec<Finished>,
-        limit: usize,
         target: &dyn Node,
         depth: usize,
     ) -> Result<(), TransferError> {
@@ -486,7 +451,7 @@ impl<'a> Copier<'a> {
             if !failed.is_empty() {
                 return self.settle(pool, failed, target, depth);
             }
-            if pool.in_flight() < limit {
+            if pool.has_room() {
                 return Ok(());
             }
             if let Some(finished) = pool.wait_finished()? {
@@ -500,11 +465,11 @@ impl<'a> Copier<'a> {
     /// is kept in `failed` to be asked about, and one that was no longer
     /// a regular file to be copied one at a time.
     fn finish_small_file(&mut self, finished: Finished, failed: &mut Vec<Finished>) {
-        if finished.result != Ok(Handled::Copied) {
+        let Ok(Handled::Copied(info)) = finished.result else {
             failed.push(finished);
             return;
-        }
-        let FileJob { source, info, .. } = finished.job;
+        };
+        let source = finished.job.source;
         self.cancel.wait_while_paused();
         if !self.cancel.is_cancelled() {
             // Reported as a file copied in one block, so the run's bytes
@@ -550,9 +515,9 @@ impl<'a> Copier<'a> {
         failed.sort_by_key(|finished| finished.job.index);
         for Finished { job, result } in failed.drain(..) {
             let error = match result {
-                Ok(Handled::Copied) => continue,
+                Ok(Handled::Copied(_)) => continue,
                 // Nothing was made of it: copied as any other entry.
-                Ok(Handled::NotAFile) => {
+                Ok(Handled::Serial) => {
                     self.copy_one(job.source, target, depth)?;
                     continue;
                 }
@@ -675,26 +640,26 @@ impl<'a> Copier<'a> {
     ) -> Result<Option<NodeInfo>, TransferError> {
         // XFER-017: inspected without following a symbolic link.
         let info = child.info(Some(self.cancel))?;
-        let Some(child_target) = self.place(child, &info, target, made)? else {
+        let Some(child_target) = self.place(child, info.kind, target, made)? else {
             return Ok(None);
         };
         self.copy_inspected(child, child_target.as_ref(), &info, depth)?;
         Ok(Some(info))
     }
 
-    /// The new place in the folder `target` of the entry `child`, whose
-    /// metadata is `info`, which the write guard allowed; `made` receives
+    /// The new place in the folder `target` of the entry `child`, of
+    /// kind `kind`, which the write guard allowed; `made` receives
     /// its name. `None` when the destination cannot store it and the user
     /// left it out (XFER-028).
     fn place(
         &mut self,
         child: &dyn Node,
-        info: &NodeInfo,
+        kind: NodeKind,
         target: &dyn Node,
         made: &mut Option<OsString>,
     ) -> Result<Option<Box<dyn Node>>, TransferError> {
         // XFER-028: a name or link the destination cannot store.
-        let Fix::Name(name) = self.unstorable.fix(child, Some(info.kind), self.cancel)? else {
+        let Fix::Name(name) = self.unstorable.fix(child, Some(kind), self.cancel)? else {
             return Ok(None);
         };
         let child_target = child_node(target, &name)?;
@@ -710,24 +675,6 @@ impl<'a> Copier<'a> {
         }
         *made = Some(name);
         Ok(Some(child_target))
-    }
-
-    /// [`Copier::place`] for a small file a worker copies, which is
-    /// checked as [`Copier::copy_inspected`] checks a file.
-    fn place_small_file(
-        &mut self,
-        child: &dyn Node,
-        info: &NodeInfo,
-        target: &dyn Node,
-        made: &mut Option<OsString>,
-    ) -> Result<Option<Box<dyn Node>>, TransferError> {
-        let placed = self.place(child, info, target, made)?;
-        if placed.is_some() {
-            // XFER-028: FAT stores files up to 4 GiB only.
-            let rules = self.unstorable.rules;
-            rules.check_file_size(&child.display_name(), info.size)?;
-        }
-        Ok(placed)
     }
 
     /// Asks the write guard about the final location of `target`, an
@@ -835,12 +782,6 @@ impl<'a> Copier<'a> {
             }),
         }
     }
-}
-
-/// True for a regular file small enough to be copied beside others
-/// ([`SMALL_FILE`]).
-fn is_small_file(info: &NodeInfo) -> bool {
-    info.kind == NodeKind::File && info.size <= SMALL_FILE
 }
 
 /// The report of `step` of copying the file `name`; `file_started` for

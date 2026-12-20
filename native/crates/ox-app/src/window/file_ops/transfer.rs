@@ -27,6 +27,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gtk::gio::prelude::*;
+use gtk::prelude::WidgetExt;
 use gtk::subclass::prelude::*;
 use ox_core::clipboard::{ClipboardFiles, ClipboardMode, TOO_LARGE_TO_PASTE};
 use ox_core::location::{parent_location, same_location};
@@ -435,13 +436,19 @@ impl BrowserWindow {
     /// the plan, or `None` when the user cancelled or the check failed,
     /// which opens "Could not check destination".
     async fn check(&self, incoming: &IncomingItems, cancel: &Cancellation) -> Option<ConflictScan> {
-        let checked = scan_name_conflicts(
-            incoming.mode,
-            &incoming.uris,
-            &incoming.destination_folder,
-            cancel,
-        )
-        .await;
+        let prepared = super::clipboard::prepared_copy(&self.clipboard())
+            .filter(|copy| incoming.mode == TransferMode::Copy && copy.files().uris() == incoming.uris);
+        let checked = if let Some(copy) = prepared {
+            copy.scan(&incoming.destination_folder, cancel).await
+        } else {
+            scan_name_conflicts(
+                incoming.mode,
+                &incoming.uris,
+                &incoming.destination_folder,
+                cancel,
+            )
+            .await
+        };
         match checked {
             Ok(scan) => Some(scan),
             Err(OpsError::Cancelled) => None,

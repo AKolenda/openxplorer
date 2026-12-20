@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Copying a folder's small files several at a time, on solid-state
-//! storage.
+//! storage and SMB shares.
 //!
 //! A folder of many small files copies at the speed of the round trips
 //! per file (open, create, write, set times, close), not of the drive: an
@@ -9,11 +9,9 @@
 //! opposite: files read side by side make its head seek between them, so
 //! there files are copied one after another, as before.
 //!
-//! - A copy runs in parallel only when the source item and the
-//!   destination folder are both local (`file://`) and both on storage
-//!   known not to rotate ([`copy_workers`]). Anything unknown, remote or
-//!   on a device (SMB, MTP, `GVfs`, NFS, FUSE) is treated as rotating, so it
-//!   is copied one file at a time.
+//! - Local solid-state copies use a fixed pool. SMB copies to or from
+//!   another share or solid-state storage adapt to the server's throughput.
+//!   Other transports, unknown disks and spinning disks stay serial.
 //! - Only the regular files of a folder that holds at least
 //!   [`MIN_SMALL_FILES`] of [`SMALL_FILE`] or less are handed to the
 //!   [`FilePool`], whose [`MAX_WORKERS`] at most copy their bytes. All else,
@@ -35,6 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex, PoisonError};
 use std::thread::Scope;
+use std::time::{Duration, Instant};
 
 use super::cancellation::Cancellation;
 use super::error::TransferError;
@@ -54,36 +53,54 @@ pub(crate) const SMALL_FILE: u64 = 1024 * 1024;
 /// below this, starting the workers costs more than it saves.
 pub(crate) const MIN_SMALL_FILES: usize = 8;
 
-/// How many files a copy of `source` into `destination_folder` copies at
-/// once: up to [`MAX_WORKERS`], as many as the computer has processors,
-/// when both are local and on storage known not to rotate; 1 otherwise.
-pub(crate) fn copy_workers(copying: &Copying, source: &dyn Node, destination_folder: &dyn Node) -> usize {
+/// Concurrency for one staged tree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Workers {
+    Fixed(usize),
+    Smb,
+}
+
+impl Workers {
+    pub(crate) fn maximum(self) -> usize {
+        match self {
+            Self::Fixed(count) => count,
+            Self::Smb => MAX_WORKERS,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Storage {
+    Solid,
+    Smb,
+}
+
+/// Only known endpoints qualify. In particular a `GVfs` FUSE path alone
+/// says nothing about which transport serves an item.
+pub(crate) fn copy_workers(copying: &Copying, source: &dyn Node, destination_folder: &dyn Node) -> Workers {
     if let Some(workers) = copying.workers {
-        return workers.max(1);
+        return Workers::Fixed(workers.max(1));
     }
-    let (Some(from), Some(to)) = (local_path(source), local_path(destination_folder)) else {
-        return 1;
+    let mut system = System::live();
+    let mut storage = |node: &dyn Node| {
+        let uri = node.uri();
+        if uri.starts_with("smb://") {
+            Some(Storage::Smb)
+        } else if uri.starts_with("file://") {
+            system.storage(&node.path()?)
+        } else {
+            None
+        }
     };
-    workers_between(&mut System::live(), &from, &to)
+    workers_between(storage(source), storage(destination_folder))
 }
 
-/// How many files are copied at once from `from` into `to`, as `system`
-/// tells what storage they are on.
-fn workers_between(system: &mut System, from: &Path, to: &Path) -> usize {
-    if system.solid_state(from) && system.solid_state(to) {
-        processors()
-    } else {
-        1
+fn workers_between(from: Option<Storage>, to: Option<Storage>) -> Workers {
+    match (from, to) {
+        (Some(Storage::Solid), Some(Storage::Solid)) => Workers::Fixed(processors()),
+        (Some(_), Some(_)) => Workers::Smb,
+        _ => Workers::Fixed(1),
     }
-}
-
-/// The path of `node` when it is a local file, not one `GVfs` or a device
-/// serves.
-fn local_path(node: &dyn Node) -> Option<PathBuf> {
-    if !node.uri().starts_with("file://") {
-        return None;
-    }
-    node.path()
 }
 
 /// Up to [`MAX_WORKERS`], as many as the computer runs at once.
@@ -118,35 +135,30 @@ impl System {
         }
     }
 
-    /// True only when `path` is known to be on storage that does not
-    /// rotate: memory (tmpfs, ramfs) or a block device whose queue says so.
-    /// Unknown storage counts as rotating.
-    pub(crate) fn solid_state(&mut self, path: &Path) -> bool {
-        self.rotational(path) == Some(false)
-    }
-
-    /// Whether `path` is on rotating storage, or `None` when that is not
-    /// known (a network or FUSE file system, a pool of disks).
-    fn rotational(&mut self, path: &Path) -> Option<bool> {
+    /// Only known non-rotating drives and kernel SMB mounts qualify.
+    fn storage(&mut self, path: &Path) -> Option<Storage> {
         let device = fs::metadata(path).ok()?.dev();
         let (major, minor) = (rustix::fs::major(device), rustix::fs::minor(device));
+        let mount = self.mount_of(path, device);
+        if mount
+            .as_ref()
+            .is_some_and(|mount| matches!(mount.fs_type.as_str(), "cifs" | "smb3" | "smbfs" | "smb2"))
+        {
+            return Some(Storage::Smb);
+        }
         if major != 0 {
             // A FUSE file system on a disk (ntfs-3g's `fuseblk`) reports the
             // disk's numbers, but serves files through a daemon.
-            if self
-                .mount_of(path, device)
-                .is_some_and(|mount| mount.fs_type.starts_with("fuse"))
-            {
+            if mount.is_some_and(|mount| mount.fs_type.starts_with("fuse")) {
                 return None;
             }
-            return self.block_rotational(major, minor);
+            return (!self.block_rotational(major, minor)?).then_some(Storage::Solid);
         }
         // Device 0 is the kernel's numbering for file systems without one
         // block device of their own: memory, the network, FUSE, and the
         // subvolumes of btrfs, which still name their device as the
         // mount's source.
-        let mount = self.mount_of(path, device)?;
-        self.mount_rotational(&mount)
+        (!self.mount_rotational(&mount?)?).then_some(Storage::Solid)
     }
 
     /// Whether the file system `mount` is on rotating storage: never for
@@ -271,10 +283,6 @@ pub(crate) struct FileJob {
     pub(crate) index: usize,
     /// The file.
     pub(crate) source: Box<dyn Node>,
-    /// What it was when handed out (XFER-017); the worker reads it again
-    /// as it starts copying it, so the check of the copy, its report and
-    /// a move's record of it describe the file the copy was made from.
-    pub(crate) info: NodeInfo,
     /// Its new name in staging, which the write guard allowed.
     pub(crate) target: Box<dyn Node>,
 }
@@ -286,14 +294,70 @@ pub(crate) struct Finished {
 }
 
 /// What a worker did with a file it took.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Handled {
-    /// It is copied.
-    Copied,
-    /// It was no longer a regular file when the worker started, so
+    /// Facts read by the worker just before copying (XFER-017).
+    Copied(NodeInfo),
+    /// It was no longer a small regular file when the worker started, so
     /// nothing was made of it: the copy copies it by itself, as what it
     /// is now.
-    NotAFile,
+    Serial,
+}
+
+/// Limit outstanding SMB requests, including queued work. Compare the
+/// time for equal batches of small files at two levels. A serialized
+/// server gains nothing from a deeper queue. After backing off, allow
+/// four batches to settle before probing again.
+struct SmbWindow {
+    limit: usize,
+    start: Instant,
+    completed: usize,
+    previous: Option<Duration>,
+    probing: bool,
+    cooldown: usize,
+}
+
+impl SmbWindow {
+    fn new() -> Self {
+        Self {
+            limit: 2,
+            start: Instant::now(),
+            completed: 0,
+            previous: None,
+            probing: false,
+            cooldown: 0,
+        }
+    }
+
+    fn observe(&mut self, success: bool, now: Instant) {
+        self.completed += 1;
+        if success && self.completed < MIN_SMALL_FILES {
+            return;
+        }
+        let elapsed = now.duration_since(self.start);
+        self.start = now;
+        self.completed = 0;
+        let slower = self.previous.is_some_and(|last| {
+            if self.probing {
+                elapsed >= last.mul_f32(0.9)
+            } else {
+                elapsed > last.mul_f32(1.5)
+            }
+        });
+        self.probing = false;
+        if !success || slower {
+            self.limit = (self.limit / 2).max(1);
+            self.cooldown = 4;
+            self.previous = None;
+        } else {
+            self.previous = Some(elapsed);
+            if self.cooldown > 0 {
+                self.cooldown -= 1;
+            } else if self.limit < MAX_WORKERS {
+                self.limit *= 2;
+                self.probing = true;
+            }
+        }
+    }
 }
 
 /// The workers of one folder, and the files handed to them.
@@ -302,6 +366,8 @@ pub(crate) struct FilePool<'p> {
     finished: &'p mpsc::Receiver<Finished>,
     /// Files handed out whose result has not been taken.
     in_flight: usize,
+    queue_limit: usize,
+    smb: Option<SmbWindow>,
     /// Set when the copy gives up: workers take no more files.
     abandoned: &'p AtomicBool,
 }
@@ -313,6 +379,7 @@ impl FilePool<'_> {
     /// the copy returns, whatever `body` returned.
     pub(crate) fn run<R>(
         workers: usize,
+        adaptive: bool,
         cancel: &Cancellation,
         copying: &Copying,
         body: impl FnOnce(&mut FilePool<'_>) -> R,
@@ -330,6 +397,8 @@ impl FilePool<'_> {
                 jobs: Some(jobs),
                 finished: &finished,
                 in_flight: 0,
+                queue_limit: workers * 2,
+                smb: adaptive.then(SmbWindow::new),
                 abandoned: &abandoned,
             };
             let result = body(&mut pool);
@@ -349,15 +418,22 @@ impl FilePool<'_> {
         }
     }
 
-    /// Files handed out whose result has not been taken.
-    pub(crate) fn in_flight(&self) -> usize {
-        self.in_flight
+    /// Recheck after each completion, including after a reduction.
+    pub(crate) fn has_room(&self) -> bool {
+        self.in_flight < self.smb.as_ref().map_or(self.queue_limit, |window| window.limit)
+    }
+
+    fn received(&mut self, finished: &Finished) {
+        self.in_flight -= 1;
+        if let Some(window) = &mut self.smb {
+            window.observe(finished.result.is_ok(), Instant::now());
+        }
     }
 
     /// A finished file, without waiting for one.
     pub(crate) fn try_finished(&mut self) -> Option<Finished> {
         let finished = self.finished.try_recv().ok()?;
-        self.in_flight -= 1;
+        self.received(&finished);
         Some(finished)
     }
 
@@ -374,7 +450,7 @@ impl FilePool<'_> {
             return Ok(None);
         }
         let finished = self.finished.recv().map_err(|_| stopped_unexpectedly())?;
-        self.in_flight -= 1;
+        self.received(&finished);
         Ok(Some(finished))
     }
 }
@@ -401,13 +477,13 @@ fn spawn_worker<'scope>(
     scope.spawn(move || loop {
         // One worker waits on the queue at a time; the others wait for it.
         let job = queue.lock().unwrap_or_else(PoisonError::into_inner).recv();
-        let Ok(mut job) = job else {
+        let Ok(job) = job else {
             return;
         };
         if abandoned.load(Ordering::Acquire) {
             return;
         }
-        let result = panic::catch_unwind(AssertUnwindSafe(|| copy_small_file(&mut job, cancel, copying)));
+        let result = panic::catch_unwind(AssertUnwindSafe(|| copy_small_file(&job, cancel, copying)));
         match result {
             Ok(result) => {
                 if done.send(Finished { job, result }).is_err() {
@@ -435,7 +511,7 @@ fn spawn_worker<'scope>(
 /// against (a change while it is copied then fails the check, as it does
 /// one at a time) and what a move records of it (XFER-013).
 fn copy_small_file(
-    job: &mut FileJob,
+    job: &FileJob,
     cancel: &Cancellation,
     copying: &Copying,
 ) -> Result<Handled, TransferError> {
@@ -443,14 +519,13 @@ fn copy_small_file(
     cancel.check()?;
     // XFER-017: inspected without following a symbolic link.
     let info = job.source.info(Some(cancel))?;
-    if info.kind != NodeKind::File {
-        return Ok(Handled::NotAFile);
+    if info.kind != NodeKind::File || info.size > SMALL_FILE {
+        return Ok(Handled::Serial);
     }
-    job.info = info;
     let copied = if copying.options.streams() {
         copy_checked(
             job.source.as_ref(),
-            &job.info,
+            &info,
             job.target.as_ref(),
             copying,
             cancel,
@@ -463,7 +538,7 @@ fn copy_small_file(
             cancel.wait_while_paused();
         })
     };
-    copied.map(|()| Handled::Copied)
+    copied.map(|()| Handled::Copied(info))
 }
 
 /// The error of a copy whose worker stopped unexpectedly (a panic).
@@ -571,22 +646,76 @@ mod tests {
     }
 
     #[test]
+    fn smb_needs_a_known_peer_and_recognises_kernel_mounts() {
+        // Construct addresses only. No share is contacted.
+        let source = crate::gio_node::GioNode::new("smb://server/share/photos");
+        let destination = crate::gio_node::GioNode::new("smb://server/backup");
+        let other = crate::gio_node::GioNode::new("sftp://server/backup");
+        let copying = Copying::default();
+        assert_eq!(copy_workers(&copying, &source, &destination), Workers::Smb);
+        assert_eq!(copy_workers(&copying, &source, &other), Workers::Fixed(1));
+        let smb = Some(Storage::Smb);
+        let solid = Some(Storage::Solid);
+        assert_eq!(workers_between(smb, solid), Workers::Smb);
+        assert_eq!(workers_between(solid, smb), Workers::Smb);
+        assert_eq!(workers_between(smb, smb), Workers::Smb);
+        assert_eq!(workers_between(None, smb), Workers::Fixed(1));
+        assert_eq!(workers_between(smb, None), Workers::Fixed(1));
+        let fake = FakeSystem::new();
+        for kind in ["cifs", "smb3"] {
+            let (major, minor) = device_of(fake.root.path());
+            fake.mounts(&format!(
+                "40 1 {major}:{minor} / / rw - {kind} //server/share rw\n"
+            ));
+            assert!(fake.system().storage(fake.root.path()) == smb);
+        }
+    }
+
+    #[test]
+    fn smb_probes_then_backs_off_on_flat_throughput_stalls_and_errors() {
+        let mut window = SmbWindow::new();
+        let batch = |window: &mut SmbWindow, millis| {
+            let end = window.start + Duration::from_millis(millis);
+            for _ in 0..MIN_SMALL_FILES {
+                window.observe(true, end);
+            }
+            window.limit
+        };
+        assert_eq!(window.limit, 2);
+        assert_eq!(batch(&mut window, 80), 4);
+        assert_eq!(batch(&mut window, 80), 2);
+        for _ in 0..4 {
+            assert_eq!(batch(&mut window, 80), 2);
+        }
+        assert_eq!(batch(&mut window, 80), 4);
+        assert_eq!(batch(&mut window, 45), 4);
+        assert_eq!(batch(&mut window, 120), 2);
+        window.observe(false, window.start);
+        assert_eq!(window.limit, 1);
+        assert_eq!(batch(&mut window, 80), 1);
+    }
+
+    fn workers_for(system: &mut System, from: &Path, to: &Path) -> usize {
+        workers_between(system.storage(from), system.storage(to)).maximum()
+    }
+
+    #[test]
     fn rotating_or_unknown_storage_copies_one_file_at_a_time() {
         let folder = tempfile::tempdir().expect("a folder");
         let path = folder.path();
 
         let unknown = FakeSystem::new();
-        assert_eq!(workers_between(&mut unknown.system(), path, path), 1);
+        assert_eq!(workers_for(&mut unknown.system(), path, path), 1);
 
         let spinning = FakeSystem::new();
         storage_of(&spinning, path, "1");
-        assert!(!spinning.system().solid_state(path));
-        assert_eq!(workers_between(&mut spinning.system(), path, path), 1);
+        assert!(spinning.system().storage(path).is_none());
+        assert_eq!(workers_for(&mut spinning.system(), path, path), 1);
 
         let solid = FakeSystem::new();
         storage_of(&solid, path, "0");
-        assert!(solid.system().solid_state(path));
-        assert_eq!(workers_between(&mut solid.system(), path, path), processors());
+        assert!(solid.system().storage(path) == Some(Storage::Solid));
+        assert_eq!(workers_for(&mut solid.system(), path, path), processors());
         assert!((1..=MAX_WORKERS).contains(&processors()));
     }
 
@@ -597,14 +726,8 @@ mod tests {
         storage_of(&solid, solid_folder.path(), "0");
         // A path that is not there has unknown storage, as a share's does.
         let gone = solid_folder.path().join("gone");
-        assert_eq!(
-            workers_between(&mut solid.system(), solid_folder.path(), &gone),
-            1
-        );
-        assert_eq!(
-            workers_between(&mut solid.system(), &gone, solid_folder.path()),
-            1
-        );
+        assert_eq!(workers_for(&mut solid.system(), solid_folder.path(), &gone), 1);
+        assert_eq!(workers_for(&mut solid.system(), &gone, solid_folder.path()), 1);
     }
 
     #[test]
