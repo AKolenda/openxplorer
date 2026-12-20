@@ -19,9 +19,12 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
 
+use ox_core::clipboard::{ClipboardFiles, ClipboardMode};
+use ox_core::location::LocationContext;
 use ox_core::ops::{
     changed_copies, reverse, run_answered_items, run_free_items, run_resolved_transfer, scan_name_conflicts,
-    ConflictScan, OperationContext, OpsError, PlannedKind, ReplacedFiles, Resolution, UndoRecord,
+    ConflictScan, OperationContext, OpsError, PlannedKind, PreparedCopy, ReplacedFiles, Resolution,
+    UndoRecord,
 };
 use ox_core::transfer::{Cancellation, TransferMode, MAX_ITEMS};
 
@@ -71,6 +74,38 @@ fn run(scan: &ConflictScan, answers: &[Resolution]) -> ox_core::ops::TransferOut
         |_| {},
     ))
     .expect("an accepted transfer")
+}
+
+#[test]
+fn copy_preparation_keeps_only_bounded_addresses_and_paste_checks_current_files() {
+    let folders = Folders::new();
+    let (src, dst) = (folders.source(), folders.destination());
+    let locations = LocationContext::default();
+    let prepare = |mode, uris: &[String]| {
+        PreparedCopy::start(&ClipboardFiles::new(mode, uris, &locations).expect("valid selection"))
+    };
+    let uris = [file_uri(&src.join("project"))];
+    assert!(prepare(ClipboardMode::Cut, &uris).is_none());
+    let many: Vec<_> = (0..1025).map(|n| format!("file:///example/item-{n}")).collect();
+    assert!(prepare(ClipboardMode::Copy, &many).is_none());
+    let long: Vec<_> = (0..512)
+        .map(|n| format!("file:///example/{}/{n}", "a".repeat(512)))
+        .collect();
+    assert!(prepare(ClipboardMode::Copy, &long).is_none());
+
+    let copy = prepare(ClipboardMode::Copy, &uris).expect("prepared");
+    write(&src.join("project/plan.txt"), b"new");
+    write(&dst.join("project/plan.txt"), b"existing");
+    for folder in [&src, &dst] {
+        let checked = block_on(copy.clone().scan(&file_uri(folder), &Cancellation::new())).expect("scan");
+        assert_eq!(checked, scan(TransferMode::Copy, &src, &["project"], folder));
+    }
+    let cancel = Cancellation::new();
+    cancel.cancel();
+    assert!(matches!(
+        block_on(copy.scan(&file_uri(&dst), &cancel)),
+        Err(OpsError::Cancelled)
+    ));
 }
 
 /// A folder whose name is taken by a folder is merged: only the files

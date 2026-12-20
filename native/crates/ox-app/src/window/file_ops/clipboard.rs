@@ -50,6 +50,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gtk::prelude::*;
@@ -60,6 +61,7 @@ use ox_core::clipboard::{
     MAX_BYTES, TEXT, TEXTURE_EXTENSION,
 };
 use ox_core::location::{is_device_location, LocationContext};
+use ox_core::ops::PreparedCopy;
 
 use crate::window::BrowserWindow;
 
@@ -76,7 +78,16 @@ const TRANSFER_STALL: Duration = Duration::from_secs(5);
 /// gives its turn to the next one.
 const STALL_CLOSE_GRACE: Duration = Duration::from_millis(100);
 
+/// A weak reference never keeps a former clipboard owner alive.
+struct LocalCopy {
+    owner: glib::WeakRef<gdk::ContentProvider>,
+    prepared: Arc<PreparedCopy>,
+}
+
 thread_local! {
+    /// One selection shared by all windows on the GTK thread.
+    static LOCAL_COPY: RefCell<Option<LocalCopy>> = const { RefCell::new(None) };
+
     /// The one turn to transfer from the clipboard, which the
     /// application's reads take one after the other: GNOME Shell writes
     /// transfers one at a time on its main thread, so with two open at once
@@ -86,6 +97,20 @@ thread_local! {
         give.try_send(()).expect("the new turn is free");
         (give, take)
     };
+}
+
+/// A clipboard manager may replace even a freshly published list.
+/// Only the exact, still-local provider can bypass a new transfer.
+pub(super) fn prepared_copy(clipboard: &gdk::Clipboard) -> Option<Arc<PreparedCopy>> {
+    let current = clipboard.content();
+    LOCAL_COPY.with_borrow_mut(|slot| {
+        let copy = slot.as_ref()?;
+        if current.is_some() && current == copy.owner.upgrade() {
+            return Some(Arc::clone(&copy.prepared));
+        }
+        *slot = None;
+        None
+    })
 }
 
 /// This thread's turn to transfer from the clipboard, given back when
@@ -373,6 +398,9 @@ async fn read_clipboard_content(
     clipboard: &gdk::Clipboard,
     pictures: bool,
 ) -> Result<(ClipboardContent, bool), Stalled> {
+    if let Some(copy) = prepared_copy(clipboard) {
+        return Ok((ClipboardContent::Files(copy.files().clone()), false));
+    }
     Ok(match read_files(clipboard).await? {
         Some((files, from_another_app)) => (ClipboardContent::Files(files), from_another_app),
         None if pictures => (read_image(clipboard).await?, false),
@@ -418,7 +446,16 @@ fn publish(
         })
         .collect();
     let content = gdk::ContentProvider::new_union(&providers);
-    clipboard.set_content(Some(&content))
+    clipboard.set_content(Some(&content))?;
+    let local = (!with_drives && clipboard.content().as_ref() == Some(&content))
+        .then(|| PreparedCopy::start(files))
+        .flatten()
+        .map(|prepared| LocalCopy {
+            owner: content.downgrade(),
+            prepared,
+        });
+    LOCAL_COPY.set(local);
+    Ok(())
 }
 
 /// Finds the local file of a mounted share's item for the URI list other
@@ -573,14 +610,18 @@ impl BrowserWindow {
         }
     }
 
-    /// Reads the desktop's clipboard again, once no other read of the
-    /// application transfers from it, and returns what it holds
-    /// (`refreshClipboard`).
+    /// Recheck ownership at paste time. Our prepared selection requires
+    /// no clipboard transfer. All other reads wait for their turn.
     ///
     /// A clipboard that changes while the read waits for its turn is not
     /// the one the caller asked about, such as the one a Paste was pressed
     /// for, so the read holds no data.
     pub(crate) async fn refresh_file_clipboard(&self) -> ClipboardContent {
+        if let Some(copy) = prepared_copy(&self.clipboard()) {
+            let content = ClipboardContent::Files(copy.files().clone());
+            self.remember_clipboard(&content);
+            return content;
+        }
         let generation = self.clipboard_generation();
         let _turn = transfer_turn().await;
         self.read_file_clipboard(generation).await
@@ -775,7 +816,9 @@ impl BrowserWindow {
         self.clipboard().connect_changed(glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move |_| {
+            move |clipboard| {
+                // Release the old list even when a read is still queued.
+                let _ = prepared_copy(clipboard);
                 window.imp().file_operations.borrow_mut().clipboard_generation += 1;
                 window.schedule_clipboard_read();
             }
@@ -824,6 +867,31 @@ mod tests {
     use ox_core::clipboard::{ClipboardMode, FileListFormat};
 
     use super::decode_in_background;
+
+    #[gtk::test]
+    fn prepared_files_belong_only_to_the_exact_provider() {
+        use gtk::prelude::*;
+        use ox_core::clipboard::ClipboardFiles;
+        use ox_core::location::LocationContext;
+
+        let clipboard = gtk::gdk::Display::default().expect("private display").clipboard();
+        let locations = LocationContext::default();
+        let files = ClipboardFiles::new(
+            ClipboardMode::Copy,
+            &["file:///example/photo.jpg".to_owned()],
+            &locations,
+        )
+        .expect("file");
+        super::publish(&clipboard, &files, &locations, true, false).expect("publish");
+        let owner = clipboard.content().expect("local provider");
+        assert_eq!(
+            super::prepared_copy(&clipboard).expect("prepared").files(),
+            &files
+        );
+        clipboard.set_text("a different provider");
+        assert!(super::prepared_copy(&clipboard).is_none());
+        drop(owner);
+    }
 
     /// The thread the last decode ran on.
     static DECODED_ON: Mutex<Option<ThreadId>> = Mutex::new(None);

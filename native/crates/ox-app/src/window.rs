@@ -101,6 +101,7 @@ mod focus_regions;
 mod focus_ring;
 mod folder_options;
 mod folder_pane;
+mod folder_preload;
 mod folder_search;
 mod folder_size_scan;
 mod folder_tree;

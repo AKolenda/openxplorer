@@ -247,6 +247,7 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Show hidden files, folders, and drives",
         "Hide extensions for known file types",
         "Folder Options",
+        "Preload folders on hover",
         // File icons (LOOK-029).
         "Folder icon",
         "ZIP archive icon",

@@ -136,11 +136,9 @@ pub(in crate::window) fn preview_page(selection: &[FileItem], rules: PreviewRule
     if is_smb_location(uri) && !rules.remote_previews {
         return PreviewPage::Message(NO_PREVIEW);
     }
-    // A file of this computer is read through its path; one on an SMB
-    // share through the path of a kernel mount or GVfs's FUSE export,
-    // found off the main thread when it is read. An archive's member or
-    // a phone's file has none and is not read.
-    if gio::File::for_uri(uri).path().is_none() && !is_smb_location(uri) {
+    // SMB pictures stream through GIO. Other SMB readers can resolve a
+    // mount path on a worker. Skip unsupported files without a local path.
+    if !is_smb_location(uri) && gio::File::for_uri(uri).path().is_none() {
         return PreviewPage::Message(NO_PREVIEW);
     }
     let content_type = entry.content_type.as_deref().unwrap_or_default();

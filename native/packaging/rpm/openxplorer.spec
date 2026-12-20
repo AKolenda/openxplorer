@@ -21,7 +21,7 @@
 %global debug_package %{nil}
 
 Name:           %{package_name}
-Version:        2.1.5
+Version:        2.1.7
 Release:        1%{?dist}
 Summary:        %{summary_text}
 # The program is AGPL-3.0-only; the Rust crates compiled into it are MIT,
@@ -158,6 +158,15 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 %endif
 
 %changelog
+* Sun Dec 20 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.7-1
+- Adjust parallel copies of small files on SMB shares to server throughput.
+- Prepare selected paths on Copy and reduce memory use for large folders.
+
+* Sun Dec 20 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.6-1
+- Preload the first rows of a hovered folder and reuse file information
+  when preparing to copy a folder.
+- Show pictures from SMB shares in the Details and Preview panes.
+
 * Wed Dec 16 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.5-1
 - Keep the progress window moving through large copies and pastes with
   name conflicts, open MATE Terminal, and complete the Spanish translation.

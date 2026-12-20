@@ -33,17 +33,30 @@ use crate::picture_guard::{self, Limits, Refusal};
 /// long as the Preview pane's pages wait, short enough not to be seen.
 const MEDIA_SETTLE: std::time::Duration = std::time::Duration::from_millis(90);
 
-/// A picture the pane decodes for its preview area: the image at `path`,
-/// else the cached thumbnail of the item at `uri`, else the picture at
-/// `fallback`; an image's own size joins the rows with
-/// `names_dimensions`, and `cancellation` stops the decoding once the
-/// selection moved on.
-struct PictureRequest {
-    path: Option<PathBuf>,
-    uri: Option<String>,
-    fallback: Option<PathBuf>,
-    names_dimensions: bool,
-    cancellation: gio::Cancellable,
+/// A selected picture, a folder picture, or a cached document thumbnail.
+enum PictureRequest {
+    Image(super::preview_page::PreviewFile),
+    Folder(PathBuf),
+    Thumbnail { uri: String, fallback: Option<PathBuf> },
+}
+
+impl PictureRequest {
+    fn decode(
+        &self,
+        width: i32,
+        height: i32,
+        cancel: &gio::Cancellable,
+    ) -> Result<picture_guard::Decoded, Refusal> {
+        let (path, limits) = match self {
+            Self::Image(file) => return super::contents::decode_picture(file, width, height, cancel),
+            Self::Folder(path) => (path.clone(), Limits::DISPLAY),
+            Self::Thumbnail { uri, fallback } => match cached_thumbnail(uri, cancel) {
+                Some(path) => (path, Limits::THUMBNAIL_FILE),
+                None => (fallback.clone().ok_or(Refusal::Unreadable)?, Limits::DISPLAY),
+            },
+        };
+        picture_guard::decode_to_fit(&gio::File::for_path(path), width, height, limits, Some(cancel))
+    }
 }
 
 /// Images larger than this are not decoded for the pane.
@@ -107,26 +120,24 @@ impl DetailsPane {
     fn read_media(&self, generation: u64, media: &MediaPreview, cancellation: &gio::Cancellable) {
         #[cfg(test)]
         self.imp().media_reads.set(self.imp().media_reads.get() + 1);
-        let picture = |path, uri, fallback, names_dimensions| PictureRequest {
-            path,
-            uri,
-            fallback,
-            names_dimensions,
-            cancellation: cancellation.clone(),
-        };
         match media {
-            MediaPreview::Image { path, size } if *size <= MAX_IMAGE_BYTES => {
-                self.load_picture(generation, picture(Some(path.clone()), None, None, true));
-            }
-            // Too many bytes to decode for the pane: the thumbnail the
-            // views made of it, when there is one, as for a document.
-            MediaPreview::Image { path, .. } => {
-                let uri = gio::File::for_path(path).uri().to_string();
-                self.load_picture(generation, picture(None, Some(uri), None, false));
+            MediaPreview::Image { file, size } => {
+                let request = if *size <= MAX_IMAGE_BYTES {
+                    PictureRequest::Image(file.clone())
+                } else {
+                    PictureRequest::Thumbnail {
+                        uri: file.uri.clone(),
+                        fallback: None,
+                    }
+                };
+                self.load_picture(generation, request, cancellation.clone());
             }
             MediaPreview::Document { uri, chosen } => {
-                let chosen = chosen.as_deref().and_then(local_picture_path);
-                self.load_picture(generation, picture(None, Some(uri.clone()), chosen, false));
+                let request = PictureRequest::Thumbnail {
+                    uri: uri.clone(),
+                    fallback: chosen.as_deref().and_then(local_picture_path),
+                };
+                self.load_picture(generation, request, cancellation.clone());
             }
             MediaPreview::Folder { uri, chosen } => {
                 self.load_folder_picture(generation, uri.clone(), chosen.clone(), cancellation.clone());
@@ -223,17 +234,8 @@ impl DetailsPane {
             let path = picture
                 .and_then(|picture| local_picture_path(&picture))
                 .or_else(|| chosen.as_deref().and_then(local_picture_path));
-            if pane.imp().media_generation.get() == generation && path.is_some() {
-                pane.load_picture(
-                    generation,
-                    PictureRequest {
-                        path,
-                        uri: None,
-                        fallback: None,
-                        names_dimensions: false,
-                        cancellation,
-                    },
-                );
+            if let Some(path) = path.filter(|_| pane.imp().media_generation.get() == generation) {
+                pane.load_picture(generation, PictureRequest::Folder(path), cancellation);
             }
         });
     }
@@ -265,16 +267,9 @@ impl DetailsPane {
     /// Decodes `request`'s picture scaled to the preview area, and shows
     /// it if the selection is still `generation`'s; an image's own size,
     /// from its header, joins the rows when the request names it.
-    fn load_picture(&self, generation: u64, request: PictureRequest) {
-        let PictureRequest {
-            path,
-            uri,
-            fallback,
-            names_dimensions,
-            cancellation,
-        } = request;
+    fn load_picture(&self, generation: u64, request: PictureRequest, cancellation: gio::Cancellable) {
         let pane = self.downgrade();
-        let is_image = names_dimensions;
+        let is_image = matches!(request, PictureRequest::Image(_));
         let scale = self.scale_factor().max(1);
         // As tall as the preview's room now, so a picture is never drawn
         // larger than it was decoded.
@@ -284,19 +279,8 @@ impl DetailsPane {
         let shown_width = self.picture_width();
         glib::spawn_future_local(async move {
             let decoded = gio::spawn_blocking(move || {
-                // A file of the item's own (an image, a folder's picture)
-                // may be as large as a picture shown in the app; one from
-                // the thumbnail cache no larger than a thumbnail.
-                let (path, limits) = match path {
-                    Some(path) => (path, Limits::DISPLAY),
-                    None => match uri.as_deref().and_then(cached_thumbnail) {
-                        Some(thumbnail) => (thumbnail, Limits::THUMBNAIL_FILE),
-                        None => (fallback?, Limits::DISPLAY),
-                    },
-                };
                 let preview = (shown_width * scale, room * scale);
-                let file = gio::File::for_path(&path);
-                match picture_guard::decode_to_fit(&file, preview.0, preview.1, limits, Some(&cancellation)) {
+                match request.decode(preview.0, preview.1, &cancellation) {
                     Ok(picture) => Some((
                         Some(gdk::Texture::for_pixbuf(&picture.pixbuf)),
                         (picture.width, picture.height),
@@ -306,7 +290,10 @@ impl DetailsPane {
                     // one, else the type icon; the header's size is still
                     // listed.
                     Err(Refusal::TooLarge { width, height }) if width > 0 && height > 0 => {
-                        let thumbnail = cached_thumbnail(&file.uri()).and_then(|thumbnail| {
+                        let PictureRequest::Image(file) = &request else {
+                            return None;
+                        };
+                        let thumbnail = cached_thumbnail(&file.uri, &cancellation).and_then(|thumbnail| {
                             let file = gio::File::for_path(thumbnail);
                             picture_guard::decode_to_fit(
                                 &file,
@@ -530,13 +517,9 @@ fn local_picture_path(picture: &str) -> Option<PathBuf> {
 }
 
 /// The valid cached thumbnail of the item at `uri`.
-fn cached_thumbnail(uri: &str) -> Option<PathBuf> {
+fn cached_thumbnail(uri: &str, cancel: &gio::Cancellable) -> Option<PathBuf> {
     let info = gio::File::for_uri(uri)
-        .query_info(
-            THUMBNAIL_ATTRIBUTES,
-            gio::FileQueryInfoFlags::NONE,
-            gio::Cancellable::NONE,
-        )
+        .query_info(THUMBNAIL_ATTRIBUTES, gio::FileQueryInfoFlags::NONE, Some(cancel))
         .ok()?;
     thumbnail_path(&info)
 }

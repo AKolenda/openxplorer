@@ -46,7 +46,7 @@ use super::modes::{secure_local_staging, DirectoryModes};
 use super::names::{child_node, staging_name, PAYLOAD_NAME};
 use super::node::{ItemIdentity, Node, NodeKind, WriteGuard};
 use super::options::Copying;
-use super::parallel::copy_workers;
+use super::parallel::{copy_workers, Workers};
 use super::source_removal::CopiedItem;
 use super::staged_name::StagedName;
 use super::staging::{clean_staging, StagingPlace};
@@ -453,16 +453,15 @@ impl StagedCopy<'_> {
         copier.copy(self.source, stage.item(), 0)
     }
 
-    /// How many small files of the item are copied at once when it is
-    /// built in `layout`: a folder between local solid-state drives
-    /// copies its small files several at a time ([`copy_workers`]);
-    /// anything else one at a time.
-    fn workers(&self, layout: Layout) -> usize {
+    /// Keep device staging and moves over SMB on the serial path.
+    fn workers(&self, layout: Layout) -> Workers {
         if layout == Layout::Payload && self.source_kind == NodeKind::Directory {
-            copy_workers(self.copying, self.source, self.destination_folder)
-        } else {
-            1
+            let workers = copy_workers(self.copying, self.source, self.destination_folder);
+            if workers != Workers::Smb || self.copied.is_none() {
+                return workers;
+            }
         }
+        Workers::Fixed(1)
     }
 
     /// Checks where a same-device copy landed and gives it its final name

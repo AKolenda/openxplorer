@@ -172,6 +172,11 @@ impl BrowserWindow {
         let Some(start) = self.begin_load(id, mode) else {
             return;
         };
+        let (watch, preload) = if is_active && mode == LoadMode::Navigate {
+            self.take_preload(id, &start.uri).unzip()
+        } else {
+            (None, None)
+        };
         if start.uri != GALLERY_URI {
             // Leaving Gallery stops watching its photo folders.
             if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
@@ -202,10 +207,10 @@ impl BrowserWindow {
                 tab.watch = None;
             }
         } else {
-            self.keep_watching(id, &start.uri);
+            self.keep_watching(id, &start.uri, watch);
         }
         self.redraw_pane(id);
-        let listing = self.start_listing(id, &start, mode, MountRetry::Allowed);
+        let listing = self.start_listing(id, &start, mode, MountRetry::Allowed, preload);
         if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
             tab.listing = Some(listing);
         }
@@ -298,7 +303,7 @@ impl BrowserWindow {
     /// Watches `uri` for tab `id`, keeping the existing watch when the tab
     /// already watches it. Watching starts before the listing, so changes
     /// made during a first listing are seen too.
-    fn keep_watching(&self, id: TabId, uri: &str) {
+    fn keep_watching(&self, id: TabId, uri: &str, early: Option<watch::Watch>) {
         // Recent locations and Network are no folders to watch; F5 lists
         // them again. Network drops the watch of the folder the tab left,
         // whose changes would otherwise list Network again.
@@ -324,14 +329,16 @@ impl BrowserWindow {
         if watched.as_deref() == Some(uri) {
             return;
         }
-        let watch = watch::watch_folder(
-            uri,
-            glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                move || window.folder_changed(id)
-            ),
-        );
+        let watch = early.unwrap_or_else(|| {
+            watch::watch_folder(
+                uri,
+                glib::clone!(
+                    #[weak(rename_to = window)]
+                    self,
+                    move || window.folder_changed(id)
+                ),
+            )
+        });
         self.follow_watch_health(&watch);
         watch.when_gone(glib::clone!(
             #[weak(rename_to = window)]
@@ -530,6 +537,7 @@ impl BrowserWindow {
         start: &LoadStart,
         mode: LoadMode,
         mount_retry: MountRetry,
+        preload: Option<ox_core::entry::FolderPreload>,
     ) -> loader::Listing {
         let run = Rc::new(LoadRun {
             tab: id,
@@ -601,8 +609,9 @@ impl BrowserWindow {
                 ),
             );
         }
-        loader::list_folder(
+        loader::list_folder_with_preload(
             &start.uri,
+            preload,
             glib::clone!(
                 #[weak(rename_to = window)]
                 self,

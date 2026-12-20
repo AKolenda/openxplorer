@@ -156,15 +156,32 @@ impl WritePreflight<'_> {
         if kind != NodeKind::Directory {
             return Ok(());
         }
-        let Some(children) = self.readable(source.children(Some(self.cancel)))? else {
+        // Copies check every destination again when placing the child.
+        // Moves and deletions still require a fresh inspection of each item.
+        let children = if self.source_change == SourceChange::Kept {
+            source.planning_children(self.cancel)
+        } else {
+            source.children(Some(self.cancel)).map(|items| {
+                items
+                    .into_iter()
+                    .map(|node| super::node::ListedChild { node, facts: None })
+                    .collect()
+            })
+        };
+        let Some(children) = self.readable(children)? else {
             return Ok(());
         };
         for child in children {
             let child_destination = match destination {
-                Some(folder) => Some(child_node(folder, child.name())?),
+                Some(folder) => Some(child_node(folder, child.node.name())?),
                 None => None,
             };
-            self.check_tree(child.as_ref(), None, child_destination.as_deref(), depth + 1)?;
+            self.check_tree(
+                child.node.as_ref(),
+                child.facts.map(|(kind, _)| kind),
+                child_destination.as_deref(),
+                depth + 1,
+            )?;
         }
         Ok(())
     }

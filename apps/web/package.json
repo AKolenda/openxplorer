@@ -1,6 +1,6 @@
 {
   "name": "@openxplorer/web",
-  "version": "2.1.5",
+  "version": "2.1.7",
   "private": true,
   "license": "AGPL-3.0-only",
   "scripts": {
@@ -9,18 +9,18 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "next": "16.5.1",
+    "next": "16.5.2",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "typescript": "7.0.2"
   },
   "overrides": {
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0"
   }
 }

@@ -81,6 +81,15 @@ pub struct ItemIdentity {
     pub inode: u64,
 }
 
+/// A child and the facts already available from a no-follow listing.
+/// Only for planning. A copy or removal must inspect the item afresh.
+pub struct ListedChild {
+    /// The listed item.
+    pub node: Box<dyn Node>,
+    /// Its kind and size, if the listing supplied both.
+    pub facts: Option<(NodeKind, u64)>,
+}
+
 /// One file or folder in some backend. Mirrors the Python `Node` protocol in
 /// `v2.0.0:desktop/operations.py`, plus the device capabilities added for MTP.
 ///
@@ -155,6 +164,21 @@ pub trait Node: Send + Sync {
     ///
     /// The backend's error when the folder cannot be listed completely.
     fn children(&self, cancel: Option<&Cancellation>) -> Result<Vec<Box<dyn Node>>, TransferError>;
+
+    /// Children for read-only planning walks. Backends that already
+    /// have type and size in their directory listing can avoid a separate
+    /// query for every file.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::children`].
+    fn planning_children(&self, cancel: &Cancellation) -> Result<Vec<ListedChild>, TransferError> {
+        Ok(self
+            .children(Some(cancel))?
+            .into_iter()
+            .map(|node| ListedChild { node, facts: None })
+            .collect())
+    }
 
     /// Creates this folder. Exclusive: it never reuses an existing item.
     ///

@@ -48,8 +48,10 @@ DEFAULT_TEST_TIMEOUT = 2700.0
 STOP_GRACE_SECONDS = 5.0
 # How often to look whether a stopped process group has emptied.
 POLL_SECONDS = 0.05
-# One virtual screen of 1440x1000 pixels with 24-bit colour.
-XVFB_SERVER_ARGUMENTS = '-screen 0 1440x1000x24'
+# Keep the virtual screen fixed. With RANDR on Xvfb 26.1, GTK windows
+# can fail to settle at their requested sizes in both the 2x snapshots
+# and ordinary layout tests. The tests resize windows, never the screen.
+XVFB_SERVER_ARGUMENTS = '-screen 0 1440x1000x24 -extension RANDR'
 
 # Variables that would connect a test to the user's live desktop session, or
 # carry its choices into the tests.
