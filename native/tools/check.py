@@ -290,12 +290,12 @@ def isolated_command(root: Path, command: Sequence[str]) -> list[str]:
     exits normally, so a run stopped by a timeout would leave the directory
     behind. Arch Linux's makes one in any case; see isolated_environment.
     """
-    # The scale test asks for 680 x 480 logical pixels at 2x. A 1000-pixel
-    # screen leaves only 20 logical pixels for both edges of GTK's frame.
-    # Give the frame room without changing the content or reference pixels.
+    # The scale test uses a fixed display and sets GDK_SCALE itself.
+    # With RANDR on Xvfb 26.1, GTK never settles at the requested size
+    # at 2x, even on a larger screen. Keep RANDR for other tests.
     screen = XVFB_SERVER_ARGUMENTS
     if Path(command[0]).name.startswith('display_scale-'):
-        screen = '-screen 0 1920x1200x24'
+        screen += ' -extension RANDR'
     return [
         'xvfb-run',
         '--auto-servernum',
