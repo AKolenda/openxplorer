@@ -316,9 +316,8 @@ fn is_folder_at(uri: &str, path: Option<&Path>, asked: &mut HashMap<String, bool
         .or_insert_with(|| resolved_path(&GioNode::new(uri)).as_deref() == Some(path))
 }
 
-/// 返回与 `normalise_item` / `require_item_uri` 一致的规范化 URI；
-/// `GioNode::uri()` 会保留 `:`、`(`、`+` 等子分隔符字面量（如 Windows SFTP 的 `/C:/`），
-/// 与传输引擎记录在 `result.done` 中的规范化 URI 不一致。
+/// GIO leaves characters such as `:` and `+` unescaped. Match the
+/// spelling of the selected items when descending into merged folders.
 fn canonical_uri(node: &GioNode) -> String {
     let uri = node.uri();
     normalise_item(&uri).unwrap_or(uri)
@@ -342,7 +341,6 @@ impl Scanner<'_> {
     ) -> Result<(), OpsError> {
         let cancel = self.cancel;
         let existing = GioNode::new(&folder.child(&source.name()).uri());
-        let existing_uri = canonical_uri(&existing);
         // OPS-027: a query the user cancelled answers "free", and "no
         // conflicts" starts the copy at once, so it must not count.
         let taken = unless_cancelled(cancel, || existing.exists(Some(cancel)))?;
@@ -350,6 +348,7 @@ impl Scanner<'_> {
             self.free(source_uri, folder_uri);
             return Ok(());
         }
+        let existing_uri = canonical_uri(&existing);
         // An incoming item that is gone or cannot be read does not stop
         // the check: its name is still taken, so it stays a conflict,
         // with its own facts unknown and never merged, and is answered

@@ -213,7 +213,7 @@ enum ItemOutcome {
 
 /// A selected item, resolved and inspected without following links.
 struct SelectedItem {
-    /// 调用方传入的项目 URI，保留与 `result.done` 一致的拼写。
+    /// The selected URI, spelled exactly as in `result.done`.
     uri: String,
     node: Box<dyn Node>,
     kind: NodeKind,

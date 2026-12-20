@@ -231,10 +231,11 @@ fn preflight(scan: &ConflictScan, context: &OperationContext) -> Result<(), OpsE
         SourceChange::Kept
     };
     let destination = GioNode::new(&scan.destination_folder);
+    let merged_folders = folder_keys(&scan.merged_folders);
     for uri in &scan.selection {
         let source = GioNode::new(uri);
         let target = destination.child(&source.name());
-        let merged = scan.merged_folders.iter().any(|folder| same_item(folder, uri));
+        let merged = !merged_folders.is_empty() && merged_folders.contains(&canonical_item(uri));
         let unreadable = if merged {
             Unreadable::Fails
         } else {
@@ -593,28 +594,40 @@ impl<'a> Run<'a> {
     /// each selected item that arrived, and each merged folder.
     fn finish(mut self) -> TransferOutcome {
         let destination = GioNode::new(&self.scan.destination_folder);
+        // The engine records the validated source URI. Borrow those
+        // strings and keep the first destination for a repeated source.
+        let mut landed = HashMap::with_capacity(self.landed.len());
+        for item in &self.landed {
+            landed.entry(item.source.as_str()).or_insert(&item.destination);
+        }
+        let merged = folder_keys(&self.scan.merged_folders);
+        let mut removed = folder_keys(&self.removed_folders);
+        if !removed.is_empty() {
+            for uri in &self.total.result.done {
+                removed.remove(uri);
+            }
+        }
         let mut created = Vec::new();
         for uri in &self.scan.selection {
-            if let Some(landed) = self.landed.iter().find(|landed| same_item(&landed.source, uri)) {
-                created.push(landed.destination.clone());
-            } else if self
-                .scan
-                .merged_folders
-                .iter()
-                .any(|folder| same_item(folder, uri))
-            {
+            // Most selections are already canonical. Only parse misses,
+            // including merged folders and raw GIO addresses.
+            if let Some(&target) = landed.get(uri.as_str()) {
+                created.push(target.clone());
+                continue;
+            }
+            let key = canonical_item(uri);
+            if let Some(&target) = landed.get(key.as_str()) {
+                created.push(target.clone());
+            } else if merged.contains(&key) {
                 created.push(destination.child(&GioNode::new(uri).name()).uri());
+            }
+            // A cut paste must also consume each emptied top-level folder.
+            if removed.remove(&key) {
+                self.total.result.done.push(key);
             }
         }
         self.total.created = created;
-        // A selected folder that a move merged and then removed has moved
-        // whole, so a cut paste takes it off the clipboard.
-        for uri in &self.scan.selection {
-            let removed = self.removed_folders.iter().any(|folder| same_item(folder, uri));
-            if removed && !self.total.result.done.contains(uri) {
-                self.total.result.done.push(uri.clone());
-            }
-        }
+        drop(landed);
         self.total.undo = self.undo_record();
         self.total
     }
@@ -866,15 +879,15 @@ impl JobProgress {
     }
 }
 
-/// 统一为 `require_item_uri` 规范化后的 URI，以便与 `run_on_engine` 写入
-/// `result.done` 的拼写对齐，即使调用方传入的 `ConflictScan` 含有 GIO 原始拼写。
+/// Match the URI spelling the engine records, including when a caller
+/// supplied an address straight from GIO.
 fn canonical_item(uri: &str) -> String {
     require_item_uri(uri).unwrap_or_else(|_| uri.to_owned())
 }
 
-/// 比较两个项目 URI 是否指向同一路径；先做字面比较，不一致时再按规范化 URI 比较。
-fn same_item(a: &str, b: &str) -> bool {
-    a == b || canonical_item(a) == canonical_item(b)
+/// Index folder membership once per pass over the selection.
+fn folder_keys(folders: &[String]) -> HashSet<String> {
+    folders.iter().map(|uri| canonical_item(uri)).collect()
 }
 
 /// The progress of the whole transfer, whichever thread holds it.

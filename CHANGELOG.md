@@ -6,7 +6,11 @@ Eligible SMB copies start with two files at a time and adjust between one and fo
 
 Ctrl+C prepares up to 1,024 paths totaling at most 256 KiB. It reads no file contents. Larger selections use the usual paste process, and OpenXplorer always checks for name conflicts when you paste.
 
+Replace and Undo now recognize files in paths containing characters such as `:`, `+`, or parentheses, including Windows drive paths on SFTP servers. Large pastes also use an index to match completed copies to the original selection.
+
 ## What's Changed
+* [Keep file paths consistent when replacing files and merging folders](https://github.com/AKolenda/openxplorer/pull/603)
+* Updated [SQLite support](https://github.com/AKolenda/openxplorer/pull/605), [font rendering](https://github.com/AKolenda/openxplorer/pull/606), and [LZMA compression](https://github.com/AKolenda/openxplorer/pull/607) dependencies.
 * [Adapt small-file SMB copies and prepare clipboard selections on Copy](https://github.com/AKolenda/openxplorer/pull/617)
 
 ## Packages
