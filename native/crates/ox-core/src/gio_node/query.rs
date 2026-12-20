@@ -88,14 +88,11 @@ impl GioNode {
     /// only those facts, and only for this pass over the source tree.
     pub(super) fn list_for_planning(&self, cancel: &Cancellation) -> Result<Vec<ListedChild>, TransferError> {
         self.require_directory(Some(cancel))?;
-        let entries = enumerate(
+        enumerate(
             &self.file,
             "standard::name,standard::type,standard::size",
             Some(cancel),
-        )?;
-        Ok(entries
-            .into_iter()
-            .map(|(file, info)| {
+            |file, info| {
                 let known = info.has_attribute("standard::type")
                     && info.file_type() != gio::FileType::Unknown
                     && info.has_attribute("standard::size")
@@ -104,8 +101,8 @@ impl GioNode {
                     node: Box::new(Self::from_file(file)),
                     facts: known.then(|| (node_kind(info.file_type()), byte_count(info.size()))),
                 }
-            })
-            .collect())
+            },
+        )
     }
 }
 
@@ -149,8 +146,7 @@ pub(super) fn enumerate_files(
     folder: &gio::File,
     cancel: Option<&Cancellation>,
 ) -> Result<Vec<gio::File>, TransferError> {
-    let entries = enumerate(folder, "standard::name", cancel)?;
-    Ok(entries.into_iter().map(|(file, _)| file).collect())
+    enumerate(folder, "standard::name", cancel, |file, _| file)
 }
 
 /// [`enumerate_files`] with the kind the listing reports for each item,
@@ -164,30 +160,26 @@ pub(super) fn enumerate_kinds(
     folder: &gio::File,
     cancel: Option<&Cancellation>,
 ) -> Result<Vec<(gio::File, Option<NodeKind>)>, TransferError> {
-    let entries = enumerate(folder, "standard::name,standard::type", cancel)?;
-    let kinds = entries
-        .into_iter()
-        .map(|(file, info)| {
-            let known = info.has_attribute("standard::type") && info.file_type() != gio::FileType::Unknown;
-            (file, known.then(|| node_kind(info.file_type())))
-        })
-        .collect();
-    Ok(kinds)
+    enumerate(folder, "standard::name,standard::type", cancel, |file, info| {
+        let known = info.has_attribute("standard::type") && info.file_type() != gio::FileType::Unknown;
+        (file, known.then(|| node_kind(info.file_type())))
+    })
 }
 
 /// Every item in `folder` with `attributes`, without following links. The
 /// listing is closed on success, cancellation and error alike.
-fn enumerate(
+fn enumerate<T>(
     folder: &gio::File,
     attributes: &str,
     cancel: Option<&Cancellation>,
-) -> Result<Vec<(gio::File, gio::FileInfo)>, TransferError> {
+    map: impl Fn(gio::File, &gio::FileInfo) -> T,
+) -> Result<Vec<T>, TransferError> {
     let enumerator = folder.enumerate_children(
         attributes,
         gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
         gio_cancellable(cancel),
     )?;
-    let listed = collect_files(&enumerator, cancel);
+    let listed = collect_files(&enumerator, cancel, map);
     // Preserve the enumeration error if closing fails as well.
     let (closed, close_error) = enumerator.close(gio::Cancellable::NONE);
     let files = listed?;
@@ -202,17 +194,19 @@ fn enumerate(
     Ok(files)
 }
 
-/// Reads every item of an open listing.
-fn collect_files(
+/// Project each entry immediately, releasing its GIO metadata before
+/// reading the next entry even for very large folders.
+fn collect_files<T>(
     enumerator: &gio::FileEnumerator,
     cancel: Option<&Cancellation>,
-) -> Result<Vec<(gio::File, gio::FileInfo)>, TransferError> {
+    map: impl Fn(gio::File, &gio::FileInfo) -> T,
+) -> Result<Vec<T>, TransferError> {
     let mut files = Vec::new();
     loop {
         check_cancelled(cancel)?;
         let Some(info) = enumerator.next_file(gio_cancellable(cancel))? else {
             return Ok(files);
         };
-        files.push((enumerator.child(&info), info));
+        files.push(map(enumerator.child(&info), &info));
     }
 }

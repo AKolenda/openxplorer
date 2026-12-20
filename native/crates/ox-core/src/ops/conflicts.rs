@@ -18,9 +18,11 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use super::context::{on_worker, unless_cancelled};
 use super::error::OpsError;
+use crate::clipboard::{ClipboardFiles, ClipboardMode};
 use crate::gio_node::GioNode;
 use crate::location::{normalise, parent_location, require_item_uri, same_location};
 use crate::transfer::{Cancellation, Node, NodeKind, TransferMode, MAX_DEPTH, MAX_ITEMS};
@@ -117,6 +119,69 @@ impl ConflictScan {
     }
 }
 
+/// Source addresses prepared on Copy. Keep one bounded selection, with
+/// no file data, handles or filesystem observations that can go stale.
+pub struct PreparedCopy {
+    files: ClipboardFiles,
+    parents: OnceLock<Vec<Option<String>>>,
+}
+
+impl PreparedCopy {
+    /// Keep the already validated list and derive its source folders in
+    /// the background. A queued task holds no selection after replacement.
+    pub fn start(files: &ClipboardFiles) -> Option<Arc<Self>> {
+        let uris = files.uris();
+        if files.mode() != ClipboardMode::Copy
+            || uris.len() > 1024
+            || uris.iter().map(String::len).sum::<usize>() > 256 * 1024
+        {
+            return None;
+        }
+        let copy = Arc::new(Self {
+            files: files.clone(),
+            parents: OnceLock::new(),
+        });
+        let pending = Arc::downgrade(&copy);
+        drop(gio::spawn_blocking(move || {
+            if let Some(copy) = pending.upgrade() {
+                let parents = copy.files.uris().iter().map(|uri| parent_location(uri)).collect();
+                let _ = copy.parents.set(parents);
+            }
+        }));
+        Some(copy)
+    }
+
+    /// The exact selection claimed by the clipboard provider.
+    pub fn files(&self) -> &ClipboardFiles {
+        &self.files
+    }
+
+    /// Check the destination and current filesystem state at paste time.
+    /// An immediate paste never waits for the source folders to be ready.
+    ///
+    /// # Errors
+    ///
+    /// As [`scan_name_conflicts`].
+    pub async fn scan(
+        self: Arc<Self>,
+        destination_folder: &str,
+        cancel: &Cancellation,
+    ) -> Result<ConflictScan, OpsError> {
+        let destination = destination_folder.to_owned();
+        let cancel = cancel.clone();
+        on_worker(move || {
+            scan_blocking(
+                TransferMode::Copy,
+                self.files.uris().to_vec(),
+                self.parents.get().map(Vec::as_slice),
+                &destination,
+                &cancel,
+            )
+        })
+        .await
+    }
+}
+
 /// The plan of copying or moving (`mode`) `uris` into the folder at
 /// `destination_folder`, with every name conflict, inside merged folders
 /// too. Hidden items and dangling links count: their names are taken too.
@@ -139,25 +204,29 @@ pub async fn scan_name_conflicts(
     let uris = uris.to_vec();
     let destination_folder = destination_folder.to_owned();
     let cancel = cancel.clone();
-    on_worker(move || scan_blocking(mode, &uris, &destination_folder, &cancel)).await
+    on_worker(move || {
+        if uris.is_empty() || uris.len() > MAX_ITEMS {
+            return Err(OpsError::failed(crate::i18n::gettext(
+                "Select between 1 and 100,000 items.",
+            )));
+        }
+        let items = uris
+            .iter()
+            .map(|uri| require_item_uri(uri))
+            .collect::<Result<Vec<String>, _>>()?;
+        scan_blocking(mode, items, None, &destination_folder, &cancel)
+    })
+    .await
 }
 
-/// [`scan_name_conflicts`] on the calling thread.
+/// Scan validated item URIs from [`ClipboardFiles`] or [`require_item_uri`].
 fn scan_blocking(
     mode: TransferMode,
-    uris: &[String],
+    items: Vec<String>,
+    parents: Option<&[Option<String>]>,
     destination_folder: &str,
     cancel: &Cancellation,
 ) -> Result<ConflictScan, OpsError> {
-    if uris.is_empty() || uris.len() > MAX_ITEMS {
-        return Err(OpsError::failed(crate::i18n::gettext(
-            "Select between 1 and 100,000 items.",
-        )));
-    }
-    let items = uris
-        .iter()
-        .map(|uri| require_item_uri(uri))
-        .collect::<Result<Vec<String>, _>>()?;
     let destination = normalise(destination_folder)?;
     let folder = GioNode::new(&destination);
     let kind = unless_cancelled(cancel, || folder.info(Some(cancel)))??.kind;
@@ -186,11 +255,15 @@ fn scan_blocking(
         conflicts: Vec::new(),
         merged_folders: Vec::new(),
     };
-    for uri in items {
-        let own_folder = parent_location(&uri).is_some_and(|parent| {
-            same_location(&parent, &destination)
-                || is_folder_at(&parent, destination_path.as_deref(), &mut asked)
-        });
+    for (index, uri) in items.into_iter().enumerate() {
+        let is_own = |parent: &str| {
+            same_location(parent, &destination)
+                || is_folder_at(parent, destination_path.as_deref(), &mut asked)
+        };
+        let own_folder = match parents {
+            Some(parents) => parents[index].as_deref().is_some_and(is_own),
+            None => parent_location(&uri).as_deref().is_some_and(is_own),
+        };
         if own_folder {
             // A copy into the item's own folder is kept as "name - Copy";
             // a cut item moved into it stays where it is, without asking,

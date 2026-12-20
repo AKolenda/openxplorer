@@ -274,8 +274,8 @@ impl TransferEngine {
 
     /// Copies up to `workers` small files of a folder at once, whatever
     /// storage they are on. Without it, the engine copies several at once
-    /// only between local solid-state drives (`parallel`); 1 copies one
-    /// file at a time. For tests and benchmarks.
+    /// between local solid-state drives or on eligible SMB transfers
+    /// (`parallel`). Use 1 for serial copies. For tests and benchmarks.
     #[doc(hidden)]
     #[must_use]
     pub fn with_copy_workers(mut self, workers: usize) -> Self {
