@@ -48,8 +48,10 @@ DEFAULT_TEST_TIMEOUT = 2700.0
 STOP_GRACE_SECONDS = 5.0
 # How often to look whether a stopped process group has emptied.
 POLL_SECONDS = 0.05
-# One virtual screen of 1440x1000 pixels with 24-bit colour.
-XVFB_SERVER_ARGUMENTS = '-screen 0 1440x1000x24'
+# Keep the virtual screen fixed. With RANDR on Xvfb 26.1, GTK windows
+# can fail to settle at their requested sizes in both the 2x snapshots
+# and ordinary layout tests. The tests resize windows, never the screen.
+XVFB_SERVER_ARGUMENTS = '-screen 0 1440x1000x24 -extension RANDR'
 
 # Variables that would connect a test to the user's live desktop session, or
 # carry its choices into the tests.
@@ -290,17 +292,11 @@ def isolated_command(root: Path, command: Sequence[str]) -> list[str]:
     exits normally, so a run stopped by a timeout would leave the directory
     behind. Arch Linux's makes one in any case; see isolated_environment.
     """
-    # The scale test uses a fixed display and sets GDK_SCALE itself.
-    # With RANDR on Xvfb 26.1, GTK never settles at the requested size
-    # at 2x, even on a larger screen. Keep RANDR for other tests.
-    screen = XVFB_SERVER_ARGUMENTS
-    if Path(command[0]).name.startswith('display_scale-'):
-        screen += ' -extension RANDR'
     return [
         'xvfb-run',
         '--auto-servernum',
         f'--auth-file={root / "Xauthority"}',
-        f'--server-args={screen}',
+        f'--server-args={XVFB_SERVER_ARGUMENTS}',
         'dbus-run-session',
         '--',
         *command,
