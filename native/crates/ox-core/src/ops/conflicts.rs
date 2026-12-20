@@ -24,7 +24,7 @@ use super::context::{on_worker, unless_cancelled};
 use super::error::OpsError;
 use crate::clipboard::{ClipboardFiles, ClipboardMode};
 use crate::gio_node::GioNode;
-use crate::location::{normalise, parent_location, require_item_uri, same_location};
+use crate::location::{normalise, normalise_item, parent_location, require_item_uri, same_location};
 use crate::transfer::{Cancellation, Node, NodeKind, TransferMode, MAX_DEPTH, MAX_ITEMS};
 
 /// What the File Conflict window shows of one side of a conflict.
@@ -282,7 +282,7 @@ fn scan_blocking(
             scan: &mut scan,
             cancel,
         }
-        .place(&source, &folder, 0)?;
+        .place(&source, uri, &folder, destination.clone(), 0)?;
     }
     Ok(scan)
 }
@@ -316,6 +316,14 @@ fn is_folder_at(uri: &str, path: Option<&Path>, asked: &mut HashMap<String, bool
         .or_insert_with(|| resolved_path(&GioNode::new(uri)).as_deref() == Some(path))
 }
 
+/// 返回与 `normalise_item` / `require_item_uri` 一致的规范化 URI；
+/// `GioNode::uri()` 会保留 `:`、`(`、`+` 等子分隔符字面量（如 Windows SFTP 的 `/C:/`），
+/// 与传输引擎记录在 `result.done` 中的规范化 URI 不一致。
+fn canonical_uri(node: &GioNode) -> String {
+    let uri = node.uri();
+    normalise_item(&uri).unwrap_or(uri)
+}
+
 /// Walks the incoming items and the folders they merge into.
 struct Scanner<'a> {
     scan: &'a mut ConflictScan,
@@ -324,14 +332,22 @@ struct Scanner<'a> {
 
 impl Scanner<'_> {
     /// Plans `source` going into `folder`, at merge `depth`.
-    fn place(&mut self, source: &GioNode, folder: &GioNode, depth: usize) -> Result<(), OpsError> {
+    fn place(
+        &mut self,
+        source: &GioNode,
+        source_uri: String,
+        folder: &GioNode,
+        folder_uri: String,
+        depth: usize,
+    ) -> Result<(), OpsError> {
         let cancel = self.cancel;
         let existing = GioNode::new(&folder.child(&source.name()).uri());
+        let existing_uri = canonical_uri(&existing);
         // OPS-027: a query the user cancelled answers "free", and "no
         // conflicts" starts the copy at once, so it must not count.
         let taken = unless_cancelled(cancel, || existing.exists(Some(cancel)))?;
         if !taken {
-            self.free(source, folder);
+            self.free(source_uri, folder_uri);
             return Ok(());
         }
         // An incoming item that is gone or cannot be read does not stop
@@ -344,7 +360,13 @@ impl Scanner<'_> {
             Ok(incoming) => incoming,
             Err(OpsError::NotFound(_) | OpsError::PermissionDenied(_)) => {
                 let present = facts(&existing, cancel)?;
-                self.conflict(source, folder, &existing, ItemFacts::default(), present);
+                self.conflict(
+                    source_uri,
+                    folder_uri,
+                    existing_uri,
+                    ItemFacts::default(),
+                    present,
+                );
                 return Ok(());
             }
             Err(error) => return Err(error),
@@ -357,48 +379,50 @@ impl Scanner<'_> {
             let mut children = unless_cancelled(cancel, || source.children(Some(cancel)))??;
             children.sort_by_key(|child| child.display_name().to_lowercase());
             for child in children {
-                self.place(&GioNode::new(&child.uri()), &existing, depth + 1)?;
+                let child_node = GioNode::new(&child.uri());
+                let child_uri = canonical_uri(&child_node);
+                self.place(&child_node, child_uri, &existing, existing_uri.clone(), depth + 1)?;
             }
-            self.scan.merged_folders.push(source.uri());
+            self.scan.merged_folders.push(source_uri);
             return Ok(());
         }
         if inside_itself {
-            self.free(source, folder);
+            self.free(source_uri, folder_uri);
             return Ok(());
         }
-        self.conflict(source, folder, &existing, incoming, present);
+        self.conflict(source_uri, folder_uri, existing_uri, incoming, present);
         Ok(())
     }
 
-    /// Plans `source` going into `folder` as a conflict with `existing`,
-    /// the item of its name there, with each side's facts.
+    /// Plans `source_uri` going into `folder_uri` as a conflict with
+    /// `existing_uri`, the item of its name there, with each side's facts.
     fn conflict(
         &mut self,
-        source: &GioNode,
-        folder: &GioNode,
-        existing: &GioNode,
+        source_uri: String,
+        folder_uri: String,
+        existing_uri: String,
         incoming: ItemFacts,
         present: ItemFacts,
     ) {
         let index = self.scan.conflicts.len();
         self.scan.conflicts.push(NameConflict {
-            incoming_uri: source.uri(),
-            existing_uri: existing.uri(),
+            incoming_uri: source_uri.clone(),
+            existing_uri,
             incoming,
             existing: present,
         });
         self.scan.items.push(PlannedItem {
-            uri: source.uri(),
-            destination_folder: folder.uri(),
+            uri: source_uri,
+            destination_folder: folder_uri,
             kind: PlannedKind::Conflict(index),
         });
     }
 
-    /// Plans `source` going into `folder` under its free name.
-    fn free(&mut self, source: &GioNode, folder: &GioNode) {
+    /// Plans `source_uri` going into `folder_uri` under its free name.
+    fn free(&mut self, source_uri: String, folder_uri: String) {
         self.scan.items.push(PlannedItem {
-            uri: source.uri(),
-            destination_folder: folder.uri(),
+            uri: source_uri,
+            destination_folder: folder_uri,
             kind: PlannedKind::Free,
         });
     }
