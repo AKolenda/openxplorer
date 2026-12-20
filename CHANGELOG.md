@@ -1,3 +1,31 @@
+# 2.1.7 — 2026-12-20
+
+When you copy a folder with many small files to or from an SMB share, OpenXplorer now adjusts how many files it copies at once. Ctrl+C also prepares the selected paths in the background so Paste can get started sooner.
+
+Eligible SMB copies start with two files at a time and adjust between one and four as the transfer progresses. Large files still copy one at a time. OpenXplorer also uses less memory when listing large folders for a copy.
+
+Ctrl+C prepares up to 1,024 paths totaling at most 256 KiB. It reads no file contents. Larger selections use the usual paste process, and OpenXplorer always checks for name conflicts when you paste.
+
+## What's Changed
+* [Adapt small-file SMB copies and prepare clipboard selections on Copy](https://github.com/AKolenda/openxplorer/pull/617)
+
+## Packages
+Choose a package from the release assets below. Availability varies by distribution.
+
+| Package | For |
+| --- | --- |
+| `openxplorer_2.1.7_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.1.7-1.fc*.x86_64.rpm` | Fedora |
+| `openxplorer-2.1.7-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.1.7-1-x86_64.pkg.tar.zst` | Arch Linux |
+| `io.winspace.Development.flatpak` | Any distribution with Flatpak |
+| `OpenXplorer-2.1.7-x86_64.AppImage` | x86-64 distributions as new as Ubuntu 24.04 or Debian 13 |
+| `OpenXplorer-2.1.7-x86_64.AppImage.zsync` | Delta updates for compatible AppImage managers |
+| `openxplorer-2.1.7-source.zip` | Corresponding source (AGPL-3.0-only) |
+| `SHA256SUMS` | Checksums of the published packages and source archive |
+
+**[Full changelog](https://github.com/AKolenda/openxplorer/compare/v2.1.6...v2.1.7)**
+
 # 2.1.6 — 2026-12-20
 
 OpenXplorer starts reading a folder when you pause over it, so the first items can appear sooner when you open it. Folder copies reuse file sizes and types from directory listings to reduce repeated lookups. The Details and Preview panes can now show pictures directly from SMB shares when network thumbnails are enabled.
