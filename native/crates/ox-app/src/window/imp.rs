@@ -191,6 +191,7 @@ pub(crate) struct BrowserWindow {
     /// The modifiers held at the last key press or click in a folder view,
     /// which decide how an activated folder opens (TAB-026).
     pub(super) view_modifiers: Cell<Option<gtk::gdk::ModifierType>>,
+    pub(super) folder_hover: RefCell<Option<super::folder_preload::Hover>>,
     /// The details pane beside the folder pane.
     #[template_child]
     pub(super) details_pane: TemplateChild<DetailsPane>,
@@ -527,6 +528,7 @@ impl ObjectImpl for BrowserWindow {
         self.obj().disconnect_external_handlers();
         self.obj().close_network();
         // Dropping the tabs cancels their listings and folder watches.
+        self.folder_hover.take();
         self.session.take();
     }
 }

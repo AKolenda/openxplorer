@@ -206,6 +206,13 @@ impl Node for GioNode {
         self.list_children(cancel)
     }
 
+    fn planning_children(
+        &self,
+        cancel: &Cancellation,
+    ) -> Result<Vec<crate::transfer::ListedChild>, TransferError> {
+        self.list_for_planning(cancel)
+    }
+
     fn create_directory(&self, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
         check_cancelled(cancel)?;
         // XFER-002: `make_directory` is exclusive and fails on a taken name.

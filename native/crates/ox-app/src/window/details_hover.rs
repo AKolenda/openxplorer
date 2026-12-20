@@ -44,14 +44,12 @@ impl BrowserWindow {
             return;
         }
         let pane = self.details_pane();
-        if !pane.options().follow_hover {
-            return;
-        }
         let pane_model = self.folder_pane();
         let item = point
             .and_then(|(x, y)| pane_model.owners().position_at(view, x, y))
             .and_then(|position| pane_model.model().item(position));
-        if pane.set_hovered(item) {
+        self.hover_folder(item.as_ref().map(crate::folder_view::item::FileItem::entry));
+        if pane.options().follow_hover && pane.set_hovered(item) {
             self.update_details_pane();
         }
     }

@@ -240,7 +240,7 @@ impl Incoming<'_> {
             if !self.writes(source.as_ref(), cancel) {
                 continue;
             }
-            let tree = tree_size(source.as_ref(), cancel, 0, on_folder)?;
+            let tree = tree_size(source.as_ref(), None, cancel, 0, on_folder)?;
             needed = needed.saturating_add(tree.bytes);
             files = files.saturating_add(tree.files);
         }
@@ -310,7 +310,7 @@ pub(crate) fn written_totals(
         cancel.check()?;
         return Ok(TreeTotals::default());
     }
-    tree_size(source, cancel, 0, &mut || {})
+    tree_size(source, None, cancel, 0, &mut || {})
 }
 
 /// What the free-space check found.
@@ -388,29 +388,38 @@ impl TreeTotals {
 /// followed. `on_folder` is called before each folder is listed.
 fn tree_size(
     node: &dyn Node,
+    listed: Option<(NodeKind, u64)>,
     cancel: &Cancellation,
     depth: usize,
     on_folder: &mut dyn FnMut(),
 ) -> Result<TreeTotals, TransferError> {
     cancel.check()?;
-    let Ok(info) = node.info(Some(cancel)) else {
+    let Some((kind, size)) =
+        listed.or_else(|| node.info(Some(cancel)).ok().map(|info| (info.kind, info.size)))
+    else {
+        cancel.check()?;
         return Ok(TreeTotals::default());
     };
-    match info.kind {
+    match kind {
         NodeKind::File => Ok(TreeTotals {
-            bytes: info.size,
+            bytes: size,
             files: 1,
         }),
         NodeKind::Directory if depth < MAX_DEPTH => {
             on_folder();
-            let Ok(children) = node.children(Some(cancel)) else {
+            let Ok(children) = node.planning_children(cancel) else {
+                cancel.check()?;
                 return Ok(TreeTotals::default());
             };
             let mut total = TreeTotals::default();
             for child in children {
-                let tree = tree_size(child.as_ref(), cancel, depth + 1, on_folder)?;
-                total.bytes = total.bytes.saturating_add(tree.bytes);
-                total.files = total.files.saturating_add(tree.files);
+                total = total.plus(tree_size(
+                    child.node.as_ref(),
+                    child.facts,
+                    cancel,
+                    depth + 1,
+                    on_folder,
+                )?);
             }
             Ok(total)
         }

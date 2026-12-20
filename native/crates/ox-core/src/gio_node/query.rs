@@ -8,7 +8,9 @@ use std::time::{Duration, SystemTime};
 use gio::prelude::*;
 
 use super::{byte_count, gio_cancellable, GioNode};
-use crate::transfer::{check_cancelled, Cancellation, ItemIdentity, Node, NodeInfo, NodeKind, TransferError};
+use crate::transfer::{
+    check_cancelled, Cancellation, ItemIdentity, ListedChild, Node, NodeInfo, NodeKind, TransferError,
+};
 
 /// The attributes [`GioNode::query_info`] reads.
 const INFO_ATTRIBUTES: &str =
@@ -64,17 +66,46 @@ impl GioNode {
         &self,
         cancel: Option<&Cancellation>,
     ) -> Result<Vec<Box<dyn Node>>, TransferError> {
-        if self.query_info(cancel)?.kind != NodeKind::Directory {
-            return Err(TransferError::failed(crate::i18n::gettext(
-                "Only real folders can be enumerated during a transfer.",
-            )));
-        }
+        self.require_directory(cancel)?;
         let files = enumerate_files(&self.file, cancel)?;
         let children = files
             .into_iter()
             .map(|file| Box::new(Self::from_file(file)) as Box<dyn Node>)
             .collect();
         Ok(children)
+    }
+
+    fn require_directory(&self, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
+        if self.query_info(cancel)?.kind != NodeKind::Directory {
+            return Err(TransferError::failed(crate::i18n::gettext(
+                "Only real folders can be enumerated during a transfer.",
+            )));
+        }
+        Ok(())
+    }
+
+    /// SMB directory listings already carry file sizes and kinds. Keep
+    /// only those facts, and only for this pass over the source tree.
+    pub(super) fn list_for_planning(&self, cancel: &Cancellation) -> Result<Vec<ListedChild>, TransferError> {
+        self.require_directory(Some(cancel))?;
+        let entries = enumerate(
+            &self.file,
+            "standard::name,standard::type,standard::size",
+            Some(cancel),
+        )?;
+        Ok(entries
+            .into_iter()
+            .map(|(file, info)| {
+                let known = info.has_attribute("standard::type")
+                    && info.file_type() != gio::FileType::Unknown
+                    && info.has_attribute("standard::size")
+                    && info.size() >= 0;
+                ListedChild {
+                    node: Box::new(Self::from_file(file)),
+                    facts: known.then(|| (node_kind(info.file_type()), byte_count(info.size()))),
+                }
+            })
+            .collect())
     }
 }
 
