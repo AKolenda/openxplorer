@@ -429,6 +429,17 @@ pub struct Preferences {
     /// (ARC-026). Stored only when the window is chosen.
     #[serde(skip_serializing_if = "ZipOpening::is_folder")]
     pub zip_opening: ZipOpening,
+    /// Compress to › ZIP file and 7z file ask for an optional password,
+    /// and the Create archive dialog offers one for ZIP and 7z: the ZIP
+    /// is encrypted with `WinZip` AES-256, the 7z with 7-Zip's AES-256.
+    /// Windows 11 File Explorer has no such option. Saved only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub ask_archive_password: bool,
+    /// Compress to opens the Create archive dialog at once, which offers
+    /// ZIP, 7z and TAR, instead of Windows 11's submenu of ZIP File, 7z
+    /// File, TAR File and Additional options. Saved only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub compress_to_opens_dialog: bool,
     /// The details pane's own options; saved only once changed, so the
     /// settings of a new installation stay as the Python app writes them.
     #[serde(skip_serializing_if = "DetailsPaneOptions::is_default")]
@@ -1166,6 +1177,8 @@ impl Default for Preferences {
             external_folders_in_new_window: false,
             browse_archives: true,
             zip_opening: ZipOpening::Folder,
+            ask_archive_password: true,
+            compress_to_opens_dialog: true,
             details_pane_options: DetailsPaneOptions::default(),
             view_options: ViewOptions::default(),
             full_path_in_title: false,
@@ -1636,6 +1649,11 @@ impl Preferences {
         }
         replace_if_some(&mut self.browse_archives, update.browse_archives);
         replace_if_some(&mut self.zip_opening, update.zip_opening);
+        replace_if_some(&mut self.ask_archive_password, update.ask_archive_password);
+        replace_if_some(
+            &mut self.compress_to_opens_dialog,
+            update.compress_to_opens_dialog,
+        );
         replace_if_some(&mut self.strip_position, update.strip_position);
         replace_if_some(&mut self.column_header_style, update.column_header_style);
         replace_if_some(&mut self.icon_spacing, update.icon_spacing);
@@ -1927,6 +1945,10 @@ pub struct PreferencesUpdate {
     pub browse_archives: Option<bool>,
     /// Open ZIPs in the tab or in their own window.
     pub zip_opening: Option<ZipOpening>,
+    /// Ask for a password when compressing to ZIP or 7z.
+    pub ask_archive_password: Option<bool>,
+    /// Open the Create archive dialog from Compress to, or its submenu.
+    pub compress_to_opens_dialog: Option<bool>,
     /// Replaces the details pane's options.
     pub details_pane_options: Option<DetailsPaneOptions>,
     /// Replaces the folder views' options.
@@ -2264,6 +2286,8 @@ impl PreferencesUpdate {
             external_folders_in_new_window: flag("externalFoldersInNewWindow"),
             browse_archives: flag("browseArchives"),
             zip_opening: text("zipOpening").and_then(ZipOpening::from_key),
+            ask_archive_password: flag("askArchivePassword"),
+            compress_to_opens_dialog: flag("compressToOpensDialog"),
             details_pane_options: values
                 .get("detailsPaneOptions")
                 .and_then(DetailsPaneOptions::from_json),

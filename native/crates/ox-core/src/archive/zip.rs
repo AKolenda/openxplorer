@@ -7,10 +7,12 @@
 //! central directory in order (duplicates included, which general-purpose
 //! ZIP crates merge), the name before and after `zipfile`'s clean-up, and
 //! the raw Unix mode, flags and method. Decompression uses the `flate2`,
-//! `bzip2` and `lzma-rust2` crates.
+//! `bzip2` and `lzma-rust2` crates. Password-protected members are read
+//! with `ZipCrypto` or `WinZip` AES, which Python's `zipfile` lacks.
 //!
 //! | Module | Responsibility |
 //! |---|---|
+//! | `aes` | `WinZip` AES encryption (AE-1 and AE-2): decrypting and encrypting |
 //! | `directory` | Finding and reading the central directory (`_RealGetContents`) |
 //! | `extra` | ZIP64 sizes and Info-ZIP Unicode names (`_decodeExtra`) |
 //! | `member` | One member's metadata (`ZipInfo`) |
@@ -20,6 +22,7 @@
 //! | `records` | The fixed-size ZIP records and their fields |
 //! | `error` | [`ZipFormatError`]: damaged or unsupported archives |
 
+pub(in crate::archive) mod aes;
 mod crypto;
 mod directory;
 mod error;

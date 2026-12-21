@@ -51,8 +51,10 @@ pub enum ArchiveError {
     )]
     DamagedSevenZip,
 
-    /// ARC-016: a 7z archive is encrypted, which the built-in reader
-    /// cannot decrypt.
+    /// ARC-016: a 7z archive encrypts its headers, so not even its names
+    /// can be read without the password, which the built-in reader does
+    /// not ask for there; a 7z whose files alone are encrypted is read
+    /// with the password.
     #[error(
         "{}",
         crate::i18n::gettext(
@@ -282,8 +284,9 @@ pub enum ArchiveError {
     /// The password given does not decrypt an encrypted member.
     #[error("{}", crate::i18n::gettext("The password is incorrect. Try again."))]
     WrongPassword,
-    /// ARC-016: a member is encrypted with AES or the PKWARE strong
-    /// encryption, which the built-in reader cannot decrypt.
+    /// ARC-016: a member is encrypted with the PKWARE strong encryption
+    /// or an AES variant the built-in reader does not know; `WinZip` AES
+    /// itself is decrypted with the password.
     #[error(
         "{}",
         crate::i18n::gettext(
@@ -388,6 +391,12 @@ pub enum ArchiveError {
     /// Compress was given nothing it can put in a ZIP.
     #[error("{}", crate::i18n::gettext("Select files or folders to compress."))]
     NothingToCompress,
+    /// A password was given for a TAR, a format without encryption.
+    #[error(
+        "{}",
+        crate::i18n::gettext("TAR archives can't be password protected. Choose ZIP or 7z instead.")
+    )]
+    PasswordNotSupported,
     /// ARC-023: the selection holds more than 1,000,000 items, or a file
     /// grew past 4 GiB after the compression planned it smaller.
     #[error(

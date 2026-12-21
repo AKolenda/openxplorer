@@ -267,6 +267,7 @@ pub(super) fn file_menu(
     uri: &str,
     is_favorite: bool,
     is_recent: bool,
+    compress_dialog: bool,
     style: MenuStyle,
 ) -> (Vec<MenuEntry>, Vec<MenuItem>) {
     // `label` is a message id ([`message_id`]), translated here.
@@ -287,7 +288,11 @@ pub(super) fn file_menu(
         )
     };
     if is_recent {
-        return recent_file_menu(uri, is_favorite, RecentRowExtras::default(), style);
+        let extras = RecentRowExtras {
+            compress_dialog,
+            ..RecentRowExtras::default()
+        };
+        return recent_file_menu(uri, is_favorite, extras, style);
     }
     let open = target(message_id("Open"), Icon::Open, WindowAction::OpenItemAt).with_shortcut("Enter");
     let location = target(
@@ -351,6 +356,8 @@ pub(super) struct RecentRowExtras {
     pub(super) classic_open_with: Vec<MenuEntry>,
     pub(super) send_to: Option<MenuEntry>,
     pub(super) create_shortcut: Option<MenuEntry>,
+    /// Compress to opens the Create archive dialog at once, not the submenu.
+    pub(super) compress_dialog: bool,
 }
 
 /// The kind of file Home's Recent and Favorites list, chosen with the
@@ -547,7 +554,7 @@ pub(super) fn recent_file_menu(
                 location.into(),
                 remove.into(),
                 favorite.into(),
-                compress_to_item(uri).into(),
+                compress_to_item(uri, extras.compress_dialog).into(),
                 copy_path.into(),
                 properties.into(),
             ]);

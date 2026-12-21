@@ -377,16 +377,20 @@ fn place_blocks(streams: Streams, length: u64) -> Result<Vec<Block>, ArchiveErro
     Ok(blocks)
 }
 
-/// Why the built-in reader cannot decode `block`, if it cannot.
+/// Why the built-in reader cannot decode `block` without more, if it
+/// cannot: a method or dictionary it does not take, or, when all else is
+/// readable, AES encryption, which it decodes with the password.
 fn block_problem(block: &RawBlock) -> Option<BlockProblem> {
-    if block.coders.iter().any(|coder| coder.method == AES) {
-        return Some(BlockProblem::Encrypted);
-    }
     if !is_tree(block) {
         return Some(BlockProblem::Method);
     }
+    let mut is_encrypted = false;
     for coder in &block.coders {
         let method = coder.method.as_slice();
+        if method == AES {
+            is_encrypted = true;
+            continue;
+        }
         let dictionary = if method == LZMA {
             lzma_dictionary(&coder.properties)
         } else if method == LZMA2 {
@@ -404,7 +408,7 @@ fn block_problem(block: &RawBlock) -> Option<BlockProblem> {
             Some(_) => {}
         }
     }
-    None
+    is_encrypted.then_some(BlockProblem::Encrypted)
 }
 
 /// BCJ2, the one coder with more than one input the reader decodes.

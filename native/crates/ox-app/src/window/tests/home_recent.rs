@@ -619,6 +619,7 @@ fn send_to_and_share_with_act_on_a_recent_row() {
         wait_until("the action to follow the row", || enabled(action));
     }
 
+    super::archives::without_archive_passwords(&test);
     test.activate("compress-to-zip", None);
     wait_until("the ZIP beside the file", || {
         fixture.path("Documents/plan.zip").is_file()

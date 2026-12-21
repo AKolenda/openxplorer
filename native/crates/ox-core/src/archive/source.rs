@@ -137,7 +137,7 @@ impl OpenedArchive {
         Ok(match self {
             Self::Zip(archive) => MemberData::Zip(archive.open_member(index, password)?),
             Self::Tar(archive) => MemberData::Tar(archive.open_member(index)?),
-            Self::SevenZip(archive) => MemberData::SevenZip(archive.open_member(index)?),
+            Self::SevenZip(archive) => MemberData::SevenZip(archive.open_member(index, password)?),
             Self::Rar(archive) => MemberData::Rar(archive.open_member(index)?),
             Self::Iso(archive) => MemberData::Iso(archive.open_member(index)?),
         })

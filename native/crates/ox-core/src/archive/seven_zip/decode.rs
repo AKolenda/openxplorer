@@ -59,6 +59,8 @@ enum Message {
 struct Request {
     number: u64,
     block: usize,
+    /// The password an encrypted block is decrypted with.
+    password: Option<String>,
 }
 
 /// The blocks of one archive, decoded on a thread of its own.
@@ -73,6 +75,8 @@ pub(super) struct BlockStream {
     request: u64,
     /// The block being decoded, if any.
     block: Option<usize>,
+    /// The password it is decrypted with.
+    password: Option<String>,
     /// The first file whose data has not been handed out.
     next_file: usize,
 }
@@ -113,6 +117,7 @@ impl BlockStream {
             thread: None,
             request: 0,
             block: None,
+            password: None,
             next_file: 0,
         }
     }
@@ -123,20 +128,24 @@ impl BlockStream {
     }
 
     /// Whether this stream can still hand out file `file` of block
-    /// `block`: it decodes that block and has not passed the file.
-    pub(super) fn can_reach(&self, block: usize, file: usize) -> bool {
-        self.block == Some(block) && self.next_file <= file
+    /// `block`: it decodes that block, with `password`, and has not
+    /// passed the file.
+    pub(super) fn can_reach(&self, block: usize, file: usize, password: Option<&str>) -> bool {
+        self.block == Some(block) && self.next_file <= file && self.password.as_deref() == password
     }
 
     /// Starts decoding block `block` from its start, for file `file`,
-    /// dropping the block decoded before.
-    pub(super) fn start(&mut self, block: usize, file: usize) {
+    /// dropping the block decoded before; an encrypted block is decrypted
+    /// with `password`.
+    pub(super) fn start(&mut self, block: usize, file: usize, password: Option<String>) {
         self.request += 1;
         self.block = Some(block);
+        self.password.clone_from(&password);
         self.next_file = 0;
         let request = Request {
             number: self.request,
             block,
+            password,
         };
         let request = match &self.thread {
             Some(thread) => {
@@ -199,6 +208,7 @@ impl BlockStream {
             // a cancellation: the next block asked for starts a new one.
             self.thread = None;
             self.block = None;
+            self.password = None;
         }
         received
     }
@@ -229,12 +239,10 @@ pub(super) struct MemberChunks<'a> {
 }
 
 impl MemberChunks<'_> {
-    /// Reads the next bytes into `buffer`; 0 at the file's end.
-    pub(super) fn read(&mut self, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
-        while self.offset >= self.pending.len() {
-            if self.is_finished {
-                return Ok(0);
-            }
+    /// Waits for the file's first bytes, or its end, without handing them
+    /// out: a block that cannot be decoded fails here.
+    pub(super) fn prime(&mut self) -> Result<(), ArchiveError> {
+        while self.offset >= self.pending.len() && !self.is_finished {
             match self.stream.receive()? {
                 Message::Data(data) => {
                     self.pending = data;
@@ -244,6 +252,15 @@ impl MemberChunks<'_> {
                 Message::Failed(error) => return Err(error),
                 Message::Start(_) => return Err(ArchiveError::DamagedSevenZip),
             }
+        }
+        Ok(())
+    }
+
+    /// Reads the next bytes into `buffer`; 0 at the file's end.
+    pub(super) fn read(&mut self, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+        self.prime()?;
+        if self.offset >= self.pending.len() {
+            return Ok(0);
         }
         let count = buffer.len().min(self.pending.len() - self.offset);
         buffer[..count].copy_from_slice(&self.pending[self.offset..self.offset + count]);
@@ -323,7 +340,7 @@ impl Decoding {
                     opened = Some(self.open(opener, uri, parsed)?);
                 }
                 let (source, archive) = opened.as_mut().ok_or(ArchiveError::DamagedSevenZip)?;
-                self.decode(source, archive, request.number, request.block)
+                self.decode(source, archive, &request)
             }));
             let failure = match result {
                 Ok(Ok(())) => continue,
@@ -370,14 +387,21 @@ impl Decoding {
         Ok((source, archive))
     }
 
-    /// Decodes block `block` for request `request`, sending each file.
+    /// Decodes the block `request` asks for, sending each file.
     fn decode(
         &self,
         source: &mut Box<dyn ArchiveStream>,
         archive: &Archive,
-        request: u64,
-        block: usize,
+        request: &Request,
     ) -> Result<(), ArchiveError> {
+        let (block, request, password) = (
+            request.block,
+            request.number,
+            request
+                .password
+                .as_deref()
+                .map_or_else(Password::empty, Password::new),
+        );
         let first = *archive
             .stream_map
             .block_first_file_index
@@ -385,7 +409,6 @@ impl Decoding {
             .ok_or(ArchiveError::DamagedSevenZip)?;
         let mut next = first;
         let mut ended: Option<Decoded> = None;
-        let password = Password::empty();
         let decoder = BlockDecoder::new(1, block, archive, &password, source);
         let outcome = decoder.for_each_entries(&mut |_entry, reader| {
             let file = next;
@@ -527,7 +550,10 @@ fn crate_error(error: &sevenz_rust2::Error) -> ArchiveError {
     match error {
         Error::MaxMemLimited { .. } => ArchiveError::DecoderMemoryLimit,
         Error::UnsupportedCompressionMethod(_) | Error::Unsupported(_) => ArchiveError::SevenZipMethod,
-        Error::PasswordRequired | Error::MaybeBadPassword(_) => ArchiveError::SevenZipEncryption,
+        // Only an encrypted block is decoded with a password: one the
+        // crate finds missing or wrong is the user's to type again.
+        Error::PasswordRequired => ArchiveError::PasswordRequired,
+        Error::MaybeBadPassword(_) => ArchiveError::WrongPassword,
         _ => ArchiveError::DamagedSevenZip,
     }
 }

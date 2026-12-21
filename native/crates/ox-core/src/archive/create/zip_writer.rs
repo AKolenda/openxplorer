@@ -12,13 +12,20 @@
 //! data descriptor, a size or offset past 4 GiB goes into the central
 //! directory's ZIP64 extra field, and an archive with 65,535 entries or
 //! more, or a directory past 4 GiB, ends with the ZIP64 end records.
+//!
+//! With a password, every file is encrypted with `WinZip` AES (AE-2,
+//! AES-256), as 7-Zip writes a password-protected ZIP: method 99, the AES
+//! extra field in both headers, flag bit 0, and no CRC-32. Folders hold no
+//! data and stay unencrypted. Names, sizes and times are never encrypted
+//! in a ZIP, so anyone can still list it.
 
 use std::io::{self, Read, Write};
 
 use flate2::write::DeflateEncoder;
 use flate2::Compression;
 
-use crate::archive::ArchiveError;
+use crate::archive::zip::aes::{AesMethod, Encrypting, AES_METHOD, AES_VERSION_NEEDED};
+use crate::archive::{ArchiveError, ArchivePassword};
 use crate::transfer::Cancellation;
 
 /// `PK\x03\x04`: a local file header.
@@ -50,6 +57,8 @@ const VERSION_MADE_BY: u16 = (3 << 8) | 0x14;
 const FILE_FLAGS: u16 = 0x0808;
 /// Bit 11 only: a folder has no data and so no descriptor.
 const FOLDER_FLAGS: u16 = 0x0800;
+/// Bit 0: the member is encrypted.
+const ENCRYPTED_FLAG: u16 = 0x0001;
 /// Compression method 0: stored.
 const STORED: u16 = 0;
 /// Compression method 8: deflated.
@@ -118,6 +127,8 @@ struct CentralRecord {
     size: u64,
     external_attributes: u32,
     local_header_offset: u64,
+    /// The AES extra field of an encrypted file.
+    aes: Option<AesMethod>,
 }
 
 /// The general purpose flags a copied member keeps: bits 1 and 2, which
@@ -159,6 +170,8 @@ pub(in crate::archive) struct ZipWriter<W: Write> {
     /// Sizes and offsets from this value on are written as ZIP64 values:
     /// `0xFFFF_FFFF`, the largest 32-bit field being the ZIP64 marker.
     zip64_threshold: u64,
+    /// Encrypts every file with `WinZip` AES when set.
+    password: Option<ArchivePassword>,
 }
 
 impl<W: Write> ZipWriter<W> {
@@ -172,7 +185,15 @@ impl<W: Write> ZipWriter<W> {
             central: Vec::new(),
             level: Compression::default(),
             zip64_threshold: u64::from(MARKER_32),
+            password: None,
         }
+    }
+
+    /// The same writer, encrypting every file with `WinZip` AES-256 under
+    /// `password`.
+    pub(in crate::archive) fn with_password(mut self, password: ArchivePassword) -> Self {
+        self.password = Some(password);
+        self
     }
 
     /// The same writer, writing ZIP64 values from `threshold` bytes on,
@@ -217,6 +238,7 @@ impl<W: Write> ZipWriter<W> {
             size: 0,
             external_attributes: FOLDER_ATTRIBUTES,
             local_header_offset: self.output.written,
+            aes: None,
         };
         self.write_local_header(&record, false)?;
         self.central.push(record);
@@ -242,25 +264,47 @@ impl<W: Write> ZipWriter<W> {
         cancel: &Cancellation,
         progress: &mut dyn FnMut(u64),
     ) -> Result<(), ArchiveError> {
+        let aes = self.password.is_some().then(|| AesMethod::written(DEFLATED));
         let mut record = CentralRecord {
             name: name.to_owned(),
             version_made_by: VERSION_MADE_BY,
-            version_needed: VERSION_NEEDED,
-            flags: FILE_FLAGS,
-            method: DEFLATED,
+            version_needed: if aes.is_some() {
+                AES_VERSION_NEEDED
+            } else {
+                VERSION_NEEDED
+            },
+            flags: if aes.is_some() {
+                FILE_FLAGS | ENCRYPTED_FLAG
+            } else {
+                FILE_FLAGS
+            },
+            method: if aes.is_some() { AES_METHOD } else { DEFLATED },
             modified,
             crc: 0,
             compressed_size: 0,
             size: 0,
             external_attributes: FILE_ATTRIBUTES,
             local_header_offset: self.output.written,
+            aes,
         };
-        // Deflate can make incompressible data a little larger.
-        let is_zip64 = self.needs_zip64(expected_size.saturating_add(expected_size / 64 + 1024));
+        // Deflate can make incompressible data a little larger, and AES
+        // adds its salt, verifier and code.
+        let overhead = aes.map_or(0, AesMethod::overhead);
+        let is_zip64 = self.needs_zip64(expected_size.saturating_add(expected_size / 64 + 1024 + overhead));
         self.write_local_header(&record, is_zip64)?;
         let data_start = self.output.written;
-        let deflated = self.deflate(content, cancel, progress)?;
-        record.crc = deflated.crc;
+        let level = self.level;
+        let deflated = match (&self.password, aes) {
+            (Some(password), Some(aes)) => {
+                let encrypting = Encrypting::start(&mut self.output, password.bytes(), aes)?;
+                let (deflated, encrypting) = deflate_into(encrypting, level, content, cancel, progress)?;
+                encrypting.finish()?;
+                deflated
+            }
+            _ => deflate_into(&mut self.output, level, content, cancel, progress)?.0,
+        };
+        // AE-2 records no CRC-32: the authentication code checks the data.
+        record.crc = if aes.is_some() { 0 } else { deflated.crc };
         record.size = deflated.size;
         record.compressed_size = self.output.written - data_start;
         let grew_past_4_gib = self.needs_zip64(record.size) || self.needs_zip64(record.compressed_size);
@@ -305,6 +349,7 @@ impl<W: Write> ZipWriter<W> {
             size: raw.size,
             external_attributes: raw.external_attributes,
             local_header_offset: self.output.written,
+            aes: None,
         };
         self.write_raw_local_header(&record)?;
         let mut buffer = vec![0u8; CHUNK_BYTES];
@@ -451,36 +496,6 @@ impl<W: Write> ZipWriter<W> {
         }
     }
 
-    /// Deflates `content` into the output, returning its CRC and size.
-    fn deflate(
-        &mut self,
-        content: &mut dyn Read,
-        cancel: &Cancellation,
-        progress: &mut dyn FnMut(u64),
-    ) -> Result<Deflated, ArchiveError> {
-        let mut encoder = DeflateEncoder::new(&mut self.output, self.level);
-        let mut hasher = crc32fast::Hasher::new();
-        let mut buffer = vec![0u8; CHUNK_BYTES];
-        let mut size = 0u64;
-        loop {
-            cancel.check()?;
-            let count = read_some(content, &mut buffer)?;
-            if count == 0 {
-                break;
-            }
-            let chunk = &buffer[..count];
-            hasher.update(chunk);
-            encoder.write_all(chunk)?;
-            size += count as u64;
-            progress(size);
-        }
-        encoder.finish()?;
-        Ok(Deflated {
-            crc: hasher.finalize(),
-            size,
-        })
-    }
-
     /// Writes the local header; `is_zip64` announces 8-byte sizes in the
     /// data descriptor with a ZIP64 extra field whose sizes, like the
     /// header's, follow in the descriptor.
@@ -503,17 +518,24 @@ impl<W: Write> ZipWriter<W> {
         // With a data descriptor, the CRC and sizes here stay 0; ZIP64
         // marks the sizes as found in its field.
         let size_field = if is_zip64 { MARKER_32 } else { 0 };
+        let aes_extra = record.aes.map(AesMethod::extra_field);
+        // The AES field is 11 bytes.
+        let aes_length = aes_extra.map_or(0, |field| u16::try_from(field.len()).unwrap_or(u16::MAX));
+        let extra_length = if is_zip64 { 20 } else { 0 } + aes_length;
         push_u32(&mut header, 0);
         push_u32(&mut header, size_field);
         push_u32(&mut header, size_field);
         push_u16(&mut header, name_length);
-        push_u16(&mut header, if is_zip64 { 20 } else { 0 });
+        push_u16(&mut header, extra_length);
         header.extend_from_slice(record.name.as_bytes());
         if is_zip64 {
             push_u16(&mut header, ZIP64_EXTRA_ID);
             push_u16(&mut header, 16);
             push_u64(&mut header, 0);
             push_u64(&mut header, 0);
+        }
+        if let Some(field) = aes_extra {
+            header.extend_from_slice(&field);
         }
         self.output.write_all(&header)?;
         Ok(())
@@ -546,18 +568,22 @@ impl<W: Write> ZipWriter<W> {
                 push_u64(&mut extra, value);
             }
         }
-        let mut zip64_extra = Vec::with_capacity(4 + extra.len());
+        let mut extra_fields = Vec::with_capacity(4 + extra.len());
         if !extra.is_empty() {
-            push_u16(&mut zip64_extra, ZIP64_EXTRA_ID);
-            push_u16(&mut zip64_extra, u16::try_from(extra.len()).unwrap_or(24));
-            zip64_extra.extend_from_slice(&extra);
+            push_u16(&mut extra_fields, ZIP64_EXTRA_ID);
+            push_u16(&mut extra_fields, u16::try_from(extra.len()).unwrap_or(24));
+            extra_fields.extend_from_slice(&extra);
         }
-        let version_needed = if zip64_extra.is_empty() {
-            record.version_needed
-        } else {
+        let has_zip64 = !extra_fields.is_empty();
+        if let Some(aes) = record.aes {
+            extra_fields.extend_from_slice(&aes.extra_field());
+        }
+        let version_needed = if has_zip64 {
             record.version_needed.max(ZIP64_VERSION_NEEDED)
+        } else {
+            record.version_needed
         };
-        let mut header = Vec::with_capacity(46 + record.name.len() + zip64_extra.len());
+        let mut header = Vec::with_capacity(46 + record.name.len() + extra_fields.len());
         push_u32(&mut header, CENTRAL_HEADER_SIGNATURE);
         push_u16(&mut header, record.version_made_by);
         push_u16(&mut header, version_needed);
@@ -569,7 +595,7 @@ impl<W: Write> ZipWriter<W> {
         push_u32(&mut header, self.field_32(record.compressed_size));
         push_u32(&mut header, self.field_32(record.size));
         push_u16(&mut header, name_length);
-        push_u16(&mut header, u16::try_from(zip64_extra.len()).unwrap_or(28));
+        push_u16(&mut header, u16::try_from(extra_fields.len()).unwrap_or(39));
         // No comment, disk 0, no internal attributes.
         push_u16(&mut header, 0);
         push_u16(&mut header, 0);
@@ -577,10 +603,45 @@ impl<W: Write> ZipWriter<W> {
         push_u32(&mut header, record.external_attributes);
         push_u32(&mut header, self.field_32(record.local_header_offset));
         header.extend_from_slice(record.name.as_bytes());
-        header.extend_from_slice(&zip64_extra);
+        header.extend_from_slice(&extra_fields);
         self.output.write_all(&header)?;
         Ok(())
     }
+}
+
+/// Deflates `content` at `level` into `sink`, returning its CRC and size
+/// and the sink, so an encrypting sink can be finished.
+fn deflate_into<S: Write>(
+    sink: S,
+    level: Compression,
+    content: &mut dyn Read,
+    cancel: &Cancellation,
+    progress: &mut dyn FnMut(u64),
+) -> Result<(Deflated, S), ArchiveError> {
+    let mut encoder = DeflateEncoder::new(sink, level);
+    let mut hasher = crc32fast::Hasher::new();
+    let mut buffer = vec![0u8; CHUNK_BYTES];
+    let mut size = 0u64;
+    loop {
+        cancel.check()?;
+        let count = read_some(content, &mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        let chunk = &buffer[..count];
+        hasher.update(chunk);
+        encoder.write_all(chunk)?;
+        size += count as u64;
+        progress(size);
+    }
+    let sink = encoder.finish()?;
+    Ok((
+        Deflated {
+            crc: hasher.finalize(),
+            size,
+        },
+        sink,
+    ))
 }
 
 /// A deflated file's CRC-32 and uncompressed size.

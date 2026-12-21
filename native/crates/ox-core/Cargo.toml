@@ -71,6 +71,12 @@ bzip2.workspace = true
 lzma-rust2.workspace = true
 sevenz-rust2.workspace = true
 crc32fast.workspace = true
+# WinZip AES (AE-2) for password-protected ZIPs; see the workspace manifest.
+aes.workspace = true
+ctr.workspace = true
+hmac.workspace = true
+pbkdf2.workspace = true
+sha1.workspace = true
 # Full copy verification: the digest of what was written and read back.
 blake3.workspace = true
 # Bulk rename's find and replace and the file organizer's name patterns; see

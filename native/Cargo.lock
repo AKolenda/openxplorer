@@ -2508,17 +2508,21 @@ dependencies = [
 name = "ox-core"
 version = "2.1.7"
 dependencies = [
+ "aes 0.9.4",
  "binrw",
  "blake3",
  "bzip2",
  "crc32fast",
+ "ctr",
  "flate2",
  "futures-channel",
  "futures-util",
  "gio",
  "glib",
+ "hmac 0.13.0",
  "lzma-rust2 0.26.1",
  "oo7",
+ "pbkdf2 0.13.0",
  "percent-encoding",
  "regex",
  "rusqlite",
@@ -2527,6 +2531,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sevenz-rust2",
+ "sha1",
  "smb",
  "soup3",
  "tempfile",
@@ -3508,10 +3513,14 @@ version = "0.20.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29225600349ef74beda5a9fffb36ac660a24613c0bde9315d0c49be1d51e9c24"
 dependencies = [
+ "aes 0.8.4",
  "bzip2",
+ "cbc 0.1.2",
  "crc32fast",
+ "getrandom 0.4.3",
  "js-sys",
  "lzma-rust2 0.16.5",
+ "sha2 0.10.9",
  "wasm-bindgen",
 ]
 

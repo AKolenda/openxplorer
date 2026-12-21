@@ -7,10 +7,14 @@
 //! member starts (the overlapping-members ZIP bomb). The data is then
 //! decompressed, never yielding more than the member's declared size, and
 //! its CRC-32 is checked when the member ends: a corrupt member fails
-//! instead of passing damaged bytes on.
+//! instead of passing damaged bytes on. A `WinZip` AES member's
+//! authentication code is checked too; an AE-2 member, which records no
+//! CRC-32, has only that check.
 
 use std::io::{self, Read, Seek, SeekFrom};
+use std::sync::Arc;
 
+use super::aes::{self, Authentication};
 use super::crypto::{self, Decrypting};
 use super::error::ZipFormatError;
 use super::member::{CompressionMethod, Encryption, ZipMember};
@@ -34,10 +38,15 @@ pub(crate) struct MemberReader<'a> {
     /// Decompressed bytes the member may still yield.
     remaining: u64,
     checksum: crc32fast::Hasher,
-    expected_checksum: u32,
+    /// The CRC-32 the data must have; `None` for an AE-2 member, which
+    /// records none.
+    expected_checksum: Option<u32>,
     finished: bool,
-    /// The data was decrypted: damaged data then means a wrong password.
+    /// The data was decrypted with `ZipCrypto`: damaged data then means a
+    /// wrong password.
     decrypted: bool,
+    /// The verdict of an AES member's authentication code.
+    authentication: Option<Arc<Authentication>>,
     cancel: Cancellation,
 }
 
@@ -54,9 +63,9 @@ impl<'a> MemberReader<'a> {
     /// method `zipfile` does not support, or an encrypted member; the
     /// source's read error or [`ArchiveError::Cancelled`]. An encrypted
     /// member without `password` is [`ArchiveError::PasswordRequired`],
-    /// one whose header the password does not decrypt is
-    /// [`ArchiveError::WrongPassword`], and AES or strong encryption is
-    /// [`ArchiveError::UnsupportedEncryption`].
+    /// one whose header or AES verifier the password does not match is
+    /// [`ArchiveError::WrongPassword`], and strong encryption or an
+    /// unknown AES variant is [`ArchiveError::UnsupportedEncryption`].
     pub(super) fn open<S: Read + Seek>(
         source: &'a mut S,
         member: &ZipMember,
@@ -80,7 +89,7 @@ impl<'a> MemberReader<'a> {
         if encryption == Encryption::Unsupported {
             return Err(ArchiveError::UnsupportedEncryption);
         }
-        if encryption == Encryption::Traditional && password.is_none() {
+        if matches!(encryption, Encryption::Traditional | Encryption::Aes) && password.is_none() {
             return Err(ArchiveError::PasswordRequired);
         }
         source.seek(SeekFrom::Start(header_position))?;
@@ -94,34 +103,54 @@ impl<'a> MemberReader<'a> {
         check_flags(member)?;
         check_local_name(member, &raw_name, header.flags)?;
         check_no_overlap(member, &header)?;
-        let decompressed = match password.filter(|_| encryption == Encryption::Traditional) {
-            Some(password) => {
-                let mut encryption_header = [0u8; crypto::HEADER_LENGTH];
-                read_encryption_header(source, &mut encryption_header)?;
-                let keys = crypto::open_header(
-                    password.bytes(),
-                    &mut encryption_header,
-                    member.encryption_check_byte(),
-                )
-                .ok_or(ArchiveError::WrongPassword)?;
-                // The member's compressed size counts the header.
-                let data = source.take(
-                    member
-                        .compressed_size
-                        .saturating_sub(crypto::HEADER_LENGTH as u64),
-                );
-                decompressor(member, Decrypting::new(data, keys))?
-            }
-            None => decompressor(member, source.take(member.compressed_size))?,
+        let mut authentication = None;
+        let decompressed =
+            match (password, member.method) {
+                (Some(password), CompressionMethod::Aes(method)) => {
+                    let stored = source.take(member.compressed_size);
+                    let opened = aes::open(stored, password.bytes(), method, member.compressed_size)
+                        .map_err(|error| match error.kind() {
+                            io::ErrorKind::UnexpectedEof => {
+                                ArchiveError::from(ZipFormatError::TruncatedHeader)
+                            }
+                            _ => ArchiveError::from(error),
+                        })?;
+                    let (plain, verdict) = opened.ok_or(ArchiveError::WrongPassword)?;
+                    authentication = Some(verdict);
+                    decompressor(member, CompressionMethod::from_number(method.method), plain)?
+                }
+                (Some(password), _) if encryption == Encryption::Traditional => {
+                    let mut encryption_header = [0u8; crypto::HEADER_LENGTH];
+                    read_encryption_header(source, &mut encryption_header)?;
+                    let keys = crypto::open_header(
+                        password.bytes(),
+                        &mut encryption_header,
+                        member.encryption_check_byte(),
+                    )
+                    .ok_or(ArchiveError::WrongPassword)?;
+                    // The member's compressed size counts the header.
+                    let data = source.take(
+                        member
+                            .compressed_size
+                            .saturating_sub(crypto::HEADER_LENGTH as u64),
+                    );
+                    decompressor(member, member.method, Decrypting::new(data, keys))?
+                }
+                _ => decompressor(member, member.method, source.take(member.compressed_size))?,
+            };
+        let records_crc = match member.method {
+            CompressionMethod::Aes(method) => method.records_crc(),
+            _ => true,
         };
         Ok(Self {
             decompressed,
             name: member.name.clone(),
             remaining: member.size,
             checksum: crc32fast::Hasher::new(),
-            expected_checksum: member.crc32,
+            expected_checksum: records_crc.then_some(member.crc32),
             finished: false,
             decrypted: encryption == Encryption::Traditional,
+            authentication,
             cancel: cancel.clone(),
         })
     }
@@ -157,11 +186,27 @@ impl<'a> MemberReader<'a> {
         Ok(count)
     }
 
-    /// Ends the member and checks what it yielded against its CRC-32.
+    /// Ends the member and checks what it yielded against its CRC-32 and,
+    /// for an AES member, its authentication code.
     fn finish(&mut self) -> Result<(), ArchiveError> {
         self.finished = true;
+        if let Some(authentication) = self.authentication.clone() {
+            // An empty file is never read, and a decompressor may stop
+            // before the last byte: reading on reaches the code, and a
+            // well-formed member yields nothing more.
+            if !authentication.is_authentic() {
+                let mut rest = [0u8; 1];
+                let more = self
+                    .decompressed
+                    .read(&mut rest)
+                    .map_err(|error| self.read_failure(error))?;
+                if more != 0 || !authentication.is_authentic() {
+                    return Err(ZipFormatError::BadCrc(self.name.clone()).into());
+                }
+            }
+        }
         let checksum = std::mem::take(&mut self.checksum).finalize();
-        if checksum == self.expected_checksum {
+        if self.expected_checksum.is_none_or(|expected| checksum == expected) {
             Ok(())
         } else if self.decrypted {
             // One wrong password in 256 passes the header's check byte.
@@ -283,19 +328,22 @@ fn check_no_overlap(member: &ZipMember, header: &LocalHeader) -> Result<(), ZipF
     Ok(())
 }
 
-/// The decompressor for `member`'s method over its compressed bytes.
+/// The decompressor for `method`, `member`'s method or, under AES, the
+/// one its data is compressed with, over its compressed bytes.
 fn decompressor<'a, R: Read + 'a>(
     member: &ZipMember,
+    method: CompressionMethod,
     compressed: R,
 ) -> Result<Box<dyn Read + 'a>, ArchiveError> {
-    match member.method {
+    match method {
         CompressionMethod::Stored => Ok(Box::new(compressed)),
         CompressionMethod::Deflated => Ok(Box::new(flate2::read::DeflateDecoder::new(compressed))),
         CompressionMethod::Bzip2 => Ok(Box::new(bzip2::read::BzDecoder::new(compressed))),
         CompressionMethod::Lzma => lzma_decompressor(member, compressed),
-        CompressionMethod::Other(_) | CompressionMethod::SevenZip(_) | CompressionMethod::Rar => {
-            Err(ZipFormatError::UnsupportedMethod.into())
-        }
+        CompressionMethod::Other(_)
+        | CompressionMethod::SevenZip(_)
+        | CompressionMethod::Rar
+        | CompressionMethod::Aes(_) => Err(ZipFormatError::UnsupportedMethod.into()),
     }
 }
 

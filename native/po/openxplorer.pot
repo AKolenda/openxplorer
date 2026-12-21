@@ -3976,7 +3976,27 @@ msgid "{percent}% (default)"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
+msgid "Ask for a password when compressing to ZIP or 7z"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/archives.rs
 msgid "Browse ZIP, TAR, 7z and RAR archives and ISO disc images (.tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, .7z, .rar, .iso) inside OpenXplorer, read-only. RAR needs libarchive-tools (bsdtar) or unar. Off, they open in their default application."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "Compress to opens the Create archive dialog"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "Compress to opens the dialog at once, where you choose ZIP, 7z or TAR, the compression level and a password. Off, Compress to is Windows 11's submenu: ZIP File, 7z File, TAR File and Additional options."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "Compress to › ZIP file and 7z file ask for a password, which can be left empty, and Additional options offers one. The ZIP is encrypted with AES-256 and the 7z with 7-Zip's AES-256, so 7-Zip, WinRAR and other archive managers open them with the same password; the names of the files stay visible. TAR archives can't have a password."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "Creating archives"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
@@ -4004,7 +4024,15 @@ msgid "Opening archives"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
+msgid "compress to zip 7z tar archive dialog submenu menu create additional options"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/archives.rs
 msgid "open zip files zip open folder window pop-up compressed explorer browse double click"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "password protect encrypt aes zip 7z 7-zip compress archive secure lock"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
@@ -6691,6 +6719,15 @@ msgid "Updating the archive…"
 msgstr ""
 
 #: crates/ox-app/src/window/archive_password.rs
+msgid "Confirm password:"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/archive_password.rs
+msgid "Enter a password for “{name}”, or leave it empty to create the archive without one."
+msgstr ""
+
+#: crates/ox-app/src/window/archive_password.rs
 msgid "Password needed"
 msgstr ""
 
@@ -6698,8 +6735,16 @@ msgstr ""
 msgid "Password:"
 msgstr ""
 
+#: crates/ox-app/src/window/archive_password.rs
+msgid "Protect with a password"
+msgstr ""
+
 #: crates/ox-app/src/window/archive_password.rs crates/ox-core/src/archive/error.rs
 msgid "The password is incorrect. Try again."
+msgstr ""
+
+#: crates/ox-app/src/window/archive_password.rs
+msgid "The passwords don't match. Type the same password twice."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -7199,6 +7244,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/compress_dialog.rs
 msgid "Files will be added to this archive:"
+msgstr ""
+
+#: crates/ox-app/src/window/compress_dialog.rs
+msgid "Password (optional):"
 msgstr ""
 
 #: crates/ox-app/src/window/compress_dialog.rs
@@ -11201,6 +11250,10 @@ msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
 msgid "Select files or folders to compress."
+msgstr ""
+
+#: crates/ox-core/src/archive/error.rs
+msgid "TAR archives can't be password protected. Choose ZIP or 7z instead."
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs

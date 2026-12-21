@@ -1410,6 +1410,7 @@ fn a_pinned_folder_menu_copies_compresses_and_creates_in_that_folder() {
         Some(format!("\"{}\"", fixture.path("Pinned work").display()))
     );
 
+    super::archives::without_archive_passwords(&test);
     test.activate("compress-to-zip-of", Some(&pinned));
     wait_until("the ZIP beside the folder", || {
         fixture.path("Pinned work.zip").exists()

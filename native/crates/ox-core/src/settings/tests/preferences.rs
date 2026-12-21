@@ -373,6 +373,39 @@ fn zip_opening_is_the_folder_until_the_window_is_chosen() {
     assert!(!file.contains("zipOpening"), "the folder is not stored");
 }
 
+/// Compress to asks for a password until the user turns that off, which
+/// is then stored; turned on again, nothing is stored.
+#[test]
+fn archive_password_is_asked_until_turned_off() {
+    let root = temporary_folder();
+    let mut store = Settings::open(root.path());
+    assert!(store.snapshot().preferences.ask_archive_password);
+    save_preferences(&mut store, &json!({"askArchivePassword": false}));
+    let reopened = Settings::open(root.path()).snapshot().preferences;
+    assert!(!reopened.ask_archive_password);
+    save_preferences(&mut store, &json!({"askArchivePassword": true}));
+    let file = std::fs::read_to_string(root.path().join("settings.json")).expect("saved");
+    assert!(!file.contains("askArchivePassword"), "the default is not stored");
+}
+
+/// Compress to opens the Create archive dialog until the user chooses
+/// Windows' submenu, which is then stored.
+#[test]
+fn compress_to_opens_the_dialog_until_the_submenu_is_chosen() {
+    let root = temporary_folder();
+    let mut store = Settings::open(root.path());
+    assert!(store.snapshot().preferences.compress_to_opens_dialog);
+    save_preferences(&mut store, &json!({"compressToOpensDialog": false}));
+    let reopened = Settings::open(root.path()).snapshot().preferences;
+    assert!(!reopened.compress_to_opens_dialog);
+    save_preferences(&mut store, &json!({"compressToOpensDialog": true}));
+    let file = std::fs::read_to_string(root.path().join("settings.json")).expect("saved");
+    assert!(
+        !file.contains("compressToOpensDialog"),
+        "the default is not stored"
+    );
+}
+
 /// The compact menu's strip sits on the pointer's side until the user
 /// chooses the top or the bottom, which is then stored; an unknown value
 /// changes nothing, and the pointer's side is not stored.

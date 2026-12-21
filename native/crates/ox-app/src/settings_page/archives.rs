@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! ZIP & archives: whether archives open as folders (ARC-022), how a ZIP
-//! opens (ARC-026), and whether other apps open ZIP files in
+//! opens (ARC-026), whether Compress to asks for a password, and whether other apps open ZIP files in
 //! `OpenXplorer`, the ZIP route of the Default apps page (INT-011).
 
 use gtk::glib;
@@ -31,6 +31,24 @@ const ZIP_OPENING: RowText = RowText {
     keywords: "open zip files zip open folder window pop-up compressed explorer browse double click",
 };
 
+const ASK_ARCHIVE_PASSWORD: RowText = RowText {
+    title: "Ask for a password when compressing to ZIP or 7z",
+    description: "Compress to › ZIP file and 7z file ask for a password, which can be left empty, \
+                  and Additional options offers one. The ZIP is encrypted with AES-256 and the 7z \
+                  with 7-Zip's AES-256, so 7-Zip, WinRAR and other archive managers open them with \
+                  the same password; the names of the files stay visible. TAR archives can't \
+                  have a password.",
+    keywords: "password protect encrypt aes zip 7z 7-zip compress archive secure lock",
+};
+
+const COMPRESS_TO_OPENS_DIALOG: RowText = RowText {
+    title: "Compress to opens the Create archive dialog",
+    description: "Compress to opens the dialog at once, where you choose ZIP, 7z or TAR, the \
+                  compression level and a password. Off, Compress to is Windows 11's submenu: ZIP \
+                  File, 7z File, TAR File and Additional options.",
+    keywords: "compress to zip 7z tar archive dialog submenu menu create additional options",
+};
+
 /// How a ZIP opens (ARC-026).
 const ZIP_OPENINGS: [Choice<ZipOpening>; 2] = [
     Choice {
@@ -49,6 +67,7 @@ pub(super) fn build(page: &SettingsPage, zip_files: &SettingsGroup) -> SettingsS
     let category = Category::Archives;
     let archives = SettingsSection::new(category.title(), category.lead(), PageKind::Category);
     archives.append_group(&opening_group(page));
+    archives.append_group(&creating_group(page));
     archives.append_group(zip_files);
     archives
 }
@@ -84,5 +103,32 @@ fn opening_group(page: &SettingsPage) -> SettingsGroup {
     ));
     opening.add_control(&choice, ControlName::RowTitle);
     group.add_row(&opening);
+    group
+}
+
+/// Whether Compress to opens the Create archive dialog, and whether it
+/// asks for a password for a ZIP or a 7z.
+fn creating_group(page: &SettingsPage) -> SettingsGroup {
+    let group = SettingsGroup::new(&ox_core::i18n::gettext("Creating archives"));
+    let row = SettingRow::new(ASK_ARCHIVE_PASSWORD);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.ask_archive_password,
+        write: |ask| PreferencesUpdate {
+            ask_archive_password: Some(ask),
+            ..PreferencesUpdate::default()
+        },
+    };
+    row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&row);
+    let row = SettingRow::new(COMPRESS_TO_OPENS_DIALOG);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.compress_to_opens_dialog,
+        write: |opens| PreferencesUpdate {
+            compress_to_opens_dialog: Some(opens),
+            ..PreferencesUpdate::default()
+        },
+    };
+    row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&row);
     group
 }

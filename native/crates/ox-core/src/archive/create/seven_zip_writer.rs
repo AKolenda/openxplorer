@@ -8,14 +8,25 @@
 //! output must be seekable. A local file is, and so is a file on a share
 //! that `GVfs` writes; an output that is not is refused before anything is
 //! compressed.
+//!
+//! With a password, the files are encrypted with AES-256, as 7-Zip
+//! encrypts them: the key comes from the password and a random salt by
+//! 2^19 rounds of SHA-256 (7-Zip's own number; the crate's default of 2^8
+//! is far weaker). Making that key takes a noticeable fraction of a
+//! second, and every block makes it again, on writing and on reading, so
+//! the files then go into one solid block, as 7-Zip's own default packs
+//! them ([`SevenZipWriter::add_solid`]). The headers stay readable, so the
+//! archive is listed without the password, as a password-protected ZIP
+//! is.
 
+use std::cell::RefCell;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
 use gio::prelude::*;
-use sevenz_rust2::encoder_options::Lzma2Options;
-use sevenz_rust2::{ArchiveEntry, ArchiveWriter, NtTime};
+use sevenz_rust2::encoder_options::{AesEncoderOptions, Lzma2Options};
+use sevenz_rust2::{ArchiveEntry, ArchiveWriter, NtTime, Password, SourceReader};
 
-use super::super::ArchiveError;
+use super::super::{ArchiveError, ArchivePassword};
 use crate::transfer::Cancellation;
 
 /// The level a 7z gets unless one is asked for: 7-Zip's "Normal".
@@ -28,32 +39,74 @@ const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 const FILE_ATTRIBUTE_UNIX_EXTENSION: u32 = 0x8000;
 /// Hundreds of nanoseconds in a second, the unit of a 7z time.
 const NT_TICKS_PER_SECOND: u64 = 10_000_000;
+/// 2 to this power SHA-256 rounds make the key, as 7-Zip makes it.
+const KEY_ROUNDS_POWER: u8 = 19;
 
 /// A new 7z archive being written into a GIO output stream.
 pub(in crate::archive) struct SevenZipWriter {
     archive: ArchiveWriter<SeekableOutput>,
+    compression: Lzma2Options,
+    /// The password and the salt of its key, when the files are
+    /// encrypted.
+    encryption: Option<(Password, [u8; 16])>,
 }
 
 impl SevenZipWriter {
-    /// A writer into `output`, compressing at `level` (1 to 9).
+    /// A writer into `output`, compressing at `level` (1 to 9) and, with
+    /// `password`, encrypting each file with AES-256.
     ///
     /// # Errors
     ///
     /// [`ArchiveError::SevenZipNotSeekable`] when `output` cannot seek back to the
-    /// start, or the output's error.
+    /// start, the kernel's random source failing, or the output's error.
     pub(in crate::archive) fn new(
         output: &gio::FileOutputStream,
         level: Option<u32>,
+        password: Option<&ArchivePassword>,
     ) -> Result<Self, ArchiveError> {
         if !output.can_seek() {
             return Err(ArchiveError::SevenZipNotSeekable);
         }
         let mut archive = ArchiveWriter::new(SeekableOutput(output.clone())).map_err(seven_zip_error)?;
-        let options = Lzma2Options::from_level(level.unwrap_or(DEFAULT_LEVEL));
-        archive.set_content_methods(vec![options.into()]);
-        // No password, so nothing to encrypt: the header stays readable.
+        let compression = Lzma2Options::from_level(level.unwrap_or(DEFAULT_LEVEL));
+        archive.set_content_methods(vec![compression.clone().into()]);
+        // The names, sizes and times stay readable, with or without a
+        // password, as in a password-protected ZIP.
         archive.set_encrypt_header(false);
-        Ok(Self { archive })
+        let encryption = match password {
+            Some(password) => {
+                let mut salt = [0u8; 16];
+                crate::random::fill_random(&mut salt)?;
+                Some((Password::new(&password.text()), salt))
+            }
+            None => None,
+        };
+        Ok(Self {
+            archive,
+            compression,
+            encryption,
+        })
+    }
+
+    /// Encrypts the next file's stream under a new initialization vector,
+    /// when the archive has a password.
+    fn encrypt_next_file(&mut self) -> Result<(), ArchiveError> {
+        let Some((password, salt)) = &self.encryption else {
+            return Ok(());
+        };
+        let mut iv = [0u8; 16];
+        crate::random::fill_random(&mut iv)?;
+        let aes = AesEncoderOptions {
+            password: password.clone(),
+            iv,
+            salt: *salt,
+            num_cycles_power: KEY_ROUNDS_POWER,
+        };
+        // 7z lists coders from the last applied: the data is compressed,
+        // then encrypted.
+        self.archive
+            .set_content_methods(vec![aes.into(), self.compression.clone().into()]);
+        Ok(())
     }
 
     /// Adds the folder `name` (`Photos/`), modified at `modified` seconds
@@ -92,6 +145,7 @@ impl SevenZipWriter {
         progress: &mut dyn FnMut(u64),
     ) -> Result<(), ArchiveError> {
         cancel.check()?;
+        self.encrypt_next_file()?;
         let mut entry = ArchiveEntry::new_file(name);
         describe(&mut entry, modified, unix_mode(0o100_000 | mode));
         let reader = WatchedReader {
@@ -105,6 +159,49 @@ impl SevenZipWriter {
         cancel.check()?;
         pushed.map_err(seven_zip_error)?;
         Ok(())
+    }
+
+    /// Adds `files` as one solid block, as an encrypted archive packs
+    /// them: each file's content is opened only when the block reaches
+    /// it. `progress` hears the index in `files` of the file being read
+    /// and how much of it is read; the first failure to open or read a
+    /// file, or a cancellation, stops the block and is returned.
+    pub(in crate::archive) fn add_solid(
+        &mut self,
+        files: Vec<SolidFile<'_>>,
+        cancel: &Cancellation,
+        progress: &mut dyn FnMut(usize, u64),
+    ) -> Result<(), ArchiveError> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        cancel.check()?;
+        self.encrypt_next_file()?;
+        let shared = SolidShared {
+            cancel,
+            progress: RefCell::new(progress),
+            failure: RefCell::new(None),
+        };
+        let mut entries = Vec::with_capacity(files.len());
+        let mut readers = Vec::with_capacity(files.len());
+        for (index, file) in files.into_iter().enumerate() {
+            let mut entry = ArchiveEntry::new_file(file.name);
+            describe(&mut entry, file.modified, unix_mode(0o100_000 | file.mode));
+            entries.push(entry);
+            readers.push(SourceReader::new(LazyReader {
+                open: Some(file.open),
+                content: None,
+                index,
+                read: 0,
+                shared: &shared,
+            }));
+        }
+        let pushed = self.archive.push_archive_entries(entries, readers).map(drop);
+        if let Some(failure) = shared.failure.into_inner() {
+            return Err(failure);
+        }
+        cancel.check()?;
+        pushed.map_err(seven_zip_error)
     }
 
     /// Writes the headers and goes back to write the start header.
@@ -134,6 +231,79 @@ fn seven_zip_error(error: sevenz_rust2::Error) -> ArchiveError {
     match error {
         sevenz_rust2::Error::Io(error, _) => error.into(),
         other => io::Error::other(other.to_string()).into(),
+    }
+}
+
+/// One file of a solid block ([`SevenZipWriter::add_solid`]).
+pub(in crate::archive) struct SolidFile<'a> {
+    /// Its name: `Photos/a.jpg`.
+    pub(in crate::archive) name: &'a str,
+    /// Seconds since the Unix epoch.
+    pub(in crate::archive) modified: u64,
+    /// Its `rwx` bits.
+    pub(in crate::archive) mode: u32,
+    /// Opens its content, when the block reaches it.
+    pub(in crate::archive) open: OpenFile<'a>,
+}
+
+/// What the files of one solid block share while it is written.
+struct SolidShared<'a, 'p> {
+    cancel: &'a Cancellation,
+    progress: RefCell<&'p mut dyn FnMut(usize, u64)>,
+    /// The failure that stopped the block, reported in place of the
+    /// crate's wrapping of it.
+    failure: RefCell<Option<ArchiveError>>,
+}
+
+/// Opens a file of a solid block for reading.
+pub(in crate::archive) type OpenFile<'a> = Box<dyn FnOnce() -> Result<Box<dyn Read>, ArchiveError> + 'a>;
+
+/// A file of a solid block, opened on its first read.
+struct LazyReader<'a, 's, 'p> {
+    open: Option<OpenFile<'a>>,
+    content: Option<Box<dyn Read>>,
+    index: usize,
+    read: u64,
+    shared: &'s SolidShared<'s, 'p>,
+}
+
+impl LazyReader<'_, '_, '_> {
+    /// Keeps `failure` to report and turns it into the error the crate
+    /// passes on.
+    fn fail(&self, failure: ArchiveError) -> io::Error {
+        let error = io::Error::other(failure.to_string());
+        self.shared.failure.borrow_mut().get_or_insert(failure);
+        error
+    }
+}
+
+impl Read for LazyReader<'_, '_, '_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if let Err(cancelled) = self.shared.cancel.check() {
+            return Err(self.fail(cancelled.into()));
+        }
+        if let Some(open) = self.open.take() {
+            match open() {
+                Ok(content) => self.content = Some(content),
+                Err(failure) => return Err(self.fail(failure)),
+            }
+            (self.shared.progress.borrow_mut())(self.index, 0);
+        }
+        let Some(content) = &mut self.content else {
+            return Ok(0);
+        };
+        let count = match content.read(buffer) {
+            Ok(count) => count,
+            Err(error) => return Err(self.fail(error.into())),
+        };
+        self.read += count as u64;
+        (self.shared.progress.borrow_mut())(self.index, self.read);
+        if count == 0 {
+            // Closed as soon as it is read, so a block of many files never
+            // holds them all open.
+            self.content = None;
+        }
+        Ok(count)
     }
 }
 

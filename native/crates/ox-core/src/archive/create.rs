@@ -54,7 +54,7 @@ use rustix::fs::OFlags;
 
 use super::progress::JobProgress;
 use super::worker::on_worker;
-use super::ArchiveError;
+use super::{ArchiveError, ArchivePassword};
 use crate::gio_node::GioNode;
 use crate::location::{is_smb_server, normalise, validate_name};
 use crate::private_storage::KernelOpenFlags;
@@ -63,7 +63,7 @@ use crate::transfer::{
     already_removed, Cancellation, ItemIdentity, Node, NodeKind, Progress, ProgressScope, StagedName,
     TransferError, WriteGuard,
 };
-use seven_zip_writer::SevenZipWriter;
+use seven_zip_writer::{SevenZipWriter, SolidFile};
 use tar_writer::TarWriter;
 use zip_writer::{DosTime, ZipWriter};
 
@@ -180,6 +180,9 @@ pub struct ZipCompressor {
     /// The compression level, 1 (faster) to 9 (smaller); each format's
     /// default without one.
     level: Option<u32>,
+    /// Encrypts a ZIP or 7z with this password: `WinZip` AES-256 in a ZIP,
+    /// 7-Zip's AES-256 in a 7z. A TAR cannot hold one.
+    password: Option<ArchivePassword>,
 }
 
 impl fmt::Debug for ZipCompressor {
@@ -187,6 +190,7 @@ impl fmt::Debug for ZipCompressor {
         formatter
             .debug_struct("ZipCompressor")
             .field("has_write_guard", &self.write_guard.is_some())
+            .field("has_password", &self.password.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -204,7 +208,20 @@ impl ZipCompressor {
             emit: Box::new(|_| {}),
             write_guard: None,
             level: None,
+            password: None,
         }
+    }
+
+    /// Protects the new archive with `password`: a ZIP or 7z is encrypted
+    /// with AES-256, which 7-Zip, `WinRAR`, Ark and `HatchZip` open with the
+    /// password; its names stay readable. An empty password protects
+    /// nothing and is ignored. A TAR cannot be encrypted: compressing one
+    /// with a password fails with [`ArchiveError::PasswordNotSupported`]
+    /// before anything is written.
+    #[must_use]
+    pub fn with_password(mut self, password: ArchivePassword) -> Self {
+        self.password = (!password.is_empty()).then_some(password);
+        self
     }
 
     /// Compresses at `level`, 1 (faster) to 9 (smaller), as the Create
@@ -255,6 +272,9 @@ impl ZipCompressor {
     ) -> Result<CreatedArchive, ArchiveError> {
         let destination_uri = normalise(&request.destination_uri)?;
         let name = validate_name(&request.archive_name)?.to_owned();
+        if self.password.is_some() && ArchiveFormat::for_name(&name).is_tar() {
+            return Err(ArchiveError::PasswordNotSupported);
+        }
         let destination = self.prepare_destination(&destination_uri, &name, cancel)?;
         self.report(
             crate::i18n::format_message("Preparing {name}…", &[("name", &name)]),
@@ -400,17 +420,28 @@ impl ZipCompressor {
             ArchiveFormat::TarGz => EntryWriter::Tar(Box::new(TarWriter::gzip(stream, self.level))),
             ArchiveFormat::TarBz2 => EntryWriter::Tar(Box::new(TarWriter::bzip2(stream, self.level))),
             ArchiveFormat::Tar => EntryWriter::Tar(Box::new(TarWriter::plain(stream))),
-            ArchiveFormat::SevenZip => {
-                EntryWriter::SevenZip(Box::new(SevenZipWriter::new(output, self.level)?))
-            }
+            ArchiveFormat::SevenZip => EntryWriter::SevenZip(Box::new(SevenZipWriter::new(
+                output,
+                self.level,
+                self.password.as_ref(),
+            )?)),
             ArchiveFormat::Zip => {
-                let writer = ZipWriter::new(stream);
-                EntryWriter::Zip(match self.level {
-                    Some(level) => writer.with_level(level),
-                    None => writer,
-                })
+                let mut writer = ZipWriter::new(stream);
+                if let Some(level) = self.level {
+                    writer = writer.with_level(level);
+                }
+                if let Some(password) = &self.password {
+                    writer = writer.with_password(password.clone());
+                }
+                EntryWriter::Zip(writer)
             }
         };
+        if let (EntryWriter::SevenZip(seven_zip), Some(_)) = (&mut writer, &self.password) {
+            self.write_solid(plan, seven_zip, cancel)?;
+            writer.finish()?;
+            output.close(gio::Cancellable::NONE)?;
+            return Ok(());
+        }
         let mut job = JobProgress {
             bytes_total: plan.total_bytes,
             files_total: plan.file_count(),
@@ -455,6 +486,74 @@ impl ZipCompressor {
         // released however the compression ends.
         output.close(gio::Cancellable::NONE)?;
         Ok(())
+    }
+
+    /// Writes a password-protected 7z: its folders, then every file in one
+    /// solid block, which makes the key once (see `seven_zip_writer`).
+    /// Progress is reported as [`Self::write_archive`] reports it.
+    fn write_solid(
+        &mut self,
+        plan: &CompressionPlan,
+        writer: &mut SevenZipWriter,
+        cancel: &Cancellation,
+    ) -> Result<(), ArchiveError> {
+        let count = plan.entries.len().to_string();
+        for entry in plan.entries.iter().filter(|entry| entry.source.is_none()) {
+            cancel.check()?;
+            writer.add_folder(
+                &entry.name,
+                (entry.modified.unwrap_or(0), entry.mode.unwrap_or(0o755)),
+            )?;
+        }
+        // The files, with their number among all entries and the bytes of
+        // the files before them.
+        let mut files = Vec::new();
+        let mut before = 0u64;
+        for (index, entry) in plan.entries.iter().enumerate() {
+            if entry.source.is_some() {
+                files.push((index, entry, before));
+                before = before.saturating_add(entry.size);
+            }
+        }
+        let solid = files
+            .iter()
+            .map(|&(_, entry, _)| {
+                let source = entry.source.clone();
+                SolidFile {
+                    name: &entry.name,
+                    modified: entry.modified.unwrap_or(0),
+                    mode: entry.mode.unwrap_or(0o644),
+                    open: Box::new(move || match &source {
+                        Some(source) => open_source(source, cancel),
+                        None => Ok(Box::new(std::io::empty())),
+                    }),
+                }
+            })
+            .collect();
+        let files_total = plan.file_count();
+        let emit = &mut self.emit;
+        let mut report = |file: usize, written: u64| {
+            let Some(&(index, entry, before)) = files.get(file) else {
+                return;
+            };
+            let label = crate::i18n::format_message(
+                "Compressing {name} ({number}/{count})",
+                &[
+                    ("name", &entry.name),
+                    ("number", &(index + 1).to_string()),
+                    ("count", &count),
+                ],
+            );
+            let written = written.min(entry.size);
+            let current = JobProgress {
+                bytes_total: plan.total_bytes,
+                bytes_done: before + written,
+                files_total,
+                files_done: u64::try_from(file).unwrap_or(u64::MAX),
+            };
+            emit(current.file_report(label, &entry.name, (written, entry.size)));
+        };
+        writer.add_solid(solid, cancel, &mut report)
     }
 
     /// Asks the write guard, if there is one, about `uri`.
@@ -748,6 +847,11 @@ enum ArchiveFormat {
 }
 
 impl ArchiveFormat {
+    /// A TAR, plain or compressed, which cannot hold a password.
+    fn is_tar(self) -> bool {
+        matches!(self, Self::Tar | Self::TarGz | Self::TarBz2 | Self::TarXz)
+    }
+
     /// `.tar.xz`, `.tar.gz` or `.tgz`, `.tar.bz2` or `.tbz2`, and `.tar`
     /// (in any case) ask for a TAR, `.7z` for a 7z; anything else is a
     /// ZIP.
