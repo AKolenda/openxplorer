@@ -109,6 +109,9 @@ pub(crate) struct BrowserWindow {
     /// The folder last asked whether its drive may be written, and the
     /// answer: true when its file system is read-only (New is greyed).
     pub(super) read_only_drive: RefCell<(String, bool)>,
+    /// The SMB share last found writable: its other folders are not asked
+    /// about, as each question holds up the share's next listing.
+    pub(super) writable_share: RefCell<Option<String>>,
     /// How many times the drive was asked whether it is read-only: only
     /// the newest question's answer counts, as an older one may come
     /// back last.

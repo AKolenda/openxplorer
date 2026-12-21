@@ -99,7 +99,7 @@ mod worker_question;
 use ox_core::ops::TemplateList;
 use ox_core::transfer::Cancellation;
 
-pub(super) use availability::FileCommand;
+pub(super) use availability::{DriveMayHaveChanged, FileCommand};
 pub(super) use clipboard::{ClipboardContent, ClipboardKind};
 pub(super) use jobs::MAX_JOBS;
 pub(crate) use name_balloon::{allow_linux_name_characters, refuse_forbidden_characters};

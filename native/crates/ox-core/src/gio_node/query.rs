@@ -13,7 +13,7 @@ use crate::transfer::{
 };
 
 /// The attributes [`GioNode::query_info`] reads.
-const INFO_ATTRIBUTES: &str =
+pub(super) const INFO_ATTRIBUTES: &str =
     "standard::type,standard::size,unix::mode,time::modified,time::modified-usec,unix::device,unix::inode";
 
 /// The permission bits of `unix::mode`, without the file type bits.
@@ -43,16 +43,7 @@ impl GioNode {
                 &[("name", &self.display_name())],
             )));
         }
-        let mode = info
-            .has_attribute("unix::mode")
-            .then(|| info.attribute_uint32("unix::mode") & PERMISSION_BITS);
-        Ok(NodeInfo {
-            kind: node_kind(info.file_type()),
-            size: byte_count(info.size()),
-            mode,
-            modified: modified_time(&info),
-            identity: identity(&info),
-        })
+        Ok(node_info(&info))
     }
 
     /// The items of this folder. XFER-017: a link to a folder is refused,
@@ -103,6 +94,19 @@ impl GioNode {
                 }
             },
         )
+    }
+}
+
+/// The [`INFO_ATTRIBUTES`] GIO reported, whose type is known.
+pub(super) fn node_info(info: &gio::FileInfo) -> NodeInfo {
+    NodeInfo {
+        kind: node_kind(info.file_type()),
+        size: byte_count(info.size()),
+        mode: info
+            .has_attribute("unix::mode")
+            .then(|| info.attribute_uint32("unix::mode") & PERMISSION_BITS),
+        modified: modified_time(info),
+        identity: identity(info),
     }
 }
 

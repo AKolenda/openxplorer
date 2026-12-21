@@ -517,6 +517,16 @@ fn copy_small_file(
 ) -> Result<Handled, TransferError> {
     cancel.wait_while_paused();
     cancel.check()?;
+    if !copying.options.streams() {
+        let copied = job
+            .source
+            .inspect_and_copy(job.target.as_ref(), SMALL_FILE, cancel, &mut |_, _| {
+                cancel.wait_while_paused();
+            })?;
+        if let Some(info) = copied {
+            return Ok(Handled::Copied(info));
+        }
+    }
     // XFER-017: inspected without following a symbolic link.
     let info = job.source.info(Some(cancel))?;
     if info.kind != NodeKind::File || info.size > SMALL_FILE {
