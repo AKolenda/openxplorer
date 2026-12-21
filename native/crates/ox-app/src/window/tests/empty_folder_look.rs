@@ -302,8 +302,16 @@ fn a_long_note_wraps_inside_the_pane() {
     let test = window_on_empty_folder(&fixture);
     let note = shown_note(&test).expect("the note shows");
     let one_line = bounds(&test, &note).height;
-    note.set_label(&"Dieser Ordner ist leer. ".repeat(12));
-    wait_for_frames(&test.window, 3);
+    let translation = "Dieser Ordner ist leer. ".repeat(12);
+    wait_until("the long empty-folder note to wrap", || {
+        // A pending pane refresh can restore the default text before GTK
+        // lays out the simulated translation.
+        if note.label().as_str() != translation.as_str() {
+            note.set_label(&translation);
+            return false;
+        }
+        note.is_mapped() && note.layout().line_count() > 1 && bounds(&test, &note).height > one_line
+    });
 
     let list = bounds(&test, test.window.folder_pane().details().column_view());
     let wrapped = bounds(&test, &note);
