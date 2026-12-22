@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! ZIP archives in the window: the archive browser, Extract all…, Extract
-//! here and Compress to ZIP file.
+//! here and Compress to ZIP, 7z and TAR file, the first two with an
+//! optional password.
 //!
 //! Ports `archiveDialog`, the `extractDialog` flow after its dialog and
 //! the `isZipEntry` item of `entryMenu` in `v2.0.0:desktop/ui/app.js`: opening a
@@ -405,7 +406,9 @@ impl BrowserWindow {
 
     /// Compresses `uris` into a new archive in `folder`, named after
     /// `first_name`, the first item's name, with `ending`: a ZIP for
-    /// `.zip`, a plain TAR for `.tar`.
+    /// `.zip`, a 7z for `.7z`, a plain TAR for `.tar`. A ZIP or 7z first
+    /// asks for an optional password while the setting says so; Cancel
+    /// there compresses nothing.
     pub(super) fn compress_items(
         &self,
         uris: Vec<String>,
@@ -416,6 +419,45 @@ impl BrowserWindow {
         if !self.may_start_archive_operation() {
             return;
         }
+        if !self.asks_archive_password(ending) {
+            self.start_compression(uris, folder, first_name, ending, None);
+            return;
+        }
+        let name = compressed_file_name(&first_name, ending)
+            .next()
+            .unwrap_or_default();
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move {
+                let Some(password) = window.ask_new_archive_password(&name).await else {
+                    return;
+                };
+                // Another operation may have started while the dialog was open.
+                if window.may_start_archive_operation() {
+                    window.start_compression(uris, folder, first_name, ending, password);
+                }
+            }
+        ));
+    }
+
+    /// True when a new archive with `ending` asks for a password first:
+    /// a ZIP or a 7z, while Settings says so.
+    pub(super) fn asks_archive_password(&self, ending: &str) -> bool {
+        let can_have_one = ending == ZIP_ENDING || ending == SEVEN_ZIP_ENDING;
+        can_have_one && self.context().settings_data().preferences.ask_archive_password
+    }
+
+    /// Runs the compression of [`Self::compress_items`], encrypting with
+    /// `password` when there is one.
+    fn start_compression(
+        &self,
+        uris: Vec<String>,
+        folder: String,
+        first_name: String,
+        ending: &'static str,
+        password: Option<ArchivePassword>,
+    ) {
         let cancel = Cancellation::new();
         let label = ox_core::i18n::gettext_static(PREPARING_COMPRESSION);
         if !self.claim_transfer_panel(TransferKind::Archive, label, &cancel) {
@@ -429,7 +471,7 @@ impl BrowserWindow {
             self,
             async move {
                 let created = window
-                    .compress_into_free_name(uris, &folder, (&first_name, ending), &cancel)
+                    .compress_into_free_name(uris, &folder, (&first_name, ending), &cancel, password)
                     .await;
                 window.finish_archive_operation();
                 match created {
@@ -480,14 +522,15 @@ impl BrowserWindow {
     }
 
     /// Compresses `uris` into `folder` under the first free archive name
-    /// for `first_name` with `ending`; the compressor refuses a taken name
-    /// without writing.
+    /// for `first_name` with `ending`, encrypted with `password` when there
+    /// is one; the compressor refuses a taken name without writing.
     async fn compress_into_free_name(
         &self,
         uris: Vec<String>,
         folder: &str,
         (first_name, ending): (&str, &str),
         cancel: &Cancellation,
+        password: Option<ArchivePassword>,
     ) -> Result<CreatedArchive, ArchiveError> {
         for archive_name in compressed_file_name(first_name, ending) {
             let request = CompressionRequest {
@@ -495,9 +538,12 @@ impl BrowserWindow {
                 destination_uri: folder.to_owned(),
                 archive_name,
             };
-            let compressor = ZipCompressor::new()
+            let mut compressor = ZipCompressor::new()
                 .with_write_guard(self.context().write_guard())
                 .with_progress(self.progress_reporter(cancel));
+            if let Some(password) = password.clone() {
+                compressor = compressor.with_password(password);
+            }
             self.describe_compression(cancel, &request);
             match compressor.compress_in_background(request, cancel.clone()).await {
                 Err(ArchiveError::ArchiveExists) => {}

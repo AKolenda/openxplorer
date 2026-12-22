@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Passwords of password-protected ZIPs.
+//! Passwords of password-protected ZIPs and 7z archives.
 //!
 //! As in Windows 11 File Explorer, a password-protected ZIP is browsed
 //! without a password: its names and sizes are not encrypted. Opening a
@@ -12,6 +12,12 @@
 //! The password that worked is remembered for that archive, in memory
 //! only, until the window closes, so opening a second file does not ask
 //! again. It is never saved, logged or shown.
+//!
+//! Compress to › ZIP file and 7z file ask for the password of the new
+//! archive, typed twice, while Settings › ZIP & archives › "Ask for a
+//! password when compressing to ZIP or 7z" is on (Windows has no such
+//! option, so Pure Windows mode turns it off). Leaving both fields empty
+//! creates the archive without one.
 
 use std::future::Future;
 
@@ -29,6 +35,39 @@ const TITLE: &str = crate::i18n::message_id("Password needed");
 const PASSWORD_LABEL: &str = crate::i18n::message_id("Password:");
 /// The error line after a wrong password.
 const WRONG_PASSWORD: &str = crate::i18n::message_id("The password is incorrect. Try again.");
+
+/// The title of the dialog asking for a new archive's password.
+const NEW_TITLE: &str = crate::i18n::message_id("Protect with a password");
+/// The label of the field that repeats the new password.
+pub(super) const CONFIRM_LABEL: &str = crate::i18n::message_id("Confirm password:");
+/// The error when the two fields differ.
+const MISMATCH: &str = crate::i18n::message_id("The passwords don't match. Type the same password twice.");
+
+/// The password a new archive gets from the two fields: `None` when both
+/// are empty.
+///
+/// # Errors
+///
+/// The message to show when the fields differ.
+pub(super) fn chosen_password(
+    password: &str,
+    confirmed: &str,
+) -> Result<Option<ArchivePassword>, &'static str> {
+    if password != confirmed {
+        return Err(ox_core::i18n::gettext_static(MISMATCH));
+    }
+    Ok((!password.is_empty()).then(|| ArchivePassword::from(password)))
+}
+
+/// A password field labelled `label` for assistive technologies.
+pub(super) fn password_field(label: &str) -> gtk::PasswordEntry {
+    let field = gtk::PasswordEntry::builder()
+        .show_peek_icon(true)
+        .activates_default(true)
+        .build();
+    field.update_property(&[gtk::accessible::Property::Label(label)]);
+    field
+}
 
 /// The dialog's message for the archive named `name`.
 pub(super) fn password_question(name: &str) -> String {
@@ -116,6 +155,45 @@ impl BrowserWindow {
         } else {
             None
         }
+    }
+
+    /// Asks for the password of the new archive named `name`: `Some(None)`
+    /// when both fields were left empty, `None` when the user cancelled.
+    pub(super) async fn ask_new_archive_password(&self, name: &str) -> Option<Option<ArchivePassword>> {
+        let message = ox_core::i18n::format_message(
+            "Enter a password for “{name}”, or leave it empty to create the archive without one.",
+            &[("name", name)],
+        );
+        let dialog = Dialog::new(self, ox_core::i18n::gettext_static(NEW_TITLE), &message);
+        let password_label = ox_core::i18n::gettext_static(PASSWORD_LABEL);
+        let confirm_label = ox_core::i18n::gettext_static(CONFIRM_LABEL);
+        let field = password_field(password_label);
+        let confirm = password_field(confirm_label);
+        dialog.add_labelled(password_label, &field);
+        dialog.add_labelled(confirm_label, &confirm);
+        dialog.add_cancel_button();
+        let ok = dialog.add_button(&ox_core::i18n::gettext("OK"), ButtonStyle::Accent);
+        dialog.open_focusing(&field);
+        let chosen = loop {
+            if dialog.next_response().await != Some(ok) {
+                break None;
+            }
+            match chosen_password(&field.text(), &confirm.text()) {
+                Ok(password) => break Some(password),
+                Err(message) => {
+                    dialog.show_error(message);
+                    confirm.set_text("");
+                    confirm.grab_focus();
+                }
+            }
+        };
+        // No password stays in a closed dialog.
+        field.set_text("");
+        confirm.set_text("");
+        if chosen.is_some() {
+            dialog.finish();
+        }
+        chosen
     }
 
     /// The password that last worked for the archive at `uri`.

@@ -176,6 +176,8 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("viewOptions.countFolderItems", view_options.count_folder_items, false, "Show the number of items in folders"),
     like_windows!("browseArchives", browse_archives, true, "Open archives as folders"),
     like_windows!("zipOpening", zip_opening, ZipOpening::Folder, "Double-clicking a ZIP"),
+    like_windows!("askArchivePassword", ask_archive_password, false, "Ask for a password when compressing to ZIP or 7z"),
+    like_windows!("compressToOpensDialog", compress_to_opens_dialog, false, "Compress to opens the Create archive dialog"),
     like_windows!("confirmTrash", confirm_trash, false, "Moving items to the Recycle Bin"),
     like_windows!("confirmDelete", confirm_delete, true, "Deleting permanently"),
     like_windows!("confirmEmptyTrash", confirm_empty_trash, true, "Emptying the Recycle Bin"),

@@ -39,10 +39,12 @@
 //! | `report` | How far the compression is, file by file |
 //! | `zip_writer` | The ZIP format: headers, deflated data, the central directory |
 //! | `tar_writer` | The `.tar.xz` format: ustar headers in an XZ stream |
+//! | `seven_zip_aes` | The AES-256 encryption of a `.7z` with a password |
 //! | `seven_zip_writer` | The `.7z` format: LZMA2 streams and the 7z headers |
 
 pub(super) mod chunks;
 mod report;
+mod seven_zip_aes;
 pub(super) mod seven_zip_writer;
 pub(super) mod tar_writer;
 pub(super) mod zip_writer;
@@ -59,7 +61,7 @@ use rustix::fs::OFlags;
 use super::progress::JobProgress;
 use super::tar::TarCompression;
 use super::worker::on_worker;
-use super::ArchiveError;
+use super::{ArchiveError, ArchivePassword};
 use crate::gio_node::GioNode;
 use crate::location::{is_smb_server, normalise, validate_name};
 use crate::private_storage::KernelOpenFlags;
@@ -192,6 +194,9 @@ pub struct ZipCompressor {
     /// The compression level, 1 (faster) to 9 (smaller); each format's
     /// default without one.
     level: Option<u32>,
+    /// Encrypts a ZIP or 7z with this password: `WinZip` AES-256 in a ZIP,
+    /// 7-Zip's AES-256 in a 7z. A TAR cannot hold one.
+    password: Option<ArchivePassword>,
 }
 
 impl fmt::Debug for ZipCompressor {
@@ -199,6 +204,7 @@ impl fmt::Debug for ZipCompressor {
         formatter
             .debug_struct("ZipCompressor")
             .field("has_write_guard", &self.write_guard.is_some())
+            .field("has_password", &self.password.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -216,7 +222,20 @@ impl ZipCompressor {
             emit: Box::new(|_| {}),
             write_guard: None,
             level: None,
+            password: None,
         }
+    }
+
+    /// Protects the new archive with `password`: a ZIP or 7z is encrypted
+    /// with AES-256, which 7-Zip, `WinRAR`, Ark and `HatchZip` open with the
+    /// password; its names stay readable. An empty password protects
+    /// nothing and is ignored. A TAR cannot be encrypted: compressing one
+    /// with a password fails with [`ArchiveError::PasswordNotSupported`]
+    /// before anything is written.
+    #[must_use]
+    pub fn with_password(mut self, password: ArchivePassword) -> Self {
+        self.password = (!password.is_empty()).then_some(password);
+        self
     }
 
     /// Compresses at `level`, 1 (faster) to 9 (smaller), as the Create
@@ -267,6 +286,9 @@ impl ZipCompressor {
     ) -> Result<CreatedArchive, ArchiveError> {
         let destination_uri = normalise(&request.destination_uri)?;
         let name = validate_name(&request.archive_name)?.to_owned();
+        if self.password.is_some() && ArchiveFormat::for_name(&name).is_tar() {
+            return Err(ArchiveError::PasswordNotSupported);
+        }
         let destination = self.prepare_destination(&destination_uri, &name, cancel)?;
         self.report(
             crate::i18n::format_message("Preparing {name}…", &[("name", &name)]),
@@ -418,13 +440,16 @@ impl ZipCompressor {
                 output,
                 self.level,
                 packing.clone(),
+                self.password.as_ref(),
             )?)),
             ArchiveFormat::Zip => {
-                let writer = ZipWriter::new(stream);
-                let writer = match self.level {
-                    Some(level) => writer.with_level(level),
-                    None => writer,
-                };
+                let mut writer = ZipWriter::new(stream);
+                if let Some(level) = self.level {
+                    writer = writer.with_level(level);
+                }
+                if let Some(password) = &self.password {
+                    writer = writer.with_password(password.clone());
+                }
                 if parallel {
                     EntryWriter::ParallelZip(Box::new(ParallelZipWriter::new(writer, packing.clone())))
                 } else {
@@ -792,6 +817,11 @@ enum ArchiveFormat {
 }
 
 impl ArchiveFormat {
+    /// A TAR, plain or compressed, which cannot hold a password.
+    fn is_tar(self) -> bool {
+        matches!(self, Self::Tar | Self::TarGz | Self::TarBz2 | Self::TarXz)
+    }
+
     /// `.tar.xz`, `.tar.gz` or `.tgz`, `.tar.bz2` or `.tbz2`, and `.tar`
     /// (in any case) ask for a TAR, `.7z` for a 7z; anything else is a
     /// ZIP.

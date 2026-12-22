@@ -13,6 +13,13 @@
 //! output must be seekable. A local file is, and so is a file on a share
 //! that `GVfs` writes; an output that is not is refused before anything is
 //! compressed.
+//!
+//! With a password, the files are encrypted with AES-256
+//! ([`SevenZipEncryption`]) and packed into one solid block, as 7-Zip packs
+//! them by default: its LZMA2 parts run across the files, are compressed on
+//! the same workers and encrypted as they are written. The headers stay
+//! readable, so the archive is listed without the password, as a
+//! password-protected ZIP is.
 
 use std::collections::VecDeque;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -20,8 +27,9 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use gio::prelude::*;
 use lzma_rust2::{LzmaOptions, LzmaWriter};
 
-use super::super::ArchiveError;
+use super::super::{ArchiveError, ArchivePassword};
 use super::chunks::{lzma2, lzma_options, lzma_part, lzma_workers, read_part, Packing, Parts};
+use super::seven_zip_aes::{SevenZipEncryption, PROPERTIES};
 use crate::transfer::Cancellation;
 
 /// The level a 7z gets unless one is asked for: 7-Zip's "Normal".
@@ -54,6 +62,7 @@ const K_SIZE: u8 = 0x09;
 const K_CRC: u8 = 0x0a;
 const K_FOLDER: u8 = 0x0b;
 const K_CODERS_UNPACK_SIZE: u8 = 0x0c;
+const K_NUM_UNPACK_STREAM: u8 = 0x0d;
 const K_EMPTY_STREAM: u8 = 0x0e;
 const K_EMPTY_FILE: u8 = 0x0f;
 const K_NAME: u8 = 0x11;
@@ -71,20 +80,40 @@ struct Entry {
     stream: Option<Stream>,
 }
 
-/// The LZMA2 stream of one file.
+/// The data of one file: an LZMA2 stream of its own, or, in an encrypted
+/// archive, its share of the [`Solid`] block.
 #[derive(Default)]
 struct Stream {
+    /// What it is packed into; 0 in a solid block.
     packed: u64,
     size: u64,
     crc: u32,
-    /// The property byte that says how large its window is.
+    /// The property byte that says how large its window is; 0 in a solid
+    /// block.
     window: u8,
 }
 
-/// A part of a file being compressed; the last one ends the file.
-struct Pending {
-    entry: usize,
-    last: bool,
+/// The one block of an encrypted archive: its files' data, one after the
+/// other, as one LZMA2 stream, encrypted.
+struct Solid {
+    encryption: SevenZipEncryption,
+    /// The data of the part being filled.
+    part: Vec<u8>,
+    /// How its parts are compressed; `None` before the first.
+    options: Option<LzmaOptions>,
+    /// The size of its data.
+    size: u64,
+    /// The size of the LZMA2 stream, before it is filled up to whole
+    /// cipher blocks.
+    compressed: u64,
+}
+
+/// A part being compressed.
+enum Pending {
+    /// A part of the file at `entry`; the last one ends the file.
+    File { entry: usize, last: bool },
+    /// A part of the [`Solid`] block.
+    Solid,
 }
 
 /// A new 7z archive being written into a GIO output stream.
@@ -98,20 +127,24 @@ pub(in crate::archive) struct SevenZipWriter {
     pending: VecDeque<Pending>,
     /// The CRC of the file being written so far.
     checksum: crc32fast::Hasher,
+    /// Holds every file when the archive has a password.
+    solid: Option<Solid>,
 }
 
 impl SevenZipWriter {
     /// A writer into `output`, compressing at `level` (1 to 9) on workers
-    /// that `packing` stops and counts.
+    /// that `packing` stops and counts, and encrypting the files with
+    /// `password` when there is one.
     ///
     /// # Errors
     ///
     /// [`ArchiveError::SevenZipNotSeekable`] when `output` cannot seek back to the
-    /// start, or the output's error.
+    /// start, the kernel's random source failing, or the output's error.
     pub(in crate::archive) fn new(
         output: &gio::FileOutputStream,
         level: Option<u32>,
         packing: Packing,
+        password: Option<&ArchivePassword>,
     ) -> Result<Self, ArchiveError> {
         if !output.can_seek() {
             return Err(ArchiveError::SevenZipNotSeekable);
@@ -120,6 +153,16 @@ impl SevenZipWriter {
         // Filled in at the end; until then this is no 7z archive.
         output.write_all(&[0; START_HEADER_BYTES])?;
         let level = level.unwrap_or(DEFAULT_LEVEL).clamp(1, 9);
+        let solid = match password {
+            Some(password) => Some(Solid {
+                encryption: SevenZipEncryption::new(password)?,
+                part: Vec::new(),
+                options: None,
+                size: 0,
+                compressed: 0,
+            }),
+            None => None,
+        };
         Ok(Self {
             output,
             level,
@@ -128,6 +171,7 @@ impl SevenZipWriter {
             parts: Parts::new(packing, lzma_workers(level)),
             pending: VecDeque::new(),
             checksum: crc32fast::Hasher::new(),
+            solid,
         })
     }
 
@@ -154,6 +198,9 @@ impl SevenZipWriter {
         cancel: &Cancellation,
         waiting: &mut dyn FnMut(),
     ) -> Result<(), ArchiveError> {
+        if self.solid.is_some() {
+            return self.add_solid_file(name, (modified, mode), content, cancel, waiting);
+        }
         let entry = self.entries.len();
         let part_size = lzma_part(self.level);
         let mut data = read_part(content, part_size, cancel, waiting)?;
@@ -183,9 +230,68 @@ impl SevenZipWriter {
             let options = options.clone();
             self.parts
                 .submit(data, move |packing, data| lzma2(packing, data, options, last));
-            self.pending.push_back(Pending { entry, last });
+            self.pending.push_back(Pending::File { entry, last });
             data = next;
         }
+        Ok(())
+    }
+
+    /// [`Self::add_file`] for an encrypted archive: the file's data goes
+    /// on where the last file's ended, and full parts are handed out.
+    fn add_solid_file(
+        &mut self,
+        name: &str,
+        (modified, mode): (u64, u32),
+        content: &mut dyn Read,
+        cancel: &Cancellation,
+        waiting: &mut dyn FnMut(),
+    ) -> Result<(), ArchiveError> {
+        let part_size = lzma_part(self.level);
+        let mut checksum = crc32fast::Hasher::new();
+        let mut size = 0u64;
+        while let Some(solid) = &mut self.solid {
+            let wanted = part_size - solid.part.len();
+            let data = read_part(content, wanted, cancel, waiting)?;
+            checksum.update(&data);
+            size += data.len() as u64;
+            solid.size += data.len() as u64;
+            solid.part.extend_from_slice(&data);
+            if data.len() < wanted {
+                break;
+            }
+            self.submit_solid_part(false, waiting)?;
+        }
+        self.entries.push(Entry {
+            name: name.to_owned(),
+            is_folder: false,
+            modified,
+            attributes: unix_mode(0o100_000 | mode),
+            stream: (size > 0).then(|| Stream {
+                size,
+                crc: checksum.finalize(),
+                ..Stream::default()
+            }),
+        });
+        Ok(())
+    }
+
+    /// Hands out the filled part of the solid block, its `last` or not.
+    fn submit_solid_part(&mut self, last: bool, waiting: &mut dyn FnMut()) -> Result<(), ArchiveError> {
+        while self.parts.is_full() {
+            self.write_part(waiting)?;
+        }
+        let Some(solid) = &mut self.solid else {
+            return Ok(());
+        };
+        let data = std::mem::take(&mut solid.part);
+        // One window for every part, no larger than a block of one part.
+        let options = solid
+            .options
+            .get_or_insert_with(|| lzma_options(self.level, data.len() as u64))
+            .clone();
+        self.parts
+            .submit(data, move |packing, data| lzma2(packing, data, options, last));
+        self.pending.push_back(Pending::Solid);
         Ok(())
     }
 
@@ -195,15 +301,46 @@ impl SevenZipWriter {
             return Err(ArchiveError::IncompleteWrite);
         };
         let part = part?;
+        let (entry, last) = match pending {
+            Pending::File { entry, last } => (entry, last),
+            Pending::Solid => return self.write_solid_part(&part.bytes),
+        };
         self.output.write_all(&part.bytes)?;
         self.packed += part.bytes.len() as u64;
         self.checksum.combine(&part.checksum);
-        if let Some(stream) = &mut self.entries[pending.entry].stream {
+        if let Some(stream) = &mut self.entries[entry].stream {
             stream.packed += part.bytes.len() as u64;
             stream.size += part.size;
-            if pending.last {
+            if last {
                 stream.crc = std::mem::take(&mut self.checksum).finalize();
             }
+        }
+        Ok(())
+    }
+
+    /// Encrypts and writes `bytes`, a compressed part of the solid block.
+    fn write_solid_part(&mut self, bytes: &[u8]) -> Result<(), ArchiveError> {
+        let solid = self.solid.as_mut().ok_or(ArchiveError::IncompleteWrite)?;
+        solid.compressed += bytes.len() as u64;
+        let encrypted = solid.encryption.encrypt(bytes);
+        self.output.write_all(&encrypted)?;
+        self.packed += encrypted.len() as u64;
+        Ok(())
+    }
+
+    /// Ends the solid block, if there is one and a file has data in it.
+    fn finish_solid(&mut self, waiting: &mut dyn FnMut()) -> Result<(), ArchiveError> {
+        if self.solid.as_ref().is_none_or(|solid| solid.size == 0) {
+            return Ok(());
+        }
+        self.submit_solid_part(true, waiting)?;
+        while !self.pending.is_empty() {
+            self.write_part(waiting)?;
+        }
+        if let Some(solid) = &mut self.solid {
+            let encrypted = solid.encryption.finish();
+            self.output.write_all(&encrypted)?;
+            self.packed += encrypted.len() as u64;
         }
         Ok(())
     }
@@ -211,10 +348,11 @@ impl SevenZipWriter {
     /// Writes the headers and goes back to write the start header, once
     /// every file is written; `waiting` is called now and then until then.
     pub(in crate::archive) fn finish(mut self, waiting: &mut dyn FnMut()) -> Result<(), ArchiveError> {
+        self.finish_solid(waiting)?;
         while !self.pending.is_empty() {
             self.write_part(waiting)?;
         }
-        let header = header(&self.entries);
+        let header = header(&self.entries, self.solid.as_ref(), self.packed);
         let (packed, last) = self.packed_header(&header)?;
         self.output.write_all(&packed)?;
         self.output.write_all(&last)?;
@@ -261,12 +399,16 @@ impl SevenZipWriter {
 }
 
 /// The header that describes `entries`, whose packed data lies in their
-/// order after the start header.
-fn header(entries: &[Entry]) -> Vec<u8> {
+/// order after the start header, or is the `solid` block of `packed`
+/// bytes.
+fn header(entries: &[Entry], solid: Option<&Solid>, packed: u64) -> Vec<u8> {
     let mut header = vec![K_HEADER];
     let streams: Vec<&Stream> = entries.iter().filter_map(|entry| entry.stream.as_ref()).collect();
     if !streams.is_empty() {
-        push_streams(&mut header, &streams);
+        match solid {
+            Some(solid) => push_solid_streams(&mut header, &streams, solid, packed),
+            None => push_streams(&mut header, &streams),
+        }
     }
     header.push(K_FILES_INFO);
     push_number(&mut header, entries.len() as u64);
@@ -328,6 +470,40 @@ fn push_streams(header: &mut Vec<u8>, streams: &[&Stream]) {
         header.extend_from_slice(&stream.crc.to_le_bytes());
     }
     header.extend_from_slice(&[K_END, K_SUB_STREAMS_INFO, K_END, K_END]);
+}
+
+/// The `solid` block of `packed` bytes, encrypted over LZMA2, and the
+/// shares of `streams`, the files in it.
+fn push_solid_streams(header: &mut Vec<u8>, streams: &[&Stream], solid: &Solid, packed: u64) {
+    header.extend_from_slice(&[K_MAIN_STREAMS_INFO, K_PACK_INFO, 0, 1, K_SIZE]);
+    push_number(header, packed);
+    header.extend_from_slice(&[K_END, K_UNPACK_INFO, K_FOLDER, 1, 0]);
+    // Two coders, listed in the order they are undone: AES, a method id of
+    // four bytes with properties, and LZMA2, as in `push_streams`.
+    header.extend_from_slice(&[2, 0x24, 0x06, 0xf1, 0x07, 0x01]);
+    push_number(header, PROPERTIES as u64);
+    header.extend_from_slice(&solid.encryption.properties());
+    let window = solid.options.as_ref().map_or(0, |options| options.dict_size);
+    header.extend_from_slice(&[0x21, 0x21, 1, window_property(window)]);
+    // LZMA2, the second coder, reads what AES, the first, puts out.
+    header.extend_from_slice(&[1, 0]);
+    header.push(K_CODERS_UNPACK_SIZE);
+    push_number(header, solid.compressed);
+    push_number(header, solid.size);
+    header.extend_from_slice(&[K_END, K_SUB_STREAMS_INFO, K_NUM_UNPACK_STREAM]);
+    push_number(header, streams.len() as u64);
+    // The last file's size is what the others leave of the block.
+    if let Some((_, others)) = streams.split_last().filter(|(_, others)| !others.is_empty()) {
+        header.push(K_SIZE);
+        for stream in others {
+            push_number(header, stream.size);
+        }
+    }
+    header.extend_from_slice(&[K_CRC, 1]);
+    for stream in streams {
+        header.extend_from_slice(&stream.crc.to_le_bytes());
+    }
+    header.extend_from_slice(&[K_END, K_END]);
 }
 
 /// Adds the property `id` with the value `value`.

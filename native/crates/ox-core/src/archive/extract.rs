@@ -378,11 +378,20 @@ impl ZipExtractor {
     /// needs the password, and the password must open each one's
     /// encryption header. One wrong password in 256 passes that check; the
     /// file's CRC-32 then stops the extraction, which removes everything.
+    /// Files of a 7z encrypted with the same key are checked by the first
+    /// of them: checking each would decode a whole solid block here, or
+    /// make the slow key once more for every block.
     fn check_password(&self, archive: &mut OpenedArchive, plan: &ExtractionPlan) -> Result<(), ArchiveError> {
+        let mut checked_key = None;
         for member in &plan.members {
             let is_encrypted = archive.members()[member.index].is_encrypted();
-            if member.kind == PathKind::File && is_encrypted {
+            if member.kind != PathKind::File || !is_encrypted {
+                continue;
+            }
+            let key = archive.key_source_of(member.index);
+            if key.is_none() || key != checked_key {
                 archive.open_member(member.index, self.password.as_ref())?;
+                checked_key = key;
             }
         }
         Ok(())

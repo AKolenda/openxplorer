@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The password of a password-protected ZIP, as the user typed it.
+//! The password of a password-protected ZIP or 7z, as the user typed it.
 //!
 //! It stays in memory only: it is never written to disk, logged or shown,
 //! its `Debug` form is redacted, and its bytes are overwritten when it is
@@ -13,9 +13,20 @@ use std::fmt;
 pub struct ArchivePassword(Vec<u8>);
 
 impl ArchivePassword {
-    /// The password's bytes, for the decryption only.
+    /// The password's bytes, for the encryption and decryption only.
     pub(crate) fn bytes(&self) -> &[u8] {
         &self.0
+    }
+
+    /// The password as text, as a 7z encodes it (in UTF-16); every
+    /// password is made from text, so this is never lossy.
+    pub(crate) fn text(&self) -> std::borrow::Cow<'_, str> {
+        String::from_utf8_lossy(&self.0)
+    }
+
+    /// True for a password with no characters, which protects nothing.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 }
 

@@ -66,6 +66,20 @@ pub(super) fn opening_zips_in_the_window(fixture: &Fixture) -> TestWindow {
     test
 }
 
+/// Turns on the password question of Compress to › ZIP file and 7z file
+/// (Settings › ZIP & archives), which is off by default, as in Windows.
+pub(super) fn with_archive_passwords(test: &TestWindow) {
+    let turn_on = PreferencesUpdate {
+        ask_archive_password: Some(true),
+        ..PreferencesUpdate::default()
+    };
+    test.context
+        .update_preferences(turn_on, |result| result.expect("saved"));
+    wait_until("the preference", || {
+        test.context.settings_data().preferences.ask_archive_password
+    });
+}
+
 fn uri_in(folder: &Path, name: &str) -> String {
     file_uri(&folder.join(name))
 }

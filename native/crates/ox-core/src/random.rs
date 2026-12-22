@@ -19,6 +19,17 @@ use std::io::{self, Read};
 /// the length of Python's `uuid.uuid4().hex`.
 pub(crate) const NAME_BYTES: usize = 16;
 
+/// `buffer` filled with random bytes from `/dev/urandom`: the salts and
+/// initialization vectors of password-protected archives.
+///
+/// # Errors
+///
+/// When the kernel's random source cannot be read.
+pub(crate) fn fill_random(buffer: &mut [u8]) -> io::Result<()> {
+    let mut source = std::fs::File::open("/dev/urandom")?;
+    source.read_exact(buffer)
+}
+
 /// `byte_count` random bytes from `/dev/urandom` as lowercase hexadecimal
 /// digits, two per byte.
 ///

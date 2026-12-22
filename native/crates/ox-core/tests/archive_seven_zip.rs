@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use ox_core::archive::{
     is_supported_archive, suggested_folder_name, ArchiveBrowser, ArchiveEntryKind, ArchiveError,
-    ArchiveOpener, ArchiveStream, ZipExtractor,
+    ArchiveOpener, ArchivePassword, ArchiveStream, ZipExtractor,
 };
 use ox_core::transfer::Cancellation;
 
@@ -266,11 +266,11 @@ fn a_cut_or_damaged_7z_is_refused_and_leaves_nothing() {
 }
 
 /// An encrypted 7z whose names are readable is listed; its files then
-/// say plainly that the encryption isn't supported.
+/// ask for the password before anything is opened or written.
 ///
 /// parity: ARC-016
 #[test]
-fn an_encrypted_7z_lists_and_says_its_encryption_is_not_supported() {
+fn an_encrypted_7z_lists_and_asks_for_its_password() {
     let bytes = one_file_seven_zip("secret.txt", &AES, &[0x13, 0x00], &[0x42; 32]);
     let root = tempfile::tempdir().expect("a folder");
     let browser = browser_of(bytes.clone(), root.path());
@@ -283,11 +283,31 @@ fn an_encrypted_7z_lists_and_says_its_encryption_is_not_supported() {
     let error = browser
         .preview_member("file:///fixture/Bundle.7z", "secret.txt", &Cancellation::new())
         .expect_err("not opened");
-    assert!(matches!(error, ArchiveError::SevenZipEncryption), "{error:?}");
+    assert!(matches!(error, ArchiveError::PasswordRequired), "{error:?}");
     let fixture = fixture_with(&bytes);
     let error = fixture.extract("Unpacked").expect_err("not extracted");
-    assert!(matches!(error, ArchiveError::SevenZipEncryption), "{error:?}");
+    assert!(matches!(error, ArchiveError::PasswordRequired), "{error:?}");
     fixture.assert_no_output();
+}
+
+/// A 7z whose header asks for more key rounds than 7-Zip accepts is
+/// refused at once: making the key would take minutes and cannot be
+/// cancelled.
+///
+/// parity: ARC-005, ARC-016
+#[test]
+fn an_encrypted_7z_asking_for_endless_key_rounds_is_refused() {
+    for properties in [&[0x3e, 0x00][..], &[0x19, 0x00], &[]] {
+        let fixture = fixture_with(&one_file_seven_zip("secret.txt", &AES, properties, &[0x42; 32]));
+        let mut extractor = fixture
+            .extractor()
+            .with_password(ArchivePassword::from("tidewater"));
+        let error = fixture
+            .extract_with(&mut extractor, "Unpacked")
+            .expect_err("not extracted");
+        assert!(matches!(error, ArchiveError::SevenZipMethod), "{error:?}");
+        fixture.assert_no_output();
+    }
 }
 
 /// parity: ARC-016
@@ -718,6 +738,31 @@ fn an_empty_file_inside_an_unreadable_solid_block_still_opens() {
     fixture.extract_with(&mut extractor, "Copy").expect("copied");
     let copy = fixture.destination.join("Copy/Empty.txt");
     assert_eq!(fs::read(copy).expect("a file"), b"");
+}
+
+/// The files on both sides of an empty file in a solid block are read,
+/// the last one included.
+///
+/// parity: ARC-016
+#[test]
+fn a_file_after_an_empty_one_in_a_solid_block_is_read() {
+    let bytes = seven_zip_with_empty_file_between(&COPY, &[], b"high water", b"low water");
+    let root = tempfile::tempdir().expect("a folder");
+    let copy = browser_of(bytes.clone(), root.path())
+        .preview_member("file:///fixture/Bundle.7z", "Second.txt", &Cancellation::new())
+        .expect("opens");
+    assert_eq!(fs::read(copy.path).expect("a file"), b"low water");
+
+    let fixture = fixture_with(&bytes);
+    fixture.extract("Copy").expect("extracted");
+    for (name, data) in [
+        ("First.txt", &b"high water"[..]),
+        ("Empty.txt", b""),
+        ("Second.txt", b"low water"),
+    ] {
+        let copy = fixture.destination.join("Copy").join(name);
+        assert_eq!(fs::read(copy).expect("a file"), data, "{name}");
+    }
 }
 
 /// A stream of an archive whose reads fail from byte `fail_from` on with

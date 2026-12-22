@@ -128,8 +128,18 @@ impl OpenedArchive {
         }
     }
 
+    /// What the key of the encrypted member at `index` of a 7z is made
+    /// from, beside the password: members with the same share one key.
+    /// `None` in any other archive.
+    pub(super) fn key_source_of(&self, index: usize) -> Option<Vec<u8>> {
+        match self {
+            Self::SevenZip(archive) => archive.key_source_of(index),
+            _ => None,
+        }
+    }
+
     /// Starts reading the data of the member at `index`, decrypting an
-    /// encrypted ZIP member with `password`.
+    /// encrypted ZIP or 7z member with `password`.
     ///
     /// # Errors
     ///
@@ -143,7 +153,7 @@ impl OpenedArchive {
         Ok(match self {
             Self::Zip(archive) => MemberData::Zip(archive.open_member(index, password)?),
             Self::Tar(archive) => MemberData::Tar(archive.open_member(index)?),
-            Self::SevenZip(archive) => MemberData::SevenZip(archive.open_member(index)?),
+            Self::SevenZip(archive) => MemberData::SevenZip(archive.open_member(index, password)?),
             Self::Rar(archive) => MemberData::Rar(archive.open_member(index)?),
             Self::Iso(archive) => MemberData::Iso(archive.open_member(index)?),
         })

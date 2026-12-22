@@ -869,9 +869,12 @@ impl Sink {
             Format::Tar(TarCompression::Xz) => Self::Tar(Box::new(TarWriter::xz(buffered(), None)?)),
             Format::Tar(TarCompression::None) => Self::Tar(Box::new(TarWriter::plain(buffered()))),
             Format::Tar(TarCompression::Zstd) => return Err(ArchiveError::EditNotSupported),
-            Format::SevenZip => {
-                Self::SevenZip(Box::new(SevenZipWriter::new(output, None, Packing::new(cancel))?))
-            }
+            Format::SevenZip => Self::SevenZip(Box::new(SevenZipWriter::new(
+                output,
+                None,
+                Packing::new(cancel),
+                None,
+            )?)),
         })
     }
 

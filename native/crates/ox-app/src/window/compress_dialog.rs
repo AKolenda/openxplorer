@@ -4,8 +4,11 @@
 //! archive's whole path with Browse…, the archive format, its compression
 //! method and level, the link check boxes, and Create and Cancel.
 //! Choosing a format or a method changes the path's ending. Only what the
-//! app writes is offered: ZIP (deflated) and TAR, plain or compressed with
-//! gzip, bzip2 or XZ. Links are never kept, so the link check boxes show
+//! app writes is offered: ZIP (deflated), 7z (LZMA2) and TAR, plain or
+//! compressed with gzip, bzip2 or XZ. While Settings says so, a password
+//! typed twice protects a ZIP or 7z (see `archive_password`); the fields
+//! are grayed and empty for a TAR, which can't have one, and Windows'
+//! dialog has neither. Links are never kept, so the link check boxes show
 //! grayed and clear. A taken name is refused in the dialog; nothing is
 //! replaced, and Undo takes the new archive away again.
 
@@ -13,7 +16,7 @@ use std::path::Path;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
-use ox_core::archive::{ArchiveError, CompressionRequest, CreatedArchive, ZipCompressor};
+use ox_core::archive::{ArchiveError, ArchivePassword, CompressionRequest, CreatedArchive, ZipCompressor};
 use ox_core::location::{normalise_location, parent_location, validate_name, ItemKind};
 use ox_core::ops::CreatedItem;
 use ox_core::transfer::Cancellation;
@@ -21,6 +24,7 @@ use ox_core::transfer::Cancellation;
 use crate::archive_view::{compressed_file_name, left_out_text, ZIP_ENDING};
 use crate::dialog::{check_row, DialogFrame, DialogWidth};
 
+use super::archive_password::{chosen_password, password_field, CONFIRM_LABEL};
 use super::transfer_panel::TransferKind;
 use super::{BrowserWindow, ButtonStyle};
 
@@ -65,6 +69,11 @@ const KNOWN_ENDINGS: [&str; 9] = [
     ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tgz", ".tbz2", ".tar", ".zip", ".7z",
 ];
 
+/// The format that can't have a password.
+const TAR_FORMAT: &str = "tar";
+/// The label of the new archive's password field.
+const PASSWORD_LABEL: &str = crate::i18n::message_id("Password (optional):");
+
 /// The level the slider starts at, the formats' usual default.
 const DEFAULT_LEVEL: f64 = 6.0;
 
@@ -75,6 +84,8 @@ struct CreateArchiveControls {
     format: gtk::DropDown,
     method: gtk::DropDown,
     level: gtk::Scale,
+    /// The password and its confirmation, while Settings offers them.
+    password: Option<(gtk::PasswordEntry, gtk::PasswordEntry)>,
 }
 
 impl CreateArchiveControls {
@@ -89,11 +100,38 @@ impl CreateArchiveControls {
             .unwrap_or(&format.methods[0])
     }
 
-    /// Offers the chosen format's methods, the first chosen.
+    /// The password typed for the archive, `None` when there is none.
+    ///
+    /// # Errors
+    ///
+    /// The message to show when the two fields differ.
+    fn password(&self) -> Result<Option<ArchivePassword>, &'static str> {
+        match &self.password {
+            Some((field, confirm)) if field.is_sensitive() => chosen_password(&field.text(), &confirm.text()),
+            _ => Ok(None),
+        }
+    }
+
+    /// Clears the password fields, so none stays in a closed dialog.
+    fn forget_password(&self) {
+        for field in self.password.iter().flat_map(|(field, confirm)| [field, confirm]) {
+            field.set_text("");
+        }
+    }
+
+    /// Offers the chosen format's methods, the first chosen, and the
+    /// password fields only for a format that can have a password.
     fn offer_methods(&self) {
         let format = FORMATS
             .get(self.format.selected() as usize)
             .unwrap_or(&FORMATS[0]);
+        let can_have_password = format.label != TAR_FORMAT;
+        for field in self.password.iter().flat_map(|(field, confirm)| [field, confirm]) {
+            if !can_have_password {
+                field.set_text("");
+            }
+            field.set_sensitive(can_have_password);
+        }
         let labels: Vec<String> = format
             .methods
             .iter()
@@ -138,37 +176,27 @@ impl BrowserWindow {
         ))]);
         let body = frame.body();
         let path = path_field(&body, &location_text(folder, &suggested));
-        let format_labels: Vec<&str> = FORMATS.iter().map(|format| format.label).collect();
-        let format = labelled_dropdown(&body, &ox_core::i18n::gettext("Archive format:"), &format_labels);
-        let method = labelled_dropdown(&body, &ox_core::i18n::gettext("Compression method:"), &[]);
-        let level = level_slider(&body);
-        for label in [
-            ox_core::i18n::gettext("Retain symbolic links"),
-            ox_core::i18n::gettext("Retain hard links"),
-        ] {
-            let check = check_row(&label, false);
-            check.set_sensitive(false);
-            body.append(&check);
-        }
-        let controls = CreateArchiveControls {
-            path: path.clone(),
-            format: format.clone(),
-            method: method.clone(),
-            level,
-        };
+        let asks_password = self.context().settings_data().preferences.ask_archive_password;
+        let controls = archive_fields(&frame, &path, asks_password);
         controls.offer_methods();
-        format.connect_selected_notify(glib::clone!(
+        controls.format.connect_selected_notify(glib::clone!(
             #[strong]
             controls,
             move |_| controls.offer_methods()
         ));
-        method.connect_selected_notify(glib::clone!(
+        controls.method.connect_selected_notify(glib::clone!(
             #[strong]
             controls,
             move |_| controls.follow_method()
         ));
         let create = frame.add_button(&ox_core::i18n::gettext("Create"), ButtonStyle::Accent);
         frame.add_closing_button(&ox_core::i18n::gettext("Cancel"), ButtonStyle::Bordered, || {});
+        // No password stays in a closed dialog, however it closed.
+        frame.connect_closed(glib::clone!(
+            #[strong]
+            controls,
+            move |_| controls.forget_password()
+        ));
         create.connect_clicked(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -176,17 +204,26 @@ impl BrowserWindow {
             frame,
             #[strong]
             controls,
-            move |_| match archive_request(&controls, &uris) {
-                Ok(request) => {
-                    #[expect(
-                        clippy::cast_possible_truncation,
-                        clippy::cast_sign_loss,
-                        reason = "the slider runs from 1 to 9 in whole steps"
-                    )]
-                    let level = controls.level.value().round() as u32;
-                    window.compress_to(request, &frame, level);
+            move |_| {
+                let password = match controls.password() {
+                    Ok(password) => password,
+                    Err(message) => {
+                        frame.show_error(message);
+                        return;
+                    }
+                };
+                match archive_request(&controls, &uris) {
+                    Ok(request) => {
+                        #[expect(
+                            clippy::cast_possible_truncation,
+                            clippy::cast_sign_loss,
+                            reason = "the slider runs from 1 to 9 in whole steps"
+                        )]
+                        let level = controls.level.value().round() as u32;
+                        window.compress_to(request, &frame, level, password);
+                    }
+                    Err(message) => frame.show_error(&message),
                 }
-                Err(message) => frame.show_error(&message),
             }
         ));
         path.connect_activate(glib::clone!(
@@ -198,9 +235,16 @@ impl BrowserWindow {
         path.grab_focus();
     }
 
-    /// Compresses as `request` says; a taken name keeps `frame` open with
-    /// the reason, anything else closes it and reports in the folder.
-    fn compress_to(&self, request: CompressionRequest, frame: &DialogFrame, level: u32) {
+    /// Compresses as `request` says, encrypted with `password` when there
+    /// is one; a taken name keeps `frame` open with the reason, anything
+    /// else closes it and reports in the folder.
+    fn compress_to(
+        &self,
+        request: CompressionRequest,
+        frame: &DialogFrame,
+        level: u32,
+        password: Option<ArchivePassword>,
+    ) {
         if !self.may_start_archive_operation() {
             return;
         }
@@ -213,10 +257,13 @@ impl BrowserWindow {
             return;
         }
         self.update_archive_actions();
-        let compressor = ZipCompressor::new()
+        let mut compressor = ZipCompressor::new()
             .with_level(level)
             .with_write_guard(self.context().write_guard())
             .with_progress(self.progress_reporter(&cancel));
+        if let Some(password) = password {
+            compressor = compressor.with_password(password);
+        }
         self.describe_compression(&cancel, &request);
         let folder = request.destination_uri.clone();
         let frame = frame.downgrade();
@@ -374,6 +421,74 @@ fn path_field(body: &gtk::Box, text: &str) -> gtk::Entry {
     entry
 }
 
+/// The fields under the archive's `path`: its format, method and level,
+/// its password when Settings `asks_password`, and the link check boxes.
+/// Windows' dialog lists its fields one under the other. With the
+/// password's two more, paired fields share a row, so the dialog still
+/// fits without scrolling.
+fn archive_fields(frame: &DialogFrame, path: &gtk::Entry, asks_password: bool) -> CreateArchiveControls {
+    let body = frame.body();
+    let (format_column, method_column) = if asks_password {
+        frame.add_css_class("with-password");
+        columns(&body)
+    } else {
+        (body.clone(), body.clone())
+    };
+    let format_labels: Vec<&str> = FORMATS.iter().map(|format| format.label).collect();
+    let format = labelled_dropdown(
+        &format_column,
+        &ox_core::i18n::gettext("Archive format:"),
+        &format_labels,
+    );
+    let method = labelled_dropdown(
+        &method_column,
+        &ox_core::i18n::gettext("Compression method:"),
+        &[],
+    );
+    if asks_password {
+        for dropdown in [&format, &method] {
+            dropdown.set_halign(gtk::Align::Fill);
+        }
+    }
+    let level = level_slider(&body);
+    let password = asks_password.then(|| password_fields(&body));
+    let links = if asks_password {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 24);
+        row.add_css_class("link-checks");
+        body.append(&row);
+        row
+    } else {
+        body
+    };
+    for label in [
+        ox_core::i18n::gettext("Retain symbolic links"),
+        ox_core::i18n::gettext("Retain hard links"),
+    ] {
+        let check = check_row(&label, false);
+        check.set_sensitive(false);
+        links.append(&check);
+    }
+    CreateArchiveControls {
+        path: path.clone(),
+        format,
+        method,
+        level,
+        password,
+    }
+}
+
+/// Two columns of equal width side by side in `body`.
+fn columns(body: &gtk::Box) -> (gtk::Box, gtk::Box) {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+    row.set_homogeneous(true);
+    let start = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let end = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    row.append(&start);
+    row.append(&end);
+    body.append(&row);
+    (start, end)
+}
+
 /// A drop-down of `labels` under the label `text`.
 fn labelled_dropdown(body: &gtk::Box, text: &str, labels: &[&str]) -> gtk::DropDown {
     let caption = field_label(text);
@@ -410,6 +525,22 @@ fn level_slider(body: &gtk::Box) -> gtk::Scale {
     body.append(&scale);
     body.append(&ends);
     scale
+}
+
+/// "Password (optional):" and "Confirm password:", each a password field
+/// under its label, side by side.
+fn password_fields(body: &gtk::Box) -> (gtk::PasswordEntry, gtk::PasswordEntry) {
+    let (start, end) = columns(body);
+    let labelled = |body: &gtk::Box, label: &'static str| {
+        let text = ox_core::i18n::gettext_static(label);
+        let caption = field_label(text);
+        let field = password_field(text);
+        caption.set_mnemonic_widget(Some(&field));
+        body.append(&caption);
+        body.append(&field);
+        field
+    };
+    (labelled(&start, PASSWORD_LABEL), labelled(&end, CONFIRM_LABEL))
 }
 
 /// Lets the user choose where to save the archive, starting at the folder

@@ -30,6 +30,7 @@ mod command_bar_switch;
 mod command_palette;
 mod compact_density;
 mod compact_spacing;
+mod compress_passwords;
 mod context_menus;
 mod custom_shortcuts;
 mod details_pane;

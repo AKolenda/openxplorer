@@ -2,7 +2,8 @@
 //! The traditional PKWARE encryption of ZIP members (`ZipCrypto`), section
 //! 6.1 of the ZIP specification (APPNOTE.TXT), as Python's `zipfile`
 //! (`_ZipDecrypter`) and Info-ZIP read it. Only reading is supported: the
-//! app never creates password-protected archives.
+//! app protects the archives it creates with `WinZip` AES instead (`aes`),
+//! as this cipher is easily broken.
 //!
 //! Each encrypted member starts with a 12-byte header. Its last byte,
 //! once decrypted, must equal the check byte: the high byte of the CRC-32,
