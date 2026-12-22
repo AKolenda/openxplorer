@@ -108,6 +108,9 @@ pub struct Settings {
 enum FileState {
     /// Read completely, or not created yet.
     Sound,
+    /// Read completely, and Pure Windows mode gained settings that a release
+    /// since it was turned on registered; the file does not hold them yet.
+    LateWindowsSettings,
     /// Not read completely: private storage refused the file or its
     /// directory (a symlink, hard link, FIFO, other owner, or an open that
     /// failed), reading it failed, or its contents are too large, not UTF-8,
@@ -136,7 +139,7 @@ impl FileState {
             // Safety rule "never erase unreadable settings".
             FileState::Unreadable(_) => OldFile::KeepAsBackup,
             // Read completely, or written by the last change: nothing is lost.
-            FileState::Sound | FileState::BackedUp(_) => OldFile::Discard,
+            FileState::Sound | FileState::LateWindowsSettings | FileState::BackedUp(_) => OldFile::Discard,
         }
     }
 }
@@ -198,7 +201,7 @@ impl Settings {
     /// unreadable file, where that file was kept.
     pub fn warning(&self) -> Option<&str> {
         match &self.file_state {
-            FileState::Sound => None,
+            FileState::Sound | FileState::LateWindowsSettings => None,
             FileState::Unreadable(message) | FileState::BackedUp(message) => Some(message),
         }
     }
@@ -246,6 +249,20 @@ impl Settings {
             data.preferences.apply(&update);
             Ok(data.preferences.clone())
         })
+    }
+
+    /// Saves the settings the last read added to Pure Windows mode, which a
+    /// release since it was turned on registered. Does nothing when there
+    /// are none, so they are saved once.
+    ///
+    /// # Errors
+    ///
+    /// Every error of [`update_preferences`](Self::update_preferences).
+    pub fn save_late_windows_settings(&mut self) -> Result<(), SettingsError> {
+        if self.file_state == FileState::LateWindowsSettings {
+            self.mutate(|_| Ok(()))?;
+        }
+        Ok(())
     }
 
     /// Hides or shows the sidebar section saved as `key`, changing only
@@ -636,6 +653,8 @@ impl Settings {
                 &[("path", &backup.display().to_string())],
             );
             self.file_state = FileState::BackedUp(message);
+        } else if self.file_state == FileState::LateWindowsSettings {
+            self.file_state = FileState::Sound;
         }
         Ok(())
     }

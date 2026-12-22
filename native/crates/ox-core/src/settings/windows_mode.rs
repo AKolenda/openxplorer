@@ -14,6 +14,9 @@
 //! * While it is on, a setting changed on its own row makes it read
 //!   [`WindowsMode::Custom`], as a partly ticked box does in Windows, not
 //!   silently off.
+//! * A setting registered by a release since it was turned on has no
+//!   remembered value; it joins in when the settings are read
+//!   ([`add_late_settings`]).
 //!
 //! Off by default, so the owner's defaults stay untouched.
 //!
@@ -36,6 +39,7 @@ pub const STORED_KEY: &str = "behaveLikeWindows";
 
 /// The most earlier values kept, which is well above the registry's size.
 const MAX_REMEMBERED: usize = 128;
+const _: () = assert!(WINDOWS_SETTINGS.len() <= MAX_REMEMBERED);
 /// The longest key of a remembered value, such as
 /// `"viewOptions.countFolderItems"`.
 const MAX_KEY: usize = 64;
@@ -276,6 +280,46 @@ pub fn turn_off(preferences: &Preferences) -> PreferencesUpdate {
     update_from(preferences, values)
 }
 
+/// Adds the settings registered since the mode was turned on, those without
+/// a remembered value: each takes its Windows value unless the user changed
+/// it from its default, and its earlier value is remembered, so it is never
+/// set again. `stored` is the `preferences` object of the file that
+/// `preferences` was read from. Returns whether any was added.
+///
+/// A value the file remembers but this build cannot use does not make its
+/// setting a late one: the setting stays as it is, and that is remembered.
+pub(super) fn add_late_settings(stored: &Value, preferences: &mut Preferences) -> bool {
+    let Some(mut before) = preferences.windows_mode_before.clone() else {
+        return false;
+    };
+    let remembered = before.len();
+    let defaults = Preferences::default();
+    let mut values = Map::new();
+    for setting in WINDOWS_SETTINGS {
+        let current = (setting.read)(preferences);
+        if before.contains_key(setting.key) || !is_remembered_value(&current) {
+            continue;
+        }
+        // Only a hand-edited file or a newer build's fills the list; a
+        // setting that could not be remembered is not changed.
+        if before.len() >= MAX_REMEMBERED {
+            break;
+        }
+        let is_late = stored[STORED_KEY].get(setting.key).is_none();
+        if is_late && current == (setting.read)(&defaults) {
+            values.insert(setting.key.to_owned(), (setting.windows)());
+        }
+        before.insert(setting.key.to_owned(), current);
+    }
+    if before.len() == remembered {
+        return false;
+    }
+    values.insert(STORED_KEY.to_owned(), Value::Object(before));
+    let update = update_from(preferences, values);
+    preferences.apply(&update);
+    true
+}
+
 /// Whether `value` and `expected` are both flags, texts, numbers or lists.
 fn same_type(value: &Value, expected: &Value) -> bool {
     std::mem::discriminant(value) == std::mem::discriminant(expected)
@@ -364,6 +408,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::settings::Settings;
 
     /// `preferences` after `update`.
     fn after(preferences: &Preferences, update: &PreferencesUpdate) -> Preferences {
@@ -619,23 +664,179 @@ mod tests {
         assert_eq!(windows_mode(&off), WindowsMode::Off);
     }
 
-    /// Pure Windows mode turned on before "Ask to make `OpenXplorer` the
-    /// default file explorer" existed reads as having set it: off, with on
-    /// remembered, so the row shows off and turning the mode off turns
-    /// asking back on. Turned on since, the stored
-    /// value stands.
-    #[test]
-    fn the_mode_from_before_the_prompt_setting_turns_asking_off() {
-        let file = json!({STORED_KEY: {"homeQuickAccess": false}, "homeQuickAccess": true});
-        let mut preferences = Preferences::default();
-        preferences.apply(&PreferencesUpdate::from_json(&file).unwrap());
-        assert!(!preferences.ask_to_make_default, "its Windows value");
-        let off = after(&preferences, &turn_off(&preferences));
-        assert!(off.ask_to_make_default, "asking comes back with the mode off");
+    /// A settings folder whose `settings.json` holds `preferences`.
+    fn folder_with(preferences: &Value) -> tempfile::TempDir {
+        let folder = tempfile::tempdir().unwrap();
+        let file = json!({
+            "version": 1,
+            "pins": [{"uri": "file:///home/demo/Projects", "label": "Projects"}],
+            "shares": [], "hiddenQuick": [], "quickOrder": [], "recent": [],
+            "preferences": preferences,
+        });
+        std::fs::write(folder.path().join(Settings::FILE_NAME), file.to_string()).unwrap();
+        folder
+    }
 
-        let since = json!({STORED_KEY: {"askToMakeDefault": true}});
-        let mut preferences = Preferences::default();
-        preferences.apply(&PreferencesUpdate::from_json(&since).unwrap());
-        assert!(preferences.ask_to_make_default, "turned back on on its row");
+    /// The preferences of `settings.json` after Pure Windows mode was
+    /// turned on by a release that lacked the settings `late`, with
+    /// `changed` stored since.
+    fn turned_on_without(late: &[&str], changed: &Value) -> Value {
+        let mine = Preferences::default();
+        let mut stored = json(after(&mine, &turn_on(&mine)));
+        for key in late {
+            stored.as_object_mut().unwrap().remove(*key);
+            stored[STORED_KEY].as_object_mut().unwrap().remove(*key);
+        }
+        for (key, value) in changed.as_object().unwrap() {
+            stored[key] = value.clone();
+        }
+        stored
+    }
+
+    fn file_text(folder: &tempfile::TempDir) -> String {
+        std::fs::read_to_string(folder.path().join(Settings::FILE_NAME)).unwrap()
+    }
+
+    /// A setting a later release registers takes its Windows value when the
+    /// settings load, and turning the mode off brings its default back. A
+    /// setting inside an object leaves the object's others alone.
+    #[test]
+    fn a_late_setting_takes_its_windows_value_and_off_restores_it() {
+        let mut stored = turned_on_without(
+            &["ownMenuCommands", "askToMakeDefault", "f6LikeWindows"],
+            &json!({"viewOptions": {"preloadFolders": true, "showPreviews": false}}),
+        );
+        let before = stored[STORED_KEY].as_object_mut().unwrap();
+        before.remove("viewOptions.preloadFolders");
+        before.remove("viewOptions.countFolderItems");
+        let folder = folder_with(&stored);
+        let mut settings = Settings::open(folder.path());
+        let on = settings.data().preferences.clone();
+        assert!(!on.own_menu_commands && !on.ask_to_make_default && on.f6_like_windows);
+        assert!(!on.view_options.show_previews, "not a Windows setting");
+        let before = on.windows_mode_before.as_ref().unwrap();
+        assert_eq!(before["ownMenuCommands"], json!(true));
+        assert_eq!(before.len(), WINDOWS_SETTINGS.len());
+
+        let off = settings.set_windows_mode(false).unwrap();
+        assert!(off.own_menu_commands && off.ask_to_make_default && !off.f6_like_windows);
+        assert!(!off.view_options.show_previews);
+        assert_eq!(windows_mode(&off), WindowsMode::Off);
+    }
+
+    /// A late setting the user already changed stays as it is, and the mode
+    /// reads Custom. Changed back to its default on its row since, which the
+    /// file does not store, it stays so after a restart.
+    #[test]
+    fn a_late_setting_changed_by_hand_is_kept() {
+        let folder = folder_with(&turned_on_without(
+            &["ownMenuCommands", "copySpeedLimitMib"],
+            &json!({"copySpeedLimitMib": 50}),
+        ));
+        let mut settings = Settings::open(folder.path());
+        let on = settings.data().preferences.clone();
+        assert_eq!(on.copy_speed_limit_mib, 50);
+        assert!(!on.own_menu_commands);
+        assert_eq!(windows_mode(&on), WindowsMode::Custom);
+        assert_eq!(differing(&on), 1);
+        let before = on.windows_mode_before.as_ref().unwrap();
+        assert_eq!(before["copySpeedLimitMib"], json!(50));
+
+        let update = PreferencesUpdate::from_json(&json!({"ownMenuCommands": true})).unwrap();
+        settings.update_preferences(&update).unwrap();
+        let restarted = Settings::open(folder.path());
+        assert!(restarted.data().preferences.own_menu_commands, "changed by hand");
+    }
+
+    /// The settings added are saved once; loading and saving again leaves
+    /// the file as it is, and nothing else in it is lost.
+    #[test]
+    fn late_settings_are_saved_once() {
+        let folder = folder_with(&turned_on_without(
+            &["ownMenuCommands"],
+            &json!({"textSize": 125}),
+        ));
+        let mut settings = Settings::open(folder.path());
+        settings.save_late_windows_settings().unwrap();
+        let saved = file_text(&folder);
+        let stored: Value = serde_json::from_str(&saved).unwrap();
+        assert_eq!(stored["preferences"]["ownMenuCommands"], json!(false));
+        assert_eq!(stored["preferences"][STORED_KEY]["ownMenuCommands"], json!(true));
+        assert_eq!(stored["preferences"]["textSize"], json!(125));
+        assert_eq!(stored["pins"][0]["label"], json!("Projects"));
+
+        // Written differently, the file shows whether it is saved again.
+        let path = folder.path().join(Settings::FILE_NAME);
+        std::fs::write(&path, stored.to_string()).unwrap();
+        let mut again = Settings::open(folder.path());
+        assert_eq!(again.data(), settings.data());
+        again.save_late_windows_settings().unwrap();
+        assert_eq!(file_text(&folder), stored.to_string(), "not saved again");
+        again.update_preferences(&PreferencesUpdate::default()).unwrap();
+        assert_eq!(file_text(&folder), saved, "loaded twice, the same file");
+    }
+
+    /// With the mode off no setting changes and nothing is saved; nor does
+    /// anything replace a file that cannot be read.
+    #[test]
+    fn nothing_is_added_with_the_mode_off_or_to_an_unreadable_file() {
+        let folder = folder_with(&json!({"theme": "dark"}));
+        let text = file_text(&folder);
+        let mut settings = Settings::open(folder.path());
+        settings.save_late_windows_settings().unwrap();
+        let mut expected = Preferences::default();
+        expected.apply(&PreferencesUpdate::from_json(&json!({"theme": "dark"})).unwrap());
+        assert_eq!(settings.data().preferences, expected);
+        assert_eq!(file_text(&folder), text);
+
+        let damaged = r#"{"preferences": {"behaveLikeWindows": {}, "#;
+        std::fs::write(folder.path().join(Settings::FILE_NAME), damaged).unwrap();
+        let mut settings = Settings::open(folder.path());
+        settings.save_late_windows_settings().unwrap();
+        assert_eq!(file_text(&folder), damaged);
+    }
+
+    /// An imported file from an earlier release gains the late settings as
+    /// `settings.json` does, and keeps what the user changed.
+    #[test]
+    fn import_adds_the_late_settings_too() {
+        let stored = turned_on_without(
+            &["ownMenuCommands", "copySpeedLimitMib"],
+            &json!({"copySpeedLimitMib": 50}),
+        );
+        let file = json!({"kind": "openxplorer-settings", "format": 1, "preferences": stored});
+        let folder = tempfile::tempdir().unwrap();
+        let mut settings = Settings::open(folder.path());
+        settings.import(&file.to_string()).unwrap();
+        let imported = settings.data().clone();
+        assert!(!imported.preferences.own_menu_commands);
+        assert_eq!(imported.preferences.copy_speed_limit_mib, 50);
+        assert_eq!(Settings::open(folder.path()).data(), &imported);
+        assert!(settings.set_windows_mode(false).unwrap().own_menu_commands);
+    }
+
+    /// A remembered value that cannot be used does not make its setting a
+    /// late one: the setting stays as the user has it, now and after the
+    /// next save. A full list of unknown keys gains nothing.
+    #[test]
+    fn a_damaged_or_full_list_of_remembered_values_changes_no_setting() {
+        let mut stored = turned_on_without(&["ownMenuCommands"], &json!({"textSize": 125}));
+        stored[STORED_KEY]["ownMenuCommands"] = json!({"bad": 1});
+        let folder = folder_with(&stored);
+        let mut settings = Settings::open(folder.path());
+        settings.save_late_windows_settings().unwrap();
+        let restarted = Settings::open(folder.path());
+        assert_eq!(restarted.data(), settings.data());
+        assert!(restarted.data().preferences.own_menu_commands);
+        assert_eq!(restarted.data().preferences.text_size, 125);
+
+        let unknown = (0..MAX_REMEMBERED).map(|index| (format!("future{index}"), json!(true)));
+        let full = json!({STORED_KEY: Value::Object(unknown.collect())});
+        let preferences = Settings::open(folder_with(&full).path())
+            .data()
+            .preferences
+            .clone();
+        assert!(preferences.own_menu_commands);
+        assert_eq!(preferences.windows_mode_before.unwrap().len(), MAX_REMEMBERED);
     }
 }

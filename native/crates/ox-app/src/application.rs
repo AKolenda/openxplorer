@@ -199,6 +199,7 @@ mod imp {
                 app.report_unfinished_operations();
                 super::sweep_archive_copies_at_start();
                 if let Some(state) = self.state.get() {
+                    state.save_late_windows_settings();
                     state.check_for_updates_soon();
                     state.count_launch_for_star_prompt();
                     state.arm_default_prompt();
