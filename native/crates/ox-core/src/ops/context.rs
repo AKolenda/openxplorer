@@ -15,8 +15,8 @@ use std::sync::Arc;
 use super::error::OpsError;
 use crate::transfer::{
     check_write_tree, check_write_tree_reading, Cancellation, CopyOptions, FailedItem, FailureAnswer,
-    MoveByCopyingItem, Node, ResumePoint, SourceChange, TransferEngine, TransferError, TransferJournal,
-    Unreadable, UnstorableAnswer, UnstorableItem, WriteGuard,
+    MoveByCopyingItem, Node, NodeKind, ResumePoint, SourceChange, TransferEngine, TransferError,
+    TransferJournal, Unreadable, UnstorableAnswer, UnstorableItem, WriteGuard,
 };
 
 /// Locations that must never change, such as previous versions
@@ -87,7 +87,8 @@ impl WriteProtection {
     /// before any item runs. With [`Unreadable::NotWalked`], what cannot be
     /// read is left to the transfer engine, which asks about that item
     /// alone while the others go on (OPS-047), and checks it again before
-    /// changing it.
+    /// changing it. `source_kind` is what a listing just called `source`,
+    /// or `None` to ask.
     ///
     /// # Errors
     ///
@@ -97,6 +98,7 @@ impl WriteProtection {
     pub(crate) fn check_selected_tree(
         &self,
         source: &dyn Node,
+        source_kind: Option<NodeKind>,
         destination: &dyn Node,
         cancel: &Cancellation,
         source_change: SourceChange,
@@ -105,7 +107,7 @@ impl WriteProtection {
         check_write_tree_reading(
             self.guard.as_deref(),
             source,
-            None,
+            source_kind,
             Some(destination),
             cancel,
             source_change,
