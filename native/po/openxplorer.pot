@@ -6175,6 +6175,10 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: crates/ox-app/src/settings_page/startup.rs
+msgid "After you close the last window, OpenXplorer stays in memory for 30 minutes so the next window opens faster. Off, it closes with its last window."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/startup.rs
 msgid "Ask to make OpenXplorer the default file explorer"
 msgstr ""
 
@@ -6184,6 +6188,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/startup.rs
 msgid "Home shows your Quick access folders, the files you opened lately and your favorite files, as in Windows 11, instead of the home folder's contents. Off by default."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/startup.rs
+msgid "Keep OpenXplorer ready"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/startup.rs
@@ -6228,6 +6236,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/startup.rs
 msgid "default file explorer file manager prompt ask make default first run start remind me later don't ask again"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/startup.rs
+msgid "fast start faster startup quick launch background preload memory ram resident running close last window quit speed performance"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/startup.rs

@@ -207,6 +207,15 @@ pub(crate) fn survived_start() {
     mark_started(&cache_folder(), crate::config::APP_ID);
 }
 
+/// Marks the app's run as going on after [`end_run`], for a window opened
+/// after the last one closed. It started well long ago.
+pub(crate) fn resume_run() {
+    let marker = marker_path(&cache_folder(), crate::config::APP_ID);
+    if !marker.exists() {
+        let _ = fs::write(&marker, "started\n");
+    }
+}
+
 /// Marks the app's run as ended cleanly.
 pub(crate) fn end_run() {
     mark_clean_exit(&cache_folder(), crate::config::APP_ID);

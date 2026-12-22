@@ -379,6 +379,9 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // the Create archive dialog, both off in Pure Windows mode.
         "Ask for a password when compressing to ZIP or 7z",
         "Compress to opens the Create archive dialog",
+        // The app stays loaded after its last window, as Windows
+        // Explorer always runs (PERF-009).
+        "Keep OpenXplorer ready",
     ];
     for title in added_since {
         settings.row(title);

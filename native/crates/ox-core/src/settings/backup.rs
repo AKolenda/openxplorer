@@ -467,7 +467,7 @@ mod tests {
             "useIconFiles": true, "iconFiles": ["/mnt/windows/imageres.dll.mun"], "directoryFileIcons": true,
             "symbolFont": "/mnt/windows/SegoeIcons.ttf", "explorerIcons": "/mnt/windows/Assets/images",
             "fileIcons": {"zip": "zip-document"},
-            "restoreSession": true, "askToMakeDefault": false, "startupFolder": "file:///home/demo/Plans",
+            "restoreSession": true, "stayReady": false, "askToMakeDefault": false, "startupFolder": "file:///home/demo/Plans",
             "beginInSplitView": true, "offerSplitView": false, "tabSwitchesSplitPanes": true,
             "folderTree": {"shown": true, "showHidden": true},
             "absoluteDates": false, "perFolderViews": false, "selectionMarker": true,

@@ -22,6 +22,7 @@ mod command_line;
 mod file_dialogs;
 mod requests;
 pub(crate) mod state;
+mod stay_ready;
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -110,7 +111,7 @@ mod imp {
     use ox_core::settings::Settings;
 
     use super::file_dialogs::{self, ChooserRoute};
-    use super::{AppState, Launch};
+    use super::{stay_ready, AppState, Launch};
 
     /// Private state of [`super::Application`].
     #[derive(Debug, Default)]
@@ -199,6 +200,7 @@ mod imp {
                 app.report_unfinished_operations();
                 super::sweep_archive_copies_at_start();
                 if let Some(state) = self.state.get() {
+                    stay_ready::follow(app.upcast_ref(), state.context());
                     state.check_for_updates_soon();
                     state.count_launch_for_star_prompt();
                     state.arm_default_prompt();
