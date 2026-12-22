@@ -113,16 +113,20 @@ impl Term {
         if self.negated {
             return None;
         }
-        match &self.test {
+        let text = match &self.test {
             Test::Word(word)
             | Test::Name(
                 NameTest::Contains(word)
                 | NameTest::Equals(word)
                 | NameTest::BeginsWith(word)
                 | NameTest::EndsWith(word),
-            ) => Some(word),
-            Test::Wildcard(_) | Test::Name(NameTest::Wildcard(_)) | Test::Extension(_) => None,
-        }
+            ) => word,
+            // `*` alone and `[a-c]` hold no text of their own.
+            Test::Wildcard(pattern) | Test::Name(NameTest::Wildcard(pattern)) | Test::Extension(pattern) => {
+                super::pattern::literal_text(pattern)
+            }
+        };
+        (!text.is_empty()).then_some(text)
     }
 }
 

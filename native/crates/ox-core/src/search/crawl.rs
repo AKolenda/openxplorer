@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use super::error::{check_cancelled, SearchError};
 use super::policy::{IndexScope, RootStorage};
-use super::root::{IndexRoot, RootOrigin, ScanGeneration};
-use super::scan::{ListedItem, ScanOutcome};
+use super::root::{IndexRoot, RootOrigin};
+use super::scan::{ListedItem, RunningScan, ScanOutcome};
 use super::state::Shared;
 use super::text::unix_now;
 
@@ -28,6 +28,15 @@ pub const UNREADABLE_PREFIX: &str = crate::i18n::message_id("Some folders could 
 
 /// How often a running scan reports its progress.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(800);
+
+/// Items gathered before they are stored in one transaction. Each
+/// transaction writes the pages it changed and a segment of the full-text
+/// index, so one per folder would cost far more than the rows themselves.
+const STORE_ITEMS: usize = 2048;
+
+/// Longest a read item waits for others before it is stored, so searches
+/// find what a slow scan read, and closing the app loses little of it.
+const STORE_INTERVAL: Duration = Duration::from_millis(250);
 
 /// A queued full scan.
 #[derive(Debug)]
@@ -49,12 +58,12 @@ fn scan_and_record(shared: &Shared, job: &ScanJob, storage: RootStorage) {
     let root = &job.root.uri;
     // A root disabled or removed since the scan was queued is not scanned,
     // and nothing is recorded, as in Python.
-    let Ok(generation) = shared.index.begin_scan(root) else {
+    let Ok(scan) = shared.index.begin_scan(root) else {
         return;
     };
     shared.forget_watches(root);
     shared.notify();
-    let outcome = match walk_root(shared, job, &generation, storage) {
+    let outcome = match walk_root(shared, job, &scan, storage) {
         Ok(outcome) => outcome,
         Err(SearchError::FrequentFolderTooLarge) if skip_frequent_root(shared, root) => return,
         Err(error) => ScanOutcome::Incomplete {
@@ -65,14 +74,14 @@ fn scan_and_record(shared: &Shared, job: &ScanJob, storage: RootStorage) {
     // finished scan must see the monitoring it has, not the root's initial
     // "Not watching" left over from before it was scanned.
     shared.report_monitoring(root, storage);
-    if let Err(error) = shared.index.finish_scan(root, &generation, &outcome) {
+    if let Err(error) = shared.index.finish_scan(root, &scan, &outcome) {
         // Python reports a failure to record the outcome as the outcome. If
         // that fails too, the root stays "Indexing" until the next owner
         // marks it interrupted.
         let failure = ScanOutcome::Incomplete {
             error: error.to_string(),
         };
-        let _ = shared.index.finish_scan(root, &generation, &failure);
+        let _ = shared.index.finish_scan(root, &scan, &failure);
     }
 }
 
@@ -95,12 +104,12 @@ fn skip_frequent_root(shared: &Shared, root: &str) -> bool {
 fn walk_root(
     shared: &Shared,
     job: &ScanJob,
-    generation: &ScanGeneration,
+    scan: &RunningScan,
     storage: RootStorage,
 ) -> Result<ScanOutcome, SearchError> {
     let scope = shared.scope_of(&job.root.uri)?.cancelled_by(&job.cancellable);
     let limit = EntryLimit::of(shared, &job.root)?;
-    let mut crawl = Crawl::new(shared, job, generation, scope, storage, limit);
+    let mut crawl = Crawl::new(shared, job, scan, scope, storage, limit);
     crawl.run()?;
     Ok(crawl.outcome())
 }
@@ -169,13 +178,16 @@ struct PendingFolder {
 struct Crawl<'a> {
     shared: &'a Shared,
     job: &'a ScanJob,
-    generation: &'a ScanGeneration,
+    scan: &'a RunningScan,
     scope: IndexScope,
     storage: RootStorage,
     /// The most entries the scan may store.
     limit: EntryLimit,
-    /// Entries stored so far.
+    /// Entries read so far, stored or gathered.
     stored: usize,
+    /// Admitted items not stored yet, and when the last were stored.
+    gathered: Vec<ListedItem>,
+    stored_at: Instant,
     /// Why folders could not be read; the scan goes on without them.
     errors: Vec<String>,
     /// Folders read or skipped already.
@@ -189,11 +201,11 @@ struct Crawl<'a> {
 
 impl<'a> Crawl<'a> {
     /// A scan of `job`'s root within `scope` that stores under
-    /// `generation`.
+    /// `scan`.
     fn new(
         shared: &'a Shared,
         job: &'a ScanJob,
-        generation: &'a ScanGeneration,
+        scan: &'a RunningScan,
         scope: IndexScope,
         storage: RootStorage,
         limit: EntryLimit,
@@ -201,11 +213,13 @@ impl<'a> Crawl<'a> {
         Self {
             shared,
             job,
-            generation,
+            scan,
             scope,
             storage,
             limit,
             stored: 0,
+            gathered: Vec::new(),
+            stored_at: Instant::now(),
             errors: Vec::new(),
             visited: HashSet::new(),
             pending: Vec::new(),
@@ -215,11 +229,21 @@ impl<'a> Crawl<'a> {
 }
 
 impl Crawl<'_> {
+    /// Reads every folder of the root and stores what it read, also when
+    /// the scan stops early. A root that frequent use added and that holds
+    /// too many entries ends the scan with
+    /// [`SearchError::FrequentFolderTooLarge`].
+    fn run(&mut self) -> Result<(), SearchError> {
+        let walked = self.read_folders();
+        if let Err(error) = self.store_gathered() {
+            self.errors.push(error.to_string());
+        }
+        walked
+    }
+
     /// Reads every folder of the root. Unreadable folders are recorded
     /// and skipped, except the root itself: without it nothing is known.
-    /// A root that frequent use added and that holds too many entries ends
-    /// the scan with [`SearchError::FrequentFolderTooLarge`].
-    fn run(&mut self) -> Result<(), SearchError> {
+    fn read_folders(&mut self) -> Result<(), SearchError> {
         let root = self.job.root.uri.clone();
         self.pending.push(PendingFolder {
             uri: root.clone(),
@@ -273,7 +297,7 @@ impl Crawl<'_> {
             .read_folder(&folder.uri, job.root.hidden_items, &job.cancellable, &mut receive)
     }
 
-    /// Stores one batch and queues its folders.
+    /// Gathers one batch to store and queues its folders.
     ///
     /// Safety rule "at most a million entries per root" (SRCH-032,
     /// `ServiceLimits::entries_per_root`): what does not fit is not
@@ -281,19 +305,32 @@ impl Crawl<'_> {
     /// frequent use added has the lower limit of [`EntryLimit::of`].
     fn store_batch(&mut self, batch: Vec<ListedItem>, child_depth: usize) -> Result<(), SearchError> {
         check_cancelled(&self.job.cancellable)?;
-        let admitted = self.scope.admit(batch)?;
-        let limit = self.limit.entries;
-        let room = limit.saturating_sub(self.stored);
-        let fitting = &admitted[..admitted.len().min(room)];
-        self.stored += self
-            .shared
-            .index
-            .store_scanned(&self.job.root.uri, self.generation, fitting)?;
+        let mut admitted = self.scope.admit(batch)?;
         self.queue_folders(&admitted, child_depth);
-        if admitted.len() > room {
+        let room = self.limit.entries.saturating_sub(self.stored);
+        let is_over_limit = admitted.len() > room;
+        admitted.truncate(room);
+        self.stored += admitted.len();
+        self.gathered.append(&mut admitted);
+        if self.gathered.len() >= STORE_ITEMS || self.stored_at.elapsed() >= STORE_INTERVAL {
+            self.store_gathered()?;
+        }
+        if is_over_limit {
             return Err(self.limit.error());
         }
         self.report_progress();
+        Ok(())
+    }
+
+    /// Stores the items gathered so far in one transaction.
+    fn store_gathered(&mut self) -> Result<(), SearchError> {
+        let items = std::mem::take(&mut self.gathered);
+        if !items.is_empty() {
+            self.shared
+                .index
+                .store_scanned(&self.job.root.uri, self.scan, &items)?;
+        }
+        self.stored_at = Instant::now();
         Ok(())
     }
 

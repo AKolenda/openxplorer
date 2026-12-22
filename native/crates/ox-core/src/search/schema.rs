@@ -28,7 +28,6 @@ const TABLES: &str = "
         modified REAL NOT NULL, kind TEXT NOT NULL, type TEXT NOT NULL,
         generation TEXT NOT NULL, seen REAL NOT NULL,
         UNIQUE(root,uri));
-    CREATE INDEX IF NOT EXISTS entries_root_uri ON entries(root,uri);
     CREATE INDEX IF NOT EXISTS entries_parent ON entries(parent);
     CREATE TABLE IF NOT EXISTS index_requests (key TEXT PRIMARY KEY, kind TEXT, uri TEXT, created REAL);
     CREATE TABLE IF NOT EXISTS index_migrations(name TEXT PRIMARY KEY, applied REAL NOT NULL);
@@ -36,6 +35,12 @@ const TABLES: &str = "
     CREATE TABLE IF NOT EXISTS folder_visits(uri TEXT PRIMARY KEY, score REAL NOT NULL, updated REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS frequent_skipped(uri TEXT PRIMARY KEY, skipped REAL NOT NULL);
 ";
+
+/// Drops the index over `(root, uri)` that earlier releases made beside the
+/// one `UNIQUE(root, uri)` has. `SQLite` never needs both, and the second
+/// took a sixth of the database and of the writes to it. An earlier release
+/// that opens the database makes it again.
+const DROP_DUPLICATE_INDEX: &str = "DROP INDEX IF EXISTS entries_root_uri";
 
 /// A durable revision shared by independent processes. Triggers also
 /// observe writers from older releases, which know nothing of this table.
@@ -153,6 +158,7 @@ pub(super) fn prepare(connection: &mut Connection) -> rusqlite::Result<SearchEng
     connection.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     transaction.execute_batch(TABLES)?;
+    transaction.execute_batch(DROP_DUPLICATE_INDEX)?;
     add_missing_root_columns(&transaction)?;
     transaction.execute_batch(CONTENT_REVISION)?;
     transaction.execute_batch(ROOT_COUNTS)?;

@@ -58,6 +58,9 @@ const MAX_DEVICE_AUTHORITY_CHARS: usize = 512;
 /// relative path, an invalid SMB server name or port, or a malformed device
 /// address.
 pub fn normalise_location(address: &str, base: Option<&str>, home: &Path) -> Result<String, LocationError> {
+    if is_canonical_file_uri(address) {
+        return Ok(address.to_owned());
+    }
     let address = python_strip(address);
     if address.is_empty() {
         return Err(LocationError::new(crate::i18n::gettext(
@@ -90,6 +93,51 @@ pub fn normalise_location(address: &str, base: Option<&str>, home: &Path) -> Res
         LocationKind::Cloud => normalise_cloud_url(&address),
         LocationKind::Local | LocationKind::Smb | LocationKind::Other => normalise_url(&address),
     }
+}
+
+/// Whether `address` is a `file:` URI in its canonical form already, which
+/// [`normalise_location`] returns as it is: an absolute path without empty,
+/// `.` or `..` components, escaped exactly as Python's `quote` escapes it.
+/// Walks and scans normalise the address of every item, and nearly all of
+/// them are canonical, so this only looks at the bytes. When unsure it says
+/// no.
+fn is_canonical_file_uri(address: &str) -> bool {
+    let Some(path) = address.strip_prefix("file:///") else {
+        return false;
+    };
+    path.is_empty()
+        || path.split('/').all(is_canonical_component)
+            && (!path.contains('%') || percent_encoding::percent_decode_str(path).decode_utf8().is_ok())
+}
+
+/// Whether `component` is a path component as `quote` writes it. An escape
+/// must stand for a byte that needs one and is no control character; whether
+/// the bytes are UTF-8 is not checked.
+fn is_canonical_component(component: &str) -> bool {
+    if matches!(component, "" | "." | "..") {
+        return false;
+    }
+    let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-' | b'~');
+    let digit = |byte: Option<u8>| match byte? {
+        digit @ b'0'..=b'9' => Some(digit - b'0'),
+        digit @ b'A'..=b'F' => Some(digit - b'A' + 10),
+        _ => None,
+    };
+    let mut bytes = component.bytes();
+    while let Some(byte) = bytes.next() {
+        if is_plain(byte) {
+            continue;
+        }
+        let escaped = (byte == b'%')
+            .then(|| Some(digit(bytes.next())? * 16 + digit(bytes.next())?))
+            .flatten();
+        let needs_escape =
+            escaped.is_some_and(|byte| byte > 0x1f && !matches!(byte, 0x7f | b'/') && !is_plain(byte));
+        if !needs_escape {
+            return false;
+        }
+    }
+    true
 }
 
 /// [`normalise_location`] without a base, relative to the user's home

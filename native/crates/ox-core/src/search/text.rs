@@ -17,8 +17,12 @@ use crate::location::{split_location, unquote_lossy, LocationKind};
 /// `GLib` does both, and its result equals Python's for every character
 /// except the Cherokee capitals, which [`to_cherokee_capital`] corrects.
 /// The two apps share the cache, so a name the Python app folded must
-/// match a query folded here.
+/// match a query folded here. ASCII text, which most names are, has one
+/// form and folds letter by letter.
 pub(crate) fn fold(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
     let composed = glib::normalize(text, glib::NormalizeMode::AllCompose);
     let folded = glib::casefold(composed);
     folded.chars().map(to_cherokee_capital).collect()
@@ -62,8 +66,8 @@ pub(crate) fn is_at_or_below(uri: &str, root: &str) -> bool {
     if uri == root {
         return true;
     }
-    let prefix = folder_prefix(root);
-    uri.starts_with(&prefix)
+    let below = uri.strip_prefix(root.trim_end_matches('/'));
+    below.is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// `folder` with exactly one trailing slash, so that a prefix match

@@ -190,15 +190,26 @@ pub(crate) fn word_in_name(word: &str, lowercase_name: &str, mode: ExtensionWord
     }
 }
 
+/// The longest text every name matching the wildcard `pattern` holds as it
+/// is, from the part before any `[`; empty when there is none.
+pub(crate) fn literal_text(pattern: &str) -> &str {
+    let before_sets = pattern.split('[').next().unwrap_or_default();
+    let literals = before_sets.split(['*', '?']);
+    literals.max_by_key(|literal| literal.len()).unwrap_or_default()
+}
+
 /// Whether the wildcard `pattern` is found within `lowercase_name`, as a
 /// plain word is ([`word_in_name`]): the text it matches starts before
 /// the name's extension, or is the whole extension.
 ///
-/// The search cache leaves wildcard words out of its trigram prefilter, so
-/// a search may test every cached name here: one pass over the name, in
-/// time proportional to the name's length times the pattern's, with a
-/// fixed number of allocations.
+/// A search may test every name of a tree here, so a name without the
+/// pattern's literal text is passed over at once. The others take one pass
+/// over the name, in time proportional to its length times the pattern's,
+/// with a fixed number of allocations.
 pub(crate) fn wildcard_in_name(pattern: &str, lowercase_name: &str, mode: ExtensionWords) -> bool {
+    if !lowercase_name.contains(literal_text(pattern)) {
+        return false;
+    }
     let pattern: Vec<char> = pattern.chars().collect();
     let tokens = tokens(&pattern);
     let extension = extension_start(lowercase_name);

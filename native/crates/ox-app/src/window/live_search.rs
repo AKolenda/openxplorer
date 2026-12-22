@@ -21,6 +21,9 @@ use crate::search::{listed_matches_passing, Listing, SearchRun, RESULT_LIMIT};
 
 use super::BrowserWindow;
 
+/// Matches of a walk gathered for one turn of the main loop, about.
+const ROWS_SHOWN_TOGETHER: usize = 128;
+
 /// The local time now, which date options count from; the epoch should
 /// the clock be unreadable.
 fn local_now() -> glib::DateTime {
@@ -130,7 +133,13 @@ impl BrowserWindow {
         });
         let window = self.downgrade();
         glib::spawn_future_local(async move {
-            while let Ok(batch) = batches.recv().await {
+            while let Ok(mut batch) = batches.recv().await {
+                // A quick walk hands over a batch per folder: those waiting
+                // are shown together, up to a batch of the usual size.
+                while batch.len() < ROWS_SHOWN_TOGETHER {
+                    let Ok(next) = batches.try_recv() else { break };
+                    batch.extend(next);
+                }
                 let new = batch.into_iter().filter(|entry| shown.insert(entry.uri.clone()));
                 let room = limit.saturating_sub(rows.n_items() as usize);
                 let mut found: Vec<Entry> = new.take(room.saturating_add(1)).collect();
