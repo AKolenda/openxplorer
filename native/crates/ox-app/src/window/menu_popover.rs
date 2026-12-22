@@ -368,6 +368,7 @@ mod imp {
         fn show(&self) {
             // A kept menu opens afresh: nothing chosen yet.
             self.chose.set(false);
+            self.obj().forget_last_window_size();
             // Check marks follow the actions' state when the menu opens, so
             // the rows are built now, before GTK places the menu, which
             // then places it at its full size.

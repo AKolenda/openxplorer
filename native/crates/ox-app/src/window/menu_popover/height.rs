@@ -195,6 +195,17 @@ impl MenuPopover {
         }
     }
 
+    /// Has a kept menu open in a new window on X11. The server reports a
+    /// window's size late: a menu closed before the report of its last size
+    /// came opened again at that size, was cut to it, and GTK then closed
+    /// it at once (`gtk_popover_present`), as when "Show more options" made
+    /// a menu narrower and the full menu came next.
+    pub(super) fn forget_last_window_size(&self) {
+        if self.is_realized() && !self.is_mapped() && !self.on_wayland() {
+            WidgetExt::unrealize(self);
+        }
+    }
+
     /// Whether the menu shows on Wayland, where it cannot read where it is
     /// on the monitor, and the compositor alone keeps it on the screen.
     fn on_wayland(&self) -> bool {
@@ -666,11 +677,15 @@ mod tests {
         // Whether the menu fits below the button is known once GTK has laid
         // out its popup there, after the handler that moves it beside.
         let laid_out = Rc::new(Cell::new(false));
-        let surface = menu.surface().expect("the menu keeps its popup");
-        surface.connect_layout(glib::clone!(
+        // It opens in a new popup, as each kept menu does on X11.
+        menu.connect_realize(glib::clone!(
             #[strong]
             laid_out,
-            move |_, _, _| laid_out.set(true)
+            move |menu| {
+                let laid_out = Rc::clone(&laid_out);
+                let surface = menu.surface().expect("a realized menu has a popup");
+                surface.connect_layout(move |_, _, _| laid_out.set(true));
+            }
         ));
         menu.popup();
         wait_until("the menu to be laid out again", || laid_out.get());
