@@ -85,6 +85,7 @@ impl MenuPopover {
 
     /// The rows, for tests.
     pub(crate) fn rows(&self) -> Vec<gtk::ListBoxRow> {
+        self.build_stale_rows();
         crate::window::widget_tree::children(self.list())
             .filter_map(|child| child.downcast::<gtk::ListBoxRow>().ok())
             .collect()
@@ -186,6 +187,7 @@ impl MenuPopover {
     /// The labels of the strip's buttons while it shows (the first line of
     /// their tooltips; a second says why one is disabled), for tests.
     pub(crate) fn strip_labels(&self) -> Vec<String> {
+        self.build_stale_rows();
         if !self.strip().is_visible() {
             return Vec::new();
         }
@@ -202,6 +204,7 @@ impl MenuPopover {
 
     /// The text drawn under each strip button's icon, for tests.
     pub(crate) fn strip_texts(&self) -> Vec<String> {
+        self.build_stale_rows();
         crate::window::widget_tree::children(self.strip())
             .filter_map(|button| button.downcast::<gtk::Button>().ok())
             .filter_map(|button| button.child())
@@ -213,6 +216,7 @@ impl MenuPopover {
     /// The strip's buttons while it shows, each with whether it can be
     /// pressed, for tests.
     pub(crate) fn strip_states(&self) -> Vec<(String, bool)> {
+        self.build_stale_rows();
         if !self.strip().is_visible() {
             return Vec::new();
         }

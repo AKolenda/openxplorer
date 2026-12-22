@@ -11,6 +11,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
+use super::folder_pane::FolderPane;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
 use crate::theme;
@@ -37,10 +38,8 @@ impl BrowserWindow {
     /// Draws both folder panes' items at the skin's text size and icon spacing.
     fn show_text_size(&self) {
         let size = self.skin().drawn_text_size();
-        let spacing = self.skin().icon_spacing();
         for pane in self.folder_panes() {
-            pane.set_text_size(size);
-            pane.set_icon_spacing(spacing);
+            self.show_text_size_in(pane);
         }
         // Larger text widens the navigation pane at its default width,
         // and the details pane.
@@ -50,6 +49,12 @@ impl BrowserWindow {
         }
         // This PC's tiles and icon views follow the text size and icon spacing.
         self.render_landing();
+    }
+
+    /// Draws `pane`'s items at the skin's text size and icon spacing.
+    pub(super) fn show_text_size_in(&self, pane: &FolderPane) {
+        pane.set_text_size(self.skin().drawn_text_size());
+        pane.set_icon_spacing(self.skin().icon_spacing());
     }
 
     /// Shows the chosen and drawn appearance on the Appearance button and

@@ -12,6 +12,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::actions::{choice_action, plain_action, toggle_action};
+use super::folder_pane::FolderPane;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
 use crate::folder_view::sorting::{SortColumn, SortDirection};
@@ -55,29 +56,34 @@ impl BrowserWindow {
     /// title, which also ends sorting by a further key, and saves it.
     fn follow_header_sorting(&self) {
         for pane in self.folder_panes() {
-            let Some(sorter) = pane.details().column_view().sorter() else {
-                continue;
-            };
-            sorter.connect_changed(glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                #[weak]
-                pane,
-                move |_, _| {
-                    // The window sorts by a saved style or a menu choice: it
-                    // brings everything in step itself.
-                    if window.imp().applying_style.get() {
-                        return;
-                    }
-                    if pane.details().primary_sort().is_some() {
-                        pane.model().set_sort_role(None);
-                    }
-                    if window.is_active_pane(&pane) {
-                        window.show_sort_state();
-                    }
-                    window.remember_pane_style(&pane);
-                }
-            ));
+            self.follow_header_sorting_of(pane);
         }
+    }
+
+    /// [`Self::follow_header_sorting`] for one pane.
+    pub(super) fn follow_header_sorting_of(&self, pane: &FolderPane) {
+        let Some(sorter) = pane.details().column_view().sorter() else {
+            return;
+        };
+        sorter.connect_changed(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[weak]
+            pane,
+            move |_, _| {
+                // The window sorts by a saved style or a menu choice: it
+                // brings everything in step itself.
+                if window.imp().applying_style.get() {
+                    return;
+                }
+                if pane.details().primary_sort().is_some() {
+                    pane.model().set_sort_role(None);
+                }
+                if window.is_active_pane(&pane) {
+                    window.show_sort_state();
+                }
+                window.remember_pane_style(&pane);
+            }
+        ));
     }
 }

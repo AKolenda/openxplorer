@@ -22,6 +22,7 @@ use crate::folder_view::details::DetailsColumns;
 use crate::settings_page::PageWidth;
 
 use super::details_pane::{PaneMode, PANE_WIDTH};
+use super::folder_pane::FolderPane;
 use super::tab_layout::TAB_WIDTH;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
@@ -216,16 +217,21 @@ impl BrowserWindow {
         self.tab_strip().set_tab_width(band.tab_width());
         self.search_box().set_visible(!compact);
         self.command_bar().fit_to_width(band);
-        let details_columns = if compact {
+        for pane in self.folder_panes() {
+            self.fit_columns_in(pane);
+        }
+        self.settings_page().fit_to_width(band.settings_page_width());
+        self.render_landing();
+    }
+
+    /// Shows the columns of `pane` that the window has room for.
+    pub(super) fn fit_columns_in(&self, pane: &FolderPane) {
+        let columns = if self.imp().window_width.get().is_compact() {
             DetailsColumns::NameAndSize
         } else {
             DetailsColumns::All
         };
-        for pane in self.folder_panes() {
-            pane.details().show_columns(details_columns);
-        }
-        self.settings_page().fit_to_width(band.settings_page_width());
-        self.render_landing();
+        pane.details().show_columns(columns);
     }
 
     /// Gives the details pane its width for a window `width` pixels wide

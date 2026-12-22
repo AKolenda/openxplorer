@@ -256,6 +256,15 @@ impl SystemScheme {
         scheme
     }
 
+    /// The appearance the desktop asks for as the app starts, before the
+    /// portal has answered: what [`Self::appearance`] first says for `gtk`.
+    pub(crate) fn starting_appearance(gtk: &GtkDesktop) -> Appearance {
+        let gnome_settings = gnome_interface_settings(Sandbox::detect());
+        let scheme = Self::unwatched(gnome_settings, gtk.preference, Box::new(|_| {}));
+        scheme.gtk_theme.set(gtk.theme);
+        scheme.appearance()
+    }
+
     /// A scheme that reads `gnome_settings` but watches nothing yet.
     fn unwatched(
         gnome_settings: Option<gio::Settings>,

@@ -236,6 +236,10 @@ mod imp {
         /// The timer that lets the contents count as opaque again once
         /// the menu has faded in.
         pub(super) opaque_again: RefCell<Option<SourceId>>,
+        /// Whether the entries changed while the menu was hidden, so its
+        /// rows still show earlier ones: they are built once, as the menu
+        /// opens.
+        pub(super) rows_are_stale: Cell<bool>,
         /// The idle source building the rows past the first batch, while
         /// it runs.
         pub(super) row_filler: RefCell<Option<SourceId>>,
@@ -313,19 +317,15 @@ mod imp {
             self.strip.set(strip).expect("constructed runs once per object");
             self.list.set(list).expect("constructed runs once per object");
             popover.set_style(MenuStyle::Classic);
-            // Check marks follow the actions' state when the menu opens,
-            // so the rows are drawn on show. The keyboard starts on the
-            // first item that can be chosen once the popover is mapped:
-            // before that it cannot take focus.
+            // The keyboard starts on the first item that can be chosen
+            // once the popover is mapped: before that it cannot take focus.
             // A submenu gets the keyboard from the row that opened it,
             // and only when the keyboard opened it.
             popover.connect_show(|popover| {
-                popover.redraw();
                 // GTK moves the keyboard into a menu that holds the
                 // pointer (autohide) itself; a top-level menu without that
                 // grab, as the command bar's (command_bar/menu_group.rs),
-                // takes it here once its rows are built: when it is first
-                // mapped, it has none yet.
+                // takes it here, once GTK is done showing it.
                 if !popover.is_autohide() && !popover.imp().is_submenu.get() && popover.is_mapped() {
                     popover.focus_first_item();
                 }
@@ -368,7 +368,10 @@ mod imp {
         fn show(&self) {
             // A kept menu opens afresh: nothing chosen yet.
             self.chose.set(false);
-            // Before GTK places the menu, so it is placed at its full size.
+            // Check marks follow the actions' state when the menu opens, so
+            // the rows are built now, before GTK places the menu, which
+            // then places it at its full size.
+            self.obj().redraw();
             self.obj().open_below_button_again();
             self.obj().fit_to_monitor();
             // The strip where it goes for a menu opening downward; GTK's
@@ -888,7 +891,27 @@ impl MenuPopover {
     /// Replaces the menu's entries.
     pub(super) fn set_entries(&self, entries: Vec<MenuEntry>) {
         self.imp().entries.replace(entries);
-        self.redraw_keeping_the_keyboard();
+        self.entries_changed();
+    }
+
+    /// Builds the rows of a menu on screen again. Those of a hidden menu
+    /// wait until it opens, when they are built anyway: a context menu is
+    /// given its entries, its style and its strip before it opens, and a
+    /// window makes menus that may never open.
+    fn entries_changed(&self) {
+        if self.is_visible() {
+            self.redraw_keeping_the_keyboard();
+        } else {
+            self.imp().rows_are_stale.set(true);
+        }
+    }
+
+    /// Builds the rows of a hidden menu whose entries changed, for what
+    /// reads its rows without opening it.
+    fn build_stale_rows(&self) {
+        if self.imp().rows_are_stale.get() {
+            self.redraw();
+        }
     }
 
     /// Shows the menu in `style`, with `strip_items` as the compact
@@ -896,7 +919,7 @@ impl MenuPopover {
     pub(super) fn set_style_and_strip(&self, style: MenuStyle, strip_items: Vec<MenuItem>) {
         self.imp().strip_items.replace(strip_items);
         self.set_style(style);
-        self.redraw_keeping_the_keyboard();
+        self.entries_changed();
     }
 
     /// Rebuilds the rows of a menu that may be open, as when the New
@@ -993,6 +1016,7 @@ impl MenuPopover {
 
     /// The rows' list, which a drag's drop target watches.
     pub(super) fn row_list(&self) -> gtk::ListBox {
+        self.build_stale_rows();
         self.list().clone()
     }
 
@@ -1078,6 +1102,7 @@ impl MenuPopover {
     /// Rebuilds the strip and the rows, reading each action's state for
     /// its check mark and whether it is enabled.
     fn redraw(&self) {
+        self.imp().rows_are_stale.set(false);
         // A submenu opens from a row, which is about to go.
         self.close_submenu();
         self.stop_filling_rows();

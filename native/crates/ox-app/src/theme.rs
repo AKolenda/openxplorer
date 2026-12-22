@@ -124,17 +124,23 @@ glib::wrapper! {
 }
 
 impl Skin {
-    /// Forces GTK's built-in theme and installs the skin on `display`: its
+    /// Forces GTK's built-in theme and installs the skin on `display`,
+    /// drawing `theme` on a desktop whose colour scheme is `desktop`: its
     /// stylesheets and the app's bundled icons. It also keeps the pointer's
     /// cursors drawable when the desktop names a missing cursor theme
     /// ([`cursor_theme`]).
-    pub(crate) fn install(display: &gdk::Display) -> Self {
+    pub(crate) fn install(display: &gdk::Display, theme: Theme, desktop: Appearance) -> Self {
+        let appearance = theme.appearance(desktop);
         icons::register(display);
         cursor_theme::follow(display);
         // Read before the providers force GTK's default theme.
         let theme_contrast = contrast::theme_contrast(display);
-        let skin = Self::with_providers(Providers::install(display));
+        let skin = Self::with_providers(Providers::install(display, appearance));
         skin.imp().theme_contrast.set(theme_contrast);
+        skin.imp().theme.set(theme);
+        skin.imp().desktop_appearance.set(desktop);
+        skin.imp().appearance.set(appearance);
+        skin.draw_explorer_icons();
         skin
     }
 

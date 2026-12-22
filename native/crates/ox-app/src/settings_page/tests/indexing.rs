@@ -29,15 +29,13 @@ impl SettingsTest {
     /// The lists of the Indexed folders page.
     fn indexed_folders(&self) -> &IndexedFolders {
         self.page
-            .imp()
-            .indexed_folders
-            .get()
-            .expect("the page is built when Settings opens")
+            .build_page(SettingsView::Subpage(Subpage::IndexedFolders));
+        self.page.imp().indexed_folders.get().expect("the page is built")
     }
 
     /// The Indexed folders page.
     fn indexed_folders_page(&self) -> SettingsSection {
-        self.page.imp().subpages.borrow()[&Subpage::IndexedFolders].clone()
+        self.page.subpage_section(Subpage::IndexedFolders)
     }
 
     /// The row of the indexed folder labelled `label`.
