@@ -1613,6 +1613,39 @@ fn dropping_the_backend_with_a_call_waiting_stops_cleanly() {
     }
 }
 
+/// A backend dropped as soon as it is exported, as by a launch that finds
+/// the app running, always stops its dispatch thread. Told to stop before
+/// its loop ran, that thread used to run on, and the launch never got to
+/// ask the running app for a window.
+///
+/// parity: INT-032
+#[test]
+fn dropping_the_backend_right_after_the_export_never_hangs() {
+    /// More than there are processors, so a dispatch thread is often kept
+    /// from running between the export and the drop.
+    const LAUNCHES: usize = 128;
+    let bus = PrivateBus::start();
+    let (finished, outcomes) = std::sync::mpsc::channel();
+    for _ in 0..LAUNCHES {
+        let connection = bus.connect();
+        let finished = finished.clone();
+        std::thread::spawn(move || {
+            let context = glib::MainContext::new();
+            let dropped = context.with_thread_default(|| {
+                for _ in 0..100 {
+                    let mut service =
+                        FileChooserBus::new(connection.clone(), |_| Ok::<(), ChooserNotShown>(()));
+                    service.export().expect("export");
+                }
+            });
+            let _ = finished.send(dropped.is_ok());
+        });
+    }
+    for _ in 0..LAUNCHES {
+        assert_eq!(outcomes.recv_timeout(Duration::from_secs(30)), Ok(true));
+    }
+}
+
 /// The calling application is named for the folder its dialogs
 /// remember: by the portal's application ID, else, for an unsandboxed
 /// program the portal could not name, by the program's file name, found
