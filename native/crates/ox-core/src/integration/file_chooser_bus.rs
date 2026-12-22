@@ -345,7 +345,15 @@ impl FileChooserBus {
         // so this cannot fail; GDBus allows it from any thread.
         let _ = self.connection.unregister_object(dispatch.registration);
         if let Some(main_loop) = dispatch.main_loop.take() {
-            main_loop.quit();
+            // Quit from inside the loop: `quit` before the thread reaches
+            // `run`, as when another instance has the name, is lost, and
+            // the join below then never returns.
+            let context = main_loop.context();
+            glib::idle_source_new(None, glib::Priority::DEFAULT, move || {
+                main_loop.quit();
+                glib::ControlFlow::Break
+            })
+            .attach(Some(&context));
         }
         // The loop is let go of first, then the thread told it may end.
         dispatch.released.take();
