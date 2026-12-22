@@ -2,12 +2,12 @@
 //! Folder listing on the GTK main loop.
 //!
 //! Ports `enumerate_folder` in `v2.0.0:desktop/gio_backend.py` by running
-//! ox-core's [`entry::enumerate_folder`] as a main-loop task. That reads
-//! with GIO's asynchronous enumerator, so the blocking I/O runs on GIO's
-//! worker threads, and delivers rows in batches: the first batch at once,
-//! later ones merged for a quarter second so large folders are not
-//! re-sorted per row. Hidden items are listed too; the folder model
-//! filters them, so "Show hidden files" needs no reload.
+//! ox-core's [`entry::enumerate_folder_for_view`] as a main-loop task. That
+//! reads on threads of its own and delivers rows in batches: an everyday
+//! folder in one, the first rows of a larger one within a moment, and later
+//! ones merged for a quarter second so large folders are not re-sorted per
+//! row. Hidden items are listed too; the folder model filters them, so
+//! "Show hidden files" needs no reload.
 //!
 //! Dropping a [`Listing`] cancels it (the GIO futures cancel their
 //! `GCancellable` when dropped). Failures are classified by ox-core's
@@ -92,7 +92,7 @@ pub(crate) fn list_folder_with_preload(
         } else if let Some(reader) = preload {
             reader.finish(on_batch).await
         } else {
-            entry::enumerate_folder(&uri, on_batch).await
+            entry::enumerate_folder_for_view(&uri, on_batch).await
         };
         on_done(result);
     })

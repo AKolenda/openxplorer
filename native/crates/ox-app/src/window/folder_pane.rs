@@ -637,6 +637,9 @@ impl FolderPane {
     /// relayouts and the user's own scrolling are left alone.
     pub(super) fn restore_scroll_position(&self, position: f64) {
         self.parts().top_keeper.let_go();
+        if position > 0.0 {
+            self.show_all_rows();
+        }
         let adjustment = self.visible_vadjustment();
         adjustment.set_value(position);
         let again = adjustment.clone();
@@ -655,6 +658,13 @@ impl FolderPane {
                 adjustment.disconnect(id);
             }
         });
+    }
+
+    /// Has the visible view list every item now, not only a screenful until
+    /// that is drawn: it is about to be scrolled.
+    pub(super) fn show_all_rows(&self) {
+        self.details().show_all_rows();
+        self.icon_view().show_all_rows();
     }
 
     /// Scrolls to the first item without moving focus or selecting it.

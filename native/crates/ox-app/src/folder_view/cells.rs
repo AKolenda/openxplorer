@@ -36,7 +36,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{glib, pango};
 
-pub(crate) use cell_owners::{CellOwners, PositionMap, TileSlot};
+pub(crate) use cell_owners::{CellOwners, ShownRow, TileSlot, ViewRows};
 pub(crate) use custom_icon::{icon_texture, CUSTOM_ICON};
 pub(crate) use expander::connect_expanders;
 pub(crate) use folder_contents::FolderContents;
@@ -45,6 +45,7 @@ pub(crate) use row_tooltip::{show_row_tooltip, CellTooltip, RowTooltip, TooltipC
 
 use crate::folder_view::grid::{GroupSlot, SlotKind};
 use crate::folder_view::item::FileItem;
+use crate::folder_view::row_reuse::file_of;
 use crate::icons::{self, Art, Icon};
 use crate::window::widget_tree::toggle_class;
 use heading_span::HeadingSpan;
@@ -118,7 +119,7 @@ pub(crate) fn as_list_item(object: &glib::Object) -> &gtk::ListItem {
 
 /// The file item a list item shows, if bound.
 pub(crate) fn bound_item(list_item: &gtk::ListItem) -> Option<FileItem> {
-    list_item.item().and_downcast::<FileItem>()
+    file_of(list_item.item())
 }
 
 /// A Details text column's cell: an ellipsized, left-aligned text in the
@@ -433,7 +434,9 @@ mod imp {
         pub(super) label: gtk::Label,
         /// The dots of the item's colour tags (`ox_core::tags`), by the
         /// name in a row, in the icon's corner on a tile.
-        pub(super) tag_dots_slot: RefCell<Option<gtk::Box>>,
+        /// Made for the first item with a tag, as every part of the icon
+        /// below is for the first item that needs it: few do.
+        pub(super) tag_dots_slot: std::cell::OnceCell<gtk::Box>,
         /// Icon edge in logical pixels.
         pub(super) icon_size: Cell<i32>,
         /// The text field in the name's place while the item is renamed.
@@ -448,7 +451,7 @@ mod imp {
         pub(super) list_item: glib::WeakRef<gtk::ListItem>,
         /// The item's custom icon (PROP-016) or preview (VIEW-057), shown
         /// in place of the art.
-        pub(super) custom_icon: gtk::Picture,
+        pub(super) custom_icon: std::cell::OnceCell<gtk::Picture>,
         /// The badge of a document's app over its preview's corner
         /// (VIEW-075).
         pub(super) type_badge: super::type_badge::TypeBadge,
@@ -458,10 +461,10 @@ mod imp {
         pub(super) badges_previews: Cell<bool>,
         /// The folder's picture on its icon (PROP-037), on a tile of
         /// Medium icons or larger.
-        pub(super) folder_picture: super::FolderPicture,
+        pub(super) folder_picture: std::cell::OnceCell<super::FolderPicture>,
         /// The folder's contents peeking out of its icon (VIEW-058), at
         /// Medium icons and larger and in Tiles.
-        pub(super) folder_contents: super::FolderContents,
+        pub(super) folder_contents: std::cell::OnceCell<super::FolderContents>,
         /// Whether the cell is an icon-view tile.
         pub(super) is_tile: Cell<bool>,
         /// Whether a heading the cell shows has no chevron: List's
@@ -488,7 +491,7 @@ mod imp {
         /// checked one does, while the boxes wait for Ctrl (SEL-014).
         pub(super) check_takes_clicks: Cell<bool>,
         /// Expands a folder of a details row in place (VIEW-035).
-        pub(super) expander: gtk::Button,
+        pub(super) expander: std::cell::OnceCell<gtk::Button>,
         /// The tree row the cell follows, and its handler.
         pub(super) tree_row: RefCell<Option<(gtk::TreeListRow, glib::SignalHandlerId)>>,
         /// The widgets of Tiles' and Content's lines, made the first time
@@ -564,23 +567,7 @@ mod imp {
             let cell = self.obj();
             self.icon_frame.set_child(Some(&self.image));
             // The art a cut fades, and nothing else of the item (CLIP-002).
-            for art in [
-                self.image.upcast_ref::<gtk::Widget>(),
-                self.custom_icon.upcast_ref(),
-                self.folder_picture.upcast_ref(),
-                self.folder_contents.upcast_ref(),
-            ] {
-                art.add_css_class(super::ITEM_ART_CLASS);
-            }
-            self.custom_icon.set_content_fit(gtk::ContentFit::Contain);
-            self.custom_icon.set_visible(false);
-            self.icon_frame.add_overlay(&self.custom_icon);
-            self.folder_picture.set_visible(false);
-            self.icon_frame.add_overlay(&self.folder_picture);
-            self.folder_contents.set_visible(false);
-            self.folder_contents.set_halign(gtk::Align::Center);
-            self.folder_contents.set_valign(gtk::Align::Center);
-            self.icon_frame.add_overlay(&self.folder_contents);
+            self.image.add_css_class(super::ITEM_ART_CLASS);
             cell.append(&self.icon_frame);
             // Underlined in Folder Options' single-click mode (SEL-018).
             self.label.add_css_class(super::ITEM_NAME_CLASS);
@@ -607,9 +594,6 @@ impl FileCell {
         let cell: Self = glib::Object::new();
         let imp = cell.imp();
         imp.icon_size.set(icon_size);
-        imp.custom_icon.set_size_request(icon_size, icon_size);
-        imp.folder_picture.place_on_icon(icon_size);
-        imp.folder_contents.set_edge(icon_size);
         // A folder until bound, so the cell has its full size from the start.
         imp.image.set_art(Art::Folder, icon_size);
         imp.badges_previews.set(matches!(
@@ -636,31 +620,103 @@ impl FileCell {
             CellLayout::Tile => cell.lay_out_with_lines(false),
             CellLayout::ContentRow => cell.lay_out_with_lines(true),
         }
-        cell.place_tag_dots(layout);
         cell
     }
 
-    /// Puts the dots of the item's colour tags after the name of a row,
-    /// or in the bottom right corner of a tile's icon.
-    fn place_tag_dots(&self, layout: CellLayout) {
+    /// Lays `part`, just made, over the icon: above the parts made for the
+    /// icon before it in [`Self::parts_over_icon`], under the others.
+    fn lay_over_icon(&self, part: &impl IsA<gtk::Widget>, order: usize) {
         let imp = self.imp();
-        let dots = crate::folder_view::tag_dots_box();
-        match layout {
-            CellLayout::DetailsRow | CellLayout::CompactItem | CellLayout::SmallIconItem => {
-                self.append(&dots);
-            }
-            CellLayout::IconTile | CellLayout::Tile | CellLayout::ContentRow => {
-                dots.set_halign(gtk::Align::End);
-                dots.set_valign(gtk::Align::End);
-                imp.icon_frame.add_overlay(&dots);
-            }
-        }
-        imp.tag_dots_slot.replace(Some(dots));
+        imp.icon_frame.add_overlay(part);
+        let below = self
+            .parts_over_icon()
+            .into_iter()
+            .take(order)
+            .flatten()
+            .next_back()
+            .unwrap_or_else(|| imp.image.clone().upcast());
+        part.insert_after(&imp.icon_frame, Some(&below));
     }
 
-    /// The dots of the item's colour tags, once placed.
-    fn tag_dots(&self) -> Option<gtk::Box> {
-        self.imp().tag_dots_slot.borrow().clone()
+    /// The parts laid over the icon that were made, from the lowest up: the
+    /// custom icon, the folder's picture, its contents, and a tile's check
+    /// box. The tags' dots go above them, under a type's badge.
+    fn parts_over_icon(&self) -> [Option<gtk::Widget>; 4] {
+        let imp = self.imp();
+        let check = Some(&imp.check).filter(|check| check.is_ancestor(&imp.icon_frame));
+        [
+            imp.custom_icon.get().map(|part| part.clone().upcast()),
+            imp.folder_picture.get().map(|part| part.clone().upcast()),
+            imp.folder_contents.get().map(|part| part.clone().upcast()),
+            check.map(|part| part.clone().upcast()),
+        ]
+    }
+
+    /// The picture shown in place of the art, made the first time.
+    fn custom_icon(&self) -> &gtk::Picture {
+        let imp = self.imp();
+        imp.custom_icon.get_or_init(|| {
+            let picture = gtk::Picture::new();
+            picture.add_css_class(ITEM_ART_CLASS);
+            picture.set_content_fit(gtk::ContentFit::Contain);
+            picture.set_visible(false);
+            let edge = imp.icon_size.get();
+            picture.set_size_request(edge, edge);
+            if imp.is_tile.get() {
+                picture.set_halign(gtk::Align::Center);
+            }
+            self.lay_over_icon(&picture, 0);
+            picture
+        })
+    }
+
+    /// The folder's picture on its icon, made the first time.
+    fn folder_picture(&self) -> &FolderPicture {
+        let imp = self.imp();
+        imp.folder_picture.get_or_init(|| {
+            let picture = FolderPicture::default();
+            picture.add_css_class(ITEM_ART_CLASS);
+            picture.set_visible(false);
+            picture.place_on_icon(imp.icon_size.get());
+            self.lay_over_icon(&picture, 1);
+            picture
+        })
+    }
+
+    /// The folder's contents peeking out of its icon, made the first time.
+    fn folder_contents(&self) -> &FolderContents {
+        let imp = self.imp();
+        imp.folder_contents.get_or_init(|| {
+            let contents = FolderContents::default();
+            contents.add_css_class(ITEM_ART_CLASS);
+            contents.set_visible(false);
+            contents.set_halign(gtk::Align::Center);
+            contents.set_valign(gtk::Align::Center);
+            contents.set_edge(imp.icon_size.get());
+            self.lay_over_icon(&contents, 2);
+            contents
+        })
+    }
+
+    /// Shows the dots of the item's colour tags after the name of a row, or
+    /// in the bottom right corner of a tile's icon.
+    fn show_tag_dots(&self, colours: Option<ox_core::tags::ColourTags>) {
+        let imp = self.imp();
+        if imp.tag_dots_slot.get().is_none() && colours.is_none_or(ox_core::tags::ColourTags::is_empty) {
+            return;
+        }
+        let dots = imp.tag_dots_slot.get_or_init(|| {
+            let dots = crate::folder_view::tag_dots_box();
+            if imp.is_tile.get() || imp.shows_item_lines.get() {
+                dots.set_halign(gtk::Align::End);
+                dots.set_valign(gtk::Align::End);
+                self.lay_over_icon(&dots, 4);
+            } else {
+                self.append(&dots);
+            }
+            dots
+        });
+        crate::folder_view::show_tag_dots(dots, colours);
     }
 
     /// Shows `slot` of a grouped grid in place of an item: a group's
@@ -1098,7 +1154,6 @@ impl FileCell {
         self.add_css_class("item-cell");
         imp.icon_frame.set_halign(gtk::Align::Fill);
         imp.image.set_halign(gtk::Align::Center);
-        imp.custom_icon.set_halign(gtk::Align::Center);
         imp.check.set_halign(gtk::Align::Start);
         imp.check.set_valign(gtk::Align::Start);
         imp.check.add_css_class("on-icon");
@@ -1138,9 +1193,7 @@ impl FileCell {
         }
         self.show_art(item);
         imp.label.set_text(&item.entry().name);
-        if let Some(dots) = self.tag_dots() {
-            crate::folder_view::show_tag_dots(&dots, item.entry().meta.colour_tags);
-        }
+        self.show_tag_dots(item.entry().meta.colour_tags);
         if imp.shows_item_lines.get() {
             let mut lines = ItemLines::of(item);
             let folder_like = opens_as_folder(item);
@@ -1486,23 +1539,24 @@ pub(crate) fn label_view(view: &gtk::Widget) {
 /// Connects `factory` so every list item shows a [`FileCell`] in
 /// `layout`, with icons of `icon_size` logical pixels, its row's tooltip,
 /// and each cell registered in `owners`, which dims the cells of cut
-/// items. `positions` maps the view's positions to the listing's when
-/// it lists group slots among the items ([`GroupSlot`]): a slot's cell
+/// items. `rows` maps the view's positions to the listing's, as it may
+/// list group slots among the items ([`GroupSlot`]): a slot's cell
 /// shows its heading or line, and can be neither selected nor activated.
 pub(crate) fn connect_mapped_file_cells(
     factory: &gtk::SignalListItemFactory,
     layout: CellLayout,
     icon_size: i32,
     owners: &Rc<CellOwners>,
-    positions: Option<PositionMap>,
+    rows: &ViewRows,
 ) {
     let setup_owners = Rc::clone(owners);
-    factory.connect_setup(move |_, object| {
+    let rows = rows.clone();
+    factory.connect_setup(move |factory, object| {
         let cell = FileCell::new(layout, icon_size);
         let list_item = as_list_item(object);
         list_item.set_child(Some(&cell));
         cell.imp().list_item.set(Some(list_item));
-        setup_owners.register_mapped(&cell, list_item, positions.clone());
+        setup_owners.register_mapped(&cell, list_item, factory, &rows);
         show_row_tooltip(&cell, &setup_owners, |_| None, TooltipCell::Item);
         cell.follow_item_check(list_item, &setup_owners);
     });

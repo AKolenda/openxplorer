@@ -993,7 +993,7 @@ fn a_folder_expands_in_place_and_back_keeps_it_open() {
         .file_cell_at(1, &test.window.folder_pane().view_widget());
     wait_for_frames(&test.window, 2);
     assert!(
-        cell.is_none_or(|cell| cell.expander().is_visible()),
+        cell.is_none_or(|cell| cell.shows_expander()),
         "the rows keep the arrow's room"
     );
 

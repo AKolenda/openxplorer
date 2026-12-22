@@ -22,6 +22,7 @@ use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::task::{Poll, Waker};
 use std::time::{Duration, Instant};
 
+use futures_util::future::{select, Either};
 use gio::prelude::*;
 
 use super::local_rows::LocalRows;
@@ -31,6 +32,9 @@ use super::{entry_from_info, Entry, EntryError, ATTRIBUTES};
 const FIRST_BATCH_SIZE: usize = 64;
 /// Rows the reader sends at a time after the first.
 const LATER_BATCH_SIZE: usize = 512;
+/// How long after its first rows a folder's further rows are still shown
+/// together with them: less than a frame.
+const READ_TOGETHER: Duration = Duration::from_millis(10);
 /// How long later batches are merged before they are delivered.
 const MERGE_WINDOW: Duration = Duration::from_millis(250);
 
@@ -52,7 +56,23 @@ const MERGE_WINDOW: Duration = Duration::from_millis(250);
 /// The GIO failure, sorted by [`EntryError`]. When it is
 /// [`EntryError::NotMounted`], mount the location and list it again.
 pub async fn enumerate_folder(uri: &str, on_batch: impl FnMut(Vec<Entry>)) -> Result<(), EntryError> {
-    deliver(Reader::start(uri, None)?, on_batch).await
+    deliver(Reader::start(uri, None)?, VecDeque::new(), on_batch).await
+}
+
+/// Lists the folder at `uri` as [`enumerate_folder`] does, for a view that
+/// builds a row for each item: rows read within [`READ_TOGETHER`] of the
+/// first come together with them, so an everyday folder arrives whole.
+///
+/// # Errors
+///
+/// As [`enumerate_folder`].
+pub async fn enumerate_folder_for_view(
+    uri: &str,
+    on_batch: impl FnMut(Vec<Entry>),
+) -> Result<(), EntryError> {
+    let reader = Reader::start(uri, None)?;
+    let early = read_together(&reader).await;
+    deliver(reader, early, on_batch).await
 }
 
 /// A live folder reader paused after at most one screenful. Dropping
@@ -96,14 +116,44 @@ impl FolderPreload {
     pub async fn finish(self, on_batch: impl FnMut(Vec<Entry>)) -> Result<(), EntryError> {
         // A short listing can already have ended.
         let _ = self.resume.send(());
-        deliver(self.reader, on_batch).await
+        let early = read_together(&self.reader).await;
+        deliver(self.reader, early, on_batch).await
     }
 }
 
-async fn deliver(reader: Reader, on_batch: impl FnMut(Vec<Entry>)) -> Result<(), EntryError> {
+/// What `reader` reads until the folder ends or [`READ_TOGETHER`] after its
+/// first rows, those rows in one: an everyday folder is read by then, and
+/// its rows are sorted, built and drawn once, not the first of them and
+/// then all of them.
+async fn read_together(reader: &Reader) -> VecDeque<Read> {
+    let mut rows = match reader.next().await {
+        Read::Rows(rows) => rows,
+        last => return VecDeque::from([last]),
+    };
+    let mut time_is_up = std::pin::pin!(glib::timeout_future(READ_TOGETHER));
+    loop {
+        let next = std::pin::pin!(reader.next());
+        match select(next, time_is_up.as_mut()).await {
+            Either::Left((Read::Rows(more), _)) => rows.extend(more),
+            Either::Left((last, _)) => return VecDeque::from([Read::Rows(rows), last]),
+            Either::Right(_) => return VecDeque::from([Read::Rows(rows)]),
+        }
+    }
+}
+
+/// Passes on what was read `early`, then what `reader` reads.
+async fn deliver(
+    reader: Reader,
+    mut early: VecDeque<Read>,
+    on_batch: impl FnMut(Vec<Entry>),
+) -> Result<(), EntryError> {
     let mut batches = BatchCoalescer::new(on_batch);
     loop {
-        match reader.next().await {
+        let read = match early.pop_front() {
+            Some(read) => read,
+            None => reader.next().await,
+        };
+        match read {
             Read::Rows(rows) => {
                 if batches.push(rows, Instant::now()) {
                     // Let the main loop draw the rows and handle input, or
