@@ -38,6 +38,8 @@ use crate::folder_view::sorting::SortColumn;
 pub(super) struct TabGit {
     /// The status, with the location it was read for.
     known: Option<(String, Rc<FolderStatus>)>,
+    /// Items of the tab may carry a status from before.
+    marked: bool,
     /// The location the latest read was started for.
     tried: Option<String>,
     /// Stops the read that runs.
@@ -165,9 +167,16 @@ impl BrowserWindow {
     /// as a measured Size is.
     fn apply_git_status(&self, id: TabId) {
         let (store, status, shown_on) = {
-            let session = self.imp().session.borrow();
-            let Some(tab) = session.tab(id) else { return };
+            let mut session = self.imp().session.borrow_mut();
             let is_shown = session.is_active(id) || session.beside_active() == Some(id);
+            let Some(tab) = session.tab_mut(id) else { return };
+            // Most folders are in no repository: their items are not
+            // looked through again and again for a status to take away.
+            let has_status = tab.git.status_for(tab.uri()).is_some();
+            if !tab.git.marked && !has_status {
+                return;
+            }
+            tab.git.marked = has_status;
             (
                 tab.store.clone(),
                 tab.git.status_for(tab.uri()).cloned(),

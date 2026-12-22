@@ -115,6 +115,15 @@ type PreferenceFollower = Box<dyn Fn(&Preferences)>;
 /// folders now.
 type OpenedHook = Box<dyn Fn()>;
 
+/// The folders the search index has and can take, as
+/// [`SettingsPage::show_indexed_folders`] was last given them.
+#[derive(Debug)]
+struct IndexFacts {
+    candidates: Vec<IndexCandidate>,
+    roots: Vec<IndexRoot>,
+    origin: Option<String>,
+}
+
 mod imp {
     use std::cell::{Cell, OnceCell, RefCell};
     use std::collections::HashMap;
@@ -184,6 +193,9 @@ mod imp {
         pub(super) indexed_folders: OnceCell<IndexedFolders>,
         /// Search's "Cache this folder for search" and its folder.
         pub(super) this_folder: OnceCell<ThisFolder>,
+        /// The folders to index as the window last listed them, for the
+        /// pages built later.
+        pub(super) index_facts: RefCell<Option<std::rc::Rc<super::IndexFacts>>>,
         /// The folder shown before Settings opened, where a typed folder
         /// to index starts.
         pub(super) index_origin: RefCell<Option<String>>,
@@ -395,10 +407,21 @@ impl SettingsPage {
     ) {
         let imp = self.imp();
         imp.index_origin.replace(origin.map(str::to_owned));
-        if let Some(folders) = imp.indexed_folders.get() {
-            folders.show(candidates, roots, self);
+        let facts = std::rc::Rc::new(IndexFacts {
+            candidates: candidates.to_vec(),
+            roots: roots.to_vec(),
+            origin: origin.map(str::to_owned),
+        });
+        imp.index_facts.replace(Some(std::rc::Rc::clone(&facts)));
+        self.show_index_facts(&facts);
+    }
+
+    /// Shows `facts` on the pages built so far.
+    fn show_index_facts(&self, facts: &IndexFacts) {
+        if let Some(folders) = self.imp().indexed_folders.get() {
+            folders.show(&facts.candidates, &facts.roots, self);
         }
-        self.show_this_folder(candidates, roots, origin);
+        self.show_this_folder(&facts.candidates, &facts.roots, facts.origin.as_deref());
     }
 
     /// The folder shown before Settings opened, if any.

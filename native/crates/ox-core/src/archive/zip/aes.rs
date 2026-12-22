@@ -289,61 +289,60 @@ impl<R: Read> Read for Decrypting<R> {
     }
 }
 
-/// Encrypts what is written through it into `W`: the salt and verifier
+/// The encryption of one member being written: the salt and verifier
 /// first, then the encrypted data; [`Self::finish`] adds the code.
-pub(in crate::archive) struct Encrypting<W: Write> {
-    output: W,
+pub(in crate::archive) struct Encrypting {
     keystream: Keystream,
     mac: Hmac<Sha1>,
     buffer: Vec<u8>,
 }
 
-impl<W: Write> Encrypting<W> {
-    /// Starts an AES-256 member in `output` with `password`, writing a
+impl Encrypting {
+    /// Starts a member of `method` in `output` with `password`, writing a
     /// new random salt and the verifier.
     ///
     /// # Errors
     ///
     /// When the kernel's random source cannot be read, or the output's
     /// error.
-    pub(in crate::archive) fn start(mut output: W, password: &[u8], method: AesMethod) -> io::Result<Self> {
+    pub(in crate::archive) fn start(
+        output: &mut impl Write,
+        password: &[u8],
+        method: AesMethod,
+    ) -> io::Result<Self> {
         let mut salt = vec![0u8; method.salt_length().unwrap_or(16)];
         crate::random::fill_random(&mut salt)?;
         let keys = Keys::derive(password, &salt, method);
         output.write_all(&salt)?;
         output.write_all(&keys.verifier)?;
         Ok(Self {
-            output,
             keystream: keys.keystream,
             mac: keys.authentication,
             buffer: Vec::new(),
         })
     }
 
-    /// Writes the authentication code and returns the output.
+    /// Writes `data`, the member's next bytes, encrypted into `output`.
     ///
     /// # Errors
     ///
     /// The output's error.
-    pub(in crate::archive) fn finish(mut self) -> io::Result<W> {
-        let code = self.mac.finalize().into_bytes();
-        self.output.write_all(&code[..AUTHENTICATION_CODE_LENGTH])?;
-        Ok(self.output)
-    }
-}
-
-impl<W: Write> Write for Encrypting<W> {
-    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+    pub(in crate::archive) fn write_all(&mut self, output: &mut impl Write, data: &[u8]) -> io::Result<()> {
         self.buffer.clear();
         self.buffer.extend_from_slice(data);
         self.keystream.apply(&mut self.buffer);
         self.mac.update(&self.buffer);
-        self.output.write_all(&self.buffer)?;
-        Ok(data.len())
+        output.write_all(&self.buffer)
     }
 
-    fn flush(&mut self) -> io::Result<()> {
-        self.output.flush()
+    /// Writes the authentication code into `output`.
+    ///
+    /// # Errors
+    ///
+    /// The output's error.
+    pub(in crate::archive) fn finish(self, output: &mut impl Write) -> io::Result<()> {
+        let code = self.mac.finalize().into_bytes();
+        output.write_all(&code[..AUTHENTICATION_CODE_LENGTH])
     }
 }
 
@@ -354,9 +353,11 @@ mod tests {
     /// Encrypts `plain` as a member's stored data.
     fn encrypt(plain: &[u8], password: &[u8]) -> Vec<u8> {
         let method = AesMethod::written(0);
-        let mut writer = Encrypting::start(Vec::new(), password, method).unwrap();
-        writer.write_all(plain).unwrap();
-        writer.finish().unwrap()
+        let mut stored = Vec::new();
+        let mut encrypting = Encrypting::start(&mut stored, password, method).unwrap();
+        encrypting.write_all(&mut stored, plain).unwrap();
+        encrypting.finish(&mut stored).unwrap();
+        stored
     }
 
     fn decrypt(stored: &[u8], password: &[u8]) -> Option<(Vec<u8>, bool)> {

@@ -10,7 +10,8 @@ use std::io::{self, Read, Write};
 
 use lzma_rust2::{XzOptions, XzWriter};
 
-use crate::archive::tar::TarOwner;
+use super::chunks::{bzip2, deflate, lzma_part, lzma_workers, xz, Packing, Parts, DEFLATE_PART};
+use crate::archive::tar::{TarCompression, TarOwner};
 use crate::archive::ArchiveError;
 use crate::transfer::Cancellation;
 
@@ -29,6 +30,107 @@ enum TarOutput<W: Write> {
     Gzip(flate2::write::GzEncoder<W>),
     Bzip2(bzip2::write::BzEncoder<W>),
     Xz(Box<XzWriter<W>>),
+    /// Compressed in parts by several workers.
+    Parallel(Box<ParallelOutput<W>>),
+}
+
+/// How a TAR is compressed in parts.
+#[derive(Debug, Clone, Copy)]
+enum Codec {
+    Gzip(flate2::Compression),
+    Bzip2(bzip2::Compression),
+    Xz(u32),
+}
+
+/// A TAR stream compressed in parts by several workers: one gzip member,
+/// or one `.bz2` or `.xz` stream after another.
+struct ParallelOutput<W: Write> {
+    output: W,
+    codec: Codec,
+    parts: Parts,
+    /// The bytes of the next part so far, and how many it takes.
+    pending: Vec<u8>,
+    part_size: usize,
+    /// The CRC-32 of what was written, with its length, for gzip.
+    checksum: crc32fast::Hasher,
+    size: u64,
+}
+
+impl<W: Write> ParallelOutput<W> {
+    fn write_waiting(&mut self, mut bytes: &[u8], waiting: &mut dyn FnMut()) -> io::Result<()> {
+        while !bytes.is_empty() {
+            let count = bytes.len().min(self.part_size - self.pending.len());
+            self.pending.extend_from_slice(&bytes[..count]);
+            bytes = &bytes[count..];
+            if self.pending.len() == self.part_size {
+                self.hand_out(false, waiting)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Hands out what is pending, once there is room.
+    fn hand_out(&mut self, last: bool, waiting: &mut dyn FnMut()) -> io::Result<()> {
+        while self.parts.is_full() {
+            self.write_part(waiting)?;
+        }
+        let data = std::mem::take(&mut self.pending);
+        match self.codec {
+            Codec::Gzip(level) => self
+                .parts
+                .submit(data, move |packing, data| deflate(packing, data, level, last)),
+            Codec::Bzip2(level) => self
+                .parts
+                .submit(data, move |packing, data| bzip2(packing, data, level)),
+            Codec::Xz(preset) => self
+                .parts
+                .submit(data, move |packing, data| xz(packing, data, preset)),
+        }
+        Ok(())
+    }
+
+    /// Writes the next part; false when there is none.
+    fn write_part(&mut self, waiting: &mut dyn FnMut()) -> io::Result<bool> {
+        let Some(part) = self.parts.next(waiting) else {
+            return Ok(false);
+        };
+        let part = part.map_err(io::Error::other)?;
+        self.output.write_all(&part.bytes)?;
+        self.checksum.combine(&part.checksum);
+        self.size = self.size.wrapping_add(part.size);
+        Ok(true)
+    }
+
+    fn finish(mut self, waiting: &mut dyn FnMut()) -> io::Result<W> {
+        // A TAR is never empty, so neither is the last part of a `.bz2` or
+        // an `.xz` that has one; a deflate stream always needs its end.
+        if !self.pending.is_empty() || matches!(self.codec, Codec::Gzip(_)) {
+            self.hand_out(true, waiting)?;
+        }
+        while self.write_part(waiting)? {}
+        if matches!(self.codec, Codec::Gzip(_)) {
+            self.output.write_all(&self.checksum.finalize().to_le_bytes())?;
+            // The size modulo 4 GiB, as gzip records it.
+            let [a, b, c, d, ..] = self.size.to_le_bytes();
+            self.output.write_all(&[a, b, c, d])?;
+        }
+        self.output.flush()?;
+        Ok(self.output)
+    }
+}
+
+/// A gzip header without a name or a time, as [`flate2`] writes it.
+const GZIP_HEADER: [u8; 10] = [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff];
+
+impl<W: Write> TarOutput<W> {
+    /// Writes `bytes`, calling `waiting` now and then while it waits for
+    /// workers.
+    fn write_waiting(&mut self, bytes: &[u8], waiting: &mut dyn FnMut()) -> io::Result<()> {
+        match self {
+            Self::Parallel(output) => output.write_waiting(bytes, waiting),
+            output => output.write_all(bytes),
+        }
+    }
 }
 
 impl<W: Write> Write for TarOutput<W> {
@@ -38,6 +140,10 @@ impl<W: Write> Write for TarOutput<W> {
             Self::Gzip(output) => output.write(buffer),
             Self::Bzip2(output) => output.write(buffer),
             Self::Xz(output) => output.write(buffer),
+            Self::Parallel(output) => {
+                output.write_waiting(buffer, &mut || {})?;
+                Ok(buffer.len())
+            }
         }
     }
 
@@ -47,6 +153,8 @@ impl<W: Write> Write for TarOutput<W> {
             Self::Gzip(output) => output.flush(),
             Self::Bzip2(output) => output.flush(),
             Self::Xz(output) => output.flush(),
+            // Parts end where they are full, not where a caller flushes.
+            Self::Parallel(_) => Ok(()),
         }
     }
 }
@@ -106,6 +214,53 @@ impl<W: Write> TarWriter<W> {
         })
     }
 
+    /// The same writer compressing in parts on several workers, which
+    /// `packing` stops and counts. A plain TAR stays one.
+    ///
+    /// # Errors
+    ///
+    /// The output's error.
+    pub(in crate::archive) fn parallel(
+        output: W,
+        compression: TarCompression,
+        level: Option<u32>,
+        packing: Packing,
+    ) -> Result<Self, ArchiveError> {
+        let mut output = output;
+        let level = level.map(|level| level.clamp(1, 9));
+        let (codec, part_size, workers) = match compression {
+            TarCompression::Gzip => {
+                output.write_all(&GZIP_HEADER)?;
+                let level = level.map_or_else(flate2::Compression::default, flate2::Compression::new);
+                (Codec::Gzip(level), DEFLATE_PART, usize::MAX)
+            }
+            TarCompression::Bzip2 => {
+                let level = level.map_or_else(bzip2::Compression::default, bzip2::Compression::new);
+                // As much as one block of the level holds.
+                let block = usize::try_from(level.level()).unwrap_or(9).clamp(1, 9) * 100_000;
+                (Codec::Bzip2(level), block, usize::MAX)
+            }
+            TarCompression::Xz => {
+                let preset = level.unwrap_or(XZ_PRESET);
+                (Codec::Xz(preset), lzma_part(preset), lzma_workers(preset))
+            }
+            TarCompression::None | TarCompression::Zstd => return Ok(Self::plain(output)),
+        };
+        let output = ParallelOutput {
+            output,
+            codec,
+            parts: Parts::new(packing, workers),
+            pending: Vec::new(),
+            part_size,
+            checksum: crc32fast::Hasher::new(),
+            size: 0,
+        };
+        Ok(Self {
+            output: TarOutput::Parallel(Box::new(output)),
+            owner: None,
+        })
+    }
+
     /// Has the entries written next owned by `owner`, as the archive they
     /// come from records them; root (0, 0) with `None`.
     pub(in crate::archive) fn set_owner(&mut self, owner: Option<TarOwner>) {
@@ -155,8 +310,9 @@ impl<W: Write> TarWriter<W> {
             if count == 0 {
                 return Err(ArchiveError::SourceChanged);
             }
-            self.output.write_all(&block[..count])?;
             left -= count as u64;
+            self.output
+                .write_waiting(&block[..count], &mut || progress(size - left))?;
             progress(size - left);
         }
         // A file that grew since it was measured would be cut short.
@@ -213,7 +369,17 @@ impl<W: Write> TarWriter<W> {
     /// # Errors
     ///
     /// The output's error.
-    pub(in crate::archive) fn finish(mut self) -> Result<W, ArchiveError> {
+    pub(in crate::archive) fn finish(self) -> Result<W, ArchiveError> {
+        self.finish_waiting(&mut || {})
+    }
+
+    /// [`Self::finish`], calling `waiting` now and then while it waits for
+    /// workers.
+    ///
+    /// # Errors
+    ///
+    /// The output's error.
+    pub(in crate::archive) fn finish_waiting(mut self, waiting: &mut dyn FnMut()) -> Result<W, ArchiveError> {
         self.output.write_all(&[0u8; 2 * BLOCK])?;
         match self.output {
             TarOutput::Plain(mut output) => {
@@ -223,6 +389,7 @@ impl<W: Write> TarWriter<W> {
             TarOutput::Gzip(output) => Ok(output.finish()?),
             TarOutput::Bzip2(output) => Ok(output.finish()?),
             TarOutput::Xz(output) => Ok(output.finish()?),
+            TarOutput::Parallel(output) => Ok(output.finish(waiting)?),
         }
     }
 

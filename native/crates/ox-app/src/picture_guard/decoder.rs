@@ -232,7 +232,7 @@ fn program() -> Option<(std::path::PathBuf, Vec<OsString>)> {
 /// How many idle decoders are kept waiting for the next picture: the
 /// thumbnail slots decode a few at a time, and each decoder serves one
 /// picture at a time.
-const POOL_SIZE: usize = 4;
+const POOL_SIZE: usize = 8;
 
 /// How many pictures one decoder serves before it is replaced, so that
 /// nothing a picture left in it (a leak, a fragmented heap) builds up.

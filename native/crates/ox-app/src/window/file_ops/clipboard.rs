@@ -63,6 +63,7 @@ use ox_core::clipboard::{
 use ox_core::location::{is_device_location, LocationContext};
 use ox_core::ops::PreparedCopy;
 
+use crate::window::folder_pane::FolderPane;
 use crate::window::BrowserWindow;
 
 /// How much of a payload one read takes.
@@ -770,8 +771,19 @@ impl BrowserWindow {
         for pane in self.folder_panes() {
             pane.owners().show_cut_items(cut_uris.clone());
         }
-        self.imp().file_operations.borrow_mut().clipboard = content.kind();
+        {
+            let mut operations = self.imp().file_operations.borrow_mut();
+            operations.clipboard = content.kind();
+            operations.cut_uris = cut_uris;
+        }
         self.update_file_commands();
+    }
+
+    /// Dims the items the clipboard holds as cut in `pane`, made after they
+    /// were cut.
+    pub(in crate::window) fn show_cut_items_in(&self, pane: &FolderPane) {
+        let cut_uris = self.imp().file_operations.borrow().cut_uris.clone();
+        pane.owners().show_cut_items(cut_uris);
     }
 
     /// Whether Settings' "Paste pictures as new files" is on (CLIP-015), as by

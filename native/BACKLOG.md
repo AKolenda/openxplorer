@@ -131,13 +131,12 @@ is missing.
 - **Archives.** Browsing and extraction support ZIP (including ZIP64),
   compressed TAR and 7z, and password-protected ZIPs (ZipCrypto or WinZip
   AES) and 7z archives, which ask for the password. Compress to › 7z File
-  writes 7z archives (sevenz-rust2), and Compress to can protect a new ZIP or
-  7z with an AES-256 password once Settings turns that on (off by default
-  and in Pure Windows mode). 7z archives made
-  with LZMA, LZMA2 (with their filters and BCJ2) or BZip2 are browsed and
-  extracted like ZIP; 7z archives whose file names are encrypted too and other
-  methods such as PPMd and Deflate are refused plainly. RAR still needs
-  additional codecs. A TAR's
+  writes 7z archives, and Compress to can protect a new ZIP or 7z with an
+  AES-256 password once Settings turns that on (off by default and in Pure
+  Windows mode). 7z archives made with LZMA, LZMA2 (with their filters and
+  BCJ2) or BZip2 are browsed and extracted like ZIP; 7z archives whose file
+  names are encrypted too and other methods such as PPMd and Deflate are
+  refused plainly. RAR still needs additional codecs. A TAR's
   relative links that stay inside the archive are listed and extracted; ZIP
   links stay hidden and refused. Search inside an opened archive is still
   unavailable.

@@ -388,6 +388,9 @@ fn block_problem(block: &RawBlock) -> Option<BlockProblem> {
     for coder in &block.coders {
         let method = coder.method.as_slice();
         if method == AES {
+            if !has_bounded_key_rounds(&coder.properties) {
+                return Some(BlockProblem::Method);
+            }
             is_encrypted = true;
             continue;
         }
@@ -409,6 +412,36 @@ fn block_problem(block: &RawBlock) -> Option<BlockProblem> {
         }
     }
     is_encrypted.then_some(BlockProblem::Encrypted)
+}
+
+/// The most SHA-256 rounds a key is made with, as a power of two: 7-Zip's
+/// own limit; it writes 19.
+const MAX_KEY_ROUNDS_POWER: u8 = 24;
+/// The number of rounds that stands for a key made without SHA-256.
+const NO_KEY_ROUNDS: u8 = 0x3f;
+
+/// Whether the AES coder with `properties` makes its key in a number of
+/// rounds 7-Zip accepts. A forged header could otherwise ask for so many
+/// that making the key keeps a processor busy for minutes, and it cannot
+/// be cancelled.
+fn has_bounded_key_rounds(properties: &[u8]) -> bool {
+    properties
+        .first()
+        .map(|first| first & 0x3f)
+        .is_some_and(|power| power <= MAX_KEY_ROUNDS_POWER || power == NO_KEY_ROUNDS)
+}
+
+/// What the AES coder with `properties` makes its key from, beside the
+/// password: the byte with the number of rounds, and the salt. The byte's
+/// two highest bits and the next byte are the sizes of the salt and of the
+/// initialization vector, which follow.
+pub(super) fn key_source(properties: &[u8]) -> Option<Vec<u8>> {
+    let first = *properties.first()?;
+    let sizes = properties.get(1).copied().unwrap_or(0);
+    let salt = usize::from(first >> 7) + usize::from(sizes >> 4);
+    let mut source = vec![first & 0x3f];
+    source.extend_from_slice(properties.get(2..2 + salt).unwrap_or_default());
+    Some(source)
 }
 
 /// BCJ2, the one coder with more than one input the reader decodes.

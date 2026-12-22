@@ -55,28 +55,28 @@ oo7 = { version = "0.6", default-features = false, features = ["async-std", "nat
 flate2 = "1.1"
 bzip2 = "0.6"
 lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "optimization", "xz", "encoder"] }
-# Writing .7z archives for Compress to › 7z File, as Windows 11 offers it
-# (ARC-023), and decoding the data of the 7z archives the app browses and
-# extracts (ARC-022, ARC-024). Pure Rust, Apache-2.0. Pinned: 0.20.2 is the
+# Decoding the data of the 7z archives the app browses and extracts
+# (ARC-022, ARC-024). The app writes its own with lzma-rust2 above; only the
+# tests use this crate's writer ("compress"). Pure Rust, Apache-2.0. Pinned: 0.20.2 is the
 # last release that builds with this workspace's rust-version (0.21 and later
 # need 1.93); it brings its own lzma-rust2 0.16 for LZMA and LZMA2. "bzip2"
 # decodes BZip2 7z archives with the bzip2 crate above, adding nothing to the
-# build. Not enabled: PPMd, and "deflate", which would turn on flate2's zlib-rs
-# backend. "aes256"
-# writes and reads 7z archives protected with a password (AES-256, as 7-Zip
-# writes them); its aes 0.8, cbc 0.1, sha2 0.10 and getrandom 0.4 are already
-# built for oo7 and smb.
-sevenz-rust2 = { version = "=0.20.2", default-features = false, features = ["compress", "bzip2", "aes256"] }
-# WinZip AES encryption (AE-2) of password-protected ZIPs that Compress to
-# writes and the archive services read: AES-256 in counter mode, HMAC-SHA1
-# authentication and PBKDF2-HMAC-SHA1 key derivation, as 7-Zip and WinZip
-# write them. Pure Rust, MIT or Apache-2.0; every version here is already
-# built for the smb crate, so the build gains no new crate.
+# build. "aes256" reads 7z archives protected with a password. Not enabled:
+# PPMd, and "deflate", which would turn on flate2's zlib-rs backend.
+sevenz-rust2 = { version = "=0.20.2", default-features = false, features = ["bzip2", "aes256"] }
+# Archives protected with a password. ZIP: WinZip AES (AE-2), which the app
+# writes and reads: AES-256 in counter mode, HMAC-SHA1 and PBKDF2-HMAC-SHA1.
+# 7z: AES-256 in CBC mode with a SHA-256 key, which sevenz-rust2 above reads
+# and the app writes. As 7-Zip and WinZip write them. Pure Rust, MIT or
+# Apache-2.0; every version here is already built for oo7 or smb, so the
+# build gains no new crate.
 aes = "0.9"
+cbc = "0.2"
 ctr = "0.10"
 hmac = "0.13"
 pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
 sha1 = "0.11"
+sha2 = "0.11"
 # Zstandard decompression for .tar.zst archives (ARC-024), pure Rust like the
 # decoders above.
 ruzstd = { version = "0.9", default-features = false, features = ["std"] }

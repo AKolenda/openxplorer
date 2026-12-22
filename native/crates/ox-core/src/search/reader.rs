@@ -18,6 +18,16 @@ use crate::location::normalise;
 /// Items handed to the index at once.
 const BATCH_SIZE: usize = 256;
 
+/// The attributes behind the fields a [`ListedItem`] keeps, asked for in a
+/// local folder. Every other one of [`ATTRIBUTES`], such as the icon, the
+/// owner and what the user may do with the item, costs GIO system calls or
+/// look-ups for each item, and the index stores none of them.
+const LOCAL_ATTRIBUTES: &str = concat!(
+    "standard::name,standard::display-name,standard::type,standard::is-hidden,",
+    "standard::is-symlink,standard::is-virtual,standard::size,standard::content-type,",
+    "standard::target-uri,time::modified",
+);
+
 /// Reads the items of one folder, in batches.
 pub trait FolderReader: Send + Sync {
     /// Calls `receive` with each batch of the items in `folder`, leaving
@@ -56,9 +66,16 @@ impl FolderReader for GioFolderReader {
     ) -> Result<(), SearchError> {
         let folder = normalise(folder)?;
         let file = gio::File::for_uri(&folder);
+        // A native file is one GIO reads itself: a path on a `GVfs` FUSE
+        // mount is not, and its backend may report less than was asked for.
+        let attributes = if file.is_native() {
+            LOCAL_ATTRIBUTES
+        } else {
+            ATTRIBUTES
+        };
         let enumerator = file
             .enumerate_children(
-                ATTRIBUTES,
+                attributes,
                 gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
                 Some(cancellable),
             )

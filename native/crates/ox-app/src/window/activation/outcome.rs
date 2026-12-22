@@ -84,8 +84,10 @@ impl BrowserWindow {
     ) {
         let is_active = self.imp().session.borrow().is_active(origin.tab);
         match outcome {
-            Ok(Resolved::Folder(uri)) if is_active => self.navigate_or_report(&uri),
-            Ok(Resolved::Folder(uri)) => self.navigate_background_tab(origin.tab, &uri),
+            Ok(Resolved::Folder(uri, opened)) if is_active => {
+                self.with_opened_folder(opened, || self.navigate_or_report(&uri));
+            }
+            Ok(Resolved::Folder(uri, _)) => self.navigate_background_tab(origin.tab, &uri),
             Ok(Resolved::Archive(archive)) if is_active => self.open_archive_or_file(&archive),
             Ok(Resolved::Archive(_) | Resolved::Opened) => {}
             Ok(Resolved::BrokenShortcut(broken)) => {

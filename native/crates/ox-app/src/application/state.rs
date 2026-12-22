@@ -129,7 +129,11 @@ impl AppState {
         // Installing the skin forces GTK's own theme and its dark
         // preference off, so what GTK says of the desktop is read first.
         let gtk_desktop = GtkDesktop::read(&display);
-        let skin = Skin::install(&display);
+        // The skin starts in the appearance it is about to be given, so
+        // neither its stylesheets nor GTK's are read once for the light one
+        // and again for the dark.
+        let desktop = SystemScheme::starting_appearance(&gtk_desktop);
+        let skin = Skin::install(&display, settings.data().preferences.theme, desktop);
         Some(Self::with_skin(app, skin, &gtk_desktop, settings))
     }
 

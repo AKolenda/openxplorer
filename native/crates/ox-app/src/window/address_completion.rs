@@ -211,6 +211,15 @@ impl BrowserWindow {
             window.complete_address(&window.address_bar().typed_text());
         });
         if let Some(names) = names {
+            let is_folder = |(name, is_dir): &(String, bool)| *is_dir && name == prefix;
+            if prefix.is_empty() {
+                self.preload_typed_folder(&folder);
+            } else if names.iter().any(is_folder) {
+                let expanded = typed_address(typed, ox_core::location::environment_variable);
+                if let Ok(uri) = self.resolve_relative(expanded.trim()) {
+                    self.preload_typed_folder(&uri);
+                }
+            }
             bar.show_completions(typed, &with_history(history, completions(base, prefix, &names)));
         }
     }

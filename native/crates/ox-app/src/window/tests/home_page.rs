@@ -1451,21 +1451,29 @@ fn searching_from_a_big_home_shows_matches_as_they_are_found() {
     // searches cached names only.
     let tooltip = test.window.search_box().entry().tooltip_text();
     assert_eq!(tooltip, None);
-    let pane = test.window.folder_pane();
-    let sample = || SearchSample {
-        rows: test.window.folder_model().n_items(),
-        searching: test.status_count().starts_with("Searching"),
-        empty_page: pane.page() == Some(crate::window::folder_pane::PanePage::Empty),
+    let window = test.window.clone();
+    let sample = move || SearchSample {
+        rows: window.folder_model().n_items(),
+        searching: window.status_bar().texts().0.starts_with("Searching"),
+        empty_page: window.folder_pane().page() == Some(crate::window::folder_pane::PanePage::Empty),
     };
-    let samples = std::cell::RefCell::new(Vec::new());
+    let samples = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
 
+    // Sampled from the main loop: the whole search can run between two
+    // looks of `wait_until`, which waits until the loop is idle.
+    let (seen, look) = (std::rc::Rc::clone(&samples), sample.clone());
+    let sampler = gtk::glib::timeout_add_local(std::time::Duration::from_millis(1), move || {
+        seen.borrow_mut().push(look());
+        gtk::glib::ControlFlow::Continue
+    });
     test.window.search_box().entry().set_text("extra");
     wait_until("the search to end with every match", || {
         let now = sample();
         samples.borrow_mut().push(now);
         !now.searching && now.rows == 5
     });
-    let samples = samples.into_inner();
+    sampler.remove();
+    let samples = samples.take();
 
     let wrong: Vec<_> = samples
         .iter()

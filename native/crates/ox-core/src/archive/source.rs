@@ -8,6 +8,7 @@
 
 use std::fs::OpenOptions;
 use std::io::{Read, Seek, SeekFrom};
+use std::ops::Range;
 use std::sync::Arc;
 
 use rustix::fs::OFlags;
@@ -16,7 +17,9 @@ use super::gio_reader::GioArchiveReader;
 use super::iso::{IsoArchive, IsoMemberReader};
 use super::member_names::{has_iso_name, has_rar_name, has_seven_zip_name, has_tar_name};
 use super::rar::{RarArchive, RarMemberReader, SIGNATURE as RAR_SIGNATURE};
-use super::seven_zip::{SevenZipArchive, SevenZipMemberReader, SIGNATURE as SEVEN_ZIP_SIGNATURE};
+use super::seven_zip::{
+    SevenZipArchive, SevenZipBlock, SevenZipMemberReader, SIGNATURE as SEVEN_ZIP_SIGNATURE,
+};
 use super::tar::{TarArchive, TarCompression, TarMemberReader};
 use super::zip::{MemberReader, ZipArchive, ZipMember};
 use super::{ArchiveError, ArchivePassword};
@@ -27,6 +30,9 @@ use crate::transfer::Cancellation;
 
 /// ARC-005: the most members the built-in reader accepts.
 const MAX_MEMBERS: usize = 100_000;
+/// The most bytes of an unpacked TAR kept in memory while it is extracted,
+/// and never more than an eighth of what is free.
+const MAX_KEPT_BYTES: u64 = 256 * 1024 * 1024;
 /// A plain TAR says `ustar` just before this offset.
 const TAR_SIGNATURE_END: usize = 262;
 
@@ -122,8 +128,18 @@ impl OpenedArchive {
         }
     }
 
+    /// What the key of the encrypted member at `index` of a 7z is made
+    /// from, beside the password: members with the same share one key.
+    /// `None` in any other archive.
+    pub(super) fn key_source_of(&self, index: usize) -> Option<Vec<u8>> {
+        match self {
+            Self::SevenZip(archive) => archive.key_source_of(index),
+            _ => None,
+        }
+    }
+
     /// Starts reading the data of the member at `index`, decrypting an
-    /// encrypted ZIP member with `password`.
+    /// encrypted ZIP or 7z member with `password`.
     ///
     /// # Errors
     ///
@@ -141,6 +157,118 @@ impl OpenedArchive {
             Self::Rar(archive) => MemberData::Rar(archive.open_member(index)?),
             Self::Iso(archive) => MemberData::Iso(archive.open_member(index)?),
         })
+    }
+}
+
+impl OpenedArchive {
+    /// Takes the data of the member at `index` out of the archive, when it
+    /// takes at most `limit` bytes of memory: compressed for a ZIP's,
+    /// unpacked for any other archive's, which is decoded as one stream.
+    /// `None`, with nothing read, for a larger or an encrypted member.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::open_member`], and [`ArchiveError::TruncatedMember`] for
+    /// data that ends early.
+    pub(super) fn take_member(
+        &mut self,
+        index: usize,
+        limit: u64,
+    ) -> Result<Option<TakenMember>, ArchiveError> {
+        let member = &self.members()[index];
+        let size = usize::try_from(member.size).unwrap_or(0);
+        if member.is_encrypted() {
+            return Ok(None);
+        }
+        if let Self::Zip(archive) = self {
+            let member = archive.members()[index].clone();
+            if member.compressed_size > limit {
+                return Ok(None);
+            }
+            let mut data = Vec::with_capacity(usize::try_from(member.compressed_size).unwrap_or(0));
+            // Data that ends early fails when it is decompressed.
+            archive.open_raw(index)?.read_to_end(&mut data)?;
+            return Ok(Some(TakenMember::Zip(Box::new(member), data)));
+        }
+        if member.size > limit {
+            return Ok(None);
+        }
+        if let Self::SevenZip(archive) = self {
+            if let Some(block) = archive.block_alone(index) {
+                return Ok(Some(TakenMember::SevenZip(block)));
+            }
+        }
+        if let Self::Tar(archive) = self {
+            if let Some((bytes, data)) = archive.kept_data(index) {
+                return Ok(Some(TakenMember::Kept(bytes, data)));
+            }
+        }
+        // One byte more, to see that the member ends there.
+        let mut data = vec![0_u8; size + 1];
+        let mut filled = 0;
+        let mut source = self.open_member(index, None)?;
+        while filled < data.len() {
+            match source.read_chunk(&mut data[filled..])? {
+                0 => break,
+                count => filled += count,
+            }
+        }
+        data.truncate(filled);
+        Ok(Some(TakenMember::Data(data)))
+    }
+}
+
+/// The data of a small member, taken out of its archive so that another
+/// thread can unpack it.
+pub(super) enum TakenMember {
+    /// A ZIP member's compressed bytes.
+    Zip(Box<ZipMember>, Vec<u8>),
+    /// A 7z member packed by itself, read from the archive opened again.
+    SevenZip(SevenZipBlock),
+    /// Where a TAR member's data is in the unpacked stream.
+    Kept(Arc<Vec<u8>>, Range<usize>),
+    /// The member's data as it is.
+    Data(Vec<u8>),
+}
+
+impl TakenMember {
+    /// The bytes of memory its data takes.
+    pub(super) fn memory(&self) -> u64 {
+        match self {
+            Self::Zip(_, data) | Self::Data(data) => data.len() as u64,
+            Self::SevenZip(block) => block.memory(),
+            // In memory anyway.
+            Self::Kept(..) => 0,
+        }
+    }
+
+    /// Gives `read` the member's data: a reader that fills a buffer with
+    /// the next bytes and returns how many, 0 at the end, after a ZIP's or
+    /// a 7z's checksum was checked.
+    ///
+    /// # Errors
+    ///
+    /// Damaged data, the archive's read error, or `read`'s own.
+    pub(super) fn read_with<T>(
+        &self,
+        cancel: &Cancellation,
+        read: impl FnOnce(&mut dyn FnMut(&mut [u8]) -> Result<usize, ArchiveError>) -> Result<T, ArchiveError>,
+    ) -> Result<T, ArchiveError> {
+        match self {
+            Self::Zip(member, data) => {
+                let mut reader = MemberReader::of_raw(data.as_slice(), member, cancel)?;
+                read(&mut |buffer| reader.read_chunk(buffer))
+            }
+            Self::SevenZip(block) => block.read_with(read),
+            Self::Kept(bytes, data) => {
+                let mut data = &bytes[data.clone()];
+                read(&mut |buffer| Ok(data.read(buffer)?))
+            }
+            Self::Data(data) => {
+                let mut data = data.as_slice();
+                read(&mut |buffer| Ok(data.read(buffer)?))
+            }
+        }
     }
 }
 
@@ -183,6 +311,43 @@ pub(super) fn open_archive(
     uri: &str,
     cancel: &Cancellation,
 ) -> Result<OpenedArchive, ArchiveError> {
+    open_archive_keeping(opener, uri, 0, cancel)
+}
+
+/// [`open_archive`] for a caller that goes on to read every member: a
+/// compressed TAR is kept in memory as it is unpacked for its headers,
+/// where it fits, rather than unpacked twice.
+///
+/// # Errors
+///
+/// As [`open_archive`].
+pub(super) fn open_archive_to_extract(
+    opener: &Arc<dyn ArchiveOpener>,
+    uri: &str,
+    cancel: &Cancellation,
+) -> Result<OpenedArchive, ArchiveError> {
+    let limit = MAX_KEPT_BYTES.min(available_memory() / 8);
+    open_archive_keeping(opener, uri, usize::try_from(limit).unwrap_or(0), cancel)
+}
+
+/// The memory the system could give programs now, in bytes; 0 where it
+/// does not say.
+pub(super) fn available_memory() -> u64 {
+    let read = || {
+        let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+        let line = text.lines().find_map(|line| line.strip_prefix("MemAvailable:"))?;
+        line.trim().strip_suffix("kB")?.trim().parse::<u64>().ok()
+    };
+    read().unwrap_or(0).saturating_mul(1024)
+}
+
+/// [`open_archive`], keeping up to `limit` bytes of an unpacked TAR.
+fn open_archive_keeping(
+    opener: &Arc<dyn ArchiveOpener>,
+    uri: &str,
+    limit: usize,
+    cancel: &Cancellation,
+) -> Result<OpenedArchive, ArchiveError> {
     let mut stream = opener.open(uri, cancel)?;
     let start = first_bytes(&mut stream)?;
     let name = uri.rsplit('/').next().unwrap_or_default();
@@ -199,7 +364,7 @@ pub(super) fn open_archive(
         return Ok(opened);
     }
     if let Some(compression) = TarCompression::detect(&start) {
-        let archive = TarArchive::open(stream, compression, MAX_MEMBERS, cancel)
+        let archive = TarArchive::open_keeping(stream, compression, MAX_MEMBERS, limit, cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
         return Ok(OpenedArchive::Tar(archive));
     }

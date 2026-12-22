@@ -32,6 +32,7 @@
 //! - Nothing is replaced inside the archive either: an added item or a
 //!   new name that an item already has refuses the edit.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, Read, Write};
@@ -42,6 +43,7 @@ use std::sync::Arc;
 use gio::prelude::*;
 use rustix::fs::{renameat_with, OFlags, RenameFlags, CWD};
 
+use super::create::chunks::Packing;
 use super::create::seven_zip_writer::SevenZipWriter;
 use super::create::tar_writer::TarWriter;
 use super::create::zip_writer::{DosTime, RawMember, ZipWriter};
@@ -326,7 +328,7 @@ impl ArchiveEditor {
         output: &gio::FileOutputStream,
         (name, cancel): (&str, &Cancellation),
     ) -> Result<(), ArchiveError> {
-        let mut sink = Sink::new(format, output)?;
+        let mut sink = Sink::new(format, output, cancel)?;
         let members = archive.members().to_vec();
         let mut job = JobProgress {
             bytes_total: plan.total_bytes(&members, format),
@@ -849,7 +851,11 @@ enum Sink {
 type StagedOutput = BufWriter<gio::OutputStreamWrite<gio::OutputStream>>;
 
 impl Sink {
-    fn new(format: Format, output: &gio::FileOutputStream) -> Result<Self, ArchiveError> {
+    fn new(
+        format: Format,
+        output: &gio::FileOutputStream,
+        cancel: &Cancellation,
+    ) -> Result<Self, ArchiveError> {
         let buffered = || {
             BufWriter::with_capacity(
                 OUTPUT_BUFFER_BYTES,
@@ -863,7 +869,12 @@ impl Sink {
             Format::Tar(TarCompression::Xz) => Self::Tar(Box::new(TarWriter::xz(buffered(), None)?)),
             Format::Tar(TarCompression::None) => Self::Tar(Box::new(TarWriter::plain(buffered()))),
             Format::Tar(TarCompression::Zstd) => return Err(ArchiveError::EditNotSupported),
-            Format::SevenZip => Self::SevenZip(Box::new(SevenZipWriter::new(output, None, None)?)),
+            Format::SevenZip => Self::SevenZip(Box::new(SevenZipWriter::new(
+                output,
+                None,
+                Packing::new(cancel),
+                None,
+            )?)),
         })
     }
 
@@ -879,7 +890,10 @@ impl Sink {
         match self {
             Self::Zip(writer) => writer.add_folder(name, DosTime::from_unix_seconds(Some(modified))),
             Self::Tar(writer) => writer.add_folder(name, modified, mode),
-            Self::SevenZip(writer) => writer.add_folder(name, (modified, mode)),
+            Self::SevenZip(writer) => {
+                writer.add_folder(name, (modified, mode));
+                Ok(())
+            }
         }
     }
 
@@ -901,7 +915,13 @@ impl Sink {
                 progress,
             ),
             Self::Tar(writer) => writer.add_file(name, (modified, mode), size, content, cancel, progress),
-            Self::SevenZip(writer) => writer.add_file(name, (modified, mode), content, cancel, progress),
+            Self::SevenZip(writer) => {
+                let read = Cell::new(0);
+                let mut content = CountedReader { content, read: &read };
+                writer.add_file(name, (modified, mode), &mut content, cancel, &mut || {
+                    progress(read.get());
+                })
+            }
         }
     }
 
@@ -910,9 +930,23 @@ impl Sink {
         match self {
             Self::Zip(writer) => writer.finish()?.flush()?,
             Self::Tar(writer) => writer.finish()?.flush()?,
-            Self::SevenZip(writer) => writer.finish()?,
+            Self::SevenZip(writer) => writer.finish(&mut || {})?,
         }
         Ok(())
+    }
+}
+
+/// Counts the bytes read through it.
+struct CountedReader<'a> {
+    content: &'a mut dyn Read,
+    read: &'a Cell<u64>,
+}
+
+impl Read for CountedReader<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.content.read(buffer)?;
+        self.read.set(self.read.get() + count as u64);
+        Ok(count)
     }
 }
 

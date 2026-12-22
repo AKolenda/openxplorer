@@ -27,7 +27,7 @@ mod decode;
 mod header;
 
 use std::io::{Read, Seek, SeekFrom};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::source::{ArchiveOpener, ArchiveStream};
 use super::zip::{CompressionMethod, DosDateTime, SevenZipCoding, ZipMember};
@@ -81,6 +81,56 @@ pub(crate) struct SevenZipArchive {
     member_files: Vec<usize>,
     /// Its blocks, decoded as members are read.
     stream: BlockStream,
+    /// The archive opened again by other threads ([`Self::block_alone`]).
+    beside: Arc<Streams>,
+}
+
+/// The archive opened for threads that decode different blocks of it, and
+/// those not in use now.
+struct Streams {
+    opener: Arc<dyn ArchiveOpener>,
+    uri: String,
+    parsed: Arc<Parsed>,
+    cancel: Cancellation,
+    idle: Mutex<Vec<BlockStream>>,
+}
+
+/// One file that is packed by itself, for another thread to decode.
+pub(crate) struct SevenZipBlock {
+    streams: Arc<Streams>,
+    block: usize,
+    file: usize,
+}
+
+impl SevenZipBlock {
+    /// About the memory decoding it takes: the window is no larger than
+    /// the file ([`with_fitting_dictionaries`]).
+    pub(crate) fn memory(&self) -> u64 {
+        self.streams.parsed.headers.files[self.file].size
+    }
+
+    /// Gives `read` the file's data, as [`SevenZipMemberReader`] reads it.
+    ///
+    /// # Errors
+    ///
+    /// Damaged data, the archive's read error or `read`'s own.
+    pub(crate) fn read_with<T>(
+        &self,
+        read: impl FnOnce(&mut dyn FnMut(&mut [u8]) -> Result<usize, ArchiveError>) -> Result<T, ArchiveError>,
+    ) -> Result<T, ArchiveError> {
+        let streams = &self.streams;
+        let idle = || streams.idle.lock().unwrap_or_else(PoisonError::into_inner);
+        let taken = idle().pop();
+        let mut stream = taken.unwrap_or_else(|| {
+            let (opener, parsed) = (Arc::clone(&streams.opener), Arc::clone(&streams.parsed));
+            BlockStream::new(opener, streams.uri.clone(), parsed, streams.cancel.clone())
+        });
+        stream.start(self.block, self.file, None);
+        let mut chunks = stream.member(self.file)?;
+        let result = read(&mut |buffer| chunks.read(buffer))?;
+        idle().push(stream);
+        Ok(result)
+    }
 }
 
 impl std::fmt::Debug for SevenZipArchive {
@@ -122,12 +172,20 @@ impl SevenZipArchive {
             parsed
         };
         let (members, member_files) = members(&parsed.headers);
+        let beside = Arc::new(Streams {
+            opener: Arc::clone(&opener),
+            uri: uri.to_owned(),
+            parsed: Arc::clone(&parsed),
+            cancel: cancel.clone(),
+            idle: Mutex::default(),
+        });
         let stream = BlockStream::new(opener, uri.to_owned(), Arc::clone(&parsed), cancel.clone());
         Ok(Self {
             parsed,
             members,
             member_files,
             stream,
+            beside,
         })
     }
 
@@ -144,6 +202,38 @@ impl SevenZipArchive {
         file.modified
             .and_then(|time| time.checked_sub(NT_UNIX_EPOCH))
             .map(|time| time / NT_TICKS_PER_SECOND)
+    }
+
+    /// What the key that encrypts the member at `index` is made from,
+    /// beside the password: the number of rounds and the salt. `None` for
+    /// a member that is not encrypted.
+    pub(crate) fn key_source_of(&self, index: usize) -> Option<Vec<u8>> {
+        let headers = &self.parsed.headers;
+        let file = headers.files.get(*self.member_files.get(index)?)?;
+        let block = headers.blocks.get(file.block.filter(|_| file.has_stream)?)?;
+        let mut encryptions = block.coders.iter().filter(|coder| coder.method == header::AES);
+        header::key_source(&encryptions.next()?.properties)
+    }
+
+    /// The member at `index` for another thread to decode, when it is the
+    /// only file of its block and the archive is on this computer; a solid
+    /// block can only be decoded from its start.
+    pub(crate) fn block_alone(&self, index: usize) -> Option<SevenZipBlock> {
+        let headers = &self.parsed.headers;
+        let file = *self.member_files.get(index)?;
+        let record = headers.files.get(file).filter(|record| record.has_stream)?;
+        let block = record.block?;
+        let packed = headers.blocks.get(block)?;
+        // An LZMA window is as large as the archive says, however small
+        // the file.
+        let small_window = packed.coders.iter().all(|coder| coder.method != header::LZMA);
+        let alone = packed.unpack_size == record.size;
+        let is_local = self.beside.uri.starts_with("file:");
+        (is_local && small_window && alone && packed.problem.is_none()).then(|| SevenZipBlock {
+            streams: Arc::clone(&self.beside),
+            block,
+            file,
+        })
     }
 
     /// Starts reading the data of the member at `index`, decoding its
@@ -311,7 +401,7 @@ fn with_fitting_dictionaries(mut header: Vec<u8>, headers: &Headers) -> Vec<u8> 
     let coders = headers
         .blocks
         .iter()
-        .filter(|block| block.problem.is_none())
+        .filter(|block| matches!(block.problem, None | Some(BlockProblem::Encrypted)))
         .flat_map(|block| &block.coders);
     for coder in coders {
         let ([property], Some(size)) = (coder.properties.as_slice(), coder.unpack_size) else {

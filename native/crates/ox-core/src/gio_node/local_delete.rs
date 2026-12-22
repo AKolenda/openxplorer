@@ -31,9 +31,9 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 
-use gio::prelude::*;
 use rustix::fd::{AsFd, BorrowedFd, OwnedFd};
 use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags, Stat};
+use rustix::io::Errno;
 
 use crate::safe_walk::{identity_of, mount_of, require_same_item, require_still_named, Mount};
 use crate::transfer::{
@@ -152,7 +152,7 @@ impl FolderDeletion {
             root_identity: None,
             drive: Some(self.drive),
         };
-        deletion.delete_at(self.pinned.as_fd(), name, &path, 0)
+        deletion.delete_at(self.pinned.as_fd(), name, &path, 0, FileType::Unknown)
     }
 
     /// Removes the file or link `name`, one component directly in the
@@ -260,24 +260,36 @@ impl Deletion<'_> {
         })?;
         let parent_folder = open_parent(parent)?;
         self.drive = Some(mount_of(parent_folder.as_fd(), c"", AtFlags::EMPTY_PATH)?);
-        self.delete_at(parent_folder.as_fd(), name, path, 0)
+        self.delete_at(parent_folder.as_fd(), name, path, 0, FileType::Unknown)
     }
 
     /// Deletes `name` inside the pinned folder `parent`; `path` is its full
-    /// path, used only for the write guard.
+    /// path, used only for the write guard. `listed` is what the folder's
+    /// listing said it is.
     fn delete_at(
         &self,
         parent: BorrowedFd<'_>,
         name: &OsStr,
         path: &Path,
         depth: usize,
+        listed: FileType,
     ) -> Result<(), TransferError> {
         check_cancelled(self.cancel)?;
         if depth > self.max_depth {
             return Err(nesting_error());
         }
         if let Some(guard) = self.guard {
-            guard(gio::File::for_path(path).uri().as_str())?;
+            guard(&super::local_tree::uri_of(path))?;
+        }
+        // A file or link inside the item goes in one step. unlinkat never
+        // removes a folder, so one that took the name since is found out
+        // here and treated as the folder it is.
+        if depth > 0 && !matches!(listed, FileType::Directory | FileType::Unknown) {
+            check_cancelled(self.cancel)?;
+            match fs::unlinkat(parent, name, AtFlags::empty()) {
+                Err(Errno::ISDIR | Errno::PERM) => {}
+                removed => return Ok(removed?),
+            }
         }
         let seen = fs::statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
         if depth == 0 {
@@ -344,16 +356,22 @@ impl Deletion<'_> {
             if child_name == c"." || child_name == c".." {
                 continue;
             }
-            child_names.push(child_name.to_owned());
+            child_names.push((child_name.to_owned(), entry.file_type()));
         }
-        for listed in child_names {
+        for (listed, kind) in child_names {
             check_cancelled(self.cancel)?;
             let child_name = OsStr::from_bytes(listed.as_bytes());
             // Stop if the folder's name was swapped after opening. All I/O
             // still goes through its descriptor, so even a swap after this
             // check cannot redirect the next item's deletion.
             require_still_named(parent, name, &opened)?;
-            self.delete_at(folder.as_fd(), child_name, &path.join(child_name), depth + 1)?;
+            self.delete_at(
+                folder.as_fd(),
+                child_name,
+                &path.join(child_name),
+                depth + 1,
+                kind,
+            )?;
         }
         check_cancelled(self.cancel)?;
         require_still_named(parent, name, &opened)?;

@@ -240,7 +240,7 @@ impl Incoming<'_> {
             if !self.writes(source.as_ref(), cancel) {
                 continue;
             }
-            let tree = tree_size(source.as_ref(), None, cancel, 0, on_folder)?;
+            let tree = measure(source.as_ref(), cancel, on_folder)?;
             needed = needed.saturating_add(tree.bytes);
             files = files.saturating_add(tree.files);
         }
@@ -285,7 +285,7 @@ fn writes_bytes(
     if mode != TransferMode::Move {
         return true;
     }
-    let source_id = source.filesystem(Some(cancel)).and_then(|info| info.id);
+    let source_id = source.filesystem_id(Some(cancel));
     matches!(
         (&source_id, &destination.id),
         (Some(source_id), Some(destination_id)) if source_id != destination_id
@@ -310,7 +310,7 @@ pub(crate) fn written_totals(
         cancel.check()?;
         return Ok(TreeTotals::default());
     }
-    tree_size(source, None, cancel, 0, &mut || {})
+    measure(source, cancel, &mut || {})
 }
 
 /// What the free-space check found.
@@ -381,6 +381,18 @@ impl TreeTotals {
             bytes: self.bytes.saturating_add(other.bytes),
             files: self.files.saturating_add(other.files),
         }
+    }
+}
+
+/// [`tree_size`] of the item `node`, walked by path where it is local.
+fn measure(
+    node: &dyn Node,
+    cancel: &Cancellation,
+    on_folder: &mut dyn FnMut(),
+) -> Result<TreeTotals, TransferError> {
+    match node.walks_by_path() {
+        Some(path) => crate::gio_node::measure_tree(&path, cancel, on_folder),
+        None => tree_size(node, None, cancel, 0, on_folder),
     }
 }
 

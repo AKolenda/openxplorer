@@ -3,7 +3,14 @@
 //! in `v2.0.0:desktop/zip_extraction.py` and its production value,
 //! `exclusive_output` in `v2.0.0:desktop/gio_backend.py`.
 
+use std::fs::{File, OpenOptions, Permissions};
+use std::io::Write;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::sync::OnceLock;
+use std::time::{Duration, SystemTime};
+
 use gio::prelude::*;
+use rustix::io::Errno;
 
 use crate::transfer::{Cancellation, Node, TransferError};
 
@@ -64,24 +71,22 @@ pub trait OutputFile {
     fn close(self: Box<Self>, modified: Option<u64>) -> Result<(), TransferError>;
 }
 
-/// Writes extracted files through GIO, on local disks, shares and devices
-/// alike.
+/// Writes extracted files: on local disks with system calls, on shares
+/// and devices through GIO.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct GioExtractionOutput;
 
 impl ExtractionOutput for GioExtractionOutput {
     fn create(&self, file: &dyn Node, cancel: &Cancellation) -> Result<Box<dyn OutputFile>, TransferError> {
+        if let Some(created) = LocalFile::create(file)? {
+            return Ok(Box::new(created));
+        }
         // `create` fails on an existing name, links included, and `PRIVATE`
         // makes a local file 0600 whatever mode the archive records, until
         // it is complete.
         let target = gio::File::for_uri(&file.uri());
         let stream = target.create(gio::FileCreateFlags::PRIVATE, Some(cancel.cancellable()))?;
-        let local = file.uri().starts_with("file:") && target.path().is_some();
-        Ok(Box::new(GioOutputFile {
-            stream,
-            target,
-            local,
-        }))
+        Ok(Box::new(GioOutputFile { stream, target }))
     }
 }
 
@@ -90,8 +95,56 @@ struct GioOutputFile {
     stream: gio::FileOutputStream,
     /// The file being written.
     target: gio::File,
-    /// Whether it is a real local file, which gets Unix modes (XFER-004).
-    local: bool,
+}
+
+/// A local file being written.
+struct LocalFile(File);
+
+impl LocalFile {
+    /// Creates `file` when it is a real local file, which gets Unix modes
+    /// (XFER-004): exclusively, so an existing name, links included, is
+    /// refused, and owner-only whatever mode the archive records, until it
+    /// is complete.
+    fn create(file: &dyn Node) -> Result<Option<Self>, TransferError> {
+        let Some(path) = file.path().filter(|_| file.uri().starts_with("file:")) else {
+            return Ok(None);
+        };
+        let created = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)?;
+        Ok(Some(Self(created)))
+    }
+}
+
+impl OutputFile for LocalFile {
+    fn write_block(&mut self, block: &[u8], cancel: &Cancellation) -> Result<usize, TransferError> {
+        cancel.check()?;
+        self.0.write_all(block)?;
+        Ok(block.len())
+    }
+
+    fn close(self: Box<Self>, modified: Option<u64>) -> Result<(), TransferError> {
+        let mode = NEW_FILE_MODE & !new_file_mask();
+        self.0.set_permissions(Permissions::from_mode(mode))?;
+        if let Some(seconds) = modified {
+            let time = SystemTime::UNIX_EPOCH
+                .checked_add(Duration::from_secs(seconds))
+                .ok_or(Errno::INVAL)?;
+            self.0.set_modified(time)?;
+        }
+        // A drive on the network may report a failed write only now.
+        crate::gio_node::confirm_written(&self.0)?;
+        Ok(())
+    }
+}
+
+/// The process's file-creation mask, which the app never changes, read
+/// once rather than for each file.
+fn new_file_mask() -> u32 {
+    static MASK: OnceLock<u32> = OnceLock::new();
+    *MASK.get_or_init(crate::permissions::process_umask)
 }
 
 impl OutputFile for GioOutputFile {
@@ -112,23 +165,15 @@ impl OutputFile for GioOutputFile {
         // where no other account can swap its name for a link, and links
         // are not followed in any case.
         let flags = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
-        if self.local {
-            let mode = NEW_FILE_MODE & !crate::permissions::process_umask();
-            self.target
-                .set_attribute_uint32("unix::mode", mode, flags, gio::Cancellable::NONE)?;
-        }
         if let Some(seconds) = modified {
-            let set = self.target.set_attribute_uint64(
+            // Phones and many shares cannot set times; the file is kept
+            // with the time they give it.
+            let _ = self.target.set_attribute_uint64(
                 gio::FILE_ATTRIBUTE_TIME_MODIFIED,
                 seconds,
                 flags,
                 gio::Cancellable::NONE,
             );
-            // Phones and many shares cannot set times; the file is kept
-            // with the time they give it.
-            if self.local {
-                set?;
-            }
         }
         Ok(())
     }

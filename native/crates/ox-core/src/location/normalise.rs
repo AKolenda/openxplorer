@@ -58,6 +58,9 @@ const MAX_DEVICE_AUTHORITY_CHARS: usize = 512;
 /// relative path, an invalid SMB server name or port, or a malformed device
 /// address.
 pub fn normalise_location(address: &str, base: Option<&str>, home: &Path) -> Result<String, LocationError> {
+    if is_canonical_file_uri(address) {
+        return Ok(address.to_owned());
+    }
     let address = python_strip(address);
     if address.is_empty() {
         return Err(LocationError::new(crate::i18n::gettext(
@@ -90,6 +93,51 @@ pub fn normalise_location(address: &str, base: Option<&str>, home: &Path) -> Res
         LocationKind::Cloud => normalise_cloud_url(&address),
         LocationKind::Local | LocationKind::Smb | LocationKind::Other => normalise_url(&address),
     }
+}
+
+/// Whether `address` is a `file:` URI in its canonical form already, which
+/// [`normalise_location`] returns as it is: an absolute path without empty,
+/// `.` or `..` components, escaped exactly as Python's `quote` escapes it.
+/// Walks and scans normalise the address of every item, and nearly all of
+/// them are canonical, so this only looks at the bytes. When unsure it says
+/// no.
+fn is_canonical_file_uri(address: &str) -> bool {
+    let Some(path) = address.strip_prefix("file:///") else {
+        return false;
+    };
+    path.is_empty()
+        || path.split('/').all(is_canonical_component)
+            && (!path.contains('%') || percent_encoding::percent_decode_str(path).decode_utf8().is_ok())
+}
+
+/// Whether `component` is a path component as `quote` writes it. An escape
+/// must stand for a byte that needs one and is no control character; whether
+/// the bytes are UTF-8 is not checked.
+fn is_canonical_component(component: &str) -> bool {
+    if matches!(component, "" | "." | "..") {
+        return false;
+    }
+    let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-' | b'~');
+    let digit = |byte: Option<u8>| match byte? {
+        digit @ b'0'..=b'9' => Some(digit - b'0'),
+        digit @ b'A'..=b'F' => Some(digit - b'A' + 10),
+        _ => None,
+    };
+    let mut bytes = component.bytes();
+    while let Some(byte) = bytes.next() {
+        if is_plain(byte) {
+            continue;
+        }
+        let escaped = (byte == b'%')
+            .then(|| Some(digit(bytes.next())? * 16 + digit(bytes.next())?))
+            .flatten();
+        let needs_escape =
+            escaped.is_some_and(|byte| byte > 0x1f && !matches!(byte, 0x7f | b'/') && !is_plain(byte));
+        if !needs_escape {
+            return false;
+        }
+    }
+    true
 }
 
 /// [`normalise_location`] without a base, relative to the user's home
@@ -187,7 +235,61 @@ pub fn require_item_uri(uri: &str) -> Result<String, LocationError> {
 ///
 /// As [`normalise`].
 pub fn normalise_item(uri: &str) -> Result<String, LocationError> {
+    if let Some(canonical) = plain_file_uri(uri) {
+        return Ok(canonical);
+    }
     normalise(uri).or_else(|refusal| listed_item_uri(uri).ok_or(refusal))
+}
+
+/// [`normalise`] for the `file:` URI of an ordinary item, which only needs
+/// its escapes made canonical: every operation asks for each item it
+/// touches. `None` leaves every URI that needs more to [`normalise`]: one
+/// with a host, a query, a segment that is empty, `.` or `..`, or
+/// an escape of anything but a printable ASCII character.
+fn plain_file_uri(uri: &str) -> Option<String> {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let path = uri.strip_prefix("file://")?.as_bytes();
+    if path.first() != Some(&b'/') {
+        return None;
+    }
+    let mut canonical = String::with_capacity(uri.len() + 16);
+    canonical.push_str("file://");
+    // The bytes of the segment so far, and whether all of them are dots.
+    let (mut length, mut only_dots) = (1, false);
+    let mut bytes = path.iter();
+    while let Some(&byte) = bytes.next() {
+        let byte = match byte {
+            b'/' => {
+                if length == 0 || (only_dots && length <= 2) {
+                    return None;
+                }
+                (length, only_dots) = (0, true);
+                canonical.push('/');
+                continue;
+            }
+            b'%' => {
+                let mut digit = || char::from(*bytes.next()?).to_digit(16);
+                let value = u8::try_from(digit()? * 16 + digit()?).ok()?;
+                // A slash or a dot changes what the segments are.
+                if !matches!(value, b' '..=b'~') || matches!(value, b'/' | b'.') {
+                    return None;
+                }
+                value
+            }
+            b'!'..=b'~' if !matches!(byte, b'?' | b'#') => byte,
+            _ => return None,
+        };
+        length += 1;
+        only_dots &= byte == b'.';
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-' | b'~') {
+            canonical.push(char::from(byte));
+        } else {
+            canonical.push('%');
+            canonical.push(char::from(HEX[usize::from(byte >> 4)]));
+            canonical.push(char::from(HEX[usize::from(byte & 15)]));
+        }
+    }
+    (length > 0 && !(only_dots && length <= 2)).then_some(canonical)
 }
 
 /// The canonical URI of an item another program named with a control
@@ -506,6 +608,41 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+
+    /// The short way to a canonical item URI gives what the full rules give,
+    /// for every escape and character in every place, or leaves it to them.
+    #[test]
+    fn a_plain_file_uri_is_what_the_full_rules_make_of_it() {
+        let mut pieces: Vec<String> = (0..=255_u8).map(|byte| format!("%{byte:02x}")).collect();
+        pieces.extend((0..=255_u8).map(|byte| format!("%{byte:02X}")));
+        pieces.extend((1..=127_u8).map(|byte| char::from(byte).to_string()));
+        pieces.extend(
+            [
+                "", ".", "..", "...", ".a", "a.", "%", "%z", "%4", "é", "//", "a/../b",
+            ]
+            .map(String::from),
+        );
+        let mut taken = 0;
+        for piece in &pieces {
+            for uri in [
+                format!("file:///home/a{piece}b/c"),
+                format!("file:///home/{piece}/c"),
+                format!("file:///home/{piece}"),
+                format!("file:///{piece}"),
+                format!("file://{piece}/home"),
+            ] {
+                if let Some(plain) = plain_file_uri(&uri) {
+                    assert_eq!(normalise(&uri), Ok(plain), "{uri}");
+                    taken += 1;
+                }
+            }
+        }
+        assert!(taken > 1000, "most are ordinary: {taken}");
+        assert_eq!(
+            plain_file_uri("file:///home/a%20(b)").as_deref(),
+            Some("file:///home/a%20%28b%29")
+        );
+    }
 
     fn home() -> PathBuf {
         PathBuf::from("/home/test")

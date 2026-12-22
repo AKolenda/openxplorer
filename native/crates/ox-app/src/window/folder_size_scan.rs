@@ -399,6 +399,9 @@ impl BrowserWindow {
             return;
         };
         let measured = self.size_scans().measured.borrow();
+        if measured.is_empty() {
+            return;
+        }
         for position in 0..store.n_items() {
             let Some(item) = store.item(position).and_downcast::<FileItem>() else {
                 continue;

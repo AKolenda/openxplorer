@@ -58,6 +58,7 @@ use crate::folder_view::item::FileItem;
 use crate::folder_view::{loader, reconcile, watch};
 use crate::locations::Page;
 
+use super::file_ops::DriveMayHaveChanged;
 use super::listing_state::{ListingEnd, ListingState, ReloadTiming};
 use super::session::TabId;
 use super::BrowserWindow;
@@ -172,11 +173,13 @@ impl BrowserWindow {
         let Some(start) = self.begin_load(id, mode) else {
             return;
         };
-        let (watch, preload) = if is_active && mode == LoadMode::Navigate {
-            self.take_preload(id, &start.uri).unzip()
+        let early = if mode == LoadMode::Navigate {
+            self.take_opened_folder(id, &start.uri)
+                .or_else(|| is_active.then(|| self.take_preload(id, &start.uri)).flatten())
         } else {
-            (None, None)
+            None
         };
+        let (watch, preload) = early.unzip();
         if start.uri != GALLERY_URI {
             // Leaving Gallery stops watching its photo folders.
             if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
@@ -712,7 +715,12 @@ impl BrowserWindow {
             self.restore_selection(id);
             // The drive may have become read-only, or writable, since its
             // folder was last asked about, at the same address.
-            self.recheck_read_only_drive();
+            let may_have_changed = if run.mode == LoadMode::Reload || run.mount_retry == MountRetry::Used {
+                DriveMayHaveChanged::Yes
+            } else {
+                DriveMayHaveChanged::No
+            };
+            self.recheck_read_only_drive(may_have_changed);
             self.update_content();
             self.update_details_pane();
             self.focus_new_file_list();

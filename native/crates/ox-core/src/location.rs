@@ -67,7 +67,7 @@ pub(crate) use text::{
 };
 
 pub use archive_location::{is_archive_location, ArchiveLocation, ARCHIVE_SCHEME};
-pub use classify::{is_network_filesystem, is_smb_share_root};
+pub use classify::{is_network_filesystem, is_smb_share_root, smb_share_of};
 pub use cloud_names::{names_items_by_id, remember_cloud_name, unnamed_cloud_folders};
 pub use display::{crumb_divider, device_root, parent_location, same_location, DeviceLabel, LocationContext};
 pub use drive_letters::{mapped_drive_location, without_drive_letter};

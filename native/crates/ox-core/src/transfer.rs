@@ -108,7 +108,9 @@ pub(crate) use commit::verify_installation;
 pub use engine::{ElevatedDestination, TransferEngine};
 pub use error::TransferError;
 pub use guard::MAX_DEPTH;
-pub(crate) use guard::{check_write_tree, check_write_tree_reading, nesting_error, SourceChange, Unreadable};
+pub(crate) use guard::{
+    check_write_tree, check_write_tree_reading, nesting_error, SourceChange, Unreadable, WritePreflight,
+};
 pub use item_failure::{FailedItem, FailureAnswer, FailureCause, FailureQuestion};
 pub use journal::{
     JournalFolder, JournalRun, ResumePoint, TransferJournal, UnfinishedTransfer, CHECKPOINT_BYTES,

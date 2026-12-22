@@ -467,9 +467,7 @@ impl BrowserWindow {
         self.follow_git_status_preference();
         self.follow_colour_tags(preferences.colour_tags);
         for pane in self.folder_panes() {
-            pane.details().set_date_style(date_style(&preferences));
-            self.update_expandability_for(pane);
-            pane.owners().follow_file_icons();
+            self.follow_item_look_in(pane, &preferences);
         }
         let icons = crate::icons::file_icons::generation();
         if self.imp().file_icons_shown.replace(icons) != icons {
@@ -496,16 +494,30 @@ impl BrowserWindow {
         // its choice. Both panes, as a split tab in the background comes
         // back with its other pane as it left it.
         for pane in self.folder_panes() {
-            pane.model()
-                .set_folder_shortcuts_with_folders(preferences.sort_folder_shortcuts_with_folders);
-            if !pane.shows_gallery() {
-                pane.model()
-                    .set_folders_first(self.lists_folders_first(pane.chosen_folders_first()));
-            }
+            self.follow_folders_first_in(pane, &preferences);
         }
         let first = self.folder_pane().model().folders_first();
         self.set_action_state(WindowAction::FoldersFirst, &first.to_variant());
         self.apply_view_options();
+    }
+
+    /// Shows dates, expandable folders and icons in `pane` as
+    /// `preferences` ask.
+    pub(super) fn follow_item_look_in(&self, pane: &FolderPane, preferences: &Preferences) {
+        pane.details().set_date_style(date_style(preferences));
+        self.update_expandability_for(pane);
+        pane.owners().follow_file_icons();
+    }
+
+    /// Lists folders and folder shortcuts first in `pane`, or among its
+    /// files, as `preferences` and its style ask.
+    pub(super) fn follow_folders_first_in(&self, pane: &FolderPane, preferences: &Preferences) {
+        pane.model()
+            .set_folder_shortcuts_with_folders(preferences.sort_folder_shortcuts_with_folders);
+        if !pane.shows_gallery() {
+            pane.model()
+                .set_folders_first(self.lists_folders_first(pane.chosen_folders_first()));
+        }
     }
 }
 

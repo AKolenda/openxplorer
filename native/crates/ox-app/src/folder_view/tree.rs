@@ -25,6 +25,7 @@ use gtk::{gio, glib};
 
 use crate::folder_view::item::FileItem;
 use crate::folder_view::loader::{self, Listing};
+use crate::folder_view::model::ItemSorter;
 use crate::folder_view::reconcile;
 
 /// The tree of expanded folders over the sorted items.
@@ -35,7 +36,9 @@ pub(crate) struct FolderTree(Rc<TreeState>);
 #[derive(Debug)]
 struct TreeState {
     /// The sorted items the tree is made over.
-    sorted: gtk::SortListModel,
+    sorted: gio::ListModel,
+    /// What sorts an expanded folder's contents as the items are.
+    sorter: ItemSorter,
     /// What filters an expanded folder's contents.
     filter: gtk::CustomFilter,
     /// The sorted items with the contents of expanded folders beneath them,
@@ -101,12 +104,17 @@ fn row_uri(row: &gtk::TreeListRow) -> Option<String> {
 
 impl FolderTree {
     /// A tree over `sorted`, whose sub-folders' contents are filtered by
-    /// `filter` and sorted as `sorted` sorts.
+    /// `filter` and sorted by `sorter`.
     /// The tree list model is made when folders may expand
     /// ([`FolderTree::set_expandable`]).
-    pub(crate) fn new(sorted: &gtk::SortListModel, filter: &gtk::CustomFilter) -> Self {
+    pub(crate) fn new(
+        sorted: &impl IsA<gio::ListModel>,
+        sorter: &ItemSorter,
+        filter: &gtk::CustomFilter,
+    ) -> Self {
         Self(Rc::new(TreeState {
-            sorted: sorted.clone(),
+            sorted: sorted.as_ref().clone(),
+            sorter: Rc::clone(sorter),
             filter: filter.clone(),
             tree: RefCell::default(),
             expandable: Cell::new(false),
@@ -140,7 +148,7 @@ impl FolderTree {
             if !made {
                 self.0
                     .tree
-                    .replace(Some(tree_over(&self.0.sorted, &self.0.filter)));
+                    .replace(Some(tree_over(&self.0.sorted, &self.0.sorter, &self.0.filter)));
             }
         } else {
             self.collapse_all();
@@ -322,10 +330,10 @@ impl FolderTree {
 }
 
 /// GTK's tree list model over `sorted`, whose sub-folders' contents are
-/// filtered by `filter` and sorted as `sorted` sorts.
-fn tree_over(sorted: &gtk::SortListModel, filter: &gtk::CustomFilter) -> gtk::TreeListModel {
+/// filtered by `filter` and sorted by `sorter`.
+fn tree_over(sorted: &gio::ListModel, sorter: &ItemSorter, filter: &gtk::CustomFilter) -> gtk::TreeListModel {
     let create = {
-        let sorted = sorted.clone();
+        let sorter = Rc::clone(sorter);
         let filter = filter.clone();
         move |object: &glib::Object| -> Option<gio::ListModel> {
             let item = object.downcast_ref::<FileItem>()?;
@@ -334,7 +342,7 @@ fn tree_over(sorted: &gtk::SortListModel, filter: &gtk::CustomFilter) -> gtk::Tr
             if !item.entry().is_dir || item.entry().is_virtual {
                 return None;
             }
-            Some(child_items(&sorted, &filter).upcast())
+            Some(child_items(&sorter, &filter).upcast())
         }
     };
     gtk::TreeListModel::new(sorted.clone(), true, false, create)
@@ -342,10 +350,10 @@ fn tree_over(sorted: &gtk::SortListModel, filter: &gtk::CustomFilter) -> gtk::Tr
 
 /// An empty, filtered and sorted list for a folder's contents; the folder
 /// is listed into it when it expands.
-fn child_items(sorted: &gtk::SortListModel, filter: &gtk::CustomFilter) -> gtk::SortListModel {
+fn child_items(sorter: &ItemSorter, filter: &gtk::CustomFilter) -> gtk::SortListModel {
     let store = gio::ListStore::new::<FileItem>();
     let filtered = gtk::FilterListModel::new(Some(store), Some(filter.clone()));
-    gtk::SortListModel::new(Some(filtered), sorted.sorter())
+    gtk::SortListModel::new(Some(filtered), sorter.borrow().clone())
 }
 
 /// The store under a list [`child_items`] made.
@@ -376,7 +384,7 @@ mod tests {
         let store = gio::ListStore::new::<FileItem>();
         store.append(&FileItem::new(entry.clone()));
         let sorted = gtk::SortListModel::new(Some(store.clone()), None::<gtk::Sorter>);
-        let tree = FolderTree::new(&sorted, &gtk::CustomFilter::new(|_| true));
+        let tree = FolderTree::new(&sorted, &ItemSorter::default(), &gtk::CustomFilter::new(|_| true));
         tree.set_expandable(true);
         let old_row = tree.row(0).unwrap();
         tree.set_expanded(&old_row, true);
@@ -421,7 +429,7 @@ mod tests {
         store.append(&FileItem::new(entry));
         let sorted = gtk::SortListModel::new(Some(store), None::<gtk::Sorter>);
         let filter = gtk::CustomFilter::new(|_| true);
-        let tree = FolderTree::new(&sorted, &filter);
+        let tree = FolderTree::new(&sorted, &ItemSorter::default(), &filter);
         tree.set_expandable(true);
         let documents = tree.row(0).expect("Documents");
         assert!(documents.is_expandable());
@@ -461,7 +469,7 @@ mod tests {
         let store = gio::ListStore::new::<FileItem>();
         store.append(&FileItem::new(crate::test_support::folder_entry("Documents")));
         let sorted = gtk::SortListModel::new(Some(store), None::<gtk::Sorter>);
-        let tree = FolderTree::new(&sorted, &gtk::CustomFilter::new(|_| true));
+        let tree = FolderTree::new(&sorted, &ItemSorter::default(), &gtk::CustomFilter::new(|_| true));
         assert!(tree.model().is_none());
         assert!(tree.row(0).is_none());
 

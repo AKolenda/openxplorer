@@ -139,10 +139,11 @@ window.ox .size-scan button { min-height: 25px; min-width: 82px; }
    heading is drawn as every dialog heading above, and the level slider's
    "Faster" and "Smaller" in the muted colour. */
 ox-dialog-layer .ox-dialog.create-archive .quiet-level { color: @ox_muted; }
-/* Compact, so the whole dialog fits a small window without scrolling:
-   tighter label spacing, and the link check boxes share one row. */
-ox-dialog-layer .ox-dialog.create-archive .field-label { margin: 10px 0 5px 0; }
-ox-dialog-layer .ox-dialog.create-archive .link-checks { margin-top: 10px; }
+/* With the password fields, compact, so the whole dialog still fits a small
+   window without scrolling: tighter label spacing, and the link check boxes
+   share one row. */
+ox-dialog-layer .ox-dialog.create-archive.with-password .field-label { margin: 10px 0 5px 0; }
+ox-dialog-layer .ox-dialog.create-archive.with-password .link-checks { margin-top: 10px; }
 /* Its drop-downs as Windows' combo boxes: a push button's frame around
    the choice and its chevron, as Properties draws them. */
 ox-dialog-layer .ox-dialog.create-archive dropdown > button {

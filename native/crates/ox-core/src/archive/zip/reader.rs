@@ -155,6 +155,30 @@ impl<'a> MemberReader<'a> {
         })
     }
 
+    /// Decompresses `data`, the bytes of the unencrypted `member` as
+    /// [`raw_data`] gives them after checking its local header.
+    ///
+    /// # Errors
+    ///
+    /// A compression method `zipfile` does not support, or damaged data.
+    pub(crate) fn of_raw(
+        data: impl Read + 'a,
+        member: &ZipMember,
+        cancel: &Cancellation,
+    ) -> Result<Self, ArchiveError> {
+        Ok(Self {
+            decompressed: decompressor(member, member.method, data)?,
+            name: member.name.clone(),
+            remaining: member.size,
+            checksum: crc32fast::Hasher::new(),
+            expected_checksum: Some(member.crc32),
+            finished: false,
+            decrypted: false,
+            authentication: None,
+            cancel: cancel.clone(),
+        })
+    }
+
     /// Reads the next decompressed bytes into `buffer` and returns how many
     /// were read; 0 once the member has ended.
     ///

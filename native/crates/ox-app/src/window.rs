@@ -295,8 +295,7 @@ impl BrowserWindow {
             .context
             .set(context.clone())
             .expect("a new window has no context yet");
-        // Before the set-up below, which reaches every pane.
-        window.make_pane_pool();
+        window.start_pane_pool();
         window.start_network();
         window.configure_window_decorations();
         window.install_actions();

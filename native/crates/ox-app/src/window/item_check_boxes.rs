@@ -22,6 +22,7 @@ use gtk::glib;
 use gtk::prelude::*;
 
 use super::actions::toggle_action;
+use super::folder_pane::FolderPane;
 use super::preferences::Preference;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
@@ -176,9 +177,17 @@ impl BrowserWindow {
     /// its select-all box, or none.
     pub(super) fn show_item_check_boxes(&self, shown: bool) {
         for pane in self.folder_panes() {
-            pane.owners().set_item_checks(shown);
-            pane.details().show_select_all(shown);
+            show_item_checks_in(pane, shown);
         }
+    }
+
+    /// Gives `pane`, made after the window's set-up, the check boxes the
+    /// other panes have.
+    pub(super) fn follow_item_checks_in(&self, pane: &FolderPane) {
+        let shown = self.context().settings_data().preferences.selection_marker;
+        show_item_checks_in(pane, shown);
+        pane.owners()
+            .set_item_checks_take_clicks(!self.has_css_class("checks-on-ctrl"));
     }
 
     /// Whether the toggle is on, `None` before the action is installed.
@@ -195,6 +204,13 @@ impl BrowserWindow {
             self.set_action_state(WindowAction::ItemCheckBoxes, &saved.to_variant());
         }
     }
+}
+
+/// Gives `pane`'s items check boxes and its Details header the select-all
+/// box, or none.
+fn show_item_checks_in(pane: &FolderPane, shown: bool) {
+    pane.owners().set_item_checks(shown);
+    pane.details().show_select_all(shown);
 }
 
 /// Which Ctrl keys are held.

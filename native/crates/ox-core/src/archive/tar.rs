@@ -7,8 +7,10 @@
 //!
 //! A TAR has no directory, so opening one reads every header once, which
 //! decompresses the whole archive. Reading a member then decompresses up
-//! to it; going back starts again from the beginning. Extraction reads the
-//! members in order, so it decompresses the archive once more.
+//! to it; going back starts again from the beginning. Extraction reads
+//! every member, so an archive that fits in memory unpacked is kept there
+//! as its headers are read; a larger one is decompressed once more. A
+//! plain TAR's data is passed over by seeking.
 
 mod header;
 mod zstd;
@@ -16,7 +18,9 @@ mod zstd;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{self, Read, Seek, SeekFrom};
+use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use super::source::ArchiveStream;
 use super::zip::{CompressionMethod, DosDateTime, ZipMember};
@@ -162,10 +166,53 @@ pub(crate) struct TarArchive {
     has_sparse_members: bool,
     /// Who owns each member, which an edited archive keeps.
     owners: Vec<TarOwner>,
+    /// The whole decompressed stream up to its end blocks, when it was
+    /// kept ([`Self::open_keeping`]).
+    kept: Option<Arc<Vec<u8>>>,
+    /// The length of the file of a plain TAR, whose data is passed over by
+    /// seeking.
+    file_length: Option<u64>,
     /// The decompressed stream and how far it has been read.
     reader: Box<dyn Read>,
     position: u64,
     cancel: Cancellation,
+}
+
+/// A decoder that keeps what it decodes, up to a limit, so that reading
+/// the members after the headers need not decode everything again.
+struct Keeping {
+    decoder: Box<dyn Read>,
+    kept: Rc<RefCell<Option<Vec<u8>>>>,
+    limit: usize,
+}
+
+impl Read for Keeping {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = self.decoder.read(buffer)?;
+        let mut kept = self.kept.borrow_mut();
+        if let Some(bytes) = kept.as_mut() {
+            if bytes.len() + count > self.limit {
+                *kept = None;
+            } else {
+                bytes.extend_from_slice(&buffer[..count]);
+            }
+        }
+        Ok(count)
+    }
+}
+
+/// The stream [`Keeping`] kept, read from its start.
+struct KeptStream {
+    bytes: Arc<Vec<u8>>,
+    position: usize,
+}
+
+impl Read for KeptStream {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = (&self.bytes[self.position..]).read(buffer)?;
+        self.position += count;
+        Ok(count)
+    }
 }
 
 impl std::fmt::Debug for TarArchive {
@@ -193,10 +240,51 @@ impl TarArchive {
         max_members: usize,
         cancel: &Cancellation,
     ) -> Result<Self, ArchiveError> {
+        Self::open_with(source, compression, max_members, (0, false), cancel)
+    }
+
+    /// [`Self::open`] for an archive in a file, whose data is passed over
+    /// by seeking where it is not compressed. The decompressed stream is
+    /// kept in memory when it takes at most `limit` bytes, for a caller
+    /// that goes on to read every member: reading the headers decompresses
+    /// the whole archive, and the members would decompress it once more.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::open`].
+    pub(crate) fn open_keeping(
+        source: Box<dyn ArchiveStream>,
+        compression: TarCompression,
+        max_members: usize,
+        limit: usize,
+        cancel: &Cancellation,
+    ) -> Result<Self, ArchiveError> {
+        let seeks = compression == TarCompression::None;
+        Self::open_with(source, compression, max_members, (limit, seeks), cancel)
+    }
+
+    /// [`Self::open`], keeping up to `limit` decompressed bytes, and
+    /// passing over data by seeking when `seeks`.
+    fn open_with(
+        source: Box<dyn ArchiveStream>,
+        compression: TarCompression,
+        max_members: usize,
+        (limit, seeks): (usize, bool),
+        cancel: &Cancellation,
+    ) -> Result<Self, ArchiveError> {
         let source = SharedStream(Rc::new(RefCell::new(source)));
-        let reader = decoder(&source, compression);
+        let mut reader = decoder(&source, compression);
+        // A plain TAR is read again from its file.
+        let keeps = limit > 0 && compression != TarCompression::None;
+        let kept = Rc::new(RefCell::new(keeps.then(Vec::new)));
+        if keeps {
+            reader = Box::new(Keeping {
+                decoder: reader,
+                kept: Rc::clone(&kept),
+                limit,
+            });
+        }
         let mut archive = Self {
-            source,
             compression,
             members: Vec::new(),
             link_targets: HashMap::new(),
@@ -204,12 +292,19 @@ impl TarArchive {
             modified_seconds: Vec::new(),
             has_sparse_members: false,
             owners: Vec::new(),
+            kept: None,
+            file_length: if seeks { Some(source.length()?) } else { None },
+            source,
             reader,
             position: 0,
             cancel: cancel.clone(),
         };
         archive.read_headers(max_members)?;
         archive.share_compressed_size()?;
+        if let Some(bytes) = kept.borrow_mut().take() {
+            archive.kept = Some(Arc::new(bytes));
+            archive.restart()?;
+        }
         Ok(archive)
     }
 
@@ -265,8 +360,25 @@ impl TarArchive {
         })
     }
 
+    /// The kept stream and where in it the data of the member at `index`
+    /// is, when the stream was kept ([`Self::open_keeping`]).
+    pub(crate) fn kept_data(&self, index: usize) -> Option<(Arc<Vec<u8>>, Range<usize>)> {
+        let bytes = self.kept.as_ref()?;
+        let start = usize::try_from(*self.data_offsets.get(index)?).ok()?;
+        let end = start.checked_add(usize::try_from(self.members.get(index)?.size).ok()?)?;
+        (end <= bytes.len()).then(|| (Arc::clone(bytes), start..end))
+    }
+
     /// Reads the stream again from its first byte.
     fn restart(&mut self) -> Result<(), ArchiveError> {
+        if let Some(bytes) = &self.kept {
+            self.reader = Box::new(KeptStream {
+                bytes: Arc::clone(bytes),
+                position: 0,
+            });
+            self.position = 0;
+            return Ok(());
+        }
         self.source.0.borrow_mut().seek(SeekFrom::Start(0))?;
         self.reader = decoder(&self.source, self.compression);
         self.position = 0;
@@ -439,8 +551,21 @@ impl TarArchive {
 
     /// Skips `count` bytes of the decompressed stream.
     fn skip(&mut self, count: u64) -> Result<(), ArchiveError> {
+        if let Some(length) = self.file_length.filter(|_| count > 0) {
+            self.cancel.check()?;
+            let end = self.position.checked_add(count);
+            // An archive that ends inside the data was cut short.
+            let end = end
+                .filter(|end| *end <= length)
+                .ok_or(ArchiveError::DamagedArchive)?;
+            self.source.0.borrow_mut().seek(SeekFrom::Start(end))?;
+            self.position = end;
+            return Ok(());
+        }
         let mut left = count;
-        let mut buffer = vec![0u8; 64 * 1024];
+        // Little is passed over between two members.
+        let wanted = usize::try_from(count).map_or(64 * 1024, |count| count.min(64 * 1024));
+        let mut buffer = vec![0u8; wanted];
         while left > 0 {
             self.cancel.check()?;
             let wanted = usize::try_from(left.min(buffer.len() as u64)).unwrap_or(buffer.len());

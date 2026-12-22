@@ -176,47 +176,15 @@ impl BrowserWindow {
         ))]);
         let body = frame.body();
         let path = path_field(&body, &location_text(folder, &suggested));
-        // Paired fields share a row, so the dialog fits without scrolling.
-        let format_labels: Vec<&str> = FORMATS.iter().map(|format| format.label).collect();
-        let (format_column, method_column) = columns(&body);
-        let format = labelled_dropdown(
-            &format_column,
-            &ox_core::i18n::gettext("Archive format:"),
-            &format_labels,
-        );
-        let method = labelled_dropdown(
-            &method_column,
-            &ox_core::i18n::gettext("Compression method:"),
-            &[],
-        );
-        let level = level_slider(&body);
         let asks_password = self.context().settings_data().preferences.ask_archive_password;
-        let password = asks_password.then(|| password_fields(&body));
-        let links = gtk::Box::new(gtk::Orientation::Horizontal, 24);
-        links.add_css_class("link-checks");
-        for label in [
-            ox_core::i18n::gettext("Retain symbolic links"),
-            ox_core::i18n::gettext("Retain hard links"),
-        ] {
-            let check = check_row(&label, false);
-            check.set_sensitive(false);
-            links.append(&check);
-        }
-        body.append(&links);
-        let controls = CreateArchiveControls {
-            path: path.clone(),
-            format: format.clone(),
-            method: method.clone(),
-            level,
-            password,
-        };
+        let controls = archive_fields(&frame, &path, asks_password);
         controls.offer_methods();
-        format.connect_selected_notify(glib::clone!(
+        controls.format.connect_selected_notify(glib::clone!(
             #[strong]
             controls,
             move |_| controls.offer_methods()
         ));
-        method.connect_selected_notify(glib::clone!(
+        controls.method.connect_selected_notify(glib::clone!(
             #[strong]
             controls,
             move |_| controls.follow_method()
@@ -453,6 +421,62 @@ fn path_field(body: &gtk::Box, text: &str) -> gtk::Entry {
     entry
 }
 
+/// The fields under the archive's `path`: its format, method and level,
+/// its password when Settings `asks_password`, and the link check boxes.
+/// Windows' dialog lists its fields one under the other. With the
+/// password's two more, paired fields share a row, so the dialog still
+/// fits without scrolling.
+fn archive_fields(frame: &DialogFrame, path: &gtk::Entry, asks_password: bool) -> CreateArchiveControls {
+    let body = frame.body();
+    let (format_column, method_column) = if asks_password {
+        frame.add_css_class("with-password");
+        columns(&body)
+    } else {
+        (body.clone(), body.clone())
+    };
+    let format_labels: Vec<&str> = FORMATS.iter().map(|format| format.label).collect();
+    let format = labelled_dropdown(
+        &format_column,
+        &ox_core::i18n::gettext("Archive format:"),
+        &format_labels,
+    );
+    let method = labelled_dropdown(
+        &method_column,
+        &ox_core::i18n::gettext("Compression method:"),
+        &[],
+    );
+    if asks_password {
+        for dropdown in [&format, &method] {
+            dropdown.set_halign(gtk::Align::Fill);
+        }
+    }
+    let level = level_slider(&body);
+    let password = asks_password.then(|| password_fields(&body));
+    let links = if asks_password {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 24);
+        row.add_css_class("link-checks");
+        body.append(&row);
+        row
+    } else {
+        body
+    };
+    for label in [
+        ox_core::i18n::gettext("Retain symbolic links"),
+        ox_core::i18n::gettext("Retain hard links"),
+    ] {
+        let check = check_row(&label, false);
+        check.set_sensitive(false);
+        links.append(&check);
+    }
+    CreateArchiveControls {
+        path: path.clone(),
+        format,
+        method,
+        level,
+        password,
+    }
+}
+
 /// Two columns of equal width side by side in `body`.
 fn columns(body: &gtk::Box) -> (gtk::Box, gtk::Box) {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 16);
@@ -469,7 +493,8 @@ fn columns(body: &gtk::Box) -> (gtk::Box, gtk::Box) {
 fn labelled_dropdown(body: &gtk::Box, text: &str, labels: &[&str]) -> gtk::DropDown {
     let caption = field_label(text);
     let dropdown = gtk::DropDown::from_strings(labels);
-    dropdown.set_hexpand(true);
+    dropdown.set_halign(gtk::Align::Start);
+    dropdown.set_size_request(220, -1);
     dropdown.update_relation(&[gtk::accessible::Relation::LabelledBy(&[caption.upcast_ref()])]);
     body.append(&caption);
     body.append(&dropdown);

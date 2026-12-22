@@ -47,7 +47,7 @@ pub use output::{ExtractionOutput, GioExtractionOutput, OutputFile};
 pub use plan::ExtractionSummary;
 
 use super::progress::JobProgress;
-use super::source::{open_archive, ArchiveOpener, OpenedArchive};
+use super::source::{open_archive, open_archive_to_extract, ArchiveOpener, OpenedArchive};
 use super::worker::on_worker;
 use super::{ArchiveError, ArchivePassword};
 use crate::location::{is_smb_server, normalise, validate_name};
@@ -275,7 +275,7 @@ impl ZipExtractor {
             .map_err(|error| error.unless_cancelled(cancel))?;
         let name = request.folder_name.clone();
         self.report(crate::i18n::gettext("Checking the archive…"), 0.0);
-        let mut archive = open_archive(&self.opener, &archive_uri, cancel)
+        let mut archive = open_archive_to_extract(&self.opener, &archive_uri, cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
         // ARC-026: a copy out of the archive checks only what it copies.
         let plan = match &self.selection {
@@ -378,11 +378,20 @@ impl ZipExtractor {
     /// needs the password, and the password must open each one's
     /// encryption header. One wrong password in 256 passes that check; the
     /// file's CRC-32 then stops the extraction, which removes everything.
+    /// Files of a 7z encrypted with the same key are checked by the first
+    /// of them: checking each would decode a whole solid block here, or
+    /// make the slow key once more for every block.
     fn check_password(&self, archive: &mut OpenedArchive, plan: &ExtractionPlan) -> Result<(), ArchiveError> {
+        let mut checked_key = None;
         for member in &plan.members {
             let is_encrypted = archive.members()[member.index].is_encrypted();
-            if member.kind == PathKind::File && is_encrypted {
+            if member.kind != PathKind::File || !is_encrypted {
+                continue;
+            }
+            let key = archive.key_source_of(member.index);
+            if key.is_none() || key != checked_key {
                 archive.open_member(member.index, self.password.as_ref())?;
+                checked_key = key;
             }
         }
         Ok(())

@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 
 use gio::prelude::*;
 
+use super::local_rows::LocalRows;
 use super::{entry_from_info, Entry, EntryError, ATTRIBUTES};
 
 /// Rows in the first batch, shown before the rest of the folder is read.
@@ -74,6 +75,17 @@ impl FolderPreload {
             reader: Reader::start(uri, Some(gate))?,
             resume,
         })
+    }
+
+    /// Waits for the first rows, or the end of a shorter folder: the
+    /// location is then known to be a folder that may be read. The rows
+    /// stay for [`Self::finish`].
+    ///
+    /// # Errors
+    ///
+    /// As [`enumerate_folder`], for a reader that failed before any row.
+    pub async fn opened(&self) -> Result<(), EntryError> {
+        self.reader.first().await
     }
 
     /// Take over the same enumeration when the folder opens.
@@ -233,6 +245,22 @@ impl Reader {
         })
         .await
     }
+
+    /// Waits for a read without taking it; its failure, if it is one.
+    async fn first(&self) -> Result<(), EntryError> {
+        poll_fn(|context| {
+            let mut mailbox = lock(&self.mailbox);
+            match mailbox.reads.front() {
+                Some(Read::Failed(error)) => Poll::Ready(Err(error.clone())),
+                Some(Read::Rows(_) | Read::End) => Poll::Ready(Ok(())),
+                None => {
+                    mailbox.waker = Some(context.waker().clone());
+                    Poll::Pending
+                }
+            }
+        })
+        .await
+    }
 }
 
 impl Drop for Reader {
@@ -280,7 +308,7 @@ fn send(mailbox: &Mutex<Mailbox>, read: Read) -> bool {
 /// link to its target's. Read with `lstat` on the listing's worker
 /// thread; a link that cannot be read keeps what the listing found. A
 /// shortcut to a folder still opens as one.
-fn list_shortcuts_own_facts(row: &mut Entry, child: &gio::File) {
+pub(super) fn list_shortcuts_own_facts(row: &mut Entry, child: &gio::File) {
     if !row.is_shortcut() {
         return;
     }
@@ -303,7 +331,8 @@ fn listing_attributes(uri: &str) -> Cow<'static, str> {
 
 /// Reads the folder at `uri` into `mailbox`, the first
 /// [`FIRST_BATCH_SIZE`] rows on their own, then [`LATER_BATCH_SIZE`] at a
-/// time, until the end, a failure or the listing is dropped.
+/// time, until the end, a failure or the listing is dropped. The rest of a
+/// folder on this computer is read by several threads ([`LocalRows`]).
 fn read_folder(
     uri: &str,
     cancellable: &gio::Cancellable,
@@ -333,11 +362,21 @@ fn read_folder(
                 spelling.apply(&mut row, &info);
                 rows.push(row);
                 if rows.len() == batch_size {
+                    let is_first = batch_size == FIRST_BATCH_SIZE;
+                    let first_rows = (is_first && folder.is_native()).then(|| rows.clone());
                     if !send(mailbox, Read::Rows(std::mem::take(&mut rows))) {
                         break None;
                     }
                     if gate.take().is_some_and(|gate| gate.recv().is_err()) {
                         break None;
+                    }
+                    let local =
+                        first_rows.and_then(|listed| LocalRows::open(&enumerator.container(), &listed));
+                    if let Some(local) = local {
+                        break match local.read_all(cancellable, |rows| send(mailbox, Read::Rows(rows))) {
+                            Ok(()) => Some(Read::End),
+                            Err(error) => Some(Read::Failed(error.into())),
+                        };
                     }
                     batch_size = LATER_BATCH_SIZE;
                     rows = Vec::with_capacity(batch_size);
@@ -534,6 +573,30 @@ mod tests {
             .expect("the folder lists");
         assert_eq!(batch_sizes.first(), Some(&first_batch_len()));
         assert_eq!(batch_sizes.iter().sum::<usize>(), first_batch_len() + 10);
+    }
+
+    /// A preload tells a folder, before its rows are taken, from a file and
+    /// from nothing.
+    #[test]
+    fn a_preload_knows_whether_it_opened_a_folder() {
+        let folder = folder_with_files(1);
+        let uri = folder_uri(&folder);
+        let context = glib::MainContext::new();
+        let opened = |uri: &str| {
+            let preload = FolderPreload::start(uri).expect("reader");
+            (context.block_on(preload.opened()), preload)
+        };
+        let (answer, preload) = opened(&uri);
+        assert_eq!(answer, Ok(()));
+        let mut rows = 0;
+        context
+            .block_on(preload.finish(|batch| rows += batch.len()))
+            .expect("listed");
+        assert_eq!(rows, 1, "the rows were kept");
+        let (file, _) = opened(&format!("{uri}/file%200.txt"));
+        assert!(matches!(file, Err(EntryError::NotDirectory(_))), "{file:?}");
+        let (missing, _) = opened(&format!("{uri}/missing"));
+        assert!(matches!(missing, Err(EntryError::NotFound(_))), "{missing:?}");
     }
 
     /// parity: PERF-002

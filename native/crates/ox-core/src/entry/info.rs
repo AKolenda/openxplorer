@@ -198,7 +198,7 @@ fn is_local_file_uri(target: &str) -> bool {
 /// could not be opened. Windows types an empty file by its extension, as
 /// Nautilus does, so opening, Open with and Properties' "Opens with" use
 /// the type its name gives (the Type column already did).
-fn typed_by_name_when_empty(sniffed: String, name: &str) -> String {
+pub(super) fn typed_by_name_when_empty(sniffed: String, name: &str) -> String {
     if sniffed != super::type_label::EMPTY_FILE_TYPE {
         return sniffed;
     }

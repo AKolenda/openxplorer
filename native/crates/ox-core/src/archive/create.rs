@@ -35,10 +35,16 @@
 //!
 //! | Module | Responsibility |
 //! |---|---|
+//! | `chunks` | Compressing the parts of an archive on several processors |
+//! | `report` | How far the compression is, file by file |
 //! | `zip_writer` | The ZIP format: headers, deflated data, the central directory |
 //! | `tar_writer` | The `.tar.xz` format: ustar headers in an XZ stream |
-//! | `seven_zip_writer` | The `.7z` format: LZMA2 streams and the 7z headers (`sevenz-rust2`) |
+//! | `seven_zip_aes` | The AES-256 encryption of a `.7z` with a password |
+//! | `seven_zip_writer` | The `.7z` format: LZMA2 streams and the 7z headers |
 
+pub(super) mod chunks;
+mod report;
+mod seven_zip_aes;
 pub(super) mod seven_zip_writer;
 pub(super) mod tar_writer;
 pub(super) mod zip_writer;
@@ -46,13 +52,14 @@ pub(super) mod zip_writer;
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs::OpenOptions;
-use std::io::Read;
+use std::io::{BufWriter, Read};
 use std::path::PathBuf;
 
 use gio::prelude::*;
 use rustix::fs::OFlags;
 
 use super::progress::JobProgress;
+use super::tar::TarCompression;
 use super::worker::on_worker;
 use super::{ArchiveError, ArchivePassword};
 use crate::gio_node::GioNode;
@@ -63,9 +70,11 @@ use crate::transfer::{
     already_removed, Cancellation, ItemIdentity, Node, NodeKind, Progress, ProgressScope, StagedName,
     TransferError, WriteGuard,
 };
-use seven_zip_writer::{SevenZipWriter, SolidFile};
+use chunks::Packing;
+use report::Reporter;
+use seven_zip_writer::SevenZipWriter;
 use tar_writer::TarWriter;
-use zip_writer::{DosTime, ZipWriter};
+use zip_writer::{DosTime, ParallelZipWriter, ZipWriter};
 
 /// The endings that ask for a TAR instead of a ZIP: compressed with XZ,
 /// gzip or bzip2 (the Create archive dialog's methods), or plain, as
@@ -80,6 +89,11 @@ const SEVEN_ZIP_ENDING: &str = ".7z";
 /// Staging files are `.openxplorer-compress-<32 hex digits>.part`.
 const STAGING_PREFIX: &str = ".openxplorer-compress-";
 const STAGING_SUFFIX: &str = ".part";
+
+/// The bytes gathered for one write into the new archive.
+const OUTPUT_BUFFER_BYTES: usize = 256 * 1024;
+/// The fewest bytes to compress worth starting several workers for.
+const MIN_PARALLEL_BYTES: u64 = 4 * 1024 * 1024;
 
 /// What a walk reads about each item.
 const WALK_ATTRIBUTES: &str = "standard::name,standard::type,standard::size,time::modified,unix::mode";
@@ -414,15 +428,18 @@ impl ZipCompressor {
         format: ArchiveFormat,
         cancel: &Cancellation,
     ) -> Result<(), ArchiveError> {
-        let stream = output.clone().upcast::<gio::OutputStream>().into_write();
+        let stream = BufWriter::with_capacity(
+            OUTPUT_BUFFER_BYTES,
+            output.clone().upcast::<gio::OutputStream>().into_write(),
+        );
+        let packing = Packing::new(cancel);
+        // Small jobs are done before the workers have started.
+        let parallel = plan.total_bytes >= MIN_PARALLEL_BYTES;
         let mut writer = match format {
-            ArchiveFormat::TarXz => EntryWriter::Tar(Box::new(TarWriter::xz(stream, self.level)?)),
-            ArchiveFormat::TarGz => EntryWriter::Tar(Box::new(TarWriter::gzip(stream, self.level))),
-            ArchiveFormat::TarBz2 => EntryWriter::Tar(Box::new(TarWriter::bzip2(stream, self.level))),
-            ArchiveFormat::Tar => EntryWriter::Tar(Box::new(TarWriter::plain(stream))),
             ArchiveFormat::SevenZip => EntryWriter::SevenZip(Box::new(SevenZipWriter::new(
                 output,
                 self.level,
+                packing.clone(),
                 self.password.as_ref(),
             )?)),
             ArchiveFormat::Zip => {
@@ -433,20 +450,36 @@ impl ZipCompressor {
                 if let Some(password) = &self.password {
                     writer = writer.with_password(password.clone());
                 }
-                EntryWriter::Zip(writer)
+                if parallel {
+                    EntryWriter::ParallelZip(Box::new(ParallelZipWriter::new(writer, packing.clone())))
+                } else {
+                    EntryWriter::Zip(writer)
+                }
             }
+            ArchiveFormat::Tar => EntryWriter::Tar(Box::new(TarWriter::plain(stream))),
+            ArchiveFormat::TarGz | ArchiveFormat::TarBz2 | ArchiveFormat::TarXz if parallel => {
+                let compression = match format {
+                    ArchiveFormat::TarGz => TarCompression::Gzip,
+                    ArchiveFormat::TarBz2 => TarCompression::Bzip2,
+                    _ => TarCompression::Xz,
+                };
+                let writer = TarWriter::parallel(stream, compression, self.level, packing.clone())?;
+                EntryWriter::Tar(Box::new(writer))
+            }
+            ArchiveFormat::TarXz => EntryWriter::Tar(Box::new(TarWriter::xz(stream, self.level)?)),
+            ArchiveFormat::TarGz => EntryWriter::Tar(Box::new(TarWriter::gzip(stream, self.level))),
+            ArchiveFormat::TarBz2 => EntryWriter::Tar(Box::new(TarWriter::bzip2(stream, self.level))),
         };
-        if let (EntryWriter::SevenZip(seven_zip), Some(_)) = (&mut writer, &self.password) {
-            self.write_solid(plan, seven_zip, cancel)?;
-            writer.finish()?;
-            output.close(gio::Cancellable::NONE)?;
-            return Ok(());
-        }
-        let mut job = JobProgress {
-            bytes_total: plan.total_bytes,
-            files_total: plan.file_count(),
-            ..JobProgress::default()
+        let counts_workers = match format {
+            ArchiveFormat::SevenZip => true,
+            ArchiveFormat::Tar => false,
+            _ => parallel,
         };
+        let mut reporter = Reporter::new(
+            &mut *self.emit,
+            (plan.total_bytes, plan.file_count()),
+            counts_workers.then_some(packing),
+        );
         for (index, entry) in plan.entries.iter().enumerate() {
             cancel.check()?;
             let label = crate::i18n::format_message(
@@ -458,102 +491,21 @@ impl ZipCompressor {
                 ],
             );
             let Some(source) = &entry.source else {
-                self.report(label, fraction(job.bytes_done, plan.total_bytes));
+                reporter.folder(label);
                 writer.add_folder(entry)?;
                 continue;
             };
-            // OPS-021: bytes, items and the name, block by block, as a copy
-            // reports them, so even one large file moves the bar smoothly.
-            let start = job;
-            let emit = &mut self.emit;
-            let mut report = |written: u64| {
-                // A file that grew since it was measured counts as measured.
-                let written = written.min(entry.size);
-                let current = JobProgress {
-                    bytes_done: start.bytes_done + written,
-                    ..start
-                };
-                emit(current.file_report(label.clone(), &entry.name, (written, entry.size)));
-            };
-            report(0);
+            reporter.start_file(label, &entry.name, entry.size);
             let mut content = open_source(source, cancel)?;
-            writer.add_file(entry, &mut content, cancel, &mut report)?;
-            job.bytes_done += entry.size;
-            job.files_done += 1;
+            writer.add_file(entry, &mut content, cancel, &mut |read| reporter.read(read))?;
+            reporter.end_file();
         }
-        writer.finish()?;
+        writer.finish(&mut || reporter.read(0))?;
+        reporter.finish();
         // Closed without the cancellable, so the file is flushed and
         // released however the compression ends.
         output.close(gio::Cancellable::NONE)?;
         Ok(())
-    }
-
-    /// Writes a password-protected 7z: its folders, then every file in one
-    /// solid block, which makes the key once (see `seven_zip_writer`).
-    /// Progress is reported as [`Self::write_archive`] reports it.
-    fn write_solid(
-        &mut self,
-        plan: &CompressionPlan,
-        writer: &mut SevenZipWriter,
-        cancel: &Cancellation,
-    ) -> Result<(), ArchiveError> {
-        let count = plan.entries.len().to_string();
-        for entry in plan.entries.iter().filter(|entry| entry.source.is_none()) {
-            cancel.check()?;
-            writer.add_folder(
-                &entry.name,
-                (entry.modified.unwrap_or(0), entry.mode.unwrap_or(0o755)),
-            )?;
-        }
-        // The files, with their number among all entries and the bytes of
-        // the files before them.
-        let mut files = Vec::new();
-        let mut before = 0u64;
-        for (index, entry) in plan.entries.iter().enumerate() {
-            if entry.source.is_some() {
-                files.push((index, entry, before));
-                before = before.saturating_add(entry.size);
-            }
-        }
-        let solid = files
-            .iter()
-            .map(|&(_, entry, _)| {
-                let source = entry.source.clone();
-                SolidFile {
-                    name: &entry.name,
-                    modified: entry.modified.unwrap_or(0),
-                    mode: entry.mode.unwrap_or(0o644),
-                    open: Box::new(move || match &source {
-                        Some(source) => open_source(source, cancel),
-                        None => Ok(Box::new(std::io::empty())),
-                    }),
-                }
-            })
-            .collect();
-        let files_total = plan.file_count();
-        let emit = &mut self.emit;
-        let mut report = |file: usize, written: u64| {
-            let Some(&(index, entry, before)) = files.get(file) else {
-                return;
-            };
-            let label = crate::i18n::format_message(
-                "Compressing {name} ({number}/{count})",
-                &[
-                    ("name", &entry.name),
-                    ("number", &(index + 1).to_string()),
-                    ("count", &count),
-                ],
-            );
-            let written = written.min(entry.size);
-            let current = JobProgress {
-                bytes_total: plan.total_bytes,
-                bytes_done: before + written,
-                files_total,
-                files_done: u64::try_from(file).unwrap_or(u64::MAX),
-            };
-            emit(current.file_report(label, &entry.name, (written, entry.size)));
-        };
-        writer.add_solid(solid, cancel, &mut report)
     }
 
     /// Asks the write guard, if there is one, about `uri`.
@@ -775,6 +727,7 @@ fn push_entry(
 /// The format a compression writes.
 enum EntryWriter<W: std::io::Write> {
     Zip(ZipWriter<W>),
+    ParallelZip(Box<ParallelZipWriter<W>>),
     Tar(Box<TarWriter<W>>),
     /// Writes to the output stream itself, as it seeks.
     SevenZip(Box<SevenZipWriter>),
@@ -789,10 +742,16 @@ impl<W: std::io::Write> EntryWriter<W> {
                 entry.modified.unwrap_or(0),
                 entry.mode.unwrap_or(0o755),
             ),
-            Self::SevenZip(writer) => writer.add_folder(
-                &entry.name,
-                (entry.modified.unwrap_or(0), entry.mode.unwrap_or(0o755)),
-            ),
+            Self::ParallelZip(writer) => {
+                writer.add_folder(&entry.name, DosTime::from_unix_seconds(entry.modified))
+            }
+            Self::SevenZip(writer) => {
+                writer.add_folder(
+                    &entry.name,
+                    (entry.modified.unwrap_or(0), entry.mode.unwrap_or(0o755)),
+                );
+                Ok(())
+            }
         }
     }
 
@@ -816,22 +775,33 @@ impl<W: std::io::Write> EntryWriter<W> {
                 cancel,
                 progress,
             ),
+            // Both report what their workers took in, not what was read.
+            Self::ParallelZip(writer) => {
+                let modified = DosTime::from_unix_seconds(entry.modified);
+                writer.add_file(&entry.name, (modified, entry.size), content, cancel, &mut || {
+                    progress(0);
+                })
+            }
             Self::SevenZip(writer) => writer.add_file(
                 &entry.name,
                 (entry.modified.unwrap_or(0), entry.mode.unwrap_or(0o644)),
                 content,
                 cancel,
-                progress,
+                &mut || progress(0),
             ),
         }
     }
 
-    fn finish(self) -> Result<(), ArchiveError> {
+    /// Ends the archive and flushes it into its file; `waiting` is called
+    /// now and then until every worker is done.
+    fn finish(self, waiting: &mut dyn FnMut()) -> Result<(), ArchiveError> {
         match self {
-            Self::Zip(writer) => writer.finish().map(drop),
-            Self::Tar(writer) => writer.finish().map(drop),
-            Self::SevenZip(writer) => writer.finish(),
+            Self::Zip(writer) => writer.finish()?.flush()?,
+            Self::ParallelZip(writer) => writer.finish(waiting)?.flush()?,
+            Self::Tar(writer) => writer.finish_waiting(waiting)?.flush()?,
+            Self::SevenZip(writer) => writer.finish(waiting)?,
         }
+        Ok(())
     }
 }
 

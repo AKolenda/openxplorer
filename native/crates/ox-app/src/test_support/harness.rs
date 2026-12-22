@@ -60,7 +60,11 @@ impl TestProcess {
         super::test_opener::install();
         let display = gdk::Display::default()
             .expect("window tests run on a private display: use native/tools/check.py");
-        let skin = Skin::install(&display);
+        let skin = Skin::install(
+            &display,
+            ox_core::settings::Theme::default(),
+            ox_core::settings::Appearance::Light,
+        );
         Self { app, skin }
     }
 }

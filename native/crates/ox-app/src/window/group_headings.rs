@@ -529,8 +529,13 @@ impl BrowserWindow {
                 window,
                 move || {
                     let pane = window.folder_pane();
-                    let on_item = GtkWindowExt::focus(&window)
-                        .is_some_and(|focus| pane.owners().position_of(&focus).is_some());
+                    // Looking for the item goes through every row on screen,
+                    // so not for a menu or another part of the window.
+                    let on_item = GtkWindowExt::focus(&window).is_some_and(|focus| {
+                        focus.is_ancestor(pane)
+                            && focus.ancestor(gtk::Popover::static_type()).is_none()
+                            && pane.owners().position_of(&focus).is_some()
+                    });
                     if on_item {
                         window.imp().key_heading.replace(None);
                     }

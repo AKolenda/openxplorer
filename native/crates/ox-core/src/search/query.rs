@@ -4,6 +4,7 @@
 //! Ports `search` in `v2.0.0:desktop/search_index.py` (SRCH-007 to SRCH-011 and
 //! SRCH-017).
 
+use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 use gio::prelude::*;
@@ -16,7 +17,7 @@ use super::expression::Clauses;
 use super::index::SearchIndex;
 use super::pattern::NamePattern;
 use super::root::{HiddenItems, RootStatus, SearchEngine};
-use super::text::{display_path, fold, folder_prefix, whole_seconds};
+use super::text::{display_path, fold, folder_prefix, is_at_or_below, whole_seconds};
 use crate::entry::EntryKind;
 use crate::integration::ChooserListing;
 use crate::location::normalise;
@@ -107,7 +108,8 @@ pub struct SearchHit {
     pub is_hidden: bool,
     /// The item's display path, a UNC path for SMB.
     pub path: String,
-    /// When the item was cached, in seconds since the epoch.
+    /// When the item was cached as it is, in seconds since the epoch: a
+    /// scan that finds it unchanged leaves this alone.
     pub cached_at: Option<u64>,
     /// When its root's last complete scan finished.
     pub root_updated: Option<u64>,
@@ -173,16 +175,22 @@ impl SearchIndex {
                 elapsed: Duration::ZERO,
             });
         }
-        let plan = QueryPlan::new(
-            &pattern,
-            scope.as_deref(),
-            query.hidden_items,
-            self.engine(),
-            limit,
-        );
         let mut connection = self.connect()?;
+        let words = pattern.clone();
         add_match_function(&connection, pattern, query.chooser.clone())?;
-        let mut hits = run_cancellable(&mut connection, &plan, cancellable)?;
+        let mut hits = run_cancellable(&mut connection, cancellable, |connection| {
+            // One snapshot, so no indexed folder comes between the reads.
+            let snapshot = connection.transaction()?;
+            let plan = QueryPlan::new(
+                &words,
+                scope.as_deref(),
+                query.hidden_items,
+                self.engine(),
+                limit,
+                root_nesting(&snapshot)?,
+            );
+            read_hits(&snapshot, &plan)
+        })?;
         let is_truncated = hits.len() > limit;
         hits.truncate(limit);
         read_colour_tags(&mut hits, cancellable)?;
@@ -230,6 +238,31 @@ fn query_pattern(text: &str) -> NamePattern {
     pattern
 }
 
+/// Whether an item can be cached twice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RootNesting {
+    /// No indexed folder is inside another: each item has one row.
+    Apart,
+    /// An indexed folder is inside another, and both hold its items.
+    Nested,
+}
+
+/// How the indexed folders that are searched lie to each other.
+fn root_nesting(connection: &Connection) -> rusqlite::Result<RootNesting> {
+    let mut statement = connection.prepare("SELECT uri FROM roots WHERE enabled=1")?;
+    let roots = statement.query_map((), |row| row.get(0))?;
+    let roots: Vec<String> = roots.collect::<rusqlite::Result<_>>()?;
+    let is_nested = |root: &String| {
+        let mut others = roots.iter().filter(|other| *other != root);
+        others.any(|other| is_at_or_below(root, other))
+    };
+    Ok(if roots.iter().any(is_nested) {
+        RootNesting::Nested
+    } else {
+        RootNesting::Apart
+    })
+}
+
 /// The SQL of one search and the values bound to it.
 struct QueryPlan {
     sql: String,
@@ -248,6 +281,7 @@ impl QueryPlan {
         hidden_items: HiddenItems,
         engine: SearchEngine,
         limit: usize,
+        nesting: RootNesting,
     ) -> Self {
         let mut plan = Self {
             sql: String::new(),
@@ -262,22 +296,29 @@ impl QueryPlan {
             conditions.push("instr(e.search_text, ?)>0".to_owned());
             plan.values.push(Value::Text(word.clone()));
         }
-        conditions.push(format!("{MATCH_FUNCTION}(e.name, e.parent, e.is_dir)"));
         if let Some(scope) = scope {
             conditions.push(plan.scope_condition(scope));
         }
         if hidden_items == HiddenItems::Skip {
             conditions.push("e.hidden=0".to_owned());
         }
+        // Last, as it costs the most of each row.
+        conditions.push(format!("{MATCH_FUNCTION}(e.name, e.parent, e.is_dir)"));
         // One row more than the limit tells whether results were cut off.
         plan.values
             .push(Value::Integer(sql_integer(limit.saturating_add(1))));
+        // Grouping gathers and sorts every match in full before the limit
+        // applies. Without it only the first matches are ever kept.
+        let once_each = match nesting {
+            RootNesting::Apart => "",
+            RootNesting::Nested => "GROUP BY e.uri",
+        };
         plan.sql = format!(
             "SELECT e.uri, e.parent, e.name, e.is_dir, e.size, e.modified, e.type, e.kind, e.hidden, e.seen,
                     r.updated, r.status
              FROM entries e JOIN roots r ON r.uri=e.root
              WHERE {}
-             GROUP BY e.uri
+             {once_each}
              ORDER BY e.is_dir DESC, e.name COLLATE NOCASE, e.uri
              LIMIT ?",
             conditions.join(" AND "),
@@ -306,13 +347,15 @@ impl QueryPlan {
 
     /// Limits results to `scope` and everything below it.
     fn scope_condition(&mut self, scope: &str) -> String {
-        let prefix = folder_prefix(scope);
-        // SQLite's substr counts characters, not bytes.
-        let prefix_chars = sql_integer(prefix.chars().count());
+        // '/' is followed by '0' in SQLite's binary text order, so this
+        // range holds exactly what starts with the folder and a slash.
+        let end = format!("{}0", scope.trim_end_matches('/'));
         self.values.push(Value::Text(scope.to_owned()));
-        self.values.push(Value::Integer(prefix_chars));
-        self.values.push(Value::Text(prefix));
-        "(e.uri=? OR substr(e.uri, 1, ?)=?)".to_owned()
+        self.values.push(Value::Text(folder_prefix(scope)));
+        self.values.push(Value::Text(end));
+        // The `+` keeps this a test of each row: looking every row of a
+        // large folder up through the index takes longer than reading all.
+        "(+e.uri=? OR (+e.uri>=? AND +e.uri<?))".to_owned()
     }
 }
 
@@ -346,27 +389,32 @@ fn add_match_function(
     chooser: ChooserListing,
 ) -> rusqlite::Result<()> {
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
+    // The items of a folder mostly come one after another, so its path is
+    // folded once for all of them.
+    let last_parent = RefCell::new((String::new(), String::new()));
     connection.create_scalar_function(MATCH_FUNCTION, 3, flags, move |context| {
         let name = context.get_raw(0).as_str().unwrap_or_default();
         let parent = context.get_raw(1).as_str().unwrap_or_default();
-        Ok(
-            pattern.matches_lowercase(&fold(name), &fold(&display_path(parent)))
-                && (context.get::<bool>(2)? || chooser.passes_file(name, None)),
-        )
+        let mut last_parent = last_parent.borrow_mut();
+        if last_parent.0 != parent {
+            *last_parent = (parent.to_owned(), fold(&display_path(parent)));
+        }
+        Ok(pattern.matches_lowercase(&fold(name), &last_parent.1)
+            && (context.get::<bool>(2)? || chooser.passes_file(name, None)))
     })
 }
 
-/// Runs `plan`, stopping when `cancellable` is cancelled.
+/// Runs the search `read`, stopping when `cancellable` is cancelled.
 fn run_cancellable(
     connection: &mut Connection,
-    plan: &QueryPlan,
     cancellable: Option<&gio::Cancellable>,
+    read: impl FnOnce(&mut Connection) -> rusqlite::Result<Vec<SearchHit>>,
 ) -> Result<Vec<SearchHit>, SearchError> {
     if let Some(cancellable) = cancellable {
         let cancellable = cancellable.clone();
         connection.progress_handler(STEPS_PER_CANCEL_CHECK, Some(move || cancellable.is_cancelled()))?;
     }
-    let hits = read_hits(connection, plan);
+    let hits = read(connection);
     if cancellable.is_some() {
         // The cache pools its connections, so the handler must not outlive
         // the query: it holds this search's `Cancellable`, and the next
@@ -825,12 +873,15 @@ mod tests {
             HiddenItems::Skip,
             SearchEngine::Trigram,
             2000,
+            RootNesting::Apart,
         );
         let mut connection = share.index.connect().unwrap();
         let cancellable = gio::Cancellable::new();
 
         cancellable.cancel();
-        let result = run_cancellable(&mut connection, &plan, Some(&cancellable));
+        let result = run_cancellable(&mut connection, Some(&cancellable), |connection| {
+            read_hits(connection, &plan)
+        });
 
         assert!(matches!(result, Err(SearchError::Cancelled)));
         assert_eq!(found_names(&share.index, "2999.pdf"), ["2999.pdf"]);
@@ -845,6 +896,7 @@ mod tests {
             HiddenItems::Skip,
             SearchEngine::Trigram,
             10,
+            RootNesting::Apart,
         );
 
         assert_eq!(plan.values[0], Value::Text("\"a\"\"b\"\"c\"".to_owned()));
@@ -860,6 +912,7 @@ mod tests {
             HiddenItems::Include,
             SearchEngine::SubstringFallback,
             10,
+            RootNesting::Apart,
         );
 
         assert!(!plan.sql.contains("names_fts"));

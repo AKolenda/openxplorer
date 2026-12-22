@@ -46,6 +46,7 @@ use ox_core::integration::{
 };
 
 use super::actions::QUIT_ACCELERATORS;
+use super::folder_pane::FolderPane;
 use super::{BrowserWindow, ButtonStyle, WindowAction};
 use crate::dialog::{DialogFrame, DialogWidth};
 use crate::folder_view::filter::ChooserListing;
@@ -889,6 +890,13 @@ impl BrowserWindow {
             return;
         };
         for pane in self.folder_panes() {
+            pane.model().set_chooser_listing(picker.listing());
+        }
+    }
+
+    /// Narrows `pane`, made after the dialog opened, as the other panes.
+    pub(super) fn apply_chooser_listing_to(&self, pane: &FolderPane) {
+        if let Some(picker) = self.picker() {
             pane.model().set_chooser_listing(picker.listing());
         }
     }

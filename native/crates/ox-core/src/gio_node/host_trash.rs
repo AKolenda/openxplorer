@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Moving a local item to the host's Trash directly, as the freedesktop
 //! Trash specification describes, for when the Trash portal refuses or
-//! `GLib` cannot name the item's description.
+//! `GLib` cannot name the item's description, and for the files and links
+//! `GLib` would move there the same way, only slower
+//! ([`GioNode::trash_item`](super::GioNode)).
 //!
 //! Inside Flatpak, GIO sends every local move to the Trash through
 //! xdg-desktop-portal's Trash portal. The portal releases from 1.20.4 on
@@ -176,21 +178,47 @@ impl HostTrash {
         no_trash: impl Fn() -> TransferError,
     ) -> Result<(), TransferError> {
         cancel.check()?;
-        let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+        let Some((folder, name, placed)) = place_of(path)? else {
             return Err(no_trash());
         };
-        let folder = rustix::fs::open(
-            folder,
-            OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC,
-            Mode::empty(),
-        )?;
-        let item = rustix::fs::statx(&folder, name, AtFlags::SYMLINK_NOFOLLOW, StatxFlags::MNT_ID)?;
-        let Some((trash, original)) = self.trash_for(path, &Placed::of(&item))? else {
+        let Some((trash, original)) = self.trash_for(path, &placed)? else {
             return Err(no_trash());
         };
+        self.move_into(&trash, &original, (&folder, name), cancel, no_trash)
+    }
+
+    /// Moves the local item at `path` to the user's home Trash; `false`,
+    /// with the item where it was, when it is on another mount.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::trash`].
+    pub(super) fn trash_at_home(&self, path: &Path, cancel: &Cancellation) -> Result<bool, TransferError> {
+        cancel.check()?;
+        let Some((folder, name, placed)) = place_of(path)? else {
+            return Ok(false);
+        };
+        let Some(home) = self.home_trash_for(&placed)? else {
+            return Ok(false);
+        };
+        let gone = || Errno::XDEV.into();
+        self.move_into(&home, path, (&folder, name), cancel, gone)?;
+        Ok(true)
+    }
+
+    /// Describes the item `name` in `folder`, which was at `original`, in
+    /// the Trash folder `trash` and renames it into it.
+    fn move_into(
+        &self,
+        trash: &Path,
+        original: &Path,
+        (folder, name): (&OwnedFd, &OsStr),
+        cancel: &Cancellation,
+        no_trash: impl Fn() -> TransferError,
+    ) -> Result<(), TransferError> {
         let info = open_own_folder(&trash.join(INFO), self.uid)?;
         let files = open_own_folder(&trash.join(FILES), self.uid)?;
-        let description = describe(&original);
+        let description = describe(original);
         for attempt in 0..NAME_ATTEMPTS {
             cancel.check()?;
             let trash_name = unique_name(name, attempt);
@@ -201,7 +229,7 @@ impl HostTrash {
                 Err(Errno::EXIST) => continue,
                 Err(error) => return Err(error.into()),
             }
-            match rename_without_replacing(&folder, name, &files, &trash_name) {
+            match rename_without_replacing(folder, name, &files, &trash_name) {
                 Ok(()) => return Ok(()),
                 Err(error) => {
                     let _ = rustix::fs::unlinkat(&info, &info_name, AtFlags::empty());
@@ -216,16 +244,21 @@ impl HostTrash {
         Err(Errno::EXIST.into())
     }
 
-    /// The Trash folder for the item at `path`, placed as `item`, and the
-    /// path its description names; `None` where the item has no Trash.
-    fn trash_for(&self, path: &Path, item: &Placed) -> Result<Option<(PathBuf, PathBuf)>, TransferError> {
+    /// The home Trash, made when missing, for an item on its mount.
+    fn home_trash_for(&self, item: &Placed) -> Result<Option<PathBuf>, TransferError> {
         let home = self.data_home.join("Trash");
         std::fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(&home)?;
         let home_status = rustix::fs::statx(CWD, &home, AtFlags::empty(), StatxFlags::MNT_ID)?;
-        if Placed::of(&home_status).is_same_mount(item) {
+        Ok(Placed::of(&home_status).is_same_mount(item).then_some(home))
+    }
+
+    /// The Trash folder for the item at `path`, placed as `item`, and the
+    /// path its description names; `None` where the item has no Trash.
+    fn trash_for(&self, path: &Path, item: &Placed) -> Result<Option<(PathBuf, PathBuf)>, TransferError> {
+        if let Some(home) = self.home_trash_for(item)? {
             return Ok(Some((home, path.to_path_buf())));
         }
         let Some(mount_id) = item.mount else {
@@ -273,6 +306,18 @@ impl HostTrash {
         let trash = top.join(format!(".Trash-{uid}"));
         make_own_folder(&trash, self.uid).then_some(trash)
     }
+}
+
+/// The folder that holds the item at `path`, opened, the item's name and
+/// where it is; `None` for a root.
+fn place_of(path: &Path) -> Result<Option<(OwnedFd, &OsStr, Placed)>, TransferError> {
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+        return Ok(None);
+    };
+    let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    let folder = rustix::fs::open(folder, flags, Mode::empty())?;
+    let item = rustix::fs::statx(&folder, name, AtFlags::SYMLINK_NOFOLLOW, StatxFlags::MNT_ID)?;
+    Ok(Some((folder, name, Placed::of(&item))))
 }
 
 /// Which filesystem, and through which mount, an item is on.

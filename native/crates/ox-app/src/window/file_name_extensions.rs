@@ -14,6 +14,7 @@ use gtk::prelude::*;
 use crate::folder_view::shown_name::Extensions;
 
 use super::actions::toggle_action;
+use super::folder_pane::FolderPane;
 use super::preferences::Preference;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
@@ -95,5 +96,11 @@ impl BrowserWindow {
         for pane in self.folder_panes() {
             pane.owners().set_extensions(extensions(shown));
         }
+    }
+
+    /// Names the items of `pane`, made after the window's set-up, with or
+    /// without extensions, as the other panes name theirs.
+    pub(super) fn follow_extensions_in(&self, pane: &FolderPane) {
+        pane.owners().set_extensions(self.file_name_extensions());
     }
 }

@@ -240,3 +240,62 @@ fn a_password_protected_7z_cancelled_while_it_writes_leaves_nothing_behind() {
     assert!(made.unwrap_err().is_cancelled());
     assert!(!fixture.root.join("Harbor.7z").exists());
 }
+
+/// Files large enough to be compressed in parts by several workers, one
+/// of whose parts runs across two files of a solid block, come back as
+/// they were, and so does one read without the files before it.
+///
+/// parity: ARC-023
+#[test]
+fn large_archives_made_with_a_password_come_back_whole() {
+    let fixture = ExtractionFixture::new();
+    let folder = fixture.root.join("sources").join("Harbor");
+    fs::create_dir_all(&folder).unwrap();
+    let noise = incompressible_bytes(5_000_000);
+    let text = b"High water at noon, low water at six. ".repeat(120_000);
+    let files: [(&str, &[u8]); 4] = [
+        ("a.bin", &noise[..3_000_001]),
+        ("b.txt", &text),
+        ("c.txt", b""),
+        ("d.jpg", &noise[3_000_001..]),
+    ];
+    for (name, data) in files {
+        fs::write(folder.join(name), data).unwrap();
+    }
+    for name in ["Harbor.zip", "Harbor.7z"] {
+        let request = CompressionRequest {
+            uris: vec![file_uri(&folder)],
+            destination_uri: file_uri(&fixture.root),
+            archive_name: name.to_owned(),
+        };
+        let uri = ZipCompressor::new()
+            .with_level(1)
+            .with_password(ArchivePassword::from(PASSWORD))
+            .compress(&request, &fixture.cancel)
+            .expect("compresses with a password")
+            .uri;
+
+        let copy = ArchiveBrowser::new(opener(), fixture.root.join("previews"))
+            .with_password(ArchivePassword::from(PASSWORD))
+            .preview_member(&uri, "Harbor/d.jpg", &fixture.cancel)
+            .expect("opens the last file alone");
+        assert!(fs::read(copy.path).unwrap() == files[3].1, "{name}");
+
+        let copy = format!("{name} copy");
+        fixture
+            .extractor()
+            .with_password(ArchivePassword::from(PASSWORD))
+            .extract(
+                &ExtractionRequest {
+                    folder_name: copy.clone(),
+                    ..extraction(&fixture, &uri)
+                },
+                &fixture.cancel,
+            )
+            .expect("the right password extracts");
+        let copy = fixture.destination.join(copy).join("Harbor");
+        for (file, data) in files {
+            assert!(fs::read(copy.join(file)).unwrap() == data, "{name}: {file}");
+        }
+    }
+}
