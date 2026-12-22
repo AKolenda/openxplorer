@@ -15,6 +15,7 @@
 //! | `remote_delete` | Deletion by path on shares and phones |
 //! | `into_admin` | Copies into `admin://` that never let root open the source |
 //! | `kernel_copy` | Large local files copied by the kernel in reported steps (OPS-021) |
+//! | `share_copy` | Files copied to and from SMB shares with few requests |
 //! | `streams` | Files read and written in blocks, for verified and speed-limited copies |
 //!
 //! Permanent deletion of a local item, and cleanup of local staging, run
@@ -34,6 +35,7 @@ mod move_item;
 mod query;
 mod remote_delete;
 mod removal;
+mod share_copy;
 mod streams;
 
 pub(crate) use local_delete::FolderDeletion;
@@ -44,6 +46,7 @@ use std::sync::OnceLock;
 
 use gio::prelude::*;
 
+use self::share_copy::ShareCopy;
 use crate::location::split_location;
 use crate::transfer::{
     check_cancelled, clean_staging, mounted_kind, Cancellation, FilesystemInfo, ItemIdentity, Node, NodeInfo,
@@ -247,6 +250,9 @@ impl Node for GioNode {
                 return cancel.check();
             }
         }
+        if let ShareCopy::Copied(_) = share_copy::copy(self, &target_file, u64::MAX, cancel, progress)? {
+            return Ok(());
+        }
         let mut report = |current: i64, total: i64| progress(byte_count(current), byte_count(total));
         // XFER-002: without OVERWRITE the copy refuses an existing target,
         // which keeps the engine's "never overwrite" rule for staging and
@@ -258,6 +264,24 @@ impl Node for GioNode {
             Some(&mut report),
         )?;
         Ok(())
+    }
+
+    fn inspect_and_copy(
+        &self,
+        target: &dyn Node,
+        limit: u64,
+        cancel: &Cancellation,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<Option<NodeInfo>, TransferError> {
+        // Asking about a local file first costs nothing.
+        if !self.file.has_uri_scheme("smb") {
+            return Ok(None);
+        }
+        let target = gio::File::for_uri(&target.uri());
+        match share_copy::copy(self, &target, limit, cancel, progress)? {
+            ShareCopy::Copied(info) => Ok(Some(info)),
+            ShareCopy::Left => Ok(None),
+        }
     }
 
     fn read_stream(&self, cancel: &Cancellation) -> Result<ReadStream, TransferError> {

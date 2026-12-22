@@ -58,6 +58,7 @@ use crate::folder_view::item::FileItem;
 use crate::folder_view::{loader, reconcile, watch};
 use crate::locations::Page;
 
+use super::file_ops::DriveMayHaveChanged;
 use super::listing_state::{ListingEnd, ListingState, ReloadTiming};
 use super::session::TabId;
 use super::BrowserWindow;
@@ -712,7 +713,12 @@ impl BrowserWindow {
             self.restore_selection(id);
             // The drive may have become read-only, or writable, since its
             // folder was last asked about, at the same address.
-            self.recheck_read_only_drive();
+            let may_have_changed = if run.mode == LoadMode::Reload || run.mount_retry == MountRetry::Used {
+                DriveMayHaveChanged::Yes
+            } else {
+                DriveMayHaveChanged::No
+            };
+            self.recheck_read_only_drive(may_have_changed);
             self.update_content();
             self.update_details_pane();
             self.focus_new_file_list();

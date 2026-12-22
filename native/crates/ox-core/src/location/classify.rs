@@ -101,6 +101,16 @@ pub fn is_smb_share_root(uri: &str) -> bool {
     location_parts(uri).is_some_and(|parts| parts.is_smb() && parts.path_depth() <= 1)
 }
 
+/// The share the `smb://` location `uri` is on, such as `smb://nas/photos`;
+/// `None` for a whole server and for any other location. Two spellings of
+/// one share may differ.
+pub fn smb_share_of(uri: &str) -> Option<&str> {
+    let share = uri.strip_prefix("smb://")?;
+    let (server, path) = share.split_once('/')?;
+    let name = path.split('/').next().filter(|name| !name.is_empty())?;
+    (!server.is_empty()).then(|| &uri[.."smb://".len() + server.len() + 1 + name.len()])
+}
+
 /// The decoded path of a `scheme://` location, as the web UI's
 /// `decodeURIComponent(locationParts(uri).pathname)`; `None` when `uri`
 /// does not split or its path does not decode.

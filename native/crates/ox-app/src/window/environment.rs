@@ -22,6 +22,7 @@ use crate::locations::{self, Page};
 use crate::places::{self, PlaceSources, Places};
 use crate::volumes;
 
+use super::file_ops::DriveMayHaveChanged;
 use super::landing;
 use super::session::PaneSide;
 use super::sidebar;
@@ -194,7 +195,7 @@ impl BrowserWindow {
         self.context().refresh_stable_mounts();
         // A drive mounted again at the folder's address may be read-only
         // now, or writable: its answer is asked again.
-        self.recheck_read_only_drive();
+        self.recheck_read_only_drive(DriveMayHaveChanged::Yes);
         // So is a file dialog's local path of a share mounted meanwhile.
         self.picker_mounts_changed();
     }

@@ -29,7 +29,9 @@
 
 use gtk::gio::prelude::FileExt;
 use gtk::subclass::prelude::*;
-use ox_core::location::{is_archive_location, is_cloud_location, same_location, LocationContext, TRASH_URI};
+use ox_core::location::{
+    is_archive_location, is_cloud_location, same_location, smb_share_of, LocationContext, TRASH_URI,
+};
 use ox_core::ops::JournalDirection;
 
 use crate::folder_view::item::FileItem;
@@ -38,6 +40,16 @@ use crate::window::window_action::WindowAction;
 use crate::window::BrowserWindow;
 
 use super::ClipboardKind;
+
+/// Whether the drive at a folder's address may be another one, or the same
+/// one changed, since it was last asked whether it is read-only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::window) enum DriveMayHaveChanged {
+    /// The folder was listed again, or its drive or share mounted again.
+    Yes,
+    /// The window only went to another folder.
+    No,
+}
 
 /// A command whose enabled state these rules decide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -550,7 +562,24 @@ impl BrowserWindow {
             return;
         }
         self.imp().read_only_drive.replace((uri.clone(), false));
+        // A share answers one request at a time, and this one takes
+        // several times as long as listing a folder: it waits for the
+        // listing, whose end asks it.
+        let is_being_listed = {
+            let session = self.imp().session.borrow();
+            let tab = session.active_id().and_then(|id| session.tab(id));
+            tab.is_some_and(|tab| tab.listing_state.is_listing())
+        };
+        if smb_share_of(&uri).is_some() && (is_being_listed || self.is_on_writable_share(&uri)) {
+            return;
+        }
         self.ask_whether_read_only(uri);
+    }
+
+    /// Whether `uri` is on the SMB share last found writable.
+    fn is_on_writable_share(&self, uri: &str) -> bool {
+        let share = smb_share_of(uri);
+        share.is_some() && self.imp().writable_share.borrow().as_deref() == share
     }
 
     /// Asks again whether the drive of the folder shown is read-only, once
@@ -558,11 +587,19 @@ impl BrowserWindow {
     /// mounted again): the drive at the same address may have changed,
     /// as a USB stick plugged back with its write-protect switch moved,
     /// and a first question that failed is asked again. The answer known
-    /// holds until the new one comes, so New does not flicker.
-    pub(in crate::window) fn recheck_read_only_drive(&self) {
+    /// holds until the new one comes, so New does not flicker. A share
+    /// found writable is asked again only when it `may_have_changed`, not
+    /// for each of its folders.
+    pub(in crate::window) fn recheck_read_only_drive(&self, may_have_changed: DriveMayHaveChanged) {
+        if may_have_changed == DriveMayHaveChanged::Yes {
+            self.imp().writable_share.replace(None);
+        }
         let Some(uri) = self.current_uri() else {
             return;
         };
+        if self.is_on_writable_share(&uri) {
+            return;
+        }
         if self.imp().read_only_drive.borrow().0 == uri {
             self.ask_whether_read_only(uri);
         }
@@ -595,6 +632,10 @@ impl BrowserWindow {
                     return;
                 }
                 let read_only = info.boolean(gtk::gio::FILE_ATTRIBUTE_FILESYSTEM_READONLY);
+                if let Some(share) = smb_share_of(&uri) {
+                    let writable = (!read_only).then(|| share.to_owned());
+                    window.imp().writable_share.replace(writable);
+                }
                 let known = window.imp().read_only_drive.borrow().clone();
                 if known.0 == uri && known.1 != read_only {
                     window.imp().read_only_drive.replace((uri, read_only));

@@ -11,6 +11,7 @@
 //!
 //! ```text
 //! ox-bench copy <destination-folder> <source>...
+//! ox-bench list <folder>
 //! ox-bench search-live <folder> <text>
 //! ox-bench index <cache-folder> <folder>
 //! ox-bench search-index <cache-folder> <folder> <text>
@@ -20,7 +21,8 @@
 //! ```
 //!
 //! `index`, `pack` and `zstd` make fixtures; their times are not results.
-//! Paths are local paths. Point every one of them at disposable folders:
+//! Paths are local paths; `copy` and `list` also take the `smb://` address
+//! of a mounted share. Point every one of them at disposable folders:
 //! `copy` and `extract` write into their destination.
 
 use std::ffi::OsString;
@@ -35,6 +37,7 @@ use std::time::{Duration, Instant};
 use ox_core::archive::{
     CompressionRequest, ExtractionRequest, GioArchiveOpener, GioExtractionOutput, ZipCompressor, ZipExtractor,
 };
+use ox_core::entry::enumerate_folder;
 use ox_core::gio_node::GioNode;
 use ox_core::integration::ChooserListing;
 use ox_core::location::file_uri;
@@ -83,6 +86,7 @@ fn run(arguments: &[OsString]) -> Result<Measured, String> {
     let rest: Vec<PathBuf> = arguments[1..].iter().map(PathBuf::from).collect();
     match (command, rest.as_slice()) {
         ("copy", [destination, sources @ ..]) if !sources.is_empty() => copy(destination, sources),
+        ("list", [folder]) => list(folder),
         ("search-live", [folder, text]) => search_live(folder, &text_of(text)?),
         ("index", [cache, folder]) => index(cache, folder),
         ("search-index", [cache, folder, text]) => search_index(cache, folder, &text_of(text)?),
@@ -94,7 +98,7 @@ fn run(arguments: &[OsString]) -> Result<Measured, String> {
 }
 
 fn usage() -> String {
-    "usage: ox-bench copy|search-live|index|search-index|extract|pack|zstd ARGUMENTS (see its documentation)"
+    "usage: ox-bench copy|list|search-live|index|search-index|extract|pack|zstd ARGUMENTS (see its documentation)"
         .to_owned()
 }
 
@@ -105,8 +109,11 @@ fn text_of(argument: &Path) -> Result<String, String> {
         .ok_or_else(|| "the search text is not UTF-8".to_owned())
 }
 
-/// The URI of the local `path`, made absolute.
+/// The URI of the local `path`, made absolute; an `smb://` address as given.
 fn uri_of(path: &Path) -> Result<String, String> {
+    if let Some(address) = path.to_str().filter(|text| text.starts_with("smb://")) {
+        return Ok(address.to_owned());
+    }
     let absolute = std::path::absolute(path).map_err(|error| format!("{}: {error}", path.display()))?;
     Ok(file_uri(&absolute))
 }
@@ -145,6 +152,20 @@ fn copy(destination: &Path, sources: &[PathBuf]) -> Result<Measured, String> {
     Ok(Measured {
         elapsed,
         items: result.done.len(),
+    })
+}
+
+/// Lists `folder` as opening it does.
+fn list(folder: &Path) -> Result<Measured, String> {
+    let uri = uri_of(folder)?;
+    let mut items = 0;
+    let started = Instant::now();
+    glib::MainContext::default()
+        .block_on(enumerate_folder(&uri, |rows| items += rows.len()))
+        .map_err(|error| error.to_string())?;
+    Ok(Measured {
+        elapsed: started.elapsed(),
+        items,
     })
 }
 

@@ -205,6 +205,27 @@ pub trait Node: Send + Sync {
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<(), TransferError>;
 
+    /// [`Node::info`] and [`Node::copy_file`] in one step, for a regular
+    /// file of at most `limit` bytes, where asking about the open file
+    /// saves round trips to a server. The info returned is what the file
+    /// was when it was opened to be copied. `None`, with nothing created,
+    /// when it is not such a file or the backend gains nothing, which is
+    /// the default: the caller then takes the two steps.
+    ///
+    /// # Errors
+    ///
+    /// As [`Node::copy_file`].
+    fn inspect_and_copy(
+        &self,
+        _target: &dyn Node,
+        _limit: u64,
+        cancel: &Cancellation,
+        _progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<Option<NodeInfo>, TransferError> {
+        cancel.check()?;
+        Ok(None)
+    }
+
     /// Opens this regular file to read its bytes, without following a
     /// symbolic link: for a copy the engine streams itself
     /// ([`CopyOptions`](super::CopyOptions)), and to read a copy back to
