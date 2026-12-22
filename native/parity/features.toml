@@ -18253,6 +18253,22 @@ native = "todo"
 native_note = "Porting notes: This is a validation gate, not code; the native test matrix should reference these acceptance checks."
 
 [[feature]]
+id = "PERF-009"
+area = "PERF"
+title = "The app stays loaded after its last window"
+behaviour = "Windows Explorer's process outlives its windows, so a folder window opens at once. While Settings > General > Start up > 'Keep OpenXplorer ready' is on (the default, and Windows' behaviour), the app stays in memory for 30 minutes after its last window closes and opens the next window from there; each further window starts the wait over. Without a window it leaves the folder it was started in, its run counts as ended, and it ends as soon as an upgrade replaces it, so nobody is asked to restart an app they do not see. Started from a terminal, it ends with its last window. Off, it always does."
+origin = ["openxplorer"]
+priority = "should"
+openxplorer = "missing"
+sources = [
+  "Windows 11 File Explorer (explorer.exe runs from sign-in to sign-out)",
+]
+python_tests = []
+bridge = []
+native = "done"
+native_note = "native/crates/ox-app/src/application/stay_ready.rs, Preferences::stay_ready with a WINDOWS_SETTINGS line (on), the row in native/crates/ox-app/src/settings_page/startup.rs, crash_guard.rs (resume_run). Tests: stay_ready.rs (the_wait_after_the_last_window_follows_the_setting, a_program_is_replaced_once_its_file_is_gone)."
+
+[[feature]]
 id = "SAFE-001"
 area = "SAFE"
 title = "The web interface is isolated: strict CSP, sandbox, no navigation and no browser menus"
