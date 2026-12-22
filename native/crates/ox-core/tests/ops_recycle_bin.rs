@@ -467,7 +467,7 @@ fn fill_home_trash(origin: &Path, prefix: &str, count: usize) -> Vec<std::path::
 /// Waits until the Recycle Bin lists at least `count` items, each with
 /// its original location.
 fn wait_for_listed(count: usize) -> Vec<RecycledItem> {
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + Duration::from_mins(1);
     loop {
         let items = recycle_bin();
         if items.len() >= count && items.iter().all(|item| item.original_path.is_some()) {

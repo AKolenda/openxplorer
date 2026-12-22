@@ -31,7 +31,7 @@ const TICK_INTERVAL: Duration = Duration::from_secs(1);
 /// How often the frequently opened folders are brought up to date while
 /// nothing is opened (SRCH-041), so a folder no longer opened is not kept
 /// until the next one is.
-const FREQUENT_INTERVAL: Duration = Duration::from_secs(60 * 60);
+const FREQUENT_INTERVAL: Duration = Duration::from_hours(1);
 
 /// Where the search cache lives.
 #[derive(Debug, Clone, PartialEq, Eq)]

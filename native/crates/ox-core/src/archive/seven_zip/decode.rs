@@ -316,17 +316,6 @@ enum Decoded {
     Failed(ArchiveError),
 }
 
-/// The archive as the decoding thread reads it.
-struct OpenArchive {
-    source: Box<dyn ArchiveStream>,
-    /// Lists only the files with data: the crate decodes as many files of a
-    /// block as have data, counted from its first, so an empty file or a
-    /// folder between them would leave the last one out.
-    archive: Archive,
-    /// The index of each of its files among all of them.
-    files: Vec<usize>,
-}
-
 /// The decoding thread's side.
 struct Decoding {
     sender: SyncSender<(u64, Message)>,
@@ -350,8 +339,8 @@ impl Decoding {
                 if opened.is_none() {
                     opened = Some(self.open(opener, uri, parsed)?);
                 }
-                let opened = opened.as_mut().ok_or(ArchiveError::DamagedSevenZip)?;
-                self.decode(opened, &request)
+                let (source, archive) = opened.as_mut().ok_or(ArchiveError::DamagedSevenZip)?;
+                self.decode(source, archive, &request)
             }));
             let failure = match result {
                 Ok(Ok(())) => continue,
@@ -376,7 +365,7 @@ impl Decoding {
         opener: &dyn ArchiveOpener,
         uri: &str,
         parsed: &Parsed,
-    ) -> Result<OpenArchive, ArchiveError> {
+    ) -> Result<(Box<dyn ArchiveStream>, Archive), ArchiveError> {
         let mut stream = opener.open(uri, &self.cancel)?;
         // The archive is opened again here: it must still be the one whose
         // headers were checked, or its data would be read under them.
@@ -389,48 +378,23 @@ impl Decoding {
             Arc::clone(&parsed.checked_header),
             self.source_failure.clone(),
         ));
-        let mut archive =
-            Archive::read(&mut source, &Password::empty()).map_err(|error| crate_error(&error))?;
+        let archive = Archive::read(&mut source, &Password::empty()).map_err(|error| crate_error(&error))?;
         if archive.files.len() != parsed.headers.files.len()
             || archive.blocks.len() != parsed.headers.blocks.len()
         {
             return Err(ArchiveError::DamagedSevenZip);
         }
-        let records = parsed.headers.files.iter().enumerate();
-        let files = records
-            .filter(|(_, file)| file.has_stream)
-            .map(|(index, _)| index)
-            .collect();
-        archive.files.retain(|file| file.has_stream);
-        let mut first = 0;
-        archive.stream_map.block_first_file_index = parsed
-            .headers
-            .blocks
-            .iter()
-            .map(|block| {
-                let start = first;
-                first += block.sub_streams;
-                start
-            })
-            .collect();
-        if archive.files.len() != first {
-            return Err(ArchiveError::DamagedSevenZip);
-        }
-        Ok(OpenArchive {
-            source,
-            archive,
-            files,
-        })
+        Ok((source, archive))
     }
 
-    /// Decodes the block of `opened` that `request` asks for, sending each
-    /// file.
-    fn decode(&self, opened: &mut OpenArchive, request: &Request) -> Result<(), ArchiveError> {
-        let OpenArchive {
-            source,
-            archive,
-            files,
-        } = opened;
+    /// Decodes the block of `archive` that `request` asks for, sending
+    /// each file, and with it each empty one that lies between them.
+    fn decode(
+        &self,
+        source: &mut Box<dyn ArchiveStream>,
+        archive: &Archive,
+        request: &Request,
+    ) -> Result<(), ArchiveError> {
         let (block, request, password) = (
             request.block,
             request.number,
@@ -448,10 +412,7 @@ impl Decoding {
         let mut ended: Option<Decoded> = None;
         let decoder = BlockDecoder::new(1, block, archive, &password, source);
         let outcome = decoder.for_each_entries(&mut |_entry, reader| {
-            let Some(&file) = files.get(next) else {
-                ended = Some(Decoded::Failed(ArchiveError::DamagedSevenZip));
-                return Err(sevenz_rust2::Error::Other("stopped".into()));
-            };
+            let file = next;
             next += 1;
             match self.send_file(request, file, reader) {
                 Ok(()) => Ok(true),

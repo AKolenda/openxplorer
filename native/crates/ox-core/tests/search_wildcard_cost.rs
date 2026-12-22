@@ -31,7 +31,7 @@ const NAME_LENGTH: usize = 255;
 const ALLOCATIONS_PER_NAME: usize = 16;
 /// The longest all names may take, generous for an unoptimized build on a
 /// busy machine; trying the pattern from every character took minutes.
-const TIME_BUDGET: Duration = Duration::from_secs(60);
+const TIME_BUDGET: Duration = Duration::from_mins(1);
 
 /// The system allocator, counting the allocations made.
 struct CountingAllocator {

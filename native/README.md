@@ -54,8 +54,8 @@ and how the release that replaces the Python app moves existing users over.
 
 ## Build and run
 
-Needs Rust 1.92+ (the minimum required by the locked GTK/GIO crates), GTK
-4.14, SQLite, libsoup 3 and GStreamer development files (libsoup is the
+Needs Rust 1.95+ (`rust-version` in `Cargo.toml`), GTK 4.14, SQLite,
+libsoup 3 and GStreamer development files (libsoup is the
 updater's HTTPS client, GStreamer's discoverer reads videos and audio files
 for the Details tab of Properties), and Python 3.11+ for the parity checks and the compatibility
 tests:

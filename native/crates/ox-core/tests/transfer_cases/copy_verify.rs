@@ -242,7 +242,7 @@ fn fixture_with_source() -> (Fixture, PathBuf, Vec<u8>) {
 fn a_full_check_publishes_an_exact_copy_with_the_originals_mode_and_date() {
     let (fixture, source, bytes) = fixture_with_source();
     set_mode(&source, 0o640);
-    let modified = SystemTime::now() - Duration::from_secs(3 * 24 * 3600);
+    let modified = SystemTime::now() - Duration::from_hours(72);
     fs::File::options()
         .write(true)
         .open(&source)

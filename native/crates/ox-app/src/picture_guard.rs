@@ -1756,7 +1756,7 @@ mod tests {
         let mut lossy = b"RIFF\0\0\0\0WEBPVP8 \0\0\0\0\0\0\0\x9d\x01\x2a".to_vec();
         lossy.extend_from_slice(&[0x80, 0x02, 0xE0, 0x01]);
         let mut lossless = b"RIFF\0\0\0\0WEBPVP8L\0\0\0\0\x2f".to_vec();
-        lossless.extend_from_slice(&(799_u32 | (599 << 14)).to_le_bytes());
+        lossless.extend_from_slice(&(799_u32 + (599 << 14)).to_le_bytes());
         let mut core_bmp = b"BM".to_vec();
         core_bmp.extend_from_slice(&[0; 12]);
         core_bmp.extend_from_slice(&[12, 0, 0, 0, 0x20, 0x03, 0x58, 0x02]);

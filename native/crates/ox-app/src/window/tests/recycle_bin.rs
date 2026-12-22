@@ -652,7 +652,7 @@ fn undoing_a_copy_that_changed_since_asks_and_cancel_keeps_it() {
         .write(true)
         .open(&copy)
         .expect("the copy exists");
-    let a_minute_ahead = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    let a_minute_ahead = std::time::SystemTime::now() + std::time::Duration::from_mins(1);
     edited.set_modified(a_minute_ahead).expect("the copy is ours");
 
     test.activate("undo", None);

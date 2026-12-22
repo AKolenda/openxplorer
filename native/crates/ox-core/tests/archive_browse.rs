@@ -459,7 +459,7 @@ fn a_new_preview_removes_old_copies_and_nothing_else() {
     let other = fixture.previews.join("notes");
     fs::create_dir(&other).expect("another folder");
     let old_folder = old.path.parent().expect("its folder").to_path_buf();
-    let long_ago = std::time::SystemTime::now() - (PREVIEW_LIFETIME + std::time::Duration::from_secs(60));
+    let long_ago = std::time::SystemTime::now() - (PREVIEW_LIFETIME + std::time::Duration::from_mins(1));
     fs::File::open(&old_folder)
         .and_then(|folder| folder.set_modified(long_ago))
         .expect("aged");
@@ -503,7 +503,7 @@ fn the_start_and_quit_sweep_removes_only_old_copies() {
     let old = fixture.preview("readme.txt").expect("a copy");
     let fresh = fixture.preview("Documents/bank.txt").expect("another copy");
     let old_folder = old.path.parent().expect("its folder").to_path_buf();
-    let long_ago = std::time::SystemTime::now() - (PREVIEW_LIFETIME + std::time::Duration::from_secs(60));
+    let long_ago = std::time::SystemTime::now() - (PREVIEW_LIFETIME + std::time::Duration::from_mins(1));
     fs::File::open(&old_folder)
         .and_then(|folder| folder.set_modified(long_ago))
         .expect("aged");

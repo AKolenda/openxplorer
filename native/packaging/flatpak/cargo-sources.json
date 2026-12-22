@@ -2693,19 +2693,6 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/lzma-rust2/lzma-rust2-0.16.5.crate",
-        "sha256": "ca93e534d1142d1d0dcca6d25fe302508a5dfb40b302802904577725ea0b695b",
-        "dest": "cargo/vendor/lzma-rust2-0.16.5"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"ca93e534d1142d1d0dcca6d25fe302508a5dfb40b302802904577725ea0b695b\", \"files\": {}}",
-        "dest": "cargo/vendor/lzma-rust2-0.16.5",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/lzma-rust2/lzma-rust2-0.26.1.crate",
         "sha256": "77b1ef24c57b441d91c7f70c72848ba55b1cf17838843d0a4ea75a9115284221",
         "dest": "cargo/vendor/lzma-rust2-0.26.1"
@@ -4240,14 +4227,14 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/sevenz-rust2/sevenz-rust2-0.20.2.crate",
-        "sha256": "29225600349ef74beda5a9fffb36ac660a24613c0bde9315d0c49be1d51e9c24",
-        "dest": "cargo/vendor/sevenz-rust2-0.20.2"
+        "url": "https://static.crates.io/crates/sevenz-rust2/sevenz-rust2-0.28.0.crate",
+        "sha256": "2ab5b2612d7dfdab380507d98c3264f332cd4a4a125de4d853f258c455acdbd0",
+        "dest": "cargo/vendor/sevenz-rust2-0.28.0"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"29225600349ef74beda5a9fffb36ac660a24613c0bde9315d0c49be1d51e9c24\", \"files\": {}}",
-        "dest": "cargo/vendor/sevenz-rust2-0.20.2",
+        "contents": "{\"package\": \"2ab5b2612d7dfdab380507d98c3264f332cd4a4a125de4d853f258c455acdbd0\", \"files\": {}}",
+        "dest": "cargo/vendor/sevenz-rust2-0.28.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {

@@ -31,7 +31,7 @@ use ox_core::integration::{ChooserCall, ChooserNotShown, FileChooserBus};
 
 /// How long a D-Bus-activated instance waits for its first request
 /// without a window.
-pub(super) const SERVICE_LINGER: Duration = Duration::from_secs(60);
+pub(super) const SERVICE_LINGER: Duration = Duration::from_mins(1);
 
 /// The option the D-Bus service file starts the app with.
 const SERVICE_OPTION: &str = "--gapplication-service";

@@ -621,7 +621,7 @@ fn a_copy_whose_workers_all_stop_ends_instead_of_waiting() {
         let _ = done.send(ended.is_err());
     });
     let panicked = finished
-        .recv_timeout(Duration::from_secs(60))
+        .recv_timeout(Duration::from_mins(1))
         .expect("the copy ended instead of waiting forever");
     assert!(panicked, "the workers' panic is passed on");
 }
