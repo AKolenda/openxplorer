@@ -27,6 +27,7 @@ use crate::locations::{self, Page};
 use crate::properties::PropertiesTab;
 
 use super::desktop_link::{link_target_of_file, may_be_link, LinkTarget};
+use super::folder_preload::OpenedFolder;
 use super::run_on_open::RunChoice;
 use super::session::TabId;
 use super::session::TabPlacement;
@@ -45,8 +46,8 @@ const NOT_OPENABLE: &str = crate::i18n::message_id("This item is not a regular f
 /// What is left to do once an activated item was read again.
 #[derive(Debug)]
 enum Resolved {
-    /// Open this folder in the tab.
-    Folder(String),
+    /// Open this folder in the tab, listed already when it is on a share.
+    Folder(String, Option<OpenedFolder>),
     /// Browse this ZIP archive.
     Archive(Box<Entry>),
     /// The file opened in its application.
@@ -377,12 +378,38 @@ impl BrowserWindow {
         self.begin_opening(origin.tab(), &target, OpeningKind::Item, lookup);
     }
 
+    /// Opens the folder `uri` of a share, which its folder's listing
+    /// showed, by listing it; its share, unmounted since, is mounted once
+    /// first (NET-004). `None` when it has to be read again as any other
+    /// item: it is on no share, or is no folder that lists.
+    async fn open_listed_share_folder(&self, uri: &str) -> Result<Option<OpenedFolder>, String> {
+        match self.open_share_folder(uri).await {
+            Ok(opened) => return Ok(Some(opened)),
+            Err(EntryError::NotMounted(_)) => {}
+            Err(_) => return Ok(None),
+        }
+        self.network()
+            .mount(uri)
+            .await
+            .map_err(|error| error.to_string())?;
+        match self.open_share_folder(uri).await {
+            Ok(opened) => Ok(Some(opened)),
+            Err(error @ EntryError::NotMounted(_)) => Err(error.to_string()),
+            Err(_) => Ok(None),
+        }
+    }
+
     /// Reads `entry` again, mounting its share first when it has to, and
     /// opens a file at once; says what else to do. A row of Recent files
     /// is read and opened as the file it stands for, so it opens as that
     /// file does from its folder, and is [`Resolved::Gone`] when the file
     /// is not there any more.
     async fn resolve_activation(&self, entry: &Entry) -> Result<Resolved, String> {
+        if let Activation::Folder(uri) = activation_for(entry) {
+            if let Some(opened) = self.open_listed_share_folder(&uri).await? {
+                return Ok(Resolved::Folder(uri, Some(opened)));
+            }
+        }
         let stands_for_a_file = entry.meta.recent_target.is_some();
         let mut fresh = match self.read_again(entry.opened_uri()).await {
             Ok(fresh) => fresh,
@@ -415,7 +442,7 @@ impl BrowserWindow {
         match activation_for(&fresh) {
             // An SFTP server opens at the account's home, as it was just
             // mounted (B6).
-            Activation::Folder(uri) => Ok(Resolved::Folder(super::loading::at_remote_home(uri).await)),
+            Activation::Folder(uri) => Ok(Resolved::Folder(super::loading::at_remote_home(uri).await, None)),
             Activation::Archive => Ok(Resolved::Archive(Box::new(fresh))),
             Activation::Refused(message) => Err(message.to_owned()),
             Activation::File => {
@@ -425,6 +452,11 @@ impl BrowserWindow {
                     return self.follow_link(&fresh, LinkTarget::Web(url)).await;
                 }
                 if let Some(target) = desktop_link(&fresh).await {
+                    if let Ok(LinkTarget::Location(uri)) = &target {
+                        if let Some(opened) = self.open_share_address(uri).await {
+                            return Ok(Resolved::Folder(uri.clone(), Some(opened)));
+                        }
+                    }
                     return self.follow_link(&fresh, target?).await;
                 }
                 match self.run_or_open(&fresh).await {
@@ -449,7 +481,7 @@ impl BrowserWindow {
     async fn follow_link(&self, link: &Entry, target: LinkTarget) -> Result<Resolved, String> {
         match target {
             LinkTarget::Location(uri) => match broken_shortcut::location_destination(&uri).await {
-                Some(ox_core::ops::ShortcutDestination::Found(_)) | None => Ok(Resolved::Folder(uri)),
+                Some(ox_core::ops::ShortcutDestination::Found(_)) | None => Ok(Resolved::Folder(uri, None)),
                 Some(destination) => Ok(Resolved::BrokenShortcut(broken_shortcut::broken(
                     link,
                     destination,
@@ -483,7 +515,7 @@ impl BrowserWindow {
                     Err(reason) => Err(reason),
                 };
                 match outcome {
-                    Ok(Resolved::Folder(uri)) => window.open_tab_or_report(&uri, TabPlacement::Background),
+                    Ok(Resolved::Folder(uri, _)) => window.open_tab_or_report(&uri, TabPlacement::Background),
                     Ok(Resolved::BrokenShortcut(broken)) => window.report_broken_shortcut(broken).await,
                     Ok(Resolved::Archive(_) | Resolved::Opened | Resolved::Gone) => {}
                     Err(reason) => window.report_open_failure(&reason, &entry),
@@ -678,7 +710,11 @@ impl BrowserWindow {
             async move {
                 #[cfg(test)]
                 let _answered = answered;
-                let result = query_entry(&folder).await;
+                let opened = window.open_share_address(&folder).await;
+                let result = match &opened {
+                    Some(_) => None,
+                    None => Some(query_entry(&folder).await),
+                };
                 // The user may have looked at another tab meanwhile, which
                 // drops the lookup's right to open a file (SAFE-013).
                 let is_current = window.ends_activation(pending);
@@ -691,10 +727,12 @@ impl BrowserWindow {
                     place: place.as_deref(),
                     source,
                 };
-                if is_current {
-                    window.open_typed_location(&request, result);
-                } else {
-                    window.open_typed_folder_only(tab, &request, result);
+                match result {
+                    None => {
+                        window.with_opened_folder(opened, || window.go_to_typed_tab(tab, &request, &folder));
+                    }
+                    Some(result) if is_current => window.open_typed_location(&request, result),
+                    Some(result) => window.open_typed_folder_only(tab, &request, result),
                 }
                 window.after_opening(tab);
             }
@@ -750,10 +788,16 @@ impl BrowserWindow {
             // launched here (SAFE-013).
             Err(_) => return,
         };
+        self.go_to_typed_tab(id, request, &folder);
+    }
+
+    /// Opens the folder `folder` an address named in tab `id`, in front or
+    /// not.
+    fn go_to_typed_tab(&self, id: TabId, request: &AddressRequest<'_>, folder: &str) {
         if self.imp().session.borrow().is_active(id) {
-            self.go_to_typed_folder(request.typed, request.source, &folder);
+            self.go_to_typed_folder(request.typed, request.source, folder);
         } else {
-            self.navigate_background_tab(id, &folder);
+            self.navigate_background_tab(id, folder);
         }
     }
 
@@ -891,11 +935,20 @@ impl BrowserWindow {
                     } else {
                         IncomingTab::New
                     };
-                    let result = query_entry(uri).await;
-                    window.open_incoming(uri, tab, result);
+                    window.look_up_incoming(uri, tab).await;
                 }
             }
         ));
+    }
+
+    /// Looks up one incoming location and opens it.
+    pub(super) async fn look_up_incoming(&self, uri: &str, tab: IncomingTab) {
+        if let Some(opened) = self.open_share_address(uri).await {
+            self.with_opened_folder(Some(opened), || self.open_incoming_folder(uri, tab));
+        } else {
+            let result = query_entry(uri).await;
+            self.open_incoming(uri, tab, result);
+        }
     }
 
     /// Opens one incoming location, whose metadata query gave `result`.

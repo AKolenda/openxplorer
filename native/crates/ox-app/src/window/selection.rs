@@ -99,6 +99,7 @@ impl BrowserWindow {
         self.forget_results_view();
         self.save_selection();
         self.update_selection_state();
+        self.preload_selected_folder();
     }
 
     /// Refreshes derived UI once the complete model change is visible.

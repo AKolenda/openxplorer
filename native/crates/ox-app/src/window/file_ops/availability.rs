@@ -51,6 +51,10 @@ pub(in crate::window) enum DriveMayHaveChanged {
     No,
 }
 
+/// How long a folder of a share is shown before the share is asked whether
+/// it is read-only.
+const SHARE_REST: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// A command whose enabled state these rules decide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FileCommand {
@@ -619,6 +623,16 @@ impl BrowserWindow {
             #[weak(rename_to = window)]
             self,
             async move {
+                // A share would keep the folder opened next waiting for its
+                // rows until it answered this.
+                if smb_share_of(&uri).is_some() {
+                    gtk::glib::timeout_future(SHARE_REST).await;
+                    if window.imp().read_only_asked.get() != generation
+                        || window.current_uri().as_ref() != Some(&uri)
+                    {
+                        return;
+                    }
+                }
                 let Ok(info) = folder
                     .query_filesystem_info_future(
                         gtk::gio::FILE_ATTRIBUTE_FILESYSTEM_READONLY,

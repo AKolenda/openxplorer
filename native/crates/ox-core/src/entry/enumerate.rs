@@ -76,6 +76,17 @@ impl FolderPreload {
         })
     }
 
+    /// Waits for the first rows, or the end of a shorter folder: the
+    /// location is then known to be a folder that may be read. The rows
+    /// stay for [`Self::finish`].
+    ///
+    /// # Errors
+    ///
+    /// As [`enumerate_folder`], for a reader that failed before any row.
+    pub async fn opened(&self) -> Result<(), EntryError> {
+        self.reader.first().await
+    }
+
     /// Take over the same enumeration when the folder opens.
     ///
     /// # Errors
@@ -230,6 +241,22 @@ impl Reader {
             }
             mailbox.waker = Some(context.waker().clone());
             Poll::Pending
+        })
+        .await
+    }
+
+    /// Waits for a read without taking it; its failure, if it is one.
+    async fn first(&self) -> Result<(), EntryError> {
+        poll_fn(|context| {
+            let mut mailbox = lock(&self.mailbox);
+            match mailbox.reads.front() {
+                Some(Read::Failed(error)) => Poll::Ready(Err(error.clone())),
+                Some(Read::Rows(_) | Read::End) => Poll::Ready(Ok(())),
+                None => {
+                    mailbox.waker = Some(context.waker().clone());
+                    Poll::Pending
+                }
+            }
         })
         .await
     }
@@ -534,6 +561,30 @@ mod tests {
             .expect("the folder lists");
         assert_eq!(batch_sizes.first(), Some(&first_batch_len()));
         assert_eq!(batch_sizes.iter().sum::<usize>(), first_batch_len() + 10);
+    }
+
+    /// A preload tells a folder, before its rows are taken, from a file and
+    /// from nothing.
+    #[test]
+    fn a_preload_knows_whether_it_opened_a_folder() {
+        let folder = folder_with_files(1);
+        let uri = folder_uri(&folder);
+        let context = glib::MainContext::new();
+        let opened = |uri: &str| {
+            let preload = FolderPreload::start(uri).expect("reader");
+            (context.block_on(preload.opened()), preload)
+        };
+        let (answer, preload) = opened(&uri);
+        assert_eq!(answer, Ok(()));
+        let mut rows = 0;
+        context
+            .block_on(preload.finish(|batch| rows += batch.len()))
+            .expect("listed");
+        assert_eq!(rows, 1, "the rows were kept");
+        let (file, _) = opened(&format!("{uri}/file%200.txt"));
+        assert!(matches!(file, Err(EntryError::NotDirectory(_))), "{file:?}");
+        let (missing, _) = opened(&format!("{uri}/missing"));
+        assert!(matches!(missing, Err(EntryError::NotFound(_))), "{missing:?}");
     }
 
     /// parity: PERF-002
