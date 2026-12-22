@@ -8,18 +8,19 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::icons::pixel_rows;
-use crate::test_support::harness::{descendants, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{
+    descendants, drawn_window, wait_for_frames, wait_until, Fixture, TestWindow,
+};
 
 /// How many pixels of the three-pixel band just inside `widget`'s left edge
 /// are green, as GTK's drop frame is, in `test`'s window as drawn now.
 fn green_on_left_edge(test: &TestWindow, widget: &gtk::Widget) -> usize {
     wait_for_frames(&test.window, 3);
     let window: gtk::Widget = test.window.clone().upcast();
+    let node = drawn_window(&window, |_| {
+        (f64::from(window.width()), f64::from(window.height()))
+    });
     let place = widget.compute_bounds(&window).expect("the widget is laid out");
-    let paintable = gtk::WidgetPaintable::new(Some(&window));
-    let snapshot = gtk::Snapshot::new();
-    paintable.snapshot(&snapshot, f64::from(window.width()), f64::from(window.height()));
-    let node = snapshot.to_node().expect("the window draws");
     let renderer = window
         .native()
         .and_then(|native| native.renderer())
