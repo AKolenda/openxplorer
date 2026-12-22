@@ -81,6 +81,10 @@ const PROPERTIES_PATIENCE: Duration = Duration::from_millis(1500);
 /// How long the first listing may take before the window is saved anyway.
 const LISTING_PATIENCE: Duration = Duration::from_secs(20);
 
+/// How long a settled window may stay undrawable before the snapshot
+/// fails.
+const DRAWING_PATIENCE: Duration = Duration::from_secs(5);
+
 /// Why a snapshot could not be taken.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum SnapshotError {
@@ -127,6 +131,10 @@ pub(crate) enum SnapshotError {
 /// first listing is drawn (or after [`LISTING_PATIENCE`]), and the scene's
 /// steps have run, each once the window has settled, then hands the
 /// outcome to `done`.
+///
+/// The window is saved at the start of a frame, before GTK lays it out: one
+/// asked to resize since the last frame has nothing to draw until then, so
+/// it is tried again on the next frames, for up to [`DRAWING_PATIENCE`].
 pub(crate) fn save_when_listed(
     window: &BrowserWindow,
     request: &SnapshotRequest,
@@ -141,6 +149,7 @@ pub(crate) fn save_when_listed(
     // After a `search=` step the picture shows the search while it runs, so
     // the running search no longer holds it back.
     let pictures_running_search = Cell::new(false);
+    let undrawn_since: Cell<Option<Instant>> = Cell::new(None);
     window.add_tick_callback(move |window, _| {
         if let Some(size) = request.size {
             fit_content(window.upcast_ref(), size);
@@ -189,17 +198,13 @@ pub(crate) fn save_when_listed(
                     timing.replace(SaveTiming::after(PROPERTIES_PATIENCE));
                     return glib::ControlFlow::Continue;
                 }
-                Ok(properties) => {
-                    eprintln!("{}", milestones.summary());
-                    save_window(properties.upcast_ref(), &request.png)
-                }
+                Ok(properties) => save_window(properties.upcast_ref(), &request.png),
                 Err(reason) => Err(SnapshotError::Scene {
                     step: format!("OPENXPLORER_PROPERTIES={tab}"),
                     reason,
                 }),
             }
         } else if request.dialog {
-            eprintln!("{}", milestones.summary());
             match last_dialog(window) {
                 Some(dialog) => save_window(&dialog, &request.png),
                 None => Err(SnapshotError::Scene {
@@ -208,9 +213,16 @@ pub(crate) fn save_when_listed(
                 }),
             }
         } else {
-            eprintln!("{}", milestones.summary());
             save_scene(window.upcast_ref(), &request)
         };
+        if matches!(outcome, Err(SnapshotError::NotDrawn)) {
+            let since = undrawn_since.get().unwrap_or_else(Instant::now);
+            undrawn_since.set(Some(since));
+            if since.elapsed() < DRAWING_PATIENCE {
+                return glib::ControlFlow::Continue;
+            }
+        }
+        eprintln!("{}", milestones.summary());
         if let Some(done) = done.take() {
             done(outcome);
         }
@@ -463,7 +475,55 @@ fn content_bounds(window: &gtk::Window) -> Option<graphene::Rect> {
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use super::*;
+    use crate::test_support::harness::{wait_until, Fixture, TestWindow};
+
+    /// A window asked to resize right before each frame has nothing to draw
+    /// when the hook would save it; the hook saves it once it is drawn,
+    /// where it used to fail.
+    #[gtk::test]
+    fn a_window_resized_right_before_the_frame_is_saved_once_it_is_drawn() {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        let folder = tempfile::tempdir().expect("a folder for the picture");
+        let request = SnapshotRequest {
+            png: folder.path().join("window.png"),
+            ..SnapshotRequest::default()
+        };
+        let resizes = Rc::new(Cell::new(2 * SETTLE_FRAMES));
+        let clock = test.window.frame_clock().expect("a window on the display");
+        clock.connect_before_paint(glib::clone!(
+            #[strong]
+            resizes,
+            #[weak(rename_to = window)]
+            test.window,
+            move |_| {
+                if let Some(left) = resizes.get().checked_sub(1) {
+                    resizes.set(left);
+                    window.queue_resize();
+                }
+            }
+        ));
+        let outcome = Rc::new(RefCell::new(None));
+        save_when_listed(
+            &test.window,
+            &request,
+            glib::clone!(
+                #[strong]
+                outcome,
+                move |result| {
+                    outcome.replace(Some(result));
+                }
+            ),
+        );
+        wait_until("the snapshot", || outcome.borrow().is_some());
+        let result = outcome.take().expect("an outcome");
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(resizes.get(), 0, "saved after the resizes ended");
+        assert!(request.png.is_file());
+    }
 
     #[test]
     fn the_window_is_saved_once_the_listing_has_settled() {
