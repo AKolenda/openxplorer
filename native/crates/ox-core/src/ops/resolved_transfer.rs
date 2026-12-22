@@ -67,7 +67,7 @@ use crate::transfer::{
     written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, Landed, Node, Operation,
     Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals, MAX_ITEMS,
 };
-use crate::transfer::{SourceChange, Unreadable};
+use crate::transfer::{ListedFiles, SourceChange, Unreadable};
 
 /// The most numbers tried for a kept-both name.
 pub(super) const MAX_KEPT_NUMBER: u32 = 10_000;
@@ -232,8 +232,13 @@ fn preflight(scan: &ConflictScan, context: &OperationContext) -> Result<(), OpsE
     };
     let destination = GioNode::new(&scan.destination_folder);
     let merged_folders = folder_keys(&scan.merged_folders);
-    for uri in &scan.selection {
-        let source = GioNode::new(uri);
+    let sources: Vec<GioNode> = scan.selection.iter().map(|uri| GioNode::new(uri)).collect();
+    let listed = if context.protection.is_restricted() {
+        ListedFiles::of(sources.iter().map(|source| source as &dyn Node), &context.cancel)
+    } else {
+        ListedFiles::default()
+    };
+    for (uri, source) in scan.selection.iter().zip(&sources) {
         let target = destination.child(&source.name());
         let merged = !merged_folders.is_empty() && merged_folders.contains(&canonical_item(uri));
         let unreadable = if merged {
@@ -242,7 +247,8 @@ fn preflight(scan: &ConflictScan, context: &OperationContext) -> Result<(), OpsE
             Unreadable::NotWalked
         };
         context.protection.check_selected_tree(
-            &source,
+            source,
+            listed.kind(source),
             target.as_ref(),
             &context.cancel,
             source_change,

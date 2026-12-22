@@ -136,6 +136,11 @@ impl GioNode {
         check_cancelled(cancel)?;
         let target_path = GioNode::new(&target.uri()).local_path();
         let (Some(staged_path), Some(target_path)) = (self.local_path(), target_path) else {
+            if let Some(name) = self.share_rename(target) {
+                self.require_item()?;
+                self.file.set_display_name(&name, gio_cancellable(cancel))?;
+                return Ok(());
+            }
             return self.move_item(target, cancel, Overwrite::Never);
         };
         self.require_item()?;
@@ -152,6 +157,16 @@ impl GioNode {
             }
             Err(errno) => Err(errno.into()),
         }
+    }
+
+    /// The new name when publishing under `target` renames an item within
+    /// its folder on a share. `GVfs` renames it with the check its move
+    /// makes, that the name is free right before it is taken, but without
+    /// first asking about the item itself, which costs three round trips.
+    fn share_rename(&self, target: &dyn Node) -> Option<String> {
+        let target_file = gio::File::for_uri(&target.uri());
+        let renames = self.file.has_uri_scheme("smb") && self.has_same_parent(&target_file);
+        renames.then(|| target.name().into_string().ok()).flatten()
     }
 
     /// True when `target_file` is in this item's folder: an MTP rename
