@@ -17,11 +17,11 @@ use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::settings::{
-    DetailsPaneOptions, FolderTreeOptions, PreferencesUpdate, SettingsError, Theme, WindowSize,
+    DetailsPaneOptions, FolderTreeOptions, Preferences, PreferencesUpdate, SettingsError, Theme, WindowSize,
     SIDEBAR_WIDTHS,
 };
 
-use super::folder_pane::FolderView;
+use super::folder_pane::{FolderPane, FolderView};
 use super::BrowserWindow;
 use crate::text_size::TextSize;
 
@@ -190,20 +190,8 @@ impl BrowserWindow {
     /// the ones the user changes.
     pub(super) fn apply_preferences(&self) {
         let preferences = self.context().settings_data().preferences;
-        let view = FolderView::from_setting(preferences.view);
         for pane in self.folder_panes() {
-            pane.model().set_show_hidden(preferences.show_hidden);
-            pane.show_view(view);
-            let details_view = pane.details();
-            details_view.set_name_starts_at_windows_width(preferences.name_column_windows_width);
-            details_view.apply_column_widths(preferences.column_widths.as_ref());
-            details_view.connect_columns_resized(glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                #[weak]
-                pane,
-                move |_| window.remember_pane_style(&pane)
-            ));
+            self.apply_preferences_to(pane, &preferences);
         }
         // `win.details-pane` starts from the same preferences.
         self.details_pane()
@@ -234,6 +222,23 @@ impl BrowserWindow {
         self.install_folder_tree();
         self.follow_layout_reset();
         self.follow_folder_views_changed();
+    }
+
+    /// Shows `pane`'s items as `preferences` ask and saves the widths the
+    /// user gives its columns.
+    pub(super) fn apply_preferences_to(&self, pane: &FolderPane, preferences: &Preferences) {
+        pane.model().set_show_hidden(preferences.show_hidden);
+        pane.show_view(FolderView::from_setting(preferences.view));
+        let details_view = pane.details();
+        details_view.set_name_starts_at_windows_width(preferences.name_column_windows_width);
+        details_view.apply_column_widths(preferences.column_widths.as_ref());
+        details_view.connect_columns_resized(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[weak]
+            pane,
+            move |_| window.remember_pane_style(&pane)
+        ));
     }
 
     /// Settings > "Reset sidebar and column widths": saves the default

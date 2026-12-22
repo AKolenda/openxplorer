@@ -24,6 +24,7 @@ use gtk::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
 
 use super::file_ops::FileCommand;
+use super::folder_pane::FolderPane;
 use super::session::{PaneSide, TabId};
 use super::BrowserWindow;
 use crate::folder_view::cells::FileCell;
@@ -157,18 +158,23 @@ impl BrowserWindow {
             ));
         }
         for pane in self.folder_panes() {
-            let selection = pane.model().selection().clone();
-            selection.connect_selection_changed(glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                move |_, _, _| window.drop_stale_slow_click_rename()
-            ));
-            selection.connect_items_changed(glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                move |_, _, _, _| window.drop_stale_slow_click_rename()
-            ));
+            self.drop_stale_slow_clicks_of(pane);
         }
+    }
+
+    /// Drops a scheduled rename once `pane`'s selection or items change.
+    pub(super) fn drop_stale_slow_clicks_of(&self, pane: &FolderPane) {
+        let selection = pane.model().selection().clone();
+        selection.connect_selection_changed(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_, _, _| window.drop_stale_slow_click_rename()
+        ));
+        selection.connect_items_changed(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_, _, _, _| window.drop_stale_slow_click_rename()
+        ));
     }
 
     /// Watches primary presses on `view` for a slow second click on a

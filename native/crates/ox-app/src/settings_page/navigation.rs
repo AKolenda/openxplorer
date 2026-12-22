@@ -232,9 +232,19 @@ impl SettingsPage {
                 imp.pages.set_visible_child_name(RESULTS_PAGE);
                 self.scroll_to(self.category_section(category).upcast_ref());
             }
-            _ => imp.pages.set_visible_child_name(view.as_str()),
+            _ => self.show_page_of(view),
         }
         self.mark_chosen_category();
+    }
+
+    /// Shows the page of `view` on the right.
+    fn show_page_of(&self, view: SettingsView) {
+        self.build_page(view);
+        let pages = &self.imp().pages;
+        if let Some(page) = pages.child_by_name(view.as_str()) {
+            page.set_visible(true);
+            pages.set_visible_child(&page);
+        }
     }
 
     /// Highlights the category shown in the list, or none while a search
@@ -273,9 +283,9 @@ impl SettingsPage {
         if searching == gathered {
             return;
         }
+        let sections = Category::ALL.map(|category| (category, self.category_section(category)));
         let hosts = imp.category_hosts.borrow();
-        for category in Category::ALL {
-            let section = self.category_section(category);
+        for (category, section) in sections {
             let Some(host) = hosts.get(&category) else {
                 continue;
             };
@@ -291,19 +301,19 @@ impl SettingsPage {
         }
     }
 
-    /// The page of `category`.
+    /// The page of `category`, built now if it was not.
     ///
     /// # Panics
     ///
-    /// Before the pages are built, the first time Settings is shown or
-    /// opened ([`SettingsPage::build_pages_once`]).
+    /// Never: the page is built first.
     pub(super) fn category_section(&self, category: Category) -> SettingsSection {
+        self.build_page(SettingsView::Category(category));
         self.imp()
             .category_sections
             .borrow()
             .get(&category)
             .cloned()
-            .expect("the pages are built before a category is asked for")
+            .expect("the page is built")
     }
 
     /// Types `text` into the settings search, as the user would.
@@ -390,7 +400,7 @@ impl SettingsPage {
     fn show_search_results(&self) {
         let imp = self.imp();
         if !self.is_searching() {
-            imp.pages.set_visible_child_name(self.view().as_str());
+            self.show_page_of(self.view());
             return;
         }
         let any_match = Category::ALL

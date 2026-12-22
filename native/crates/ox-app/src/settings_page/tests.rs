@@ -57,6 +57,7 @@ impl SettingsTest {
         let test = TestWindow::open(&fixture.uri());
         test.activate("settings", None);
         let page = settings_page_of(&test);
+        page.build_every_page();
         Self { test, page, fixture }
     }
 
@@ -1260,7 +1261,7 @@ fn manage_opens_the_indexed_folders_page_and_back_returns() {
     assert!(labels.iter().any(|label| label == "Home"));
     assert!(labels.iter().any(|label| label == "Local Disk"));
 
-    let subpage = settings.page.imp().subpages.borrow()[&Subpage::IndexedFolders].clone();
+    let subpage = settings.page.subpage_section(Subpage::IndexedFolders);
     subpage
         .back_button()
         .expect("a sub-page has a back arrow")
@@ -1283,7 +1284,7 @@ fn how_sizes_are_counted_opens_the_folder_sizes_help() {
     open.emit_clicked();
 
     assert_eq!(settings.page.view(), SettingsView::Subpage(Subpage::FolderSizes));
-    let subpage = settings.page.imp().subpages.borrow()[&Subpage::FolderSizes].clone();
+    let subpage = settings.page.subpage_section(Subpage::FolderSizes);
     let text = crate::settings_page::search::shown_text(&subpage);
     assert!(text.contains("Size is the logical file bytes"), "{text}");
     assert!(text.contains("which on ZFS is the compressed space"), "{text}");

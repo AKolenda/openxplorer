@@ -98,6 +98,7 @@ mod worker_question;
 
 use ox_core::ops::TemplateList;
 use ox_core::transfer::Cancellation;
+use std::collections::HashSet;
 
 pub(super) use availability::{DriveMayHaveChanged, FileCommand};
 pub(super) use clipboard::{ClipboardContent, ClipboardKind};
@@ -120,6 +121,9 @@ pub(crate) struct FileOperations {
     /// at all (CLIP-015, CLIP-016). Only the kind is kept, so a large
     /// picture the clipboard holds is not held here as well.
     clipboard: ClipboardKind,
+    /// The items the clipboard holds as cut, which the panes dim
+    /// (CLIP-002): a pane made later dims them too.
+    cut_uris: HashSet<String>,
     /// How many times the clipboard changed while the window watched, so
     /// a read that an owner change overtook is dropped.
     clipboard_generation: u64,

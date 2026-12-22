@@ -18,7 +18,7 @@ use gtk::{gdk, glib};
 
 use super::activation::{activation_for, Activation};
 use super::file_drop::DropZone;
-use super::folder_pane::PanePage;
+use super::folder_pane::{FolderPane, PanePage};
 use super::gestures;
 use super::session::Direction;
 use super::split_view::is_plain_tab;
@@ -112,13 +112,7 @@ impl BrowserWindow {
     /// Escape in the address entry return to the breadcrumbs.
     pub(super) fn install_input(&self) {
         for pane in self.folder_panes() {
-            let details = pane.details().column_view().clone();
-            let grid = pane.icon_view().grid().clone();
-            self.folder_input(details.upcast_ref());
-            self.folder_input(grid.upcast_ref());
-            let gallery = pane.gallery().canvas().clone();
-            self.folder_input(gallery.upcast_ref());
-            self.empty_folder_input(pane);
+            self.install_pane_input(pane);
         }
         self.follow_keyboard_item();
         self.install_selection_keys();
@@ -140,6 +134,17 @@ impl BrowserWindow {
         self.show_the_focus_ring_only_for_keyboard_moves();
         self.install_tab_order();
         super::menu_popover::close_menus_on_press(self);
+    }
+
+    /// Adds keyboard and pointer handling to the views of `pane`.
+    pub(super) fn install_pane_input(&self, pane: &FolderPane) {
+        let details = pane.details().column_view().clone();
+        let grid = pane.icon_view().grid().clone();
+        self.folder_input(details.upcast_ref());
+        self.folder_input(grid.upcast_ref());
+        let gallery = pane.gallery().canvas().clone();
+        self.folder_input(gallery.upcast_ref());
+        self.empty_folder_input(pane);
     }
 
     /// Focuses the file list once GTK has finished showing the window,
@@ -282,39 +287,44 @@ impl BrowserWindow {
     /// several is never opened.
     pub(super) fn connect_view_activation(&self) {
         for pane in self.folder_panes() {
-            let details = pane.details();
-            details.column_view().connect_activate(glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                #[weak]
-                details,
-                move |_, row| {
-                    // Grouped, the rows list headings among the items.
-                    if let Some(position) = details.item_at(row) {
-                        window.activate_from_view(position);
-                    }
-                }
-            ));
-            pane.gallery().canvas().connect_activate(glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                move |position| window.activate_from_view(position)
-            ));
-            let icons = pane.icon_view();
-            icons.grid().connect_activate(glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                #[weak]
-                icons,
-                move |_, slot| {
-                    // Grouped Tiles and Content list headings among the
-                    // items (VIEW-071).
-                    if let Some(position) = icons.item_at(slot) {
-                        window.activate_from_view(position);
-                    }
-                }
-            ));
+            self.connect_activation_of(pane);
         }
+    }
+
+    /// [`Self::connect_view_activation`] for one pane.
+    pub(super) fn connect_activation_of(&self, pane: &FolderPane) {
+        let details = pane.details();
+        details.column_view().connect_activate(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[weak]
+            details,
+            move |_, row| {
+                // Grouped, the rows list headings among the items.
+                if let Some(position) = details.item_at(row) {
+                    window.activate_from_view(position);
+                }
+            }
+        ));
+        pane.gallery().canvas().connect_activate(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |position| window.activate_from_view(position)
+        ));
+        let icons = pane.icon_view();
+        icons.grid().connect_activate(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[weak]
+            icons,
+            move |_, slot| {
+                // Grouped Tiles and Content list headings among the
+                // items (VIEW-071).
+                if let Some(position) = icons.item_at(slot) {
+                    window.activate_from_view(position);
+                }
+            }
+        ));
     }
 
     /// Opens the item at `position` of the active pane, which Enter or a

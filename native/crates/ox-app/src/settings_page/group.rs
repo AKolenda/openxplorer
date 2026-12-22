@@ -162,7 +162,7 @@ impl SettingsGroup {
     /// Whether a folded group's rows show now.
     #[cfg(test)]
     pub(crate) fn shows_rows(&self) -> bool {
-        self.imp().rows.is_visible()
+        self.imp().rows.get_visible()
     }
 
     /// Shows or hides a folded group's rows, turning its arrow and telling

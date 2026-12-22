@@ -160,16 +160,21 @@ impl BrowserWindow {
             return;
         }
         self.forget_pointed_item();
-        let (single, underlined) = match mode {
+        for pane in self.folder_panes() {
+            self.show_click_mode_in(pane);
+        }
+    }
+
+    /// Gives the views of `pane` the classes of the window's click mode.
+    pub(super) fn show_click_mode_in(&self, pane: &FolderPane) {
+        let (single, underlined) = match self.click_mode() {
             ClickMode::Double => (false, false),
             ClickMode::Single { underline_always } => (true, underline_always),
         };
-        for pane in self.folder_panes() {
-            for view in click_views(pane) {
-                set_class(&view, SINGLE_CLICK_CLASS, single);
-                set_class(&view, UNDERLINED_TITLES_CLASS, underlined);
-                view.set_cursor(None);
-            }
+        for view in click_views(pane) {
+            set_class(&view, SINGLE_CLICK_CLASS, single);
+            set_class(&view, UNDERLINED_TITLES_CLASS, underlined);
+            view.set_cursor(None);
         }
     }
 
