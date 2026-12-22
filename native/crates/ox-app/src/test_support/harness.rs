@@ -6,7 +6,7 @@
 //! Tests run on GTK's test thread (`#[gtk::test]`), which owns the default
 //! main context, so waiting means iterating that context here.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -14,7 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use gtk::prelude::*;
-use gtk::{gdk, gio, glib};
+use gtk::{gdk, gio, glib, gsk};
 use ox_core::location::file_uri;
 use ox_core::places::FolderLocations;
 use ox_core::settings::{Settings, Theme};
@@ -764,6 +764,26 @@ pub(crate) fn wait_for_frames(window: &impl IsA<gtk::Widget>, count: u32) {
         }
     });
     wait_until("the window to draw", || frames.get() >= count);
+}
+
+/// What `window` draws now, from its outer edge, at the `size` asked for its
+/// paintable. A window asked to resize has nothing to draw until its next
+/// frame lays it out, so that frame is waited for: measure widgets after
+/// this, not before.
+pub(crate) fn drawn_window(
+    window: &impl IsA<gtk::Widget>,
+    size: impl Fn(&gtk::WidgetPaintable) -> (f64, f64),
+) -> gsk::RenderNode {
+    let paintable = gtk::WidgetPaintable::new(Some(window));
+    let drawn = RefCell::new(None);
+    wait_until("the window to be drawable", || {
+        let snapshot = gtk::Snapshot::new();
+        let (width, height) = size(&paintable);
+        paintable.snapshot(&snapshot, width, height);
+        drawn.replace(snapshot.to_node());
+        drawn.borrow().is_some()
+    });
+    drawn.take().expect("the window was drawn")
 }
 
 /// `label` as it reads, without the underscore that marks a control's

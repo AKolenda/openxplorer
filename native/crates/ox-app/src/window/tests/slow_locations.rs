@@ -15,7 +15,8 @@ use ox_core::network::NetworkError;
 
 use super::icons::pixel_rows;
 use crate::test_support::harness::{
-    settle, wait_for, wait_for_frames, wait_until, Fixture, OpenedWindows, TestWindow, STANDARD_NAMES,
+    drawn_window, settle, wait_for, wait_for_frames, wait_until, Fixture, OpenedWindows, TestWindow,
+    STANDARD_NAMES,
 };
 use crate::test_support::held;
 use crate::window::address_bar::AddressMode;
@@ -892,6 +893,12 @@ fn colours_drawn_on_the_titles(test: &TestWindow) -> usize {
         .details()
         .header()
         .expect("the details view has column titles");
+    let node = drawn_window(&test.window, |paintable| {
+        (
+            f64::from(paintable.intrinsic_width()),
+            f64::from(paintable.intrinsic_height()),
+        )
+    });
     let outer = test.window.compute_bounds(&test.window).expect("a drawn window");
     let bounds = titles.compute_bounds(&test.window).expect("laid-out titles");
     let area = gtk::graphene::Rect::new(
@@ -901,14 +908,6 @@ fn colours_drawn_on_the_titles(test: &TestWindow) -> usize {
         bounds.height(),
     );
     let native = test.window.upcast_ref::<gtk::Native>();
-    let paintable = gtk::WidgetPaintable::new(Some(native));
-    let snapshot = gtk::Snapshot::new();
-    paintable.snapshot(
-        &snapshot,
-        f64::from(paintable.intrinsic_width()),
-        f64::from(paintable.intrinsic_height()),
-    );
-    let node = snapshot.to_node().expect("the window draws");
     let renderer = native.renderer().expect("a drawn window");
     let texture = renderer.render_texture(&node, Some(&area));
     let colours: std::collections::HashSet<_> = pixel_rows(&texture).concat().into_iter().collect();
