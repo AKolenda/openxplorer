@@ -24,7 +24,7 @@ use crate::folder_view::item::FileItem;
 pub(crate) const GROUPED_CLASS: &str = "grouped";
 
 /// Names the group an item is in, `None` while the items are not grouped.
-pub(crate) type GroupTitle = Rc<dyn Fn(&FileItem) -> Option<String>>;
+pub(crate) type GroupTitle = Rc<dyn Fn(&FileItem) -> Option<Rc<str>>>;
 
 impl DetailsView {
     /// Shows the folder's `items`, or nothing.

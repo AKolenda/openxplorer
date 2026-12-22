@@ -276,6 +276,7 @@ impl IconView {
             .set(registries)
             .expect("a new IconView has no registries yet");
         view.apply_layout(GridLayout::Icons(IconSize::LARGE));
+        view.make_tiles();
         view
     }
 
@@ -538,8 +539,25 @@ impl IconView {
         if self.layout() == layout {
             return;
         }
+        // The tiles of the old layout go first, so the grid makes the new
+        // one's only once it knows how many fit: GTK otherwise fills every
+        // tile the old layout had with the new cells and then throws most
+        // of them away. The grid keeps its place, its selection and the
+        // keyboard, which belong to the items and not to their cells.
+        self.imp().grid.set_factory(None::<&gtk::ListItemFactory>);
         self.apply_layout(layout);
         self.fit_lines();
+        self.make_tiles();
+    }
+
+    /// Fills the grid's items with the cells of the layout.
+    fn make_tiles(&self) {
+        let imp = self.imp();
+        let registries = imp
+            .registries
+            .get()
+            .expect("IconView::new sets the registries first");
+        imp.grid.set_factory(Some(&registries.factory(imp.layout.get())));
     }
 
     /// Sizes the cells for text of `size`.
@@ -660,11 +678,6 @@ impl IconView {
         };
         imp.grid.add_css_class(class);
         imp.grid.set_orientation(orientation);
-        let registries = imp
-            .registries
-            .get()
-            .expect("IconView::new sets the registries first");
-        imp.grid.set_factory(Some(&registries.factory(layout)));
         if regroups && imp.group_title.borrow().is_some() && imp.items.borrow().is_some() {
             self.show_model();
         }

@@ -92,6 +92,11 @@ impl FilterState {
         self.chooser.passes(entry)
     }
 
+    /// Whether the file dialog, if any, narrows nothing.
+    pub(crate) fn passes_every_entry(&self) -> bool {
+        self.chooser == ChooserListing::default()
+    }
+
     /// True when a search is active.
     #[cfg(test)]
     pub(crate) fn is_searching(&self) -> bool {

@@ -17,7 +17,9 @@
 //! A [`Group`] orders the groups the way the key sorts its items, so the
 //! folder model can sort by group first ([`super::model`]).
 
+use std::cell::RefCell;
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gtk::glib;
@@ -228,19 +230,49 @@ pub(crate) fn compare_groups(grouping: Grouping, a: &Group, b: &Group) -> Orderi
     }
 }
 
+/// A group's title and its natural-order key, shared by every item of the
+/// group: a folder has few groups and many items.
+#[derive(Debug, Clone)]
+struct KnownTitle(Rc<str>, Rc<SortKey>);
+
+/// How many titles are kept to be shared.
+const MOST_TITLES: usize = 1024;
+
+thread_local! {
+    static TITLES: RefCell<HashMap<Rc<str>, KnownTitle>> = RefCell::default();
+}
+
+impl KnownTitle {
+    /// The one kept for `title`, worked out the first time.
+    fn of(title: &str) -> Self {
+        TITLES.with_borrow_mut(|titles| {
+            if let Some(known) = titles.get(title) {
+                return known.clone();
+            }
+            if titles.len() >= MOST_TITLES {
+                titles.clear();
+            }
+            let shared: Rc<str> = title.into();
+            let known = Self(Rc::clone(&shared), Rc::new(SortKey::new(title)));
+            titles.insert(shared, known.clone());
+            known
+        })
+    }
+}
+
 /// One group of the listing: its title, and its rank among the groups.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Group {
     /// What the group's header says.
-    pub title: String,
+    pub title: Rc<str>,
     rank: i64,
-    text: Option<SortKey>,
+    text: Option<Rc<SortKey>>,
 }
 
 impl Group {
     fn numbered(title: &str, rank: i64) -> Self {
         Self {
-            title: title.to_owned(),
+            title: KnownTitle::of(title).0,
             rank,
             text: None,
         }
@@ -249,10 +281,11 @@ impl Group {
     /// A group of `text`, ordered by it in natural order after the groups
     /// ranked below `rank`.
     fn texted(title: &str, rank: i64) -> Self {
+        let KnownTitle(title, key) = KnownTitle::of(title);
         Self {
-            title: title.to_owned(),
+            title,
             rank,
-            text: Some(SortKey::new(title)),
+            text: Some(key),
         }
     }
 
@@ -409,7 +442,7 @@ mod tests {
             )
         });
         assert_eq!(worked_out() - before, 2000, "once per item");
-        assert_eq!(group_in(by_type, &sorted[0], &clocks).title, "PDF File");
+        assert_eq!(group_in(by_type, &sorted[0], &clocks).title.as_ref(), "PDF File");
 
         let by_name = Grouping::of(GroupBy::Name, sort).expect("grouped");
         let _ = group_in(by_name, &items[0], &clocks);
@@ -432,7 +465,11 @@ mod tests {
         let now = glib::DateTime::new(&utc, 2026, 9, 30, 15, 0, 0.0).expect("a date");
         let clock = GroupClock::at(&now).expect("a clock");
         let by_name = SortBy::Column(SortColumn::Name);
-        let group = |name: &str| group_of(by_name, &FileItem::new(file_entry(name)), &clock).title;
+        let group = |name: &str| {
+            group_of(by_name, &FileItem::new(file_entry(name)), &clock)
+                .title
+                .to_string()
+        };
         assert_eq!(
             [group("apple"), group("Égal"), group("7 days"), group("_x")],
             ["A", "É", "0 – 9", "#"]
@@ -441,12 +478,12 @@ mod tests {
         let mut big = file_entry("big.iso");
         big.size = Some(2 * 1024 * 1024 * 1024);
         let big = group_of(SortBy::Column(SortColumn::Size), &FileItem::new(big), &clock);
-        assert_eq!(big.title, "Huge (1 – 4 GB)");
+        assert_eq!(big.title.as_ref(), "Huge (1 – 4 GB)");
 
         let by_date = SortBy::Column(SortColumn::Modified);
         let today = now.to_unix();
         let titles: Vec<String> = [today - 3600, today - DAY, today - 100 * DAY, today - 400 * DAY]
-            .map(|time| group_of(by_date, &modified_at(time), &clock).title)
+            .map(|time| group_of(by_date, &modified_at(time), &clock).title.to_string())
             .into();
         assert_eq!(titles, ["Today", "Yesterday", "Earlier this year", "2025"]);
         let older = group_of(by_date, &modified_at(today - 400 * DAY), &clock);
@@ -465,7 +502,7 @@ mod tests {
             let clock = GroupClock::at(&now).expect("calendar boundaries");
             let late = glib::DateTime::new(&zone, 2026, month, day, 23, 30, 0.0).expect("late today");
             let tomorrow = late.add_days(1).expect("tomorrow");
-            let group = |date: &glib::DateTime| clock.period(Some(date.to_unix())).title;
+            let group = |date: &glib::DateTime| clock.period(Some(date.to_unix())).title.to_string();
             assert_eq!(group(&late), "Today");
             assert_eq!(group(&tomorrow), "In the future");
         }

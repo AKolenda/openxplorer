@@ -28,16 +28,18 @@ use crate::folder_view::sorting::{SortKey, SortName};
 use crate::icons::{Art, Emblems};
 use crate::properties::FolderSizeState;
 
-/// A listed entry with what the views compute from it once, when its
-/// [`FileItem`] is created.
+/// A listed entry with what the views compute from it once: its sort key
+/// when its [`FileItem`] is created, the rest when first asked.
 #[derive(Debug)]
 struct PreparedEntry {
     name_sort_key: SortKey,
     type_sort_key: OnceCell<SortKey>,
-    lowercase_name: String,
-    /// The art with no icon chosen in File icons.
-    art: Art,
-    emblems: Emblems,
+    /// Worked out the first time a search or a group reads it.
+    lowercase_name: OnceCell<Box<str>>,
+    /// The art with no icon chosen in File icons, and the emblems over it,
+    /// worked out the first time the item is shown: a large folder shows
+    /// few of its items.
+    looks: OnceCell<(Art, Emblems)>,
     entry: Entry,
     /// Worked out the first time a search shows the item's folder.
     folder_path: OnceCell<FolderPath>,
@@ -76,6 +78,15 @@ impl AddressFacts {
     pub(crate) fn of(uri: &str) -> Self {
         #[cfg(test)]
         ADDRESS_READS.with(|reads| reads.set(reads.get() + 1));
+        if uri.starts_with("file:///") {
+            // An item of this computer is none of the others, which their
+            // schemes tell.
+            return Self {
+                smb_share_root: false,
+                read_only_by_path: LocationContext::default().is_snapshot_location(uri),
+                recent_row: false,
+            };
+        }
         Self {
             smb_share_root: is_smb_share_root(uri),
             // With no snapshot roots configured, only the path decides.
@@ -131,9 +142,8 @@ impl PreparedEntry {
         Self {
             name_sort_key: SortKey::new(&entry.name),
             type_sort_key: OnceCell::new(),
-            lowercase_name: entry.name.to_lowercase(),
-            art: Art::usual_for_entry(&entry),
-            emblems: Emblems::for_entry(&entry),
+            lowercase_name: OnceCell::new(),
+            looks: OnceCell::new(),
             entry,
             folder_path: OnceCell::new(),
             original_location: OnceCell::new(),
@@ -244,7 +254,10 @@ impl FileItem {
 
     /// Lower-cased name for the search filter.
     pub(crate) fn lowercase_name(&self) -> &str {
-        &self.prepared().lowercase_name
+        let prepared = self.prepared();
+        prepared
+            .lowercase_name
+            .get_or_init(|| prepared.entry.name.to_lowercase().into())
     }
 
     /// Whether GIO marks the item hidden, for the filter.
@@ -286,13 +299,21 @@ impl FileItem {
 
     /// The icon art for the item, as File icons now has it (LOOK-029).
     pub(crate) fn art(&self) -> Art {
+        crate::icons::file_icons::art_for(&self.entry().name, self.looks().0)
+    }
+
+    /// The art and the emblems, worked out once.
+    fn looks(&self) -> (Art, Emblems) {
         let prepared = self.prepared();
-        crate::icons::file_icons::art_for(&prepared.entry.name, prepared.art)
+        let entry = &prepared.entry;
+        *prepared
+            .looks
+            .get_or_init(|| (Art::usual_for_entry(entry), Emblems::for_entry(entry)))
     }
 
     /// The emblems over the item's icon: a link, a lock.
     pub(crate) fn emblems(&self) -> Emblems {
-        self.prepared().emblems
+        self.looks().1
     }
 
     /// The size of a file; `None` for folders and for files of unknown

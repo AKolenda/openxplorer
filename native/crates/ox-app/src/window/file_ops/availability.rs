@@ -35,6 +35,7 @@ use ox_core::location::{
 use ox_core::ops::JournalDirection;
 
 use crate::folder_view::item::FileItem;
+use crate::folder_view::model::AddressFactsOfAll;
 use crate::window::command_bar::RestoreTarget;
 use crate::window::window_action::WindowAction;
 use crate::window::BrowserWindow;
@@ -444,31 +445,26 @@ fn waits_for_running_jobs(command: FileCommand, clipboard: ClipboardKind, jobs: 
     }
 }
 
-/// The facts about `items`, the selected items (`canOperate` and
-/// `readonlyLocation` in app.js).
-pub(crate) fn selection_facts(items: &[FileItem], locations: &LocationContext) -> SelectionFacts {
-    // A row of Recent files that names its file is copied as that file,
-    // whether `GVfs` types it as a file or as a shortcut; its Cut,
-    // Duplicate, Rename and Delete are refused as `has_recent`.
-    // What each item's address says is worked out once per item
-    // (`AddressFacts`), so updating the commands for 100,000 selected items
-    // does not split and decode 100,000 addresses each time.
-    let has_inoperable = items.iter().any(|item| {
-        let entry = item.entry();
-        let stands_for_a_file = entry.meta.recent_target.is_some();
-        !stands_for_a_file && (!entry.can_operate || entry.is_virtual || item.address_facts().smb_share_root)
-    });
-    let has_snapshot_roots = !locations.snapshot_roots.is_empty();
-    let has_read_only = items.iter().any(|item| {
-        item.address_facts().read_only_by_path
-            || (has_snapshot_roots && locations.is_snapshot_location(&item.entry().uri))
-    });
-    let has_recent = items.iter().any(|item| item.address_facts().recent_row);
+/// The facts about `items`, the selected items, whose addresses say
+/// `addresses` (`canOperate` and `readonlyLocation` in app.js).
+pub(crate) fn selection_facts(
+    items: &[FileItem],
+    addresses: AddressFactsOfAll,
+    locations: &LocationContext,
+) -> SelectionFacts {
+    // What each item's address says is worked out once per item and once
+    // per selection, so updating the commands for 100,000 selected items
+    // does not read 100,000 addresses each time.
+    let in_snapshot_root = !locations.snapshot_roots.is_empty()
+        && items
+            .iter()
+            .any(|item| locations.is_snapshot_location(&item.entry().uri));
     SelectionFacts {
         count: items.len(),
-        has_inoperable,
-        has_read_only,
-        has_recent,
+        has_inoperable: addresses.has_inoperable,
+        has_read_only: addresses.has_read_only || in_snapshot_root,
+        // Its Cut, Duplicate, Rename and Delete are refused.
+        has_recent: addresses.has_recent,
     }
 }
 
@@ -525,7 +521,10 @@ impl BrowserWindow {
         let operations = self.imp().file_operations.borrow();
         let context = self.context();
         CommandFacts {
-            selection: selection_facts(&model.selected_items(), &locations),
+            selection: {
+                let items = model.selected_items();
+                selection_facts(&items, items.address_facts(), &locations)
+            },
             folder,
             is_busy: operations.is_busy(),
             clipboard: operations.clipboard,
@@ -749,7 +748,7 @@ mod tests {
         let locations = LocationContext::default();
         let before = address_reads();
         for _ in 0..4 {
-            let facts = selection_facts(&items, &locations);
+            let facts = selection_facts(&items, AddressFactsOfAll::of(&items), &locations);
             assert_eq!(facts.count, 500);
             assert!(!facts.has_inoperable && !facts.has_read_only && !facts.has_recent);
         }
@@ -769,7 +768,10 @@ mod tests {
             FileItem::new(entry)
         };
         let plain = LocationContext::default();
-        let facts = |uri: &str, locations: &LocationContext| selection_facts(&[item(uri)], locations);
+        let facts = |uri: &str, locations: &LocationContext| {
+            let items = [item(uri)];
+            selection_facts(&items, AddressFactsOfAll::of(&items), locations)
+        };
         assert!(facts("file:///srv/data/.snapshot/daily/a.txt", &plain).has_read_only);
         let inside_zip = ox_core::location::ArchiveLocation::root("file:///srv/a.zip")
             .member("inside.txt")

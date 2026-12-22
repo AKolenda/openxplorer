@@ -118,6 +118,11 @@ pub(crate) struct FolderSizes {
 }
 
 impl FolderSizes {
+    /// Whether no folder was measured.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.measured.is_empty()
+    }
+
     /// What is known about the folder at `uri`.
     pub(crate) fn get(&self, uri: &str) -> Option<&FolderSizeState> {
         self.measured.get(size_key(uri))

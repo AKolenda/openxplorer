@@ -18,30 +18,35 @@ use ox_core::entry::Entry;
 
 use crate::folder_view::item::FileItem;
 
-/// The new listing, looked up by URI. The store's items take their entries
-/// out of it; what nothing takes is new.
+/// The new listing. The store's items take their entries out of it; what
+/// nothing takes is new.
 struct NewListing {
     /// The listed entries in listing order; `None` once taken.
     entries: Vec<Option<Entry>>,
-    /// Where each URI is in `entries`.
-    positions: HashMap<String, usize>,
+    /// Where the entry of each item of the store is in `entries`.
+    places: Vec<Option<usize>>,
 }
 
 impl NewListing {
-    fn new(entries: Vec<Entry>) -> Self {
-        let positions = entries
+    /// `entries`, looked up by URI for each of `items`.
+    fn new(entries: Vec<Entry>, items: &[FileItem]) -> Self {
+        let positions: HashMap<&str, usize> = entries
             .iter()
             .enumerate()
-            .map(|(position, entry)| (entry.uri.clone(), position))
+            .map(|(position, entry)| (entry.uri.as_str(), position))
+            .collect();
+        let places = items
+            .iter()
+            .map(|item| positions.get(item.entry().uri.as_str()).copied())
             .collect();
         let entries = entries.into_iter().map(Some).collect();
-        Self { entries, positions }
+        Self { entries, places }
     }
 
-    /// Takes the entry for `uri` out of the listing, if it is listed.
-    fn take(&mut self, uri: &str) -> Option<Entry> {
-        let position = *self.positions.get(uri)?;
-        self.entries[position].take()
+    /// Takes the entry of the store's item at `index` out of the listing,
+    /// if it is listed.
+    fn take(&mut self, index: usize) -> Option<Entry> {
+        self.entries[self.places[index]?].take()
     }
 
     /// The entries nothing took, in listing order.
@@ -83,19 +88,22 @@ fn replace_run(store: &gio::ListStore, start: u32, replacements: &mut Vec<FileIt
 /// If `store` holds anything but [`FileItem`]s; tab stores are made with
 /// `gio::ListStore::new::<FileItem>()`.
 pub(crate) fn update_in_place(store: &gio::ListStore, entries: Vec<Entry>) {
-    let mut listing = NewListing::new(entries);
+    let items: Vec<FileItem> = store
+        .iter::<FileItem>()
+        .map(|item| item.expect("tab stores hold FileItems, and nothing changes this one now"))
+        .collect();
+    let mut listing = NewListing::new(entries, &items);
+    // Entries that say what their items already say.
+    let mut unchanged = Vec::new();
     // Walk from the end so removals never shift a position still to visit.
     // `gone_run` counts the gone items directly after `position`, and
     // `changed_run` holds the replacements of the changed items directly
     // after it, last first.
     let mut gone_run = 0;
     let mut changed_run = Vec::new();
-    for position in (0..store.n_items()).rev() {
-        let item = store
-            .item(position)
-            .and_downcast::<FileItem>()
-            .expect("tab stores hold FileItems");
-        let Some(entry) = listing.take(&item.entry().uri) else {
+    for (index, item) in items.iter().enumerate().rev() {
+        let position = u32::try_from(index).expect("a position of a list model");
+        let Some(entry) = listing.take(index) else {
             replace_run(store, position + 1, &mut changed_run);
             gone_run += 1;
             continue;
@@ -104,6 +112,7 @@ pub(crate) fn update_in_place(store: &gio::ListStore, entries: Vec<Entry>) {
         gone_run = 0;
         if entry == *item.entry() {
             replace_run(store, position + 1, &mut changed_run);
+            unchanged.push(entry);
         } else {
             changed_run.push(FileItem::new(entry));
         }
@@ -114,7 +123,15 @@ pub(crate) fn update_in_place(store: &gio::ListStore, entries: Vec<Entry>) {
     if !new_items.is_empty() {
         store.extend_from_slice(&new_items);
     }
+    if unchanged.len() > MANY_ENTRIES {
+        // Letting go of 100,000 entries takes tens of milliseconds, which
+        // no one waits for on another thread.
+        drop(gio::spawn_blocking(move || drop(unchanged)));
+    }
 }
+
+/// More entries than this are let go of on another thread.
+const MANY_ENTRIES: usize = 4096;
 
 #[cfg(test)]
 mod tests {
