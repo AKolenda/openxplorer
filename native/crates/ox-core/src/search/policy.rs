@@ -134,6 +134,9 @@ pub(crate) struct IndexScope {
     /// by its path below the root, had its marker: every item below it
     /// asks again, and on a network share each lookup is a round trip.
     markers: RefCell<HashMap<String, bool>>,
+    /// The folder of the item last looked at, and whether it is in a folder
+    /// left out by name: the items of one folder come one after another.
+    last_folder: RefCell<Option<(String, bool)>>,
 }
 
 impl IndexScope {
@@ -196,6 +199,7 @@ impl IndexScope {
             excluded: Vec::new(),
             cancellable: gio::Cancellable::new(),
             markers: RefCell::default(),
+            last_folder: RefCell::default(),
         };
         let Some(root_path) = local_path(root) else {
             return scope;
@@ -282,6 +286,36 @@ impl IndexScope {
     /// called `my-target-notes` or `node_modules-old` is still indexed, and
     /// a file never counts as the folder that holds it.
     fn is_in_named_folder(&self, uri: &str, is_dir: bool) -> bool {
+        let Some((folder, name)) = uri.rsplit_once('/').filter(|_| uri != self.root) else {
+            return false;
+        };
+        if self.is_folder_left_out(folder) {
+            return true;
+        }
+        if !is_dir {
+            return false;
+        }
+        let name = unquote_lossy(name);
+        SNAPSHOT_FOLDERS.contains(&name.as_str())
+            || DEPENDENCY_FOLDERS.iter().any(|(folder, _)| *folder == name) && self.is_named_folder(uri)
+    }
+
+    /// [`IndexScope::is_named_folder`] for the folder that holds the item
+    /// looked at, remembered for the items after it.
+    fn is_folder_left_out(&self, folder: &str) -> bool {
+        if let Some((last, is_left_out)) = &*self.last_folder.borrow() {
+            if last == folder {
+                return *is_left_out;
+            }
+        }
+        let is_left_out = self.is_named_folder(folder);
+        self.last_folder.replace(Some((folder.to_owned(), is_left_out)));
+        is_left_out
+    }
+
+    /// Whether the folder `uri`, or one between the root and it, is snapshot
+    /// history or holds build output and dependencies.
+    fn is_named_folder(&self, uri: &str) -> bool {
         let root_path = decoded_path(&self.root);
         let path = decoded_path(uri);
         let relative = path
@@ -291,12 +325,7 @@ impl IndexScope {
             .split('/')
             .filter(|component| !component.is_empty())
             .collect();
-        let compared = if is_dir {
-            components.len()
-        } else {
-            components.len().saturating_sub(1)
-        };
-        (0..compared).any(|index| {
+        (0..components.len()).any(|index| {
             let component = components[index];
             SNAPSHOT_FOLDERS.contains(&component)
                 || self.is_dependency_folder(&components[..index], component)

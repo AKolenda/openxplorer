@@ -9,9 +9,11 @@
 //! finishes with [`ScanOutcome::Complete`]. A cancelled, offline or partly
 //! failed scan keeps the earlier results.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 
-use rusqlite::{OptionalExtension, Transaction};
+use rusqlite::types::{ToSql, ValueRef};
+use rusqlite::{OptionalExtension, Statement, Transaction};
 
 use super::error::{check_cancelled, SearchError};
 use super::index::{begin_immediate, SearchIndex, MAX_ERROR_CHARS};
@@ -25,15 +27,38 @@ use crate::location::normalise;
 /// Longest stored name, in characters.
 const MAX_NAME_CHARS: usize = 4096;
 
-/// Inserts an entry, or updates the one a root already has for its URI.
-const UPSERT_ENTRY: &str = "
-    INSERT INTO entries(root, uri, parent, name, search_text, is_dir, hidden, size, modified, kind, type,
-                        generation, seen)
-    VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
-    ON CONFLICT(root, uri) DO UPDATE SET
-        parent=excluded.parent, name=excluded.name, search_text=excluded.search_text,
-        is_dir=excluded.is_dir, hidden=excluded.hidden, size=excluded.size, modified=excluded.modified,
-        kind=excluded.kind, type=excluded.type, generation=excluded.generation, seen=excluded.seen";
+/// Rows one statement stores, at most. The full-text index writes a segment
+/// of its own for each statement that changes `entries`, since the triggers
+/// make `SQLite` guard every one with a savepoint: storing rows one by one
+/// took about five times as long. At 13 values a row this stays below the 32,766
+/// that one statement may bind.
+const ROWS_PER_STATEMENT: usize = 2048;
+
+/// Ids one statement deletes, at most, so its text stays short of the
+/// million bytes `SQLite` accepts.
+const DELETIONS_PER_STATEMENT: usize = 10_000;
+
+/// Inserts `rows` entries, or updates those the root already has for their
+/// URIs.
+fn upsert_statement(rows: usize) -> String {
+    const COLUMNS: &str =
+        "root, uri, parent, name, search_text, is_dir, hidden, size, modified, kind, type, \
+        generation, seen";
+    const VALUES: &str = "(?,?,?,?,?,?,?,?,?,?,?,?,?)";
+    let values = vec![VALUES; rows].join(",");
+    format!(
+        "INSERT INTO entries({COLUMNS}) VALUES {values}
+         ON CONFLICT(root, uri) DO UPDATE SET
+            parent=excluded.parent, name=excluded.name, search_text=excluded.search_text,
+            is_dir=excluded.is_dir, hidden=excluded.hidden, size=excluded.size, modified=excluded.modified,
+            kind=excluded.kind, type=excluded.type, generation=excluded.generation, seen=excluded.seen"
+    )
+}
+
+/// What the cache holds for an item, to tell whether a scan changes it.
+const CACHED_ENTRY: &str = "
+    SELECT id, parent, name, search_text, is_dir, hidden, size, modified, kind, type
+    FROM entries WHERE root=?1 AND uri=?2";
 
 /// One item of a folder listing, as the index needs it.
 ///
@@ -111,11 +136,61 @@ pub(crate) enum ScanOutcome {
     },
 }
 
+/// A scan of one root that has begun.
+///
+/// An item the scan finds as it is cached already is not written again, so
+/// scanning an unchanged folder, as every start of the app does, writes
+/// next to nothing. Its row keeps the generation of the scan that stored
+/// it; the scan remembers it here, so that finishing does not prune it.
+#[derive(Debug)]
+pub(crate) struct RunningScan {
+    generation: ScanGeneration,
+    /// Whether the root had cached entries when the scan began. Without
+    /// any, no item is looked up before it is stored.
+    had_entries: bool,
+    /// The ids of the rows found unchanged.
+    unchanged: RefCell<Vec<i64>>,
+}
+
 /// One `entries` row, ready to store.
 struct StoredEntry<'a> {
     uri: String,
     parent: String,
     item: &'a ListedItem,
+}
+
+/// The text a scan or update matches words against, folded once per
+/// folder: the items of one folder come one after another.
+#[derive(Default)]
+struct FolderText {
+    parent: String,
+    /// The folded display path of `parent`, after a space.
+    folded: String,
+}
+
+impl FolderText {
+    /// `search_text` of the item `name` in `parent`: words can match folder
+    /// names in the path (SRCH-008). The path starts with a slash or a
+    /// backslash, which no character before it combines with, so folding
+    /// the two parts apart gives what folding them together does.
+    fn search_text(&mut self, name: &str, parent: &str) -> String {
+        if self.folded.is_empty() || self.parent != parent {
+            parent.clone_into(&mut self.parent);
+            self.folded = fold(&format!(" {}", display_path(parent)));
+        }
+        let mut text = fold(name);
+        text.push_str(&self.folded);
+        text
+    }
+}
+
+/// The values one row stores, apart from its root, generation and time.
+struct EntryColumns<'a> {
+    entry: &'a StoredEntry<'a>,
+    name: &'a str,
+    search_text: String,
+    size: Option<i64>,
+    modified: f64,
 }
 
 impl<'a> StoredEntry<'a> {
@@ -124,40 +199,95 @@ impl<'a> StoredEntry<'a> {
         Self { uri, parent, item }
     }
 
-    /// Inserts or updates the row for `root`.
-    fn upsert(
+    /// The values the row stores.
+    fn columns(&'a self, folder: &mut FolderText) -> EntryColumns<'a> {
+        let name = truncate_chars(&self.item.name, MAX_NAME_CHARS);
+        #[expect(clippy::cast_precision_loss, reason = "seconds since 1970 fit an f64 exactly")]
+        let modified = self.item.modified.unwrap_or_default() as f64;
+        EntryColumns {
+            entry: self,
+            name,
+            search_text: folder.search_text(name, &self.parent),
+            size: self.item.size.and_then(|size| i64::try_from(size).ok()),
+            modified,
+        }
+    }
+}
+
+impl EntryColumns<'_> {
+    /// The id of the row `root` has for the item when it holds exactly
+    /// these values already.
+    fn unchanged_row(&self, cached: &mut Statement<'_>, root: &str) -> rusqlite::Result<Option<i64>> {
+        let mut rows = cached.query((root, &self.entry.uri))?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let item = self.entry.item;
+        let holds = |column: usize, text: &str| -> rusqlite::Result<bool> {
+            Ok(row.get_ref(column)? == ValueRef::Text(text.as_bytes()))
+        };
+        let is_unchanged = holds(1, &self.entry.parent)?
+            && holds(2, self.name)?
+            && holds(3, &self.search_text)?
+            && row.get::<_, bool>(4)? == item.is_dir
+            && row.get::<_, bool>(5)? == item.is_hidden
+            && row.get::<_, Option<i64>>(6)? == self.size
+            && row.get::<_, f64>(7)?.to_bits() == self.modified.to_bits()
+            && holds(8, item.kind.as_str())?
+            && holds(9, &item.type_label)?;
+        is_unchanged.then(|| row.get(0)).transpose()
+    }
+
+    /// Binds the row's values for `root` to `upsert`, which takes them from
+    /// parameter `first` on, and returns the parameter after them.
+    fn bind(
         &self,
-        transaction: &Transaction<'_>,
+        upsert: &mut Statement<'_>,
+        first: usize,
         root: &str,
         generation: &str,
         seen: f64,
-    ) -> rusqlite::Result<()> {
-        let name = truncate_chars(&self.item.name, MAX_NAME_CHARS);
-        // Words can match folder names in the path (SRCH-008).
-        let search_text = fold(&format!("{name} {}", display_path(&self.parent)));
-        let size = self.item.size.and_then(|size| i64::try_from(size).ok());
-        #[expect(clippy::cast_precision_loss, reason = "seconds since 1970 fit an f64 exactly")]
-        let modified = self.item.modified.unwrap_or_default() as f64;
-        transaction.execute(
-            UPSERT_ENTRY,
-            rusqlite::params![
-                root,
-                self.uri,
-                self.parent,
-                name,
-                search_text,
-                self.item.is_dir,
-                self.item.is_hidden,
-                size,
-                modified,
-                self.item.kind.as_str(),
-                self.item.type_label,
-                generation,
-                seen,
-            ],
-        )?;
-        Ok(())
+    ) -> rusqlite::Result<usize> {
+        let item = self.entry.item;
+        let values: [&dyn ToSql; 13] = [
+            &root,
+            &self.entry.uri,
+            &self.entry.parent,
+            &self.name,
+            &self.search_text,
+            &item.is_dir,
+            &item.is_hidden,
+            &self.size,
+            &self.modified,
+            &item.kind.as_str(),
+            &item.type_label,
+            &generation,
+            &seen,
+        ];
+        for (offset, value) in values.into_iter().enumerate() {
+            upsert.raw_bind_parameter(first + offset, value)?;
+        }
+        Ok(first + values.len())
     }
+}
+
+/// Inserts or updates `rows` for `root`, as many to a statement as fit.
+fn upsert_rows(
+    transaction: &Transaction<'_>,
+    root: &str,
+    generation: &ScanGeneration,
+    rows: &[EntryColumns<'_>],
+) -> rusqlite::Result<()> {
+    let seen = unix_now();
+    for rows in rows.chunks(ROWS_PER_STATEMENT) {
+        let mut upsert = transaction.prepare(&upsert_statement(rows.len()))?;
+        let mut parameter = 1;
+        for row in rows {
+            parameter = row.bind(&mut upsert, parameter, root, generation.as_str(), seen)?;
+        }
+        upsert.raw_execute()?;
+    }
+    Ok(())
 }
 
 impl SearchIndex {
@@ -167,9 +297,14 @@ impl SearchIndex {
     ///
     /// [`SearchError::NotEnabled`] when `root` is not an enabled root, and
     /// database errors.
-    pub(crate) fn begin_scan(&self, root: &str) -> Result<ScanGeneration, SearchError> {
+    pub(crate) fn begin_scan(&self, root: &str) -> Result<RunningScan, SearchError> {
         let generation = ScanGeneration::new();
         let connection = self.connect()?;
+        let had_entries: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM entries WHERE root=?1)",
+            [root],
+            |row| row.get(0),
+        )?;
         let changed = connection.execute(
             "UPDATE roots SET generation=?1, status=?2, scanned=0, error='' WHERE uri=?3 AND enabled=1",
             (generation.as_str(), RootStatus::Indexing.as_str(), root),
@@ -177,12 +312,17 @@ impl SearchIndex {
         if changed != 1 {
             return Err(SearchError::NotEnabled);
         }
-        Ok(generation)
+        Ok(RunningScan {
+            generation,
+            had_entries,
+            unchanged: RefCell::default(),
+        })
     }
 
-    /// Stores a batch the scan with `generation` read below `root`, and
-    /// returns how many entries were stored: none once a newer scan
-    /// started or the root was disabled (`put_batch` in Python).
+    /// Stores a batch `scan` read below `root`, and returns how many
+    /// entries the cache now holds of it: none once a newer scan started or
+    /// the root was disabled (`put_batch` in Python). An entry cached as it
+    /// was read is left as it is.
     ///
     /// # Errors
     ///
@@ -191,9 +331,10 @@ impl SearchIndex {
     pub(crate) fn store_scanned(
         &self,
         root: &str,
-        generation: &ScanGeneration,
+        scan: &RunningScan,
         items: &[ListedItem],
     ) -> Result<usize, SearchError> {
+        let generation = &scan.generation;
         let entries = entries_below(root, items)?;
         let mut connection = self.connect()?;
         let transaction = begin_immediate(&mut connection)?;
@@ -202,17 +343,30 @@ impl SearchIndex {
         if current_generation(&transaction, root)?.as_deref() != Some(generation.as_str()) {
             return Ok(0);
         }
-        let seen = unix_now();
+        let mut folder = FolderText::default();
+        let mut unchanged = Vec::new();
+        let mut changed = Vec::new();
+        let mut cached = transaction.prepare(CACHED_ENTRY)?;
         for entry in &entries {
-            entry.upsert(&transaction, root, generation.as_str(), seen)?;
+            let columns = entry.columns(&mut folder);
+            if scan.had_entries {
+                if let Some(id) = columns.unchanged_row(&mut cached, root)? {
+                    unchanged.push(id);
+                    continue;
+                }
+            }
+            changed.push(columns);
         }
+        drop(cached);
+        upsert_rows(&transaction, root, generation, &changed)?;
         let stored = i64::try_from(entries.len()).unwrap_or(i64::MAX);
         transaction.execute("UPDATE roots SET scanned=scanned+?1 WHERE uri=?2", (stored, root))?;
         transaction.commit()?;
+        scan.unchanged.borrow_mut().append(&mut unchanged);
         Ok(entries.len())
     }
 
-    /// Ends the scan with `generation`. A superseded scan changes nothing.
+    /// Ends `scan` of `root`. A superseded scan changes nothing.
     ///
     /// # Errors
     ///
@@ -220,9 +374,10 @@ impl SearchIndex {
     pub(crate) fn finish_scan(
         &self,
         root: &str,
-        generation: &ScanGeneration,
+        scan: &RunningScan,
         outcome: &ScanOutcome,
     ) -> Result<(), SearchError> {
+        let generation = &scan.generation;
         let mut connection = self.connect()?;
         let transaction = begin_immediate(&mut connection)?;
         if current_generation(&transaction, root)?.as_deref() != Some(generation.as_str()) {
@@ -232,10 +387,7 @@ impl SearchIndex {
             // Safety rule "only a complete scan prunes" (SRCH-024): what
             // this scan did not see is gone only when it read everything.
             ScanOutcome::Complete => {
-                transaction.execute(
-                    "DELETE FROM entries WHERE root=?1 AND generation<>?2",
-                    (root, generation.as_str()),
-                )?;
+                prune_unseen(&transaction, root, scan)?;
                 transaction.execute(
                     "UPDATE roots SET updated=?1, status=?2, error='' WHERE uri=?3",
                     (unix_now(), RootStatus::Ready.as_str(), root),
@@ -303,18 +455,29 @@ impl SearchIndex {
         }
         let root = root.uri.as_str();
         let cached = cached_children(&transaction, root, folder)?;
-        for (uri, was_folder) in &cached {
-            let still_a_folder = children.get(uri).is_some_and(|item| item.is_dir);
-            if !children.contains_key(uri) || (*was_folder && !still_a_folder) {
-                delete_subtree(&transaction, root, uri)?;
+        let gone = cached.iter().filter(|(uri, was_folder)| {
+            let still_a_folder = children.get(*uri).is_some_and(|item| item.is_dir);
+            !children.contains_key(*uri) || (**was_folder && !still_a_folder)
+        });
+        delete_subtrees(&transaction, root, gone.map(|(uri, _)| uri.as_str()))?;
+        let entries: Vec<StoredEntry<'_>> = children
+            .iter()
+            .map(|(uri, item)| StoredEntry::new(uri.clone(), folder.to_owned(), item))
+            .collect();
+        let mut folder_text = FolderText::default();
+        let mut changed = Vec::new();
+        let mut statement = transaction.prepare(CACHED_ENTRY)?;
+        for entry in &entries {
+            let columns = entry.columns(&mut folder_text);
+            // An unchanged item is not written again, as in a scan.
+            let may_be_unchanged = cached.contains_key(&entry.uri);
+            if !may_be_unchanged || columns.unchanged_row(&mut statement, root)?.is_none() {
+                changed.push(columns);
             }
         }
-        let seen = unix_now();
-        for (uri, item) in &children {
-            let entry = StoredEntry::new(uri.clone(), folder.to_owned(), item);
-            entry.upsert(&transaction, root, generation.as_str(), seen)?;
-        }
-        transaction.execute("UPDATE roots SET last_event=?1 WHERE uri=?2", (seen, root))?;
+        drop(statement);
+        upsert_rows(&transaction, root, generation, &changed)?;
+        transaction.execute("UPDATE roots SET last_event=?1 WHERE uri=?2", (unix_now(), root))?;
         check_cancelled(cancellable)?;
         transaction.commit()?;
         let new_folders = children
@@ -391,6 +554,36 @@ fn current_generation(transaction: &Transaction<'_>, root: &str) -> rusqlite::Re
         .optional()
 }
 
+/// Deletes the entries of `root` that `scan` did not see: those of an
+/// earlier generation it did not find unchanged.
+fn prune_unseen(transaction: &Transaction<'_>, root: &str, scan: &RunningScan) -> rusqlite::Result<()> {
+    let mut unchanged = scan.unchanged.borrow_mut();
+    unchanged.sort_unstable();
+    let mut statement = transaction.prepare("SELECT id FROM entries WHERE root=?1 AND generation<>?2")?;
+    let earlier = statement.query_map((root, scan.generation.as_str()), |row| row.get::<_, i64>(0))?;
+    let mut unseen = Vec::new();
+    for id in earlier {
+        let id = id?;
+        if unchanged.binary_search(&id).is_err() {
+            unseen.push(id);
+        }
+    }
+    delete_rows(transaction, &unseen)
+}
+
+/// Deletes the entries with these `ids`, as few statements as fit: each
+/// one costs a savepoint, as [`ROWS_PER_STATEMENT`] says.
+fn delete_rows(transaction: &Transaction<'_>, ids: &[i64]) -> rusqlite::Result<()> {
+    for ids in ids.chunks(DELETIONS_PER_STATEMENT) {
+        let ids: Vec<String> = ids.iter().map(i64::to_string).collect();
+        transaction.execute(
+            &format!("DELETE FROM entries WHERE id IN ({})", ids.join(",")),
+            (),
+        )?;
+    }
+    Ok(())
+}
+
 /// The cached children of `folder`, with whether each was a folder.
 fn cached_children(
     transaction: &Transaction<'_>,
@@ -402,20 +595,29 @@ fn cached_children(
     children.collect()
 }
 
-/// Deletes the cached entry `uri` and everything cached below it.
-fn delete_subtree(transaction: &Transaction<'_>, root: &str, uri: &str) -> rusqlite::Result<()> {
-    let prefix = folder_prefix(uri);
+/// Deletes the cached entries `uris` and everything cached below them.
+fn delete_subtrees<'a>(
+    transaction: &Transaction<'_>,
+    root: &str,
+    uris: impl Iterator<Item = &'a str>,
+) -> rusqlite::Result<()> {
     // '/' is followed by '0' in SQLite's binary text order. This half-open
     // range therefore contains exactly the descendants, including encoded
     // and Unicode names, while using the existing (root, uri) index. A
     // substr predicate scanned the whole root for every removed child.
-    let end = format!("{}0", uri.trim_end_matches('/'));
-    transaction.execute("DELETE FROM entries WHERE root=?1 AND uri=?2", (root, uri))?;
-    transaction.execute(
-        "DELETE FROM entries WHERE root=?1 AND uri>=?2 AND uri<?3",
-        (root, &prefix, &end),
+    let mut find = transaction.prepare(
+        "SELECT id FROM entries WHERE root=?1 AND uri=?2
+         UNION ALL SELECT id FROM entries WHERE root=?1 AND uri>=?3 AND uri<?4",
     )?;
-    Ok(())
+    let mut ids = Vec::new();
+    for uri in uris {
+        let end = format!("{}0", uri.trim_end_matches('/'));
+        let found = find.query_map((root, uri, folder_prefix(uri), end), |row| row.get(0))?;
+        for id in found {
+            ids.push(id?);
+        }
+    }
+    delete_rows(transaction, &ids)
 }
 
 #[cfg(test)]
@@ -450,7 +652,7 @@ mod tests {
             .unwrap();
         let transaction = begin_immediate(&mut connection).unwrap();
 
-        delete_subtree(&transaction, SHARE, &items[0].uri).unwrap();
+        delete_subtrees(&transaction, SHARE, std::iter::once(items[0].uri.as_str())).unwrap();
 
         let used = steps.load(Ordering::Relaxed);
         assert!(used < 10_000, "deleting one cached file took {used} SQLite steps");

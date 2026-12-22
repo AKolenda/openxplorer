@@ -13,14 +13,19 @@
 //! ox-bench copy <destination-folder> <source>...
 //! ox-bench list <folder>
 //! ox-bench search-live <folder> <text>
+//! ox-bench search-contents <folder> <text>
 //! ox-bench index <cache-folder> <folder>
+//! ox-bench rescan <cache-folder> <folder>
 //! ox-bench search-index <cache-folder> <folder> <text>
 //! ox-bench extract <archive> <destination-folder>
 //! ox-bench pack <folder> <archive.zip|archive.7z>
 //! ox-bench zstd <input> <output>
 //! ```
 //!
-//! `index`, `pack` and `zstd` make fixtures; their times are not results.
+//! The two live searches also print `first_ms`, when the first matches were
+//! handed over. `rescan` scans a folder `index` cached before again, as the
+//! app does at every start. `index`, `pack` and `zstd` make fixtures; their
+//! times are not results of `bench.py`.
 //! Paths are local paths; `copy` and `list` also take the `smb://` address
 //! of a mounted share. Point every one of them at disposable folders:
 //! `copy` and `extract` write into their destination.
@@ -43,7 +48,8 @@ use ox_core::integration::ChooserListing;
 use ox_core::location::file_uri;
 use ox_core::search::{
     walk_search, Caching, FacetMatcher, GioFolderReader, HiddenItems, IndexService, IndexSettings,
-    LiveSearch, NamePattern, RootStatus, SearchIn, SearchIndex, SearchQuery, DEFAULT_RESULT_LIMIT,
+    LiveSearch, NamePattern, RootStatus, ScanGeneration, SearchIn, SearchIndex, SearchQuery,
+    DEFAULT_RESULT_LIMIT,
 };
 use ox_core::transfer::{Cancellation, ConflictPolicy, Node, NodeFactory, Operation, TransferEngine};
 
@@ -57,16 +63,33 @@ const TICK_PAUSE: Duration = Duration::from_millis(20);
 struct Measured {
     elapsed: Duration,
     items: usize,
+    /// When a search handed its first matches over.
+    first: Option<Duration>,
+}
+
+impl Measured {
+    /// An operation on `items` items that hands nothing over early.
+    fn new(elapsed: Duration, items: usize) -> Self {
+        Self {
+            elapsed,
+            items,
+            first: None,
+        }
+    }
 }
 
 fn main() -> ExitCode {
     let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
     match run(&arguments) {
         Ok(measured) => {
-            let line = serde_json::json!({
-                "ms": measured.elapsed.as_secs_f64() * 1000.0,
+            let milliseconds = |time: Duration| time.as_secs_f64() * 1000.0;
+            let mut line = serde_json::json!({
+                "ms": milliseconds(measured.elapsed),
                 "items": measured.items,
             });
+            if let Some(first) = measured.first {
+                line["first_ms"] = milliseconds(first).into();
+            }
             println!("{line}");
             ExitCode::SUCCESS
         }
@@ -87,8 +110,12 @@ fn run(arguments: &[OsString]) -> Result<Measured, String> {
     match (command, rest.as_slice()) {
         ("copy", [destination, sources @ ..]) if !sources.is_empty() => copy(destination, sources),
         ("list", [folder]) => list(folder),
-        ("search-live", [folder, text]) => search_live(folder, &text_of(text)?),
+        ("search-live", [folder, text]) => search_live(folder, &text_of(text)?, SearchIn::Names),
+        ("search-contents", [folder, text]) => {
+            search_live(folder, &text_of(text)?, SearchIn::NamesAndContents)
+        }
         ("index", [cache, folder]) => index(cache, folder),
+        ("rescan", [cache, folder]) => rescan(cache, folder),
         ("search-index", [cache, folder, text]) => search_index(cache, folder, &text_of(text)?),
         ("extract", [archive, destination]) => extract(archive, destination),
         ("pack", [folder, archive]) => pack(folder, archive),
@@ -98,7 +125,8 @@ fn run(arguments: &[OsString]) -> Result<Measured, String> {
 }
 
 fn usage() -> String {
-    "usage: ox-bench copy|list|search-live|index|search-index|extract|pack|zstd ARGUMENTS (see its documentation)"
+    "usage: ox-bench copy|list|search-live|search-contents|index|rescan|search-index|extract|pack|zstd \
+     ARGUMENTS (see its documentation)"
         .to_owned()
 }
 
@@ -149,10 +177,7 @@ fn copy(destination: &Path, sources: &[PathBuf]) -> Result<Measured, String> {
             result.errors
         ));
     }
-    Ok(Measured {
-        elapsed,
-        items: result.done.len(),
-    })
+    Ok(Measured::new(elapsed, result.done.len()))
 }
 
 /// Lists `folder` as opening it does.
@@ -163,21 +188,19 @@ fn list(folder: &Path) -> Result<Measured, String> {
     glib::MainContext::default()
         .block_on(enumerate_folder(&uri, |rows| items += rows.len()))
         .map_err(|error| error.to_string())?;
-    Ok(Measured {
-        elapsed: started.elapsed(),
-        items,
-    })
+    Ok(Measured::new(started.elapsed(), items))
 }
 
 /// Searches the tree of `folder` for `text` without the cache, as typing
-/// into the search box of a folder that is not cached does.
-fn search_live(folder: &Path, text: &str) -> Result<Measured, String> {
+/// into the search box of a folder that is not cached does: by name, or by
+/// the text of its files too.
+fn search_live(folder: &Path, text: &str, search_in: SearchIn) -> Result<Measured, String> {
     let search = LiveSearch {
         folder: uri_of(folder)?,
         pattern: NamePattern::new(text),
         hidden_items: HiddenItems::Skip,
         limit: DEFAULT_RESULT_LIMIT,
-        search_in: SearchIn::Names,
+        search_in,
         filter: FacetMatcher::default(),
         chooser: ChooserListing::default(),
         subfolders: true,
@@ -186,50 +209,88 @@ fn search_live(folder: &Path, text: &str) -> Result<Measured, String> {
         newest_folders_first: false,
     };
     let mut found = 0;
+    let mut first = None;
     let started = Instant::now();
     walk_search(&search, &gio::Cancellable::new(), &mut |batch| {
+        first.get_or_insert_with(|| started.elapsed());
         found += batch.len();
     })
     .map_err(|error| error.to_string())?;
     Ok(Measured {
         elapsed: started.elapsed(),
         items: found,
+        first,
     })
 }
 
 /// Caches `folder` in a search cache in `cache`, as "Cache this folder
 /// for search" does, and waits until its first scan is ready.
 fn index(cache: &Path, folder: &Path) -> Result<Measured, String> {
+    let started = Instant::now();
+    let service = index_service(cache)?;
+    service
+        .configure(&uri_of(folder)?, Caching::Enabled, "", HiddenItems::Skip)
+        .map_err(|error| error.to_string())?;
+    let measured = wait_for_scan(&service, folder, None, started);
+    service.shut_down();
+    measured
+}
+
+/// Scans `folder`, cached in `cache` by `index`, again, as the app does for
+/// every cached folder when it starts.
+fn rescan(cache: &Path, folder: &Path) -> Result<Measured, String> {
     let root = uri_of(folder)?;
     let started = Instant::now();
+    let service = index_service(cache)?;
+    let roots = service.index().roots().map_err(|error| error.to_string())?;
+    let before = roots.into_iter().find(|candidate| candidate.uri == root);
+    let generation = before
+        .and_then(|before| before.generation)
+        .ok_or_else(|| format!("{} is not cached", folder.display()))?;
+    let measured = wait_for_scan(&service, folder, Some(&generation), started);
+    service.shut_down();
+    measured
+}
+
+/// The index service of the search cache in `cache`.
+fn index_service(cache: &Path) -> Result<IndexService, String> {
     let index = SearchIndex::open(cache).map_err(|error| error.to_string())?;
-    let service = IndexService::start(index, GioFolderReader, || {}).map_err(|error| error.to_string())?;
-    service
-        .configure(&root, Caching::Enabled, "", HiddenItems::Skip)
-        .map_err(|error| error.to_string())?;
+    IndexService::start(index, GioFolderReader, || {}).map_err(|error| error.to_string())
+}
+
+/// Ticks `service` until a scan of `folder` other than `before` is ready,
+/// and measures from `started` until then.
+fn wait_for_scan(
+    service: &IndexService,
+    folder: &Path,
+    before: Option<&ScanGeneration>,
+    started: Instant,
+) -> Result<Measured, String> {
+    let root = uri_of(folder)?;
     let settings = IndexSettings::default();
-    let outcome = loop {
+    let entries = loop {
         service.tick(&settings).map_err(|error| error.to_string())?;
         let roots = service.index().roots().map_err(|error| error.to_string())?;
-        match roots.iter().find(|candidate| candidate.uri == root) {
-            Some(state) if state.status == RootStatus::Ready => break Ok(state.entry_count),
+        let scanned = roots
+            .iter()
+            .find(|candidate| candidate.uri == root && candidate.generation.as_ref() != before);
+        match scanned {
+            Some(state) if state.status == RootStatus::Ready => break state.entry_count,
             Some(state) if matches!(state.status, RootStatus::Incomplete | RootStatus::Interrupted) => {
-                break Err(format!(
+                return Err(format!(
                     "the scan stopped: {}",
                     state.error.clone().unwrap_or_default()
                 ));
             }
-            _ if started.elapsed() > INDEX_PATIENCE => break Err("the scan did not finish".to_owned()),
+            _ if started.elapsed() > INDEX_PATIENCE => return Err("the scan did not finish".to_owned()),
             _ => thread::sleep(TICK_PAUSE),
         }
     };
     let elapsed = started.elapsed();
-    service.shut_down();
-    let entries = outcome?;
-    Ok(Measured {
+    Ok(Measured::new(
         elapsed,
-        items: usize::try_from(entries).unwrap_or(usize::MAX),
-    })
+        usize::try_from(entries).unwrap_or(usize::MAX),
+    ))
 }
 
 /// Searches the cached tree of `folder` in the cache in `cache` for
@@ -242,10 +303,7 @@ fn search_index(cache: &Path, folder: &Path, text: &str) -> Result<Measured, Str
     };
     let started = Instant::now();
     let results = index.search(&query, None).map_err(|error| error.to_string())?;
-    Ok(Measured {
-        elapsed: started.elapsed(),
-        items: results.hits.len(),
-    })
+    Ok(Measured::new(started.elapsed(), results.hits.len()))
 }
 
 /// Extracts `archive` into a new folder in `destination`, as Extract all
@@ -265,10 +323,7 @@ fn extract(archive: &Path, destination: &Path) -> Result<Measured, String> {
     let extracted = extractor
         .extract(&request, &Cancellation::new())
         .map_err(|error| error.to_string())?;
-    Ok(Measured {
-        elapsed: started.elapsed(),
-        items: extracted.summary.file_count,
-    })
+    Ok(Measured::new(started.elapsed(), extracted.summary.file_count))
 }
 
 /// Compresses `folder` into `archive` with the app's Compress to, whose
@@ -288,10 +343,7 @@ fn pack(folder: &Path, archive: &Path) -> Result<Measured, String> {
     ZipCompressor::new()
         .compress(&request, &Cancellation::new())
         .map_err(|error| error.to_string())?;
-    Ok(Measured {
-        elapsed: started.elapsed(),
-        items: 1,
-    })
+    Ok(Measured::new(started.elapsed(), 1))
 }
 
 /// Compresses `input` into the Zstandard file `output`, for a `.tar.zst`
@@ -309,8 +361,5 @@ fn zstd(input: &Path, output: &Path) -> Result<Measured, String> {
     target
         .flush()
         .map_err(|error| format!("{}: {error}", output.display()))?;
-    Ok(Measured {
-        elapsed: started.elapsed(),
-        items: 1,
-    })
+    Ok(Measured::new(started.elapsed(), 1))
 }
