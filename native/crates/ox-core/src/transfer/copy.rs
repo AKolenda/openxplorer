@@ -101,6 +101,8 @@ pub(crate) struct Copier<'a> {
     /// How many small files of a folder are copied at once; 1 copies
     /// one file at a time.
     workers: Workers,
+    /// The workers, when small files may be copied at once.
+    pool: Option<FilePool>,
     /// Records the item's file and its checkpoints, when the run keeps a
     /// transfer journal.
     journal: Option<&'a TransferJournal>,
@@ -134,6 +136,7 @@ impl<'a> Copier<'a> {
             entry_path: Vec::new(),
             stopped: false,
             workers: Workers::Fixed(1),
+            pool: None,
             journal: None,
             resume: None,
         }
@@ -143,6 +146,7 @@ impl<'a> Copier<'a> {
     /// ([`super::parallel::copy_workers`]).
     pub(crate) fn parallel(mut self, workers: Workers) -> Self {
         self.workers = workers;
+        self.pool = (workers.maximum() > 1).then(|| FilePool::new(self.cancel, self.copying));
         self
     }
 
@@ -366,7 +370,9 @@ impl<'a> Copier<'a> {
                 }
             }
         }
-        let parallel = entries.iter().filter(|entry| small(entry)).count() >= MIN_SMALL_FILES;
+        let small_files = entries.iter().filter(|entry| small(entry)).count();
+        let started = self.workers != Workers::Smb && self.pool.as_ref().is_some_and(FilePool::has_started);
+        let parallel = small_files >= if started { 2 } else { MIN_SMALL_FILES };
         let mut entries = entries.into_iter();
         // Borrow runs directly from the listing. Only the jobs in the
         // bounded worker queue need storage of their own.
@@ -394,43 +400,62 @@ impl<'a> Copier<'a> {
         target: &dyn Node,
         depth: usize,
     ) -> Result<(), TransferError> {
-        let (cancel, copying) = (self.cancel, self.copying);
-        let workers = self.workers.maximum().min(run.len());
-        FilePool::run(workers, self.workers == Workers::Smb, cancel, copying, |pool| {
-            let mut failed = Vec::new();
-            for (index, entry) in run.enumerate() {
-                let child = entry.node;
-                self.cancel.wait_while_paused();
-                self.check_item(child.as_ref(), depth)?;
-                self.make_room(pool, &mut failed, target, depth)?;
-                let mut made = None;
-                match self.place(child.as_ref(), NodeKind::File, target, &mut made) {
-                    Ok(Some(child_target)) => pool.submit(FileJob {
-                        index,
-                        source: child,
-                        target: child_target,
-                    }),
-                    Ok(None) => {}
-                    Err(error) => {
-                        let error = self.name.apply(error);
-                        // A safety stop (XFER-020) or the user's
-                        // cancellation stops the item with its own error,
-                        // as `check_item` does.
-                        if self.stopped || self.cancel.is_cancelled() {
-                            return Err(error);
-                        }
-                        // The files before it are asked about first, as
-                        // when copied one at a time.
-                        self.settle(pool, &mut failed, target, depth)?;
-                        self.entry_path.push(child.display_name());
-                        let asked = self.ask_again(child, target, depth, error, made);
-                        self.entry_path.pop();
-                        asked?;
+        // Nested in a run only when a file became a folder meanwhile.
+        let Some(mut pool) = self.pool.take() else {
+            for entry in run {
+                self.copy_one(entry.node, target, depth)?;
+            }
+            return Ok(());
+        };
+        pool.start_run(self.workers, run.len());
+        let copied = self.hand_out_files(&mut pool, run, target, depth);
+        // Whatever happened, nothing writes into staging any more.
+        pool.end_run();
+        self.pool = Some(pool);
+        copied
+    }
+
+    /// Hands every file of `run` to `pool` and takes in what became of it.
+    fn hand_out_files(
+        &mut self,
+        pool: &mut FilePool,
+        run: impl Iterator<Item = ListedChild>,
+        target: &dyn Node,
+        depth: usize,
+    ) -> Result<(), TransferError> {
+        let mut failed = Vec::new();
+        for (index, entry) in run.enumerate() {
+            let child = entry.node;
+            self.cancel.wait_while_paused();
+            self.check_item(child.as_ref(), depth)?;
+            self.make_room(pool, &mut failed, target, depth)?;
+            let mut made = None;
+            match self.place(child.as_ref(), NodeKind::File, target, &mut made) {
+                Ok(Some(child_target)) => pool.submit(FileJob {
+                    index,
+                    source: child,
+                    target: child_target,
+                }),
+                Ok(None) => {}
+                Err(error) => {
+                    let error = self.name.apply(error);
+                    // A safety stop (XFER-020) or the user's
+                    // cancellation stops the item with its own error,
+                    // as `check_item` does.
+                    if self.stopped || self.cancel.is_cancelled() {
+                        return Err(error);
                     }
+                    // The files before it are asked about first, as
+                    // when copied one at a time.
+                    self.settle(pool, &mut failed, target, depth)?;
+                    self.entry_path.push(child.display_name());
+                    let asked = self.ask_again(child, target, depth, error, made);
+                    self.entry_path.pop();
+                    asked?;
                 }
             }
-            self.settle(pool, &mut failed, target, depth)
-        })
+        }
+        self.settle(pool, &mut failed, target, depth)
     }
 
     /// Takes in the files workers finished, until the pool has room
@@ -439,7 +464,7 @@ impl<'a> Copier<'a> {
     /// more.
     fn make_room(
         &mut self,
-        pool: &mut FilePool<'_>,
+        pool: &mut FilePool,
         failed: &mut Vec<Finished>,
         target: &dyn Node,
         depth: usize,
@@ -454,7 +479,7 @@ impl<'a> Copier<'a> {
             if pool.has_room() {
                 return Ok(());
             }
-            if let Some(finished) = pool.wait_finished()? {
+            if let Some(finished) = pool.wait_finished() {
                 self.finish_small_file(finished, failed);
             }
         }
@@ -504,12 +529,12 @@ impl<'a> Copier<'a> {
     /// was no longer a regular file one at a time, as what it is now.
     fn settle(
         &mut self,
-        pool: &mut FilePool<'_>,
+        pool: &mut FilePool,
         failed: &mut Vec<Finished>,
         target: &dyn Node,
         depth: usize,
     ) -> Result<(), TransferError> {
-        while let Some(finished) = pool.wait_finished()? {
+        while let Some(finished) = pool.wait_finished() {
             self.finish_small_file(finished, failed);
         }
         failed.sort_by_key(|finished| finished.job.index);

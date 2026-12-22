@@ -68,6 +68,7 @@ mod gio_reader;
 mod iso;
 mod member_names;
 mod password;
+mod pool;
 mod preview;
 mod progress;
 mod rar;

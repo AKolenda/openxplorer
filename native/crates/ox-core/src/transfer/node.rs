@@ -180,6 +180,14 @@ pub trait Node: Send + Sync {
             .collect())
     }
 
+    /// The path of a real local item, whose tree is walked by path before
+    /// it is copied, moved or deleted: the listing of a local folder is as
+    /// fresh as asking about each item in it. `None`, the default, has the
+    /// tree walked node by node.
+    fn walks_by_path(&self) -> Option<PathBuf> {
+        None
+    }
+
     /// Creates this folder. Exclusive: it never reuses an existing item.
     ///
     /// # Errors
@@ -500,6 +508,11 @@ pub trait Node: Send + Sync {
     /// nothing.
     fn filesystem(&self, _cancel: Option<&Cancellation>) -> Option<FilesystemInfo> {
         None
+    }
+
+    /// The id of [`Self::filesystem`], for a caller that needs no more.
+    fn filesystem_id(&self, cancel: Option<&Cancellation>) -> Option<String> {
+        self.filesystem(cancel).and_then(|info| info.id)
     }
 
     /// Writes out to its drive what the file system holding this item

@@ -92,6 +92,8 @@ futures-channel = "0.3"
 futures-util = { version = "0.3", default-features = false }
 
 [dev-dependencies]
+# Makes the 7z archives the tests read.
+sevenz-rust2 = { workspace = true, features = ["compress"] }
 tempfile.workspace = true
 
 [lints]

@@ -7,7 +7,7 @@
 use gio::prelude::*;
 
 use super::host_trash::HostTrash;
-use super::{local_delete, remote_delete, GioNode};
+use super::{desktop_metadata, local, local_delete, remote_delete, GioNode};
 use crate::admin_delete;
 use crate::integration::Sandbox;
 use crate::transfer::{Cancellation, ItemIdentity, NodeKind, TransferError, WriteGuard};
@@ -40,6 +40,9 @@ impl GioNode {
     pub(super) fn trash_item(&self, cancel: &Cancellation) -> Result<(), TransferError> {
         cancel.check()?;
         self.require_item()?;
+        if self.trash_locally(cancel)? {
+            return Ok(());
+        }
         let Err(error) = self.file.trash(Some(cancel.cancellable())) else {
             return Ok(());
         };
@@ -49,6 +52,29 @@ impl GioNode {
                 HostTrash::of_user().trash(&path, cancel, no_trash_here)
             }
             _ => Err(trash_error(error)),
+        }
+    }
+
+    /// Moves an item of this computer to the user's own Trash by the rules
+    /// GIO follows ([`HostTrash`]), without its request to the metadata
+    /// service for each item. Returns whether it is there now; if not, it
+    /// was not touched and GIO does it. That is an item that may have
+    /// metadata, one on another drive, and every item inside Flatpak.
+    ///
+    /// # Errors
+    ///
+    /// Only [`TransferError::Cancelled`].
+    fn trash_locally(&self, cancel: &Cancellation) -> Result<bool, TransferError> {
+        let Some(path) = self.local_path() else {
+            return Ok(false);
+        };
+        if desktop_metadata::may_exist_for(path.file_name()) || Sandbox::detect().is_flatpak() {
+            return Ok(false);
+        }
+        match HostTrash::of_user().trash_at_home(&path, cancel) {
+            Ok(trashed) => Ok(trashed),
+            Err(TransferError::Cancelled) => Err(TransferError::Cancelled),
+            Err(_) => Ok(false),
         }
     }
 
@@ -102,6 +128,9 @@ impl GioNode {
     pub(super) fn count_items_below(&self, cancel: &Cancellation) -> Option<u64> {
         if self.file.has_uri_scheme("admin") {
             return None;
+        }
+        if let Some(path) = self.local_path() {
+            return local::count_below(&path, cancel, 0);
         }
         remote_delete::count_below(&self.file, cancel, 0).ok()
     }

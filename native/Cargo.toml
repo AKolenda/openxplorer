@@ -55,15 +55,15 @@ oo7 = { version = "0.6", default-features = false, features = ["async-std", "nat
 flate2 = "1.1"
 bzip2 = "0.6"
 lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "optimization", "xz", "encoder"] }
-# Writing .7z archives for Compress to › 7z File, as Windows 11 offers it
-# (ARC-023), and decoding the data of the 7z archives the app browses and
-# extracts (ARC-022, ARC-024). Pure Rust, Apache-2.0. Pinned: 0.20.2 is the
+# Decoding the data of the 7z archives the app browses and extracts
+# (ARC-022, ARC-024). The app writes its own with lzma-rust2 above; only the
+# tests use this crate's writer ("compress"). Pure Rust, Apache-2.0. Pinned: 0.20.2 is the
 # last release that builds with this workspace's rust-version (0.21 and later
 # need 1.93); it brings its own lzma-rust2 0.16 for LZMA and LZMA2. "bzip2"
 # decodes BZip2 7z archives with the bzip2 crate above, adding nothing to the
 # build. Not enabled: encryption (Windows 11 refuses encrypted archives too),
 # PPMd, and "deflate", which would turn on flate2's zlib-rs backend.
-sevenz-rust2 = { version = "=0.20.2", default-features = false, features = ["compress", "bzip2"] }
+sevenz-rust2 = { version = "=0.20.2", default-features = false, features = ["bzip2"] }
 # Zstandard decompression for .tar.zst archives (ARC-024), pure Rust like the
 # decoders above.
 ruzstd = { version = "0.9", default-features = false, features = ["std"] }

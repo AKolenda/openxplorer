@@ -34,7 +34,7 @@ use gio::prelude::*;
 use super::context::{on_worker, unless_cancelled, OperationContext};
 use super::error::OpsError;
 use super::progress::PROGRESS_INTERVAL;
-use super::recycle_bin_storage::{listed_targets, StoreDeleter, LISTED_FROM};
+use super::recycle_bin_storage::{listed_targets, stored_target, StoreDeleter, StoredItem, LISTED_FROM};
 use super::results::{AskedItem, ItemQuestions};
 use super::run_transfer::TransferOutcome;
 use super::undo::UndoRecord;
@@ -387,14 +387,36 @@ pub(super) fn restore_item(uri: &str, context: &OperationContext) -> Result<Stri
             &[("name", &entry.name)],
         )));
     };
-    put_back(&item, &original_path, context)
+    put_back(&item, &original_path, None, context)
 }
 
 /// Moves `item` out of the Recycle Bin to `original_path`, never
-/// overwriting, and returns the restored item's URI.
-fn put_back(item: &gio::File, original_path: &Path, context: &OperationContext) -> Result<String, OpsError> {
+/// overwriting, and returns the restored item's URI. An item whose place
+/// in a Trash folder is known (`stored`) is moved from there, as the
+/// backend would move it, where a rename does it.
+fn put_back(
+    item: &gio::File,
+    original_path: &Path,
+    stored: Option<&StoredItem>,
+    context: &OperationContext,
+) -> Result<String, OpsError> {
     let target = gio::File::for_path(original_path);
     let taken = || name_taken_in_original_folder(original_path);
+    if let Some(stored) = stored {
+        let source = GioNode::new(&crate::location::file_uri(&stored.file));
+        let destination = GioNode::from_file(target.clone());
+        // The checks of `move_out`, asked about the item itself.
+        context
+            .protection
+            .check_tree(&source, &destination, &context.cancel, SourceChange::Kept)?;
+        if unless_cancelled(&context.cancel, || destination.exists(Some(&context.cancel)))? {
+            return Err(taken());
+        }
+        recreate_original_folder(&target, context)?;
+        if stored.put_back(original_path) {
+            return Ok(target.uri().to_string());
+        }
+    }
     move_out(item, &target, context, taken, |target| {
         recreate_original_folder(target, context)
     })
@@ -623,6 +645,16 @@ pub(crate) fn restore_found(
     context: &OperationContext,
 ) -> TransferResult {
     let mut result = TransferResult::default();
+    // Only a cancellation fails the listing.
+    let targets = if original_paths.len() >= LISTED_FROM {
+        let Ok(targets) = listed_targets(&context.cancel) else {
+            result.cancelled = true;
+            return result;
+        };
+        targets
+    } else {
+        HashMap::new()
+    };
     let mut questions = ItemQuestions::new(context, TransferMode::Move);
     for (index, (original_path, item)) in original_paths.iter().zip(found).enumerate() {
         let name = path_name(original_path);
@@ -632,7 +664,10 @@ pub(crate) fn restore_found(
             more_items: index + 1 < original_paths.len(),
         };
         let restore = || match item {
-            Some(uri) => put_back(&gio::File::for_uri(uri), original_path, context),
+            Some(uri) => {
+                let stored = targets.get(uri).and_then(|target| stored_target(target));
+                put_back(&gio::File::for_uri(uri), original_path, stored.as_ref(), context)
+            }
             None => Err(OpsError::NotFound(crate::i18n::gettext(
                 "It is no longer in the Recycle Bin.",
             ))),

@@ -23,16 +23,16 @@
 //!   the engine's streams with the run's check and its one shared speed
 //!   limit. They wait while the user pauses, stop when the user cancels,
 //!   and stop taking files once the copy that started them gave up.
-//! - No crate is added: the pool is a [`std::thread::scope`] and two
-//!   channels.
+//! - No crate is added: the pool is a few threads and two channels.
 
+use std::any::Any;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Mutex, PoisonError};
-use std::thread::Scope;
+use std::sync::{mpsc, Arc, Mutex, PoisonError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use super::cancellation::Cancellation;
@@ -50,7 +50,8 @@ pub(crate) const MAX_WORKERS: usize = 4;
 pub(crate) const SMALL_FILE: u64 = 1024 * 1024;
 
 /// The fewest small files a folder must hold to be copied in parallel:
-/// below this, starting the workers costs more than it saves.
+/// below this, starting the workers costs more than it saves. Once a local
+/// copy has started them, two are enough.
 pub(crate) const MIN_SMALL_FILES: usize = 8;
 
 /// Concurrency for one staged tree.
@@ -360,57 +361,80 @@ impl SmbWindow {
     }
 }
 
-/// The workers of one folder, and the files handed to them.
-pub(crate) struct FilePool<'p> {
+/// The workers of one copy, started when its first run of small files
+/// needs them, and the files handed to them. One pool serves every folder
+/// of the copy: starting threads for each took longer than copying a few
+/// small files.
+pub(crate) struct FilePool {
     jobs: Option<mpsc::Sender<FileJob>>,
-    finished: &'p mpsc::Receiver<Finished>,
+    finished: mpsc::Receiver<Finished>,
+    shared: Arc<Shared>,
+    threads: Vec<thread::JoinHandle<()>>,
+    /// The workers the current run of files gets.
+    workers: usize,
     /// Files handed out whose result has not been taken.
     in_flight: usize,
     queue_limit: usize,
     smb: Option<SmbWindow>,
-    /// Set when the copy gives up: workers take no more files.
-    abandoned: &'p AtomicBool,
 }
 
-impl FilePool<'_> {
-    /// Runs `body` with a pool of `workers` threads copying files as
-    /// `copying` says, until `cancel` stops them. Every worker has
-    /// finished before this returns, so nothing writes into staging once
-    /// the copy returns, whatever `body` returned.
-    pub(crate) fn run<R>(
-        workers: usize,
-        adaptive: bool,
-        cancel: &Cancellation,
-        copying: &Copying,
-        body: impl FnOnce(&mut FilePool<'_>) -> R,
-    ) -> R {
-        let abandoned = AtomicBool::new(false);
+/// What the workers of a pool share.
+struct Shared {
+    queue: Mutex<mpsc::Receiver<FileJob>>,
+    done: mpsc::Sender<Finished>,
+    /// Set when the copy gives up on what it handed out: files not yet
+    /// started are handed back.
+    abandoned: AtomicBool,
+    /// The panic of a worker, passed on once the pool closes.
+    panic: Mutex<Option<Box<dyn Any + Send>>>,
+    cancel: Cancellation,
+    copying: Copying,
+}
+
+impl FilePool {
+    /// A pool copying files as `copying` says, until `cancel` stops them.
+    pub(crate) fn new(cancel: &Cancellation, copying: &Copying) -> Self {
         let (jobs, queue) = mpsc::channel::<FileJob>();
         let (done, finished) = mpsc::channel::<Finished>();
-        let queue = Mutex::new(queue);
-        std::thread::scope(|scope| {
-            for _ in 0..workers.max(1) {
-                spawn_worker(scope, &queue, done.clone(), &abandoned, cancel, copying);
-            }
-            drop(done);
-            let mut pool = FilePool {
-                jobs: Some(jobs),
-                finished: &finished,
-                in_flight: 0,
-                queue_limit: workers * 2,
-                smb: adaptive.then(SmbWindow::new),
-                abandoned: &abandoned,
-            };
-            let result = body(&mut pool);
-            // The workers stop taking files; the scope waits for the ones
-            // they are copying.
-            drop(pool);
-            result
-        })
+        Self {
+            jobs: Some(jobs),
+            finished,
+            shared: Arc::new(Shared {
+                queue: Mutex::new(queue),
+                done,
+                abandoned: AtomicBool::new(false),
+                panic: Mutex::new(None),
+                cancel: cancel.clone(),
+                copying: copying.clone(),
+            }),
+            threads: Vec::new(),
+            workers: 1,
+            in_flight: 0,
+            queue_limit: 2,
+            smb: None,
+        }
+    }
+
+    /// Starts a run of `files` small files of one folder, copied as many
+    /// at once as `workers` says.
+    pub(crate) fn start_run(&mut self, workers: Workers, files: usize) {
+        self.workers = workers.maximum().min(files).max(1);
+        self.queue_limit = self.workers * 2;
+        self.smb = (workers == Workers::Smb).then(SmbWindow::new);
+    }
+
+    /// Whether workers were started, so that handing them a file costs
+    /// little.
+    pub(crate) fn has_started(&self) -> bool {
+        !self.threads.is_empty()
     }
 
     /// Hands `job` to the next free worker.
     pub(crate) fn submit(&mut self, job: FileJob) {
+        if self.threads.len() < self.workers {
+            let shared = Arc::clone(&self.shared);
+            self.threads.push(thread::spawn(move || shared.work()));
+        }
         if let Some(jobs) = &self.jobs {
             if jobs.send(job).is_ok() {
                 self.in_flight += 1;
@@ -438,67 +462,76 @@ impl FilePool<'_> {
     }
 
     /// The next file to finish, waiting for it; `None` once every file
-    /// handed out was taken.
-    ///
-    /// # Errors
-    ///
-    /// Every worker stopped (a panic) while files handed out are still
-    /// waiting: nothing will finish them, so the copy stops, and the scope
-    /// passes the panic on.
-    pub(crate) fn wait_finished(&mut self) -> Result<Option<Finished>, TransferError> {
+    /// handed out was taken. Every file handed out is given back, by a
+    /// worker that panicked too.
+    pub(crate) fn wait_finished(&mut self) -> Option<Finished> {
         if self.in_flight == 0 {
-            return Ok(None);
+            return None;
         }
-        let finished = self.finished.recv().map_err(|_| stopped_unexpectedly())?;
+        let finished = self.finished.recv().ok()?;
         self.received(&finished);
-        Ok(Some(finished))
+        Some(finished)
+    }
+
+    /// Ends a run of files, whatever became of it: once this returns, no
+    /// worker writes into staging, so the caller may remove what is there.
+    pub(crate) fn end_run(&mut self) {
+        if self.in_flight == 0 {
+            return;
+        }
+        self.shared.abandoned.store(true, Ordering::Release);
+        while self.wait_finished().is_some() {}
+        self.shared.abandoned.store(false, Ordering::Release);
     }
 }
 
-impl Drop for FilePool<'_> {
-    /// Tells the workers to take no more files and to stop once the ones
-    /// they copy are done.
+impl Drop for FilePool {
+    /// Waits for the workers to end, and passes a worker's panic on.
     fn drop(&mut self) {
-        self.abandoned.store(true, Ordering::Release);
+        self.shared.abandoned.store(true, Ordering::Release);
         self.jobs = None;
+        for worker in self.threads.drain(..) {
+            let _ = worker.join();
+        }
+        let panic = self
+            .shared
+            .panic
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(panic) = panic.filter(|_| !thread::panicking()) {
+            panic::resume_unwind(panic);
+        }
     }
 }
 
-/// Starts a worker that copies the files of `queue` until the pool
-/// closes, sending each result to `done`.
-fn spawn_worker<'scope>(
-    scope: &'scope Scope<'scope, '_>,
-    queue: &'scope Mutex<mpsc::Receiver<FileJob>>,
-    done: mpsc::Sender<Finished>,
-    abandoned: &'scope AtomicBool,
-    cancel: &'scope Cancellation,
-    copying: &'scope Copying,
-) {
-    scope.spawn(move || loop {
-        // One worker waits on the queue at a time; the others wait for it.
-        let job = queue.lock().unwrap_or_else(PoisonError::into_inner).recv();
-        let Ok(job) = job else {
-            return;
-        };
-        if abandoned.load(Ordering::Acquire) {
-            return;
-        }
-        let result = panic::catch_unwind(AssertUnwindSafe(|| copy_small_file(&job, cancel, copying)));
-        match result {
-            Ok(result) => {
-                if done.send(Finished { job, result }).is_err() {
-                    return;
-                }
-            }
-            // The copy waiting for this file hears of it, so it never
-            // waits forever; the scope then passes the panic on.
-            Err(panic) => {
-                let result = Err(stopped_unexpectedly());
-                let _ = done.send(Finished { job, result });
-                panic::resume_unwind(panic);
+impl Shared {
+    /// Copies the files of the queue until the pool closes, sending each
+    /// result to the copy.
+    fn work(&self) {
+        loop {
+            // One worker waits on the queue at a time; the others wait for it.
+            let job = self.queue.lock().unwrap_or_else(PoisonError::into_inner).recv();
+            let Ok(job) = job else {
+                return;
+            };
+            let result = if self.abandoned.load(Ordering::Acquire) {
+                Err(TransferError::Cancelled)
+            } else {
+                let copy = AssertUnwindSafe(|| copy_small_file(&job, &self.cancel, &self.copying));
+                panic::catch_unwind(copy).unwrap_or_else(|panic| {
+                    // The copy waiting for this file hears of it, so it
+                    // never waits forever.
+                    let mut first = self.panic.lock().unwrap_or_else(PoisonError::into_inner);
+                    first.get_or_insert(panic);
+                    Err(stopped_unexpectedly())
+                })
+            };
+            if self.done.send(Finished { job, result }).is_err() {
+                return;
             }
         }
-    });
+    }
 }
 
 /// Copies one small file as one file copy does, without progress reports
