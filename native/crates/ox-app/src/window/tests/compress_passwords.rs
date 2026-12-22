@@ -3,8 +3,9 @@
 //! and 7z file ask for a password typed twice, which may be left empty;
 //! Additional options offers the same fields for ZIP and 7z and grays them
 //! for TAR, which can't have a password. The archive then asks for the
-//! password when it is extracted. Settings › ZIP & archives turns the
-//! question off, as Pure Windows mode does.
+//! password when it is extracted. The question is off by default, as in
+//! Windows: Settings › ZIP & archives turns it on, and Pure Windows mode
+//! turns it off again.
 
 use std::fs;
 
@@ -80,6 +81,7 @@ fn extracts_only_with_the_password(test: &TestWindow, fixture: &Fixture, archive
 fn compress_to_zip_and_7z_protect_the_archive_with_the_password() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    super::archives::with_archive_passwords(&test);
     for (action, archive) in [
         ("compress-to-zip", "Notes 2.zip"),
         ("compress-to-7z", "Notes 2.7z"),
@@ -118,6 +120,7 @@ fn compress_to_zip_and_7z_protect_the_archive_with_the_password() {
 fn cancelling_the_question_compresses_nothing() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    super::archives::with_archive_passwords(&test);
     test.wait_for_listing("the folder");
     test.select_named("Notes 2.txt");
     test.activate("compress-to-7z", None);
@@ -134,6 +137,7 @@ fn cancelling_the_question_compresses_nothing() {
 fn compress_to_tar_does_not_ask_for_a_password() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    super::archives::with_archive_passwords(&test);
     test.wait_for_listing("the folder");
     test.select_named("Notes 2.txt");
     test.activate("compress-to-tar", None);
@@ -148,6 +152,7 @@ fn compress_to_tar_does_not_ask_for_a_password() {
 fn additional_options_protect_a_7z_with_the_password() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    super::archives::with_archive_passwords(&test);
     test.wait_for_listing("the folder");
     test.select_named("Notes 2.txt");
     test.activate("compress-to", None);
@@ -182,13 +187,13 @@ fn additional_options_protect_a_7z_with_the_password() {
     extracts_only_with_the_password(&test, &fixture, "Notes 2.7z");
 }
 
-/// With the setting off, as in Pure Windows mode, Compress to › ZIP file
-/// compresses at once and Additional options has no password.
+/// With the setting off, the default and Pure Windows mode's value,
+/// Compress to › ZIP file compresses at once and Additional options has no
+/// password.
 #[gtk::test]
 fn without_the_setting_nothing_asks_for_a_password() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    super::archives::without_archive_passwords(&test);
     test.wait_for_listing("the folder");
     test.select_named("Notes 2.txt");
     test.activate("compress-to-zip", None);

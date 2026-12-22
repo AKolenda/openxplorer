@@ -266,11 +266,11 @@ fn a_cut_or_damaged_7z_is_refused_and_leaves_nothing() {
 }
 
 /// An encrypted 7z whose names are readable is listed; its files then
-/// say plainly that the encryption isn't supported.
+/// ask for the password before anything is opened or written.
 ///
 /// parity: ARC-016
 #[test]
-fn an_encrypted_7z_lists_and_says_its_encryption_is_not_supported() {
+fn an_encrypted_7z_lists_and_asks_for_its_password() {
     let bytes = one_file_seven_zip("secret.txt", &AES, &[0x13, 0x00], &[0x42; 32]);
     let root = tempfile::tempdir().expect("a folder");
     let browser = browser_of(bytes.clone(), root.path());
@@ -283,10 +283,10 @@ fn an_encrypted_7z_lists_and_says_its_encryption_is_not_supported() {
     let error = browser
         .preview_member("file:///fixture/Bundle.7z", "secret.txt", &Cancellation::new())
         .expect_err("not opened");
-    assert!(matches!(error, ArchiveError::SevenZipEncryption), "{error:?}");
+    assert!(matches!(error, ArchiveError::PasswordRequired), "{error:?}");
     let fixture = fixture_with(&bytes);
     let error = fixture.extract("Unpacked").expect_err("not extracted");
-    assert!(matches!(error, ArchiveError::SevenZipEncryption), "{error:?}");
+    assert!(matches!(error, ArchiveError::PasswordRequired), "{error:?}");
     fixture.assert_no_output();
 }
 

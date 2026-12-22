@@ -375,6 +375,10 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // Dolphin's double-click on empty space, nothing in Pure Windows
         // mode, as in Windows.
         "Double-click on empty space",
+        // Passwords for new ZIP and 7z archives, and Compress to opening
+        // the Create archive dialog, both off in Pure Windows mode.
+        "Ask for a password when compressing to ZIP or 7z",
+        "Compress to opens the Create archive dialog",
     ];
     for title in added_since {
         settings.row(title);

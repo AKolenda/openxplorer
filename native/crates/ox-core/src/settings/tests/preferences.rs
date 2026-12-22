@@ -373,32 +373,33 @@ fn zip_opening_is_the_folder_until_the_window_is_chosen() {
     assert!(!file.contains("zipOpening"), "the folder is not stored");
 }
 
-/// Compress to asks for a password until the user turns that off, which
-/// is then stored; turned on again, nothing is stored.
+/// Compress to asks for no password, as in Windows, until the user turns
+/// the question on, which is then stored; turned off again, nothing is
+/// stored.
 #[test]
-fn archive_password_is_asked_until_turned_off() {
+fn archive_password_is_asked_only_once_turned_on() {
     let root = temporary_folder();
     let mut store = Settings::open(root.path());
-    assert!(store.snapshot().preferences.ask_archive_password);
-    save_preferences(&mut store, &json!({"askArchivePassword": false}));
-    let reopened = Settings::open(root.path()).snapshot().preferences;
-    assert!(!reopened.ask_archive_password);
+    assert!(!store.snapshot().preferences.ask_archive_password);
     save_preferences(&mut store, &json!({"askArchivePassword": true}));
+    let reopened = Settings::open(root.path()).snapshot().preferences;
+    assert!(reopened.ask_archive_password);
+    save_preferences(&mut store, &json!({"askArchivePassword": false}));
     let file = std::fs::read_to_string(root.path().join("settings.json")).expect("saved");
     assert!(!file.contains("askArchivePassword"), "the default is not stored");
 }
 
-/// Compress to opens the Create archive dialog until the user chooses
-/// Windows' submenu, which is then stored.
+/// Compress to opens Windows' submenu until the user chooses the Create
+/// archive dialog, which is then stored.
 #[test]
-fn compress_to_opens_the_dialog_until_the_submenu_is_chosen() {
+fn compress_to_opens_the_submenu_until_the_dialog_is_chosen() {
     let root = temporary_folder();
     let mut store = Settings::open(root.path());
-    assert!(store.snapshot().preferences.compress_to_opens_dialog);
-    save_preferences(&mut store, &json!({"compressToOpensDialog": false}));
-    let reopened = Settings::open(root.path()).snapshot().preferences;
-    assert!(!reopened.compress_to_opens_dialog);
+    assert!(!store.snapshot().preferences.compress_to_opens_dialog);
     save_preferences(&mut store, &json!({"compressToOpensDialog": true}));
+    let reopened = Settings::open(root.path()).snapshot().preferences;
+    assert!(reopened.compress_to_opens_dialog);
+    save_preferences(&mut store, &json!({"compressToOpensDialog": false}));
     let file = std::fs::read_to_string(root.path().join("settings.json")).expect("saved");
     assert!(
         !file.contains("compressToOpensDialog"),

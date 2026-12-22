@@ -432,13 +432,13 @@ pub struct Preferences {
     /// Compress to › ZIP file and 7z file ask for an optional password,
     /// and the Create archive dialog offers one for ZIP and 7z: the ZIP
     /// is encrypted with `WinZip` AES-256, the 7z with 7-Zip's AES-256.
-    /// Windows 11 File Explorer has no such option. Saved only when off.
-    #[serde(skip_serializing_if = "is_true")]
+    /// Windows 11 File Explorer has no such option. Off by default; saved only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub ask_archive_password: bool,
     /// Compress to opens the Create archive dialog at once, which offers
     /// ZIP, 7z and TAR, instead of Windows 11's submenu of ZIP File, 7z
-    /// File, TAR File and Additional options. Saved only when off.
-    #[serde(skip_serializing_if = "is_true")]
+    /// File, TAR File and Additional options. Off by default; saved only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub compress_to_opens_dialog: bool,
     /// The details pane's own options; saved only once changed, so the
     /// settings of a new installation stay as the Python app writes them.
@@ -1177,8 +1177,8 @@ impl Default for Preferences {
             external_folders_in_new_window: false,
             browse_archives: true,
             zip_opening: ZipOpening::Folder,
-            ask_archive_password: true,
-            compress_to_opens_dialog: true,
+            ask_archive_password: false,
+            compress_to_opens_dialog: false,
             details_pane_options: DetailsPaneOptions::default(),
             view_options: ViewOptions::default(),
             full_path_in_title: false,

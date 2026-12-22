@@ -66,17 +66,17 @@ pub(super) fn opening_zips_in_the_window(fixture: &Fixture) -> TestWindow {
     test
 }
 
-/// Turns off the password question of Compress to › ZIP file and 7z
-/// file, as Pure Windows mode does, so they compress at once.
-pub(super) fn without_archive_passwords(test: &TestWindow) {
-    let turn_off = PreferencesUpdate {
-        ask_archive_password: Some(false),
+/// Turns on the password question of Compress to › ZIP file and 7z file
+/// (Settings › ZIP & archives), which is off by default, as in Windows.
+pub(super) fn with_archive_passwords(test: &TestWindow) {
+    let turn_on = PreferencesUpdate {
+        ask_archive_password: Some(true),
         ..PreferencesUpdate::default()
     };
     test.context
-        .update_preferences(turn_off, |result| result.expect("saved"));
+        .update_preferences(turn_on, |result| result.expect("saved"));
     wait_until("the preference", || {
-        !test.context.settings_data().preferences.ask_archive_password
+        test.context.settings_data().preferences.ask_archive_password
     });
 }
 
@@ -767,10 +767,6 @@ fn compress_to_zip_puts_the_selection_into_a_new_zip_beside_it() {
     test.select_named("Documents");
 
     test.activate("compress-to-zip", None);
-    // No password: both fields left empty.
-    let question = super::file_ops_support::open_dialog(&test);
-    assert_eq!(question.title_text(), "Protect with a password");
-    question.press("OK");
 
     let archive = fixture.path("Documents.zip");
     wait_until("the new ZIP", || archive.exists());
@@ -1090,7 +1086,6 @@ fn a_new_archive_is_renamed_in_place_and_undo_takes_it_away() {
     let fixture = Fixture::standard();
     fs::write(fixture.path("Notes 2.tar"), b"taken").expect("a file with the TAR's name");
     let test = TestWindow::open(&fixture.uri());
-    without_archive_passwords(&test);
     for (action, archive) in [
         ("compress-to-tar", "Notes 2 (2).tar"),
         ("compress-to-zip", "Notes 2.zip"),

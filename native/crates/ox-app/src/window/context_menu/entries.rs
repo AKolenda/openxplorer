@@ -3035,6 +3035,27 @@ mod tests {
         assert!(!unshared.contains(&"Share with".to_owned()), "{unshared:?}");
     }
 
+    /// With Settings' "Compress to opens the Create archive dialog" on,
+    /// Compress to… has no submenu and opens the dialog itself.
+    #[test]
+    fn compress_to_opens_the_dialog_once_chosen() {
+        let facts = ItemFacts {
+            compress_dialog: true,
+            ..file()
+        };
+        let menu = item_menu(&facts, MenuStyle::Compact);
+        let compress = menu
+            .entries
+            .iter()
+            .find_map(|entry| match entry {
+                MenuEntry::Item(item) if item.label == "Compress to…" => Some(item),
+                _ => None,
+            })
+            .expect("Compress to… is listed");
+        assert!(compress.submenu.is_empty(), "no submenu");
+        assert_eq!(compress.action, MenuAction::Window(WindowAction::CompressTo));
+    }
+
     /// Drawn as Windows 10 File Explorer's menu (the Windows 10 choice), a
     /// file's Share sits just above Open with, as Windows 10 (1903 and
     /// later) lists it, and the folder menu's Undo and Redo keep their
