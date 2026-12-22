@@ -2149,12 +2149,6 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "lzma-rust2"
-version = "0.16.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ca93e534d1142d1d0dcca6d25fe302508a5dfb40b302802904577725ea0b695b"
-
-[[package]]
-name = "lzma-rust2"
 version = "0.26.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77b1ef24c57b441d91c7f70c72848ba55b1cf17838843d0a4ea75a9115284221"
@@ -2521,7 +2515,7 @@ dependencies = [
  "gio",
  "glib",
  "hmac 0.13.0",
- "lzma-rust2 0.26.1",
+ "lzma-rust2",
  "oo7",
  "pbkdf2 0.13.0",
  "percent-encoding",
@@ -3511,18 +3505,18 @@ dependencies = [
 
 [[package]]
 name = "sevenz-rust2"
-version = "0.20.2"
+version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "29225600349ef74beda5a9fffb36ac660a24613c0bde9315d0c49be1d51e9c24"
+checksum = "2ab5b2612d7dfdab380507d98c3264f332cd4a4a125de4d853f258c455acdbd0"
 dependencies = [
- "aes 0.8.4",
+ "aes 0.9.4",
  "bzip2",
- "cbc 0.1.2",
+ "cbc 0.2.1",
  "crc32fast",
  "getrandom 0.4.3",
  "js-sys",
- "lzma-rust2 0.16.5",
- "sha2 0.10.9",
+ "lzma-rust2",
+ "sha2 0.11.0",
  "wasm-bindgen",
 ]
 
@@ -3985,7 +3979,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

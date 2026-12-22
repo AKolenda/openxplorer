@@ -39,7 +39,7 @@ const HANDOVER_BUDGET: Duration = Duration::from_secs(1);
 const ANOTHER_WINDOW_BUDGET: Duration = Duration::from_secs(4);
 
 /// How long anything may take before the test gives up waiting.
-const PATIENCE: Duration = Duration::from_secs(60);
+const PATIENCE: Duration = Duration::from_mins(1);
 
 /// Whether the test runs in check.py's isolation (see `launch.rs`).
 fn isolated() -> bool {

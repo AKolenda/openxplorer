@@ -20,7 +20,8 @@ use gtk::prelude::*;
 use super::support::{app_menu, menu_button_with_class};
 use crate::locations::Page;
 use crate::test_support::harness::{
-    capture, capture_popover, descendants, wait_for, wait_until, Fixture, TestWindow, ThemeGuard,
+    capture, capture_popover, descendants, drawn_window, wait_for, wait_until, Fixture, TestWindow,
+    ThemeGuard,
 };
 use crate::window::widget_tree::children;
 
@@ -43,6 +44,29 @@ fn the_window_is_captured_light_narrow_and_dark() {
     test.window.set_default_size(1320, 810);
     test.activate("theme", Some("dark"));
     capture(&test.window, "native-browsing-dark.png");
+}
+
+/// A window asked to resize has nothing to draw until its next frame,
+/// which the tests that read its pixels wait for.
+#[gtk::test]
+fn a_window_about_to_resize_is_drawn_on_its_next_frame() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let size = |paintable: &gtk::WidgetPaintable| {
+        (
+            f64::from(paintable.intrinsic_width()),
+            f64::from(paintable.intrinsic_height()),
+        )
+    };
+    drawn_window(&test.window, size);
+
+    test.window.queue_resize();
+    let paintable = gtk::WidgetPaintable::new(Some(&test.window));
+    let snapshot = gtk::Snapshot::new();
+    let (width, height) = size(&paintable);
+    paintable.snapshot(&snapshot, width, height);
+    assert!(snapshot.to_node().is_none(), "nothing to draw yet");
+    drawn_window(&test.window, size);
 }
 
 /// Three tabs with the middle one in front, as the reference

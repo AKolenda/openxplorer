@@ -72,7 +72,7 @@ const CALL_TIMEOUT_MS: i32 = 25_000;
 
 /// How long the answer may take: the portal answers once the email app
 /// started, or failed to.
-const ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
+const ANSWER_TIMEOUT: Duration = Duration::from_mins(2);
 
 /// Numbers the requests of this process, so each answer is matched to
 /// its own request.

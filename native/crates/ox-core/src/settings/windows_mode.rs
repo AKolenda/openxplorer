@@ -115,6 +115,7 @@ macro_rules! like_windows {
 #[rustfmt::skip]
 pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("homeQuickAccess", home_quick_access, true, "Open Quick access on Home"),
+    like_windows!("stayReady", stay_ready, true, "Keep OpenXplorer ready"),
     like_windows!("askToMakeDefault", ask_to_make_default, false, "Ask to make OpenXplorer the default file explorer"),
     like_windows!("middleClickDuplicatesTab", middle_click_duplicates_tab, false, "Middle-click the new tab button to duplicate the current tab"),
     like_windows!("doubleClickDuplicatesTab", double_click_duplicates_tab, false, "Double-click a tab to duplicate it"),

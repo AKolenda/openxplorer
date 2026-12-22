@@ -64,7 +64,7 @@ impl WindowSize {
 }
 
 /// What the developer asked the snapshot to show.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct SnapshotRequest {
     /// The PNG to write.
     pub png: PathBuf,

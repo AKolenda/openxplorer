@@ -56,7 +56,7 @@ fn age(path: &Path, age: Duration) {
 }
 
 /// Three years, a date that is "A long time ago" on any day.
-const LONG_AGO: Duration = Duration::from_secs(3 * 366 * 86_400);
+const LONG_AGO: Duration = Duration::from_hours(26352);
 
 /// A home with a Downloads folder holding a folder and a file from today
 /// and a file from long ago.

@@ -40,7 +40,7 @@ const CALL_TIMEOUT_MS: i32 = 25_000;
 
 /// How long the answer may take, which can wait for the user; a request
 /// the portal never answers must not leave Settings waiting.
-const ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
+const ANSWER_TIMEOUT: Duration = Duration::from_mins(2);
 
 /// Numbers the requests of this process, so each answer is matched to
 /// its own request.

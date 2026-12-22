@@ -90,7 +90,7 @@ fn the_conflict_questions_are_captured_light_and_dark() {
         fixture.path("Desktop/report.png"),
     )
     .expect("the fixture is ours");
-    let time = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_793_459_580);
+    let time = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_mins(29_890_993);
     for name in ["Downloads/report.png", "Desktop/report.png"] {
         std::fs::File::options()
             .write(true)

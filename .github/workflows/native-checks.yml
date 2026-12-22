@@ -55,11 +55,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-4-dev libsqlite3-dev libsoup-3.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base xvfb xauth dbus-x11 gvfs gvfs-backends python3-gi gir1.2-glib-2.0 gnome-keyring gir1.2-secret-1 desktop-file-utils appstream
-      - name: Install Rust 1.92.0, the minimum supported version
+      - name: Install Rust 1.95.0, the minimum supported version
         # Must match rust-version in native/Cargo.toml.
         run: |
-          rustup toolchain install 1.92.0 --profile minimal --component rustfmt --component clippy
-          rustup override set 1.92.0
+          rustup toolchain install 1.95.0 --profile minimal --component rustfmt --component clippy
+          rustup override set 1.95.0
       - name: Run the native check driver
         # Parity inventories, rustfmt, Clippy with the workspace lints, and every
         # Rust test on a private X display and D-Bus session.

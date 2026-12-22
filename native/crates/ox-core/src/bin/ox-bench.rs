@@ -76,7 +76,7 @@ use ox_core::transfer::{
 use ox_core::versions::PreviousVersions;
 
 /// How long building the search cache may take before `index` gives up.
-const INDEX_PATIENCE: Duration = Duration::from_secs(600);
+const INDEX_PATIENCE: Duration = Duration::from_mins(10);
 
 /// The pause between two ticks of the index service while it scans.
 const TICK_PAUSE: Duration = Duration::from_millis(20);

@@ -494,7 +494,7 @@ mod tests {
         fs::write(&read_only, b"text").expect("fixture file");
         fs::set_permissions(&read_only, std::os::unix::fs::PermissionsExt::from_mode(0o444))
             .expect("permissions");
-        let old = std::time::UNIX_EPOCH - std::time::Duration::from_secs(86_400);
+        let old = std::time::UNIX_EPOCH - std::time::Duration::from_hours(24);
         fs::File::options()
             .write(true)
             .open(path.join("notes.txt"))

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! General ▸ Start up: where new windows open (TAB-055), whether
-//! a start reopens the last window's tabs (TAB-053) and whether it asks
-//! to make the app the default file explorer
+//! a start reopens the last window's tabs (TAB-053), whether the app
+//! stays loaded after its last window (`application/stay_ready.rs`) and
+//! whether it asks to make the app the default file explorer
 //! (`window/default_prompt.rs`).
 //!
 //! Ports Dolphin's Startup page ("Show on startup" with "Use Current
@@ -46,6 +47,14 @@ const RESTORE_SESSION: RowText = RowText {
                   panes it had.",
     keywords: "restore previous tabs at startup session remember reopen restore tabs last time \
                startup logon restore previous folder windows at logon",
+};
+
+const STAY_READY: RowText = RowText {
+    title: "Keep OpenXplorer ready",
+    description: "After you close the last window, OpenXplorer stays in memory for 30 minutes so the \
+                  next window opens faster. Off, it closes with its last window.",
+    keywords: "fast start faster startup quick launch background preload memory ram resident running \
+               close last window quit speed performance",
 };
 
 const ASK_TO_MAKE_DEFAULT: RowText = RowText {
@@ -129,6 +138,16 @@ pub(super) fn startup_group(page: &SettingsPage) -> SettingsGroup {
     };
     restore.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&restore);
+    let ready = SettingRow::new(STAY_READY);
+    let stay_ready = PreferenceBinding {
+        read: |preferences| preferences.stay_ready,
+        write: |on| PreferencesUpdate {
+            stay_ready: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    ready.add_control(&page.preference_switch(stay_ready), ControlName::RowTitle);
+    group.add_row(&ready);
     let ask = SettingRow::new(ASK_TO_MAKE_DEFAULT);
     let ask_to_make_default = PreferenceBinding {
         read: |preferences| preferences.ask_to_make_default,

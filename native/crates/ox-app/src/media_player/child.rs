@@ -202,7 +202,7 @@ fn play(
                 #[cfg(test)]
                 if std::env::var_os(super::TEST_STUBBORN_VARIABLE).is_some() {
                     loop {
-                        thread::sleep(Duration::from_secs(60));
+                        thread::sleep(Duration::from_mins(1));
                     }
                 }
                 return glib::ExitCode::SUCCESS;

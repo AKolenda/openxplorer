@@ -33,8 +33,8 @@ URL:            https://openxplorer.app
 Source0:        openxplorer-%{version}.tar.gz
 Source1:        openxplorer-%{version}-vendor.tar.gz
 
-BuildRequires:  cargo >= 1.92
-BuildRequires:  rust >= 1.92
+BuildRequires:  cargo >= 1.95
+BuildRequires:  rust >= 1.95
 BuildRequires:  pkgconfig(gtk4) >= 4.14
 BuildRequires:  pkgconfig(sqlite3)
 BuildRequires:  pkgconfig(libsoup-3.0)

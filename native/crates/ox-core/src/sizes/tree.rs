@@ -35,7 +35,7 @@ use crate::transfer::Cancellation;
 pub const MAX_TREE_ENTRIES: u64 = 5_000_000;
 
 /// The longest one disk-usage scan runs.
-pub const MAX_TREE_DURATION: Duration = Duration::from_secs(30 * 60);
+pub const MAX_TREE_DURATION: Duration = Duration::from_mins(30);
 
 /// The most nodes one disk-usage tree holds.
 pub const MAX_TREE_NODES: usize = 400_000;

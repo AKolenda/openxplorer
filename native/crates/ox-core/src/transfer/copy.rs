@@ -224,6 +224,26 @@ impl<'a> Copier<'a> {
         self.copy_inspected(source, target, &info, depth)
     }
 
+    /// [`Self::copy`] of the item the run is about, which `info` described
+    /// just before. A file on a share is not asked about again: it says
+    /// what it is once more when it is opened to be copied.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::copy`].
+    pub(crate) fn copy_selected(
+        &mut self,
+        source: &dyn Node,
+        info: &NodeInfo,
+        target: &dyn Node,
+    ) -> Result<(), TransferError> {
+        if info.kind != NodeKind::File || !source.is_on_share() || self.copying.options.streams() {
+            return self.copy(source, target, 0);
+        }
+        self.check_item(source, 0)?;
+        self.copy_inspected(source, target, info, 0)
+    }
+
     /// Stops before `source` (at nesting `depth`) when the user cancelled,
     /// the nesting limit is reached, or it is the copy's own staging.
     fn check_item(&mut self, source: &dyn Node, depth: usize) -> Result<(), TransferError> {

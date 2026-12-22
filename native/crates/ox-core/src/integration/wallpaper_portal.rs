@@ -32,7 +32,7 @@ const REQUEST_INTERFACE: &str = "org.freedesktop.portal.Request";
 const RESPONSE_FAILED: u32 = 2;
 const CALL_TIMEOUT_MS: i32 = 25_000;
 /// How long the user may take in the desktop's own preview.
-const ANSWER_TIMEOUT: Duration = Duration::from_secs(300);
+const ANSWER_TIMEOUT: Duration = Duration::from_mins(5);
 
 static NEXT_TOKEN: AtomicU32 = AtomicU32::new(0);
 
