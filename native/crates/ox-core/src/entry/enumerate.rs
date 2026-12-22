@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 
 use gio::prelude::*;
 
+use super::local_rows::LocalRows;
 use super::{entry_from_info, Entry, EntryError, ATTRIBUTES};
 
 /// Rows in the first batch, shown before the rest of the folder is read.
@@ -307,7 +308,7 @@ fn send(mailbox: &Mutex<Mailbox>, read: Read) -> bool {
 /// link to its target's. Read with `lstat` on the listing's worker
 /// thread; a link that cannot be read keeps what the listing found. A
 /// shortcut to a folder still opens as one.
-fn list_shortcuts_own_facts(row: &mut Entry, child: &gio::File) {
+pub(super) fn list_shortcuts_own_facts(row: &mut Entry, child: &gio::File) {
     if !row.is_shortcut() {
         return;
     }
@@ -330,7 +331,8 @@ fn listing_attributes(uri: &str) -> Cow<'static, str> {
 
 /// Reads the folder at `uri` into `mailbox`, the first
 /// [`FIRST_BATCH_SIZE`] rows on their own, then [`LATER_BATCH_SIZE`] at a
-/// time, until the end, a failure or the listing is dropped.
+/// time, until the end, a failure or the listing is dropped. The rest of a
+/// folder on this computer is read by several threads ([`LocalRows`]).
 fn read_folder(
     uri: &str,
     cancellable: &gio::Cancellable,
@@ -360,11 +362,21 @@ fn read_folder(
                 spelling.apply(&mut row, &info);
                 rows.push(row);
                 if rows.len() == batch_size {
+                    let is_first = batch_size == FIRST_BATCH_SIZE;
+                    let first_rows = (is_first && folder.is_native()).then(|| rows.clone());
                     if !send(mailbox, Read::Rows(std::mem::take(&mut rows))) {
                         break None;
                     }
                     if gate.take().is_some_and(|gate| gate.recv().is_err()) {
                         break None;
+                    }
+                    let local =
+                        first_rows.and_then(|listed| LocalRows::open(&enumerator.container(), &listed));
+                    if let Some(local) = local {
+                        break match local.read_all(cancellable, |rows| send(mailbox, Read::Rows(rows))) {
+                            Ok(()) => Some(Read::End),
+                            Err(error) => Some(Read::Failed(error.into())),
+                        };
                     }
                     batch_size = LATER_BATCH_SIZE;
                     rows = Vec::with_capacity(batch_size);

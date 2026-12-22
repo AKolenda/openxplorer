@@ -73,13 +73,15 @@ use writer::{Made, Source};
 const DECODING_AT_ONCE: usize = 4;
 /// How many thumbnails are made at a time, at most: each decodes a picture
 /// or runs a thumbnailer in a process of its own.
-const MAKING_AT_MOST: usize = 3;
+const MAKING_AT_MOST: usize = 8;
 
-/// How many thumbnails are made at a time: one fewer than the computer's
-/// processors, so the app and the desktop keep one, between two and
-/// [`MAKING_AT_MOST`].
+/// How many thumbnails are made at a time: half as many as the computer
+/// has processors, so the app and the desktop keep the other half, up to
+/// [`MAKING_AT_MOST`]; on a small computer one fewer than its processors,
+/// between two and three.
 fn making_at_once(processors: usize) -> usize {
-    processors.saturating_sub(1).clamp(2, MAKING_AT_MOST)
+    let few = processors.saturating_sub(1).clamp(2, 3);
+    few.max((processors / 2).min(MAKING_AT_MOST))
 }
 /// How many thumbnails of files on a server or a device are made at a
 /// time, on slots of their own: a share that stops answering holds these,
@@ -2237,17 +2239,17 @@ mod tests {
         );
     }
 
-    /// Thumbnails are made one fewer at a time than the computer has
-    /// processors, two at least and three at most, so a cold folder fills
-    /// in faster where there is room for it, and a computer of two
-    /// processors keeps two.
+    /// Half the processors make thumbnails, eight at most, so a cold
+    /// folder fills in faster where there is room for it; a computer of
+    /// four or fewer keeps one for the rest, and makes two at least.
     ///
     /// parity: VIEW-057
     #[test]
-    fn thumbnails_are_made_on_all_but_one_processor() {
+    fn thumbnails_are_made_on_half_of_many_processors() {
         assert_eq!(making_at_once(1), 2);
         assert_eq!(making_at_once(2), 2);
         assert_eq!(making_at_once(4), 3);
-        assert_eq!(making_at_once(64), 3);
+        assert_eq!(making_at_once(8), 4);
+        assert_eq!(making_at_once(64), 8);
     }
 }

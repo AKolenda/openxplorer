@@ -779,19 +779,19 @@ impl GroupedSelection {
         let imp = self.imp();
         let items = self.items();
         let title = imp.title.get().expect("GroupedSelection::new sets the titles");
-        let titles: Vec<String> = (0..items.n_items())
+        let titles: Vec<Rc<str>> = (0..items.n_items())
             .map(|position| {
                 items
                     .item(position)
                     .and_downcast::<FileItem>()
                     .and_then(|item| title(&item))
-                    .unwrap_or_default()
+                    .unwrap_or_else(|| "".into())
             })
             .collect();
         let layout = if imp.inline.get() {
-            SlotLayout::inline(group_runs(titles.iter().map(String::as_str)), columns)
+            SlotLayout::inline(group_runs(titles.iter().map(AsRef::as_ref)), columns)
         } else {
-            let runs = collapsed_runs(titles.iter().map(String::as_str), &self.collapsed().borrow());
+            let runs = collapsed_runs(titles.iter().map(AsRef::as_ref), &self.collapsed().borrow());
             SlotLayout::new(runs, columns)
         };
         self.keep_objects(&layout);
@@ -897,7 +897,13 @@ mod tests {
     /// Items grouped by their first letter, in one column.
     fn grouped(names: &[&str]) -> (GroupedSelection, gtk::MultiSelection) {
         let items = gtk::MultiSelection::new(Some(store_of_files(names)));
-        let title: GroupTitle = Rc::new(|item: &FileItem| item.entry().name.chars().next().map(String::from));
+        let title: GroupTitle = Rc::new(|item: &FileItem| {
+            item.entry()
+                .name
+                .chars()
+                .next()
+                .map(|first| first.to_string().into())
+        });
         let model = GroupedSelection::new(&items, title, &CollapsedGroups::default(), 1);
         (model, items)
     }
@@ -950,7 +956,13 @@ mod tests {
     fn a_reused_heading_cell_stops_announcing_its_state() {
         use crate::folder_view::cells::{CellLayout, FileCell};
         let items = gtk::MultiSelection::new(Some(store_of_files(&["a1.txt", "b1.txt"])));
-        let title: GroupTitle = Rc::new(|item: &FileItem| item.entry().name.chars().next().map(String::from));
+        let title: GroupTitle = Rc::new(|item: &FileItem| {
+            item.entry()
+                .name
+                .chars()
+                .next()
+                .map(|first| first.to_string().into())
+        });
         let model = GroupedSelection::new(&items, title, &CollapsedGroups::default(), 3);
         let heading = model.heading(0).expect("a heading");
         let rule = model.rules(0).into_iter().next().expect("a line slot");

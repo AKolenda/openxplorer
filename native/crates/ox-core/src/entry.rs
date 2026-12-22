@@ -15,6 +15,8 @@
 //! The submodules, in the order a listing uses them:
 //!
 //! - `enumerate`: reading a folder with GIO's asynchronous enumerator.
+//! - `local_rows`: the rest of a large local folder, read by several threads,
+//!   with `sniff` finding the types that a name does not settle.
 //! - `info`: `GFileInfo` to [`Entry`], with `attributes` reading the
 //!   optional attributes and `classify` and `type_label` deciding what the
 //!   row is and what its Type column says.
@@ -30,7 +32,9 @@ mod error;
 mod extension;
 mod info;
 mod inspect;
+mod local_rows;
 mod meta;
+mod sniff;
 #[cfg(test)]
 mod test_support;
 mod thumbnail;

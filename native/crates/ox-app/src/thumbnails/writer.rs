@@ -25,6 +25,10 @@ use ox_core::thumbnail_cache::{self, Version};
 
 use crate::picture_guard::{self, Limits, Refusal};
 
+/// How hard a thumbnail's PNG is compressed, from 0 to 9: a photo's takes
+/// about as many bytes at 2 as at the default 6, in a tenth of the time.
+const PNG_COMPRESSION: &str = "2";
+
 /// What the thumbnail is made of.
 #[derive(Debug, Clone)]
 pub(super) struct Source {
@@ -155,6 +159,7 @@ pub(super) fn save_thumbnail(
     let options: Vec<(&str, &str)> = options
         .iter()
         .map(|(key, value)| (key.as_str(), value.as_str()))
+        .chain([("compression", PNG_COMPRESSION)])
         .collect();
     // Encoded here, then written privately from the start and renamed into
     // place ([`thumbnail_cache::write_entry`]): another program never
