@@ -30,6 +30,7 @@ use super::node::{Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
 use super::options::{CopyOptions, Copying};
 use super::relisting::SourceFolders;
 use super::request::{destination_folder, distinct_items};
+use super::share_listing::{FreeNames, ListedFiles};
 use super::source_removal::{remove_copied_source, CopiedItem};
 use super::staged_copy::{ItemStaging, StagedCopy};
 use super::staging::{discard_stage, leftover_report};
@@ -199,6 +200,8 @@ struct RunState {
     /// Continue for all current items was answered in a Recycle Bin or
     /// delete run: every later item is deleted as administrator (OPS-047).
     elevated_removal: bool,
+    /// The items of a permanent delete that a listing calls files.
+    listed_files: ListedFiles,
 }
 
 /// How an item that did not fail ended.
@@ -511,12 +514,15 @@ impl TransferEngine {
                 });
             }
         };
+        // One listing of a share's folder answers for all its free names.
+        let free_names = FreeNames::of(folder.as_ref(), uris.len(), cancel);
         let measured = loop {
             let incoming = Incoming {
                 mode,
                 policy,
                 folder: folder.as_ref(),
                 filesystem: &filesystem,
+                free_names: &free_names,
             };
             let shortfall = match incoming.check_free_space(&self.factory, uris, cancel, &mut on_folder)? {
                 FreeSpace::Fits(measured) => break measured,
@@ -553,6 +559,7 @@ impl TransferEngine {
             destination_folder: folder.as_ref(),
             requested_folder: folder.as_ref(),
             name,
+            free_names: Some(&free_names),
         };
         Ok(self.run_items(ItemAction::Transfer(placement), uris, cancel))
     }
@@ -592,6 +599,7 @@ impl TransferEngine {
         // on (see `gone_drive`).
         self.failures
             .watch_destination(DestinationDrive::of(batch.destination_uri().as_deref()));
+        state.listed_files = self.files_to_delete(&batch, uris);
         // The destination under `admin://` once the user answered Continue
         // for all current items (OPS-047).
         let mut elevated: Option<Box<dyn Node>> = None;
@@ -637,6 +645,18 @@ impl TransferEngine {
             name: None,
         });
         state.result
+    }
+
+    /// Which of `uris` a permanent delete on a share need not ask about,
+    /// because a listing calls them files: deleting one inspects it again,
+    /// and an item that is a folder by then goes only while it is empty
+    /// ([`Node::delete_tree_of_kind`]).
+    fn files_to_delete(&self, batch: &Batch, uris: &[&str]) -> ListedFiles {
+        if !matches!(batch.action, ItemAction::Remove(Removal::PermanentDelete)) {
+            return ListedFiles::default();
+        }
+        let nodes: Vec<Box<dyn Node>> = uris.iter().filter_map(|uri| (self.factory)(uri).ok()).collect();
+        ListedFiles::of(nodes.iter().map(AsRef::as_ref), batch.cancel)
     }
 
     /// Runs one top-level item and records its outcome. Staging this item
@@ -903,7 +923,7 @@ impl TransferEngine {
         state: &mut RunState,
         staging: &mut ItemStaging,
     ) -> Result<ItemOutcome, TransferError> {
-        let selected = self.start_item(batch, index, uri)?;
+        let selected = self.start_item(batch, index, uri, &state.listed_files)?;
         match &batch.action {
             ItemAction::Remove(removal) => {
                 self.remove(*removal, batch, index, &selected)?;
@@ -915,7 +935,13 @@ impl TransferEngine {
 
     /// Resolves the selected item at `uri` and announces it on the progress
     /// panel.
-    fn start_item(&mut self, batch: &Batch, index: usize, uri: &str) -> Result<SelectedItem, TransferError> {
+    fn start_item(
+        &mut self,
+        batch: &Batch,
+        index: usize,
+        uri: &str,
+        listed_files: &ListedFiles,
+    ) -> Result<SelectedItem, TransferError> {
         // OPS-021: a paused run waits before its next item.
         batch.cancel.wait_while_paused();
         batch.cancel.check()?;
@@ -926,7 +952,10 @@ impl TransferEngine {
                 "Filesystem roots cannot be copied, moved or trashed as items.",
             )));
         }
-        let info = node.info(Some(batch.cancel))?;
+        let info = match listed_files.size(node.as_ref()) {
+            Some(size) => NodeInfo::listed_file(size),
+            None => node.info(Some(batch.cancel))?,
+        };
         let name = node.display_name();
         (self.emit)(Progress {
             label: item_label(batch.mode(), &name, index + 1, batch.total),
@@ -1059,10 +1088,38 @@ impl TransferEngine {
         let Fix::Name(name) = self.unstorable.fix(source, Some(selected.kind), batch.cancel)? else {
             return Ok(ItemOutcome::Skipped);
         };
-        let Some(destination) = placement.destination_for(source, &name, selected.kind, batch.cancel)? else {
+        let free = placement.takes_as_free(&name);
+        let placed = placement.destination_for(source, &name, selected.kind, free, batch.cancel)?;
+        let Some(destination) = placed else {
             return Ok(ItemOutcome::Skipped);
         };
         let destination = destination.as_ref();
+        let outcome = self.transfer_to(batch, placement, selected, destination, state, staging);
+        match outcome {
+            // Taken since the folder was listed: skipped, as when it is
+            // found taken right before. Nothing was overwritten.
+            Err(TransferError::Exists(_)) if free && destination.exists(Some(batch.cancel)) => {
+                Ok(ItemOutcome::Skipped)
+            }
+            outcome => outcome,
+        }
+    }
+
+    /// [`Self::transfer`] once the item's place, `destination`, is known.
+    fn transfer_to(
+        &mut self,
+        batch: &Batch,
+        placement: &Placement,
+        selected: &SelectedItem,
+        destination: &dyn Node,
+        state: &mut RunState,
+        staging: &mut ItemStaging,
+    ) -> Result<ItemOutcome, TransferError> {
+        let source = selected.node.as_ref();
+        // What is no folder has nothing below it to check, and on a share
+        // asking again takes round trips: it was inspected just before.
+        let known_kind =
+            (selected.kind != NodeKind::Directory && source.is_on_share()).then_some(selected.kind);
         // XFER-020: check every affected path before changing this
         // top-level item, because a writable parent can contain protected
         // backup descendants. A copy writes nothing from a folder it
@@ -1076,7 +1133,7 @@ impl TransferEngine {
         check_write_tree_reading(
             self.guard(),
             source,
-            None,
+            known_kind,
             Some(destination),
             batch.cancel,
             source_change,
@@ -1230,6 +1287,7 @@ impl TransferEngine {
         let copy = StagedCopy {
             source: selected.node.as_ref(),
             source_kind: selected.kind,
+            source_info: &selected.info,
             destination_folder: placement.destination_folder,
             destination,
             policy: placement.policy,

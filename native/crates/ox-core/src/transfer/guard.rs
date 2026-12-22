@@ -162,19 +162,7 @@ impl WritePreflight<'_> {
         if kind != NodeKind::Directory {
             return Ok(());
         }
-        // Copies check every destination again when placing the child.
-        // Moves and deletions still require a fresh inspection of each item.
-        let children = if self.source_change == SourceChange::Kept {
-            source.planning_children(self.cancel)
-        } else {
-            source.children(Some(self.cancel)).map(|items| {
-                items
-                    .into_iter()
-                    .map(|node| super::node::ListedChild { node, facts: None })
-                    .collect()
-            })
-        };
-        let Some(children) = self.readable(children)? else {
+        let Some(children) = self.readable(source.planning_children(self.cancel))? else {
             return Ok(());
         };
         for child in children {
@@ -182,9 +170,15 @@ impl WritePreflight<'_> {
                 Some(folder) => Some(child_node(folder, child.node.name())?),
                 None => None,
             };
+            // Copies check every destination again when placing the child.
+            // Before a move or deletion everything but a listed file, which
+            // has nothing below it to check, is inspected afresh.
+            let kind = child.facts.map(|(kind, _)| kind);
+            let known =
+                kind.filter(|kind| self.source_change == SourceChange::Kept || *kind == NodeKind::File);
             self.check_tree(
                 child.node.as_ref(),
-                child.facts.map(|(kind, _)| kind),
+                known,
                 child_destination.as_deref(),
                 depth + 1,
             )?;

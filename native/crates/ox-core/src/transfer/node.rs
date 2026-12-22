@@ -47,6 +47,17 @@ pub struct NodeInfo {
 }
 
 impl NodeInfo {
+    /// What a listing says of a regular file of `size` bytes.
+    pub(crate) fn listed_file(size: u64) -> Self {
+        Self {
+            kind: NodeKind::File,
+            size,
+            mode: None,
+            modified: None,
+            identity: None,
+        }
+    }
+
     /// True when `current`, queried later, still describes the item this
     /// info describes: the same object and kind, and for anything but a
     /// folder the same size and modification time. A value either query
@@ -483,6 +494,14 @@ pub trait Node: Send + Sync {
     /// at all. Files and folders are then built under a hidden sibling name
     /// and published by a same-folder rename.
     fn has_sibling_staging(&self) -> bool {
+        false
+    }
+
+    /// True for an item on an SMB share, where every question about a path
+    /// takes round trips to the server and waits for the one before it: the
+    /// engine then asks no more than it needs, and stages a single file
+    /// beside its final name instead of in a private folder.
+    fn is_on_share(&self) -> bool {
         false
     }
 

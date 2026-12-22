@@ -419,6 +419,10 @@ impl Node for GioNode {
         self.is_mtp()
     }
 
+    fn is_on_share(&self) -> bool {
+        self.file.has_uri_scheme("smb")
+    }
+
     fn native_copy_keeps_name(&self, target_folder: &dyn Node) -> bool {
         let target_uri = target_folder.uri();
         let target_is_mtp = gio::File::for_uri(&target_uri).has_uri_scheme("mtp");

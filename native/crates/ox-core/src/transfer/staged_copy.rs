@@ -10,6 +10,10 @@
 //!   Local and network destinations get a private staging folder (created
 //!   exclusively with `create_directory`, owner-only when local) holding
 //!   `payload`.
+//! - XFER-001: a single file going to an SMB share is itself built under
+//!   that hidden name beside its final one, then renamed: the private
+//!   folder would cost twice the round trips of the file. The name is
+//!   created exclusively, so it is the engine's own from then on.
 //! - XFER-021: device destinations (MTP) build the item itself under a
 //!   hidden sibling name and publish it with a same-folder rename (MTP
 //!   `SetObjectPropValue`). Uploads therefore never need MTP `MoveObject`,
@@ -44,7 +48,7 @@ use super::item_failure::ItemFailures;
 use super::journal::{ResumePoint, TransferJournal};
 use super::modes::{secure_local_staging, DirectoryModes};
 use super::names::{child_node, staging_name, PAYLOAD_NAME};
-use super::node::{ItemIdentity, Node, NodeKind, WriteGuard};
+use super::node::{ItemIdentity, Node, NodeInfo, NodeKind, WriteGuard};
 use super::options::Copying;
 use super::parallel::{copy_workers, Workers};
 use super::source_removal::CopiedItem;
@@ -56,7 +60,7 @@ use super::unstorable::Unstorable;
 /// Staging the engine created for one item.
 pub(crate) enum Stage {
     /// The item itself under a hidden name beside its final name (device
-    /// uploads).
+    /// uploads, and single files on a share).
     Sibling(Box<dyn Node>),
     /// A private folder holding the item: `payload`, or the source's own
     /// name for a copy within one device.
@@ -129,6 +133,8 @@ enum Layout {
     Payload,
     /// The item itself under a hidden sibling name: device uploads.
     Sibling,
+    /// The file itself under a hidden sibling name, on a share.
+    FileOnShare,
     /// The source's own name inside a private folder: a file copy within
     /// one device, where MTP `CopyObject` keeps the source name.
     SameDeviceCopy,
@@ -141,6 +147,8 @@ pub(crate) struct StagedCopy<'a> {
     pub(crate) source: &'a dyn Node,
     /// What `source` is, inspected without following links.
     pub(crate) source_kind: NodeKind,
+    /// What else that inspection, made just before, said of `source`.
+    pub(crate) source_info: &'a NodeInfo,
     /// The folder the copy is published in.
     pub(crate) destination_folder: &'a dyn Node,
     /// The final name, chosen by the conflict policy.
@@ -203,7 +211,7 @@ impl StagedCopy<'_> {
         let inner_names = match self.layout() {
             Layout::Payload => vec![OsString::from(PAYLOAD_NAME)],
             Layout::SameDeviceCopy => vec![self.source.name(), self.destination.name()],
-            Layout::Sibling => Vec::new(),
+            Layout::Sibling | Layout::FileOnShare => Vec::new(),
         };
         let inner: Vec<String> = inner_names
             .iter()
@@ -250,9 +258,12 @@ impl StagedCopy<'_> {
         let mut modes = DirectoryModes::default();
         staging.place = StagingPlace::of(self.destination_folder);
         let layout = self.layout();
+        if layout == Layout::FileOnShare {
+            staging.place = StagingPlace::BesideOnShare;
+        }
         match (layout, resumed) {
             (Layout::Payload, Some(folder)) => self.build_resumed(folder, name, &mut modes, staging)?,
-            (Layout::Sibling, _) => self.build_sibling(name, &mut modes, staging)?,
+            (Layout::Sibling | Layout::FileOnShare, _) => self.build_sibling(name, &mut modes, staging)?,
             (Layout::Payload | Layout::SameDeviceCopy, _) => {
                 self.build_in_folder(name, layout, &mut modes, staging)?;
             }
@@ -273,24 +284,26 @@ impl StagedCopy<'_> {
         if staging.place == StagingPlace::Device {
             // XFER-021: a device's success report is not proof.
             verify_device_publication(stage, self.destination)?;
-            if matches!(stage, Stage::Sibling(_)) {
-                // The staged item now is the published item: nothing is
-                // left to clean up.
-                staging.stage = None;
-            }
+        }
+        if matches!(stage, Stage::Sibling(_)) {
+            // The staged item now is the published item: nothing is left
+            // to clean up.
+            staging.stage = None;
         }
         Ok(replaced)
     }
 
     /// Where this copy is built: a same-device file copy must follow MTP
-    /// `CopyObject`, other device copies stage beside the final name, and
-    /// everything else uses a private folder.
+    /// `CopyObject`, other device copies and single files on a share stage
+    /// beside the final name, and everything else uses a private folder.
     fn layout(&self) -> Layout {
         let is_file = self.source_kind != NodeKind::Directory;
         if is_file && self.source.native_copy_keeps_name(self.destination_folder) {
             Layout::SameDeviceCopy
         } else if self.destination_folder.has_sibling_staging() {
             Layout::Sibling
+        } else if self.source_kind == NodeKind::File && self.destination_folder.is_on_share() {
+            Layout::FileOnShare
         } else {
             Layout::Payload
         }
@@ -306,8 +319,9 @@ impl StagedCopy<'_> {
     ) -> Result<(), TransferError> {
         let staged_item = child_node(self.destination_folder, name.stage())?;
         // Nothing can exist under a fresh random name unless another program
-        // created it, and then it is not ours to use or remove.
-        if staged_item.exists(Some(self.cancel)) {
+        // created it, and then it is not ours to use or remove. A share
+        // refuses to create a taken name in the same step.
+        if !self.destination_folder.is_on_share() && staged_item.exists(Some(self.cancel)) {
             return Err(TransferError::failed(crate::i18n::gettext(
                 "Could not reserve a private staging name. Nothing was changed.",
             )));
@@ -333,7 +347,13 @@ impl StagedCopy<'_> {
         }
         // Recorded before copying, so a failed or cancelled upload is removed.
         let stage = staging.stage.insert(Stage::Sibling(staged_item));
-        let uploaded = copier.copy(self.source, stage.item(), 0);
+        if let Some(journal) = self
+            .journal
+            .filter(|_| staging.place == StagingPlace::BesideOnShare)
+        {
+            journal.staging_created(stage.root(), None);
+        }
+        let uploaded = copier.copy_selected(self.source, self.source_info, stage.item());
         if matches!(uploaded, Err(TransferError::Exists(_))) {
             // XFER-002: the copy never overwrites, so another program took
             // the name after the check above, and its item must survive
@@ -386,7 +406,7 @@ impl StagedCopy<'_> {
         .guarded(self.guard, stage.item(), self.destination)
         .parallel(workers)
         .journaled(self.journal);
-        copier.copy(self.source, stage.item(), 0)?;
+        copier.copy_selected(self.source, self.source_info, stage.item())?;
         if layout == Layout::SameDeviceCopy {
             self.rename_device_copy(stage)?;
         }
@@ -492,6 +512,10 @@ impl StagedCopy<'_> {
     /// with Replace a folder already there, which a staged folder is
     /// merged into ([`ItemStaging::published`]).
     fn identities_to_publish(&self, stage: &Stage) -> Vec<ItemIdentity> {
+        // Only a local item is written out by who it is (`Node::flush`).
+        if self.destination_folder.is_on_share() {
+            return Vec::new();
+        }
         let staged = stage.item().info(Some(self.cancel)).ok();
         let merged_into = (self.policy == ConflictPolicy::Replace)
             .then(|| self.destination.info(Some(self.cancel)).ok())

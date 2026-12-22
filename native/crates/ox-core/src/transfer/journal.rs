@@ -1039,6 +1039,8 @@ fn discard_owned_staging(uri: &str, identity: Option<ItemIdentity>) -> Result<()
     };
     match staging.info(None) {
         Ok(info) if info.kind == NodeKind::Directory => {}
+        // A single file is staged by itself on a share.
+        Ok(info) if info.kind == NodeKind::File && folder.is_on_share() => {}
         Ok(_) => {
             return Err(TransferError::failed(crate::i18n::gettext(
                 "This is not a staging folder of OpenXplorer's, so it was not removed.",
