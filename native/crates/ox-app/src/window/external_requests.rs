@@ -211,8 +211,7 @@ impl BrowserWindow {
             self,
             async move {
                 for uri in &uris {
-                    let result = super::activation::query_entry(uri).await;
-                    window.open_incoming(uri, IncomingTab::New, result);
+                    window.look_up_incoming(uri, IncomingTab::New).await;
                 }
             }
         ));

@@ -173,11 +173,13 @@ impl BrowserWindow {
         let Some(start) = self.begin_load(id, mode) else {
             return;
         };
-        let (watch, preload) = if is_active && mode == LoadMode::Navigate {
-            self.take_preload(id, &start.uri).unzip()
+        let early = if mode == LoadMode::Navigate {
+            self.take_opened_folder(id, &start.uri)
+                .or_else(|| is_active.then(|| self.take_preload(id, &start.uri)).flatten())
         } else {
-            (None, None)
+            None
         };
+        let (watch, preload) = early.unzip();
         if start.uri != GALLERY_URI {
             // Leaving Gallery stops watching its photo folders.
             if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {

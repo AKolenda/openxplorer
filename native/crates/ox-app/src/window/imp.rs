@@ -195,6 +195,8 @@ pub(crate) struct BrowserWindow {
     /// which decide how an activated folder opens (TAB-026).
     pub(super) view_modifiers: Cell<Option<gtk::gdk::ModifierType>>,
     pub(super) folder_hover: RefCell<Option<super::folder_preload::Hover>>,
+    /// The share's folder being navigated to, already open.
+    pub(super) opened_folder: RefCell<Option<super::folder_preload::OpenedFolder>>,
     /// The details pane beside the folder pane.
     #[template_child]
     pub(super) details_pane: TemplateChild<DetailsPane>,
