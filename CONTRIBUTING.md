@@ -6,7 +6,7 @@ Read [AGENTS.md](AGENTS.md), [native/README.md](native/README.md), [the developm
 
 ## Local development
 
-The app is the Rust and GTK 4 program in `native/` (crates `ox-core` for the GIO services and `ox-app` for the interface); the persistent SMB mount helper is Rust too, and no package ships Python. The Next.js website is a separate project in `apps/web/` ([its README](apps/web/README.md)). It needs Rust 1.92 or newer (`rust-version` in `native/Cargo.toml`), GTK 4.14 or newer, SQLite, libsoup 3 and GStreamer (core and base) development files, and Python 3.11+ for the check driver and parity tools. The distribution packages below are the ones CI installs in `native/packaging/ci/prepare-container.sh`, including the test tools:
+The app is the Rust and GTK 4 program in `native/` (crates `ox-core` for the GIO services and `ox-app` for the interface); the persistent SMB mount helper is Rust too, and no package ships Python. The Next.js website is a separate project in `apps/web/` ([its README](apps/web/README.md)). It needs Rust 1.95 or newer (`rust-version` in `native/Cargo.toml`), GTK 4.14 or newer, SQLite, libsoup 3 and GStreamer (core and base) development files, and Python 3.11+ for the check driver and parity tools. The distribution packages below are the ones CI installs in `native/packaging/ci/prepare-container.sh`, including the test tools:
 
 | Distribution | Packages |
 |---|---|

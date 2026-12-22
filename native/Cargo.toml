@@ -9,9 +9,9 @@ members = ["crates/ox-core", "crates/ox-app"]
 version = "2.1.7"
 edition = "2021"
 license = "AGPL-3.0-only"
-# The oldest Rust the locked GTK and GIO crates build with. CI checks with
-# exactly this version.
-rust-version = "1.92"
+# The oldest Rust the app builds with; sevenz-rust2 needs 1.93 and the current
+# oo7 1.95. CI checks with exactly this version.
+rust-version = "1.95"
 publish = false
 
 [workspace.dependencies]
@@ -57,13 +57,12 @@ bzip2 = "0.6"
 lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "optimization", "xz", "encoder"] }
 # Decoding the data of the 7z archives the app browses and extracts
 # (ARC-022, ARC-024). The app writes its own with lzma-rust2 above; only the
-# tests use this crate's writer ("compress"). Pure Rust, Apache-2.0. Pinned: 0.20.2 is the
-# last release that builds with this workspace's rust-version (0.21 and later
-# need 1.93); it brings its own lzma-rust2 0.16 for LZMA and LZMA2. "bzip2"
-# decodes BZip2 7z archives with the bzip2 crate above, adding nothing to the
-# build. "aes256" reads 7z archives protected with a password. Not enabled:
-# PPMd, and "deflate", which would turn on flate2's zlib-rs backend.
-sevenz-rust2 = { version = "=0.20.2", default-features = false, features = ["bzip2", "aes256"] }
+# tests use this crate's writer ("compress"). Pure Rust, Apache-2.0. It decodes
+# LZMA and LZMA2 with the lzma-rust2 above and, with "bzip2", BZip2 with the
+# bzip2 crate above, adding nothing to the build. "aes256" reads 7z archives
+# protected with a password. Not enabled: PPMd, and "deflate", which would
+# turn on flate2's zlib-rs backend.
+sevenz-rust2 = { version = "0.28", default-features = false, features = ["bzip2", "aes256"] }
 # Archives protected with a password. ZIP: WinZip AES (AE-2), which the app
 # writes and reads: AES-256 in counter mode, HMAC-SHA1 and PBKDF2-HMAC-SHA1.
 # 7z: AES-256 in CBC mode with a SHA-256 key, which sevenz-rust2 above reads

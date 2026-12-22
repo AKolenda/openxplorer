@@ -964,7 +964,7 @@ mod tests {
             .write(true)
             .open(root.join("file.txt"))
             .expect("the file");
-        file.set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(86_400))
+        file.set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_hours(24))
             .expect("a new time");
         let status = folder_status(root, &GitCancel::new());
         assert!(!marker.exists(), "git started the repository's own program");
@@ -1023,7 +1023,7 @@ mod tests {
             .write(true)
             .open(root.join("file.txt"))
             .expect("the file");
-        file.set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(86_400))
+        file.set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_hours(24))
             .expect("a new time");
         Some((tree, marker))
     }

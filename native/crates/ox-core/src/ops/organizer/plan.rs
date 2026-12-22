@@ -438,7 +438,7 @@ mod tests {
         }
     }
 
-    const HOUR: Duration = Duration::from_secs(3600);
+    const HOUR: Duration = Duration::from_hours(1);
 
     #[test]
     fn a_preview_leaves_out_unfinished_hidden_and_just_changed_files() {

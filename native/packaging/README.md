@@ -647,7 +647,7 @@ distribution's format and publishes it as an artifact; one more Ubuntu 24.04
 leg builds the preview AppImage, and a separate job builds the Flatpak
 bundle. The scripts in [`ci/`](ci/) are its steps:
 `prepare-container.sh` installs the distribution's packages and adds the
-unprivileged user the checks run as, `install-rust.sh` installs Rust 1.92.0
+unprivileged user the checks run as, `install-rust.sh` installs Rust 1.95.0
 (the minimum supported version) and stable, `run-checks.sh` runs the driver
 and `build-package.sh` builds and verifies the package.
 

@@ -87,7 +87,7 @@ jobs:
       - name: Install the AppImage delta update tool
         if: matrix.format == 'appimage'
         run: apt-get install -y --no-install-recommends zsync
-      - name: Install Rust 1.92.0 and stable with rustup
+      - name: Install Rust 1.95.0 and stable with rustup
         run: runuser -u builder -- sh native/packaging/ci/install-rust.sh
       # The AppImage is built from the same sources on the same image as
       # the Debian package, whose leg runs the checks.

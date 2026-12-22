@@ -22,7 +22,7 @@ fn write(folder: &Path, name: &str, text: &str) {
     let path = folder.join(name);
     fs::write(&path, text).expect("written");
     let file = fs::File::options().write(true).open(&path).expect("opened");
-    file.set_modified(SystemTime::now() - Duration::from_secs(2 * 86_400))
+    file.set_modified(SystemTime::now() - Duration::from_hours(48))
         .expect("dated");
 }
 

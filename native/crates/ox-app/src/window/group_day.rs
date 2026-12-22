@@ -56,7 +56,7 @@ impl BrowserWindow {
 /// How long until one second past the next local midnight; an hour should
 /// the clock be unreadable, so the window checks again later.
 fn until_after_midnight() -> Duration {
-    let fallback = Duration::from_secs(3600);
+    let fallback = Duration::from_hours(1);
     let Ok(now) = glib::DateTime::now_local() else {
         return fallback;
     };
@@ -64,9 +64,9 @@ fn until_after_midnight() -> Duration {
         return fallback;
     };
     let micros = next.difference(&now).as_microseconds();
-    u64::try_from(micros)
-        .map(|micros| Duration::from_micros(micros) + Duration::from_secs(1))
-        .unwrap_or(fallback)
+    u64::try_from(micros).map_or(fallback, |micros| {
+        Duration::from_micros(micros) + Duration::from_secs(1)
+    })
 }
 
 /// The start of the day after `now`, in `now`'s time zone.

@@ -247,7 +247,7 @@ fn an_edit_inside_a_copied_folder_counts_as_a_change() {
         .open(destination.join("project/notes/work.txt"))
         .unwrap();
     edited
-        .set_modified(now + std::time::Duration::from_secs(60))
+        .set_modified(now + std::time::Duration::from_mins(1))
         .unwrap();
 
     assert!(untouched.is_empty(), "{untouched:?}");

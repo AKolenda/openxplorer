@@ -20,7 +20,7 @@ fn write_old(fixture: &Fixture, name: &str) {
     let path = fixture.path(name);
     std::fs::write(&path, name).expect("written");
     let file = std::fs::File::options().write(true).open(&path).expect("opened");
-    file.set_modified(SystemTime::now() - Duration::from_secs(86_400))
+    file.set_modified(SystemTime::now() - Duration::from_hours(24))
         .expect("dated");
 }
 

@@ -581,6 +581,6 @@ mod tests {
         assert!(within_tolerance(now, now + Duration::from_secs(2)));
         assert!(within_tolerance(now + Duration::from_secs(2), now));
         assert!(!within_tolerance(now, now + Duration::from_millis(2_001)));
-        assert!(!within_tolerance(now + Duration::from_secs(60), now));
+        assert!(!within_tolerance(now + Duration::from_mins(1), now));
     }
 }

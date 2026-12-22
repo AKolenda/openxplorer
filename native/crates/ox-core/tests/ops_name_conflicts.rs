@@ -738,7 +738,7 @@ fn a_redone_replacing_copy_still_reports_its_edited_copy() {
     fs::File::options()
         .write(true)
         .open(dst.join("report.png"))
-        .and_then(|file| file.set_modified(now + std::time::Duration::from_secs(60)))
+        .and_then(|file| file.set_modified(now + std::time::Duration::from_mins(1)))
         .unwrap();
 
     assert_eq!(again.undo_label(), "Undo Copy");
