@@ -23,6 +23,9 @@
 //! - The item is removed with the permanent delete of the transfer engine
 //!   (XFER-015): through pinned folder descriptors, never following a
 //!   link, never leaving its drive.
+//! - Restoring many items at once renames each back to where it was, never
+//!   over another item; one that a rename cannot move, as one on another
+//!   drive, goes through the backend.
 //! - The item goes first and its `.trashinfo` last, so an item that could
 //!   be deleted only in part stays listed, and can still be restored or
 //!   deleted again.
@@ -62,6 +65,20 @@ impl StoredItem {
     fn trash(&self) -> Option<&Path> {
         self.file.parent()?.parent()
     }
+
+    /// Moves the item to the free place `original`, then removes its
+    /// description, as the backend does. Returns whether it did; if not,
+    /// the item is still in the Trash and the backend moves it or says
+    /// why not.
+    pub(super) fn put_back(&self, original: &Path) -> bool {
+        if !crate::gio_node::rename_local(&self.file, original) {
+            return false;
+        }
+        // One left behind describes nothing, and the backend lists only
+        // items that are there.
+        let _ = std::fs::remove_file(&self.info);
+        true
+    }
 }
 
 /// Where the Recycle Bin item `item` is kept, when the backend reports a
@@ -78,7 +95,7 @@ pub(super) fn stored_item(item: &gio::File, cancel: &Cancellation) -> Option<Sto
 }
 
 /// [`stored_at`] for the place `target_uri` the backend reported.
-fn stored_target(target_uri: &str) -> Option<StoredItem> {
+pub(super) fn stored_target(target_uri: &str) -> Option<StoredItem> {
     let path = gio::File::for_uri(target_uri).path()?;
     stored_at(
         &path,

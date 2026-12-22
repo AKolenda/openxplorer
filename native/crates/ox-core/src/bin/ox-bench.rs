@@ -11,6 +11,13 @@
 //!
 //! ```text
 //! ox-bench copy <destination-folder> <source>...
+//! ox-bench paste <destination-folder> <source>...
+//! ox-bench move <destination-folder> <source>...
+//! ox-bench trash <source>...
+//! ox-bench delete <source>...
+//! ox-bench undo-copy|undo-move|undo-trash <destination-folder> <source>...
+//! ox-bench conflicts <destination-folder> <source>...
+//! ox-bench size <folder>
 //! ox-bench list <folder>
 //! ox-bench search-live <folder> <text>
 //! ox-bench search-contents <folder> <text>
@@ -18,17 +25,24 @@
 //! ox-bench rescan <cache-folder> <folder>
 //! ox-bench search-index <cache-folder> <folder> <text>
 //! ox-bench extract <archive> <destination-folder>
-//! ox-bench pack <folder> <archive.zip|archive.7z>
+//! ox-bench pack <folder> <archive>
 //! ox-bench zstd <input> <output>
 //! ```
 //!
+//! `copy` runs the transfer engine alone. `paste` and `move` run what the
+//! app does for one: the check for taken names, the previous-versions
+//! guard, the journal and throttled progress. `undo-…` times only the
+//! Undo. `trash` and `undo-…` use the Recycle Bin of the session they run
+//! in: give them a private D-Bus session, `HOME` and `XDG_DATA_HOME`.
+//!
 //! The two live searches also print `first_ms`, when the first matches were
 //! handed over. `rescan` scans a folder `index` cached before again, as the
-//! app does at every start. `index`, `pack` and `zstd` make fixtures; their
-//! times are not results of `bench.py`.
+//! app does at every start. `index` and `zstd` make fixtures; their times
+//! are not results.
+//!
 //! Paths are local paths; `copy` and `list` also take the `smb://` address
 //! of a mounted share. Point every one of them at disposable folders:
-//! `copy` and `extract` write into their destination.
+//! they write into their destination, and move and delete their sources.
 
 use std::ffi::OsString;
 use std::fs::File;
@@ -46,12 +60,20 @@ use ox_core::entry::enumerate_folder;
 use ox_core::gio_node::GioNode;
 use ox_core::integration::ChooserListing;
 use ox_core::location::file_uri;
+use ox_core::ops::{
+    reverse, run_resolved_transfer, run_transfer, scan_name_conflicts, MoveByCopyingAsker, OperationContext,
+    TransferOutcome, TransferRequest, WriteProtection,
+};
 use ox_core::search::{
     walk_search, Caching, FacetMatcher, GioFolderReader, HiddenItems, IndexService, IndexSettings,
     LiveSearch, NamePattern, RootStatus, ScanGeneration, SearchIn, SearchIndex, SearchQuery,
     DEFAULT_RESULT_LIMIT,
 };
-use ox_core::transfer::{Cancellation, ConflictPolicy, Node, NodeFactory, Operation, TransferEngine};
+use ox_core::sizes::{scan_folder_size, PartialReason, ScanStatus};
+use ox_core::transfer::{
+    Cancellation, ConflictPolicy, JournalFolder, Node, NodeFactory, Operation, TransferEngine, TransferMode,
+};
+use ox_core::versions::PreviousVersions;
 
 /// How long building the search cache may take before `index` gives up.
 const INDEX_PATIENCE: Duration = Duration::from_secs(600);
@@ -109,6 +131,29 @@ fn run(arguments: &[OsString]) -> Result<Measured, String> {
     let rest: Vec<PathBuf> = arguments[1..].iter().map(PathBuf::from).collect();
     match (command, rest.as_slice()) {
         ("copy", [destination, sources @ ..]) if !sources.is_empty() => copy(destination, sources),
+        ("paste", [destination, sources @ ..]) if !sources.is_empty() => {
+            paste(TransferMode::Copy, destination, sources).map(|(measured, _)| measured)
+        }
+        ("move", [destination, sources @ ..]) if !sources.is_empty() => {
+            paste(TransferMode::Move, destination, sources).map(|(measured, _)| measured)
+        }
+        ("trash", sources) if !sources.is_empty() => {
+            remove(TransferMode::Trash, sources).map(|(measured, _)| measured)
+        }
+        ("delete", sources) if !sources.is_empty() => {
+            remove(TransferMode::Delete, sources).map(|(measured, _)| measured)
+        }
+        ("undo-copy", [destination, sources @ ..]) if !sources.is_empty() => {
+            undo(&paste(TransferMode::Copy, destination, sources)?.1)
+        }
+        ("undo-move", [destination, sources @ ..]) if !sources.is_empty() => {
+            undo(&paste(TransferMode::Move, destination, sources)?.1)
+        }
+        ("undo-trash", [_, sources @ ..]) if !sources.is_empty() => {
+            undo(&remove(TransferMode::Trash, sources)?.1)
+        }
+        ("conflicts", [destination, sources @ ..]) if !sources.is_empty() => conflicts(destination, sources),
+        ("size", [folder]) => size(folder),
         ("list", [folder]) => list(folder),
         ("search-live", [folder, text]) => search_live(folder, &text_of(text)?, SearchIn::Names),
         ("search-contents", [folder, text]) => {
@@ -125,8 +170,9 @@ fn run(arguments: &[OsString]) -> Result<Measured, String> {
 }
 
 fn usage() -> String {
-    "usage: ox-bench copy|list|search-live|search-contents|index|rescan|search-index|extract|pack|zstd \
-     ARGUMENTS (see its documentation)"
+    "usage: ox-bench copy|paste|move|trash|delete|undo-copy|undo-move|undo-trash|conflicts|size|list|\
+     search-live|search-contents|index|rescan|search-index|extract|pack|zstd ARGUMENTS \
+     (see its documentation)"
         .to_owned()
 }
 
@@ -178,6 +224,134 @@ fn copy(destination: &Path, sources: &[PathBuf]) -> Result<Measured, String> {
         ));
     }
     Ok(Measured::new(elapsed, result.done.len()))
+}
+
+/// The addresses of `paths`.
+fn uris_of(paths: &[PathBuf]) -> Result<Vec<String>, String> {
+    paths.iter().map(|path| uri_of(path)).collect()
+}
+
+/// What the app runs a file operation with: its previous-versions guard,
+/// over the user's settings folder, and yes to a move by copying.
+fn app_context() -> OperationContext {
+    let versions = Arc::new(PreviousVersions::new(&glib::user_config_dir().join("winspace")));
+    let mut context = OperationContext::new(WriteProtection::new(versions.write_guard()));
+    context.move_by_copying = Some(MoveByCopyingAsker::new(|_| true));
+    context
+}
+
+/// Copies or moves (`mode`) `sources` into `destination`, as pasting them
+/// does when no name is taken.
+fn paste(
+    mode: TransferMode,
+    destination: &Path,
+    sources: &[PathBuf],
+) -> Result<(Measured, TransferOutcome), String> {
+    let folder = uri_of(destination)?;
+    let uris = uris_of(sources)?;
+    let mut context = app_context();
+    let main = glib::MainContext::default();
+    let started = Instant::now();
+    let scan = main
+        .block_on(scan_name_conflicts(mode, &uris, &folder, &context.cancel))
+        .map_err(|error| error.to_string())?;
+    if scan.has_conflicts() {
+        return Err("the destination already has items of these names".to_owned());
+    }
+    let run = JournalFolder::in_cache_directory()
+        .start(mode, &folder, &uris)
+        .map_err(|error| error.to_string())?;
+    context.journal = Some(run.journal());
+    let outcome = main
+        .block_on(run_resolved_transfer(&scan, &[], &context, |_| {}))
+        .map_err(|error| error.to_string())?;
+    drop(run);
+    let elapsed = started.elapsed();
+    finished(elapsed, outcome, uris.len())
+}
+
+/// Moves `sources` to the Recycle Bin or deletes them, as `mode` says.
+fn remove(mode: TransferMode, sources: &[PathBuf]) -> Result<(Measured, TransferOutcome), String> {
+    let request = TransferRequest {
+        mode,
+        uris: uris_of(sources)?,
+        destination_folder: None,
+        policy: ConflictPolicy::Skip,
+    };
+    let context = app_context();
+    let started = Instant::now();
+    let outcome = glib::MainContext::default()
+        .block_on(run_transfer(&request, &context, |_| {}))
+        .map_err(|error| error.to_string())?;
+    finished(started.elapsed(), outcome, sources.len())
+}
+
+/// `outcome` when all `count` items were done.
+fn finished(
+    elapsed: Duration,
+    outcome: TransferOutcome,
+    count: usize,
+) -> Result<(Measured, TransferOutcome), String> {
+    let result = &outcome.result;
+    if !result.errors.is_empty() || result.done.len() != count {
+        return Err(format!(
+            "{} of {count} items done, errors {:?}",
+            result.done.len(),
+            result.errors
+        ));
+    }
+    let items = result.done.len();
+    Ok((Measured::new(elapsed, items), outcome))
+}
+
+/// Undoes the operation that ended with `outcome`.
+fn undo(outcome: &TransferOutcome) -> Result<Measured, String> {
+    let record = outcome.undo.as_ref().ok_or("nothing to undo")?;
+    let context = app_context();
+    let started = Instant::now();
+    let reversal = glib::MainContext::default()
+        .block_on(reverse(record, &context, |_| {}))
+        .map_err(|error| error.to_string())?;
+    let elapsed = started.elapsed();
+    if !reversal.result.errors.is_empty() || reversal.result.done.is_empty() {
+        return Err(format!("the undo did not finish: {:?}", reversal.result.errors));
+    }
+    Ok(Measured::new(elapsed, reversal.result.done.len()))
+}
+
+/// Looks for the taken names of pasting `sources` into `destination`.
+fn conflicts(destination: &Path, sources: &[PathBuf]) -> Result<Measured, String> {
+    let folder = uri_of(destination)?;
+    let uris = uris_of(sources)?;
+    let started = Instant::now();
+    let scan = glib::MainContext::default()
+        .block_on(scan_name_conflicts(
+            TransferMode::Copy,
+            &uris,
+            &folder,
+            &Cancellation::new(),
+        ))
+        .map_err(|error| error.to_string())?;
+    Ok(Measured::new(started.elapsed(), scan.conflicts.len()))
+}
+
+/// Totals `folder` as its Properties does.
+fn size(folder: &Path) -> Result<Measured, String> {
+    let uri = uri_of(folder)?;
+    let started = Instant::now();
+    let size = scan_folder_size(&uri, &Cancellation::new(), |_| {}).map_err(|error| error.to_string())?;
+    let elapsed = started.elapsed();
+    let whole = matches!(
+        size.status,
+        ScanStatus::Complete | ScanStatus::Partial(PartialReason::EntriesExcluded)
+    );
+    if !whole {
+        return Err(format!("the scan stopped: {:?}", size.status));
+    }
+    Ok(Measured::new(
+        elapsed,
+        usize::try_from(size.entries).unwrap_or(usize::MAX),
+    ))
 }
 
 /// Lists `folder` as opening it does.
@@ -314,11 +488,13 @@ fn extract(archive: &Path, destination: &Path) -> Result<Measured, String> {
         destination_uri: uri_of(destination)?,
         folder_name: "Extracted".to_owned(),
     };
+    let versions = Arc::new(PreviousVersions::new(&glib::user_config_dir().join("winspace")));
     let mut extractor = ZipExtractor::new(
         Arc::new(GioArchiveOpener),
         gio_factory(),
         Arc::new(GioExtractionOutput),
-    );
+    )
+    .with_write_guard(versions.write_guard());
     let started = Instant::now();
     let extracted = extractor
         .extract(&request, &Cancellation::new())

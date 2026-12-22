@@ -130,7 +130,7 @@ is missing.
   supported build targets and Flatpak configuration.
 - **Archives.** Browsing and extraction support ZIP (including ZIP64),
   compressed TAR and 7z, and ZIPs with the traditional ZIP password, which
-  ask for it. Compress to › 7z File writes 7z archives (sevenz-rust2). 7z
+  ask for it. Compress to › 7z File writes 7z archives. 7z
   archives made with LZMA, LZMA2 (with their filters and BCJ2) or BZip2 are
   browsed and extracted like ZIP; encrypted 7z archives and other methods
   such as PPMd and Deflate are refused plainly, as Windows 11 refuses

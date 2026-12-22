@@ -13,11 +13,13 @@
 //! directory's ZIP64 extra field, and an archive with 65,535 entries or
 //! more, or a directory past 4 GiB, ends with the ZIP64 end records.
 
+use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 
 use flate2::write::DeflateEncoder;
 use flate2::Compression;
 
+use super::chunks::{deflate, read_part, Packing, Parts, DEFLATE_PART};
 use crate::archive::ArchiveError;
 use crate::transfer::Cancellation;
 
@@ -242,7 +244,21 @@ impl<W: Write> ZipWriter<W> {
         cancel: &Cancellation,
         progress: &mut dyn FnMut(u64),
     ) -> Result<(), ArchiveError> {
-        let mut record = CentralRecord {
+        let mut file = self.begin_file(name, (modified, expected_size))?;
+        let deflated = self.deflate(content, cancel, progress)?;
+        file.record.crc = deflated.crc;
+        file.record.size = deflated.size;
+        self.end_file(file)
+    }
+
+    /// Starts the file `name`: writes its local header. Its deflated data
+    /// follows, then [`Self::end_file`].
+    fn begin_file(
+        &mut self,
+        name: &str,
+        (modified, expected_size): (DosTime, u64),
+    ) -> Result<OpenFile, ArchiveError> {
+        let record = CentralRecord {
             name: name.to_owned(),
             version_made_by: VERSION_MADE_BY,
             version_needed: VERSION_NEEDED,
@@ -258,10 +274,21 @@ impl<W: Write> ZipWriter<W> {
         // Deflate can make incompressible data a little larger.
         let is_zip64 = self.needs_zip64(expected_size.saturating_add(expected_size / 64 + 1024));
         self.write_local_header(&record, is_zip64)?;
-        let data_start = self.output.written;
-        let deflated = self.deflate(content, cancel, progress)?;
-        record.crc = deflated.crc;
-        record.size = deflated.size;
+        Ok(OpenFile {
+            record,
+            is_zip64,
+            data_start: self.output.written,
+        })
+    }
+
+    /// Ends `file`, whose CRC and size are filled in: writes its data
+    /// descriptor.
+    fn end_file(&mut self, file: OpenFile) -> Result<(), ArchiveError> {
+        let OpenFile {
+            mut record,
+            is_zip64,
+            data_start,
+        } = file;
         record.compressed_size = self.output.written - data_start;
         let grew_past_4_gib = self.needs_zip64(record.size) || self.needs_zip64(record.compressed_size);
         if grew_past_4_gib && !is_zip64 {
@@ -579,6 +606,134 @@ impl<W: Write> ZipWriter<W> {
         header.extend_from_slice(record.name.as_bytes());
         header.extend_from_slice(&zip64_extra);
         self.output.write_all(&header)?;
+        Ok(())
+    }
+}
+
+/// A file whose data is being written.
+struct OpenFile {
+    record: CentralRecord,
+    is_zip64: bool,
+    data_start: u64,
+}
+
+/// A [`ZipWriter`] whose files are deflated by several workers, in parts
+/// where they are large. The archive is the same as if one thread had
+/// deflated the parts one after another.
+pub(in crate::archive) struct ParallelZipWriter<W: Write> {
+    writer: ZipWriter<W>,
+    parts: Parts,
+    /// What is still to be written, in order.
+    waiting: VecDeque<Entry>,
+    /// The file whose parts are being written, and its CRC so far.
+    open: Option<(OpenFile, crc32fast::Hasher)>,
+}
+
+/// A piece of the archive in the order it is written.
+enum Entry {
+    Folder(String, DosTime),
+    /// The start of a file of the planned size.
+    File(String, DosTime, u64),
+    /// The file's next part, the pool's next; the last ends the file.
+    Part {
+        last: bool,
+    },
+}
+
+impl<W: Write> ParallelZipWriter<W> {
+    /// Writes through `writer`, an empty archive's.
+    pub(in crate::archive) fn new(writer: ZipWriter<W>, packing: Packing) -> Self {
+        Self {
+            writer,
+            parts: Parts::new(packing, usize::MAX),
+            waiting: VecDeque::new(),
+            open: None,
+        }
+    }
+
+    /// As [`ZipWriter::add_folder`].
+    pub(in crate::archive) fn add_folder(
+        &mut self,
+        name: &str,
+        modified: DosTime,
+    ) -> Result<(), ArchiveError> {
+        self.waiting.push_back(Entry::Folder(name.to_owned(), modified));
+        self.write_ready()
+    }
+
+    /// As [`ZipWriter::add_file`], returning once the file is read and
+    /// handed out. `waiting` is called now and then while this reads or
+    /// waits.
+    pub(in crate::archive) fn add_file(
+        &mut self,
+        name: &str,
+        (modified, expected_size): (DosTime, u64),
+        content: &mut dyn Read,
+        cancel: &Cancellation,
+        waiting: &mut dyn FnMut(),
+    ) -> Result<(), ArchiveError> {
+        self.waiting
+            .push_back(Entry::File(name.to_owned(), modified, expected_size));
+        let level = self.writer.level;
+        loop {
+            let data = read_part(content, DEFLATE_PART, cancel, waiting)?;
+            let last = data.len() < DEFLATE_PART;
+            while self.parts.is_full() {
+                self.write_part(waiting)?;
+            }
+            self.parts
+                .submit(data, move |packing, data| deflate(packing, data, level, last));
+            self.waiting.push_back(Entry::Part { last });
+            if last {
+                return self.write_ready();
+            }
+        }
+    }
+
+    /// As [`ZipWriter::finish`], once every file is written; `waiting` is
+    /// called now and then until then.
+    pub(in crate::archive) fn finish(mut self, waiting: &mut dyn FnMut()) -> Result<W, ArchiveError> {
+        while !self.waiting.is_empty() {
+            self.write_ready()?;
+            self.write_part(waiting)?;
+        }
+        self.writer.finish()
+    }
+
+    /// Writes what comes before the next part.
+    fn write_ready(&mut self) -> Result<(), ArchiveError> {
+        loop {
+            match self.waiting.front() {
+                None | Some(Entry::Part { .. }) => return Ok(()),
+                Some(Entry::Folder(name, modified)) => self.writer.add_folder(name, *modified)?,
+                Some(Entry::File(name, modified, size)) => {
+                    let file = self.writer.begin_file(name, (*modified, *size))?;
+                    self.open = Some((file, crc32fast::Hasher::new()));
+                }
+            }
+            self.waiting.pop_front();
+        }
+    }
+
+    /// Waits for the next part, if there is one, and writes it.
+    fn write_part(&mut self, waiting: &mut dyn FnMut()) -> Result<(), ArchiveError> {
+        self.write_ready()?;
+        let Some(Entry::Part { last }) = self.waiting.pop_front() else {
+            return Ok(());
+        };
+        let (Some(part), Some((file, checksum))) = (self.parts.next(waiting), self.open.as_mut()) else {
+            return Err(ArchiveError::IncompleteWrite);
+        };
+        let part = part?;
+        self.writer.output.write_all(&part.bytes)?;
+        checksum.combine(&part.checksum);
+        file.record.size += part.size;
+        if last {
+            if let Some((mut file, checksum)) = self.open.take() {
+                file.record.crc = checksum.finalize();
+                self.writer.end_file(file)?;
+            }
+        }
         Ok(())
     }
 }

@@ -106,8 +106,8 @@ and does not "improve" them away.
      stays on in Pure Windows mode as a quality-of-life gain that changes
      nothing a person sees but the time a copy takes (the owner's decision,
      2026-12-08). Only between local solid-state drives or memory, and only
-     for a folder holding at least 8 regular files of 1 MiB or less, up to 4
-     files are copied at once; spinning, unknown, network and device storage
+     for a folder holding at least 8 regular files of 1 MiB or less (2, once
+     the copy has met such a folder), up to 4 files are copied at once; spinning, unknown, network and device storage
      copy one file at a time as before. The copy, its questions, its
      progress and its result are those of a copy made one file at a time
      (`native/crates/ox-core/src/transfer/parallel.rs`).

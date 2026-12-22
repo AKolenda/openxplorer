@@ -10,8 +10,11 @@
 //! | `query` | Metadata and listings that never follow links (XFER-017) |
 //! | `move_item` | Native moves (XFER-011), no-replace publishing (XFER-007) and MTP renames (XFER-024) |
 //! | `removal` | Trash (XFER-014) and permanent deletion (XFER-015) |
+//! | `desktop_metadata` | Whether an item may have emblems or icons that must move with it |
 //! | `host_trash` | The host's Trash written directly, when Flatpak's Trash portal refuses or a name is too long for `GLib` |
+//! | `local` | Items on this computer read, listed, copied, renamed and removed without GIO |
 //! | `local_delete` | Deletion relative to pinned folder descriptors |
+//! | `local_tree` | Checking and measuring a local tree before it changes (XFER-020, XFER-028) |
 //! | `remote_delete` | Deletion by path on shares and phones |
 //! | `into_admin` | Copies into `admin://` that never let root open the source |
 //! | `kernel_copy` | Large local files copied by the kernel in reported steps (OPS-021) |
@@ -27,10 +30,13 @@
 //! it goes to the pinned walk of [`crate::admin_delete`]. MTP behaviour is
 //! regression-tested with simulated devices, not hardware.
 
+mod desktop_metadata;
 mod host_trash;
 mod into_admin;
 mod kernel_copy;
+mod local;
 mod local_delete;
+mod local_tree;
 mod move_item;
 mod query;
 mod remote_delete;
@@ -38,7 +44,9 @@ mod removal;
 mod share_copy;
 mod streams;
 
+pub(crate) use local::{confirm_written, rename as rename_local};
 pub(crate) use local_delete::FolderDeletion;
+pub(crate) use local_tree::{check_tree, measure_tree};
 
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
@@ -124,6 +132,16 @@ impl GioNode {
         self.copy_name.get_or_init(read).as_ref()
     }
 
+    /// The item `name` in this folder, addressed as [`Self::new`] addresses
+    /// its URI. A local item's address needs no second look.
+    pub(crate) fn item(&self, name: &OsStr) -> Self {
+        let file = self.file.child(name);
+        if file.has_uri_scheme("file") {
+            return Self::from_file(file);
+        }
+        Self::new(&file.uri())
+    }
+
     /// True for an item on a phone or another MTP device.
     fn is_mtp(&self) -> bool {
         self.file.has_uri_scheme("mtp")
@@ -132,11 +150,7 @@ impl GioNode {
     /// The path of a `file:` item. `GVfs` FUSE paths of remote items do not
     /// count: their backends cannot pin folders or change Unix modes.
     fn local_path(&self) -> Option<PathBuf> {
-        if self.file.has_uri_scheme("file") {
-            self.file.path()
-        } else {
-            None
-        }
+        local_path_of(&self.file)
     }
 
     /// OPS-035: refuses filesystem roots, whole shares and whole devices, like
@@ -216,6 +230,10 @@ impl Node for GioNode {
         self.list_for_planning(cancel)
     }
 
+    fn walks_by_path(&self) -> Option<PathBuf> {
+        self.local_path()
+    }
+
     fn create_directory(&self, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
         check_cancelled(cancel)?;
         // XFER-002: `make_directory` is exclusive and fails on a taken name.
@@ -237,8 +255,10 @@ impl Node for GioNode {
         }
         // OPS-021: a large local file is copied by the kernel in steps,
         // each reported, where GIO's copy would report only at the end.
-        let target_path = target_file.has_uri_scheme("file").then(|| target_file.path());
-        if let (Some(source), Some(Some(target))) = (self.local_path(), target_path) {
+        if let (Some(source), Some(target)) = (self.local_path(), local_path_of(&target_file)) {
+            if local::copy_small(&source, &target, kernel_copy::STEP, cancel, progress)?.is_some() {
+                return Ok(());
+            }
             if kernel_copy::copy_in_steps(&source, &target, cancel, progress)? {
                 // The attributes GIO's copy gives a copy, and, as there, a
                 // destination that cannot store one is no error.
@@ -273,11 +293,14 @@ impl Node for GioNode {
         cancel: &Cancellation,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<Option<NodeInfo>, TransferError> {
+        let target = gio::File::for_uri(&target.uri());
+        if let (Some(source), Some(target_path)) = (self.local_path(), local_path_of(&target)) {
+            return local::copy_small(&source, &target_path, limit, cancel, progress);
+        }
         // Asking about a local file first costs nothing.
         if !self.file.has_uri_scheme("smb") {
             return Ok(None);
         }
-        let target = gio::File::for_uri(&target.uri());
         match share_copy::copy(self, &target, limit, cancel, progress)? {
             ShareCopy::Copied(info) => Ok(Some(info)),
             ShareCopy::Left => Ok(None),
@@ -331,6 +354,9 @@ impl Node for GioNode {
     }
 
     fn delete(&self) -> Result<(), TransferError> {
+        if self.local_path().is_some_and(|path| local::remove(&path)) {
+            return Ok(());
+        }
         self.file.delete(gio::Cancellable::NONE)?;
         Ok(())
     }
@@ -415,21 +441,21 @@ impl Node for GioNode {
         flush_file_system(&path, published)
     }
 
+    fn filesystem_id(&self, cancel: Option<&Cancellation>) -> Option<String> {
+        let info = self.file.query_info(
+            "id::filesystem",
+            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+            gio_cancellable(cancel),
+        );
+        info.ok()?.attribute_string("id::filesystem").map(String::from)
+    }
+
     fn filesystem(&self, cancel: Option<&Cancellation>) -> Option<FilesystemInfo> {
         let filesystem = self
             .file
             .query_filesystem_info("filesystem::type,filesystem::free", gio_cancellable(cancel))
             .ok();
-        let id = self
-            .file
-            .query_info(
-                "id::filesystem",
-                gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-                gio_cancellable(cancel),
-            )
-            .ok()
-            .and_then(|info| info.attribute_string("id::filesystem"))
-            .map(String::from);
+        let id = self.filesystem_id(cancel);
         let gio_kind = filesystem
             .as_ref()
             .and_then(|info| info.attribute_string("filesystem::type"));
@@ -516,6 +542,11 @@ fn same_authority(first: &str, second: &str) -> bool {
         (Ok(first), Ok(second)) => first.authority == second.authority,
         _ => false,
     }
+}
+
+/// The path of `file` when it is a real local item ([`GioNode::local_path`]).
+fn local_path_of(file: &gio::File) -> Option<PathBuf> {
+    file.has_uri_scheme("file").then(|| file.path()).flatten()
 }
 
 /// A size or byte count from GIO. GIO never reports a negative one; a

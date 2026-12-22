@@ -96,6 +96,12 @@ pub(crate) fn check_write_tree_reading(
         source_change,
         unreadable,
     };
+    // Both are local: the same walk by path.
+    let local_destination = destination.is_none_or(|destination| destination.walks_by_path().is_some());
+    if let Some(path) = source.walks_by_path().filter(|_| local_destination) {
+        let destination = destination.map(Node::uri);
+        return crate::gio_node::check_tree(&preflight, path, source_kind, destination);
+    }
     preflight.check_tree(source, source_kind, destination, 0)
 }
 
@@ -116,10 +122,10 @@ pub(crate) enum Unreadable {
 }
 
 /// One preflight walk.
-struct WritePreflight<'a> {
-    guard: &'a WriteGuard,
-    cancel: &'a Cancellation,
-    source_change: SourceChange,
+pub(crate) struct WritePreflight<'a> {
+    pub(crate) guard: &'a WriteGuard,
+    pub(crate) cancel: &'a Cancellation,
+    pub(crate) source_change: SourceChange,
     unreadable: Unreadable,
 }
 
@@ -188,7 +194,7 @@ impl WritePreflight<'_> {
 
     /// What a query of the source read, or `None` for a failure this walk
     /// leaves unwalked; a cancellation always stops it.
-    fn readable<T>(&self, read: Result<T, TransferError>) -> Result<Option<T>, TransferError> {
+    pub(crate) fn readable<T>(&self, read: Result<T, TransferError>) -> Result<Option<T>, TransferError> {
         match read {
             Ok(value) => Ok(Some(value)),
             Err(_) if self.cancel.is_cancelled() => Err(TransferError::Cancelled),

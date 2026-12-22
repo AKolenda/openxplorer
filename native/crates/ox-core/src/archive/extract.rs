@@ -47,7 +47,7 @@ pub use output::{ExtractionOutput, GioExtractionOutput, OutputFile};
 pub use plan::ExtractionSummary;
 
 use super::progress::JobProgress;
-use super::source::{open_archive, ArchiveOpener, OpenedArchive};
+use super::source::{open_archive, open_archive_to_extract, ArchiveOpener, OpenedArchive};
 use super::worker::on_worker;
 use super::{ArchiveError, ArchivePassword};
 use crate::location::{is_smb_server, normalise, validate_name};
@@ -275,7 +275,7 @@ impl ZipExtractor {
             .map_err(|error| error.unless_cancelled(cancel))?;
         let name = request.folder_name.clone();
         self.report(crate::i18n::gettext("Checking the archive…"), 0.0);
-        let mut archive = open_archive(&self.opener, &archive_uri, cancel)
+        let mut archive = open_archive_to_extract(&self.opener, &archive_uri, cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
         // ARC-026: a copy out of the archive checks only what it copies.
         let plan = match &self.selection {

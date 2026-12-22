@@ -25,7 +25,7 @@ use super::error::OpsError;
 use crate::clipboard::{ClipboardFiles, ClipboardMode};
 use crate::gio_node::GioNode;
 use crate::location::{normalise, normalise_item, parent_location, require_item_uri, same_location};
-use crate::transfer::{Cancellation, Node, NodeKind, TransferMode, MAX_DEPTH, MAX_ITEMS};
+use crate::transfer::{Cancellation, Node, NodeInfo, NodeKind, TransferMode, MAX_DEPTH, MAX_ITEMS};
 
 /// What the File Conflict window shows of one side of a conflict.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -340,14 +340,15 @@ impl Scanner<'_> {
         depth: usize,
     ) -> Result<(), OpsError> {
         let cancel = self.cancel;
-        let existing = GioNode::new(&folder.child(&source.name()).uri());
+        let existing = folder.item(&source.name());
         // OPS-027: a query the user cancelled answers "free", and "no
         // conflicts" starts the copy at once, so it must not count.
-        let taken = unless_cancelled(cancel, || existing.exists(Some(cancel)))?;
-        if !taken {
+        // Asked once: what is there says that the name is taken too.
+        let Ok(present) = unless_cancelled(cancel, || existing.info(Some(cancel)))? else {
             self.free(source_uri, folder_uri);
             return Ok(());
-        }
+        };
+        let present = facts_of(&present);
         let existing_uri = canonical_uri(&existing);
         // An incoming item that is gone or cannot be read does not stop
         // the check: its name is still taken, so it stays a conflict,
@@ -358,7 +359,6 @@ impl Scanner<'_> {
         let incoming = match facts(source, cancel) {
             Ok(incoming) => incoming,
             Err(OpsError::NotFound(_) | OpsError::PermissionDenied(_)) => {
-                let present = facts(&existing, cancel)?;
                 self.conflict(
                     source_uri,
                     folder_uri,
@@ -370,13 +370,12 @@ impl Scanner<'_> {
             }
             Err(error) => return Err(error),
         };
-        let present = facts(&existing, cancel)?;
         // The folder copied into itself or a folder inside it is left to
         // the engine, which refuses it with its own message.
         let inside_itself = existing.uri() == source.uri() || is_inside(&existing.uri(), &source.uri());
         if incoming.is_folder && present.is_folder && depth < MAX_DEPTH && !inside_itself {
             let mut children = unless_cancelled(cancel, || source.children(Some(cancel)))??;
-            children.sort_by_key(|child| child.display_name().to_lowercase());
+            children.sort_by_cached_key(|child| child.display_name().to_lowercase());
             for child in children {
                 let child_node = GioNode::new(&child.uri());
                 let child_uri = canonical_uri(&child_node);
@@ -436,16 +435,21 @@ fn is_inside(uri: &str, folder: &str) -> bool {
 /// The type, size and date of `node`, read without following a link.
 pub(super) fn facts(node: &GioNode, cancel: &Cancellation) -> Result<ItemFacts, OpsError> {
     let info = unless_cancelled(cancel, || node.info(Some(cancel)))??;
+    Ok(facts_of(&info))
+}
+
+/// What the File Conflict window shows of an item `info` describes.
+fn facts_of(info: &NodeInfo) -> ItemFacts {
     let is_folder = info.kind == NodeKind::Directory;
     let modified = info
         .modified
         .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|elapsed| elapsed.as_secs());
-    Ok(ItemFacts {
+    ItemFacts {
         is_folder,
         size: (!is_folder).then_some(info.size),
         modified,
-    })
+    }
 }
 
 #[cfg(test)]
