@@ -142,11 +142,11 @@ class ControlFieldTests(unittest.TestCase):
 class MaintainerScriptTests(TemporaryFolderTestCase):
     """The maintainer scripts refresh caches and refuse a foreign processor, nothing else."""
 
-    def write_scripts(self, channel: Channel) -> Path:
-        """Write the channel's maintainer scripts into a DEBIAN folder and return it."""
+    def write_scripts(self, channel: Channel, architecture: str = 'amd64') -> Path:
+        """Write the channel's maintainer scripts, built for architecture, into a DEBIAN folder."""
         control = self.folder / 'DEBIAN'
         control.mkdir()
-        build_deb.write_maintainer_scripts(control, channel, 'amd64')
+        build_deb.write_maintainer_scripts(control, channel, architecture)
         return control
 
     def run_preinst(self, control: Path, machine: str) -> subprocess.CompletedProcess[str]:
@@ -380,7 +380,19 @@ class MaintainerScriptTests(TemporaryFolderTestCase):
 
         self.assertEqual(result.returncode, 1)
         self.assertIn('runs on amd64 computers, not arm64', result.stderr)
-        self.assertIn('Flatpak', result.stderr)
+        # The releases' Flatpak is amd64 only: arm64 is told to build the package.
+        self.assertNotIn('Flatpak', result.stderr)
+        self.assertIn('build the package on this computer', result.stderr)
+        self.assertIn('native/packaging/README.md#other-processors', result.stderr)
+
+    def test_a_package_built_on_arm64_points_an_amd64_computer_to_the_flatpak(self) -> None:
+        control = self.write_scripts(Channel.STABLE, 'arm64')
+
+        result = self.run_preinst(control, 'amd64')
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('runs on arm64 computers, not amd64', result.stderr)
+        self.assertIn('Install the OpenXplorer Flatpak instead.', result.stderr)
 
     def test_the_stable_preinst_accepts_the_build_processor(self) -> None:
         control = self.write_scripts(Channel.STABLE)
