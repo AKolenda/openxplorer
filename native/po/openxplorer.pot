@@ -14571,6 +14571,10 @@ msgid "In-app installation requires the installed Debian package and polkit. Use
 msgstr ""
 
 #: crates/ox-core/src/update/installation.rs
+msgid "OpenXplorer's releases are built for x86-64 computers, so this computer can't install them. Build the new version on this computer instead, as native/packaging/README.md in its source explains."
+msgstr ""
+
+#: crates/ox-core/src/update/installation.rs
 msgid "This build is a Flatpak. Update OpenXplorer with GNOME Software or flatpak update."
 msgstr ""
 

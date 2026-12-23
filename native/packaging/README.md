@@ -264,8 +264,9 @@ Build release packages on Ubuntu 24.04, the oldest supported base:
   The stable package therefore says `all` although its program is built for
   one processor, and its preinst
   ([`debian/preinst.in`](debian/preinst.in)) stops the installation on any
-  other processor before a file changes, pointing to the Flatpak. The preview
-  names its real architecture.
+  other processor before a file changes, pointing to the Flatpak on amd64 and
+  to [Other processors](#other-processors) elsewhere. The preview names its
+  real architecture.
 - **Maintainer scripts.** postinst and postrm
   ([`debian/refresh-caches`](debian/refresh-caches)) refresh the application,
   icon and AppStream caches, as the Python package's do: installing never
@@ -291,6 +292,37 @@ Build release packages on Ubuntu 24.04, the oldest supported base:
   `Updater.check` and `Updater.install` of `v2.0.0:desktop/updater.py` against it,
   with only the network, the administrator prompt and the package database
   simulated.
+
+## Other processors
+
+Releases are built for x86-64 (amd64) only: the release workflow runs on
+GitHub's `ubuntu-24.04` runners, and the Flatpak, the AppImage and the packages
+for other distributions are x86-64 too. On another processor, such as an arm64
+computer, build the stable package on that computer from the release's tag. The
+build needs nothing else: `build_deb.py` builds for the processor
+`dpkg --print-architecture` reports and writes it into the preinst, and
+`verify_deb.py` checks the program's processor.
+
+```sh
+git clone https://github.com/AKolenda/openxplorer.git
+cd openxplorer
+git checkout v<version>
+python3 native/tools/build_deb.py --app-id io.winspace.Development
+python3 native/tools/verify_deb.py dist/native/openxplorer_<version>_all.deb
+sudo apt install ./dist/native/openxplorer_<version>_all.deb
+```
+
+Install the build packages listed under "Local development" in
+[CONTRIBUTING.md](../../CONTRIBUTING.md) and the Rust version in
+`native/Cargo.toml` first. The package is labelled `all`, as every stable
+package is, and its preinst accepts only the processor it was built on.
+
+Such a package cannot install releases: they are x86-64, and their preinst
+would refuse it. Its updater therefore still says when a release is newer, but
+offers no "Install update" and says to build the new version instead
+(`Installation::DebianPackageOnOtherProcessor` in
+`crates/ox-core/src/update/installation.rs`). To update, build the new tag the
+same way and install it over the old package; settings and user data stay.
 
 ## Moving existing users to the native app
 

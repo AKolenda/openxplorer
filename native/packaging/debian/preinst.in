@@ -4,14 +4,20 @@
 # OpenXplorer 1.1.x installs only openxplorer_<version>_all.deb, yet its
 # program is built for one processor type. Safety rule "refuse a foreign
 # processor before unpacking": on any other type the installation stops
-# here, before a file changes, so the installed version keeps working.
+# here, before a file changes, so the installed version keeps working. The
+# releases' Flatpak is built for amd64 only, so another processor, such as
+# arm64, is told to build the package itself instead.
 set -e
 
 case "$1" in
     install|upgrade)
         machine=$(dpkg --print-architecture)
         if [ "$machine" != "@ARCHITECTURE@" ]; then
-            echo "OpenXplorer: this package runs on @ARCHITECTURE@ computers, not $machine. Install the OpenXplorer Flatpak instead." >&2
+            case "$machine" in
+                amd64) advice="Install the OpenXplorer Flatpak instead." ;;
+                *) advice="OpenXplorer's releases are built for amd64 only: build the package on this computer instead (https://github.com/AKolenda/openxplorer/blob/main/native/packaging/README.md#other-processors)." ;;
+            esac
+            echo "OpenXplorer: this package runs on @ARCHITECTURE@ computers, not $machine. $advice" >&2
             exit 1
         fi
         ;;
