@@ -97,6 +97,13 @@ impl AppState {
         self.context.count_launch_for_star_prompt();
     }
 
+    /// Saves the settings this release added to Pure Windows mode, if it
+    /// is on and gained any when the settings were read.
+    pub(super) fn save_late_windows_settings(&self) {
+        self.context
+            .remember_change(Box::new(Settings::save_late_windows_settings));
+    }
+
     /// Lets the first window of this start ask to make the app the
     /// default file explorer (`window/default_prompt.rs`).
     pub(super) fn arm_default_prompt(&self) {

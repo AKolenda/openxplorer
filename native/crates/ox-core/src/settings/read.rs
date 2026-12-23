@@ -22,6 +22,7 @@ use super::preferences::{Preferences, PreferencesUpdate};
 use super::python_conversions::{python_count, python_str};
 use super::stored_location::{normalise, require_share};
 use super::view_options::ViewOptions;
+use super::windows_mode::add_late_settings;
 use super::{FileState, Settings, SettingsError};
 use crate::location::{safe_label, LocationError};
 use crate::private_storage::{private_directory, private_file, read_limited_text, PrivateFileOptions};
@@ -43,9 +44,10 @@ pub(super) fn read_file(directory: &Path, settings: &mut SettingsData) -> FileSt
 }
 
 /// The state a read left the file in.
-fn file_state_after(outcome: Result<(), SettingsError>) -> FileState {
+fn file_state_after(outcome: Result<bool, SettingsError>) -> FileState {
     match outcome {
-        Ok(()) => FileState::Sound,
+        Ok(false) => FileState::Sound,
+        Ok(true) => FileState::LateWindowsSettings,
         // No file yet is a first start, not a problem (Python's
         // `except FileNotFoundError: pass`).
         Err(error) if error.is_not_found() => FileState::Sound,
@@ -59,7 +61,7 @@ fn file_state_after(outcome: Result<(), SettingsError>) -> FileState {
 
 /// [`read_file`], stopping at the first problem: the private-storage checks
 /// of the directory and the file come first, then the contents.
-fn try_read_file(directory: &Path, settings: &mut SettingsData) -> Result<(), SettingsError> {
+fn try_read_file(directory: &Path, settings: &mut SettingsData) -> Result<bool, SettingsError> {
     // Reading never creates the directory, but one that exists (or a
     // symlink in its place) must pass the private-directory check.
     if directory.exists() || directory.is_symlink() {
@@ -92,8 +94,9 @@ fn read_warning(error: &impl Display) -> String {
 }
 
 /// Validates a parsed file into `settings`, section by section in the
-/// order Python reads them.
-pub(super) fn read_sections(source: &Value, settings: &mut SettingsData) -> Result<(), SettingsError> {
+/// order Python reads them. Returns whether Pure Windows mode gained
+/// settings ([`add_late_settings`]).
+pub(super) fn read_sections(source: &Value, settings: &mut SettingsData) -> Result<bool, SettingsError> {
     let Some(sections) = source.as_object() else {
         return Err(SettingsError::invalid(crate::i18n::gettext(
             "Settings must be a JSON object.",
@@ -117,8 +120,9 @@ pub(super) fn read_sections(source: &Value, settings: &mut SettingsData) -> Resu
         forget_the_old_default_network_icons(preferences, &mut update);
         settings.preferences.apply(&update);
         keep_shared_previews_off(preferences, &mut settings.preferences);
+        return Ok(add_late_settings(preferences, &mut settings.preferences));
     }
-    Ok(())
+    Ok(false)
 }
 
 /// A stored classic menu (`"win10"`) the user never chose in this app,
@@ -316,7 +320,7 @@ mod tests {
 
     /// A read of `settings.json` that failed with the operating-system
     /// error `error`.
-    fn failed_read(error: io::Error) -> Result<(), SettingsError> {
+    fn failed_read(error: io::Error) -> Result<bool, SettingsError> {
         let path = Path::new("/state/winspace/settings.json");
         Err(SettingsError::from(StorageError::io(path, error)))
     }
