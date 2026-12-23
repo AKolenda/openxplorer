@@ -465,7 +465,7 @@ impl SettingsPage {
 
     /// Scrolls the shown page so `setting` is near its top, once the page
     /// has been laid out.
-    fn scroll_to(&self, setting: &gtk::Widget) {
+    pub(super) fn scroll_to(&self, setting: &gtk::Widget) {
         let Some(scrolled) = self.shown_scroller() else {
             return;
         };
