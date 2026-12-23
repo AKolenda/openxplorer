@@ -1,3 +1,53 @@
+# 2.1.8 — 2026-12-23
+
+Local folders, file operations, searches and SMB shares are much faster. Closing the last window now keeps OpenXplorer in memory for 30 minutes, so the next window opens at once; **Settings → General → Start up → Keep OpenXplorer ready** turns that off. New ZIP and 7z archives can be protected with a password, and opening OpenXplorer while it is already running no longer sometimes does nothing.
+
+These are measurements from test machines and a test SMB server with 1 ms of delay. Your times depend on your PC, drive and network.
+
+| | Before | Now |
+| --- | --- | --- |
+| Download 400 small files you select from a share | 10.0 s | 3.7 s |
+| Upload 400 small files you select to a share | 15.9 s | 5.8 s |
+| Upload one 500 MB file to a share | 3.7 s | 0.8 s |
+| Paste 2,000 local files | 1.0 s | 0.2 s |
+| Search 200,000 local files for a rare word | 2.3 s | 0.1 s |
+| Open a window again after closing the last one | 190 ms | 50 ms |
+
+While it waits without a window, OpenXplorer uses roughly 40 to 80 MB of memory. Started from a terminal, it still ends with its last window.
+
+**Settings → ZIP & archives → Creating archives** has two new options, both off by default: ask for a password when compressing to ZIP or 7z, and open the Create archive dialog straight from Compress to. OpenXplorer now also opens and extracts password-protected 7z archives and AES-encrypted ZIPs made by other apps. 7z archives that hide their file names are still not supported.
+
+Pure Windows mode now also covers settings added by updates after you turned it on. Settings you changed yourself stay as they are.
+
+## What's Changed
+* Faster SMB shares: [copies and browsing](https://github.com/AKolenda/openxplorer/pull/622), [opening folders and links](https://github.com/AKolenda/openxplorer/pull/623), and [uploading, moving and deleting many files](https://github.com/AKolenda/openxplorer/pull/633)
+* Faster local files: [copying, moving, deleting and archives](https://github.com/AKolenda/openxplorer/pull/627), [large folders](https://github.com/AKolenda/openxplorer/pull/628), and [everyday folders](https://github.com/AKolenda/openxplorer/pull/637)
+* [Faster search and indexing](https://github.com/AKolenda/openxplorer/pull/626)
+* [Windows, Settings and menus open sooner](https://github.com/AKolenda/openxplorer/pull/625), and [the app stays ready after its last window closes](https://github.com/AKolenda/openxplorer/pull/635)
+* [Protect new ZIP and 7z archives with a password](https://github.com/AKolenda/openxplorer/pull/624)
+* [Always open when OpenXplorer is already running](https://github.com/AKolenda/openxplorer/pull/632)
+* [Apply Pure Windows mode to settings added later](https://github.com/AKolenda/openxplorer/pull/631)
+* [Keep a menu open when it opens again right after a smaller one on X11](https://github.com/AKolenda/openxplorer/pull/629)
+* [Show a setting's ⓘ bubble for the keyboard far down the page](https://github.com/AKolenda/openxplorer/pull/638)
+* Building from source now needs [Rust 1.95](https://github.com/AKolenda/openxplorer/pull/630), which also updates the 7z reader.
+
+## Packages
+Choose a package from the release assets below. Availability varies by distribution.
+
+| Package | For |
+| --- | --- |
+| `openxplorer_2.1.8_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.1.8-1.fc*.x86_64.rpm` | Fedora |
+| `openxplorer-2.1.8-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.1.8-1-x86_64.pkg.tar.zst` | Arch Linux |
+| `io.winspace.Development.flatpak` | Any distribution with Flatpak |
+| `OpenXplorer-2.1.8-x86_64.AppImage` | x86-64 distributions as new as Ubuntu 24.04 or Debian 13 |
+| `OpenXplorer-2.1.8-x86_64.AppImage.zsync` | Delta updates for compatible AppImage managers |
+| `openxplorer-2.1.8-source.zip` | Corresponding source (AGPL-3.0-only) |
+| `SHA256SUMS` | Checksums of the published packages and source archive |
+
+**[Full changelog](https://github.com/AKolenda/openxplorer/compare/v2.1.7...v2.1.8)**
+
 # 2.1.7 — 2026-12-20
 
 When you copy a folder with many small files to or from an SMB share, OpenXplorer now adjusts how many files it copies at once. Ctrl+C also prepares the selected paths in the background so Paste can get started sooner.
