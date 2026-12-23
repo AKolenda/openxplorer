@@ -1,3 +1,30 @@
+# 2.1.9 — 2026-12-23
+
+On an arm64 or other non-x86-64 computer, a Debian package you built yourself no longer offers to install updates made for x86-64. It still tells you when a newer version is out and explains how to build it. The Polish translation now covers the new archive password and startup options.
+
+The releases are still built for x86-64 only. If you install one of them on another processor, the package now tells you to build OpenXplorer on that computer instead of pointing to a Flatpak that does not run there. The new [Other processors](https://github.com/AKolenda/openxplorer/blob/main/native/packaging/README.md#other-processors) guide has the steps. Nothing changes on x86-64 computers.
+
+## What's Changed
+* [Offer no x86-64 release to a package built for another processor](https://github.com/AKolenda/openxplorer/pull/642) by @takagen99
+* [Translate new archive and startup messages into Polish](https://github.com/AKolenda/openxplorer/pull/643) by @wojko6
+
+## Packages
+Choose a package from the release assets below. Availability varies by distribution.
+
+| Package | For |
+| --- | --- |
+| `openxplorer_2.1.9_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.1.9-1.fc*.x86_64.rpm` | Fedora |
+| `openxplorer-2.1.9-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.1.9-1-x86_64.pkg.tar.zst` | Arch Linux |
+| `io.winspace.Development.flatpak` | Any distribution with Flatpak |
+| `OpenXplorer-2.1.9-x86_64.AppImage` | x86-64 distributions as new as Ubuntu 24.04 or Debian 13 |
+| `OpenXplorer-2.1.9-x86_64.AppImage.zsync` | Delta updates for compatible AppImage managers |
+| `openxplorer-2.1.9-source.zip` | Corresponding source (AGPL-3.0-only) |
+| `SHA256SUMS` | Checksums of the published packages and source archive |
+
+**[Full changelog](https://github.com/AKolenda/openxplorer/compare/v2.1.8...v2.1.9)**
+
 # 2.1.8 — 2026-12-23
 
 Local folders, file operations, searches and SMB shares are much faster. Closing the last window now keeps OpenXplorer in memory for 30 minutes, so the next window opens at once; **Settings → General → Start up → Keep OpenXplorer ready** turns that off. New ZIP and 7z archives can be protected with a password, and opening OpenXplorer while it is already running no longer sometimes does nothing.

@@ -21,7 +21,7 @@
 %global debug_package %{nil}
 
 Name:           %{package_name}
-Version:        2.1.8
+Version:        2.1.9
 Release:        1%{?dist}
 Summary:        %{summary_text}
 # The program is AGPL-3.0-only; the Rust crates compiled into it are MIT,
@@ -158,6 +158,10 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 %endif
 
 %changelog
+* Wed Dec 23 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.9-1
+- Offer no x86-64 update to a Debian package built for another processor.
+- Complete the Polish translation of the archive password and startup options.
+
 * Wed Dec 23 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.8-1
 - Speed up local folders, file operations, search and SMB shares.
 - Stay in memory for 30 minutes after the last window closes.
