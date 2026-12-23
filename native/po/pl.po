@@ -3801,8 +3801,28 @@ msgid "{percent}% (default)"
 msgstr "{percent}% (domyślnie)"
 
 #: crates/ox-app/src/settings_page/archives.rs
+msgid "Ask for a password when compressing to ZIP or 7z"
+msgstr "Pytaj o hasło przy tworzeniu archiwów ZIP lub 7z"
+
+#: crates/ox-app/src/settings_page/archives.rs
 msgid "Browse ZIP, TAR, 7z and RAR archives and ISO disc images (.tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, .7z, .rar, .iso) inside OpenXplorer, read-only. RAR needs libarchive-tools (bsdtar) or unar. Off, they open in their default application."
 msgstr "Przeglądaj archiwa ZIP, TAR, 7z i RAR oraz obrazy dysków ISO (.tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, .7z, .rar, .iso) w OpenXplorer, w trybie tylko do odczytu. Archiwa RAR wymagają pakietu libarchive-tools (bsdtar) lub unar. Wyłączone: otwierają się w swojej aplikacji domyślnej."
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "Compress to opens the Create archive dialog"
+msgstr "Otwieraj okno „Utwórz archiwum” po wybraniu „Kompresuj do…”"
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "Compress to opens the dialog at once, where you choose ZIP, 7z or TAR, the compression level and a password. Off, Compress to is Windows 11's submenu: ZIP File, 7z File, TAR File and Additional options."
+msgstr "Polecenie „Kompresuj do…” od razu otwiera okno, w którym można wybrać format ZIP, 7z lub TAR, ustawić poziom kompresji i podać hasło. Po wyłączeniu tej opcji pojawia się podmenu takie jak w Windows 11: „Plik ZIP”, „Plik 7z”, „Plik TAR” i „Dodatkowe opcje”."
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "Compress to › ZIP file and 7z file ask for a password, which can be left empty, and Additional options offers one. The ZIP is encrypted with AES-256 and the 7z with 7-Zip's AES-256, so 7-Zip, WinRAR and other archive managers open them with the same password; the names of the files stay visible. TAR archives can't have a password."
+msgstr "Po wybraniu „Plik ZIP” lub „Plik 7z” z menu „Kompresuj do…” pojawia się pytanie o hasło. Pole można pozostawić puste. Hasło można też podać w oknie „Dodatkowe opcje”. Jeśli podasz hasło, archiwa ZIP są szyfrowane algorytmem AES-256, a archiwa 7z korzystają z implementacji AES-256 programu 7-Zip. Można je otworzyć za pomocą tego samego hasła w programach 7-Zip, WinRAR i innych menedżerach archiwów. Nazwy plików pozostają widoczne. Archiwów TAR nie można zabezpieczyć hasłem."
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "Creating archives"
+msgstr "Tworzenie archiwów"
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Double-clicking a ZIP"
@@ -3829,8 +3849,16 @@ msgid "Opening archives"
 msgstr "Otwieranie archiwów"
 
 #: crates/ox-app/src/settings_page/archives.rs
+msgid "compress to zip 7z tar archive dialog submenu menu create additional options"
+msgstr "kompresuj spakuj zip 7z tar archiwum okno podmenu menu utwórz dodatkowe opcje"
+
+#: crates/ox-app/src/settings_page/archives.rs
 msgid "open zip files zip open folder window pop-up compressed explorer browse double click"
 msgstr "otwórz pliki zip zip otwórz folder okno wyskakujące skompresowany eksplorator przeglądaj dwukrotne kliknięcie"
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "password protect encrypt aes zip 7z 7-zip compress archive secure lock"
+msgstr "hasło zabezpiecz ochrona szyfrowanie aes zip 7z 7-zip kompresja archiwum blokada"
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "zip tar gz 7z 7-zip rar iso disc image archive compressed browse extract"
@@ -5842,6 +5870,10 @@ msgstr[1] "{count} pasujące ustawienia"
 msgstr[2] "{count} pasujących ustawień"
 
 #: crates/ox-app/src/settings_page/startup.rs
+msgid "After you close the last window, OpenXplorer stays in memory for 30 minutes so the next window opens faster. Off, it closes with its last window."
+msgstr "Po zamknięciu ostatniego okna OpenXplorer pozostaje w pamięci przez 30 minut, dzięki czemu następne okno otwiera się szybciej. Po wyłączeniu tej opcji program kończy działanie wraz z zamknięciem ostatniego okna."
+
+#: crates/ox-app/src/settings_page/startup.rs
 msgid "Ask to make OpenXplorer the default file explorer"
 msgstr "Pytaj o ustawienie OpenXplorer jako domyślnego eksploratora plików"
 
@@ -5852,6 +5884,10 @@ msgstr "Strona główna"
 #: crates/ox-app/src/settings_page/startup.rs
 msgid "Home shows your Quick access folders, the files you opened lately and your favorite files, as in Windows 11, instead of the home folder's contents. Off by default."
 msgstr "Strona główna pokazuje foldery Szybkiego dostępu, ostatnio otwierane pliki i ulubione pliki, tak jak w Windows 11, zamiast zawartości folderu domowego. Domyślnie wyłączone."
+
+#: crates/ox-app/src/settings_page/startup.rs
+msgid "Keep OpenXplorer ready"
+msgstr "Pozostaw OpenXplorer w pamięci"
 
 #: crates/ox-app/src/settings_page/startup.rs
 msgid "Open OpenXplorer to"
@@ -5896,6 +5932,10 @@ msgstr "Gdy Twoje foldery otwiera inna aplikacja, OpenXplorer pyta raz przy uruc
 #: crates/ox-app/src/settings_page/startup.rs
 msgid "default file explorer file manager prompt ask make default first run start remind me later don't ask again"
 msgstr "domyślny eksplorator plików menedżer plików monit pytaj ustaw jako domyślny pierwsze uruchomienie start przypomnij mi później nie pytaj ponownie"
+
+#: crates/ox-app/src/settings_page/startup.rs
+msgid "fast start faster startup quick launch background preload memory ram resident running close last window quit speed performance"
+msgstr "szybki start uruchamianie szybkie otwieranie tło wstępne ładowanie pamięć ram działanie zamknij ostatnie okno zakończ szybkość wydajność"
 
 #: crates/ox-app/src/settings_page/startup.rs
 msgid "home page quick access recent files favorites favourites pinned folders windows 11 start page landing"
@@ -6315,6 +6355,15 @@ msgid "Updating the archive…"
 msgstr "Aktualizowanie archiwum…"
 
 #: crates/ox-app/src/window/archive_password.rs
+msgid "Confirm password:"
+msgstr "Potwierdź hasło:"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/archive_password.rs
+msgid "Enter a password for “{name}”, or leave it empty to create the archive without one."
+msgstr "Wpisz hasło do archiwum „{name}” lub pozostaw pole puste, aby utworzyć archiwum bez hasła."
+
+#: crates/ox-app/src/window/archive_password.rs
 msgid "Password needed"
 msgstr "Wymagane hasło"
 
@@ -6322,9 +6371,17 @@ msgstr "Wymagane hasło"
 msgid "Password:"
 msgstr "Hasło:"
 
+#: crates/ox-app/src/window/archive_password.rs
+msgid "Protect with a password"
+msgstr "Zabezpiecz hasłem"
+
 #: crates/ox-app/src/window/archive_password.rs crates/ox-core/src/archive/error.rs
 msgid "The password is incorrect. Try again."
 msgstr "Hasło jest nieprawidłowe. Spróbuj ponownie."
+
+#: crates/ox-app/src/window/archive_password.rs
+msgid "The passwords don't match. Type the same password twice."
+msgstr "Hasła są różne. Wpisz dwukrotnie to samo hasło."
 
 #: crates/ox-app/src/window/archive_password.rs
 msgid "“{name}” is password protected. Enter the password below."
@@ -6818,6 +6875,10 @@ msgstr "Szybciej"
 #: crates/ox-app/src/window/compress_dialog.rs
 msgid "Files will be added to this archive:"
 msgstr "Pliki zostaną dodane do tego archiwum:"
+
+#: crates/ox-app/src/window/compress_dialog.rs
+msgid "Password (optional):"
+msgstr "Hasło (opcjonalne):"
 
 #: crates/ox-app/src/window/compress_dialog.rs
 msgid "Retain hard links"
@@ -10610,6 +10671,10 @@ msgid "Select files or folders to compress."
 msgstr "Zaznacz pliki lub foldery do skompresowania."
 
 #: crates/ox-core/src/archive/error.rs
+msgid "TAR archives can't be password protected. Choose ZIP or 7z instead."
+msgstr "Archiwów TAR nie można zabezpieczyć hasłem. Wybierz format ZIP lub 7z."
+
+#: crates/ox-core/src/archive/error.rs
 msgid "The archive contains a path unsafe for local/SMB extraction. Nothing was extracted."
 msgstr "Archiwum zawiera ścieżkę niebezpieczną dla wyodrębniania lokalnego/SMB. Nic nie zostało wyodrębnione."
 
@@ -13924,6 +13989,10 @@ msgid "In the Debian package, administrators at the computer install updates wit
 msgstr "W pakiecie Debian administratorzy przy komputerze instalują aktualizacje bez wpisywania hasła, dzięki małemu pomocnikowi, który instaluje tylko zweryfikowane, nowsze oficjalne wydanie; można to wyłączyć w obszarze Ustawienia › Informacje. Okienko podglądu pokazuje zawartość zaznaczonego pliku: tekst, obrazy, strony PDF renderowane w piaskownicy oraz dźwięk i wideo. Wyszukiwanie wygląda i działa jak w systemie Windows 11, z poleceniami Opcje wyszukiwania i Zamknij wyszukiwanie na pasku poleceń, opcjami Rodzaj, Data modyfikacji i Rozmiar oraz wyróżnionymi wyszukiwanymi słowami; w obszarze Ustawienia › Wyszukiwanie można przywrócić pasek filtrów. Wklejanie jest kontynuowane po napotkaniu nieczytelnego lub brakującego elementu i pyta o niego w oknie postępu, widok kompaktowy i nagłówki grup odpowiadają systemowi Windows 11, znane rozszerzenia są ukrywane tak jak w systemie Windows, a Ostatnie pliki otwierają się jako rzeczywisty plik. Działa więcej skrótów klawiaturowych Eksploratora plików systemu Windows 11, menu karty otwiera się z klawiatury, okno dialogowe Otwórz i Zapisz zachowuje swój rozmiar i pozostaje dołączone do aplikacji, która je otworzyła, a kolumna widoku Szczegóły przeciągnięta poza swój początek zatrzymuje się na najmniejszej szerokości."
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Local folders, file operations, searches and SMB shares are much faster. Closing the last window now keeps OpenXplorer in memory for 30 minutes, so the next window opens at once; Keep OpenXplorer ready in Settings turns that off. New ZIP and 7z archives can be protected with a password, and opening OpenXplorer while it is already running no longer sometimes does nothing."
+msgstr "Praca z lokalnymi folderami, operacje na plikach, wyszukiwanie i dostęp do udziałów SMB są teraz znacznie szybsze. Po zamknięciu ostatniego okna OpenXplorer pozostaje w pamięci przez 30 minut, dzięki czemu następne okno otwiera się od razu. Aby to wyłączyć, odznacz w ustawieniach opcję „Pozostaw OpenXplorer w pamięci”. Nowe archiwa ZIP i 7z można zabezpieczyć hasłem. Naprawiono też błąd, przez który próba otwarcia kolejnego okna działającego już programu czasami nie dawała żadnego efektu."
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Make OpenXplorer default also sends other apps' Open and Save dialogs to OpenXplorer, and GTK 3 apps use them too after the next login. Format on a removable drive opens OpenXplorer's own Format dialog instead of GNOME Disks, and Enter in Extract all extracts. Deleting many files on a share asks the server about each file once instead of three times. A move between drives keeps the source files of a folder it skipped partway, Undo asks first when it cannot check a whole copy, signing out of a server forgets its passwords on every port, and the Recycle Bin and search results no longer show stale items."
 msgstr "Opcja Ustaw OpenXplorer jako domyślny przekierowuje też okna dialogowe Otwórz i Zapisz innych aplikacji do OpenXplorer, a aplikacje GTK 3 również ich używają po następnym zalogowaniu. Formatowanie dysku wymiennego otwiera własne okno dialogowe Formatowanie OpenXplorer zamiast GNOME Disks, a Enter w oknie Wyodrębnij wszystkie wyodrębnia pliki. Usuwanie wielu plików w udziale pyta serwer o każdy plik raz, a nie trzy razy. Przenoszenie między dyskami zachowuje pliki źródłowe folderu pominiętego w trakcie, Cofnij najpierw pyta, gdy nie może sprawdzić całej kopii, wylogowanie z serwera usuwa jego hasła dla każdego portu, a Kosz i wyniki wyszukiwania nie pokazują już nieaktualnych elementów."
 
@@ -14014,6 +14083,10 @@ msgstr "Wersja zapoznawcza jest niekompletna i działa obok bieżącego OpenXplo
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Two folders side by side in split panes"
 msgstr "Dwa foldery obok siebie w podzielonych okienkach"
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "When you copy a folder with many small files to or from an SMB share, OpenXplorer now adjusts how many files it copies at once. Ctrl+C also prepares the selected paths in the background so Paste can get started sooner."
+msgstr "Przy kopiowaniu folderu z wieloma małymi plikami do udziału SMB lub z niego OpenXplorer dostosowuje teraz liczbę plików kopiowanych jednocześnie. Po naciśnięciu Ctrl+C program przygotowuje wybrane ścieżki w tle, dzięki czemu wklejanie może rozpocząć się szybciej."
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "ZIP"
