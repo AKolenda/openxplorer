@@ -548,18 +548,8 @@ impl Settings {
         scope: ViewScope,
     ) -> Result<Preferences, SettingsError> {
         self.mutate(|data| {
-            let preferences = &mut data.preferences;
-            if scope == ViewScope::AllFolders {
-                preferences.downloads_group_by = Some(properties.grouping());
-            }
-            view_properties::remember(
-                &mut preferences.folder_views,
-                &mut preferences.view_defaults,
-                uri,
-                properties,
-                scope,
-            );
-            Ok(preferences.clone())
+            data.preferences.remember_view(uri, properties, scope);
+            Ok(data.preferences.clone())
         })
     }
 

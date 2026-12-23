@@ -56,13 +56,13 @@ use ox_core::folder_locations::FolderRelocation;
 use ox_core::network::SmbShadowCopies;
 use ox_core::places::FolderLocations;
 use ox_core::settings::{
-    FolderTemplate, PreferencesUpdate, RecentEntry, Settings, SettingsData, SettingsError, ViewProperties,
-    ViewScope,
+    FolderTemplate, Preferences, PreferencesUpdate, RecentEntry, Settings, SettingsData, SettingsError,
+    ViewProperties, ViewScope,
 };
 use ox_core::versions::PreviousVersions;
 
 use crate::integration::DesktopIntegration;
-use crate::settings_store::{Change, Reply, SettingsStore};
+use crate::settings_store::{Change, Reply, SettingsStore, ViewChange};
 use crate::theme::Skin;
 use crate::update::Updates;
 
@@ -308,6 +308,13 @@ impl AppContext {
         self.settings().data()
     }
 
+    /// The preferences the folders are shown with: as
+    /// [`Self::settings_data`], and with the display styles still being
+    /// saved ([`SettingsStore::view_preferences`]).
+    pub(crate) fn view_preferences(&self) -> Preferences {
+        self.settings().view_preferences()
+    }
+
     /// The settings folder (`~/.config/winspace`).
     pub(crate) fn settings_directory(&self) -> PathBuf {
         self.settings().directory()
@@ -445,8 +452,13 @@ impl AppContext {
         change: Change,
         reply: impl FnOnce(Result<(), SettingsError>) + 'static,
     ) {
+        self.settings().change(change, self.announcing_places(reply));
+    }
+
+    /// `reply`, then, once saved, `places-changed` for every window.
+    fn announcing_places(&self, reply: impl FnOnce(Result<(), SettingsError>) + 'static) -> Reply {
         let context = self.downgrade();
-        let after: Reply = Box::new(move |result| {
+        Box::new(move |result| {
             let succeeded = result.is_ok();
             reply(result);
             if !succeeded {
@@ -455,8 +467,7 @@ impl AppContext {
             if let Some(context) = context.upgrade() {
                 context.notify_places_changed();
             }
-        });
-        self.settings().change(change, after);
+        })
     }
 
     /// Saves every valid value of `update` off the main thread, as
@@ -547,7 +558,8 @@ impl AppContext {
     }
 
     /// Saves `properties` as the display style of `uri` with `scope` off
-    /// the main thread (VIEW-020); `reply` hears the outcome.
+    /// the main thread (VIEW-020); `reply` hears the outcome. The folder
+    /// shows it from now on ([`Self::view_preferences`]).
     pub(crate) fn remember_view(
         &self,
         uri: String,
@@ -555,10 +567,30 @@ impl AppContext {
         scope: ViewScope,
         reply: impl FnOnce(Result<(), SettingsError>) + 'static,
     ) {
+        let (shown_uri, shown) = (uri.clone(), properties.clone());
+        let view: ViewChange =
+            Rc::new(move |preferences| preferences.remember_view(&shown_uri, shown.clone(), scope));
         let change: Change = Box::new(move |settings: &mut Settings| {
             settings.remember_view(&uri, properties, scope).map(|_| ())
         });
-        self.change_settings(change, reply);
+        self.settings()
+            .change_view(change, view, self.announcing_places(reply));
+    }
+
+    /// Saves `update`, the display style every folder shares, off the main
+    /// thread, as [`Self::update_preferences`] does. The folders show it
+    /// from now on ([`Self::view_preferences`]).
+    pub(crate) fn remember_shared_view(
+        &self,
+        update: PreferencesUpdate,
+        reply: impl FnOnce(Result<(), SettingsError>) + 'static,
+    ) {
+        let shown = update.clone();
+        let view: ViewChange = Rc::new(move |preferences| preferences.apply(&shown));
+        let change: Change =
+            Box::new(move |settings: &mut Settings| settings.update_preferences(&update).map(|_| ()));
+        self.settings()
+            .change_view(change, view, self.announcing_places(reply));
     }
 
     /// Optimizes the folder at `uri` for `template`, and its sub-folders

@@ -3046,7 +3046,9 @@ fn a_folder_picture_shows_in_every_window_until_restored() {
     put_folder_picture(&holiday, &fixture.uri_of("Harbour.png"));
     let test = TestWindow::open(&fixture.uri());
     test.activate("view", Some("large"));
+    // The other window opens in the folder's new view, Large icons.
     let in_details = test.open_beside(&fixture.uri());
+    in_details.activate("view", Some("details"));
     let holiday_cells = |window: &TestWindow| -> Vec<FileCell> {
         descendants::<FileCell>(&window.window)
             .into_iter()
