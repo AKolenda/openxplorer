@@ -659,14 +659,15 @@ fn animations_stay_off_when_the_desktop_turns_them_off() {
     assert_eq!(
         frame_driven_motion(),
         Vec::<String>::new(),
-        "only the snapshot hook, the tests and motion that follows the desktop's animation setting draw frame by frame"
+        "only motion that follows the desktop's animation setting draws frame by frame"
     );
 }
 
-/// The app's source files, outside the snapshot hook and the test
-/// support, that move something frame by frame without reading GTK's
-/// animation setting (`gtk-enable-animations`), which would then not stop
-/// them.
+/// The app's source files that move something frame by frame without
+/// reading GTK's animation setting (`gtk-enable-animations`), which would
+/// then not stop them. The snapshot hook, the test support and the ⓘ bubble
+/// of Settings, which waits for the page to stop scrolling, follow the
+/// frames without moving anything.
 fn frame_driven_motion() -> Vec<String> {
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut folders = vec![source];
@@ -691,6 +692,7 @@ fn frame_driven_motion() -> Vec<String> {
             if moves
                 && !follows_the_setting
                 && !path.ends_with("snapshot.rs")
+                && !path.ends_with("settings_page/info_bubble.rs")
                 && !path.ends_with("accessibility.rs")
             {
                 found.push(path.display().to_string());
