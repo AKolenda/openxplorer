@@ -31,31 +31,38 @@ fn arrow_look(expanded: bool) -> (Icon, &'static str) {
 }
 
 impl FileCell {
-    /// Puts the arrow before the icon, after the check box, which stays at
-    /// the row's start at every depth; clicking it expands or collapses the
-    /// row in `tree` that `list_item` shows.
-    fn add_expander(&self, list_item: &gtk::ListItem, tree: &FolderTree) {
-        let arrow = &self.imp().expander;
+    /// The arrow before the icon, after the check box, which stays at the
+    /// row's start at every depth; clicking it expands or collapses the row
+    /// in `tree` that the cell shows. Made once folders expand: with that
+    /// off, no row has one.
+    fn arrow_in(&self, tree: &FolderTree) -> &gtk::Button {
+        self.imp().expander.get_or_init(|| self.add_expander(tree))
+    }
+
+    fn add_expander(&self, tree: &FolderTree) -> gtk::Button {
+        let arrow = gtk::Button::new();
         arrow.add_css_class("folder-expander");
         arrow.set_focusable(false);
         arrow.set_valign(gtk::Align::Center);
         let check = &self.imp().check;
         if check.parent().as_ref() == Some(self.upcast_ref::<gtk::Widget>()) {
-            self.insert_child_after(arrow, Some(check));
+            self.insert_child_after(&arrow, Some(check));
         } else {
-            self.prepend(arrow);
+            self.prepend(&arrow);
         }
         arrow.connect_clicked(glib::clone!(
-            #[weak]
-            list_item,
+            #[weak(rename_to = cell)]
+            self,
             #[strong]
             tree,
             move |_| {
-                if let Some(row) = tree.row(list_item.position()) {
+                let list_item = cell.imp().list_item.upgrade();
+                if let Some(row) = list_item.and_then(|list_item| tree.row(list_item.position())) {
                     tree.set_expanded(&row, !row.is_expanded());
                 }
             }
         ));
+        arrow
     }
 
     /// Shows the arrow and indent of `row`, following it as it expands and
@@ -65,8 +72,9 @@ impl FileCell {
         if let Some((shown, handler)) = imp.tree_row.take() {
             shown.disconnect(handler);
         }
-        let arrow = &imp.expander;
-        arrow.set_visible(tree.is_expandable());
+        if let Some(arrow) = imp.expander.get() {
+            arrow.set_visible(tree.is_expandable());
+        }
         if tree.is_expandable() {
             self.add_css_class("has-folder-expander");
         } else {
@@ -75,6 +83,7 @@ impl FileCell {
         let Some(row) = row.filter(|_| tree.is_expandable()) else {
             return;
         };
+        let arrow = self.arrow_in(tree);
         let depth = i32::try_from(row.depth()).unwrap_or(0);
         arrow.set_margin_start(depth * INDENT);
         let expandable = row.is_expandable();
@@ -92,17 +101,19 @@ impl FileCell {
 
     /// Points the arrow down for an expanded folder, right otherwise.
     fn show_arrow(&self, expanded: bool) {
-        let arrow = &self.imp().expander;
+        let Some(arrow) = self.imp().expander.get() else {
+            return;
+        };
         let (glyph, name) = arrow_look(expanded);
         arrow.set_child(Some(&icons::image(glyph, ARROW_GLYPH)));
         arrow.set_tooltip_text(Some(name));
         arrow.update_property(&[gtk::accessible::Property::Label(name)]);
     }
 
-    /// The arrow, for tests.
+    /// Whether the arrow shows, for tests.
     #[cfg(test)]
-    pub(crate) fn expander(&self) -> gtk::Button {
-        self.imp().expander.clone()
+    pub(crate) fn shows_expander(&self) -> bool {
+        self.imp().expander.get().is_some_and(WidgetExt::is_visible)
     }
 }
 
@@ -110,13 +121,6 @@ impl FileCell {
 /// row in `tree`; [`super::connect_mapped_file_cells`] must have connected the
 /// factory first.
 pub(crate) fn connect_expanders(factory: &gtk::SignalListItemFactory, tree: &FolderTree) {
-    let setup_tree = tree.clone();
-    factory.connect_setup(move |_, object| {
-        let list_item = as_list_item(object);
-        if let Some(cell) = list_item.child().and_downcast::<FileCell>() {
-            cell.add_expander(list_item, &setup_tree);
-        }
-    });
     let bind_tree = tree.clone();
     factory.connect_bind(move |_, object| {
         let list_item = as_list_item(object);

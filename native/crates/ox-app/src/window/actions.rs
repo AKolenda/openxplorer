@@ -487,6 +487,10 @@ impl BrowserWindow {
         let had_keyboard = pane.view_has_focus();
         let selected = pane.model().selected_positions();
         self.show_view(view);
+        if !selected.is_empty() {
+            // The view scrolls to one of them.
+            pane.show_all_rows();
+        }
         let first_selected_shown = || {
             selected
                 .iter()

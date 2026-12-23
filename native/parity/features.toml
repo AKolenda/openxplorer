@@ -18116,7 +18116,7 @@ bridge = ["list"]
 dolphin = "KFileItemModel incremental insertion + KItemListView virtualisation"
 gnome = "GtkListView/GtkColumnView recycling"
 native = "done"
-native_note = "native/crates/ox-app/src/window/tests/listing.rs (a_huge_folder_builds_rows_only_for_the_visible_part). The details and icon views are GtkColumnView and GtkGridView, which build and recycle widgets only around the visible rows; a 10,001-file folder builds fewer than 300 rows at the top and at the end. GTK re-lays out rows on resize itself."
+native_note = "The next folder's items take over the rows on screen (native/crates/ox-app/src/folder_view/row_reuse.rs; test: window/tests/row_reuse.rs, rows_kept_for_the_next_folder_show_its_items). native/crates/ox-app/src/window/tests/listing.rs (a_huge_folder_builds_rows_only_for_the_visible_part). The details and icon views are GtkColumnView and GtkGridView, which build and recycle widgets only around the visible rows; a 10,001-file folder builds fewer than 300 rows at the top and at the end. GTK re-lays out rows on resize itself."
 
 [[feature]]
 id = "PERF-002"

@@ -14,11 +14,13 @@
 
 use std::rc::Rc;
 
+use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::DetailsView;
 use crate::folder_view::grid::GroupedSelection;
 use crate::folder_view::item::FileItem;
+use crate::folder_view::row_reuse::RowModel;
 
 /// The CSS class of a view that heads the folder's groups.
 pub(crate) const GROUPED_CLASS: &str = "grouped";
@@ -30,7 +32,7 @@ impl DetailsView {
     /// Shows the folder's `items`, or nothing.
     pub(crate) fn set_model(&self, items: Option<&gtk::MultiSelection>) {
         let imp = self.imp();
-        let shown = self.column_view().model().is_some();
+        let shown = self.row_model().shows_items();
         if imp.items.borrow().as_ref() == items && shown == items.is_some() {
             return;
         }
@@ -82,8 +84,39 @@ impl DetailsView {
             None => Some(position),
         };
         if let Some(row) = row {
-            self.column_view().scroll_to(row, None, flags, scroll);
+            self.scroll_to_row(row, flags, scroll);
         }
+    }
+
+    /// Moves to the row at `row`, as [`Self::scroll_to`] does.
+    pub(crate) fn scroll_to_row(
+        &self,
+        row: u32,
+        flags: gtk::ListScrollFlags,
+        scroll: Option<gtk::ScrollInfo>,
+    ) {
+        self.row_model().reach(row);
+        self.column_view().scroll_to(row, None, flags, scroll);
+    }
+
+    /// Has every item's row in the list, not only those on screen: a
+    /// scroll position further down is about to be set.
+    pub(crate) fn show_all_rows(&self) {
+        self.row_model().show_rest();
+    }
+
+    /// Whether the view shows the folder's items, for tests.
+    #[cfg(test)]
+    pub(crate) fn shows_items(&self) -> bool {
+        self.row_model().shows_items()
+    }
+
+    /// The model the rows show.
+    pub(super) fn row_model(&self) -> &RowModel {
+        self.imp()
+            .row_model
+            .get()
+            .expect("DetailsView::new makes the rows' model")
     }
 
     /// Gives the column view the folder's items, grouped under headings
@@ -104,9 +137,12 @@ impl DetailsView {
         // The stylesheet spaces a grouped list's headings evenly from the
         // column titles down.
         crate::window::widget_tree::toggle_class(column_view, GROUPED_CLASS, grouped.is_some());
-        match (grouped, items) {
-            (Some(grouped), _) => column_view.set_model(Some(&grouped)),
-            (None, items) => column_view.set_model(items.as_ref()),
+        let shown = grouped.map(Cast::upcast::<gtk::SelectionModel>);
+        let shown = shown.or_else(|| items.map(Cast::upcast));
+        let rows = self.row_model();
+        rows.show(shown.as_ref());
+        if shown.is_some() && column_view.model().is_none() {
+            column_view.set_model(Some(rows));
         }
     }
 }
