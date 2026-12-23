@@ -1,3 +1,28 @@
+# 2.1.10 — 2026-12-23
+
+A folder now keeps its new view when you open or duplicate it right after changing the view. Before, it could go back to the old view or columns, most likely on a slow disk. The Polish translation is complete.
+
+## What's Changed
+* [Show a folder's new view before it is saved](https://github.com/AKolenda/openxplorer/pull/646)
+* [Complete the Polish translation](https://github.com/AKolenda/openxplorer/pull/645) by @wojko6
+
+## Packages
+Choose a package from the release assets below. Availability varies by distribution.
+
+| Package | For |
+| --- | --- |
+| `openxplorer_2.1.10_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.1.10-1.fc*.x86_64.rpm` | Fedora |
+| `openxplorer-2.1.10-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.1.10-1-x86_64.pkg.tar.zst` | Arch Linux |
+| `io.winspace.Development.flatpak` | Any distribution with Flatpak |
+| `OpenXplorer-2.1.10-x86_64.AppImage` | x86-64 distributions as new as Ubuntu 24.04 or Debian 13 |
+| `OpenXplorer-2.1.10-x86_64.AppImage.zsync` | Delta updates for compatible AppImage managers |
+| `openxplorer-2.1.10-source.zip` | Corresponding source (AGPL-3.0-only) |
+| `SHA256SUMS` | Checksums of the published packages and source archive |
+
+**[Full changelog](https://github.com/AKolenda/openxplorer/compare/v2.1.9...v2.1.10)**
+
 # 2.1.9 — 2026-12-23
 
 On an arm64 or other non-x86-64 computer, a Debian package you built yourself no longer offers to install updates made for x86-64. It still tells you when a newer version is out and explains how to build it. The Polish translation now covers the new archive password and startup options.
@@ -9,13 +34,12 @@ The releases are still built for x86-64 only. If you install one of them on anot
 * [Translate new archive and startup messages into Polish](https://github.com/AKolenda/openxplorer/pull/643) by @wojko6
 
 ## Packages
-Choose a package from the release assets below. Availability varies by distribution.
+Choose a package from the release assets below. Availability varies by distribution. This release has no openSUSE RPM: its build did not pass one of the automated checks. On openSUSE, use the Flatpak or stay on 2.1.8.
 
 | Package | For |
 | --- | --- |
 | `openxplorer_2.1.9_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
 | `openxplorer-2.1.9-1.fc*.x86_64.rpm` | Fedora |
-| `openxplorer-2.1.9-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
 | `openxplorer-2.1.9-1-x86_64.pkg.tar.zst` | Arch Linux |
 | `io.winspace.Development.flatpak` | Any distribution with Flatpak |
 | `OpenXplorer-2.1.9-x86_64.AppImage` | x86-64 distributions as new as Ubuntu 24.04 or Debian 13 |
