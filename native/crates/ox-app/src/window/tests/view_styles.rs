@@ -112,11 +112,15 @@ fn each_folder_keeps_its_own_style_when_asked() {
         ColumnWidths::from_values(&pane.details().widths_to_save()).name,
         Some(320)
     );
-    let saved = Settings::open(test.settings_directory());
-    assert_eq!(
-        saved.data().preferences.view_for(&fixture.uri()).details_columns,
-        style.details_columns
-    );
+    // The folder shows its columns before they are in the file.
+    wait_until("the folder's columns to be saved", || {
+        Settings::open(test.settings_directory())
+            .data()
+            .preferences
+            .view_for(&fixture.uri())
+            .details_columns
+            == style.details_columns
+    });
     test.window.reset_layout();
     wait_until("per-folder widths reset", || {
         test.context

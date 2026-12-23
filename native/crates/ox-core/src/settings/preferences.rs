@@ -20,7 +20,7 @@ use super::pane_options::DetailsPaneOptions;
 use super::shortcuts::{canonical_custom_shortcuts, read_custom_shortcuts, CustomShortcuts};
 use super::tree_options::FolderTreeOptions;
 use super::view_options::ViewOptions;
-use super::view_properties::{read_folder_views, FolderView, ViewProperties};
+use super::view_properties::{read_folder_views, FolderView, ViewProperties, ViewScope};
 use super::windows_mode;
 use super::windows_mode::{read_before as read_windows_mode, STORED_KEY as WINDOWS_MODE_KEY};
 use super::SettingsError;
@@ -1776,6 +1776,21 @@ impl Preferences {
         if columns_changed {
             defaults.details_columns = Some(self.view_options.details_columns.clone());
         }
+    }
+
+    /// Keeps `properties` as the display style of `uri` with `scope`, as
+    /// [`Settings::remember_view`](super::Settings::remember_view) saves it.
+    pub fn remember_view(&mut self, uri: &str, properties: ViewProperties, scope: ViewScope) {
+        if scope == ViewScope::AllFolders {
+            self.downloads_group_by = Some(properties.grouping());
+        }
+        super::view_properties::remember(
+            &mut self.folder_views,
+            &mut self.view_defaults,
+            uri,
+            properties,
+            scope,
+        );
     }
 
     /// The display style `uri` is shown in, where `downloads` is the
