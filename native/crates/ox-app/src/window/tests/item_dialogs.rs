@@ -2833,10 +2833,10 @@ fn a_folders_directory_file_icon_shows_only_while_kept_in_the_folder() {
     press(&customize, "Restore Default");
     window.ok_button().emit_clicked();
     wait_until("the default art", || shows_custom(false));
-    assert_eq!(
-        fs::read_to_string(prints.join(".directory")).expect("Dolphin's settings stay"),
-        dolphin
-    );
+    // The view shows it before the file is written.
+    wait_until("only Dolphin's settings to stay in the file", || {
+        fs::read_to_string(prints.join(".directory")).is_ok_and(|kept| kept == dolphin)
+    });
 
     // A picture chosen again is written back as its path, before
     // Dolphin's settings.
