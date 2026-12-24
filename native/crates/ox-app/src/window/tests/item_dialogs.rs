@@ -1877,8 +1877,15 @@ fn a_volume_has_one_properties_window_as_a_folder_and_one_as_a_drive() {
         assert!(is_drive_page(&drive), "the drive's window has its Hardware tab");
 
         // Opening each again brings its own window back.
-        assert_eq!(open_as(true), drive);
-        assert_eq!(open_as(false), folder);
+        // The one it brings back is there already, so the tab it shows
+        // says when: the item is looked up first.
+        for (as_drive, window) in [(true, &drive), (false, &folder)] {
+            window.select_tab("versions");
+            assert_eq!(open_as(as_drive), *window);
+            wait_until("its own window on the first tab again", || {
+                window.selected_tab().as_deref() == Some("general")
+            });
+        }
         assert_eq!(windows().len(), 2, "no third window");
         folder.close();
         drive.close();

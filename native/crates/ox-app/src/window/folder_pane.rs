@@ -633,7 +633,8 @@ impl FolderPane {
     /// In a grouped list (VIEW-022) GTK lays the rows out again a moment
     /// later, with the group headers, and would move the view to wherever
     /// its scroll anchor went; so the position is set once more at that
-    /// first relayout, if it comes within [`RELAYOUT_WINDOW`]. Later
+    /// first relayout, if it comes within [`RELAYOUT_WINDOW`], or at the
+    /// next ones while the list is still too short to scroll there. Later
     /// relayouts and the user's own scrolling are left alone.
     pub(super) fn restore_scroll_position(&self, position: f64) {
         self.parts().top_keeper.let_go();
@@ -648,6 +649,9 @@ impl FolderPane {
         let first = Rc::clone(&handler);
         let relayout = adjustment.connect_changed(move |adjustment| {
             adjustment.set_value(position);
+            if adjustment.value() < position {
+                return;
+            }
             if let Some(id) = first.take() {
                 adjustment.disconnect(id);
             }
