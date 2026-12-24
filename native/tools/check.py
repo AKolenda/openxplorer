@@ -61,6 +61,8 @@ TESTS_PER_RUN = 50
 # would both find it free, and Arch Linux's xvfb-run does not try another.
 FIRST_DISPLAY = 99
 DISPLAYS_PER_JOB = 50
+# Where X servers put their sockets, which the pointer tests connect to.
+X_SOCKET_DIRECTORY = Path('/tmp/.X11-unix')
 # Set when the driver is interrupted, so the runs of its other threads end too.
 STOPPING = threading.Event()
 # How long a stop signal may take before the next, stronger one is sent.
@@ -590,6 +592,11 @@ def run_tests(runs: Sequence[TestRun], test_timeout: float, jobs: int) -> None:
     the machine is not mixed. A failure does not stop the others: the error
     names every failed test.
     """
+    # A fresh container has no such directory. Of two servers that start at
+    # once and both make it, one goes on without its socket.
+    with contextlib.suppress(FileExistsError):
+        X_SOCKET_DIRECTORY.mkdir()
+        X_SOCKET_DIRECTORY.chmod(0o1777)
     slots = list(range(jobs))
     printing = threading.Lock()
     failures: list[str] = []

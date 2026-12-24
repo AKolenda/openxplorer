@@ -50,12 +50,13 @@ pub(crate) fn install() {
     );
     let folder = data.join("applications");
     fs::create_dir_all(&folder).expect("the data folder is writable");
-    let types: String = CONTENT_TYPES
-        .iter()
-        .map(|content_type| format!("{content_type}={DESKTOP_ID};\n"))
-        .collect();
-    fs::write(folder.join("mimeinfo.cache"), format!("[MIME Cache]\n{types}"))
-        .expect("the data folder is writable");
+    let mut cache = vec!["[MIME Cache]".to_owned()];
+    cache.extend(
+        CONTENT_TYPES
+            .iter()
+            .map(|content_type| format!("{content_type}={DESKTOP_ID};")),
+    );
+    fs::write(folder.join("mimeinfo.cache"), cache.join("\n") + "\n").expect("the data folder is writable");
     let entry = format!(
         "[Desktop Entry]\nType=Application\nName=Test opener\nExec=true %U\nNoDisplay=true\nMimeType={};\n",
         CONTENT_TYPES.join(";")
