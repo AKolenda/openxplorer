@@ -8,6 +8,7 @@ use gtk::glib::translate::IntoGlib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::places::NetworkKind;
+use ox_core::settings::{IconSpacing, PreferencesUpdate};
 
 use super::file_ops_support::{is_enabled, is_triggered_by, press_shortcut_where_focused, shortcuts_of};
 use super::geometry::{bounds, laid_out, Bounds};
@@ -1228,30 +1229,30 @@ fn this_pc_icon_views_follow_icon_spacing() {
         (content.width_request(), flow.row_spacing())
     };
 
+    // Through the setting, which the window follows again whenever the
+    // settings or the places change.
+    let follow = |spacing: IconSpacing| {
+        test.wait_for_saves();
+        test.change_preferences(&PreferencesUpdate {
+            icon_spacing: Some(spacing),
+            ..PreferencesUpdate::default()
+        });
+        wait_for_frames(&test.window, 2);
+        first_tile_metrics()
+    };
+
     let (win_width, win_row_spacing) = first_tile_metrics();
     assert_eq!(win_row_spacing, 0);
 
-    test.window
-        .skin()
-        .set_icon_spacing(ox_core::settings::IconSpacing::Spacious);
-    wait_for_frames(&test.window, 2);
-    let (spacious_width, spacious_row_spacing) = first_tile_metrics();
+    let (spacious_width, spacious_row_spacing) = follow(IconSpacing::Spacious);
     assert!(spacious_width > win_width);
     assert!(spacious_row_spacing > 0);
 
-    test.window
-        .skin()
-        .set_icon_spacing(ox_core::settings::IconSpacing::ExtraSpacious);
-    wait_for_frames(&test.window, 2);
-    let (extra_width, extra_row_spacing) = first_tile_metrics();
+    let (extra_width, extra_row_spacing) = follow(IconSpacing::ExtraSpacious);
     assert!(extra_width > spacious_width);
     assert!(extra_row_spacing > spacious_row_spacing);
 
-    test.window
-        .skin()
-        .set_icon_spacing(ox_core::settings::IconSpacing::Windows);
-    wait_for_frames(&test.window, 2);
-    let (reset_width, reset_row_spacing) = first_tile_metrics();
+    let (reset_width, reset_row_spacing) = follow(IconSpacing::Windows);
     assert_eq!(reset_width, win_width);
     assert_eq!(reset_row_spacing, 0);
 }

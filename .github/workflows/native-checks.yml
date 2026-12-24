@@ -1,33 +1,41 @@
 name: Native Rust checks
-# Pull requests do not start it, so CI minutes are spent only when the owner
-# asks: run it on a branch with "Run workflow" (workflow_dispatch). It also
-# runs after a merge to main, like checks.yml.
+# Runs the native check driver once on each supported distribution's own GTK,
+# GLib and GVfs. checks.yml calls it after a merge to main, and a release
+# waits for its result. Pull requests do not start it, so CI minutes are spent
+# only when the owner asks: run it on a branch with "Run workflow"
+# (workflow_dispatch).
 on:
-  push:
-    branches: [main]
-    paths:
-      # Native sources. The retired Python app whose behaviour and settings
-      # they must match is read from tag v2.0.0 (native/tools/python_app.py).
-      - 'native/**'
-      # The other inputs of the release-source and public-data policy tests.
-      - '.gitignore'
-      - 'tools/release.py'
-      - 'tools/audit-public-data.py'
-      - 'tests/test_release_source.py'
-      - 'tests/test_public_data.py'
-      # Read by native/tools/test_release_publication.py.
-      - '.github/workflows/checks.yml'
-      - '.github/workflows/native-checks.yml'
+  workflow_call:
+    inputs:
+      release:
+        description: A release is due. A rolling distribution's failure then leaves its package out instead of failing the run
+        type: boolean
+        default: false
+    outputs:
+      # 'true' where the checks passed; checks.yml publishes the RPM or Arch
+      # package of no other distribution.
+      fedora:
+        value: ${{ jobs.distribution.outputs.fedora }}
+      opensuse:
+        value: ${{ jobs.distribution.outputs.opensuse }}
+      arch:
+        value: ${{ jobs.distribution.outputs.arch }}
   workflow_dispatch:
 # The jobs only read the repository.
 permissions:
   contents: read
+env:
+  CARGO_TERM_COLOR: always
+  # Nothing here is built twice, and a failed test names its source line
+  # without the rest of the debug information, which takes longer to link into
+  # a hundred test executables.
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 jobs:
   native:
+    name: Ubuntu 24.04
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    env:
-      CARGO_TERM_COLOR: always
+    timeout-minutes: 45
     steps:
       # Actions are pinned to a commit, so a moved tag cannot change what runs.
       # persist-credentials: false keeps the token out of .git/config, where
@@ -53,6 +61,7 @@ jobs:
         # libsecret. desktop-file-utils and appstream let the packaging tests
         # validate the desktop entries and metainfo with the desktop's own tools.
         run: |
+          echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries
           sudo apt-get update
           sudo apt-get install -y libgtk-4-dev libsqlite3-dev libsoup-3.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base xvfb xauth dbus-x11 gvfs gvfs-backends python3-gi gir1.2-glib-2.0 gnome-keyring gir1.2-secret-1 desktop-file-utils appstream
       - name: Install Rust 1.95.0, the minimum supported version
@@ -70,17 +79,98 @@ jobs:
         # there), because it is check.py that gives each test a disposable
         # HOME those tests cannot use. On this runner the checkout is on
         # the root filesystem, so they build their fixtures in it; the
-        # container jobs of native-distros.yml and checks.yml need
+        # container jobs below need
         # OX_TEST_TRUSTED_BASE instead, which run-checks.sh sets.
         env:
           OX_REQUIRE_KEYRING: '1'
         run: python3 native/tools/check.py
 
+  distribution:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: ${{ inputs.release && matrix.optional }}
+    container:
+      image: ${{ matrix.image }}
+    outputs:
+      fedora: ${{ steps.passed.outputs.fedora }}
+      opensuse: ${{ steps.passed.outputs.opensuse }}
+      arch: ${{ steps.passed.outputs.arch }}
+    strategy:
+      # One distribution's failure must not hide the others' results.
+      fail-fast: false
+      matrix:
+        include:
+          # The rolling and newest releases track new GTK and GLib versions;
+          # Ubuntu 24.04 (Zorin OS 18), which the job above checks, and Debian
+          # 13 are the oldest distributions with GTK 4.14, which the native
+          # packages need. Debian 12 has GTK 4.8, so its users install the
+          # Flatpak. The .deb is for both Ubuntu and Debian.
+          - name: Fedora
+            image: fedora:latest
+            family: fedora
+            optional: true
+          - name: openSUSE Tumbleweed
+            image: opensuse/tumbleweed:latest
+            family: opensuse
+            optional: true
+          - name: Arch Linux
+            image: archlinux:latest
+            family: arch
+            optional: true
+          - name: Debian 13
+            image: debian:13
+            family: debian
+            optional: false
+    env:
+      # Skips the few tests whose results depend on the distribution's
+      # GVfs, Python or Node versions; the job above runs them.
+      OX_DISTRO_CI: "1"
+    steps:
+      - name: Install Git, so the checkout is a repository
+        # The packaging tests read the last commit, which a checkout without
+        # Git does not have.
+        # Tries again with fresh metadata: a mirror may be down, or behind the
+        # package list it is asked to serve.
+        run: |
+          install_git() {
+            case "${{ matrix.family }}" in
+              fedora) dnf -y install git-core ;;
+              opensuse) zypper --non-interactive install git-core ;;
+              arch) pacman -Syu --noconfirm --needed git ;;
+              debian) apt-get update && apt-get install -y git ca-certificates ;;
+            esac
+          }
+          for pause in 15 45 90; do
+            install_git && exit 0
+            sleep "$pause"
+            case "${{ matrix.family }}" in
+              fedora) dnf clean all ;;
+              opensuse) zypper clean --all ;;
+            esac
+          done
+          install_git
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the build, check and packaging tools
+        # Also adds the unprivileged user "builder" that the next steps use.
+        run: sh native/packaging/ci/prepare-container.sh "${{ matrix.family }}"
+      - name: Install Rust 1.95.0 and stable with rustup
+        run: runuser -u builder -- sh native/packaging/ci/install-rust.sh
+      - name: Run the native check driver
+        # rustfmt and Clippy give the same answer everywhere: they read the
+        # same sources with the same pinned compiler. The job above runs them.
+        run: runuser -u builder -- sh native/packaging/ci/run-checks.sh --skip-lints
+      - name: Say that this distribution passed
+        id: passed
+        run: echo "${{ matrix.family }}=true" >> "$GITHUB_OUTPUT"
+
   release-policies:
     # A separate job, so these quick tests need neither GTK nor Rust and report
-    # on their own. Path filters apply to the whole workflow, so a change to a
-    # policy input also runs the native job. checks.yml repeats these tests as
-    # the gate before publishing.
+    # on their own. On main, checks.yml runs them itself.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

@@ -859,6 +859,7 @@ impl BrowserWindow {
             if tab.waits_to_mount && tab.error.is_some() {
                 return;
             }
+            tab.yields_to_new_selection = false;
             (
                 tab.selected.clone(),
                 std::mem::take(&mut tab.reveals_selection),

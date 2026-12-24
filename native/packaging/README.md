@@ -671,13 +671,15 @@ offline build.
 
 ## Continuous integration
 
-[`.github/workflows/native-distros.yml`](../../.github/workflows/native-distros.yml)
-runs, in Fedora, openSUSE Tumbleweed, Arch Linux, Ubuntu 24.04 and Debian 13
-containers, the check driver (`tools/check.py`) against each distribution's own
-GTK, GLib and GVfs, then builds and verifies the preview package of that
-distribution's format and publishes it as an artifact; one more Ubuntu 24.04
-leg builds the preview AppImage, and a separate job builds the Flatpak
-bundle. The scripts in [`ci/`](ci/) are its steps:
+[`.github/workflows/native-checks.yml`](../../.github/workflows/native-checks.yml)
+runs the check driver (`tools/check.py`) once on each of Ubuntu 24.04, Debian
+13, Fedora, openSUSE Tumbleweed and Arch Linux, against the distribution's own
+GTK, GLib and GVfs.
+[`.github/workflows/native-distros.yml`](../../.github/workflows/native-distros.yml),
+started by hand, builds and verifies the preview package of each
+distribution's format in its container and publishes it as an artifact; one
+more Ubuntu 24.04 leg builds the preview AppImage, and a separate job builds
+the Flatpak bundle. The scripts in [`ci/`](ci/) are its steps:
 `prepare-container.sh` installs the distribution's packages and adds the
 unprivileged user the checks run as, `install-rust.sh` installs Rust 1.95.0
 (the minimum supported version) and stable, `run-checks.sh` runs the driver
@@ -685,13 +687,13 @@ and `build-package.sh` builds and verifies the package.
 
 The `native-package` job of
 [`.github/workflows/checks.yml`](../../.github/workflows/checks.yml) runs the
-same steps for the release on every push to `main`, building the stable app:
+same steps for the release after a merge to `main` that changes the version
+or a file the packaging reads, building the stable app:
 the `.deb` on Ubuntu 24.04, an RPM on Fedora and on openSUSE Tumbleweed, and
 the Arch package, and the AppImage on Ubuntu 24.04; `native-flatpak` builds
-the stable Flatpak bundle. The AppImage legs of both workflows skip the
-check driver, which the Ubuntu 24.04 leg runs on the same image and
-sources. The release needs the `.deb` (the 1.1.x updater installs it) and
-the Flatpak. An RPM, Arch or AppImage build that fails is marked as allowed
-to fail, so the release
-goes ahead without that package, and `tools/release.py --packages` stages and
+the stable Flatpak bundle. The release waits for `native-checks.yml`, called
+for the same commit. It needs the checks of Ubuntu and Debian, the `.deb`
+(the 1.1.x updater installs it) and the Flatpak. An RPM, Arch or AppImage
+build that fails, or the checks of Fedora, openSUSE or Arch, are marked as
+allowed to fail, so the release goes ahead without that package, and `tools/release.py --packages` stages and
 checksums the packages that were built.

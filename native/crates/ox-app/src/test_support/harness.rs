@@ -415,6 +415,14 @@ impl TestWindow {
         wait_until(what, || !self.window.is_loading());
     }
 
+    /// Waits until every change of the settings is saved and the windows
+    /// have heard of it, which they do only after the file holds it. They
+    /// then show the settings as saved, so a choice a test makes before
+    /// that is shown as it was for a moment.
+    pub(crate) fn wait_for_saves(&self) {
+        wait_until("the settings to be saved", || !self.context.is_saving_settings());
+    }
+
     /// The directory of the window's settings file, for tests that change
     /// it as another process would.
     pub(crate) fn settings_directory(&self) -> &Path {

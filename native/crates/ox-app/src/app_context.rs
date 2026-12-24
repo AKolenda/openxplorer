@@ -285,6 +285,12 @@ impl AppContext {
             .expect("AppContext::new is the only constructor and sets the skin")
     }
 
+    /// Whether a change of the settings is still being saved, for tests.
+    #[cfg(test)]
+    pub(crate) fn is_saving_settings(&self) -> bool {
+        self.settings().is_busy()
+    }
+
     fn settings(&self) -> &Rc<SettingsStore> {
         self.imp()
             .settings

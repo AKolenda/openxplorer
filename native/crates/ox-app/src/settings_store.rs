@@ -96,6 +96,12 @@ impl SettingsStore {
         preferences
     }
 
+    /// Whether a change or a re-read has not ended yet, for tests.
+    #[cfg(test)]
+    pub(crate) fn is_busy(&self) -> bool {
+        self.worker_busy.get() || !self.pending.borrow().is_empty()
+    }
+
     /// The settings folder (`~/.config/winspace`), which also keeps the
     /// desktop integration's records.
     pub(crate) fn directory(&self) -> PathBuf {

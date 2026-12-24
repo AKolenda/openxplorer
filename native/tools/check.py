@@ -5,9 +5,10 @@
 The checks run in this order: the parity inventory tests and validation, this
 driver's own tests, the guard against icons drawn in code, rustfmt, Clippy
 with the workspace lints, then every compiled Rust test executable and the
-doctests. Each test executable runs under xvfb-run and dbus-run-session with
-its own temporary HOME and XDG directories, so GTK, GIO and settings code never
-reach the user's display, session bus or configuration. Every process a test
+doctests, a few at a time. An executable with many tests is split into several
+runs. Each run gets its own xvfb-run and dbus-run-session and its own temporary
+HOME and XDG directories, so GTK, GIO and settings code never reach the user's
+display, session bus or configuration, nor another run's. Every process a test
 run starts is stopped before its temporary HOME is deleted, also when the run
 times out.
 
@@ -19,6 +20,8 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -29,8 +32,9 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
-from typing import Any
+from typing import IO, Any, NamedTuple
 
 import python_app
 
@@ -41,9 +45,23 @@ NATIVE = Path(__file__).resolve().parents[1]
 REQUIRED_TOOLS = ('cargo', 'git', 'python3', 'dbus-run-session', 'xvfb-run', 'Xvfb', 'xauth',
                   'mkfifo')
 
-# The ox-app test binary runs about 2,400 GTK tests one at a time and takes
-# close to twenty minutes on a hosted runner, so each binary gets forty-five.
-DEFAULT_TEST_TIMEOUT = 2700.0
+# The slowest run, with the longest GTK tests, takes about four minutes on a
+# hosted runner.
+DEFAULT_TEST_TIMEOUT = 900.0
+# How many test runs share the machine unless --jobs says otherwise: the
+# processors of a hosted runner.
+DEFAULT_JOBS = min(4, os.cpu_count() or 1)
+# The ox-app test executable holds over 3,000 GTK tests, which take half an
+# hour one after another, so an executable's tests are split into runs of this
+# many. A new process, display and session bus take about a second.
+TESTS_PER_RUN = 50
+# The display number xvfb-run tries first, and how far apart the runs that
+# share the machine start looking. Two that started from one number at once
+# would both find it free, and Arch Linux's xvfb-run does not try another.
+FIRST_DISPLAY = 99
+DISPLAYS_PER_JOB = 50
+# Set when the driver is interrupted, so the runs of its other threads end too.
+STOPPING = threading.Event()
 # How long a stop signal may take before the next, stronger one is sent.
 STOP_GRACE_SECONDS = 5.0
 # How often to look whether a stopped process group has emptied.
@@ -284,8 +302,12 @@ def isolated_environment(root: Path) -> dict[str, str]:
     return environment
 
 
-def isolated_command(root: Path, command: Sequence[str]) -> list[str]:
+def isolated_command(root: Path, command: Sequence[str],
+                     display: int = FIRST_DISPLAY) -> list[str]:
     """Wrap a command so it runs on a private X display and D-Bus session.
+
+    xvfb-run takes the first free display number from display on; the option
+    that names it must come before --auto-servernum.
 
     The X authority file is kept in root. Without --auth-file, Debian's
     xvfb-run makes its own directory under TMPDIR and removes it only when it
@@ -294,6 +316,7 @@ def isolated_command(root: Path, command: Sequence[str]) -> list[str]:
     """
     return [
         'xvfb-run',
+        f'--server-num={display}',
         '--auto-servernum',
         f'--auth-file={root / "Xauthority"}',
         f'--server-args={XVFB_SERVER_ARGUMENTS}',
@@ -369,7 +392,8 @@ def stop_process_group(process: subprocess.Popen[bytes], grace_seconds: float) -
 
 
 def run_in_own_session(command: Sequence[str], environment: dict[str, str], timeout: float,
-                       *, grace_seconds: float = STOP_GRACE_SECONDS) -> None:
+                       *, grace_seconds: float = STOP_GRACE_SECONDS,
+                       output: IO[str] | None = None) -> None:
     """Run a command in a new session and stop all of its processes afterwards.
 
     xvfb-run starts Xvfb and dbus-run-session starts a bus daemon. A timeout of
@@ -377,13 +401,22 @@ def run_in_own_session(command: Sequence[str], environment: dict[str, str], time
     the test itself running on a deleted HOME. A new session puts them all in
     one process group that is stopped together, whether the command succeeds,
     fails, times out or the driver is interrupted.
+
+    With output, what the command prints goes there instead of the log.
     """
-    announce(command)
-    process = subprocess.Popen(command, cwd=NATIVE, env=environment, start_new_session=True)
+    if output is None:
+        announce(command)
+    process = subprocess.Popen(command, cwd=NATIVE, env=environment, start_new_session=True,
+                               stdout=output, stderr=output)
+    deadline = time.monotonic() + timeout
     try:
-        returncode = process.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        raise CheckTimeoutError(command, timeout) from None
+        while (returncode := process.poll()) is None:
+            if STOPPING.is_set():
+                raise CheckError('The driver was stopped.')
+            if time.monotonic() >= deadline:
+                raise CheckTimeoutError(command, timeout)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=min(1.0, max(0.0, deadline - time.monotonic())))
     finally:
         stop_process_group(process, grace_seconds)
     if returncode != 0:
@@ -427,7 +460,8 @@ def release_fuse_mounts(root: Path) -> None:
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def run_isolated(command: Sequence[str], timeout: float) -> None:
+def run_isolated(command: Sequence[str], timeout: float, *, display: int = FIRST_DISPLAY,
+                 output: IO[str] | None = None) -> None:
     """Run a command on a private display and bus with disposable user data.
 
     A failure names the command itself, not the xvfb-run and dbus-run-session
@@ -437,9 +471,9 @@ def run_isolated(command: Sequence[str], timeout: float) -> None:
     """
     with tempfile.TemporaryDirectory(prefix='openxplorer-native-test-') as temporary:
         root = Path(temporary)
-        wrapped = isolated_command(root, command)
+        wrapped = isolated_command(root, command, display)
         try:
-            run_in_own_session(wrapped, isolated_environment(root), timeout)
+            run_in_own_session(wrapped, isolated_environment(root), timeout, output=output)
         except CheckTimeoutError:
             raise CheckTimeoutError(command, timeout) from None
         except subprocess.CalledProcessError as error:
@@ -502,25 +536,119 @@ def check_formatting_and_lints() -> None:
     run('cargo', 'clippy', '--workspace', '--all-targets', '--locked', '--', '-D', 'warnings')
 
 
-def check_rust_tests(test_timeout: float) -> int:
-    """Run every test executable, then the doctests, each in isolation.
+class TestRun(NamedTuple):
+    """One process of tests: a whole executable, some of its tests, or the doctests."""
 
-    The tests inside one executable run one at a time, because they share one
-    process and one private session. Returns the number of test executables
-    that ran.
+    name: str
+    command: list[str]
+
+
+def tests_in(binary: Path) -> list[str]:
+    """Return the names of the tests in a test executable, in the order it runs them."""
+    listing = subprocess.run([str(binary), '--list', '--format=terse'], cwd=NATIVE, check=True,
+                             stdout=subprocess.PIPE, text=True).stdout
+    return [line.removesuffix(': test') for line in listing.splitlines()
+            if line.endswith(': test')]
+
+
+def runs_of(binary: Path, tests: Sequence[str]) -> list[TestRun]:
+    """Split an executable's tests into runs of at most TESTS_PER_RUN neighbours.
+
+    GTK is not thread-safe, and parallel tests in one process could call GTK
+    and GDK from two threads at once, so the tests of a run go one at a time.
+    The last runs come first: ox-app's window tests are at the end of its
+    list and are its slowest, and a slow run that starts last would leave the
+    other processors idle.
+    """
+    command = [str(binary), '--test-threads=1']
+    if len(tests) <= TESTS_PER_RUN:
+        return [TestRun(binary.name, command)]
+    return [TestRun(f'{binary.name}, tests {first + 1} to '
+                    f'{min(first + TESTS_PER_RUN, len(tests))} of {len(tests)}',
+                    [*command, '--exact', *tests[first:first + TESTS_PER_RUN]])
+            for first in reversed(range(0, len(tests), TESTS_PER_RUN))]
+
+
+def failed_tests(output: str) -> list[str]:
+    """Return the tests a run's output reports as failed.
+
+    A test that ends the whole process, as GTK's fatal warnings do, is
+    reported by nobody, so it is the last one that started.
+    """
+    summary = output.rpartition('\nfailures:\n')[2]
+    if summary != output:
+        return re.findall(r'^    (\S+)$', summary, re.MULTILINE)
+    started = re.findall(r'^test (\S+)(?: - should panic)? \.\.\. ', output, re.MULTILINE)
+    return started[-1:]
+
+
+def run_tests(runs: Sequence[TestRun], test_timeout: float, jobs: int) -> None:
+    """Run every test run in isolation, jobs at a time, and raise if any failed.
+
+    What a run prints is shown once it ends, so the output of runs that share
+    the machine is not mixed. A failure does not stop the others: the error
+    names every failed test.
+    """
+    slots = list(range(jobs))
+    printing = threading.Lock()
+    failures: list[str] = []
+
+    def one(test_run: TestRun) -> None:
+        slot = slots.pop()  # list.pop() and append() are atomic.
+        started = time.monotonic()
+        problem = None
+        with tempfile.TemporaryFile('w+', encoding='utf-8', errors='replace') as output:
+            try:
+                run_isolated(test_run.command, test_timeout, output=output,
+                             display=FIRST_DISPLAY + slot * DISPLAYS_PER_JOB)
+            except CheckTimeoutError:
+                problem = f'did not finish within {test_timeout:g} s'
+            except subprocess.CalledProcessError as error:
+                problem = (f'was killed by signal {-error.returncode}' if error.returncode < 0
+                           else f'exited with status {error.returncode}')
+            finally:
+                slots.append(slot)
+            output.seek(0)
+            text = output.read()
+        with printing:
+            print(f'+ {test_run.name} ({time.monotonic() - started:.0f} s)', flush=True)
+            sys.stdout.write(text)
+            sys.stdout.flush()
+            if problem:
+                tests = ', '.join(failed_tests(text)) or 'no test named'
+                failures.append(f'{test_run.name} {problem}: {tests}')
+
+    with ThreadPoolExecutor(jobs) as pool:
+        futures = [pool.submit(one, test_run) for test_run in runs]
+        try:
+            for future in futures:
+                future.result()
+        except BaseException:
+            # Leaving the block waits for the runs that have started.
+            STOPPING.set()
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+    if failures:
+        raise CheckError('\n'.join([f'{len(failures)} of {len(runs)} test runs failed; their '
+                                    'output is above.', *failures]))
+
+
+def check_rust_tests(test_timeout: float, jobs: int) -> int:
+    """Run every test executable and the doctests, each run in isolation.
+
+    Returns the number of test executables that ran.
     """
     binaries = compiled_test_binaries()
-    for binary in binaries:
-        # GTK is not thread-safe, and parallel tests in one process could call
-        # GTK and GDK from two threads at once. The tests of an executable also
-        # share its private display, session bus and HOME.
-        run_isolated([str(binary), '--test-threads=1'], test_timeout)
-    run_isolated(['cargo', 'test', '--workspace', '--doc', '--locked'], test_timeout)
+    tests = {binary: tests_in(binary) for binary in binaries}
+    runs = [test_run for binary in sorted(binaries, key=lambda binary: -len(tests[binary]))
+            for test_run in runs_of(binary, tests[binary])]
+    runs.append(TestRun('doctests', ['cargo', 'test', '--workspace', '--doc', '--locked']))
+    run_tests(runs, test_timeout, jobs)
     return len(binaries)
 
 
-def run_all_checks(test_timeout: float) -> None:
-    """Run every check in order, raising on the first failure.
+def run_all_checks(test_timeout: float, jobs: int, *, lints: bool = True) -> None:
+    """Run every check in order, raising at the first step that fails.
 
     The compatibility tests run the retired Python app's code, so its sources
     are extracted from their tag for the run (python_app.py) and named in
@@ -530,8 +658,9 @@ def run_all_checks(test_timeout: float) -> None:
         os.environ[python_app.VARIABLE] = str(sources)
         check_inventories_and_driver()
         check_no_drawn_icons()
-        check_formatting_and_lints()
-        executable_count = check_rust_tests(test_timeout)
+        if lints:
+            check_formatting_and_lints()
+        executable_count = check_rust_tests(test_timeout, jobs)
     print(f'Native checks passed ({executable_count} test executables plus doctests).')
 
 
@@ -546,6 +675,13 @@ def positive_seconds(text: str) -> float:
     return seconds
 
 
+def positive_count(text: str) -> int:
+    """Parse a command-line count that must be at least one."""
+    if not text.isdecimal() or int(text) < 1:
+        raise argparse.ArgumentTypeError(f'must be a whole number from 1: {text!r}')
+    return int(text)
+
+
 def parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     """Read the command-line options."""
     parser = argparse.ArgumentParser(
@@ -554,8 +690,15 @@ def parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument(
         '--test-timeout', type=positive_seconds, default=DEFAULT_TEST_TIMEOUT,
         metavar='SECONDS',
-        help='stop a test executable, or the doctest run, that takes longer than this '
+        help='stop a test run that takes longer than this '
              f'(default: {DEFAULT_TEST_TIMEOUT:g})')
+    parser.add_argument(
+        '--jobs', type=positive_count, default=DEFAULT_JOBS, metavar='N',
+        help=f'run this many test runs at a time (default: {DEFAULT_JOBS})')
+    parser.add_argument(
+        '--skip-lints', action='store_true',
+        help='leave out rustfmt and Clippy, whose result depends only on the sources and the '
+             'pinned compiler, where another run of the same commit has them')
     return parser.parse_args(argv)
 
 
@@ -599,7 +742,7 @@ def main(argv: Sequence[str] | None = None) -> int:
               file=sys.stderr)
         return 2
     try:
-        run_all_checks(arguments.test_timeout)
+        run_all_checks(arguments.test_timeout, arguments.jobs, lints=not arguments.skip_lints)
     except subprocess.CalledProcessError as error:
         print(f'Native checks failed: {describe_failed_command(error)}; its output is above.',
               file=sys.stderr)

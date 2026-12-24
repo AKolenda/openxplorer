@@ -16,4 +16,4 @@ set -eu
 export PATH="$HOME/.cargo/bin:$PATH"
 export OX_REQUIRE_KEYRING=1
 export OX_TEST_TRUSTED_BASE="$HOME/ox-fixtures"
-python3 native/tools/check.py
+python3 native/tools/check.py "$@"

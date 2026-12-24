@@ -96,24 +96,23 @@ impl BrowserWindow {
     }
 
     /// Redraws tab `id` once its location becomes slow, if it is busy
-    /// and not slow yet, so a pane on screen then says it is working.
-    /// Each tab keeps its own time, so a tab shown again is as slow as
-    /// it was (VIEW-068).
-    pub(super) fn redraw_when_slow(&self, id: TabId) {
+    /// and `drawn_as_slow` says it is not drawn as slow yet, so a pane on
+    /// screen then says it is working: at once when it became slow since
+    /// it was drawn. Each tab keeps its own time, so a tab shown again is
+    /// as slow as it was (VIEW-068).
+    pub(super) fn redraw_when_slow(&self, id: TabId, drawn_as_slow: bool) {
         let wait = {
             let mut session = self.imp().session.borrow_mut();
             let Some(tab) = session.tab_mut(id) else { return };
             let busy = tab.is_busy();
             let now = std::time::Instant::now();
             tab.busy_clock.follow(busy, now);
-            let wait = tab.busy_clock.until_slow(busy, now);
-            if wait.is_none() || tab.busy_clock.redraw_pending {
+            if !busy || drawn_as_slow || tab.busy_clock.redraw_pending {
                 return;
             }
             tab.busy_clock.redraw_pending = true;
-            wait
+            tab.busy_clock.until_slow(busy, now).unwrap_or_default()
         };
-        let Some(wait) = wait else { return };
         glib::timeout_add_local_once(
             wait,
             glib::clone!(

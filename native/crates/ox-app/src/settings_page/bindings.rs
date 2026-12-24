@@ -12,7 +12,7 @@
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use ox_core::settings::{Preferences, PreferencesUpdate};
+use ox_core::settings::{Preferences, PreferencesUpdate, ViewOptions};
 
 use super::choice_list::ChoiceButton;
 use super::parts;
@@ -93,6 +93,26 @@ impl SettingsPage {
     pub(super) fn save_preferences(&self, update: PreferencesUpdate) {
         let reply = self.save_failure_reply();
         self.context().update_preferences(update, reply);
+    }
+
+    /// Saves `value` as the one of the folder views' options that `write`
+    /// sets. The others are saved with it, as they are once every earlier
+    /// change is: the page may not have heard of the last one yet, and
+    /// must not take it back.
+    pub(super) fn save_view_option(&self, write: fn(&mut ViewOptions, bool), value: bool) {
+        let reply = self.save_failure_reply();
+        self.context().change_settings(
+            Box::new(move |settings| {
+                let mut options = settings.snapshot().preferences.view_options;
+                write(&mut options, value);
+                let update = PreferencesUpdate {
+                    view_options: Some(options),
+                    ..PreferencesUpdate::default()
+                };
+                settings.update_preferences(&update).map(|_| ())
+            }),
+            reply,
+        );
     }
 
     /// Turns Pure Windows mode on or off, saying so in the window's
