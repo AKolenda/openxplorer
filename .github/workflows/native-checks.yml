@@ -89,7 +89,9 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    continue-on-error: ${{ inputs.release && matrix.optional }}
+    # Compared, as a run started by hand has no such input and the result must
+    # be a boolean.
+    continue-on-error: ${{ inputs.release == true && matrix.optional }}
     container:
       image: ${{ matrix.image }}
     outputs:
