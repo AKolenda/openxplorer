@@ -155,6 +155,7 @@ mod tests {
         wait_until("the moved Downloads folder", || {
             downloads_uri(&context) == Some(uri_in(&home, "Incoming"))
         });
-        assert!(announcements.get() >= 1, "the windows were told");
+        // They are told once no change of the settings is being saved.
+        wait_until("the windows to be told", || announcements.get() >= 1);
     }
 }
