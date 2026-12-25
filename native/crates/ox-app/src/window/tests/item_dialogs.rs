@@ -16,7 +16,7 @@ use gtk::prelude::*;
 use ox_core::integration::{FileManagerMethod, FileManagerRequest};
 use ox_core::settings::FolderTemplate;
 
-use super::icons::{assert_same_colour, css_colour, painted_colour, TRANSITION_TIME};
+use super::icons::{assert_same_colour, css_colour, painted_colour, wait_out_transitions};
 use crate::dialog::{Dialog, DialogFrame};
 use crate::integration::OpenWithDialog;
 use crate::properties::{FolderSizeState, PropertiesWindow, RestoreRequest, SnapshotTarget, VersionsPanel};
@@ -2462,8 +2462,7 @@ fn assert_amber_marking(test: &TestWindow, banner: &impl IsA<gtk::Widget>) {
     ];
     for (theme, banner_bg, banner_text, badge_bg) in cases {
         test.activate("theme", Some(theme));
-        wait_for(TRANSITION_TIME);
-        wait_for_frames(&test.window, 2);
+        wait_out_transitions(test);
         // The tab strip draws its tabs again for a new appearance.
         let tab = descendants::<gtk::Widget>(test.window.tab_strip())
             .into_iter()

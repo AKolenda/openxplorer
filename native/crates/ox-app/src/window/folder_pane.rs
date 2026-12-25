@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use gtk::{gio, glib};
+use gtk::{gdk, gio, glib};
 
 use ox_core::settings::IconSpacing;
 
@@ -672,12 +672,19 @@ impl FolderPane {
         let phases = self.frame_clock().map(|clock| {
             let (starts, ends) = (Rc::clone(&laying_out), Rc::clone(&laying_out));
             // The layout comes between these two in every frame; one with
-            // nothing to draw has no paint phase.
-            let handlers = [
-                clock.connect_update(move |_| starts.set(true)),
-                clock.connect_after_paint(move |_| ends.set(false)),
-            ];
-            (clock, handlers)
+            // nothing to draw has no paint phase. The group lets go of a
+            // clock that a window with a new frame has replaced.
+            let phases = glib::SignalGroup::new::<gdk::FrameClock>();
+            phases.connect_local("update", false, move |_| {
+                starts.set(true);
+                None
+            });
+            phases.connect_local("after-paint", false, move |_| {
+                ends.set(false);
+                None
+            });
+            phases.set_target(Some(&clock));
+            phases
         });
         let sees_layouts = phases.is_some();
         let moved = adjustment.connect_value_changed(glib::clone!(
@@ -702,14 +709,9 @@ impl FolderPane {
             if frames.get() < RELAYOUT_FRAMES || started.elapsed() < RELAYOUT_WINDOW {
                 return glib::ControlFlow::Continue;
             }
-            if let Some((phases, handlers)) = relayouts.take() {
+            if let Some((_phases, handlers)) = relayouts.take() {
                 for id in handlers {
                     adjustment.disconnect(id);
-                }
-                if let Some((clock, handlers)) = phases {
-                    for id in handlers {
-                        clock.disconnect(id);
-                    }
                 }
             }
             glib::ControlFlow::Break
