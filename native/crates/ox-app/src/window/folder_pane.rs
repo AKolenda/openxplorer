@@ -640,8 +640,8 @@ impl FolderPane {
     /// its scroll anchor went; so the position is set once more at each
     /// relayout until the list has settled ([`RELAYOUT_WINDOW`] and
     /// [`RELAYOUT_FRAMES`]), also one that keeps the list's length and
-    /// moves only the view. Later relayouts and the user's own scrolling,
-    /// which comes between the layouts, are left alone.
+    /// moves only the view. Later relayouts are left alone, and scrolling
+    /// between the layouts, as the user does, ends it.
     pub(super) fn restore_scroll_position(&self, position: f64) {
         self.parts().top_keeper.let_go();
         if position > 0.0 {
@@ -650,33 +650,47 @@ impl FolderPane {
         let adjustment = self.visible_vadjustment();
         adjustment.set_value(position);
         let is_latest = self.start_scrolling();
-        let set = move |adjustment: &gtk::Adjustment| {
-            if is_latest() {
-                adjustment.set_value(position);
+        // True while the position is set here, and while GTK lays out.
+        let (setting, laying_out) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(false)));
+        let set = glib::clone!(
+            #[strong]
+            setting,
+            move |adjustment: &gtk::Adjustment| {
+                if is_latest() {
+                    setting.set(true);
+                    adjustment.set_value(position);
+                    setting.set(false);
+                }
             }
-        };
+        );
         let again = adjustment.clone();
         glib::idle_add_local_once(glib::clone!(
             #[strong]
             set,
             move || set(&again)
         ));
-        let laying_out = Rc::new(Cell::new(false));
         let phases = self.frame_clock().map(|clock| {
             let (starts, ends) = (Rc::clone(&laying_out), Rc::clone(&laying_out));
-            // The layout comes between these two in every frame.
+            // The layout comes between these two in every frame; one with
+            // nothing to draw has no paint phase.
             let handlers = [
                 clock.connect_update(move |_| starts.set(true)),
-                clock.connect_paint(move |_| ends.set(false)),
+                clock.connect_after_paint(move |_| ends.set(false)),
             ];
             (clock, handlers)
         });
+        let sees_layouts = phases.is_some();
         let moved = adjustment.connect_value_changed(glib::clone!(
             #[strong]
             set,
+            #[weak(rename_to = pane)]
+            self,
             move |adjustment| {
                 if laying_out.get() {
                     set(adjustment);
+                } else if sees_layouts && !setting.get() {
+                    // The user, or another part of the app, scrolls on.
+                    let _ = pane.start_scrolling();
                 }
             }
         ));
@@ -689,9 +703,13 @@ impl FolderPane {
                 return glib::ControlFlow::Continue;
             }
             if let Some((phases, handlers)) = relayouts.take() {
-                handlers.into_iter().for_each(|id| adjustment.disconnect(id));
+                for id in handlers {
+                    adjustment.disconnect(id);
+                }
                 if let Some((clock, handlers)) = phases {
-                    handlers.into_iter().for_each(|id| clock.disconnect(id));
+                    for id in handlers {
+                        clock.disconnect(id);
+                    }
                 }
             }
             glib::ControlFlow::Break

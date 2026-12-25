@@ -117,6 +117,9 @@ mod imp {
         pub(super) skin: OnceCell<Skin>,
         /// The shared settings file and its queue of changes.
         pub(super) settings: OnceCell<Rc<SettingsStore>>,
+        /// The windows are to hear `places-changed` once every queued
+        /// change of the settings is saved.
+        pub(super) owes_places_changed: Cell<bool>,
         /// The keyring, the servers being signed out, the network
         /// locations browsed this session and the kernel's SMB mounts.
         pub(super) network: NetworkServices,
@@ -268,6 +271,15 @@ impl AppContext {
         imp.settings
             .set(SettingsStore::new(settings))
             .expect("a new AppContext has no settings yet");
+        context.settings().connect_idle(glib::clone!(
+            #[weak]
+            context,
+            move || {
+                if context.imp().owes_places_changed.take() {
+                    context.notify_places_changed();
+                }
+            }
+        ));
         context.watch_known_folders(folder_locations);
         context.follow_search_preferences();
         context.read_saved_searches();
@@ -702,7 +714,15 @@ impl AppContext {
     }
 
     /// Tells every window to redraw its sidebar and landing page.
+    ///
+    /// Waits for the changes still being saved: the windows show the
+    /// settings as saved last, so told between two of the user's choices
+    /// they would take back the second one until it is saved too.
     fn notify_places_changed(&self) {
+        if self.settings().is_busy() {
+            self.imp().owes_places_changed.set(true);
+            return;
+        }
         self.follow_search_preferences();
         self.export_pins();
         self.emit_by_name::<()>(PLACES_CHANGED, &[]);

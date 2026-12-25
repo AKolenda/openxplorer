@@ -45,6 +45,8 @@ pub(crate) struct SettingsStore {
     worker_busy: Cell<bool>,
     /// The display style that change saves, when it saves one.
     saving_view: RefCell<Option<ViewChange>>,
+    /// Called when the last queued change has ended.
+    when_idle: RefCell<Option<Box<dyn Fn()>>>,
 }
 
 impl std::fmt::Debug for SettingsStore {
@@ -55,6 +57,7 @@ impl std::fmt::Debug for SettingsStore {
             .field("pending", &self.pending.borrow().len())
             .field("worker_busy", &self.worker_busy.get())
             .field("saving_view", &self.saving_view.borrow().is_some())
+            .field("when_idle", &self.when_idle.borrow().is_some())
             .finish()
     }
 }
@@ -67,7 +70,14 @@ impl SettingsStore {
             pending: RefCell::new(VecDeque::new()),
             worker_busy: Cell::new(false),
             saving_view: RefCell::new(None),
+            when_idle: RefCell::new(None),
         })
+    }
+
+    /// Calls `callback` each time the last queued change has ended and its
+    /// reply has heard the outcome.
+    pub(crate) fn connect_idle(&self, callback: impl Fn() + 'static) {
+        self.when_idle.replace(Some(Box::new(callback)));
     }
 
     /// A copy of the data as last read or changed.
@@ -96,8 +106,7 @@ impl SettingsStore {
         preferences
     }
 
-    /// Whether a change or a re-read has not ended yet, for tests.
-    #[cfg(test)]
+    /// Whether a change or a re-read has not ended yet.
     pub(crate) fn is_busy(&self) -> bool {
         self.worker_busy.get() || !self.pending.borrow().is_empty()
     }
@@ -181,6 +190,11 @@ impl SettingsStore {
             store.worker_busy.set(false);
             (queued.reply)(result);
             store.run_next();
+            if !store.is_busy() {
+                if let Some(idle) = store.when_idle.borrow().as_ref() {
+                    idle();
+                }
+            }
         });
     }
 }
