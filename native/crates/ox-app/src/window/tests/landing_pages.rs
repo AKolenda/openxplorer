@@ -654,7 +654,8 @@ fn a_drive_tile_menu_is_the_file_menu_with_windows_drive_items() {
                 .iter()
                 .any(|place| place.uri == fixture.uri())
     });
-    // Pinning redraws This PC, and with it the tile.
+    // Pinning redraws This PC, and with it the tile, once it is saved.
+    test.wait_for_saves();
     wait_for_frames(&test.window, 3);
     let (_, backup) = drive_tile(&test, "Backup");
     let menu = open_tile_menu(&test, &backup);

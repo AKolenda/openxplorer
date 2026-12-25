@@ -56,6 +56,9 @@ DEFAULT_JOBS = min(8, 2 * (os.cpu_count() or 1))
 # hour one after another, so an executable's tests are split into runs of this
 # many. A new process, display and session bus take about a second.
 TESTS_PER_RUN = 50
+# Executables whose tests hold the app to a number of seconds. They run after
+# the others, one at a time, as another run beside them would take from it.
+TIMED_EXECUTABLES = ('portal_first_open', 'startup')
 # The display number xvfb-run tries first, and how far apart the runs that
 # share the machine start looking. Two that started from one number at once
 # would both find it free, and Arch Linux's xvfb-run does not try another.
@@ -585,12 +588,12 @@ def failed_tests(output: str) -> list[str]:
     return started[-1:]
 
 
-def run_tests(runs: Sequence[TestRun], test_timeout: float, jobs: int) -> None:
-    """Run every test run in isolation, jobs at a time, and raise if any failed.
+def run_tests(runs: Sequence[TestRun], test_timeout: float, jobs: int) -> list[str]:
+    """Run every test run in isolation, jobs at a time, and return what failed.
 
     What a run prints is shown once it ends, so the output of runs that share
-    the machine is not mixed. A failure does not stop the others: the error
-    names every failed test.
+    the machine is not mixed. A failure does not stop the others: the result
+    names every failed test, one line for each run.
     """
     # A fresh container has no such directory. Of two servers that start at
     # once and both make it, one goes on without its socket.
@@ -636,9 +639,7 @@ def run_tests(runs: Sequence[TestRun], test_timeout: float, jobs: int) -> None:
             STOPPING.set()
             pool.shutdown(wait=False, cancel_futures=True)
             raise
-    if failures:
-        raise CheckError('\n'.join([f'{len(failures)} of {len(runs)} test runs failed; their '
-                                    'output is above.', *failures]))
+    return failures
 
 
 def check_rust_tests(test_timeout: float, jobs: int) -> int:
@@ -651,7 +652,14 @@ def check_rust_tests(test_timeout: float, jobs: int) -> int:
     runs = [test_run for binary in sorted(binaries, key=lambda binary: -len(tests[binary]))
             for test_run in runs_of(binary, tests[binary])]
     runs.append(TestRun('doctests', ['cargo', 'test', '--workspace', '--doc', '--locked']))
-    run_tests(runs, test_timeout, jobs)
+    timed = [test_run for test_run in runs
+             if test_run.name.rpartition('-')[0] in TIMED_EXECUTABLES]
+    failures = run_tests([test_run for test_run in runs if test_run not in timed],
+                         test_timeout, jobs)
+    failures += run_tests(timed, test_timeout, 1)
+    if failures:
+        raise CheckError('\n'.join([f'{len(failures)} of {len(runs)} test runs failed; their '
+                                    'output is above.', *failures]))
     return len(binaries)
 
 

@@ -154,7 +154,11 @@ impl BrowserWindow {
         let is_active = self.imp().session.borrow().is_active(id);
         if is_active {
             self.reset_typeahead();
-            self.hide_message();
+            // A folder lists itself again as its files change, which must
+            // not take away what an operation there has just said.
+            if mode == LoadMode::Navigate {
+                self.hide_message();
+            }
             if mode == LoadMode::Reload {
                 self.folder_pane().model().tree().refresh_expanded();
             }
