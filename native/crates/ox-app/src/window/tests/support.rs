@@ -143,6 +143,7 @@ pub(super) fn show_file_name_extensions(test: &TestWindow) {
         .window_action_state(crate::window::WindowAction::FileNameExtensions)
         .and_then(|state| state.get::<bool>());
     assert_eq!(shown, Some(true), "extensions shown");
+    test.wait_for_saves();
 }
 
 /// A desktop entry a test added, which is taken away again when it is

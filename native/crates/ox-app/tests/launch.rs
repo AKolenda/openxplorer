@@ -208,6 +208,9 @@ fn launches_share_one_instance_that_quits_and_restarts_on_request() {
     wait_until("the restarted instance", || {
         owner().is_some_and(|name| Some(&name) != first_owner.as_ref())
     });
+    // It has the name before it has opened anything; one asked to quit
+    // that early says it did not start.
+    assert!(run(&["--windows"]).status.success());
 
     assert!(run(&["--quit"]).status.success());
     assert!(restarted.wait("the restarted instance to quit").success());

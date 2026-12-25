@@ -1553,6 +1553,7 @@ fn every_preference_switch_saves_persists_and_turns_back_exactly() {
             });
             switch.set_active(was);
             wait_until(&format!("{title} to be turned back"), || saved() == before);
+            settings.test.wait_for_saves();
             checked.push(title);
         }
     }
@@ -1962,7 +1963,10 @@ fn the_explorer_icons_folder_row_says_what_the_folder_draws() {
     wait_until("the folder to be forgotten", || {
         settings.saved_preferences().explorer_icons.is_none()
     });
-    assert_eq!(explorer_icons::status(), explorer_icons::Status::Off);
+    // The icons follow the settings once the window hears of the save.
+    wait_until("the icons to forget the folder", || {
+        explorer_icons::status() == explorer_icons::Status::Off
+    });
     settings
         .page
         .save_preferences(ox_core::settings::PreferencesUpdate {
@@ -2073,7 +2077,9 @@ fn the_new_switches_start_at_the_owners_defaults_and_save_their_keys() {
         assert_eq!(switch.is_active(), new.default, "{}", new.title);
         switch.set_active(!new.default);
         wait_until("the choice to be saved", || stored().contains(new.key));
+        settings.test.wait_for_saves();
         switch.set_active(new.default);
         wait_until("the default to be saved", || !stored().contains(new.key));
+        settings.test.wait_for_saves();
     }
 }

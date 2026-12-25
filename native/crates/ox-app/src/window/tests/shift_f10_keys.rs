@@ -562,6 +562,7 @@ fn the_keyboards_menu_opens_at_the_focused_item_of_a_selection() {
             if compact != test.context.settings_data().preferences.compact_density {
                 test.activate("compact-density", None);
             }
+            test.wait_for_saves();
             test.wait_for_listing(view);
             wait_for_frames(&test.window, 3);
             for selection in [
@@ -630,6 +631,7 @@ fn the_keyboards_menu_scrolls_to_the_focused_item_first() {
             if compact != test.context.settings_data().preferences.compact_density {
                 test.activate("compact-density", None);
             }
+            test.wait_for_saves();
             test.wait_for_listing(view);
             wait_for_frames(&test.window, 3);
             for menu_key in [false, true] {

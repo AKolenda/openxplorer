@@ -553,8 +553,9 @@ fn a_slow_listing_says_loading() {
             reload_pending: false,
         },
     );
-    test.window.update_content();
+    // The delay counts from inside the update.
     let started = Instant::now();
+    test.window.update_content();
     assert!(test.window.address_bar().has_css_class("loading"));
     wait_until("Loading…", || {
         test.window.status_bar().texts().0.ends_with(" · Loading…")

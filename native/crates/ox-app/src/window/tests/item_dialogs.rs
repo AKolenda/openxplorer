@@ -16,7 +16,7 @@ use gtk::prelude::*;
 use ox_core::integration::{FileManagerMethod, FileManagerRequest};
 use ox_core::settings::FolderTemplate;
 
-use super::icons::{assert_same_colour, css_colour, painted_colour, TRANSITION_TIME};
+use super::icons::{assert_same_colour, css_colour, painted_colour, wait_out_transitions};
 use crate::dialog::{Dialog, DialogFrame};
 use crate::integration::OpenWithDialog;
 use crate::properties::{FolderSizeState, PropertiesWindow, RestoreRequest, SnapshotTarget, VersionsPanel};
@@ -1877,8 +1877,15 @@ fn a_volume_has_one_properties_window_as_a_folder_and_one_as_a_drive() {
         assert!(is_drive_page(&drive), "the drive's window has its Hardware tab");
 
         // Opening each again brings its own window back.
-        assert_eq!(open_as(true), drive);
-        assert_eq!(open_as(false), folder);
+        // The one it brings back is there already, so the tab it shows
+        // says when: the item is looked up first.
+        for (as_drive, window) in [(true, &drive), (false, &folder)] {
+            window.select_tab("versions");
+            assert_eq!(open_as(as_drive), *window);
+            wait_until("its own window on the first tab again", || {
+                window.selected_tab().as_deref() == Some("general")
+            });
+        }
         assert_eq!(windows().len(), 2, "no third window");
         folder.close();
         drive.close();
@@ -2455,8 +2462,7 @@ fn assert_amber_marking(test: &TestWindow, banner: &impl IsA<gtk::Widget>) {
     ];
     for (theme, banner_bg, banner_text, badge_bg) in cases {
         test.activate("theme", Some(theme));
-        wait_for(TRANSITION_TIME);
-        wait_for_frames(&test.window, 2);
+        wait_out_transitions(test);
         // The tab strip draws its tabs again for a new appearance.
         let tab = descendants::<gtk::Widget>(test.window.tab_strip())
             .into_iter()
@@ -2833,10 +2839,10 @@ fn a_folders_directory_file_icon_shows_only_while_kept_in_the_folder() {
     press(&customize, "Restore Default");
     window.ok_button().emit_clicked();
     wait_until("the default art", || shows_custom(false));
-    assert_eq!(
-        fs::read_to_string(prints.join(".directory")).expect("Dolphin's settings stay"),
-        dolphin
-    );
+    // The view shows it before the file is written.
+    wait_until("only Dolphin's settings to stay in the file", || {
+        fs::read_to_string(prints.join(".directory")).is_ok_and(|kept| kept == dolphin)
+    });
 
     // A picture chosen again is written back as its path, before
     // Dolphin's settings.

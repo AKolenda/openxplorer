@@ -381,6 +381,8 @@ pub(crate) fn watch_folder(uri: &str, on_change: impl Fn() + 'static) -> Watch {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
+    use std::collections::HashSet;
+    use std::ffi::OsString;
     use std::fs;
 
     use ox_core::location::file_uri;
@@ -388,13 +390,16 @@ mod tests {
     use super::*;
     use crate::test_support::harness::{wait_for, wait_until};
 
-    /// The monitor threads of this process that are running now.
-    fn monitor_threads() -> usize {
+    /// The ids of this process's monitor threads that are running now.
+    fn monitor_threads() -> HashSet<OsString> {
         let tasks = fs::read_dir("/proc/self/task").expect("Linux lists a process's threads");
-        let names = tasks
+        tasks
             .filter_map(Result::ok)
-            .filter_map(|task| fs::read_to_string(task.path().join("comm")).ok());
-        names.filter(|name| name.trim() == "folder-watch").count()
+            .filter(|task| {
+                fs::read_to_string(task.path().join("comm")).is_ok_and(|name| name.trim() == "folder-watch")
+            })
+            .map(|task| task.file_name())
+            .collect()
     }
 
     #[test]
@@ -436,11 +441,13 @@ mod tests {
     #[gtk::test]
     fn a_watch_monitors_on_a_thread_of_its_own_until_dropped() {
         let folder = tempfile::tempdir().expect("the test home has room for a folder");
+        // A thread of an earlier test may still be ending.
         let before = monitor_threads();
+        let own = || monitor_threads().difference(&before).next().cloned();
         let watch = watch_folder(&file_uri(folder.path()), || {});
-        wait_until("the monitor thread", || monitor_threads() == before + 1);
+        wait_until("the monitor thread", || own().is_some());
         drop(watch);
-        wait_until("the monitor thread to end", || monitor_threads() == before);
+        wait_until("the monitor thread to end", || own().is_none());
     }
 
     /// A folder that cannot be watched says so and is listed again every

@@ -141,6 +141,10 @@ pub(super) struct Tab {
     /// The next listing scrolls to the first selected item, as a
     /// `FileManager1` `ShowItems` request asks.
     pub reveals_selection: bool,
+    /// What the user selects before that listing ends replaces the
+    /// selection it was to show: a rename in place ends while the click
+    /// that ended it may still be choosing another item (OPS-010).
+    pub yields_to_new_selection: bool,
     /// The next listing starts renaming the selected item in place: Tab
     /// moved on from a rename (OPS-012).
     pub renames_selection: bool,
@@ -210,6 +214,7 @@ impl Tab {
             reloading: false,
             selected: Vec::new(),
             reveals_selection: false,
+            yields_to_new_selection: false,
             renames_selection: false,
             first_item_focus: FirstItemFocus::default(),
             scroll: 0.0,

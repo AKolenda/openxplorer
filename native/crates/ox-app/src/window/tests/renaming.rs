@@ -255,7 +255,7 @@ fn the_name_fields_own_menu_keeps_the_rename_going() {
     wait_until("the typed name to be saved", || {
         fixture.path("Plans.txt").is_file()
     });
-    assert!(!is_renaming_in_place(&test));
+    wait_until("the field to close", || !is_renaming_in_place(&test));
 }
 
 /// parity: OPS-012

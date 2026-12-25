@@ -573,6 +573,10 @@ fn no_room_submenu_opened_on_hover(rows: usize) -> NoRoomSubmenu {
     let first = point_on_row(&session, &menu, "First", 0.5);
     let on_row = point_on_row(&session, &menu, "Example submenu", 0.5);
     session.pointer.glide(first, on_row, GLIDE_STEPS);
+    wait_until("the submenu to open", || {
+        shows_submenu_of(&menu, "Example submenu")
+    });
+    // GTK would close one it cannot place.
     wait_for(PAST_THE_DELAY);
     let none = NoRoomSubmenu {
         width: 0,
