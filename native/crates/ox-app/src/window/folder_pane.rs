@@ -639,8 +639,9 @@ impl FolderPane {
     /// later, with the group headers, and would move the view to wherever
     /// its scroll anchor went; so the position is set once more at each
     /// relayout until the list has settled ([`RELAYOUT_WINDOW`] and
-    /// [`RELAYOUT_FRAMES`]). Later relayouts and the user's own scrolling
-    /// are left alone.
+    /// [`RELAYOUT_FRAMES`]), also one that keeps the list's length and
+    /// moves only the view. Later relayouts and the user's own scrolling,
+    /// which comes between the layouts, are left alone.
     pub(super) fn restore_scroll_position(&self, position: f64) {
         self.parts().top_keeper.let_go();
         if position > 0.0 {
@@ -660,7 +661,26 @@ impl FolderPane {
             set,
             move || set(&again)
         ));
-        let relayout = Cell::new(Some(adjustment.connect_changed(set)));
+        let laying_out = Rc::new(Cell::new(false));
+        let phases = self.frame_clock().map(|clock| {
+            let (starts, ends) = (Rc::clone(&laying_out), Rc::clone(&laying_out));
+            // The layout comes between these two in every frame.
+            let handlers = [
+                clock.connect_update(move |_| starts.set(true)),
+                clock.connect_paint(move |_| ends.set(false)),
+            ];
+            (clock, handlers)
+        });
+        let moved = adjustment.connect_value_changed(glib::clone!(
+            #[strong]
+            set,
+            move |adjustment| {
+                if laying_out.get() {
+                    set(adjustment);
+                }
+            }
+        ));
+        let relayouts = Cell::new(Some((phases, [moved, adjustment.connect_changed(set)])));
         let started = std::time::Instant::now();
         let frames = Cell::new(0);
         self.add_tick_callback(move |_, _| {
@@ -668,8 +688,11 @@ impl FolderPane {
             if frames.get() < RELAYOUT_FRAMES || started.elapsed() < RELAYOUT_WINDOW {
                 return glib::ControlFlow::Continue;
             }
-            if let Some(id) = relayout.take() {
-                adjustment.disconnect(id);
+            if let Some((phases, handlers)) = relayouts.take() {
+                handlers.into_iter().for_each(|id| adjustment.disconnect(id));
+                if let Some((clock, handlers)) = phases {
+                    handlers.into_iter().for_each(|id| clock.disconnect(id));
+                }
             }
             glib::ControlFlow::Break
         });
