@@ -1233,7 +1233,6 @@ fn this_pc_icon_views_follow_icon_spacing() {
     // Through the setting, which the window follows again whenever the
     // settings or the places change.
     let follow = |spacing: IconSpacing| {
-        test.wait_for_saves();
         test.change_preferences(&PreferencesUpdate {
             icon_spacing: Some(spacing),
             ..PreferencesUpdate::default()

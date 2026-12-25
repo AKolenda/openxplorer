@@ -1,9 +1,9 @@
 name: Retry release and deploy
 # A transient runner or network failure fails the job without any fault in
-# the change. Rerun the failed jobs
-# of a main release run, at most twice. A failed test is not transient, so a
-# run in which nothing else failed stays failed. Publishing is safe to repeat: an
-# existing release is left unchanged and the website deploy replaces itself.
+# the change. Rerun the failed jobs of a main release run, at most twice. A
+# failed test is not transient, so a run in which nothing else failed stays
+# failed. Publishing is safe to repeat: an existing release is left unchanged
+# and the website deploy replaces itself.
 on:
   workflow_run:
     workflows: ['Build, release and deploy']

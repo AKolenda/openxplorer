@@ -500,6 +500,8 @@ impl TestWindow {
     /// Saves `update` to the settings file, as another process would, and
     /// waits until the window follows it.
     pub(crate) fn change_preferences(&self, update: &ox_core::settings::PreferencesUpdate) {
+        // Whatever is still being saved is part of what the window follows.
+        self.wait_for_saves();
         let mut wanted = self.context.settings_data().preferences;
         wanted.apply(update);
         Settings::open(self.settings_directory())

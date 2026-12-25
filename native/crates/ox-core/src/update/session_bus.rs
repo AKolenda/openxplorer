@@ -20,7 +20,7 @@ const CALL_TIMEOUT_MS: i32 = 3000;
 /// from its main loop, so one that is still opening its first window after
 /// a cold start is late; taken for a release too old to know the question,
 /// it would have the user asked to restart it.
-const IDENTITY_TIMEOUT_MS: i32 = 25_000;
+const IDENTITY_TIMEOUT_MS: i32 = 10_000;
 
 /// The bus daemon.
 const BUS_NAME: &str = "org.freedesktop.DBus";

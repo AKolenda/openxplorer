@@ -659,7 +659,6 @@ fn a_cell_that_showed_a_heading_follows_whether_check_boxes_take_clicks() {
     // be undone.
     let owners = pane.owners();
     assert!(!owners.item_checks_take_clicks(), "the boxes wait for Ctrl");
-    test.wait_for_saves();
     test.change_preferences(&ox_core::settings::PreferencesUpdate {
         item_checks_on_ctrl: Some(false),
         ..ox_core::settings::PreferencesUpdate::default()

@@ -41,6 +41,11 @@ const GALLERY_PAGE: &str = "gallery";
 /// move it; see [`FolderPane::restore_scroll_position`].
 const RELAYOUT_WINDOW: std::time::Duration = std::time::Duration::from_millis(250);
 
+/// How many frames are drawn before the list counts as laid out, however
+/// long a busy computer takes for them: as many as fit in
+/// [`RELAYOUT_WINDOW`] on a free one.
+const RELAYOUT_FRAMES: u32 = 15;
+
 /// What the folder pane shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PanePage {
@@ -632,10 +637,10 @@ impl FolderPane {
     ///
     /// In a grouped list (VIEW-022) GTK lays the rows out again a moment
     /// later, with the group headers, and would move the view to wherever
-    /// its scroll anchor went; so the position is set once more at that
-    /// first relayout, if it comes within [`RELAYOUT_WINDOW`], or at the
-    /// next ones while the list is still too short to scroll there. Later
-    /// relayouts and the user's own scrolling are left alone.
+    /// its scroll anchor went; so the position is set once more at each
+    /// relayout until the list has settled ([`RELAYOUT_WINDOW`] and
+    /// [`RELAYOUT_FRAMES`]). Later relayouts and the user's own scrolling
+    /// are left alone.
     pub(super) fn restore_scroll_position(&self, position: f64) {
         self.parts().top_keeper.let_go();
         if position > 0.0 {
@@ -643,25 +648,41 @@ impl FolderPane {
         }
         let adjustment = self.visible_vadjustment();
         adjustment.set_value(position);
+        let is_latest = self.start_scrolling();
+        let set = move |adjustment: &gtk::Adjustment| {
+            if is_latest() {
+                adjustment.set_value(position);
+            }
+        };
         let again = adjustment.clone();
-        glib::idle_add_local_once(move || again.set_value(position));
-        let handler: Rc<Cell<Option<glib::SignalHandlerId>>> = Rc::default();
-        let first = Rc::clone(&handler);
-        let relayout = adjustment.connect_changed(move |adjustment| {
-            adjustment.set_value(position);
-            if adjustment.value() < position {
-                return;
+        glib::idle_add_local_once(glib::clone!(
+            #[strong]
+            set,
+            move || set(&again)
+        ));
+        let relayout = Cell::new(Some(adjustment.connect_changed(set)));
+        let started = std::time::Instant::now();
+        let frames = Cell::new(0);
+        self.add_tick_callback(move |_, _| {
+            frames.set(frames.get() + 1);
+            if frames.get() < RELAYOUT_FRAMES || started.elapsed() < RELAYOUT_WINDOW {
+                return glib::ControlFlow::Continue;
             }
-            if let Some(id) = first.take() {
+            if let Some(id) = relayout.take() {
                 adjustment.disconnect(id);
             }
+            glib::ControlFlow::Break
         });
-        handler.set(Some(relayout));
-        glib::timeout_add_local_once(RELAYOUT_WINDOW, move || {
-            if let Some(id) = handler.take() {
-                adjustment.disconnect(id);
-            }
-        });
+    }
+
+    /// Notes that the view is scrolled somewhere, which ends an earlier
+    /// [`Self::restore_scroll_position`]; the returned check says whether
+    /// that was the last time.
+    fn start_scrolling(&self) -> impl Fn() -> bool + Clone + 'static {
+        let latest = Rc::clone(&self.parts().scrolls);
+        let own = latest.get().wrapping_add(1);
+        latest.set(own);
+        move || latest.get() == own
     }
 
     /// Has the visible view list every item now, not only a screenful until
@@ -675,6 +696,7 @@ impl FolderPane {
     /// The item request replaces any pending reveal; an adjustment alone
     /// can be overwritten when GTK next lays out the list.
     pub(super) fn scroll_to_start(&self) {
+        let _ = self.start_scrolling();
         self.visible_vadjustment().set_value(0.0);
         if self.model().n_items() > 0 {
             self.scroll_to(0, gtk::ListScrollFlags::NONE, None);
@@ -1031,8 +1053,10 @@ impl FolderPane {
     /// Moves to `position` with `flags`, scrolling as `scroll` allows.
     fn scroll_to(&self, position: u32, flags: gtk::ListScrollFlags, scroll: Option<gtk::ScrollInfo>) {
         if scroll.is_none() {
-            // Scrolling to an item wins over a list kept at its top.
+            // Scrolling to an item wins over a list kept at its top or
+            // where it was.
             self.parts().top_keeper.let_go();
+            let _ = self.start_scrolling();
         }
         if self.shows_gallery_page() {
             let canvas = self.gallery().canvas();

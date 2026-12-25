@@ -79,8 +79,8 @@ jobs:
         # there), because it is check.py that gives each test a disposable
         # HOME those tests cannot use. On this runner the checkout is on
         # the root filesystem, so they build their fixtures in it; the
-        # container jobs below need
-        # OX_TEST_TRUSTED_BASE instead, which run-checks.sh sets.
+        # container jobs below need OX_TEST_TRUSTED_BASE instead, which
+        # run-checks.sh sets.
         env:
           OX_REQUIRE_KEYRING: '1'
         run: python3 native/tools/check.py
