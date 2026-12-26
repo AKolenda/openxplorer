@@ -1962,8 +1962,32 @@ fn connect_blank_space_clicks(page: &gtk::Box) {
                 flow.unselect_all();
             }
         }
+        if !on_item {
+            release_text_field(&page);
+        }
     });
     page.add_controller(click);
+}
+
+/// Takes the keyboard out of the search box, or out of the address being
+/// typed, on a click in `area` (Home's or This PC's blank space, or the
+/// details pane), as a click on a folder's blank space does: in Windows
+/// 11 File Explorer the caret leaves the search box then. Nothing there
+/// has to take the keyboard instead, so nothing keeps it, as on a page
+/// just opened; what is typed in the search box stays, and an address
+/// being typed returns to its crumbs. A text field inside `area` itself
+/// keeps the keyboard.
+pub(super) fn release_text_field(area: &impl IsA<gtk::Widget>) {
+    let Some(window) = area.root().and_downcast::<gtk::Window>() else {
+        return;
+    };
+    let in_text_field = gtk::prelude::GtkWindowExt::focus(&window).is_some_and(|focus| {
+        let is_text = focus.is::<gtk::Text>() || focus.ancestor(gtk::Text::static_type()).is_some();
+        is_text && !focus.is_ancestor(area)
+    });
+    if in_text_field {
+        gtk::prelude::GtkWindowExt::set_focus(&window, None::<&gtk::Widget>);
+    }
 }
 
 /// How many items Home shows, as Windows 11's status bar counts them on
