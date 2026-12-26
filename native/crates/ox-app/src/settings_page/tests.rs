@@ -1931,7 +1931,7 @@ fn system_icons_are_off_until_chosen_and_restore_fluent_icons() {
             .expect("the navigation pane shows Local Disk")
     };
     assert_eq!(
-        drive_picture().icon_name().as_deref(),
+        crate::icons::shown_icon_name(&drive_picture()).as_deref(),
         Some(Icon::HardDrive.name()),
         "Fluent by default"
     );
@@ -1955,7 +1955,7 @@ fn system_icons_are_off_until_chosen_and_restore_fluent_icons() {
     });
     wait_until("the desktop-theme icon to be shown", || {
         system_icons::enabled()
-            && drive_picture().icon_name().as_deref() == Some("drive-harddisk")
+            && crate::icons::shown_icon_name(&drive_picture()).as_deref() == Some("drive-harddisk")
     });
     assert_eq!(
         file_icons::art_for("folder", Art::Folder),
@@ -1969,7 +1969,8 @@ fn system_icons_are_off_until_chosen_and_restore_fluent_icons() {
     });
     wait_until("the Fluent icon to return", || {
         !system_icons::enabled()
-            && drive_picture().icon_name().as_deref() == Some(Icon::HardDrive.name())
+            && crate::icons::shown_icon_name(&drive_picture()).as_deref()
+                == Some(Icon::HardDrive.name())
     });
     wait_until("the chosen folder icon to apply again", || {
         file_icons::art_for("folder", Art::Folder) == Art::ZipFolder

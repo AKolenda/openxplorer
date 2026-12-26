@@ -469,7 +469,7 @@ mod tests {
             let network_bar = imp.network_bar.get();
             let badge = imp.badge.get();
             Self {
-                picture: imp.picture.icon_name().map(String::from),
+                picture: crate::icons::shown_icon_name(&imp.picture),
                 size: imp.picture.pixel_size(),
                 has_network_bar: network_bar.is_some_and(|pieces| pieces.bar.is_visible()),
                 has_badge: badge.is_some_and(|pieces| pieces.badge.is_visible()),
