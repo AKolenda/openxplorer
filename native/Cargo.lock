@@ -927,7 +927,7 @@ dependencies = [
  "curve25519-dalek",
  "ed25519",
  "rand_core 0.10.1",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "subtle",
  "zeroize",
 ]
@@ -2153,7 +2153,7 @@ version = "0.26.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77b1ef24c57b441d91c7f70c72848ba55b1cf17838843d0a4ea75a9115284221"
 dependencies = [
- "sha2 0.11.0",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -2527,7 +2527,7 @@ dependencies = [
  "serde_json",
  "sevenz-rust2",
  "sha1",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "smb",
  "soup3",
  "tempfile",
@@ -2545,7 +2545,7 @@ dependencies = [
  "elliptic-curve",
  "primefield",
  "primeorder",
- "sha2 0.11.0",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -2559,7 +2559,7 @@ dependencies = [
  "fiat-crypto",
  "primefield",
  "primeorder",
- "sha2 0.11.0",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -2573,7 +2573,7 @@ dependencies = [
  "elliptic-curve",
  "primefield",
  "primeorder",
- "sha2 0.11.0",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -2684,7 +2684,7 @@ dependencies = [
  "rustcrypto-group",
  "serde",
  "sha1",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "sha3",
  "thiserror",
  "x25519-dalek",
@@ -3516,7 +3516,7 @@ dependencies = [
  "getrandom 0.4.3",
  "js-sys",
  "lzma-rust2",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "wasm-bindgen",
 ]
 
@@ -3544,9 +3544,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.0"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "446ba717509524cb3f22f17ecc096f10f4822d76ab5c0b9822c5f9c284e825f4"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -3629,7 +3629,7 @@ dependencies = [
  "pastey 0.1.1",
  "rand 0.8.8",
  "reqwest",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "smb-dtyp",
  "smb-fscc",
  "smb-msg",
@@ -3830,7 +3830,7 @@ dependencies = [
  "rustls",
  "serde",
  "sha1",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "time",
  "tokio",
  "tracing",
@@ -3979,7 +3979,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
