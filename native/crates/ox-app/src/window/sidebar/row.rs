@@ -64,7 +64,7 @@ fn row_icon(icon: Art, chosen_size: u32) -> ArtImage {
         .ok()
         .filter(|chosen| *chosen > 0)
         .unwrap_or(size);
-    let image = ArtImage::new(icon, size);
+    let image = ArtImage::new_sidebar(icon, size);
     image.add_css_class(class);
     image
 }

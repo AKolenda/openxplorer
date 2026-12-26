@@ -577,6 +577,7 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "Show a line under column titles",
             "Name column starts at Windows' width (256 px)",
             "Use system icons",
+            "Keep original icons in the sidebar",
             "Folder icon",
             "Keep custom folder icons in the folder",
             "ZIP archive icon",
@@ -1962,6 +1963,25 @@ fn system_icons_are_off_until_chosen_and_restore_fluent_icons() {
         Art::Folder,
         "File icons choices are ignored while system icons are on"
     );
+
+    let sidebar_row = settings.row("Keep original icons in the sidebar");
+    let sidebar_switch = switch_of(&sidebar_row);
+    assert!(!sidebar_switch.is_active(), "off by default");
+    sidebar_switch.set_active(true);
+    wait_until("the sidebar choice to be saved on", || {
+        settings.saved_preferences().keep_sidebar_icons
+    });
+    wait_until("the sidebar to keep the Fluent icon", || {
+        crate::icons::shown_icon_name(&drive_picture()).as_deref()
+            == Some(Icon::HardDrive.name())
+    });
+    sidebar_switch.set_active(false);
+    wait_until("the sidebar choice to be saved off", || {
+        !settings.saved_preferences().keep_sidebar_icons
+    });
+    wait_until("the sidebar to use the desktop theme again", || {
+        crate::icons::shown_icon_name(&drive_picture()).as_deref() == Some("drive-harddisk")
+    });
 
     switch.set_active(false);
     wait_until("the switch to be saved off", || {

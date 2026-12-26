@@ -239,6 +239,7 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
     // Windows icon files (LOOK-030).
     let added_since = [
         "Use system icons",
+        "Keep original icons in the sidebar",
         "Icons from Windows icon files",
         "Windows icon files",
         "Windows symbol font",

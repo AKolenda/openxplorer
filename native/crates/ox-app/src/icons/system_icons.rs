@@ -26,6 +26,9 @@ use super::Icon;
 thread_local! {
     /// Whether icons come from the desktop's icon theme.
     static ENABLED: Cell<bool> = const { Cell::new(false) };
+    /// Whether the sidebar keeps the app's bundled Fluent icons while
+    /// icons come from the desktop's icon theme.
+    static SIDEBAR_KEEPS_ORIGINAL: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Whether the desktop icon theme draws the app's icons.
@@ -33,17 +36,29 @@ pub(crate) fn enabled() -> bool {
     ENABLED.get()
 }
 
-/// Follows the "Use system icons" preference, redrawing every icon when it
-/// changed. Called at startup and whenever the settings change.
+/// Whether the sidebar keeps its bundled Fluent icons while system icons
+/// are on.
+pub(crate) fn sidebar_keeps_original() -> bool {
+    SIDEBAR_KEEPS_ORIGINAL.get()
+}
+
+/// Follows the "Use system icons" and "Keep original icons in the sidebar"
+/// preferences, redrawing every icon when either changed. Called at
+/// startup and whenever the settings change.
 pub(crate) fn follow_preferences(preferences: &Preferences) {
     let wanted = preferences.use_system_icons;
-    if ENABLED.replace(wanted) == wanted {
+    let sidebar_original = preferences.keep_sidebar_icons;
+    let mode_changed = ENABLED.replace(wanted) != wanted;
+    let sidebar_changed = SIDEBAR_KEEPS_ORIGINAL.replace(sidebar_original) != sidebar_original;
+    if !mode_changed && !sidebar_changed {
         return;
     }
-    super::file_icons::count_new_generation();
+    if mode_changed {
+        super::file_icons::count_new_generation();
+        super::redraw_scaled_images();
+        super::show_accents();
+    }
     super::user_icons::redraw_art_images();
-    super::redraw_scaled_images();
-    super::show_accents();
 }
 
 /// The standard freedesktop icon name of a standard folder.
@@ -166,6 +181,7 @@ impl Drop for OffAtEnd {
     fn drop(&mut self) {
         let mut preferences = Preferences::default();
         preferences.use_system_icons = false;
+        preferences.keep_sidebar_icons = false;
         follow_preferences(&preferences);
     }
 }

@@ -168,11 +168,18 @@ const fn badge_size(size: i32) -> i32 {
     (size * 9 + 8) / 16
 }
 
-/// The pieces of `art` drawn `size` pixels high.
+/// The pieces of `art` drawn `size` pixels high, from the desktop icon
+/// theme while system icons are on.
 pub(super) fn compose(art: Art, size: i32) -> Composition {
     if super::system_icons::enabled() {
         return super::system_icons::compose(art, size);
     }
+    compose_bundled(art, size)
+}
+
+/// The pieces of `art` drawn `size` pixels high from the app's own Fluent
+/// icons, even while system icons are on, for a sidebar keeping them.
+pub(super) fn compose_bundled(art: Art, size: i32) -> Composition {
     match art {
         Art::Glyph(icon) => plain(icon, size),
         Art::TintedGlyph(icon, tint) => Composition {

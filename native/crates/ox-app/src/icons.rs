@@ -256,6 +256,19 @@ pub(crate) fn set_icon(image: &gtk::Image, icon: Icon, size: i32) {
     set_icon_at(image, icon, size, spot);
 }
 
+/// Shows `icon` in `image` at `size` logical pixels from the app's bundled
+/// Fluent icons alone, even while system icons are on: a sidebar keeping
+/// its own icons uses this instead of [`set_icon`].
+pub(crate) fn set_bundled_icon(image: &gtk::Image, icon: Icon, size: i32) {
+    forget_themed_image(image);
+    SCALED_IMAGES.with_borrow_mut(|images| images.forget(image));
+    image.remove_css_class(EXPLORER_CLASS);
+    let name = icon.name();
+    image.set_icon_name(Some(name));
+    image.set_pixel_size(size);
+    keep_loaded(image, name, size);
+}
+
 /// Shows `icon` in `image` as [`set_icon`] does, as an image in `spot`,
 /// which it keeps: in a command or address bar spot, Windows Explorer's
 /// own picture from the folder the user chose, when there is one.

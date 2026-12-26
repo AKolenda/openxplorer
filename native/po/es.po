@@ -4494,6 +4494,10 @@ msgid "Keep custom folder icons in the folder"
 msgstr "Guardar los iconos de carpeta personalizados en la carpeta"
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Keep original icons in the sidebar"
+msgstr "Mantener los iconos originales en la barra lateral"
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid "Music icon"
 msgstr "Icono de música"
 
@@ -4550,6 +4554,10 @@ msgid "Videos that show no preview."
 msgstr "Vídeos que no muestran vista previa."
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid "While Use system icons is on, the navigation pane keeps OpenXplorer's own Fluent icons, which are quicker to recognise, while files, folders and the rest of the window use your desktop's icon theme. Off, the desktop theme draws the sidebar too."
+msgstr "Mientras «Usar iconos del sistema» está activado, el panel de navegación mantiene los iconos Fluent propios de OpenXplorer, que son más rápidos de reconocer, mientras los archivos, las carpetas y el resto de la ventana usan el tema de iconos de tu escritorio. Desactivado, el tema del escritorio también dibuja la barra lateral."
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid "ZIP archive icon"
 msgstr "Icono de archivo comprimido ZIP"
 
@@ -4564,6 +4572,10 @@ msgstr "iconos de archivo icono documento documentos pdf docx odt word clase tip
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid "system icons desktop theme yaru adwaita breeze gtk gnome nautilus native look folder file drive places symbolic"
 msgstr "iconos sistema escritorio tema yaru adwaita breeze gtk gnome nautilus nativo aspecto carpeta archivo unidad lugares simbólicos"
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "sidebar navigation pane icons fluent original keep system theme yaru places desktop downloads documents pictures music videos"
+msgstr "barra lateral panel navegación iconos fluent original mantener sistema tema yaru lugares escritorio descargas documentos imágenes música vídeos"
 
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid "file icons icon ending endings suffix name type custom add iso tar gz"

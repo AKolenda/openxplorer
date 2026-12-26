@@ -26,7 +26,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::art::Art;
-use super::composition::{compose, Badge, Corner, NetworkBar, Picture};
+use super::composition::{compose, compose_bundled, Badge, Corner, NetworkBar, Picture};
 use super::emblem::{EmblemPieces, Emblems};
 
 /// The CSS name of the widget, for the skin's rules about icons.
@@ -170,6 +170,9 @@ mod imp {
         pub(super) emblems: OnceCell<EmblemPieces>,
         /// What is shown now, if anything.
         pub(super) shown: Cell<Option<ShownArt>>,
+        /// Whether this is a sidebar row's icon, which keeps the bundled
+        /// Fluent icons while "Keep original icons in the sidebar" is on.
+        pub(super) sidebar: Cell<bool>,
         /// Called after every drawing, for what depends on whether a
         /// Windows icon file's picture shows.
         pub(super) drawn_hooks: RefCell<Vec<DrawnHook>>,
@@ -190,6 +193,7 @@ mod imp {
                 badge: OnceCell::new(),
                 emblems: OnceCell::new(),
                 shown: Cell::new(None),
+                sidebar: Cell::new(false),
                 drawn_hooks: RefCell::new(Vec::new()),
             }
         }
@@ -291,6 +295,16 @@ impl ArtImage {
         image
     }
 
+    /// A sidebar row's image of `art`, `size` logical pixels square: it
+    /// keeps the bundled Fluent icons while "Keep original icons in the
+    /// sidebar" is on, even when system icons draw the rest of the window.
+    pub(crate) fn new_sidebar(art: Art, size: i32) -> Self {
+        let image = Self::default();
+        image.imp().sidebar.set(true);
+        image.set_art(art, size);
+        image
+    }
+
     /// Shows `art` at `size` logical pixels, replacing what was shown.
     pub(crate) fn set_art(&self, art: Art, size: i32) {
         let imp = self.imp();
@@ -321,8 +335,13 @@ impl ArtImage {
             self.show_network_bar(None, size);
             self.show_badge(None);
         } else {
-            let composition = compose(art, size);
-            self.show_picture(&composition.picture);
+            let bundled = self.imp().sidebar.get() && super::system_icons::sidebar_keeps_original();
+            let composition = if bundled {
+                compose_bundled(art, size)
+            } else {
+                compose(art, size)
+            };
+            self.show_picture(&composition.picture, bundled);
             self.show_network_bar(composition.network_bar, size);
             self.show_badge(composition.badge);
         }
@@ -389,10 +408,11 @@ impl ArtImage {
         self.imp().shown.get().map(|shown| shown.art)
     }
 
-    fn show_picture(&self, picture: &Picture) {
+    fn show_picture(&self, picture: &Picture, bundled: bool) {
         let image = &self.imp().picture;
         match picture.theme_name {
             Some(name) => super::set_themed_icon(image, name, picture.size),
+            None if bundled => super::set_bundled_icon(image, picture.icon, picture.size),
             None => super::set_icon(image, picture.icon, picture.size),
         }
         image.set_css_classes(picture.classes);
@@ -540,6 +560,43 @@ mod tests {
             Shown::of(&new_image).picture.as_deref(),
             Some(Icon::FileFolder.name())
         );
+    }
+
+    /// While system icons are on, "Keep original icons in the sidebar"
+    /// leaves a sidebar row on the Fluent icons and redraws it when the
+    /// choice changes, while the rest of the window still follows the
+    /// desktop theme.
+    #[gtk::test]
+    fn a_sidebar_keeps_fluent_icons_while_system_icons_draw_the_rest() {
+        use ox_core::settings::Preferences;
+
+        use crate::icons::system_icons;
+
+        let _off = system_icons::OffAtEnd;
+        let mut preferences = Preferences::default();
+        preferences.use_system_icons = true;
+        preferences.keep_sidebar_icons = true;
+        system_icons::follow_preferences(&preferences);
+        let sidebar = ArtImage::new_sidebar(Art::Glyph(Icon::HardDrive), 16);
+        let rest = ArtImage::new(Art::Glyph(Icon::HardDrive), 16);
+        assert_eq!(Shown::of(&sidebar), Shown::alone(Icon::HardDrive, 16));
+        assert_eq!(
+            Shown::of(&rest).picture.as_deref(),
+            Some("drive-harddisk"),
+            "the rest of the window uses the desktop theme"
+        );
+
+        preferences.keep_sidebar_icons = false;
+        system_icons::follow_preferences(&preferences);
+        assert_eq!(
+            Shown::of(&sidebar).picture.as_deref(),
+            Some("drive-harddisk"),
+            "the sidebar follows the desktop theme when the choice is off"
+        );
+
+        preferences.keep_sidebar_icons = true;
+        system_icons::follow_preferences(&preferences);
+        assert_eq!(Shown::of(&sidebar), Shown::alone(Icon::HardDrive, 16));
     }
 
     #[gtk::test]
