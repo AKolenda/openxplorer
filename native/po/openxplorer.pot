@@ -4593,6 +4593,10 @@ msgid "Document icon"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Draws files, folders, drives, places, navigation rows and commands with your desktop's icon theme (for example Yaru) instead of OpenXplorer's own icons. Off, OpenXplorer keeps its own icons. While on, the choices in File icons and Icons from Windows icon files do not change the icons; turn this off to use them again."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid "Ending, such as .iso"
 msgstr ""
 
@@ -4671,6 +4675,10 @@ msgid "This picture cannot be used as an icon."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Use system icons"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid "Video icon"
 msgstr ""
 
@@ -4724,6 +4732,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid "folder icon custom directory .directory dolphin kde desktop entry keep in folder portable"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "system icons desktop theme yaru adwaita breeze gtk gnome nautilus native look folder file drive places symbolic"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs

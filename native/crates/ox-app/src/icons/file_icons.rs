@@ -195,6 +195,9 @@ fn chosen_for(name: &str, usual: Art) -> Option<ChosenIcon> {
 /// the picture chosen for it, or `usual` when none was, or when a picture
 /// of the user's stands in its place.
 pub(crate) fn art_for(name: &str, usual: Art) -> Art {
+    if super::system_icons::enabled() {
+        return usual;
+    }
     match chosen_for(name, usual) {
         Some(ChosenIcon::Art(art)) => art,
         Some(ChosenIcon::Picture(_)) | None => usual,
@@ -204,7 +207,7 @@ pub(crate) fn art_for(name: &str, usual: Art) -> Art {
 /// The location of the picture of the user's that `entry` shows in its
 /// icon's place, if one was chosen for it.
 pub(crate) fn picture_for(entry: &Entry) -> Option<String> {
-    if entry.is_virtual {
+    if entry.is_virtual || super::system_icons::enabled() {
         return None;
     }
     match chosen_for(&entry.name, Art::usual_for_entry(entry))? {

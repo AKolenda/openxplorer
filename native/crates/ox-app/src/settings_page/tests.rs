@@ -576,6 +576,7 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "Column header style",
             "Show a line under column titles",
             "Name column starts at Windows' width (256 px)",
+            "Use system icons",
             "Folder icon",
             "Keep custom folder icons in the folder",
             "ZIP archive icon",
@@ -1903,6 +1904,75 @@ fn icons_from_windows_icon_files_are_off_until_chosen() {
     switch.set_active(false);
     wait_until("the switch to be saved off", || {
         !settings.saved_preferences().use_icon_files
+    });
+}
+
+/// "Use system icons" is off by default, draws desktop-theme names when
+/// turned on, ignores File icons choices while on, and puts the bundled
+/// Fluent icons and the chosen File icons back when turned off.
+#[gtk::test]
+fn system_icons_are_off_until_chosen_and_restore_fluent_icons() {
+    use ox_core::settings::FileIcons;
+
+    use crate::icons::{file_icons, system_icons, Art, ArtImage, Icon};
+
+    let _off = system_icons::OffAtEnd;
+    let settings = SettingsTest::open();
+    let row = settings.row("Use system icons");
+    let switch = switch_of(&row);
+    assert!(!switch.is_active(), "off by default");
+    assert!(!system_icons::enabled());
+    assert!(!settings.saved_preferences().use_system_icons);
+    let drive_picture = || {
+        descendants::<ArtImage>(&settings.test.window)
+            .into_iter()
+            .find(|image| image.art() == Some(Art::Glyph(Icon::HardDrive)))
+            .map(|image| image.picture())
+            .expect("the navigation pane shows Local Disk")
+    };
+    assert_eq!(
+        drive_picture().icon_name().as_deref(),
+        Some(Icon::HardDrive.name()),
+        "Fluent by default"
+    );
+
+    let mut chosen = FileIcons::new();
+    chosen.insert("folder".to_owned(), "zip-folder".to_owned());
+    settings.page.save_preferences(ox_core::settings::PreferencesUpdate {
+        file_icons: Some(chosen.clone()),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
+    wait_until("the chosen folder icon to be saved", || {
+        settings.saved_preferences().file_icons == chosen
+    });
+    wait_until("the chosen folder icon to be read", || {
+        file_icons::art_for("folder", Art::Folder) == Art::ZipFolder
+    });
+
+    switch.set_active(true);
+    wait_until("the switch to be saved on", || {
+        settings.saved_preferences().use_system_icons
+    });
+    wait_until("the desktop-theme icon to be shown", || {
+        system_icons::enabled()
+            && drive_picture().icon_name().as_deref() == Some("drive-harddisk")
+    });
+    assert_eq!(
+        file_icons::art_for("folder", Art::Folder),
+        Art::Folder,
+        "File icons choices are ignored while system icons are on"
+    );
+
+    switch.set_active(false);
+    wait_until("the switch to be saved off", || {
+        !settings.saved_preferences().use_system_icons
+    });
+    wait_until("the Fluent icon to return", || {
+        !system_icons::enabled()
+            && drive_picture().icon_name().as_deref() == Some(Icon::HardDrive.name())
+    });
+    wait_until("the chosen folder icon to apply again", || {
+        file_icons::art_for("folder", Art::Folder) == Art::ZipFolder
     });
 }
 

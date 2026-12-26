@@ -133,6 +133,16 @@ static KINDS: [Kind; 9] = [
     },
 ];
 
+const SYSTEM_ICONS: RowText = RowText {
+    title: "Use system icons",
+    description: "Draws files, folders, drives, places, navigation rows and commands with your \
+                  desktop's icon theme (for example Yaru) instead of OpenXplorer's own icons. Off, \
+                  OpenXplorer keeps its own icons. While on, the choices in File icons and Icons from \
+                  Windows icon files do not change the icons; turn this off to use them again.",
+    keywords: "system icons desktop theme yaru adwaita breeze gtk gnome nautilus native look folder \
+               file drive places symbolic",
+};
+
 const DIRECTORY_FILE_ICONS: RowText = RowText {
     title: "Keep custom folder icons in the folder",
     description: "A folder's icon chosen in its Properties is also saved in a hidden .directory file in \
@@ -153,6 +163,16 @@ const ENDINGS: RowText = RowText {
 /// The Icons group, folded away: what most people never change.
 pub(super) fn group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new_folded(&ox_core::i18n::gettext("Icons"));
+    group.add_row(&page.switch_row(
+        SYSTEM_ICONS,
+        PreferenceBinding {
+            read: |preferences| preferences.use_system_icons,
+            write: |on| PreferencesUpdate {
+                use_system_icons: Some(on),
+                ..PreferencesUpdate::default()
+            },
+        },
+    ));
     for kind in &KINDS {
         group.add_row(&kind_row(page, kind));
         if kind.key == "folder" {

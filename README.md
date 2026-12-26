@@ -8,6 +8,16 @@
 
 ![OpenXplorer browsing fictional sample files](apps/web/public/assets/screenshots/explorer-light.png)
 
+## Cambios de este fork
+
+Este fork conserva los iconos Fluent de OpenXplorer por defecto y añade la opción de usar los iconos del tema del escritorio (por ejemplo, Yaru) sin el parpadeo que causaba sustituirlos con archivos de imagen:
+
+- **Iconos Fluent por defecto:** al instalar o actualizar, OpenXplorer sigue mostrando sus propios iconos.
+- **Usar iconos del sistema:** en *Configuración → Apariencia → Iconos*, activa **Usar iconos del sistema** (`useSystemIcons` en `~/.config/winspace/settings.json`). Los archivos, carpetas, unidades, lugares, la navegación y los comandos pasan a usar los nombres estándar del tema de iconos del escritorio y siguen los cambios de tema al instante.
+- **Volver a los iconos Fluent:** desactiva **Usar iconos del sistema**. Si antes habías configurado `fileIcons` con `~/.local/bin/openxplorer-yaru-icons`, ejecuta `~/.local/bin/openxplorer-yaru-icons --reset` para quitar esas entradas; mientras el modo del sistema esté activo no se usan.
+- **Integración conservada:** acciones de Konvert/Nautilus como scripts y menús de servicio KDE, submenús anidados, y los accesos de MEGA y Dropbox en *Este equipo*.
+- **Respaldo y restauración:** las copias de la configuración están en `~/.config/winspace/settings.json.pre-yaru-icons` y `~/.config/winspace/settings.json.pre-native-icons`; para volver a una copia, cierra OpenXplorer y copia el respaldo sobre `settings.json`.
+
 ## Why OpenXplorer
 
 - **Feels like home.** Windows 11's command bar, tabs you can drag out like Chrome's, split panes, a folder tree, Details, Compact, Tiles, Content and Gallery views, Group by, Folder Options and the keyboard shortcuts your fingers already know.

@@ -391,7 +391,10 @@ impl ArtImage {
 
     fn show_picture(&self, picture: &Picture) {
         let image = &self.imp().picture;
-        super::set_icon(image, picture.icon, picture.size);
+        match picture.theme_name {
+            Some(name) => super::set_themed_icon(image, name, picture.size),
+            None => super::set_icon(image, picture.icon, picture.size),
+        }
         image.set_css_classes(picture.classes);
     }
 
@@ -484,6 +487,59 @@ mod tests {
     fn a_file_shows_the_colour_icon_of_its_type_alone() {
         let image = ArtImage::new(Art::File(FileType::Spreadsheet), 21);
         assert_eq!(Shown::of(&image), Shown::alone(Icon::TableColor20, 21));
+    }
+
+    /// While "Use system icons" is on, every art draws one desktop-theme
+    /// picture with no Fluent badge or network bar, and turning it off
+    /// draws the Fluent pieces again.
+    #[gtk::test]
+    fn system_icons_draw_the_theme_alone_and_turn_back_to_fluent() {
+        use ox_core::settings::Preferences;
+
+        use crate::icons::system_icons;
+
+        let _off = system_icons::OffAtEnd;
+        let mut preferences = Preferences::default();
+        preferences.use_system_icons = false;
+        system_icons::follow_preferences(&preferences);
+        let archive = ArtImage::new(Art::ZipFolder, 21);
+        let share = ArtImage::new(Art::SHARE, 16);
+        let fluent_archive = Shown::of(&archive);
+        let fluent_share = Shown::of(&share);
+        assert!(fluent_archive.has_badge, "the Fluent archive has its badge");
+        assert!(fluent_share.has_network_bar, "the Fluent share has its bar");
+
+        preferences.use_system_icons = true;
+        system_icons::follow_preferences(&preferences);
+        assert_eq!(
+            Shown::of(&archive),
+            Shown {
+                picture: Some("application-x-zip".to_owned()),
+                size: 21,
+                has_network_bar: false,
+                has_badge: false,
+            }
+        );
+        assert_eq!(
+            Shown::of(&share),
+            Shown {
+                picture: Some("folder-remote".to_owned()),
+                size: 16,
+                has_network_bar: false,
+                has_badge: false,
+            }
+        );
+        let new_image = ArtImage::new(Art::Folder, 32);
+        assert_eq!(Shown::of(&new_image).picture.as_deref(), Some("folder"));
+
+        preferences.use_system_icons = false;
+        system_icons::follow_preferences(&preferences);
+        assert_eq!(Shown::of(&archive), fluent_archive);
+        assert_eq!(Shown::of(&share), fluent_share);
+        assert_eq!(
+            Shown::of(&new_image).picture.as_deref(),
+            Some(Icon::FileFolder.name())
+        );
     }
 
     #[gtk::test]

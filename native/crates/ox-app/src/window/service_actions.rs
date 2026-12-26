@@ -22,6 +22,65 @@ enum ServiceActionsAnswer {
     Cancel,
 }
 
+/// A service menu tree node, keeping the installer's group order.
+enum ServiceMenuNode {
+    Item(MenuEntry),
+    Group {
+        label: String,
+        children: Vec<ServiceMenuNode>,
+    },
+}
+
+fn insert_service_action(nodes: &mut Vec<ServiceMenuNode>, path: &[String], action: &ServiceAction) {
+    let Some((label, rest)) = path.split_first() else {
+        nodes.push(ServiceMenuNode::Item(
+            MenuItem::with_text_target(
+                &action.label,
+                Icon::Apps,
+                WindowAction::RunServiceAction,
+                &action.id,
+            )
+            .into(),
+        ));
+        return;
+    };
+    let index = nodes.iter().position(|node| {
+        matches!(
+            node,
+            ServiceMenuNode::Group { label: existing, .. } if existing == label
+        )
+    });
+    let index = match index {
+        Some(index) => index,
+        None => {
+            nodes.push(ServiceMenuNode::Group {
+                label: label.clone(),
+                children: Vec::new(),
+            });
+            nodes.len() - 1
+        }
+    };
+    if let ServiceMenuNode::Group { children, .. } = &mut nodes[index] {
+        insert_service_action(children, rest, action);
+    }
+}
+
+fn service_menu_entries(nodes: Vec<ServiceMenuNode>) -> Vec<MenuEntry> {
+    nodes
+        .into_iter()
+        .map(|node| match node {
+            ServiceMenuNode::Item(entry) => entry,
+            ServiceMenuNode::Group { label, children } => MenuItem::submenu(
+                &label,
+                Icon::Apps,
+                WindowAction::ManageServiceActions,
+                service_menu_entries(children),
+            )
+            .into(),
+        })
+        .collect()
+}
+
 impl BrowserWindow {
     pub(super) fn install_service_actions(&self) {
         self.add_action_entries([
@@ -99,9 +158,26 @@ impl BrowserWindow {
         let enabled = self.context().settings_data().preferences.enabled_service_actions;
         let selection = self.service_selection();
         let actions = self.imp().service_actions.borrow();
-        let available: Vec<MenuEntry> = actions
+        let available: Vec<&ServiceAction> = actions
             .iter()
             .filter(|action| enabled.contains(&action.id) && action.accepts(&selection))
+            .collect();
+        let mut top_level = Vec::new();
+        let mut regular = Vec::new();
+        for action in available {
+            if action.top_level && !action.menu_path.is_empty() {
+                top_level.push(action);
+            } else {
+                regular.push(action);
+            }
+        }
+        let mut roots: Vec<ServiceMenuNode> = Vec::new();
+        for action in top_level {
+            insert_service_action(&mut roots, &action.menu_path, action);
+        }
+        entries.extend(service_menu_entries(roots));
+        let available: Vec<MenuEntry> = regular
+            .into_iter()
             .map(|action| {
                 MenuItem::with_text_target(
                     &action.name,

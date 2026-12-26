@@ -4458,6 +4458,10 @@ msgid "Document icon"
 msgstr "Icono de documento"
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Draws files, folders, drives, places, navigation rows and commands with your desktop's icon theme (for example Yaru) instead of OpenXplorer's own icons. Off, OpenXplorer keeps its own icons. While on, the choices in File icons and Icons from Windows icon files do not change the icons; turn this off to use them again."
+msgstr "Dibuja archivos, carpetas, unidades, lugares, filas de navegación y comandos con el tema de iconos de tu escritorio (por ejemplo, Yaru) en lugar de los iconos propios de OpenXplorer. Desactivado, OpenXplorer conserva sus propios iconos. Mientras está activado, las opciones de Iconos de archivo y Iconos de archivos de iconos de Windows no cambian los iconos; desactívalo para volver a usarlas."
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid "Ending, such as .iso"
 msgstr "Terminación, como .iso"
 
@@ -4534,6 +4538,10 @@ msgid "This picture cannot be used as an icon."
 msgstr "Esta imagen no se puede usar como icono."
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Use system icons"
+msgstr "Usar iconos del sistema"
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid "Video icon"
 msgstr "Icono de vídeo"
 
@@ -4552,6 +4560,10 @@ msgstr "iconos de archivo icono código fuente script html json xml clase tipo c
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid "file icons icon document documents pdf docx odt word kind type change"
 msgstr "iconos de archivo icono documento documentos pdf docx odt word clase tipo cambiar"
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "system icons desktop theme yaru adwaita breeze gtk gnome nautilus native look folder file drive places symbolic"
+msgstr "iconos sistema escritorio tema yaru adwaita breeze gtk gnome nautilus nativo aspecto carpeta archivo unidad lugares simbólicos"
 
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid "file icons icon ending endings suffix name type custom add iso tar gz"

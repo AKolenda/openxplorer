@@ -41,6 +41,7 @@ pub(crate) mod explorer_icons;
 pub(crate) mod file_icons;
 mod file_type;
 mod icon;
+pub(crate) mod system_icons;
 mod tint;
 pub(crate) mod user_glyphs;
 pub(crate) mod user_icons;
@@ -109,6 +110,28 @@ pub(crate) fn image(icon: Icon, size: i32) -> gtk::Image {
     image
 }
 
+/// A new image of the desktop icon-theme picture `name` at `size` logical
+/// pixels, centred in its allocation.
+pub(crate) fn themed_image(name: &'static str, size: i32) -> gtk::Image {
+    let image = decorative_image();
+    set_themed_icon(&image, name, size);
+    image
+}
+
+/// Shows the desktop icon-theme picture `name` in `image` at `size`
+/// logical pixels.
+pub(crate) fn set_themed_icon(image: &gtk::Image, name: &'static str, size: i32) {
+    // An image showing a desktop-theme picture is no longer one of the
+    // bundled icons `redraw_scaled_images` brings back: leaving its older
+    // Fluent entry behind would paint that glyph over this picture on the
+    // next change of "Use system icons".
+    SCALED_IMAGES.with_borrow_mut(|images| images.forget(image));
+    image.remove_css_class(EXPLORER_CLASS);
+    image.set_icon_name(Some(name));
+    image.set_pixel_size(size);
+    keep_loaded(image, name, size);
+}
+
 /// A new image of `icon` at `size` logical pixels, as [`image`] makes,
 /// for a command of the command bar, a menu row, the View button or a
 /// pane button: Windows Explorer's own picture of the command from the
@@ -163,6 +186,14 @@ pub(crate) const EXPLORER_CLASS: &str = "explorer-icon";
 /// Explorer's own picture is shown instead when the chosen folder has it,
 /// its 16-pixel square at 16 pixels of the square (all of a smaller one).
 fn draw_icon(image: &gtk::Image, icon: Icon, size: i32, pixels: i32, spot: explorer_icons::Spot) {
+    if system_icons::enabled() {
+        image.remove_css_class(EXPLORER_CLASS);
+        let name = icon.system_name();
+        image.set_icon_name(Some(name));
+        image.set_pixel_size(pixels);
+        keep_loaded(image, name, pixels);
+        return;
+    }
     let em = size.min(16);
     if let Some(texture) = explorer_icons::texture_of(icon, spot, size, em, pixels, image.scale_factor()) {
         if !image.has_css_class(EXPLORER_CLASS) {
@@ -273,7 +304,7 @@ fn follow_accent(clip: &accent_clip::AccentClip, icon: Icon, size: i32, spot: ex
 
 /// Shows or hides every accent part as [`follow_accent`] says, forgetting
 /// those that are gone.
-fn show_accents() {
+pub(crate) fn show_accents() {
     let clips: Vec<_> = ACCENT_CLIPS.with_borrow_mut(|clips| {
         clips.retain(|(clip, _, _, _)| clip.upgrade().is_some());
         clips
@@ -288,7 +319,11 @@ fn show_accents() {
 
 /// Shows `clip`, the accent part of `icon` at `size`, or hides it.
 fn show_accent(clip: &accent_clip::AccentClip, icon: Icon, size: i32, spot: explorer_icons::Spot) {
-    clip.set_visible(user_glyphs::draws_from_font(icon, size) && !explorer_icons::draws(icon, spot));
+    clip.set_visible(
+        !system_icons::enabled()
+            && user_glyphs::draws_from_font(icon, size)
+            && !explorer_icons::draws(icon, spot),
+    );
 }
 
 /// `base`, an image of a 20-unit Fluent icon `size` pixels square, under
@@ -367,6 +402,14 @@ impl ScaledImages {
     /// The spot `image` was last shown in, plain for a new image.
     fn spot_of(&self, image: &gtk::Image) -> explorer_icons::Spot {
         self.shown_in(image).map(|(_, _, spot)| spot).unwrap_or_default()
+    }
+
+    /// Forgets `image`, which now shows a picture that is not a bundled
+    /// icon drawn from its entry.
+    fn forget(&mut self, image: &gtk::Image) {
+        if self.shown_in(image).is_some() {
+            self.images.remove(&(image.as_ptr() as usize));
+        }
     }
 }
 
@@ -709,6 +752,34 @@ mod tests {
         let kept = cached.upgrade().expect("the fresh icon is still loaded");
         assert_eq!(shown_folder(&theme, 1), kept, "the theme hands out the kept icon");
         drop(image);
+    }
+
+    /// Changing "Use system icons" redraws every glyph and command image
+    /// already on screen as a desktop-theme name, and puts the bundled
+    /// Fluent names back when turned off.
+    #[gtk::test]
+    fn system_icons_redraw_glyphs_and_commands_as_theme_names() {
+        let _off = system_icons::OffAtEnd;
+        let mut preferences = ox_core::settings::Preferences::default();
+        preferences.use_system_icons = false;
+        system_icons::follow_preferences(&preferences);
+        let glyph = image(Icon::ArrowRight, 12);
+        let command = command_image(Icon::Delete, 16);
+        assert_eq!(glyph.icon_name().as_deref(), Some(Icon::ArrowRight.name()));
+        assert_eq!(command.icon_name().as_deref(), Some(Icon::Delete.name()));
+
+        preferences.use_system_icons = true;
+        system_icons::follow_preferences(&preferences);
+        assert_eq!(glyph.icon_name().as_deref(), Some("go-next-symbolic"));
+        assert_eq!(command.icon_name().as_deref(), Some("user-trash-symbolic"));
+        let fresh = image(Icon::Home, 20);
+        assert_eq!(fresh.icon_name().as_deref(), Some("user-home"));
+
+        preferences.use_system_icons = false;
+        system_icons::follow_preferences(&preferences);
+        assert_eq!(glyph.icon_name().as_deref(), Some(Icon::ArrowRight.name()));
+        assert_eq!(command.icon_name().as_deref(), Some(Icon::Delete.name()));
+        assert_eq!(fresh.icon_name().as_deref(), Some(Icon::Home.name()));
     }
 
     #[gtk::test]

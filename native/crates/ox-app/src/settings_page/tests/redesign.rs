@@ -238,6 +238,7 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
     // folder options Windows users look for in settings, and icons from
     // Windows icon files (LOOK-030).
     let added_since = [
+        "Use system icons",
         "Icons from Windows icon files",
         "Windows icon files",
         "Windows symbol font",

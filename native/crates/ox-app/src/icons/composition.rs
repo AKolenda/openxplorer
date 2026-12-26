@@ -64,6 +64,8 @@ pub(super) struct Picture {
     pub(super) size: i32,
     /// CSS classes that colour a glyph.
     pub(super) classes: &'static [&'static str],
+    /// A desktop icon-theme name shown instead of the bundled `icon`.
+    pub(super) theme_name: Option<&'static str>,
 }
 
 impl Picture {
@@ -75,7 +77,22 @@ impl Picture {
 
     /// `icon` at `size` pixels, a glyph coloured by the skin's `classes`.
     const fn coloured(icon: Icon, size: i32, classes: &'static [&'static str]) -> Self {
-        Self { icon, size, classes }
+        Self {
+            icon,
+            size,
+            classes,
+            theme_name: None,
+        }
+    }
+
+    /// A desktop icon-theme picture `name` at `size` pixels.
+    pub(super) const fn themed(name: &'static str, size: i32) -> Self {
+        Self {
+            icon: Icon::Cloud,
+            size,
+            classes: &[],
+            theme_name: Some(name),
+        }
     }
 }
 
@@ -153,6 +170,9 @@ const fn badge_size(size: i32) -> i32 {
 
 /// The pieces of `art` drawn `size` pixels high.
 pub(super) fn compose(art: Art, size: i32) -> Composition {
+    if super::system_icons::enabled() {
+        return super::system_icons::compose(art, size);
+    }
     match art {
         Art::Glyph(icon) => plain(icon, size),
         Art::TintedGlyph(icon, tint) => Composition {
@@ -171,6 +191,11 @@ pub(super) fn compose(art: Art, size: i32) -> Composition {
             ..plain(FileType::Document.icon(size), size)
         },
         Art::Network(network) => on_network_bar(network, size),
+        Art::ThemedIcon(name) => Composition {
+            picture: Picture::themed(name, size),
+            badge: None,
+            network_bar: None,
+        },
     }
 }
 

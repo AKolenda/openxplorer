@@ -601,7 +601,8 @@ impl Sidebar {
                 | Art::ZipFolder
                 | Art::ZipDocument
                 | Art::File(_)
-                | Art::Network(_) => Icon::Folder,
+                | Art::Network(_)
+                | Art::ThemedIcon(_) => Icon::Folder,
             };
             menu.push(MenuItem::with_text_target(&entry.label, glyph, WindowAction::GoTo, uri).into());
         }
