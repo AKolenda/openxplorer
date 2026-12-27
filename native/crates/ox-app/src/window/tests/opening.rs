@@ -760,6 +760,12 @@ fn a_folder_and_files_with_unreadable_names_open() {
     expected.sort();
     assert_eq!(opened, expected);
 
+    // A name typed in the address bar is one in this folder.
+    let child = folder.join("child");
+    fs::create_dir(&child).expect("a folder in it");
+    let typed = test.window.resolve_relative("child");
+    assert_eq!(typed, Ok(ox_core::location::file_uri(&child)));
+
     let kept =
         ox_core::session::TabSnapshot::from_json(&serde_json::json!({ "uri": uri, "selection": expected }));
     assert_eq!(kept.map(|tab| tab.uri), Ok(uri));

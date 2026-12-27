@@ -395,6 +395,9 @@ fn normalise_plain_path(address: &str, base: Option<&str>, home: &Path) -> Resul
     if expanded.starts_with('/') {
         return local_path_uri(&expanded);
     }
+    if let Some(joined) = base.and_then(|base| below_unreadable(base, &expanded)) {
+        return normalise_item(&joined);
+    }
     if let Some(base) = base.filter(|base| is_remote_base(base)) {
         // Append the escaped relative path and validate the whole URI again.
         let joined = format!("{}/{}", base.trim_end_matches('/'), quote_path(&expanded));
@@ -408,6 +411,36 @@ fn normalise_plain_path(address: &str, base: Option<&str>, home: &Path) -> Resul
         _ => home.to_string_lossy().into_owned(),
     };
     local_path_uri(&join_path(&base_path, &expanded))
+}
+
+/// The address `typed`, a relative path, has below `base` when a name in
+/// the path of `base` is not UTF-8: joined in the escaped form, which
+/// keeps the bytes of the folders around it. `None` for any other `base`.
+fn below_unreadable(base: &str, typed: &str) -> Option<String> {
+    let (scheme, rest) = base.split_once("://")?;
+    // Relative paths do not start in the Recycle Bin and other pages.
+    if scheme != "file" && !is_remote_base(base) {
+        return None;
+    }
+    let (authority, path) = rest.split_at(rest.find('/')?);
+    if percent_encoding::percent_decode_str(path).decode_utf8().is_ok() {
+        return None;
+    }
+    let mut segments: Vec<Cow<'_, str>> = path
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .map(Cow::Borrowed)
+        .collect();
+    for segment in typed.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                segments.pop();
+            }
+            name => segments.push(Cow::Owned(quote_path(name))),
+        }
+    }
+    Some(format!("{scheme}://{authority}/{}", segments.join("/")))
 }
 
 /// The path `~` or `~/rest` stands for, `home` or `home/rest`, like
@@ -706,6 +739,41 @@ mod tests {
     }
 
     /// parity: NAV-034
+    /// A relative path typed in a folder whose name is not UTF-8 keeps the
+    /// folder's bytes, on this computer and on a share, and leads out of it
+    /// again.
+    ///
+    /// parity: NAV-037
+    #[test]
+    fn a_relative_path_keeps_the_bytes_of_an_unreadable_base() {
+        let home = Path::new("/home/test");
+        for (base, typed, expected) in [
+            ("file:///tmp/Fold%E9r", "child", "file:///tmp/Fold%E9r/child"),
+            (
+                "file:///tmp/Fold%E9r",
+                "./a b/caf\u{e9}%/",
+                "file:///tmp/Fold%E9r/a%20b/caf%C3%A9%25",
+            ),
+            ("file:///tmp/Fold%E9r/in", "../x", "file:///tmp/Fold%E9r/x"),
+            ("file:///tmp/Fold%E9r", "..", "file:///tmp"),
+            ("file:///Fold%E9r", "../..", "file:///"),
+            ("file:///tmp/Fold%E9r", "/etc", "file:///etc"),
+            ("file:///tmp/Fold%E9r", "~/x", "file:///home/test/x"),
+            (
+                "smb://nas/work/Fold%E9r",
+                "child",
+                "smb://nas/work/Fold%E9r/child",
+            ),
+            ("smb://nas/work/Fold%E9r", "../plans", "smb://nas/work/plans"),
+            ("trash:///Fold%E9r", "Docs", "file:///home/test/Docs"),
+        ] {
+            let resolved = normalise_location(typed, Some(base), home);
+            assert_eq!(resolved.as_deref(), Ok(expected), "{typed} in {base}");
+        }
+        let refused = normalise_location("a\nb", Some("file:///tmp/Fold%E9r"), home);
+        assert!(refused.is_err(), "a typed control character is still refused");
+    }
+
     #[test]
     fn relative_paths_join_the_right_base() {
         assert_eq!(
