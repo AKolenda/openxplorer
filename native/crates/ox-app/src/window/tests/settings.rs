@@ -760,6 +760,48 @@ fn settings_typed_in_the_address_bar_opens_a_folder_called_settings() {
     );
 }
 
+/// On a page of Settings too, a folder called Settings comes first when
+/// "Settings" is typed: there the names typed start at the home folder,
+/// as the completions offer that folder's items. The address shown,
+/// "Settings/General", entered as it is, stays where it is.
+///
+/// parity: SET-001, NAV-026
+#[gtk::test]
+fn settings_typed_on_settings_opens_a_folder_called_settings_in_the_home_folder() {
+    /// Removes the folder made in the test's home folder again.
+    struct Removed(std::path::PathBuf);
+    impl Drop for Removed {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir(&self.0);
+        }
+    }
+
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.window.navigate("ox:settings/general").expect("Settings");
+    let folder = test.window.resolve_relative("Settings").expect("a location");
+    let path = gtk::gio::File::for_uri(&folder)
+        .path()
+        .expect("a folder of this PC");
+    assert!(!path.exists(), "the test's home folder has no Settings yet");
+
+    test.window.submit_address("Settings/General");
+    wait_for(FOCUS_SETTLE_TIME);
+    assert_eq!(
+        test.window.current_uri().as_deref(),
+        Some("ox:settings/general"),
+        "the address shown stays put"
+    );
+
+    std::fs::create_dir(&path).expect("a folder called Settings");
+    let _removed = Removed(path);
+    test.window.submit_address("Settings");
+    wait_until("the folder called Settings", || {
+        test.window.current_uri().as_ref() == Some(&folder)
+    });
+    assert!(!test.window.shows_settings());
+}
+
 /// Settings > Appearance > "Reset" returns every window's sidebar and
 /// columns to their default widths, and saves the Python app's layout
 /// (`resetLayout`: a 210 px sidebar and no column widths).
