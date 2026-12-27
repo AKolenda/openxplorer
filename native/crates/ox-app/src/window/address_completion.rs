@@ -46,6 +46,24 @@ pub(super) struct CompletionListing {
     listed: RefCell<Option<(String, Names)>>,
     /// The folder being listed, and the listing.
     running: RefCell<Option<(String, glib::JoinHandle<()>)>>,
+    /// The last location that is not on this PC asked about, and whether
+    /// it is a folder ([`BrowserWindow::typed_folder_exists`]).
+    asked: RefCell<Option<(String, bool)>>,
+    /// The location being asked about, and the question.
+    asking: RefCell<Option<(String, glib::JoinHandle<()>)>>,
+}
+
+/// What the folder part of a typed address that names Settings stands
+/// for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TypedSettings {
+    /// The Settings location whose pages complete the address.
+    Pages(String),
+    /// A folder of that name in the current folder, which comes first.
+    Folder,
+    /// Not known yet: the folder is not on this PC and is being asked
+    /// about; the address is completed again once it answers.
+    Asked,
 }
 
 impl CompletionListing {
@@ -71,10 +89,15 @@ impl CompletionListing {
         }
     }
 
-    /// Drops the listing running and the names kept.
+    /// Drops the listing running and the names kept, and what was asked
+    /// about a folder.
     pub(super) fn forget(&self) {
         self.stop();
         self.listed.replace(None);
+        if let Some((_, asking)) = self.asking.take() {
+            asking.abort();
+        }
+        self.asked.replace(None);
     }
 
     /// The names of `folder` when they are kept, else `None`: then
@@ -229,13 +252,27 @@ impl BrowserWindow {
         });
         let history = typed_history_matches(typed, &self.context().typed_addresses());
         let settings = split.and_then(|(base, prefix)| Some((self.typed_settings_folder(base)?, prefix)));
-        if let Some((settings, prefix)) = settings {
-            self.forget_address_completions();
-            let shown = self.imp().locations.borrow().display_location(&settings);
-            let pages = Self::settings_pages_below(&settings);
-            let offered = settings_completions(&shown, prefix, &pages);
-            bar.show_completions(typed, &with_history(history, offered));
-            return;
+        match settings {
+            Some((TypedSettings::Pages(settings), prefix)) => {
+                self.imp().completion_listing.stop();
+                self.imp().completion_listing.listed.replace(None);
+                let shown = self.imp().locations.borrow().display_location(&settings);
+                let pages = Self::settings_pages_below(&settings);
+                let offered = settings_completions(&shown, prefix, &pages);
+                bar.show_completions(typed, &with_history(history, offered));
+                return;
+            }
+            // Whether a folder called Settings is there is not known yet:
+            // only the typed addresses are offered until it is.
+            Some((TypedSettings::Asked, _)) => {
+                if history.is_empty() {
+                    bar.hide_suggestions();
+                } else {
+                    bar.show_completions(typed, &history);
+                }
+                return;
+            }
+            Some((TypedSettings::Folder, _)) | None => {}
         }
         let (Some((base, prefix)), Some(folder)) = (split, folder) else {
             self.forget_address_completions();
@@ -264,12 +301,14 @@ impl BrowserWindow {
         }
     }
 
-    /// The Settings location that `base`, the folder part of a typed
-    /// address, names: "Settings/", "settings / search/" or
-    /// `ox:settings/search/`. `None` for anything else, and while the
-    /// current folder (the home folder on a page) holds a folder of that
-    /// name, which the address opens first.
-    fn typed_settings_folder(&self, base: &str) -> Option<String> {
+    /// What `base`, the folder part of a typed address, stands for when
+    /// it names Settings: "Settings/", "settings / search/" or
+    /// `ox:settings/search/`. `None` for anything else. While the current
+    /// folder (the home folder on a page) holds a folder of that name,
+    /// that folder comes first, as the address opens it first. A folder
+    /// on this PC is looked at directly; one on a share or a device is
+    /// asked about without waiting ([`Self::typed_folder_exists`]).
+    fn typed_settings_folder(&self, base: &str) -> Option<TypedSettings> {
         let named = base.trim().trim_end_matches('/');
         let by_address = ox_core::location::settings_page_keys(named)
             .and_then(|_| crate::settings_page::SettingsView::from_uri(named))
@@ -278,10 +317,18 @@ impl BrowserWindow {
             uri
         } else {
             let uri = Self::settings_location_titled(base)?;
-            let folder = self.resolve_relative(base).ok();
-            let path = folder.and_then(|folder| gtk::gio::File::for_uri(&folder).path());
-            if path.is_some_and(|path| path.is_dir()) {
-                return None;
+            if let Ok(folder) = self.resolve_relative(base) {
+                let file = gtk::gio::File::for_uri(&folder);
+                let exists = if file.has_uri_scheme("file") {
+                    Some(file.path().is_some_and(|path| path.is_dir()))
+                } else {
+                    self.typed_folder_exists(&folder)
+                };
+                match exists {
+                    Some(true) => return Some(TypedSettings::Folder),
+                    Some(false) => {}
+                    None => return Some(TypedSettings::Asked),
+                }
             }
             uri
         };
@@ -291,10 +338,52 @@ impl BrowserWindow {
             .is_some_and(|keys| keys.is_empty())
             || !named.contains('/');
         if is_settings_itself {
-            Some(ox_core::location::SETTINGS_URI.to_owned())
+            Some(TypedSettings::Pages(ox_core::location::SETTINGS_URI.to_owned()))
         } else {
-            Some(settings)
+            Some(TypedSettings::Pages(settings))
         }
+    }
+
+    /// Whether the location `folder`, which is not on this PC, is a
+    /// folder, when that is known: the last answer is kept while the
+    /// address is edited. Else `None`, and GIO is asked without blocking
+    /// the window, unless it is being asked about `folder` already; the
+    /// address is completed again once it answers, for the text typed by
+    /// then, so an answer never completes another text than its own. A
+    /// location that cannot be read is no folder.
+    pub(super) fn typed_folder_exists(&self, folder: &str) -> Option<bool> {
+        let listing = &self.imp().completion_listing;
+        if let Some((asked, exists)) = listing.asked.borrow().as_ref() {
+            if asked == folder {
+                return Some(*exists);
+            }
+        }
+        let is_asking = |(asking, _): &(String, glib::JoinHandle<()>)| asking == folder;
+        if listing.asking.borrow().as_ref().is_some_and(is_asking) {
+            return None;
+        }
+        if let Some((_, asking)) = listing.asking.take() {
+            asking.abort();
+        }
+        let asked = folder.to_owned();
+        let asking = glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[strong]
+            asked,
+            async move {
+                let entry = super::activation::query_entry(&asked).await;
+                let exists = entry.is_ok_and(|entry| entry.kind == ox_core::entry::EntryKind::Directory);
+                let listing = &window.imp().completion_listing;
+                listing.asking.replace(None);
+                listing.asked.replace(Some((asked, exists)));
+                if window.address_bar().is_typing() {
+                    window.complete_address(&window.address_bar().typed_text());
+                }
+            }
+        ));
+        listing.asking.replace(Some((asked, asking)));
+        None
     }
 
     /// Editing ended: the folder listed is dropped, and any listing.

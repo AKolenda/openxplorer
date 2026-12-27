@@ -263,6 +263,46 @@ fn ctrl_l_alt_d_the_chevron_and_blank_space_edit_the_whole_address() {
     assert_eq!(entry.selection_bounds(), Some((0, length)), "fully selected");
 }
 
+/// Whether a folder that is not on this PC exists, which decides between
+/// a real folder called Settings and the pages of Settings while
+/// "Settings/" is typed on a share, is asked of GIO without waiting: the
+/// answer is not known at first, then kept. A folder is one, a file and a
+/// missing location are none. The app's own icons, which GIO serves from
+/// memory, stand in for a share here: like one, they have no local path.
+///
+/// parity: NAV-030, SET-001
+#[gtk::test]
+fn a_folder_that_is_not_on_this_pc_is_asked_about_without_waiting() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let icons = "resource:///io/winspace/Development/Native/icons/scalable";
+    let folder = format!("{icons}/actions");
+    let file = format!("{folder}/ox-add-20-symbolic.svg");
+    let missing = format!("{icons}/Settings");
+    assert!(gtk::gio::File::for_uri(&folder).path().is_none());
+
+    for (location, is_folder) in [(folder, true), (file, false), (missing, false)] {
+        assert_eq!(
+            test.window.typed_folder_exists(&location),
+            None,
+            "not known before GIO answered: {location}"
+        );
+        assert_eq!(
+            test.window.typed_folder_exists(&location),
+            None,
+            "and asked once: {location}"
+        );
+        wait_until("GIO to answer", || {
+            test.window.typed_folder_exists(&location).is_some()
+        });
+        assert_eq!(
+            test.window.typed_folder_exists(&location),
+            Some(is_folder),
+            "{location}"
+        );
+    }
+}
+
 /// parity: NAV-026
 #[gtk::test]
 fn the_settings_tab_edits_its_address_like_a_folder() {
