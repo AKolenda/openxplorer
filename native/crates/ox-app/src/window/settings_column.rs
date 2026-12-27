@@ -195,6 +195,9 @@ impl BrowserWindow {
             } else {
                 row.remove_css_class(CURRENT_CLASS);
             }
+            // The mark is a color only: a screen reader hears the
+            // category shown as the selected one of the list.
+            row.update_state(&[gtk::accessible::State::Selected(Some(is_current))]);
         }
     }
 
