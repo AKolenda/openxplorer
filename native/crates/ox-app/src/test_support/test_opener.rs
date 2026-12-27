@@ -11,9 +11,8 @@
 
 use std::fs;
 
-use gtk::glib;
-
-use crate::integration::installed_application;
+use gtk::prelude::*;
+use gtk::{gio, glib};
 
 /// The desktop entry's file name.
 const DESKTOP_ID: &str = "ox-test-opener.desktop";
@@ -35,7 +34,9 @@ const CONTENT_TYPES: [&str; 10] = [
 ];
 
 /// Adds the test application to the private data folder the tests run with
-/// (native/tools/check.py) and waits until GIO lists it.
+/// (native/tools/check.py) and waits until GIO finds it by file type. GIO
+/// reads the types only from the folder's `mimeinfo.cache`, which
+/// `update-desktop-database` writes on a desktop.
 ///
 /// # Panics
 ///
@@ -49,12 +50,21 @@ pub(crate) fn install() {
     );
     let folder = data.join("applications");
     fs::create_dir_all(&folder).expect("the data folder is writable");
+    let mut cache = vec!["[MIME Cache]".to_owned()];
+    cache.extend(
+        CONTENT_TYPES
+            .iter()
+            .map(|content_type| format!("{content_type}={DESKTOP_ID};")),
+    );
+    fs::write(folder.join("mimeinfo.cache"), cache.join("\n") + "\n").expect("the data folder is writable");
     let entry = format!(
         "[Desktop Entry]\nType=Application\nName=Test opener\nExec=true %U\nNoDisplay=true\nMimeType={};\n",
         CONTENT_TYPES.join(";")
     );
     fs::write(folder.join(DESKTOP_ID), entry).expect("the data folder is writable");
-    super::harness::wait_until("GIO to list the test opener", || {
-        installed_application(DESKTOP_ID).is_some()
+    super::harness::wait_until("GIO to find the test opener", || {
+        gio::AppInfo::all_for_type(CONTENT_TYPES[0])
+            .iter()
+            .any(|application| application.id().as_deref() == Some(DESKTOP_ID))
     });
 }

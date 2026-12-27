@@ -26,6 +26,7 @@ use crate::test_support::harness::{
 };
 use crate::test_support::pointer::{screen_point, window_origin, Button, Pointer};
 use crate::window::session::{Tab, TabId};
+use crate::window::tab_layout::LongSlides;
 use crate::window::BrowserWindow;
 
 /// Where the pointer goes to find a window on the screen: any point works,
@@ -950,6 +951,7 @@ fn a_tab_pressed_again_while_it_slides_into_place_is_held_where_it_is_drawn() {
 /// parity: TAB-032
 #[gtk::test]
 fn escape_on_a_tab_dragged_again_while_it_slides_into_place_keeps_its_release() {
+    let _slides = LongSlides::start();
     let fixture = Fixture::standard();
     let mut pointer = Pointer::connect();
     let test = two_tabs(&fixture);
@@ -967,7 +969,7 @@ fn escape_on_a_tab_dragged_again_while_it_slides_into_place_keeps_its_release() 
     press_and_glide(&mut pointer, from, released, Pace::Held);
     pointer.release(Button::Primary);
     // Pressed again on the tab as drawn and moved past the drag threshold
-    // at once, well within its 200 ms slide.
+    // at once, well within its slide.
     pointer.press_and_flick(Button::Primary, &[(released.0 + 20, released.1)]);
     let resumed = strip.is_following() && strip.live_tab() == Some(first);
     let order_while_dragged_again = tab_ids(&test.window);
@@ -998,6 +1000,7 @@ fn escape_on_a_tab_dragged_again_while_it_slides_into_place_keeps_its_release() 
 /// parity: TAB-032, TAB-035
 #[gtk::test]
 fn a_tab_dragged_again_while_it_slides_into_place_and_carried_out_keeps_its_release() {
+    let _slides = LongSlides::start();
     let fixture = Fixture::standard();
     let mut pointer = Pointer::connect();
     let test = two_tabs(&fixture);
@@ -1015,7 +1018,7 @@ fn a_tab_dragged_again_while_it_slides_into_place_and_carried_out_keeps_its_rele
     press_and_glide(&mut pointer, from, released, Pace::Held);
     pointer.release(Button::Primary);
     // Pressed again on the tab as drawn and pulled out of the row at once,
-    // well within its 200 ms slide.
+    // well within its slide.
     pointer.press_and_flick(Button::Primary, &[(released.0 + 20, released.1), away]);
     let order_while_dragged_again = tab_ids(&test.window);
     pointer.glide(away, (away.0 + 10, away.1 + 10), 4);
@@ -1053,6 +1056,7 @@ fn a_tab_dragged_again_while_it_slides_into_place_and_carried_out_keeps_its_rele
 /// parity: TAB-032
 #[gtk::test]
 fn a_tab_pressed_while_it_slides_into_place_is_the_one_dragged_once_it_landed() {
+    let _slides = LongSlides::start();
     let fixture = Fixture::standard();
     let mut pointer = Pointer::connect();
     let test = two_tabs(&fixture);

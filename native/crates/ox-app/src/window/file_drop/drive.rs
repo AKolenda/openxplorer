@@ -206,13 +206,18 @@ mod tests {
             std::thread::sleep(Duration::from_secs(2));
             true
         }));
+        let while_waiting = ticks.get();
         let checked_on = context.block_on(answer_within(&LIMIT, Duration::from_secs(5), move || {
             std::thread::current().id() != main_thread
         }));
         tick.remove();
 
         assert!(!slow, "too late counts as another drive");
-        assert!(ticks.get() >= 5, "the GTK thread went on: {} ticks", ticks.get());
+        // Held up for the whole wait, it would tick once after it at most.
+        assert!(
+            while_waiting >= 2,
+            "the GTK thread went on: {while_waiting} ticks"
+        );
         assert!(checked_on, "the drive is read on a worker thread");
     }
 

@@ -9,15 +9,71 @@ concurrency:
   group: openxplorer-production
   cancel-in-progress: false
 jobs:
+  # What this commit needs. Most merges publish nothing, as the version in
+  # package.json is released already: they need the checks, and the packages
+  # only when a file changed that their build reads besides the app's sources.
+  # A release needs everything. Changes count from the last commit whose run
+  # succeeded, so a commit whose run failed or was replaced in the queue is
+  # checked with the next one. Whatever cannot be found out is run.
+  plan:
+    if: github.ref == 'refs/heads/main'
+    name: Find what this commit needs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      checks: ${{ steps.plan.outputs.checks }}
+      packages: ${{ steps.plan.outputs.packages }}
+      release: ${{ steps.plan.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare with the releases and the last checked commit
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          checks=true packages=true release=true
+          version=$(node -p 'require("./package.json").version')
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            release=false
+          fi
+          if [ "$release" = false ] && [ "$GITHUB_EVENT_NAME" = push ]; then
+            checked=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs?branch=main&status=success&per_page=1" \
+              --jq '.workflow_runs[0].head_sha // empty' || true)
+            if [ -n "$checked" ] && git fetch --quiet --depth=1 origin "$checked" \
+                && changed=$(git diff --name-only "$checked" HEAD); then
+              needs() { if printf '%s\n' "$changed" | grep -Eq "$1"; then echo true; else echo false; fi; }
+              checks=$(needs '^(native|licenses)/|^(LICENSE|THIRD_PARTY_NOTICES\.md|package\.json|\.gitignore)$|^\.github/workflows/(checks|native-checks)\.yml$')
+              packages=$(needs '^native/(packaging|tools)/|^native/(.*/)?(Cargo\.(toml|lock)|build\.rs)$|^(licenses/|LICENSE$|THIRD_PARTY_NOTICES\.md$)|^\.github/workflows/checks\.yml$')
+            fi
+          fi
+          printf 'checks=%s\npackages=%s\nrelease=%s\n' "$checks" "$packages" "$release" | tee -a "$GITHUB_OUTPUT"
+
+  # The native check driver, once on each supported distribution.
+  native-checks:
+    needs: [plan]
+    if: needs.plan.outputs.checks == 'true'
+    name: Native checks
+    permissions:
+      contents: read
+    uses: ./.github/workflows/native-checks.yml
+    with:
+      release: ${{ needs.plan.outputs.release == 'true' }}
+
   # The release packages of the native app (native/packaging/README.md), built
   # on hosted runners in each distribution's container, and uploaded as
   # artifacts that the release job below publishes. The Python app of 1.x
   # is retired (tag v1.1.4) and no longer packaged.
   native-package:
-    if: github.ref == 'refs/heads/main'
+    needs: [plan]
+    if: needs.plan.outputs.packages == 'true'
     name: Release package (${{ matrix.name }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 45
     # The release needs the Debian package, which the 1.1.x updater
     # installs, and the Flatpak. An RPM or Arch package that fails to build
     # is left out of the release instead of holding it back; tools/release.py
@@ -38,7 +94,7 @@ jobs:
             family: debian
             format: deb
             optional: false
-          # The rolling and newest releases, as in native-distros.yml; each
+          # The rolling and newest releases, as in native-checks.yml; each
           # RPM is built against its own distribution's libraries.
           - name: Fedora RPM
             image: fedora:latest
@@ -65,20 +121,30 @@ jobs:
             optional: true
     env:
       CARGO_TERM_COLOR: always
-      # Skips the few tests whose results depend on the distribution's
-      # GVfs, Python or Node versions; the Native Rust checks job runs them.
-      OX_DISTRO_CI: "1"
     permissions:
       contents: read
     steps:
       - name: Install Git, so the checkout is a repository
+        # Tries again with fresh metadata: a mirror may be down, or behind the
+        # package list it is asked to serve.
         run: |
-          case "${{ matrix.family }}" in
-            fedora) dnf -y install git-core ;;
-            opensuse) zypper --non-interactive install git-core ;;
-            arch) pacman -Syu --noconfirm --needed git ;;
-            debian) apt-get update && apt-get install -y git ca-certificates ;;
-          esac
+          install_git() {
+            case "${{ matrix.family }}" in
+              fedora) dnf -y install git-core ;;
+              opensuse) zypper --non-interactive install git-core ;;
+              arch) pacman -Syu --noconfirm --needed git ;;
+              debian) apt-get update && apt-get install -y git ca-certificates ;;
+            esac
+          }
+          for pause in 15 45 90; do
+            install_git && exit 0
+            sleep "$pause"
+            case "${{ matrix.family }}" in
+              fedora) dnf clean all ;;
+              opensuse) zypper clean --all ;;
+            esac
+          done
+          install_git
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -89,11 +155,6 @@ jobs:
         run: apt-get install -y --no-install-recommends zsync
       - name: Install Rust 1.95.0 and stable with rustup
         run: runuser -u builder -- sh native/packaging/ci/install-rust.sh
-      # The AppImage is built from the same sources on the same image as
-      # the Debian package, whose leg runs the checks.
-      - name: Run the native check driver
-        if: matrix.format != 'appimage'
-        run: runuser -u builder -- sh native/packaging/ci/run-checks.sh
       - name: Build and verify the stable ${{ matrix.format }} package
         run: >-
           runuser -u builder -- sh native/packaging/ci/build-package.sh
@@ -108,7 +169,8 @@ jobs:
           retention-days: 3
 
   native-flatpak:
-    if: github.ref == 'refs/heads/main'
+    needs: [plan]
+    if: needs.plan.outputs.packages == 'true'
     name: Release Flatpak bundle
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -215,9 +277,10 @@ jobs:
           pnpm exec wrangler deploy
 
   release:
-    # Only main publishes.
-    if: github.ref == 'refs/heads/main'
-    needs: [native-package, native-flatpak]
+    # Only main publishes: plan runs nowhere else. Every distribution's checks
+    # have ended by then, and those of Ubuntu and Debian have passed.
+    needs: [plan, native-checks, native-package, native-flatpak]
+    if: needs.plan.outputs.release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -252,6 +315,16 @@ jobs:
           pattern: release-*
           path: ${{ runner.temp }}/packages
           merge-multiple: true
+      - name: Leave out the packages of distributions whose checks failed
+        env:
+          FEDORA: ${{ needs.native-checks.outputs.fedora }}
+          OPENSUSE: ${{ needs.native-checks.outputs.opensuse }}
+          ARCH: ${{ needs.native-checks.outputs.arch }}
+        run: |
+          cd "$RUNNER_TEMP/packages"
+          [ "$FEDORA" = true ] || find . -name '*.fc[0-9]*.rpm' -print -delete
+          [ "$OPENSUSE" = true ] || find . -name '*.opensuse_*.rpm' -print -delete
+          [ "$ARCH" = true ] || find . -name '*.pkg.tar.zst' -print -delete
       - name: Stage the verified native packages and corresponding source
         run: /usr/bin/python3 tools/release.py --packages "$RUNNER_TEMP/packages"
       - name: Point out optional packages missing from the release
@@ -260,7 +333,7 @@ jobs:
         run: |
           check() {
             grep -Eq "$2" dist/SHA256SUMS \
-              || echo "::warning::The $1 is not in this release: its build job failed."
+              || echo "::warning::The $1 is not in this release: its build or its checks failed."
           }
           check "Fedora RPM" '\.fc[0-9]+\.[^ ]+\.rpm$'
           check "openSUSE RPM" '\.opensuse_[^ ]+\.rpm$'
@@ -311,7 +384,6 @@ jobs:
   # jobs, until they expire. The production concurrency group keeps runs from
   # overlapping.
   prune-artifacts:
-    if: github.ref == 'refs/heads/main'
     name: Delete earlier release packages
     needs: [release]
     runs-on: ubuntu-24.04

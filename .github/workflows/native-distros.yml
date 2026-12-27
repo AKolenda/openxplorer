@@ -1,41 +1,26 @@
 name: Native distribution packages
-# Runs the native check driver on each supported distribution's own GTK,
-# GLib and GVfs, and builds, verifies and publishes the preview package of
-# that distribution's format, plus the Flatpak every distribution can
-# install. native/packaging/README.md describes the formats; native-checks.yml
-# stays the quick check on the minimum supported Rust.
+# Builds, verifies and publishes the preview package of each supported
+# distribution's format, plus the Flatpak every distribution can install, for
+# trying a branch. native/packaging/README.md describes the formats.
+# native-checks.yml runs the tests on the same distributions, and checks.yml
+# builds the packages of a release.
 on:
-  push:
-    branches: [main]
-    paths:
-      # The app, its packaging and tools, and the licences the packages ship.
-      # The 1.1.x updater the packages must satisfy is read from tag v2.0.0
-      # (native/tools/python_app.py).
-      - 'native/**'
-      - 'licenses/**'
-      - 'LICENSE'
-      - 'THIRD_PARTY_NOTICES.md'
-      - '.github/workflows/native-distros.yml'
   workflow_dispatch:
-# Pull requests do not start it; run it on a branch with "Run workflow"
-# (workflow_dispatch). A new run on a branch other than main cancels the one
-# it replaces, so superseded packages are never built or stored.
+# Run it on a branch with "Run workflow". A new run on a branch other than main
+# cancels the one it replaces, so superseded packages are never built or
+# stored.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 # The jobs only read the repository.
 permissions:
   contents: read
-env:
-  # Skips the few tests whose results depend on the distribution's GVfs,
-  # Python or Node versions; the Native Rust checks job runs them.
-  OX_DISTRO_CI: "1"
 
 jobs:
   distribution:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 45
     container:
       image: ${{ matrix.image }}
     strategy:
@@ -67,8 +52,7 @@ jobs:
             image: debian:13
             family: debian
             format: deb
-          # The AppImage, built on the oldest supported base as the .deb
-          # is; the Ubuntu 24.04 leg runs the checks on the same image.
+          # The AppImage, built on the oldest supported base as the .deb is.
           - name: AppImage
             image: ubuntu:24.04
             family: debian
@@ -79,13 +63,26 @@ jobs:
       - name: Install Git, so the checkout is a repository
         # The source archives and the packages' timestamps come from the last
         # commit, which a checkout without Git does not have.
+        # Tries again with fresh metadata: a mirror may be down, or behind the
+        # package list it is asked to serve.
         run: |
-          case "${{ matrix.family }}" in
-            fedora) dnf -y install git-core ;;
-            opensuse) zypper --non-interactive install git-core ;;
-            arch) pacman -Syu --noconfirm --needed git ;;
-            debian) apt-get update && apt-get install -y git ca-certificates ;;
-          esac
+          install_git() {
+            case "${{ matrix.family }}" in
+              fedora) dnf -y install git-core ;;
+              opensuse) zypper --non-interactive install git-core ;;
+              arch) pacman -Syu --noconfirm --needed git ;;
+              debian) apt-get update && apt-get install -y git ca-certificates ;;
+            esac
+          }
+          for pause in 15 45 90; do
+            install_git && exit 0
+            sleep "$pause"
+            case "${{ matrix.family }}" in
+              fedora) dnf clean all ;;
+              opensuse) zypper clean --all ;;
+            esac
+          done
+          install_git
       # Actions are pinned to a commit, so a moved tag cannot change what runs.
       # persist-credentials: false keeps the token out of .git/config, where
       # later steps could read it.
@@ -98,9 +95,6 @@ jobs:
         run: sh native/packaging/ci/prepare-container.sh "${{ matrix.family }}"
       - name: Install Rust 1.95.0 and stable with rustup
         run: runuser -u builder -- sh native/packaging/ci/install-rust.sh
-      - name: Run the native check driver
-        if: matrix.format != 'appimage'
-        run: runuser -u builder -- sh native/packaging/ci/run-checks.sh
       - name: Build and verify the ${{ matrix.format }} package
         run: runuser -u builder -- sh native/packaging/ci/build-package.sh "${{ matrix.format }}"
       - name: Publish the package as a workflow artifact

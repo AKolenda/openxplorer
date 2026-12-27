@@ -16,6 +16,7 @@ use ox_core::search::SearchIn;
 use super::command_bar::{command_bar_names, menu_of};
 use super::search_history::{root_title, window_with_notes, RESULTS};
 use crate::test_support::harness::{wait_until, Fixture, TestWindow, STANDARD_NAMES};
+use crate::test_support::held;
 
 /// The Search options menu, as Windows 11 lists it, without what the app
 /// cannot do (System files, Zipped (compressed) folders) and Change indexed
@@ -508,7 +509,10 @@ fn the_ring_stands_still_while_animations_are_off() {
     settings.set_gtk_enable_animations(true);
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    test.window.search_box().entry().set_text("notes");
+    // The folder stays loading, so only the setting stops the ring.
+    let documents = fixture.uri_of("Documents");
+    let _hold = held::hold(&documents);
+    test.window.add_tab(&documents).expect("a valid address");
     let ring = crate::window::widget_tree::descendants::<crate::progress_ring::ProgressRing>(
         test.window.tab_strip(),
     )

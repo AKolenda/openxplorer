@@ -15,12 +15,12 @@ use gtk::{gdk, glib};
 
 use super::geometry::{bounds, button_for, laid_out, Bounds};
 use super::icons::{
-    assert_same_colour, css_colour, is_same_colour, painted, pixel_rows, unpremultiplied_rgb, Pixel,
-    TRANSITION_TIME,
+    assert_same_colour, css_colour, is_same_colour, painted, pixel_rows, unpremultiplied_rgb,
+    wait_out_transitions, Pixel,
 };
 use super::support::{app_menu, menu_button_with_class};
 use crate::locations::Page;
-use crate::test_support::harness::{descendants, wait_for, wait_for_frames, Fixture, TestWindow, ThemeGuard};
+use crate::test_support::harness::{descendants, wait_for_frames, Fixture, TestWindow, ThemeGuard};
 use crate::window::widget_tree::children;
 
 /// parity: TAB-010, LOOK-009
@@ -127,8 +127,7 @@ fn tabs_are_separated_flared_and_show_close_as_in_windows_11() {
         test.wait_for_listing("another tab");
     }
     test.activate("theme", Some("dark"));
-    wait_for(TRANSITION_TIME);
-    wait_for_frames(&test.window, 3);
+    wait_out_transitions(&test);
     let bar = test.window.titlebar().expect("the window has its title bar");
     let tabs: Vec<gtk::Widget> = children(&test.window.tab_strip().tab_list()).collect();
     let place =
@@ -164,8 +163,7 @@ fn tabs_are_separated_flared_and_show_close_as_in_windows_11() {
         .into_iter()
         .any(|button| button.has_css_class("tab-close") && button.is_visible());
     second.set_state_flags(gtk::StateFlags::PRELIGHT, false);
-    wait_for(TRANSITION_TIME);
-    wait_for_frames(&test.window, 2);
+    wait_out_transitions(&test);
     let hovered_rows = pixel_rows(&painted(&bar));
     // Where its close button is while it shows.
     let hovered_close_place = close_of(second);
@@ -248,8 +246,7 @@ fn the_tab_close_is_22_pixels_and_close_hovers_red() {
         .find(|button| button.has_css_class("caption") && button.has_css_class("close"))
         .expect("the layout shows Close");
     close.set_state_flags(gtk::StateFlags::PRELIGHT, false);
-    wait_for(TRANSITION_TIME);
-    wait_for_frames(&test.window, 2);
+    wait_out_transitions(&test);
     let rows = pixel_rows(&painted(close));
     let [red, green, blue] = unpremultiplied_rgb(rows[3][3]);
     let background = gdk::RGBA::new(red, green, blue, 1.0);

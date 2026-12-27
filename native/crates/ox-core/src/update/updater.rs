@@ -133,7 +133,8 @@ impl Updater {
     /// package tools, the package's update helper if it has one, and
     /// `~/.cache/winspace/updates`.
     pub fn for_executable(current_version: ReleaseVersion, executable: &Path) -> Self {
-        let installation = Installation::detect_for_executable(executable, Path::new("/"));
+        let installation = Installation::detect_for_executable(executable, Path::new("/"))
+            .on_processor(std::env::consts::ARCH);
         Self::new(UpdaterParts {
             current_version,
             installation,

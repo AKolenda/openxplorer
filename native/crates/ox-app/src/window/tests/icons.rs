@@ -19,7 +19,16 @@ use crate::test_support::harness::{
 use crate::theme::contrast::Contrast;
 
 /// Longer than the skin's 83 ms colour transitions (ui-spec.md M01).
-pub(super) const TRANSITION_TIME: Duration = Duration::from_millis(150);
+const TRANSITION_TIME: Duration = Duration::from_millis(150);
+
+/// Waits until the colour transitions that a change of `test`'s window
+/// starts have ended. They start with the next frame, however long a busy
+/// machine takes to draw it.
+pub(super) fn wait_out_transitions(test: &TestWindow) {
+    wait_for_frames(&test.window, 2);
+    wait_for(TRANSITION_TIME);
+    wait_for_frames(&test.window, 3);
+}
 
 /// How far a painted colour channel may stray from the CSS colour: the
 /// rounding of 8-bit, premultiplied pixels.
@@ -188,8 +197,7 @@ fn glyphs_are_painted_in_the_text_colour_of_each_appearance() {
     let test = TestWindow::open(&fixture.uri());
     for theme in ["light", "dark"] {
         test.activate("theme", Some(theme));
-        wait_for(TRANSITION_TIME);
-        wait_for_frames(&test.window, 2);
+        wait_out_transitions(&test);
         let glyph = refresh_glyph(&test);
         let ink = painted_ink(&glyph);
         assert_same_colour(ink, glyph.color(), theme);
@@ -217,8 +225,7 @@ fn the_sidebar_draws_its_places_in_colour_in_both_appearances() {
     let test = TestWindow::open(&fixture.uri());
     for theme in ["light", "dark"] {
         test.activate("theme", Some(theme));
-        wait_for(TRANSITION_TIME);
-        wait_for_frames(&test.window, 2);
+        wait_out_transitions(&test);
         let home = sidebar_image_named(&test, "ox-home-20-color")
             .unwrap_or_else(|| panic!("{theme}: Home in colour"));
         assert!(!home.has_css_class("tinted"), "{theme}: its own colours");
@@ -242,8 +249,7 @@ fn high_contrast_paints_the_place_glyphs_in_the_text_colour() {
         "Home in colour"
     );
     let _contrast = ContrastGuard::raise();
-    wait_for(TRANSITION_TIME);
-    wait_for_frames(&test.window, 2);
+    wait_out_transitions(&test);
     assert!(
         sidebar_image_named(&test, "ox-home-20-color").is_none(),
         "the colour gives way"

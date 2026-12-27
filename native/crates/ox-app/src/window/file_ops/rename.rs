@@ -381,6 +381,9 @@ impl BrowserWindow {
             })
             .collect();
         self.reload_selecting(selected);
+        if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
+            tab.yields_to_new_selection = true;
+        }
     }
 
     /// Like [`Self::finish_rename`], but selects `next` and starts

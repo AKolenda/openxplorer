@@ -213,10 +213,10 @@ fn a_tab_on_results_keeps_its_selection_and_scroll_position() {
     test.activate("previous-tab", None);
 
     let pane = test.window.folder_pane();
-    wait_until("the results, selected and scrolled as they were", || {
-        test.names().len() == 83
-            && pane.model().selected_uris() == chosen
-            && (pane.scroll_position() - 300.0).abs() < 1.0
+    wait_until("the results", || test.names().len() == 83);
+    wait_until("the selected result", || pane.model().selected_uris() == chosen);
+    wait_until("the results to scroll back", || {
+        (pane.scroll_position() - 300.0).abs() < 1.0
     });
     assert_eq!(test.search_text(), "notes");
 }

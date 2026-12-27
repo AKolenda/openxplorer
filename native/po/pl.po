@@ -348,6 +348,10 @@ msgstr "Uruchom włączoną usługę FileManager1"
 msgid "Use software rendering for a new window"
 msgstr "Użyj renderowania programowego dla nowego okna"
 
+#: crates/ox-app/src/application/state.rs
+msgid "Save File"
+msgstr "Zapisz plik"
+
 #: crates/ox-app/src/archive_view/browser.rs
 msgid "Archive contents"
 msgstr "Zawartość archiwum"
@@ -693,6 +697,10 @@ msgid "Connect using different credentials"
 msgstr "Połącz przy użyciu innych poświadczeń"
 
 #: crates/ox-app/src/dialogs/network_map.rs
+msgid "Display name (optional)"
+msgstr "Nazwa wyświetlana (opcjonalnie)"
+
+#: crates/ox-app/src/dialogs/network_map.rs
 msgid "Drive:"
 msgstr "Dysk:"
 
@@ -717,6 +725,10 @@ msgid "OpenXplorer will ask for your username and password if needed. Remember m
 msgstr "OpenXplorer poprosi o nazwę użytkownika i hasło, jeśli będzie to potrzebne. Opcja Zapamiętaj moje poświadczenia jest domyślnie zaznaczona. W ustawieniach OpenXplorer nie są zapisywane żadne hasła. Etykieta taka jak „Z:” jest tylko etykietą, a nie literą dysku w całym systemie."
 
 #: crates/ox-app/src/dialogs/network_map.rs
+msgid "Port (optional)"
+msgstr "Port (opcjonalnie)"
+
+#: crates/ox-app/src/dialogs/network_map.rs
 msgid "Save in the sidebar · reconnect when opened"
 msgstr "Zapisz na pasku bocznym · połącz ponownie po otwarciu"
 
@@ -731,6 +743,10 @@ msgstr "Określ folder, z którym chcesz się połączyć:"
 #: crates/ox-app/src/dialogs/network_map.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/drive_tab.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/security_tab/advanced.rs crates/ox-app/src/properties/selection_view.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-app/src/window/this_pc_views.rs crates/ox-core/src/grouping.rs
 msgid "Type"
 msgstr "Typ"
+
+#: crates/ox-app/src/dialogs/network_map.rs
+msgid "User name (optional)"
+msgstr "Nazwa użytkownika (opcjonalnie)"
 
 #: crates/ox-app/src/dialogs/network_map.rs
 msgid "What network folder would you like to map?"
@@ -763,6 +779,10 @@ msgstr "WebDAV"
 #: crates/ox-app/src/dialogs/network_protocol.rs
 msgid "Windows share (SMB)"
 msgstr "Udział systemu Windows (SMB)"
+
+#: crates/ox-app/src/dialogs/network_sign_in.rs crates/ox-app/src/window/network_actions.rs
+msgid "Connecting…"
+msgstr "Łączenie…"
 
 #: crates/ox-app/resources/ui/network-sign-in.ui crates/ox-app/src/dialogs/network_sign_in.rs
 msgid "Enter network credentials"
@@ -1298,6 +1318,14 @@ msgstr "Wybierz plik programu lub program uruchamiający aplikacji (.desktop)."
 #: crates/ox-app/src/integration/applications.rs
 msgid "Open the link target first to choose an application."
 msgstr "Najpierw otwórz obiekt docelowy linku, aby wybrać aplikację."
+
+#: crates/ox-app/src/integration/applications.rs
+msgid "Opened the file, but the default application could not be changed."
+msgstr "Plik został otwarty, ale nie udało się zmienić domyślnej aplikacji."
+
+#: crates/ox-app/src/integration/applications.rs
+msgid "Opened the folder. Its default file-manager association was not changed."
+msgstr "Folder został otwarty. Nie zmieniono przypisanego do niego domyślnego menedżera plików."
 
 #: crates/ox-app/src/integration/applications.rs
 msgid "Requires a local mount"
@@ -2526,6 +2554,10 @@ msgid "Confirm the change using the checkbox first."
 msgstr "Najpierw potwierdź zmianę przy użyciu pola wyboru."
 
 #: crates/ox-app/src/properties/location_panel/applying.rs
+msgid "Local folder"
+msgstr "Folder lokalny"
+
+#: crates/ox-app/src/properties/location_panel/applying.rs
 msgid "Location updated. Configuration backed up. Files moved to the new location."
 msgstr "Zaktualizowano lokalizację. Utworzono kopię zapasową konfiguracji. Pliki zostały przeniesione do nowej lokalizacji."
 
@@ -2536,6 +2568,10 @@ msgstr "Zaktualizowano lokalizację. Utworzono kopię zapasową konfiguracji. Ż
 #: crates/ox-app/src/properties/location_panel/applying.rs
 msgid "Location updated. Configuration backed up. Some items stayed in {previous}."
 msgstr "Zaktualizowano lokalizację. Utworzono kopię zapasową konfiguracji. Niektóre elementy pozostały w {previous}."
+
+#: crates/ox-app/src/properties/location_panel/applying.rs
+msgid "Mounted network folder"
+msgstr "Zamontowany folder sieciowy"
 
 #: crates/ox-app/src/properties/location_panel/applying.rs crates/ox-app/src/properties/sharing_panel.rs
 msgid "The change stopped."
@@ -2600,6 +2636,10 @@ msgstr "Zastosuj zmiany do wszystkich podfolderów i ich zawartości"
 #: crates/ox-app/src/properties/permissions_editor.rs
 msgid "Apply permissions"
 msgstr "Zastosuj uprawnienia"
+
+#: crates/ox-app/src/properties/permissions_editor/advanced.rs
+msgid "Exec"
+msgstr "Wykonywanie"
 
 #: crates/ox-app/src/properties/permissions_editor.rs crates/ox-app/src/properties/security_tab/advanced.rs crates/ox-app/src/properties/selection_view.rs
 msgid "Group"
@@ -2672,6 +2712,18 @@ msgstr "Odczyt i wykonanie"
 #: crates/ox-app/src/properties/security_model.rs crates/ox-app/src/properties/security_tab/advanced.rs
 msgid "Special permissions"
 msgstr "Uprawnienia specjalne"
+
+#: crates/ox-app/src/properties/permissions_editor/advanced.rs
+msgid "Set GID"
+msgstr "Ustaw GID"
+
+#: crates/ox-app/src/properties/permissions_editor/advanced.rs
+msgid "Set UID"
+msgstr "Ustaw UID"
+
+#: crates/ox-app/src/properties/permissions_editor/advanced.rs
+msgid "Sticky"
+msgstr "Bit lepkości (sticky)"
 
 #: crates/ox-app/src/properties/security_model.rs
 msgid "Write"
@@ -3016,6 +3068,14 @@ msgstr "Folder kolekcji migawek"
 #: crates/ox-app/src/properties/snapshot_source.rs
 msgid "Snapshot layout"
 msgstr "Układ migawek"
+
+#: crates/ox-app/src/properties/snapshot_source.rs
+msgid "snapshot-id / snapshot / relative path"
+msgstr "Identyfikator migawki / snapshot / ścieżka względna"
+
+#: crates/ox-app/src/properties/snapshot_source.rs
+msgid "snapshot-name / relative path"
+msgstr "Nazwa migawki / ścieżka względna"
 
 #. A date pattern: keep each %-conversion, in your order. %B is a month inside a date,
 #. %OB a month on its own, %b an abbreviated month, %A a weekday; all take their
@@ -3381,6 +3441,10 @@ msgid "Columns"
 msgstr "Kolumny"
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Comfortable"
+msgstr "Wygodne"
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Confirm finished actions with a short message"
 msgstr "Potwierdzaj ukończone akcje krótkim komunikatem"
 
@@ -3409,6 +3473,10 @@ msgid "English: no translation for {language} is installed"
 msgstr "English: nie zainstalowano tłumaczenia na język {language}"
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Extra spacious"
+msgstr "Bardzo duże"
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Fonts"
 msgstr "Czcionki"
 
@@ -3421,8 +3489,16 @@ msgid "Hover and selection in the file list and the navigation pane keep Windows
 msgstr "Wskazywanie i zaznaczenie na liście plików i w okienku nawigacji zachowują kolory systemu Windows niezależnie od koloru akcentu, jak w systemie Windows 11. Wyłączone: kolor akcentu je zabarwia."
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "How much space surrounds items in icon views. Windows keeps Windows 11's compact grid; Comfortable, Spacious and Extra spacious add breathing room and spread columns evenly across the pane."
+msgstr "Określa odstępy między elementami w widokach ikon. Opcja „Windows” zachowuje zwartą siatkę systemu Windows 11. Opcje „Wygodne”, „Duże” i „Bardzo duże” zwiększają odstępy i równomiernie rozkładają kolumny w panelu."
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does."
 msgstr "Sposób oznaczania posortowanej kolumny w widoku Szczegóły. OpenXplorer umieszcza strzałkę po jej tytule i koloruje sortowanie inne niż Nazwa rosnąco; Windows pokazuje tylko małą szarą strzałkę nad tytułem, tak jak Windows 11."
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Icon grid spacing"
+msgstr "Odstępy w siatce ikon"
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Icons from Windows icon files"
@@ -3573,6 +3649,10 @@ msgid "Sidebar and column widths"
 msgstr "Szerokości paska bocznego i kolumn"
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Spacious (classic 2.0)"
+msgstr "Duże (klasyczny układ 2.0)"
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "System"
 msgstr "Systemowy"
 
@@ -3637,6 +3717,10 @@ msgid "Windows"
 msgstr "Windows"
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Windows (default)"
+msgstr "Windows (domyślne)"
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Windows Explorer icons folder"
 msgstr "Folder ikon Eksploratora Windows"
 
@@ -3683,6 +3767,10 @@ msgstr "czcionka krój rodzina pulpit system interfejs noto segoe rozmiar ułatw
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "hide expand arrows chevron expander triangle sidebar navigation pane tree folders windows"
 msgstr "ukryj rozwiń strzałki szewron rozwijanie trójkąt pasek boczny okienko nawigacji drzewo foldery windows"
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "icon grid spacing padding margin density comfortable spacious classic 2.0 room spread wide"
+msgstr "ikony siatka odstępy margines gęstość wygodne duże klasyczny 2.0 przestrzeń szerokość kolumny"
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "it has no contrast-standard, contrast-black or contrast-white folder, so OpenXplorer's own icons are shown"
@@ -3801,8 +3889,28 @@ msgid "{percent}% (default)"
 msgstr "{percent}% (domyślnie)"
 
 #: crates/ox-app/src/settings_page/archives.rs
+msgid "Ask for a password when compressing to ZIP or 7z"
+msgstr "Pytaj o hasło przy tworzeniu archiwów ZIP lub 7z"
+
+#: crates/ox-app/src/settings_page/archives.rs
 msgid "Browse ZIP, TAR, 7z and RAR archives and ISO disc images (.tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, .7z, .rar, .iso) inside OpenXplorer, read-only. RAR needs libarchive-tools (bsdtar) or unar. Off, they open in their default application."
 msgstr "Przeglądaj archiwa ZIP, TAR, 7z i RAR oraz obrazy dysków ISO (.tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, .7z, .rar, .iso) w OpenXplorer, w trybie tylko do odczytu. Archiwa RAR wymagają pakietu libarchive-tools (bsdtar) lub unar. Wyłączone: otwierają się w swojej aplikacji domyślnej."
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "Compress to opens the Create archive dialog"
+msgstr "Otwieraj okno „Utwórz archiwum” po wybraniu „Kompresuj do…”"
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "Compress to opens the dialog at once, where you choose ZIP, 7z or TAR, the compression level and a password. Off, Compress to is Windows 11's submenu: ZIP File, 7z File, TAR File and Additional options."
+msgstr "Polecenie „Kompresuj do…” od razu otwiera okno, w którym można wybrać format ZIP, 7z lub TAR, ustawić poziom kompresji i podać hasło. Po wyłączeniu tej opcji pojawia się podmenu takie jak w Windows 11: „Plik ZIP”, „Plik 7z”, „Plik TAR” i „Dodatkowe opcje”."
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "Compress to › ZIP file and 7z file ask for a password, which can be left empty, and Additional options offers one. The ZIP is encrypted with AES-256 and the 7z with 7-Zip's AES-256, so 7-Zip, WinRAR and other archive managers open them with the same password; the names of the files stay visible. TAR archives can't have a password."
+msgstr "Po wybraniu „Plik ZIP” lub „Plik 7z” z menu „Kompresuj do…” pojawia się pytanie o hasło. Pole można pozostawić puste. Hasło można też podać w oknie „Dodatkowe opcje”. Jeśli podasz hasło, archiwa ZIP są szyfrowane algorytmem AES-256, a archiwa 7z korzystają z implementacji AES-256 programu 7-Zip. Można je otworzyć za pomocą tego samego hasła w programach 7-Zip, WinRAR i innych menedżerach archiwów. Nazwy plików pozostają widoczne. Archiwów TAR nie można zabezpieczyć hasłem."
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "Creating archives"
+msgstr "Tworzenie archiwów"
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Double-clicking a ZIP"
@@ -3829,8 +3937,16 @@ msgid "Opening archives"
 msgstr "Otwieranie archiwów"
 
 #: crates/ox-app/src/settings_page/archives.rs
+msgid "compress to zip 7z tar archive dialog submenu menu create additional options"
+msgstr "kompresuj spakuj zip 7z tar archiwum okno podmenu menu utwórz dodatkowe opcje"
+
+#: crates/ox-app/src/settings_page/archives.rs
 msgid "open zip files zip open folder window pop-up compressed explorer browse double click"
 msgstr "otwórz pliki zip zip otwórz folder okno wyskakujące skompresowany eksplorator przeglądaj dwukrotne kliknięcie"
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "password protect encrypt aes zip 7z 7-zip compress archive secure lock"
+msgstr "hasło zabezpiecz ochrona szyfrowanie aes zip 7z 7-zip kompresja archiwum blokada"
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "zip tar gz 7z 7-zip rar iso disc image archive compressed browse extract"
@@ -4345,6 +4461,10 @@ msgid ".zip files, which look like folders unless you choose another icon."
 msgstr "Pliki .zip, które wyglądają jak foldery, chyba że wybierzesz inną ikonę."
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid "A folder's icon chosen in its Properties is also saved in a hidden .directory file in the folder, as KDE's Dolphin does, so the icon stays with the folder and Dolphin shows it too. A folder whose .directory names an icon shows that icon; one chosen in OpenXplorer comes first. Windows keeps folder icons its own way, so this is off in Pure Windows mode."
+msgstr "Ikona folderu wybrana we właściwościach jest również zapisywana w ukrytym pliku .directory w tym folderze, tak jak w programie Dolphin środowiska KDE. Dzięki temu ikona pozostaje przy folderze i jest widoczna także w Dolphinie. Jeśli plik .directory wskazuje ikonę, folder ją wyświetla. Pierwszeństwo ma ikona wybrana w OpenXplorer. System Windows przechowuje ikony folderów inaczej, więc w trybie czystego Windows ta opcja jest wyłączona."
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid "A picture of yours"
 msgstr "Własny obraz"
 
@@ -4403,6 +4523,10 @@ msgstr "Nadaj plikom, których nazwy kończą się w określony sposób, na przy
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid "Icons"
 msgstr "Ikony"
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Keep custom folder icons in the folder"
+msgstr "Zapisuj niestandardowe ikony folderów w folderach"
 
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid "Music icon"
@@ -4500,6 +4624,10 @@ msgstr "ikony plików ikona wideo film filmy mp4 mkv rodzaj typ zmień"
 msgid "file icons icon zip archive archives compressed folder zipped kind type change vision accessibility tell apart"
 msgstr "ikony plików ikona zip archiwum archiwa skompresowany folder spakowany rodzaj typ zmień wzrok ułatwienia dostępu rozróżnianie"
 
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "folder icon custom directory .directory dolphin kde desktop entry keep in folder portable"
+msgstr "folder ikona niestandardowa katalog .directory dolphin kde wpis pulpitu zapisuj w folderze przenośna"
+
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "\"…\" offers Organize folder… in local folders: rules move or copy files by name, size, age or kind, after a preview, and one Undo puts them back. Windows has no organizer. Nothing ever moves on its own."
 msgstr "Menu \"…\" oferuje polecenie Uporządkuj folder… w folderach lokalnych: reguły przenoszą lub kopiują pliki według nazwy, rozmiaru, wieku lub rodzaju po wyświetleniu podglądu, a jedno Cofnij przywraca je z powrotem. Windows nie ma organizatora. Nic nigdy nie jest przenoszone samoczynnie."
@@ -4527,6 +4655,10 @@ msgstr "50 MB/s"
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "A frame of each video, made by the desktop's thumbnailer."
 msgstr "Klatka każdego pliku wideo utworzona przez generator miniatur pulpitu."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Add “ - Shortcut” to new shortcuts"
+msgstr "Dodawaj „ — skrót” do nazw nowych skrótów"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Allow Linux file name characters when renaming"
@@ -4586,8 +4718,16 @@ msgid "Details pane options menu"
 msgstr "Menu opcji okienka szczegółów"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Do nothing (default)"
+msgstr "Nic nie rób (domyślnie)"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Documents and other files"
 msgstr "Dokumenty i inne pliki"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Double-click on empty space"
+msgstr "Dwukrotne kliknięcie pustego miejsca"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Each folder keeps its own layout, sorting and grouping; off, every folder shares one. Also in Folder Options."
@@ -4625,9 +4765,17 @@ msgstr "Widoki folderów"
 msgid "Full (read back and check contents)"
 msgstr "Pełne (odczytaj ponownie i sprawdź zawartość)"
 
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Go up one folder"
+msgstr "Przejdź do folderu nadrzędnego"
+
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Hide extensions for known file types"
 msgstr "Ukryj rozszerzenia znanych typów plików"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "How Calculate folder size counts a folder, and what it leaves out."
+msgstr "Jak polecenie „Oblicz rozmiar folderu” liczy rozmiar i co pomija."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "How sizes are counted"
@@ -4714,6 +4862,10 @@ msgid "Power tools"
 msgstr "Narzędzia zaawansowane"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Preload folders on hover"
+msgstr "Wczytuj foldery z wyprzedzeniem po wskazaniu"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Press Space to quick-preview files"
 msgstr "Naciśnij spację, aby szybko wyświetlić podgląd plików"
 
@@ -4750,12 +4902,24 @@ msgid "Right-click a folder → Calculate folder size. Results last for this ses
 msgstr "Kliknij folder prawym przyciskiem myszy → Oblicz rozmiar folderu. Wyniki są pamiętane do końca tej sesji. Ta strona wyjaśnia logiczne bajty plików, miejsce na dysku, co pomija skanowanie i jakie ma ograniczenia."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Right-click a folder → Calculate folder size. Scans run on demand, outside the browsing worker pool. Size is the logical file bytes; Size on disk is the space the files take, which on ZFS is the compressed space. Neither is snapshot usage. Results are kept only for this window session. Recalculate to pick up later changes."
+msgstr "Kliknij folder prawym przyciskiem myszy i wybierz „Oblicz rozmiar folderu”. Skanowanie uruchamia się na żądanie, niezależnie od zadań przeglądania. „Rozmiar” to logiczny rozmiar plików w bajtach. „Rozmiar na dysku” to zajęte miejsce, w ZFS po kompresji. Żadna z tych wartości nie uwzględnia miejsca zajętego przez migawki. Wyniki są przechowywane tylko do zamknięcia okna. Przelicz rozmiar, aby uwzględnić późniejsze zmiany."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Right-click the details pane to choose its fields, make it describe the item under the pointer, condense dates or play audio and video by themselves. Off, the pane has no menu and shows everything, as in Windows."
 msgstr "Kliknij okienko szczegółów prawym przyciskiem myszy, aby wybrać jego pola, sprawić, by opisywało element pod wskaźnikiem, skracać daty lub samodzielnie odtwarzać dźwięk i wideo. Wyłączone: okienko nie ma menu i pokazuje wszystko, tak jak w Windows."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Rows in the file list and the navigation pane stand closer, so more items fit."
 msgstr "Wiersze na liście plików i w okienku nawigacji są bliżej siebie, więc mieści się więcej elementów."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Scans include hidden files, but skip links, nested filesystem mounts and snapshot collections. Each folder is limited to 1 million entries or 5 minutes between I/O calls. Inaccessible or excluded entries produce a partial total. Cancel stops the active scan and any queued folders."
+msgstr "Skanowanie uwzględnia ukryte pliki, ale pomija dowiązania, zagnieżdżone punkty montowania i kolekcje migawek. Limit dla jednego folderu to milion wpisów lub 5 minut; czas jest sprawdzany pomiędzy operacjami wejścia/wyjścia. Jeśli część wpisów jest niedostępna lub wykluczona, wynik będzie częściowy. „Anuluj” zatrzymuje bieżące skanowanie i usuwa foldery z kolejki."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Shortcuts made by dragging, Create shortcut or Send to are named “Report - Shortcut”, as in Windows. Off: they keep the item's own name and add (2) only when that name is taken."
+msgstr "Skróty tworzone przez przeciąganie lub polecenia „Utwórz skrót” i „Wyślij do” otrzymują nazwę taką jak „Raport — skrót”, podobnie jak w Windows. Po wyłączeniu tej opcji skróty zachowują nazwę elementu, a „(2)” jest dodawane tylko wtedy, gdy nazwa jest już zajęta."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show Analyze disk usage in menus"
@@ -4794,8 +4958,20 @@ msgid "Skip very large files"
 msgstr "Pomijaj bardzo duże pliki"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Sort folder shortcuts with folders"
+msgstr "Sortuj skróty do folderów razem z folderami"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Space or Esc closes it, the arrow keys go to the next item. Off: Space only selects, as in Windows."
 msgstr "Spacja pokazuje element z fokusem nad oknem: obrazy, filmy, tekst, kod, tabele, czcionki, pliki PDF i archiwa. Spacja lub Esc go zamyka, a klawisze strzałek przechodzą do następnego elementu. Wyłączone: spacja tylko zaznacza, tak jak w Windows."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Start listing a folder when the pointer rests on it so it opens faster. Includes folders on connected SMB shares when network thumbnails are on."
+msgstr "Rozpocznij odczyt zawartości folderu po zatrzymaniu na nim wskaźnika, aby folder otwierał się szybciej. Po włączeniu miniatur sieciowych dotyczy to również folderów w podłączonych udziałach SMB."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Symbolic links to folders appear above files with regular folders when Folders first is on. Off: they sort among files, as in Windows 11."
+msgstr "Gdy włączono „Najpierw foldery”, ta opcja pozwala sortować dowiązania symboliczne do folderów razem ze zwykłymi folderami. Po wyłączeniu sortowania skrótów dowiązania trafiają między pliki, tak jak w Windows 11."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The Size column says how many items a folder on this computer holds."
@@ -4812,6 +4988,10 @@ msgstr "Bez ograniczeń (domyślnie)"
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Verify copied files"
 msgstr "Weryfikuj skopiowane pliki"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "What a double-click on the empty space of a folder or search results does: go up one folder, as Up (Alt+Up) does, or select all, as Ctrl+A does. Windows does nothing."
+msgstr "Określa działanie po dwukrotnym kliknięciu pustego miejsca w folderze lub w wynikach wyszukiwania. Możesz przejść do folderu nadrzędnego jak przyciskiem „W górę” (Alt+↑) albo zaznaczyć wszystko jak skrótem Ctrl+A. W systemie Windows takie kliknięcie nie wywołuje żadnej akcji."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "When replacing a file, move the old one to the Recycle Bin"
@@ -4870,6 +5050,10 @@ msgid "disk usage analyzer analyse space treemap biggest largest files folders d
 msgstr "analizator użycia dysku analiza miejsce mapa drzewa treemap największe pliki foldery du baobab filelight"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "double-click double click empty space blank area background go up parent folder select all mouse windows"
+msgstr "dwuklik dwukrotne kliknięcie puste miejsce tło obszar w górę folder nadrzędny zaznacz wszystko mysz windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "expandable folders tree expand collapse arrow chevron details subfolders nested"
 msgstr "rozwijane foldery drzewo rozwiń zwiń strzałka szewron szczegóły podfoldery zagnieżdżone"
 
@@ -4880,6 +5064,10 @@ msgstr "opcje folderów opcje eksploratora plików opcje folderów i wyszukiwani
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "git repository branch status modified untracked staged ignored conflict commit version control developer column"
 msgstr "git repozytorium gałąź stan zmodyfikowany nieśledzony przygotowany zignorowany konflikt commit zatwierdzenie kontrola wersji programista kolumna"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "hover preload folders navigation speed network smb"
+msgstr "wskazanie najechanie wstępne wczytywanie folderów nawigacja szybkość sieć smb"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "lock emblem overlay read-only readonly permissions write protected icon badge windows"
@@ -4930,6 +5118,10 @@ msgid "replace overwrite file conflict copy move paste drag restore recycle bin 
 msgstr "zamień zastąp nadpisz plik konflikt kopiuj przenieś wklej przeciągnij przywróć kosz cofnij stary zastąpiony zachowaj windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "shortcut suffix symbolic link symlink drag alt drop send to desktop create shortcut name naming windows"
+msgstr "skrót końcówka sufiks dowiązanie symboliczne symlink przeciągnij alt upuść wyślij do pulpit utwórz skrót nazwa nazewnictwo windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "show file name extensions file extensions suffix type known types folder options"
 msgstr "pokaż rozszerzenia nazw plików rozszerzenia plików sufiks typ znane typy opcje folderów"
 
@@ -4944,6 +5136,10 @@ msgstr "pokaż podglądy w folderach sieciowych miniatury zdalne sieć smb nas s
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "skip previews of large files thumbnails size limit big files"
 msgstr "pomiń podglądy dużych plików miniatury limit rozmiaru duże pliki"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "sort folder shortcuts symbolic links symlinks folders first above files order windows"
+msgstr "sortowanie skróty do folderów dowiązania symboliczne symlink najpierw foldery pliki kolejność windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "thumbnails thumbnail image photo preview icons cache"
@@ -5026,6 +5222,10 @@ msgid "Keep Properties windows a fixed size (like Windows)"
 msgstr "Stały rozmiar okien Właściwości (jak w Windows)"
 
 #: crates/ox-app/src/settings_page/general.rs
+msgid "Middle-click the new tab button to duplicate the current tab"
+msgstr "Kliknij przycisk nowej karty środkowym przyciskiem myszy, aby duplikować bieżącą kartę"
+
+#: crates/ox-app/src/settings_page/general.rs
 msgid "Move tabs between windows"
 msgstr "Przenoszenie kart między oknami"
 
@@ -5086,6 +5286,10 @@ msgid "Opens another window (Ctrl+N)."
 msgstr "Otwiera kolejne okno (Ctrl+N)."
 
 #: crates/ox-app/src/settings_page/general.rs
+msgid "Return to the previous folder when disconnecting a mount"
+msgstr "Wróć do poprzedniego folderu po odłączeniu woluminu"
+
+#: crates/ox-app/src/settings_page/general.rs
 msgid "Right-click a tab and choose Tab sessions to save the window's tabs under a name and open them again later. Shown while \"Show more items in the tab menu\" is on. Off: as in Windows, tabs cannot be saved as sessions."
 msgstr "Kliknij kartę prawym przyciskiem myszy i wybierz Sesje kart, aby zapisać karty okna pod nazwą i otworzyć je ponownie później. Widoczne, gdy włączona jest opcja „Pokazuj więcej elementów w menu karty”. Wyłączone: tak jak w Windows, karty nie mogą być zapisywane jako sesje."
 
@@ -5106,12 +5310,20 @@ msgid "Tab key switches between split panes"
 msgstr "Klawisz Tab przełącza między okienkami widoku podzielonego"
 
 #: crates/ox-app/src/settings_page/general.rs
+msgid "The copy opens next to the current tab with the same folder and history."
+msgstr "Kopia otwiera się obok bieżącej karty i zachowuje jej folder oraz historię."
+
+#: crates/ox-app/src/settings_page/general.rs
 msgid "Type addresses instead of breadcrumbs in new windows"
 msgstr "Wpisuj adresy zamiast ścieżki nawigacyjnej w nowych oknach"
 
 #: crates/ox-app/src/settings_page/general.rs
 msgid "View > Split view shows two folders side by side in one tab. Off: as in Windows, tabs show one folder, new windows open with one, and each split tab becomes two tabs."
 msgstr "Widok > Widok podzielony pokazuje dwa foldery obok siebie na jednej karcie. Wyłączone: tak jak w Windows, karty pokazują jeden folder, nowe okna otwierają się z jednym, a każda podzielona karta staje się dwiema kartami."
+
+#: crates/ox-app/src/settings_page/general.rs
+msgid "When a mount is disconnected or ejected, tabs on it return to the folder shown before entering it, or to the startup folder if the tab opened there, instead of opening Network."
+msgstr "Po odłączeniu lub wysunięciu woluminu otwarte na nim karty wracają do folderu wyświetlanego wcześniej. Karta otwarta od razu na tym woluminie wraca do folderu startowego. Zamiast otwierać widok „Sieć”, program korzysta z tych lokalizacji."
 
 #: crates/ox-app/src/settings_page/general.rs
 msgid "Where a folder opened in a new tab goes. Ctrl+T always adds a tab at the end."
@@ -5144,6 +5356,10 @@ msgstr "przeciągnij upuść kopiuj przenieś łącze link skrót alt ctrl shift
 #: crates/ox-app/src/settings_page/general.rs
 msgid "make the address bar editable in new windows breadcrumbs location bar type text"
 msgstr "edytowalny pasek adresu w nowych oknach ścieżka nawigacyjna pasek lokalizacji wpisz tekst"
+
+#: crates/ox-app/src/settings_page/general.rs
+msgid "middle click tab duplicate copy mouse"
+msgstr "środkowy przycisk myszy kliknięcie karta duplikuj powiel kopiuj"
 
 #: crates/ox-app/src/settings_page/general.rs
 msgid "open folders from other apps in a new window xdg-open command line external new tab window"
@@ -5188,6 +5404,10 @@ msgstr "sesje kart zapisz karty nazwane grupy kart obszar roboczy zestaw kart za
 #: crates/ox-app/src/settings_page/general.rs
 msgid "taskbar panel list switch focus quit"
 msgstr "pasek zadań panel lista przełącz fokus zakończ"
+
+#: crates/ox-app/src/settings_page/general.rs
+msgid "unmount disconnect eject mount drive previous folder history back startup network"
+msgstr "odmontuj odłącz rozłącz wysuń zamontuj dysk punkt montowania poprzedni folder historia wstecz folder startowy sieć"
 
 #: crates/ox-app/src/settings_page/indexed_folders.rs
 msgid "A path relative to the folder you came from, or a share such as \\\\nas\\share."
@@ -5329,6 +5549,10 @@ msgstr "Indeksuj zaznaczone"
 #: crates/ox-app/src/settings_page/indexed_folders/suggestions.rs
 msgid "Index {label}"
 msgstr "Indeksuj {label}"
+
+#: crates/ox-app/src/settings_page/indexed_folders/suggestions.rs
+msgid "Suggested because"
+msgstr "Powód sugestii"
 
 #: crates/ox-app/src/settings_page/indexed_folders/suggestions.rs
 msgid "{count} selected"
@@ -5559,6 +5783,10 @@ msgid "Adds New folder with selection (Ctrl+Alt+N), as in GNOME Files, to the cl
 msgstr "Dodaje polecenie Nowy folder z zaznaczeniem (Ctrl+Alt+N), jak w GNOME Files, do klasycznego menu kontekstowego oraz polecenie Dodaj akcję…, jak w Thunarze, do okna dialogowego Akcje usług. Wyłączone: żadne z nich nie jest oferowane, tak jak w Windows 11."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Adds Open with to a folder's Windows 11 right-click menu and New folder with selection (Ctrl+Alt+N) to the classic one, as in GNOME Files, and Add action…, as in Thunar, to the Service actions dialog. Off, they are left out, as in Windows 11."
+msgstr "Dodaje polecenie „Otwórz za pomocą” do menu kontekstowego folderu w stylu Windows 11, a „Nowy folder z zaznaczeniem” (Ctrl+Alt+N) do menu klasycznego, jak w Plikach GNOME. Dodaje także przycisk „Dodaj akcję…” do okna „Akcje usług”, jak w Thunarze. Po wyłączeniu tej opcji polecenia te są ukryte, tak jak w systemie Windows 11."
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Adds Select items matching…, which selects the items whose names match a pattern, to the command bar's … menu. Off, the … menu looks like Windows 11's."
 msgstr "Dodaje do menu … paska poleceń polecenie Zaznacz elementy pasujące do…, które zaznacza elementy, których nazwy pasują do wzorca. Wyłączone: menu … wygląda jak w Windows 11."
 
@@ -5735,6 +5963,10 @@ msgid "new folder with selection ctrl alt n nautilus gnome files thunar custom a
 msgstr "nowy folder z zaznaczeniem ctrl alt n nautilus gnome files pliki thunar akcje niestandardowe dodaj akcję akcje usług dodatkowe więcej poleceń linux"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "new folder with selection ctrl alt n nautilus gnome files thunar custom actions add action service actions extra more commands linux open with folder application app"
+msgstr "nowy folder z zaznaczeniem ctrl alt n nautilus gnome pliki thunar niestandardowe akcje dodaj akcję usługi dodatkowe więcej poleceń linux otwórz za pomocą folder aplikacja program"
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "select items matching pattern wildcard more options menu command bar windows"
 msgstr "zaznacz elementy pasujące wzorzec symbol wieloznaczny menu więcej opcji pasek poleceń windows"
 
@@ -5842,6 +6074,10 @@ msgstr[1] "{count} pasujące ustawienia"
 msgstr[2] "{count} pasujących ustawień"
 
 #: crates/ox-app/src/settings_page/startup.rs
+msgid "After you close the last window, OpenXplorer stays in memory for 30 minutes so the next window opens faster. Off, it closes with its last window."
+msgstr "Po zamknięciu ostatniego okna OpenXplorer pozostaje w pamięci przez 30 minut, dzięki czemu następne okno otwiera się szybciej. Po wyłączeniu tej opcji program kończy działanie wraz z zamknięciem ostatniego okna."
+
+#: crates/ox-app/src/settings_page/startup.rs
 msgid "Ask to make OpenXplorer the default file explorer"
 msgstr "Pytaj o ustawienie OpenXplorer jako domyślnego eksploratora plików"
 
@@ -5852,6 +6088,10 @@ msgstr "Strona główna"
 #: crates/ox-app/src/settings_page/startup.rs
 msgid "Home shows your Quick access folders, the files you opened lately and your favorite files, as in Windows 11, instead of the home folder's contents. Off by default."
 msgstr "Strona główna pokazuje foldery Szybkiego dostępu, ostatnio otwierane pliki i ulubione pliki, tak jak w Windows 11, zamiast zawartości folderu domowego. Domyślnie wyłączone."
+
+#: crates/ox-app/src/settings_page/startup.rs
+msgid "Keep OpenXplorer ready"
+msgstr "Pozostaw OpenXplorer w pamięci"
 
 #: crates/ox-app/src/settings_page/startup.rs
 msgid "Open OpenXplorer to"
@@ -5896,6 +6136,10 @@ msgstr "Gdy Twoje foldery otwiera inna aplikacja, OpenXplorer pyta raz przy uruc
 #: crates/ox-app/src/settings_page/startup.rs
 msgid "default file explorer file manager prompt ask make default first run start remind me later don't ask again"
 msgstr "domyślny eksplorator plików menedżer plików monit pytaj ustaw jako domyślny pierwsze uruchomienie start przypomnij mi później nie pytaj ponownie"
+
+#: crates/ox-app/src/settings_page/startup.rs
+msgid "fast start faster startup quick launch background preload memory ram resident running close last window quit speed performance"
+msgstr "szybki start uruchamianie szybkie otwieranie tło wstępne ładowanie pamięć ram działanie zamknij ostatnie okno zakończ szybkość wydajność"
 
 #: crates/ox-app/src/settings_page/startup.rs
 msgid "home page quick access recent files favorites favourites pinned folders windows 11 start page landing"
@@ -6005,6 +6249,14 @@ msgid "Finish file operations before installing the update."
 msgstr "Przed zainstalowaniem aktualizacji zakończ operacje na plikach."
 
 #: crates/ox-app/src/update/launch_guard.rs
+msgid "Not now"
+msgstr "Nie teraz"
+
+#: crates/ox-app/src/update/launch_guard.rs
+msgid "Restart OpenXplorer"
+msgstr "Uruchom ponownie OpenXplorer"
+
+#: crates/ox-app/src/update/launch_guard.rs
 msgid "Restart OpenXplorer to finish updating"
 msgstr "Uruchom ponownie OpenXplorer, aby zakończyć aktualizację"
 
@@ -6016,9 +6268,21 @@ msgstr "Uruchamiaj OpenXplorer jako zwykły użytkownik pulpitu, a nie przez sud
 msgid "The installed version is {running_version}; the existing background process is {running}. A restart closes existing windows. File operations must finish first; they will not be force-stopped."
 msgstr "Zainstalowana wersja to {running_version}; istniejący proces w tle to {running}. Ponowne uruchomienie zamyka istniejące okna. Operacje na plikach muszą się najpierw zakończyć; nie zostaną przerwane siłą."
 
+#: crates/ox-app/src/update/launch_guard.rs
+msgid "an older release"
+msgstr "starsze wydanie"
+
 #: crates/ox-app/src/update/report.rs
 msgid "OpenXplorer {running_version}\nGTK {value2}.{value3}.{value4}\nGIO/GVfs: {name}\nBuild: {build}"
 msgstr "OpenXplorer {running_version}\nGTK {value2}.{value3}.{value4}\nGIO/GVfs: {name}\nKompilacja: {build}"
+
+#: crates/ox-app/src/update/state.rs
+msgid " Check again to retry."
+msgstr " Sprawdź ponownie, aby ponowić próbę."
+
+#: crates/ox-app/src/update/state.rs
+msgid " Some application files changed. Restart OpenXplorer before continuing."
+msgstr " Zmieniły się niektóre pliki aplikacji. Uruchom ponownie OpenXplorer przed kontynuowaniem."
 
 #: crates/ox-app/src/update/state.rs
 msgid "An update is available."
@@ -6209,8 +6473,16 @@ msgid "Go to {label}"
 msgstr "Przejdź do: {label}"
 
 #: crates/ox-app/src/window/address_bar.rs
+msgid "Keep address editable"
+msgstr "Pozostaw adres w trybie edycji"
+
+#: crates/ox-app/src/window/address_bar.rs
 msgid "Show earlier folders"
 msgstr "Pokaż wcześniejsze foldery"
+
+#: crates/ox-app/src/window/address_bar.rs
+msgid "Show full path"
+msgstr "Pokaż pełną ścieżkę"
 
 #: crates/ox-app/src/window/address_bar.rs
 msgid "Show locations"
@@ -6315,6 +6587,15 @@ msgid "Updating the archive…"
 msgstr "Aktualizowanie archiwum…"
 
 #: crates/ox-app/src/window/archive_password.rs
+msgid "Confirm password:"
+msgstr "Potwierdź hasło:"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/archive_password.rs
+msgid "Enter a password for “{name}”, or leave it empty to create the archive without one."
+msgstr "Wpisz hasło do archiwum „{name}” lub pozostaw pole puste, aby utworzyć archiwum bez hasła."
+
+#: crates/ox-app/src/window/archive_password.rs
 msgid "Password needed"
 msgstr "Wymagane hasło"
 
@@ -6322,9 +6603,17 @@ msgstr "Wymagane hasło"
 msgid "Password:"
 msgstr "Hasło:"
 
+#: crates/ox-app/src/window/archive_password.rs
+msgid "Protect with a password"
+msgstr "Zabezpiecz hasłem"
+
 #: crates/ox-app/src/window/archive_password.rs crates/ox-core/src/archive/error.rs
 msgid "The password is incorrect. Try again."
 msgstr "Hasło jest nieprawidłowe. Spróbuj ponownie."
+
+#: crates/ox-app/src/window/archive_password.rs
+msgid "The passwords don't match. Type the same password twice."
+msgstr "Hasła są różne. Wpisz dwukrotnie to samo hasło."
 
 #: crates/ox-app/src/window/archive_password.rs
 msgid "“{name}” is password protected. Enter the password below."
@@ -6820,6 +7109,10 @@ msgid "Files will be added to this archive:"
 msgstr "Pliki zostaną dodane do tego archiwum:"
 
 #: crates/ox-app/src/window/compress_dialog.rs
+msgid "Password (optional):"
+msgstr "Hasło (opcjonalne):"
+
+#: crates/ox-app/src/window/compress_dialog.rs
 msgid "Retain hard links"
 msgstr "Zachowaj twarde łącza"
 
@@ -6976,6 +7269,14 @@ msgstr "Otwórz folder nadrzędny w terminalu"
 #: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs
 msgid "Open file location"
 msgstr "Otwórz lokalizację pliku"
+
+#: crates/ox-app/src/window/context_menu/entries.rs
+msgid "Open file location in new tab"
+msgstr "Otwórz lokalizację pliku w nowej karcie"
+
+#: crates/ox-app/src/window/context_menu/entries.rs
+msgid "Open file location in new window"
+msgstr "Otwórz lokalizację pliku w nowym oknie"
 
 #: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/sidebar/menu.rs
 msgid "Open folder with…"
@@ -7572,6 +7873,14 @@ msgstr "Zaznacz jeden folder, do którego chcesz wkleić."
 #: crates/ox-app/src/window/file_ops/availability.rs
 msgid "The Recycle Bin is empty."
 msgstr "Kosz jest pusty."
+
+#: crates/ox-app/src/window/archive_actions.rs
+msgid "Select one ZIP archive."
+msgstr "Wybierz jedno archiwum ZIP."
+
+#: crates/ox-app/src/window/archive_actions.rs
+msgid "Select the items to compress."
+msgstr "Zaznacz elementy do spakowania."
 
 #: crates/ox-app/src/window/file_ops/availability.rs crates/ox-app/src/window/file_ops/transfer.rs crates/ox-app/src/window/send_to.rs
 msgid "This folder is read-only."
@@ -8976,6 +9285,10 @@ msgid "More folders in {name}…"
 msgstr "Więcej folderów w {name}…"
 
 #: crates/ox-app/src/window/picker.rs
+msgid "Choose a folder on this computer or a connected drive."
+msgstr "Wybierz folder na tym komputerze lub na podłączonym dysku."
+
+#: crates/ox-app/src/window/picker.rs
 msgid "Choose one file."
 msgstr "Wybierz jeden plik."
 
@@ -8986,6 +9299,22 @@ msgstr "Potwierdzanie zapisu"
 #: crates/ox-app/src/window/picker.rs
 msgid "Confirm Save As"
 msgstr "Potwierdzanie operacji Zapisz jako"
+
+#: crates/ox-app/src/window/picker.rs
+msgid "File _name:"
+msgstr "_Nazwa pliku:"
+
+#: crates/ox-app/src/window/picker.rs
+msgid "File _type:"
+msgstr "_Typ pliku:"
+
+#: crates/ox-app/src/window/picker.rs
+msgid "File type"
+msgstr "Typ pliku"
+
+#: crates/ox-app/src/window/picker.rs
+msgid "Save as _type:"
+msgstr "Zapisz jako _typ:"
 
 #: crates/ox-app/src/window/picker.rs
 msgid "The folder “{folder}” does not exist."
@@ -9287,6 +9616,11 @@ msgstr "Polecenie"
 #: crates/ox-app/src/window/service_actions.rs
 msgid "Configure service actions…"
 msgstr "Konfiguruj akcje usług…"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/service_actions.rs
+msgid "Could not save service actions: {error}"
+msgstr "Nie udało się zapisać akcji usług: {error}"
 
 #: crates/ox-app/src/window/service_actions.rs
 msgid "Enable only actions you trust. Enabled programs run with your permissions when chosen from an item’s menu. Edited definitions must be enabled again."
@@ -9830,6 +10164,10 @@ msgid_plural "{count} items selected"
 msgstr[0] "Zaznaczono {count} element"
 msgstr[1] "Zaznaczono {count} elementy"
 msgstr[2] "Zaznaczono {count} elementów"
+
+#: crates/ox-app/src/window/stop_listing.rs
+msgid "Stop"
+msgstr "Zatrzymaj"
 
 #: crates/ox-app/src/window/stop_listing.rs
 msgid "Stopped. Some items may be missing; press F5 to list the folder again."
@@ -10463,6 +10801,16 @@ msgstr "Usuwanie jako administrator nie zostało uruchomione ({status}). Środow
 msgid "The administrator deletion helper could not be started with pkexec. {reason}"
 msgstr "Nie można uruchomić pomocnika usuwania jako administrator za pomocą pkexec. {reason}"
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/admin_delete/elevation.rs
+msgid "The administrator deletion helper was lost: {reason}"
+msgstr "Utracono połączenie z programem pomocniczym do usuwania z uprawnieniami administratora: {reason}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/admin_delete/elevation.rs
+msgid "The running program has no path: {reason}"
+msgstr "Nie udało się ustalić ścieżki uruchomionego programu: {reason}"
+
 #: crates/ox-core/src/admin_delete/elevation.rs
 msgid "This build has no administrator deletion helper, so a whole folder cannot be deleted under admin://. Delete the items inside it one at a time, or install the distribution package of OpenXplorer."
 msgstr "Ta kompilacja nie zawiera pomocnika usuwania jako administrator, więc nie można usunąć całego folderu w lokalizacji admin://. Usuń elementy znajdujące się w nim pojedynczo lub zainstaluj pakiet OpenXplorer z dystrybucji."
@@ -10532,6 +10880,11 @@ msgstr "Skompresowano {name}"
 #: crates/ox-core/src/archive/create.rs
 msgid "Compressing {name} ({number}/{count})"
 msgstr "Kompresowanie {name} ({number}/{count})"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/archive/create.rs crates/ox-core/src/archive/edit.rs crates/ox-core/src/archive/extract/staging.rs
+msgid "Could not reserve a private staging name. {error}"
+msgstr "Nie udało się zarezerwować nazwy dla prywatnego obszaru roboczego. {error}"
 
 #: crates/ox-core/src/archive/create.rs crates/ox-core/src/archive/edit.rs
 msgid "Preparing {name}…"
@@ -10608,6 +10961,10 @@ msgstr "OpenXplorer nie może skompresować więcej niż 1 000 000 elementów an
 #: crates/ox-core/src/archive/error.rs
 msgid "Select files or folders to compress."
 msgstr "Zaznacz pliki lub foldery do skompresowania."
+
+#: crates/ox-core/src/archive/error.rs
+msgid "TAR archives can't be password protected. Choose ZIP or 7z instead."
+msgstr "Archiwów TAR nie można zabezpieczyć hasłem. Wybierz format ZIP lub 7z."
 
 #: crates/ox-core/src/archive/error.rs
 msgid "The archive contains a path unsafe for local/SMB extraction. Nothing was extracted."
@@ -10813,6 +11170,10 @@ msgstr[0] "Wyodrębnianie {name} · plik {number} z {count}"
 msgstr[1] "Wyodrębnianie {name} · plik {number} z {count}"
 msgstr[2] "Wyodrębnianie {name} · plik {number} z {count}"
 
+#: crates/ox-core/src/archive/preview.rs
+msgid "Opened a read-only temporary copy. Changes are NOT saved back into the ZIP."
+msgstr "Otwarto tymczasową kopię tylko do odczytu. Zmiany NIE zostaną zapisane w archiwum ZIP."
+
 #: crates/ox-core/src/archive/zip/error.rs
 msgid "A file name in this ZIP is marked as UTF-8 but is not valid UTF-8."
 msgstr "Nazwa pliku w tym archiwum ZIP jest oznaczona jako UTF-8, ale nie jest prawidłowym tekstem UTF-8."
@@ -10928,6 +11289,11 @@ msgstr "pliki ZIP rozłożone na wiele dysków nie są obsługiwane"
 #: crates/ox-core/src/checksums.rs
 msgid "Checksums can only be calculated for ordinary files, not for pipes, devices or sockets."
 msgstr "Sumy kontrolne można obliczać tylko dla zwykłych plików, a nie dla potoków, urządzeń ani gniazd."
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/checksums.rs
+msgid "{kind} is not available."
+msgstr "{kind} — niedostępne."
 
 #: crates/ox-core/src/clipboard.rs
 msgid "This file selection is too large to copy or cut."
@@ -11413,6 +11779,10 @@ msgstr "Nie można zamknąć listy zawartości folderu."
 msgid "{name} could not be read. Check that its folder can be opened."
 msgstr "Nie można odczytać {name}. Sprawdź, czy można otworzyć jego folder."
 
+#: crates/ox-core/src/gio_node/removal.rs
+msgid "Trash is not supported at this location. The original item was not permanently deleted. Delete it permanently instead, or use the server’s recycle-bin policy."
+msgstr "W tej lokalizacji Kosz nie jest obsługiwany. Oryginał nie został trwale usunięty. Usuń go trwale albo skorzystaj z Kosza serwera, jeśli jest dostępny."
+
 #: crates/ox-core/src/gio_node/streams.rs crates/ox-core/src/transfer/node.rs
 msgid "The file ended before the place to continue from."
 msgstr "Plik kończy się przed miejscem, od którego miano kontynuować."
@@ -11577,6 +11947,10 @@ msgstr "Użyj trwałego, dedykowanego katalogu pobierania."
 msgid "Use an absolute download directory."
 msgstr "Użyj bezwzględnej ścieżki katalogu pobierania."
 
+#: crates/ox-core/src/integration/default_apps.rs
+msgid "Restored recorded handlers. Types with no previous handler must be changed in desktop settings."
+msgstr "Przywrócono zapisane skojarzenia. W przypadku typów bez poprzedniego skojarzenia ustaw je w ustawieniach pulpitu."
+
 #: crates/ox-core/src/integration/default_apps/error.rs
 msgid "Install xdg-utils to manage the default file explorer."
 msgstr "Zainstaluj xdg-utils, aby zarządzać domyślnym eksploratorem plików."
@@ -11653,6 +12027,18 @@ msgstr "Nie można dołączyć plików do wiadomości e-mail."
 msgid "“{name}” cannot be attached to an email because its path has &, #, ?, % or a control character, which the email app could misread. Rename or move it, then share it again."
 msgstr "Nie można dołączyć elementu „{name}” do wiadomości e-mail, ponieważ jego ścieżka zawiera &, #, ?, % lub znak sterujący, które aplikacja poczty e-mail mogłaby błędnie odczytać. Zmień jego nazwę lub przenieś go, a następnie udostępnij go ponownie."
 
+#: crates/ox-core/src/integration/file_chooser_request.rs
+msgid "Save As"
+msgstr "Zapisz jako"
+
+#: crates/ox-core/src/integration/file_chooser_request.rs
+msgid "Select Folder"
+msgstr "Wybierz folder"
+
+#: crates/ox-core/src/integration/file_chooser_request.rs
+msgid "Select folder"
+msgstr "Wybierz folder"
+
 #: crates/ox-core/src/integration/file_manager_bus.rs
 msgid "OpenXplorer could not open the requested location."
 msgstr "OpenXplorer nie może otworzyć żądanej lokalizacji."
@@ -11712,6 +12098,10 @@ msgstr "Ghostty"
 #: crates/ox-core/src/integration/terminal/emulator.rs
 msgid "Konsole"
 msgstr "Konsole"
+
+#: crates/ox-core/src/integration/terminal/emulator.rs
+msgid "MATE Terminal"
+msgstr "Terminal MATE"
 
 #: crates/ox-core/src/integration/terminal/emulator.rs
 msgid "Ptyxis"
@@ -11812,6 +12202,14 @@ msgstr "W adresie URL zakoduj „?” jako %3F i „#” jako %23 lub wprowadź 
 #: crates/ox-core/src/location/archive_location.rs
 msgid "This is not a location inside a ZIP."
 msgstr "To nie jest lokalizacja w pliku ZIP."
+
+#: crates/ox-core/src/location/display.rs
+msgid "Administrator"
+msgstr "Administrator"
+
+#: crates/ox-core/src/location/display.rs
+msgid "Connected device"
+msgstr "Podłączone urządzenie"
 
 #: crates/ox-core/src/location/names.rs
 msgid "A name cannot contain slashes or control characters."
@@ -11956,6 +12354,10 @@ msgstr "Tekst zakodowany procentowo w adresie musi być prawidłowym tekstem UTF
 #: crates/ox-core/src/location/virtual_place.rs
 msgid "Use {location} without a server name."
 msgstr "Użyj {location} bez nazwy serwera."
+
+#: crates/ox-core/src/network/discovery.rs
+msgid "Finds servers advertising on this network. Firewalls, VLANs, disabled discovery or missing GVfs services can hide devices. Enter a server address manually when needed."
+msgstr "Wyszukuje serwery ogłaszające się w tej sieci. Zapory, sieci VLAN, wyłączone wykrywanie lub brak usług GVfs mogą ukrywać urządzenia. W razie potrzeby wpisz adres serwera ręcznie."
 
 #: crates/ox-core/src/network/error.rs
 msgid "Disconnected, but saved credentials could not be removed. {advice}"
@@ -12129,6 +12531,10 @@ msgstr "Ta nazwa udziału wymaga ręcznego zamontowania. Asystent dopuszcza lite
 msgid "Enter an SMB shared folder."
 msgstr "Wprowadź folder udostępniony SMB."
 
+#: crates/ox-core/src/network/prompts.rs
+msgid "Credentials work in this window, but could not be saved in the system keyring. Session reuse after closing OpenXplorer is not available until the keyring works."
+msgstr "Dane logowania działają w tym oknie, ale nie udało się ich zapisać w systemowym pęku kluczy. Do czasu przywrócenia dostępu do pęku kluczy nie można wznowić sesji po zamknięciu OpenXplorera."
+
 #: crates/ox-core/src/network/prompts/challenge.rs
 msgid "Choose one of the offered actions."
 msgstr "Wybierz jedną z oferowanych akcji."
@@ -12220,6 +12626,15 @@ msgstr "Otwórz folder docelowy przed wklejeniem."
 #: crates/ox-core/src/ops/context.rs crates/ox-core/src/transfer/parallel.rs
 msgid "The file operation stopped unexpectedly. Check the folder before trying again."
 msgstr "Operacja na plikach nieoczekiwanie się zatrzymała. Sprawdź folder przed ponowną próbą."
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/gio_node/local_delete.rs
+msgid "The folder {path} could not be opened for deletion. {error}"
+msgstr "Nie udało się otworzyć folderu {path} w celu usunięcia. {error}"
+
+#: crates/ox-core/src/gio_node/move_item.rs
+msgid "A native move is not supported here. Cross-filesystem/cross-share moves are deliberately disabled. Copy, verify, then trash the source separately."
+msgstr "Bezpośrednie przenoszenie nie jest tu obsługiwane. Przenoszenie między systemami plików lub udziałami jest celowo wyłączone. Skopiuj element, sprawdź kopię, a następnie osobno przenieś oryginał do Kosza."
 
 #: crates/ox-core/src/ops/create.rs crates/ox-core/src/transfer/copy.rs
 msgid "An item named “{name}” already exists. Nothing was overwritten."
@@ -12787,6 +13202,14 @@ msgstr "Plik ustawień nie jest prawidłowym tekstem UTF-8."
 msgid "The folder changed during deletion. Remaining items were left in place."
 msgstr "Folder zmienił się podczas usuwania. Pozostałe elementy pozostawiono na miejscu."
 
+#: crates/ox-core/src/search/crawl.rs
+msgid "Some directories exceed the 128-level traversal limit."
+msgstr "Niektóre foldery przekraczają limit 128 poziomów zagnieżdżenia."
+
+#: crates/ox-core/src/search/crawl.rs
+msgid "Some folders could not be read. "
+msgstr "Nie udało się odczytać niektórych folderów. "
+
 #: crates/ox-core/src/search/error.rs
 msgid "Connected-device search caching is not supported. Copy files to local storage before indexing them."
 msgstr "Buforowanie wyszukiwania na podłączonych urządzeniach nie jest obsługiwane. Skopiuj pliki do magazynu lokalnego przed ich indeksowaniem."
@@ -12926,6 +13349,19 @@ msgstr "Trigramy SQLite FTS5"
 msgid "SQLite substring fallback"
 msgstr "Rezerwowe wyszukiwanie podciągów SQLite"
 
+#: crates/ox-core/src/search/saved.rs
+msgid "Saved search"
+msgstr "Zapisane wyszukiwanie"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/search/saved.rs
+msgid "Search for {query} in {folder}"
+msgstr "Szukaj „{query}” w folderze „{folder}”"
+
+#: crates/ox-core/src/search/schema.rs
+msgid "Refresh to finish the interrupted scan."
+msgstr "Odśwież, aby dokończyć przerwane skanowanie."
+
 #: crates/ox-core/src/search/watch.rs
 msgid "Could not watch a directory: {error}"
 msgstr "Nie można monitorować katalogu: {error}"
@@ -13050,6 +13486,11 @@ msgstr "Nie można wybrać więcej ikon. Najpierw zresetuj jedną z nich."
 msgid "This folder's settings cannot be kept."
 msgstr "Nie można zachować ustawień tego folderu."
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/settings.rs
+msgid "Your previous settings could not be read and were kept as “{path}”."
+msgstr "Nie udało się odczytać poprzednich ustawień. Zachowano je jako „{path}”."
+
 #: crates/ox-core/src/settings/backup.rs
 msgid "This settings file is damaged. Nothing was changed."
 msgstr "Ten plik ustawień jest uszkodzony. Nic nie zostało zmienione."
@@ -13097,6 +13538,11 @@ msgstr "Limity skanowania muszą być dodatnie."
 #: crates/ox-core/src/sizes/error.rs
 msgid "Select a directory, not a file or symbolic link."
 msgstr "Wybierz katalog, a nie plik ani dowiązanie symboliczne."
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/sizes/local_provider.rs
+msgid "{uri} is not on this computer."
+msgstr "Lokalizacja {uri} nie znajduje się na tym komputerze."
 
 #: crates/ox-core/src/sizes/result.rs
 msgid "Cancelled by user"
@@ -13454,6 +13900,11 @@ msgstr "Za mało wolnego miejsca w lokalizacji {destination}: potrzeba {needed},
 msgid "{name} is too large for the destination file system, which only supports files up to 4 GiB."
 msgstr "{name} jest zbyt duży dla docelowego systemu plików, który obsługuje tylko pliki o rozmiarze do 4 GiB."
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/modes.rs
+msgid "{path} was replaced while it was being extracted."
+msgstr "Element {path} został zastąpiony w trakcie rozpakowywania."
+
 #: crates/ox-core/src/transfer/names.rs
 msgid "Could not reserve a temporary replacement name. {error}"
 msgstr "Nie można zarezerwować tymczasowej nazwy zastępczej. {error}"
@@ -13700,6 +14151,10 @@ msgid "In-app installation requires the installed Debian package and polkit. Use
 msgstr "Instalacja w aplikacji wymaga zainstalowanego pakietu Debian i polkit. W przypadku tej kompilacji użyj wydań w serwisie GitHub (GitHub Releases)."
 
 #: crates/ox-core/src/update/installation.rs
+msgid "OpenXplorer's releases are built for x86-64 computers, so this computer can't install them. Build the new version on this computer instead, as native/packaging/README.md in its source explains."
+msgstr "Wydania OpenXplorera są przygotowywane dla komputerów x86-64, dlatego nie można ich zainstalować na tym komputerze. Zamiast tego skompiluj nową wersję na tym komputerze zgodnie z instrukcją w pliku native/packaging/README.md w kodzie źródłowym."
+
+#: crates/ox-core/src/update/installation.rs
 msgid "This build is a Flatpak. Update OpenXplorer with GNOME Software or flatpak update."
 msgstr "Ta kompilacja jest pakietem Flatpak. Aktualizuj OpenXplorer za pomocą GNOME Software lub polecenia flatpak update."
 
@@ -13723,6 +14178,19 @@ msgstr "nie można połączyć się z serwerem aktualizacji"
 msgid "the update server redirected to an untrusted location"
 msgstr "serwer aktualizacji przekierował do niezaufanej lokalizacji"
 
+#: crates/ox-core/src/update/updater.rs
+msgid "Approve the system administrator prompt to install. Do not close OpenXplorer…"
+msgstr "Zatwierdź systemowy monit o uprawnienia administratora, aby rozpocząć instalację. Nie zamykaj OpenXplorera…"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/update/updater.rs
+msgid "Downloading OpenXplorer {version}…"
+msgstr "Pobieranie OpenXplorera {version}…"
+
+#: crates/ox-core/src/update/updater.rs
+msgid "Update installed. Restart OpenXplorer to use it."
+msgstr "Zainstalowano aktualizację. Uruchom ponownie OpenXplorer, aby z niej korzystać."
+
 #: crates/ox-core/src/versions/error.rs
 msgid "At most 64 snapshot sources are supported."
 msgstr "Obsługiwanych jest najwyżej 64 źródeł migawek."
@@ -13742,6 +14210,10 @@ msgstr "Folder migawek nie może zawierać bieżącego folderu na żywo."
 #: crates/ox-core/src/versions/error.rs
 msgid "Unknown snapshot folder layout."
 msgstr "Nieznany układ folderu migawek."
+
+#: crates/ox-core/src/versions/lookup.rs
+msgid "Exposed snapshot folders"
+msgstr "Udostępnione foldery migawek"
 
 #: crates/ox-core/src/versions/lookup.rs
 msgid "No matching previous versions were found in readable snapshot folders. This does not prove that your server has no snapshots or backups."
@@ -13780,8 +14252,20 @@ msgid "Date unavailable"
 msgstr "Data niedostępna"
 
 #: crates/ox-core/src/versions/snapshot_date.rs
+msgid "From snapshot name"
+msgstr "Z nazwy migawki"
+
+#: crates/ox-core/src/versions/snapshot_date.rs
+msgid "No date in name"
+msgstr "Brak daty w nazwie"
+
+#: crates/ox-core/src/versions/snapshot_date.rs
 msgid "This snapshot has no recognized date in its name. Folder modification times do not establish snapshot creation time."
 msgstr "Ta migawka nie ma rozpoznawalnej daty w nazwie. Czasy modyfikacji folderów nie określają czasu utworzenia migawki."
+
+#: crates/ox-core/src/versions/snapshot_location.rs
+msgid "Snapshot collection"
+msgstr "Kolekcja migawek"
 
 #: crates/ox-core/src/windows_glyphs/cache.rs
 msgid "the file cannot be found or opened"
@@ -13876,6 +14360,10 @@ msgid "Clipboard reads no longer leave a transfer open while GNOME Shell waits o
 msgstr "Odczyty schowka nie pozostawiają już otwartego transferu, gdy GNOME Shell na niego czeka: zablokowany transfer jest zamykany po 5 sekundach, więc pulpit Wayland czeka najwyżej tyle, zamiast się zawieszać. Odstępy między ikonami i pod nimi są pustym obszarem folderu, jak w systemie Windows, więc kliknięcie tam prawym przyciskiem myszy otwiera menu folderu. Długie nazwy w widokach ikon kończą się po dwóch wierszach wielokropkiem i są wyświetlane w całości po zaznaczeniu i ustawieniu fokusu, a miniatury dokumentów mają ikonę aplikacji, która je otwiera. Otwarcie elementu za pomocą aplikacji nie wyświetla komunikatu, jak w systemie Windows, a inne komunikaty znikają, gdy wskaźnik je opuści. Nowością są: Nowy folder z zaznaczeniem, Ostrzejszy tekst i niestandardowe akcje usług."
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Copies can verify the files they copied and keep to a speed limit, a copy the app never finished can be resumed at the next start, and a folder of small files copies several files at a time between solid-state drives. The details pane's preview can be made taller or shorter by dragging the line under it, the app asks once whether to become the default file explorer, and the interface is translated into German, French, Spanish, Italian, Brazilian Portuguese, Dutch, Polish, Japanese, Korean, Traditional Chinese, Russian, Ukrainian and Turkish. Pure Windows mode turns off the features Windows 11 File Explorer doesn't have, such as the command palette, Git status and colour tags; the quick preview and resuming a copy stay on. OpenXplorer also ships as an AppImage, and the website publishes the app's benchmark results."
+msgstr "Podczas kopiowania można weryfikować kopie i ograniczać prędkość transferu. Niedokończone kopiowanie można wznowić po uruchomieniu programu, a przy kopiowaniu małych plików między dyskami SSD kilka plików może być przesyłanych jednocześnie. Wysokość podglądu w panelu szczegółów można zmieniać, przeciągając linię pod nim. OpenXplorer raz pyta, czy ma zostać domyślnym menedżerem plików. Interfejs jest dostępny po niemiecku, francusku, hiszpańsku, włosku, w brazylijskim portugalskim, niderlandzku, polsku, japońsku, koreańsku, tradycyjnym chińskim, rosyjsku, ukraińsku i turecku. Tryb czystego Windows wyłącza funkcje, których nie ma Eksplorator plików Windows 11, takie jak paleta poleceń, status Git i kolorowe tagi. Szybki podgląd i wznawianie kopiowania pozostają włączone. OpenXplorer jest także dostępny jako AppImage, a na stronie opublikowano wyniki testów wydajności."
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Copies to USB sticks and FUSE drives work, and a move keeps its originals until the copy is on the drive. Right-click menus, \"Show more options\", the address bar, Network, views, Tiles, the Details pane, Open with, New, shortcuts, the clipboard, tabs, error messages and drives behave as in Windows 11. Screen readers, the keyboard and high contrast are better supported. Office and OpenDocument files show in the Preview pane. Settings can be exported and imported, and one switch, \"Behave like Windows Explorer\", sets every setting that has a Windows behavior."
 msgstr "Kopiowanie na pamięci USB i dyski FUSE działa, a przenoszenie zachowuje oryginały, dopóki kopia nie znajdzie się na dysku. Menu kontekstowe, „Pokaż więcej opcji”, pasek adresu, Sieć, widoki, Kafelki, okienko szczegółów, Otwórz za pomocą, Nowy, skróty, schowek, karty, komunikaty o błędach i dyski działają jak w systemie Windows 11. Czytniki zawartości ekranu, klawiatura i duży kontrast są lepiej obsługiwane. Pliki Office i OpenDocument są wyświetlane w okienku podglądu. Ustawienia można eksportować i importować, a jeden przełącznik, „Zachowuj się jak Eksplorator Windows”, ustawia każde ustawienie, które ma odpowiednik w zachowaniu systemu Windows."
 
@@ -13886,6 +14374,10 @@ msgstr "Kopiowanie, przeciąganie i nowe foldery działają jak w Eksploratorze 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Deleting a folder permanently under Open as administrator is now also refused on drives an ordinary user can mount or plug in: drives that /etc/fstab lets users mount, drives a user mounted, and removable, USB, SD card, FireWire, Thunderbolt and loop devices."
 msgstr "Trwałe usuwanie folderu w trybie Otwórz jako administrator jest teraz odrzucane również na dyskach, które zwykły użytkownik może zamontować lub podłączyć: na dyskach, które /etc/fstab pozwala montować użytkownikom, na dyskach zamontowanych przez użytkownika oraz na urządzeniach wymiennych, USB, kartach SD, urządzeniach FireWire, Thunderbolt i urządzeniach pętli."
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Deleting a search result now takes it out of the results at once, and searches find files in SMB subfolders that are not indexed. Local files whose names are too long for GLib now go to the Recycle Bin, scrolled lists no longer show a dark glow at their edges, and a crash that could follow clicking or selecting in Large icons before the icons were laid out is fixed. The Windows 10 · Classic right-click menu now looks like Windows 10's. Three new options in Settings set the icon grid spacing, keep custom folder icons in a folder's .directory file as KDE Dolphin does, and choose what a double-click on empty space does; Pure Windows mode keeps Windows 11's spacing and leaves the other two off."
+msgstr "Usunięty plik od razu znika z wyników wyszukiwania. Wyszukiwanie obejmuje teraz także niezindeksowane podfoldery w udziałach SMB. Pliki lokalne o nazwach zbyt długich dla GLib trafiają do Kosza. Usunięto ciemną poświatę na krawędziach przewijanych list oraz naprawiono awarię, która mogła wystąpić po kliknięciu lub zaznaczeniu elementu przed zakończeniem rozmieszczania dużych ikon. Menu kontekstowe „Windows 10 · Klasyczne” wygląda teraz jak w systemie Windows 10. W ustawieniach można zmienić odstępy w siatce ikon, zapisywać niestandardowe ikony folderów w pliku .directory, jak w Dolphinie środowiska KDE, i wybrać działanie po dwukrotnym kliknięciu pustego miejsca. Tryb czystego Windows zachowuje odstępy z Windows 11 i wyłącza dwie pozostałe opcje."
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Double-clicking a program or AppImage you may execute asks whether to run it instead of offering Open with. Send to can send files to a phone paired with KDE Connect or GSConnect. Menus open at once by default and match Windows 11's compact and Compress to menus, and the address bar, search box, status bar and command pictures look more as in Windows 11."
@@ -13924,6 +14416,14 @@ msgid "In the Debian package, administrators at the computer install updates wit
 msgstr "W pakiecie Debian administratorzy przy komputerze instalują aktualizacje bez wpisywania hasła, dzięki małemu pomocnikowi, który instaluje tylko zweryfikowane, nowsze oficjalne wydanie; można to wyłączyć w obszarze Ustawienia › Informacje. Okienko podglądu pokazuje zawartość zaznaczonego pliku: tekst, obrazy, strony PDF renderowane w piaskownicy oraz dźwięk i wideo. Wyszukiwanie wygląda i działa jak w systemie Windows 11, z poleceniami Opcje wyszukiwania i Zamknij wyszukiwanie na pasku poleceń, opcjami Rodzaj, Data modyfikacji i Rozmiar oraz wyróżnionymi wyszukiwanymi słowami; w obszarze Ustawienia › Wyszukiwanie można przywrócić pasek filtrów. Wklejanie jest kontynuowane po napotkaniu nieczytelnego lub brakującego elementu i pyta o niego w oknie postępu, widok kompaktowy i nagłówki grup odpowiadają systemowi Windows 11, znane rozszerzenia są ukrywane tak jak w systemie Windows, a Ostatnie pliki otwierają się jako rzeczywisty plik. Działa więcej skrótów klawiaturowych Eksploratora plików systemu Windows 11, menu karty otwiera się z klawiatury, okno dialogowe Otwórz i Zapisz zachowuje swój rozmiar i pozostaje dołączone do aplikacji, która je otworzyła, a kolumna widoku Szczegóły przeciągnięta poza swój początek zatrzymuje się na najmniejszej szerokości."
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "JSON the app reads, such as the update server's answer, can no longer crash it by nesting too deeply. serde_json, the library that reads it, is updated to 1.0.157 for three security advisories (RUSTSEC-2026-0649, -0650 and -0659)."
+msgstr "Zbyt głęboko zagnieżdżony JSON odczytywany przez program, na przykład odpowiedź serwera aktualizacji, nie powoduje już awarii. Bibliotekę serde_json zaktualizowano do wersji 1.0.157, która uwzględnia trzy poprawki bezpieczeństwa (RUSTSEC-2026-0649, -0650 i -0659)."
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Local folders, file operations, searches and SMB shares are much faster. Closing the last window now keeps OpenXplorer in memory for 30 minutes, so the next window opens at once; Keep OpenXplorer ready in Settings turns that off. New ZIP and 7z archives can be protected with a password, and opening OpenXplorer while it is already running no longer sometimes does nothing."
+msgstr "Praca z lokalnymi folderami, operacje na plikach, wyszukiwanie i dostęp do udziałów SMB są teraz znacznie szybsze. Po zamknięciu ostatniego okna OpenXplorer pozostaje w pamięci przez 30 minut, dzięki czemu następne okno otwiera się od razu. Aby to wyłączyć, odznacz w ustawieniach opcję „Pozostaw OpenXplorer w pamięci”. Nowe archiwa ZIP i 7z można zabezpieczyć hasłem. Naprawiono też błąd, przez który próba otwarcia kolejnego okna działającego już programu czasami nie dawała żadnego efektu."
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Make OpenXplorer default also sends other apps' Open and Save dialogs to OpenXplorer, and GTK 3 apps use them too after the next login. Format on a removable drive opens OpenXplorer's own Format dialog instead of GNOME Disks, and Enter in Extract all extracts. Deleting many files on a share asks the server about each file once instead of three times. A move between drives keeps the source files of a folder it skipped partway, Undo asks first when it cannot check a whole copy, signing out of a server forgets its passwords on every port, and the Recycle Bin and search results no longer show stale items."
 msgstr "Opcja Ustaw OpenXplorer jako domyślny przekierowuje też okna dialogowe Otwórz i Zapisz innych aplikacji do OpenXplorer, a aplikacje GTK 3 również ich używają po następnym zalogowaniu. Formatowanie dysku wymiennego otwiera własne okno dialogowe Formatowanie OpenXplorer zamiast GNOME Disks, a Enter w oknie Wyodrębnij wszystkie wyodrębnia pliki. Usuwanie wielu plików w udziale pyta serwer o każdy plik raz, a nie trzy razy. Przenoszenie między dyskami zachowuje pliki źródłowe folderu pominiętego w trakcie, Cofnij najpierw pyta, gdy nie może sprawdzić całej kopii, wylogowanie z serwera usuwa jego hasła dla każdego portu, a Kosz i wyniki wyszukiwania nie pokazują już nieaktualnych elementów."
 
@@ -13932,12 +14432,24 @@ msgid "NAS"
 msgstr "NAS"
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "On an arm64 or other non-x86-64 computer, a Debian package you built yourself no longer offers to install updates made for x86-64. It still tells you when a newer version is out and explains how to build it. The Polish translation now covers the new archive password and startup options."
+msgstr "Na komputerach z architekturą arm64 lub inną niż x86-64 samodzielnie zbudowany pakiet Debiana nie proponuje już instalowania aktualizacji przeznaczonych dla x86-64. Nadal informuje o dostępności nowszej wersji i wyjaśnia, jak ją zbudować. Polskie tłumaczenie obejmuje teraz nowe opcje haseł do archiwów i uruchamiania."
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "OpenXplorer contributors"
 msgstr "Współtwórcy OpenXplorer"
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "OpenXplorer now looks and works much more like Windows 11's File Explorer: its command bar, status bar, menus with side flyouts, title bar, address bar, navigation pane and row density follow Windows 11, with new Tiles and Content views, groups that collapse under their headings, and This PC shown as drive tiles. Right-click menus have labeled Cut, Copy, Rename, Share and Delete buttons on the side nearest the pointer, address bar suggestions show the current one as Windows 11 does, Show more options has Send to, a right-button drag asks whether to copy or move, a drive can be pasted into a folder as a shortcut, and the progress window asks about replaced and failed items, offering Continue as administrator when a copy, move or delete is denied. Properties, the Details pane, the Open and Save dialogs, Folder Options, Open with, Map network drive and the Recycle Bin are laid out as in Windows 11, and Recent files opens from the navigation pane. Previews also come from the desktop's own thumbnailers, run in a sandbox with resource limits, and a picture on the clipboard can be pasted as a new file. The file list no longer stays blank after opening a folder on a slow share."
 msgstr "OpenXplorer wygląda i działa teraz znacznie bardziej jak Eksplorator plików systemu Windows 11: pasek poleceń, pasek stanu, menu z bocznymi wysuwanymi podmenu, pasek tytułu, pasek adresu, okienko nawigacji i gęstość wierszy są zgodne z systemem Windows 11, z nowymi widokami Kafelki i Zawartość, grupami zwijanymi pod nagłówkami oraz widokiem Ten komputer pokazanym jako kafelki dysków. Menu kontekstowe mają opisane przyciski Wytnij, Kopiuj, Zmień nazwę, Udostępnij i Usuń po stronie najbliższej wskaźnikowi, sugestie paska adresu pokazują bieżącą sugestię tak jak w systemie Windows 11, opcja Pokaż więcej opcji zawiera polecenie Wyślij do, przeciąganie prawym przyciskiem myszy pyta, czy kopiować, czy przenieść, dysk można wkleić do folderu jako skrót, a okno postępu pyta o zastępowane i nieudane elementy, oferując opcję Kontynuuj jako administrator, gdy kopiowanie, przenoszenie lub usuwanie zostanie odrzucone. Okna Właściwości, okienko szczegółów, okna dialogowe Otwórz i Zapisz, Opcje folderów, Otwórz za pomocą, Mapuj dysk sieciowy oraz Kosz mają układ jak w systemie Windows 11, a Ostatnie pliki otwierają się z okienka nawigacji. Podglądy pochodzą też z własnych generatorów miniatur pulpitu, uruchamianych w piaskownicy z limitami zasobów, a obraz ze schowka można wkleić jako nowy plik. Lista plików nie pozostaje już pusta po otwarciu folderu w wolnym udziale."
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "OpenXplorer starts reading a folder when you pause over it, so the first items can appear sooner when you open it. Folder copies reuse file sizes and types from directory listings to reduce repeated lookups. The Details and Preview panes can now show pictures directly from SMB shares when network thumbnails are enabled."
+msgstr "OpenXplorer zaczyna odczytywać zawartość folderu po zatrzymaniu na nim wskaźnika, dzięki czemu po otwarciu szybciej widać pierwsze elementy. Podczas kopiowania folderów program wykorzystuje już odczytane rozmiary i typy plików, ograniczając liczbę ponownych zapytań. Po włączeniu miniatur sieciowych panele szczegółów i podglądu mogą wyświetlać obrazy bezpośrednio z udziałów SMB."
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Opening, switching and closing tabs is faster: Details builds rows with less work, and recently used tabs keep their rows built so switching back is much faster. The Details and Preview panes can be widened or narrowed by dragging their left edge. In Flatpak, deleting a local file moves it to the Recycle Bin when the Trash portal refuses it and Trash storage is available, and Home's Recent files and Recent locations sort by time used descending by default. Settings adds options to sort folder shortcuts with folders and to omit the \" - Shortcut\" suffix on new shortcuts, and the Simplified Chinese translation is complete."
+msgstr "Karty otwierają się, przełączają i zamykają szybciej: widok szczegółów tworzy wiersze z mniejszym nakładem pracy, a ostatnio używane karty zachowują przygotowane wiersze. Szerokość paneli szczegółów i podglądu można zmieniać, przeciągając ich lewą krawędź. W wersji Flatpak lokalny plik trafia do Kosza, jeśli portal Kosza odrzuci żądanie, a miejsce w Koszu jest dostępne. Na stronie głównej ostatnie pliki i lokalizacje są domyślnie sortowane od najnowszych. Ustawienia pozwalają sortować skróty do folderów razem z folderami i pomijać przyrostek „ — skrót”. Ukończono tłumaczenie na uproszczony chiński."
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Permanently deleting a folder, as on a network share, counts down the items inside it instead of standing at 0% until it is gone. Shares the kernel mounted at a folder (CIFS in /etc/fstab) are listed under This PC again, and in Details a selection band selects only the rows it touches, not the ones beside it."
@@ -13992,12 +14504,20 @@ msgid "Settings › Appearance › File icons chooses the icon of folders, ZIP a
 msgstr "Opcja Ustawienia › Wygląd › Ikony plików wybiera ikonę folderów, archiwów ZIP, każdego typu pliku oraz plików, których nazwy mają określone zakończenie, na przykład .iso: jeden z własnych obrazów aplikacji, w tym dokument z suwakiem zamka błyskawicznego, dzięki któremu archiwum ZIP nie wygląda już jak folder, lub własny obraz. Widoki folderów i okienko szczegółów zmieniają się od razu, a czytniki zawartości ekranu podają nazwę wybranej ikony."
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Space shows a quick preview of the file with keyboard focus, Ctrl+Shift+P opens a command palette, and any command's keyboard shortcut can be changed in Settings, which now has nine pages, a new Menus & shortcuts among them. RAR archives and ISO disc images open like folders, and items can be added, renamed and removed inside ZIP, TAR and 7z archives. Several items can be renamed at once with a template, find and replace and a change of case, with a live preview. Files and folders can carry colour tags, a folder in a Git repository shows each item's Git status and the branch, Analyze disk usage… lists what takes the most space beside a treemap, Organize folder… sorts a folder's files by rules after a preview, with one Undo, and a window's tabs can be saved as a named session to open again later."
+msgstr "Spacja otwiera szybki podgląd pliku, na którym jest fokus klawiatury, a Ctrl+Shift+P otwiera paletę poleceń. Skróty klawiaturowe można zmienić w Ustawieniach, które mają teraz dziewięć stron, w tym nową stronę „Menu i skróty”. Archiwa RAR i obrazy dysków ISO otwierają się jak foldery. W archiwach ZIP, TAR i 7z można dodawać elementy, zmieniać ich nazwy i je usuwać. Zbiorcza zmiana nazw obsługuje szablony, wyszukiwanie i zamianę tekstu oraz zmianę wielkości liter, z podglądem na żywo. Pliki i foldery mogą mieć kolorowe tagi, a w repozytorium Git widać stan elementów i nazwę gałęzi. „Analizuj użycie dysku…” pokazuje, co zajmuje najwięcej miejsca, obok mapy drzewa. „Organizuj folder…” sortuje pliki według reguł po wyświetleniu podglądu i pozwala cofnąć operację jednym poleceniem. Karty okna można zapisać jako nazwaną sesję."
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "TAR archives open like folders, Compress to makes TAR files, and Additional options opens a Create archive window laid out like Windows 11's. Windows resize from just inside their edges and corners, and resize cursors show on Wayland when the desktop's cursor theme is missing. Renaming an extension and saving over a file ask in Windows 11's compact message boxes, the Save dialog hides known extensions, the column titles' menu offers Choose Details, Shift+F10 opens the right-click menu, and Ctrl+T, Ctrl+W and Esc work as in Windows 11. Settings can turn on Windows 11's Home page with Quick access, Recent and Favorites, switch to its tab menu and navigation pane, and hide the command bar's Update button. Typing Recycle Bin or Recent in the address bar opens it, the tab menu can close tabs to the right, Properties dates name the weekday, and Downloads stays grouped in a split tab's other pane."
 msgstr "Archiwa TAR otwierają się jak foldery, polecenie Kompresuj do tworzy pliki TAR, a Opcje dodatkowe otwierają okno Tworzenie archiwum o układzie jak w systemie Windows 11. Rozmiar okien można zmieniać tuż przy wewnętrznej stronie krawędzi i rogów, a kursory zmiany rozmiaru są wyświetlane w środowisku Wayland, gdy brakuje motywu kursora pulpitu. Zmiana rozszerzenia i zapisywanie na istniejącym pliku wyświetlają pytania w kompaktowych oknach komunikatów systemu Windows 11, okno dialogowe Zapisz ukrywa znane rozszerzenia, menu tytułów kolumn oferuje polecenie Wybierz szczegóły, Shift+F10 otwiera menu kontekstowe, a Ctrl+T, Ctrl+W i Esc działają jak w systemie Windows 11. W Ustawieniach można włączyć stronę główną systemu Windows 11 z sekcjami Szybki dostęp, Ostatnie i Ulubione, przełączyć się na jej menu kart i okienko nawigacji oraz ukryć przycisk Aktualizuj na pasku poleceń. Wpisanie Kosz lub Ostatnie na pasku adresu otwiera tę lokalizację, menu karty może zamknąć karty po prawej, daty we Właściwościach zawierają nazwę dnia tygodnia, a folder Pobrane pozostaje zgrupowany w drugim okienku podzielonej karty."
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "The \"Behave like Windows Explorer\" switch is now called Pure Windows mode. It sets every setting that has a Windows value, and through new settings it leaves out the menu commands, keyboard shortcuts, View and Sort menu items and window extras that Windows 11 File Explorer doesn't have. New folder with selection and Add action… now sit behind a setting that is off by default."
 msgstr "Przełącznik „Zachowuj się jak Eksplorator Windows” nazywa się teraz Tryb czystego Windows. Ustawia każde ustawienie, które ma wartość z systemu Windows, a dzięki nowym ustawieniom pomija polecenia menu, skróty klawiaturowe, pozycje menu Widok i Sortuj oraz dodatki okna, których nie ma Eksplorator plików systemu Windows 11. Nowy folder z zaznaczeniem i Dodaj akcję… są teraz dostępne po włączeniu ustawienia, które jest domyślnie wyłączone."
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "The copy progress window now moves from the start of a paste with name conflicts and through large files, instead of staying at 0% with a speed of 0 bytes per second, including on SMB shares mounted with CIFS. Open in Terminal opens MATE Terminal on Linux Mint MATE and follows MATE's preferred terminal, and the Spanish translation has the 101 messages it was missing. With “Commands from other Linux file managers” turned on in Settings, a folder's right-click menu now offers Open with, as GNOME Files does; it stays off by default and in Pure Windows mode, as Windows 11 has no Open with on a folder."
+msgstr "Okno postępu kopiowania pokazuje postęp od początku wklejania plików z konfliktami nazw i podczas kopiowania dużych plików, również w udziałach SMB zamontowanych przez CIFS. Wcześniej wskazania zatrzymywały się na 0% i 0 bajtów na sekundę. W Linux Mint MATE polecenie „Otwórz w terminalu” uruchamia Terminal MATE i uwzględnia preferowany terminal środowiska MATE. Uzupełniono 101 brakujących tłumaczeń na język hiszpański. Po włączeniu opcji „Polecenia z innych menedżerów plików dla systemu Linux” w menu kontekstowym folderu pojawia się „Otwórz za pomocą”, jak w Plikach GNOME. Opcja ta jest domyślnie wyłączona. Pozostaje też wyłączona w trybie czystego Windows, ponieważ Windows 11 nie oferuje tego polecenia dla folderów."
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "The dark appearance"
@@ -14014,6 +14534,14 @@ msgstr "Wersja zapoznawcza jest niekompletna i działa obok bieżącego OpenXplo
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Two folders side by side in split panes"
 msgstr "Dwa foldery obok siebie w podzielonych okienkach"
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "When you copy a folder with many small files to or from an SMB share, OpenXplorer now adjusts how many files it copies at once. Ctrl+C also prepares the selected paths in the background so Paste can get started sooner."
+msgstr "Przy kopiowaniu folderu z wieloma małymi plikami do udziału SMB lub z niego OpenXplorer dostosowuje teraz liczbę plików kopiowanych jednocześnie. Po naciśnięciu Ctrl+C program przygotowuje wybrane ścieżki w tle, dzięki czemu wklejanie może rozpocząć się szybciej."
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "With Folders first enabled, descending sorts now put files before folders, as in Windows 11. Folder highlighting keeps working after you use the Back button on your mouse. You can create files on SMB shares again, and media players receive a local path when one is available. This PC no longer lists the same kernel-mounted SMB share under both Devices and drives and Network locations. Two new options in Settings let you duplicate a tab by middle-clicking the new tab button or return to your previous folder when disconnecting a drive. Both are off by default and in Pure Windows mode."
+msgstr "Gdy opcja „Najpierw foldery” jest włączona, sortowanie malejące pokazuje pliki przed folderami, tak jak w Windows 11. Podświetlanie folderów nadal działa po użyciu przycisku Wstecz na myszy. Znów można tworzyć pliki na udziałach SMB, a odtwarzacze multimediów otrzymują ścieżkę lokalną, gdy jest dostępna. Widok „Ten komputer” nie pokazuje już tego samego udziału SMB zamontowanego przez system jednocześnie w „Urządzenia i dyski” oraz „Lokalizacje sieciowe”. Dwie nowe opcje pozwalają duplikować kartę środkowym kliknięciem przycisku nowej karty i wracać do poprzedniego folderu po odłączeniu dysku. Obie są domyślnie wyłączone, również w trybie czystego Windows."
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "ZIP"

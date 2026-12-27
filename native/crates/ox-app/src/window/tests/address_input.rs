@@ -15,7 +15,9 @@ use gtk::{gdk, glib};
 use super::archives::{archive_browser, fixture_with_zip, opening_zips_in_the_window};
 use super::support::middle_click_at;
 use crate::locations::Page;
-use crate::test_support::harness::{application, descendants, wait_for, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{
+    application, descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow,
+};
 use crate::window::address_bar::AddressMode;
 use crate::window::menu_popover::MenuPopover;
 
@@ -149,9 +151,11 @@ fn left_and_right_stop_at_the_first_chevron_and_the_last_crumb() {
     assert!(first.has_focus());
 
     test.window.navigate(ox_core::location::PC_URI).expect("This PC");
+    // The chevron comes back once the strip is laid out with one crumb.
     wait_until("This PC's crumb", || {
-        address.crumb_buttons().len() == 1 && address.hidden_crumbs().is_empty()
+        address.crumb_buttons().len() == 1 && address.hidden_crumbs().is_empty() && chevron.is_mapped()
     });
+    wait_for_frames(&test.window, 2);
     let pc = address.crumb_buttons()[0].clone();
     pc.grab_focus();
     assert!(press_key(&crumb_box(&test), gdk::Key::Right));

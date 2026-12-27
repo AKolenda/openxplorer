@@ -20,7 +20,7 @@ use super::pane_options::DetailsPaneOptions;
 use super::shortcuts::{canonical_custom_shortcuts, read_custom_shortcuts, CustomShortcuts};
 use super::tree_options::FolderTreeOptions;
 use super::view_options::ViewOptions;
-use super::view_properties::{read_folder_views, FolderView, ViewProperties};
+use super::view_properties::{read_folder_views, FolderView, ViewProperties, ViewScope};
 use super::windows_mode;
 use super::windows_mode::{read_before as read_windows_mode, STORED_KEY as WINDOWS_MODE_KEY};
 use super::SettingsError;
@@ -1788,6 +1788,21 @@ impl Preferences {
         }
     }
 
+    /// Keeps `properties` as the display style of `uri` with `scope`, as
+    /// [`Settings::remember_view`](super::Settings::remember_view) saves it.
+    pub fn remember_view(&mut self, uri: &str, properties: ViewProperties, scope: ViewScope) {
+        if scope == ViewScope::AllFolders {
+            self.downloads_group_by = Some(properties.grouping());
+        }
+        super::view_properties::remember(
+            &mut self.folder_views,
+            &mut self.view_defaults,
+            uri,
+            properties,
+            scope,
+        );
+    }
+
     /// The display style `uri` is shown in, where `downloads` is the
     /// Downloads folder: as [`Self::view_for`], except that Downloads is
     /// grouped by date modified, as in Windows Explorer, until the user
@@ -2266,7 +2281,7 @@ impl PreferencesUpdate {
         };
         let text = |key: &str| values.get(key).and_then(Value::as_str);
         let flag = |key: &str| values.get(key).and_then(Value::as_bool);
-        let mut update = Self {
+        Ok(Self {
             theme: text("theme").and_then(Theme::from_key),
             view: text("view").and_then(View::from_key),
             show_details_pane: flag("details"),
@@ -2447,26 +2462,7 @@ impl PreferencesUpdate {
             stay_ready: flag("stayReady"),
             ask_to_make_default: flag("askToMakeDefault"),
             default_prompt_snooze_until: values.get("defaultPromptSnoozeUntil").and_then(Value::as_u64),
-        };
-        update.ask_nothing_in_earlier_windows_mode();
-        Ok(update)
-    }
-
-    /// Pure Windows mode turned on by a build without "Ask to make
-    /// `OpenXplorer` the default file explorer" remembers nothing of it:
-    /// read so, asking is off, its Windows value, and on is remembered for
-    /// when the mode is turned off, as if the mode had set it.
-    fn ask_nothing_in_earlier_windows_mode(&mut self) {
-        const KEY: &str = "askToMakeDefault";
-        if self.ask_to_make_default.is_some() {
-            return;
-        }
-        if let Some(windows_mode::WindowsModeChange::On(before)) = &mut self.windows_mode {
-            if !before.contains_key(KEY) {
-                before.insert(KEY.to_owned(), Value::Bool(true));
-                self.ask_to_make_default = Some(false);
-            }
-        }
+        })
     }
 }
 

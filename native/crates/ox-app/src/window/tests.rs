@@ -118,6 +118,7 @@ mod renaming_several;
 mod resize_edges;
 mod restore_conflicts;
 mod right_drag;
+mod row_reuse;
 mod screen_reader;
 mod search;
 mod search_history;

@@ -10,7 +10,7 @@ use super::icons::{pixel_rows, Pixel};
 use crate::folder_view::column_widths;
 use crate::folder_view::sorting::SortColumn;
 use crate::test_support::harness::{
-    descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard,
+    descendants, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard,
 };
 use crate::window::widget_tree::children;
 
@@ -441,8 +441,7 @@ fn the_status_bar_view_buttons_are_flat_side_by_side_with_the_view_on_a_gray_squ
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
     test.activate("theme", Some("dark"));
-    wait_for(super::icons::TRANSITION_TIME);
-    wait_for_frames(&test.window, 2);
+    super::icons::wait_out_transitions(&test);
     // "Check for updates" shows only while an update needs the user.
     let status_buttons: Vec<gtk::Button> = descendants::<gtk::Button>(test.window.status_bar())
         .into_iter()

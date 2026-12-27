@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use gtk::prelude::*;
 use gtk::{gdk_pixbuf, gio, glib};
 
+use crate::media_details::tests::{write_song, write_video};
 use crate::test_support::harness::{descendants, wait_until, Fixture, TestWindow};
 
 /// Opens a window on `fixture` with the details pane shown.
@@ -31,8 +32,10 @@ fn plays_or_cannot(stream: &gtk::MediaStream) -> bool {
 #[gtk::test]
 fn recordings_get_a_player_that_starts_only_with_auto_play() {
     let fixture = Fixture::standard();
-    fs::write(fixture.path("Clip.mp4"), b"not really a video").expect("a video");
-    fs::write(fixture.path("Song.mp3"), b"not really a song").expect("a song");
+    // Real recordings: the player of a file it cannot read goes as soon as
+    // it says so, which can be before the test sees it.
+    write_video(&fixture.path("Clip.mp4"));
+    write_song(&fixture.path("Song.mp3"));
     let test = window_with_pane(&fixture);
     let pane = test.window.details_pane();
 

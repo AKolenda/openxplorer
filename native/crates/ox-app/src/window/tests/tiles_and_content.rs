@@ -654,11 +654,15 @@ fn a_cell_that_showed_a_heading_follows_whether_check_boxes_take_clicks() {
         .filter(|cell| cell.group_heading().is_some())
         .collect();
     // The boxes stop waiting for Ctrl while some cells show headings. It
-    // goes through the window, which says again whether they take clicks
-    // as it gets focus, so a change made around it could be undone.
+    // goes through the setting, which the window follows again whenever
+    // the settings or the places change, so a change made around it could
+    // be undone.
     let owners = pane.owners();
     assert!(!owners.item_checks_take_clicks(), "the boxes wait for Ctrl");
-    test.window.wait_for_ctrl_with_item_checks(false);
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        item_checks_on_ctrl: Some(false),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
     let take = true;
     assert!(owners.item_checks_take_clicks());
     let adjustment = pane.icon_view().scroll_adjustment();

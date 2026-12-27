@@ -610,9 +610,13 @@ fn discard_staging_keeps_a_folder_that_replaced_the_staging() {
     let video = scene.source("video.mkv", 20 * MIB);
     let transfer = scene.crash(&[&video], ("video.mkv", 10 * MIB));
     let owned = staging_of(&transfer);
-    // Another folder took the staging's name after the crash.
-    fs::remove_dir_all(&owned).expect("remove the staging");
+    // Another folder took the staging's name after the crash. It is made
+    // while the staging still exists, as the file system could otherwise
+    // give it the inode number just freed.
+    let aside = owned.with_extension("aside");
+    fs::rename(&owned, &aside).expect("the staging moves aside");
     fs::create_dir(&owned).expect("another folder under its name");
+    fs::remove_dir_all(&aside).expect("remove the staging");
     fs::write(owned.join("kept.txt"), b"kept").expect("a file in it");
 
     assert!(

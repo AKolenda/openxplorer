@@ -16,6 +16,12 @@ use super::{ExecutableFile, InstanceBus, InstanceError, RuntimeIdentity};
 /// How long one call may take, in milliseconds.
 const CALL_TIMEOUT_MS: i32 = 3000;
 
+/// How long a running instance has to say which build it is. It answers
+/// from its main loop, so one that is still opening its first window after
+/// a cold start is late; taken for a release too old to know the question,
+/// it would have the user asked to restart it.
+const IDENTITY_TIMEOUT_MS: i32 = 10_000;
+
 /// The bus daemon.
 const BUS_NAME: &str = "org.freedesktop.DBus";
 const BUS_PATH: &str = "/org/freedesktop/DBus";
@@ -69,6 +75,16 @@ impl SessionBus {
     /// Calls `method` without starting a service for it, as the Python
     /// guard does with `NO_AUTO_START`.
     fn call(&self, target: Call<'_>, parameters: &glib::Variant) -> Result<glib::Variant, glib::Error> {
+        self.call_within(CALL_TIMEOUT_MS, target, parameters)
+    }
+
+    /// [`Self::call`] that waits up to `timeout_ms` for the answer.
+    fn call_within(
+        &self,
+        timeout_ms: i32,
+        target: Call<'_>,
+        parameters: &glib::Variant,
+    ) -> Result<glib::Variant, glib::Error> {
         self.connection.call_sync(
             Some(target.destination),
             target.path,
@@ -77,7 +93,7 @@ impl SessionBus {
             Some(parameters),
             None,
             gio::DBusCallFlags::NO_AUTO_START,
-            CALL_TIMEOUT_MS,
+            timeout_ms,
             gio::Cancellable::NONE,
         )
     }
@@ -112,13 +128,17 @@ impl InstanceBus for SessionBus {
 
     fn reported_identity(&self, owner: &str) -> Option<RuntimeIdentity> {
         let target = self.actions_call(owner, "Describe");
-        let reply = self.call(target, &(RUNTIME_INFO_ACTION,).to_variant()).ok()?;
+        let reply = self
+            .call_within(IDENTITY_TIMEOUT_MS, target, &(RUNTIME_INFO_ACTION,).to_variant())
+            .ok()?;
         identity_from_description(&reply)
     }
 
     fn reported_executable(&self, owner: &str) -> Option<ExecutableFile> {
         let target = self.actions_call(owner, "Describe");
-        let reply = self.call(target, &(RUNTIME_INFO_ACTION,).to_variant()).ok()?;
+        let reply = self
+            .call_within(IDENTITY_TIMEOUT_MS, target, &(RUNTIME_INFO_ACTION,).to_variant())
+            .ok()?;
         ExecutableFile::from_action_state(&state_from_description(&reply)?)
     }
 

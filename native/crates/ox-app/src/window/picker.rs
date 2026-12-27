@@ -2166,6 +2166,7 @@ mod tests {
             let test = TestWindow::without_tabs();
             if shown {
                 test.activate("file-name-extensions", None);
+                test.wait_for_saves();
             }
             let connection = bus.connect();
             let backend_name = connection.unique_name().expect("a bus name").to_string();

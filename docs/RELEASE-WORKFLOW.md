@@ -2,8 +2,10 @@
 
 The `Build, release and deploy` workflow (`.github/workflows/checks.yml`) runs
 on GitHub-hosted runners. Pushes to `main` and manual dispatches on `main` run
-the checks, publish a new desktop version, and deploy the website; every job
-is guarded by `if: github.ref == 'refs/heads/main'`. Keep branch protection
+the checks, publish a new desktop version, and deploy the website; no job
+runs on another branch. The `plan` job leaves out the native checks when
+nothing they read changed since the last successful run, and the packages
+unless a release is due or a packaging file changed. Keep branch protection
 enabled and review changes before merging them.
 
 The native packages are built in distribution containers (`native-package` and
@@ -35,7 +37,8 @@ the native Debian installer, the RPMs, Arch package and Flatpak bundle,
 matching corresponding source and `SHA256SUMS`.
 Existing release assets are left unchanged. Cloudflare deployment follows
 release publication. `Retry release and deploy` reruns the failed jobs of a
-`main` run up to twice, which covers transient runner or network failures;
+`main` run up to twice, which covers transient runner or network failures, but
+not a run in which only the native check driver failed;
 rerun the workflow by hand after fixing any other deployment failure.
 
 For recovery, read the failed job's log in the repository's Actions tab. Rotate

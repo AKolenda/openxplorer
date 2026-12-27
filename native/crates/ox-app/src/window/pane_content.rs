@@ -45,7 +45,7 @@ pub(super) struct PaneState {
     /// It is going to another location, still looked up or mounted.
     opening: bool,
     /// Its location has taken longer than the delay to open and list.
-    slow: bool,
+    pub(super) slow: bool,
     /// Why its last listing failed.
     error: Option<EntryError>,
     /// A search of it still runs: its matches may still come.
@@ -152,7 +152,7 @@ impl BrowserWindow {
         };
         let searching = self.is_searching() && self.imp().search.borrow().is_running();
         let state = state.searching(searching);
-        self.redraw_when_slow(id);
+        self.redraw_when_slow(id, state.slow);
         self.folder_pane()
             .details()
             .show_listing(self.details_listing(&state.uri));

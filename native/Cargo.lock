@@ -2474,7 +2474,7 @@ checksum = "13c45bb4a6ae1280ec0803b1ef9d3455eb50f01efbbe1447ab020f1d54fba9d8"
 
 [[package]]
 name = "ox-app"
-version = "2.1.7"
+version = "2.1.10"
 dependencies = [
  "ab_glyph",
  "async-channel",
@@ -2500,7 +2500,7 @@ dependencies = [
 
 [[package]]
 name = "ox-core"
-version = "2.1.7"
+version = "2.1.10"
 dependencies = [
  "aes 0.9.4",
  "binrw",

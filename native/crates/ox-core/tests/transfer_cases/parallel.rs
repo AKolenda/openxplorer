@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -637,7 +637,9 @@ struct Editing {
     /// else as the first file's copy starts, long after the folder was
     /// listed and before this file is copied.
     during_its_copy: bool,
-    edited: AtomicBool,
+    /// Whether it was edited. Held during the edit, so no other worker
+    /// gets as far as the file while it changes.
+    edited: Mutex<bool>,
     base: Arc<dyn Provider>,
 }
 
@@ -657,7 +659,7 @@ impl Editing {
             file,
             edit: Box::new(edit),
             during_its_copy,
-            edited: AtomicBool::new(false),
+            edited: Mutex::new(false),
             base: local(),
         })
     }
@@ -676,8 +678,11 @@ impl Provider for Editing {
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<(), TransferError> {
         let now = !self.during_its_copy || node.local_path() == self.file;
-        if now && !self.edited.swap(true, Ordering::SeqCst) {
-            (self.edit)(&self.file);
+        {
+            let mut edited = self.edited.lock().expect("no edit fails");
+            if now && !std::mem::replace(&mut *edited, true) {
+                (self.edit)(&self.file);
+            }
         }
         self.base.copy_file(node, target, cancel, progress)
     }

@@ -33,7 +33,7 @@ use gtk::subclass::prelude::*;
 
 pub(crate) use grouped::{CollapsedGroups, GroupSlot, GroupedSelection, SlotKind};
 
-use crate::folder_view::cells::{self, CellLayout, CellOwners, PositionMap};
+use crate::folder_view::cells::{self, CellLayout, CellOwners, ViewRows};
 use crate::folder_view::details::GroupTitle;
 use crate::folder_view::group_slots::{GroupTarget, RowHeights};
 use ox_core::settings::IconSpacing;
@@ -43,6 +43,7 @@ use crate::folder_view::icon_size::{
     compact_density_details_row, compact_density_heading_row, compact_density_tiles_row, compact_row,
     content_row, group_heading_row, spreads_across_pane, tiles_cell, CONTENT_ICON, TILES_ICON,
 };
+use crate::folder_view::row_reuse::RowModel;
 use crate::text_size::TextSize;
 
 /// The icon edge of the compact layout (Explorer's List uses small icons).
@@ -56,6 +57,13 @@ const GRID_SIDE_PADDING: i32 = 12 + 8;
 /// layouts with columns (`skin/folder-views.css`).
 const SMALL_ICONS_RIGHT_PADDING: i32 = 8;
 const GRID_RIGHT_PADDING: i32 = 12;
+
+/// About a line of a tile's name, in pixels: a tile is as much shorter when
+/// its name takes one line less.
+const LEAST_NAME_LINE: i32 = 20;
+
+/// The least a column of List is wide, in pixels.
+const LEAST_LIST_COLUMN: i32 = 150;
 
 /// The CSS class of the compact layout.
 const COMPACT_CLASS: &str = "compact";
@@ -96,15 +104,14 @@ impl GridLayout {
 }
 
 /// The grouped model the grid shows, if any, shared with the cells'
-/// [`PositionMap`].
+/// [`ViewRows`].
 type SharedGrouping = Rc<RefCell<Option<GroupedSelection>>>;
 
 /// The registry the views' cells share, which every factory the icon view
 /// builds registers its cells in.
 struct TileRegistries {
     owners: Rc<CellOwners>,
-    /// Maps the grid's positions to the listing's.
-    positions: PositionMap,
+    rows: ViewRows,
 }
 
 impl std::fmt::Debug for TileRegistries {
@@ -124,8 +131,7 @@ impl TileRegistries {
             GridLayout::Tiles => (CellLayout::Tile, TILES_ICON),
             GridLayout::Content => (CellLayout::ContentRow, CONTENT_ICON),
         };
-        let positions = Some(Rc::clone(&self.positions));
-        cells::connect_mapped_file_cells(&factory, cell_layout, icon_pixels, &self.owners, positions);
+        cells::connect_mapped_file_cells(&factory, cell_layout, icon_pixels, &self.owners, &self.rows);
         factory
     }
 }
@@ -167,6 +173,8 @@ mod imp {
         pub(super) icon_spacing: Cell<IconSpacing>,
         /// The folder's selection model, while the view shows it.
         pub(super) items: RefCell<Option<gtk::MultiSelection>>,
+        /// The model the grid shows, over the folder's own.
+        pub(super) row_model: OnceCell<crate::folder_view::row_reuse::RowModel>,
         /// Names each item's group while the folder is grouped.
         pub(super) group_title: RefCell<Option<GroupTitle>>,
         /// The grid's model while it shows a grouped layout with headings.
@@ -204,6 +212,7 @@ mod imp {
                 text_size: Cell::new(TextSize::DEFAULT),
                 icon_spacing: Cell::new(IconSpacing::Windows),
                 items: RefCell::default(),
+                row_model: OnceCell::new(),
                 group_title: RefCell::default(),
                 grouping: SharedGrouping::default(),
                 collapsed: RefCell::default(),
@@ -266,15 +275,30 @@ impl IconView {
         let grouping = Rc::clone(&view.imp().grouping);
         let registries = TileRegistries {
             owners: Rc::clone(owners),
-            positions: Rc::new(move |slot| match grouping.borrow().as_ref() {
+            rows: ViewRows::new(Rc::new(move |slot| match grouping.borrow().as_ref() {
                 Some(grouped) => grouped.item_at(slot),
                 None => Some(slot),
-            }),
+            })),
         };
+        let rows = registries.rows.clone();
         view.imp()
             .registries
             .set(registries)
             .expect("a new IconView has no registries yet");
+        view.imp()
+            .row_model
+            .set(RowModel::new(
+                view.grid(),
+                owners,
+                &rows,
+                glib::clone!(
+                    #[weak]
+                    view,
+                    #[upgrade_or_default]
+                    move || view.tiles_that_fit()
+                ),
+            ))
+            .expect("a new IconView has no rows' model yet");
         view.apply_layout(GridLayout::Icons(IconSize::LARGE));
         view.make_tiles();
         view
@@ -295,7 +319,7 @@ impl IconView {
     /// Shows the folder's `items`, or nothing.
     pub(crate) fn set_model(&self, items: Option<&gtk::MultiSelection>) {
         let imp = self.imp();
-        if imp.items.borrow().as_ref() == items && imp.grid.model().is_some() == items.is_some() {
+        if imp.items.borrow().as_ref() == items && self.row_model().shows_items() == items.is_some() {
             return;
         }
         imp.items.replace(items.cloned());
@@ -369,6 +393,7 @@ impl IconView {
         scroll: Option<gtk::ScrollInfo>,
     ) {
         let imp = self.imp();
+        self.row_model().reach(slot);
         imp.scroll_guard.scroll_to(&imp.grid, slot, flags, scroll);
     }
 
@@ -446,6 +471,72 @@ impl IconView {
             .is_some_and(|root| root.has_css_class(crate::window::COMPACT_DENSITY_CLASS))
     }
 
+    /// Whether the view shows the folder's items, for tests.
+    #[cfg(test)]
+    pub(crate) fn shows_items(&self) -> bool {
+        self.row_model().shows_items()
+    }
+
+    /// The model the grid shows.
+    fn row_model(&self) -> &RowModel {
+        self.imp()
+            .row_model
+            .get()
+            .expect("IconView::new makes the rows' model")
+    }
+
+    /// Has every item's tile in the grid, not only those on screen: a
+    /// scroll position further down is about to be set.
+    pub(crate) fn show_all_rows(&self) {
+        self.row_model().show_rest();
+    }
+
+    /// How wide or tall the view is, or, before it is first shown, the
+    /// stack it will be shown in.
+    fn room(&self, orientation: gtk::Orientation) -> i32 {
+        let own = self.imp().scroller.size(orientation);
+        let stack = self.parent().map_or(0, |stack| stack.size(orientation));
+        if own > 0 {
+            own
+        } else {
+            stack
+        }
+    }
+
+    /// How many tiles fill the view at least; `None` before it has a size.
+    fn tiles_that_fit(&self) -> Option<u32> {
+        let imp = self.imp();
+        let text_size = imp.text_size.get();
+        let width = self.room(gtk::Orientation::Horizontal);
+        let height = self.room(gtk::Orientation::Vertical);
+        if width <= 0 || height <= 0 {
+            return None;
+        }
+        let line = LEAST_NAME_LINE;
+        // How far apart the tiles are at least along the scroll, and how
+        // much of the view they fill that way.
+        let (tile, along) = match self.layout() {
+            // A tile whose name takes one line of two is shorter.
+            GridLayout::Icons(icon) => {
+                let cell = cell_size_with_spacing(icon, text_size, imp.icon_spacing.get());
+                (
+                    if icon == IconSize::SMALL {
+                        cell.height
+                    } else {
+                        cell.height - line
+                    },
+                    height,
+                )
+            }
+            GridLayout::Tiles => (tiles_cell(text_size).height - line, height),
+            GridLayout::Content => (content_row(text_size) - line, height),
+            GridLayout::Compact => (LEAST_LIST_COLUMN, width),
+        };
+        let across = i32::try_from(imp.grid.max_columns()).ok()?;
+        let down = along / tile.max(1) + 2;
+        u32::try_from(across * down).ok()
+    }
+
     /// Gives the grid the folder's items, grouped under headings while the
     /// folder is grouped and the layout shows groups.
     fn show_model(&self) {
@@ -474,9 +565,14 @@ impl IconView {
             grouped.is_some(),
         );
         self.mark_icon_groups();
-        match (grouped, items) {
-            (Some(grouped), _) => imp.grid.set_model(Some(&grouped)),
-            (None, items) => imp.grid.set_model(items.as_ref()),
+        // The grid makes as many tiles as its lines need.
+        self.fit_lines();
+        let shown = grouped.map(Cast::upcast::<gtk::SelectionModel>);
+        let shown = shown.or_else(|| items.map(Cast::upcast));
+        let rows = self.row_model();
+        rows.show(shown.as_ref());
+        if shown.is_some() && imp.grid.model().is_none() {
+            imp.grid.set_model(Some(rows));
         }
         self.fit_lines();
     }
@@ -544,6 +640,7 @@ impl IconView {
         // tile the old layout had with the new cells and then throws most
         // of them away. The grid keeps its place, its selection and the
         // keyboard, which belong to the items and not to their cells.
+        self.row_model().drop_kept_rows();
         self.imp().grid.set_factory(None::<&gtk::ListItemFactory>);
         self.apply_layout(layout);
         self.fit_lines();
@@ -581,7 +678,7 @@ impl IconView {
         let imp = self.imp();
         let text_size = imp.text_size.get();
         let icon_spacing = imp.icon_spacing.get();
-        let width = imp.scroller.width();
+        let width = self.room(gtk::Orientation::Horizontal);
         let layout = imp.layout.get();
         let lines = match layout {
             _ if layout.flows_sideways() => {
@@ -593,7 +690,7 @@ impl IconView {
                 } else {
                     compact_row(text_size)
                 };
-                let rows = imp.scroller.height() / row.max(1);
+                let rows = self.room(gtk::Orientation::Vertical) / row.max(1);
                 u32::try_from(rows.max(1)).unwrap_or(1)
             }
             GridLayout::Icons(size) => {

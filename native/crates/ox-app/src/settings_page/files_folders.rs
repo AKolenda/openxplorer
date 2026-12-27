@@ -881,12 +881,7 @@ fn view_option_switch(page: &SettingsPage, binding: ViewOptionBinding) -> gtk::S
             if !page.is_user_change() {
                 return;
             }
-            let mut options = page.context().settings_data().preferences.view_options;
-            write(&mut options, switch.is_active());
-            page.save_preferences(PreferencesUpdate {
-                view_options: Some(options),
-                ..PreferencesUpdate::default()
-            });
+            page.save_view_option(write, switch.is_active());
         }
     ));
     switch

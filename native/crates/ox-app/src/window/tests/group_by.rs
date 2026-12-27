@@ -852,7 +852,6 @@ fn scroll_to_the_middle(test: &TestWindow) {
 /// row height or how many rows a group has.
 fn scroll_to_a_heading_in_the_middle(test: &TestWindow, by: &str) {
     let details = test.window.folder_pane().details();
-    let column_view = details.column_view().clone();
     let layout = details
         .grouped()
         .and_then(|grouped| grouped.layout())
@@ -863,12 +862,14 @@ fn scroll_to_a_heading_in_the_middle(test: &TestWindow, by: &str) {
         .find(|slot| *slot >= middle)
         .or_else(|| layout.heading_slot(0))
         .expect("a heading");
-    column_view.scroll_to(group_start, None, gtk::ListScrollFlags::NONE, None);
+    details.scroll_to_row(group_start, gtk::ListScrollFlags::NONE, None);
     wait_for_frames(&test.window, 3);
-    // Then up by half a view, so the heading sits in the middle of the
-    // screen between rows of two groups.
+    // Then to half a view above the heading, so it sits in the middle of
+    // the screen between rows of two groups. GTK scrolled only as far as it
+    // had to, which leaves the heading at the top or at the bottom.
     let adjustment = test.window.folder_pane().details().vadjustment();
-    adjustment.set_value((adjustment.value() - adjustment.page_size() / 2.0).max(0.0));
+    let heading_top = adjustment.upper() * f64::from(group_start) / f64::from(layout.len());
+    adjustment.set_value((heading_top - adjustment.page_size() / 2.0).max(0.0));
     wait_until(&format!("headings in the middle, by {by}"), || {
         !headings(test).is_empty()
     });

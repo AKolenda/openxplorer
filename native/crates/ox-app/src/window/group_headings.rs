@@ -390,7 +390,7 @@ impl BrowserWindow {
         let pane = self.folder_pane();
         let flags = gtk::ListScrollFlags::FOCUS;
         let list: gtk::Widget = if pane.details().grouped().as_ref() == Some(&model) {
-            pane.details().column_view().scroll_to(slot, None, flags, None);
+            pane.details().scroll_to_row(slot, flags, None);
             pane.details().column_view().clone().upcast()
         } else if pane.icon_view().grouped().as_ref() == Some(&model) {
             pane.icon_view().scroll_to_slot(slot, flags, None);

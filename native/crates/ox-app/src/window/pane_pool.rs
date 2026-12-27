@@ -109,7 +109,7 @@ impl BrowserWindow {
     /// window does for each of its panes belongs here too, in the order
     /// [`BrowserWindow::new`] does it.
     fn set_up_pane(&self, pane: &FolderPane) {
-        let preferences = self.context().settings_data().preferences;
+        let preferences = self.context().view_preferences();
         self.follow_header_sorting_of(pane);
         self.install_column_titles_of(pane);
         self.install_pane_input(pane);

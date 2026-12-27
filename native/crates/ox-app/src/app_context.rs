@@ -57,13 +57,13 @@ use ox_core::folder_locations::FolderRelocation;
 use ox_core::network::SmbShadowCopies;
 use ox_core::places::FolderLocations;
 use ox_core::settings::{
-    FolderTemplate, PreferencesUpdate, RecentEntry, Settings, SettingsData, SettingsError, ViewProperties,
-    ViewScope,
+    FolderTemplate, Preferences, PreferencesUpdate, RecentEntry, Settings, SettingsData, SettingsError,
+    ViewProperties, ViewScope,
 };
 use ox_core::versions::PreviousVersions;
 
 use crate::integration::DesktopIntegration;
-use crate::settings_store::{Change, Reply, SettingsStore};
+use crate::settings_store::{Change, Reply, SettingsStore, ViewChange};
 use crate::theme::Skin;
 use crate::update::Updates;
 
@@ -118,6 +118,9 @@ mod imp {
         pub(super) skin: OnceCell<Skin>,
         /// The shared settings file and its queue of changes.
         pub(super) settings: OnceCell<Rc<SettingsStore>>,
+        /// The windows are to hear `places-changed` once every queued
+        /// change of the settings is saved.
+        pub(super) owes_places_changed: Cell<bool>,
         /// The keyring, the servers being signed out, the network
         /// locations browsed this session and the kernel's SMB mounts.
         pub(super) network: NetworkServices,
@@ -272,6 +275,15 @@ impl AppContext {
         imp.settings
             .set(SettingsStore::new(settings))
             .expect("a new AppContext has no settings yet");
+        context.settings().connect_idle(glib::clone!(
+            #[weak]
+            context,
+            move || {
+                if context.imp().owes_places_changed.take() {
+                    context.notify_places_changed();
+                }
+            }
+        ));
         context.watch_known_folders(folder_locations);
         context.follow_search_preferences();
         context.read_saved_searches();
@@ -287,6 +299,12 @@ impl AppContext {
             .skin
             .get()
             .expect("AppContext::new is the only constructor and sets the skin")
+    }
+
+    /// Whether a change of the settings is still being saved, for tests.
+    #[cfg(test)]
+    pub(crate) fn is_saving_settings(&self) -> bool {
+        self.settings().is_busy()
     }
 
     fn settings(&self) -> &Rc<SettingsStore> {
@@ -310,6 +328,13 @@ impl AppContext {
     /// The settings as last read or changed.
     pub(crate) fn settings_data(&self) -> SettingsData {
         self.settings().data()
+    }
+
+    /// The preferences the folders are shown with: as
+    /// [`Self::settings_data`], and with the display styles still being
+    /// saved ([`SettingsStore::view_preferences`]).
+    pub(crate) fn view_preferences(&self) -> Preferences {
+        self.settings().view_preferences()
     }
 
     /// The settings folder (`~/.config/winspace`).
@@ -449,8 +474,13 @@ impl AppContext {
         change: Change,
         reply: impl FnOnce(Result<(), SettingsError>) + 'static,
     ) {
+        self.settings().change(change, self.announcing_places(reply));
+    }
+
+    /// `reply`, then, once saved, `places-changed` for every window.
+    fn announcing_places(&self, reply: impl FnOnce(Result<(), SettingsError>) + 'static) -> Reply {
         let context = self.downgrade();
-        let after: Reply = Box::new(move |result| {
+        Box::new(move |result| {
             let succeeded = result.is_ok();
             reply(result);
             if !succeeded {
@@ -459,8 +489,7 @@ impl AppContext {
             if let Some(context) = context.upgrade() {
                 context.notify_places_changed();
             }
-        });
-        self.settings().change(change, after);
+        })
     }
 
     /// Saves every valid value of `update` off the main thread, as
@@ -551,7 +580,8 @@ impl AppContext {
     }
 
     /// Saves `properties` as the display style of `uri` with `scope` off
-    /// the main thread (VIEW-020); `reply` hears the outcome.
+    /// the main thread (VIEW-020); `reply` hears the outcome. The folder
+    /// shows it from now on ([`Self::view_preferences`]).
     pub(crate) fn remember_view(
         &self,
         uri: String,
@@ -559,10 +589,30 @@ impl AppContext {
         scope: ViewScope,
         reply: impl FnOnce(Result<(), SettingsError>) + 'static,
     ) {
+        let (shown_uri, shown) = (uri.clone(), properties.clone());
+        let view: ViewChange =
+            Rc::new(move |preferences| preferences.remember_view(&shown_uri, shown.clone(), scope));
         let change: Change = Box::new(move |settings: &mut Settings| {
             settings.remember_view(&uri, properties, scope).map(|_| ())
         });
-        self.change_settings(change, reply);
+        self.settings()
+            .change_view(change, view, self.announcing_places(reply));
+    }
+
+    /// Saves `update`, the display style every folder shares, off the main
+    /// thread, as [`Self::update_preferences`] does. The folders show it
+    /// from now on ([`Self::view_preferences`]).
+    pub(crate) fn remember_shared_view(
+        &self,
+        update: PreferencesUpdate,
+        reply: impl FnOnce(Result<(), SettingsError>) + 'static,
+    ) {
+        let shown = update.clone();
+        let view: ViewChange = Rc::new(move |preferences| preferences.apply(&shown));
+        let change: Change =
+            Box::new(move |settings: &mut Settings| settings.update_preferences(&update).map(|_| ()));
+        self.settings()
+            .change_view(change, view, self.announcing_places(reply));
     }
 
     /// Optimizes the folder at `uri` for `template`, and its sub-folders
@@ -668,7 +718,15 @@ impl AppContext {
     }
 
     /// Tells every window to redraw its sidebar and landing page.
+    ///
+    /// Waits for the changes still being saved: the windows show the
+    /// settings as saved last, so told between two of the user's choices
+    /// they would take back the second one until it is saved too.
     fn notify_places_changed(&self) {
+        if self.settings().is_busy() {
+            self.imp().owes_places_changed.set(true);
+            return;
+        }
         self.follow_search_preferences();
         self.export_pins();
         self.emit_by_name::<()>(PLACES_CHANGED, &[]);

@@ -15,6 +15,8 @@ use gtk::subclass::prelude::*;
 
 mod live;
 
+#[cfg(test)]
+pub(super) use live::LongSlides;
 use live::{frame_time, slide_length, LiveTabs};
 
 use super::widget_tree::{laid_out_children, widest_minimum_width};

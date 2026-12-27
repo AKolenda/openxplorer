@@ -4,7 +4,7 @@ Install the stable release without replacing your desktop.
 
 ## Requirements
 
-For the .deb: Zorin OS 18, Ubuntu 24.04 or newer, or Debian 13 on x86-64, with GTK 4.14 or newer, GIO/GVfs and a graphical user session. The .deb declares its runtime dependencies; APT resolves them. Fedora, openSUSE and Arch users install the release's .rpm or Arch package when it lists one. The AppImage runs on x86-64 distributions as new as Ubuntu 24.04 or Debian 13 with the host libraries listed below; every other distribution, including Debian 12, installs the Flatpak.
+For the .deb: Zorin OS 18, Ubuntu 24.04 or newer, or Debian 13 on x86-64, with GTK 4.14 or newer, GIO/GVfs and a graphical user session. The .deb declares its runtime dependencies; APT resolves them. Fedora, openSUSE and Arch users install the release's .rpm or Arch package when it lists one. Releases are built for x86-64 only: on another processor, such as arm64, build the .deb on that computer, as native/packaging/README.md explains under Other processors. The AppImage runs on x86-64 distributions as new as Ubuntu 24.04 or Debian 13 with the host libraries listed below; every other distribution, including Debian 12, installs the Flatpak.
 
 There are no Node.js, pnpm or Python requirements for the application itself. The optional persistent mount helper, openxplorer-mount-share, is a Rust program in the .deb, .rpm and Arch packages (not the Flatpak or the AppImage); it needs cifs-utils.
 
@@ -97,4 +97,4 @@ The Flatpak repository is such a signed repository with an AppStream catalog: GN
 
 ---
 
-OpenXplorer 2.1.7. Project-authored documentation: AGPL-3.0-only.
+OpenXplorer 2.1.10. Project-authored documentation: AGPL-3.0-only.

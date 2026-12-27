@@ -53,13 +53,14 @@ use ox_core::settings::{ColumnWidth, ColumnWidths};
 pub(crate) use column_choice::{chosen_from_keys, without_leading_name, FOLLOWING_NAME};
 pub(crate) use column_text::shown_cell_text;
 
-use crate::folder_view::cells::{self, CellLayout, CellOwners, PositionMap};
+use crate::folder_view::cells::{self, CellLayout, CellOwners, ViewRows};
 use crate::folder_view::column_keys;
 use crate::folder_view::column_titles;
 use crate::folder_view::column_widths;
 use crate::folder_view::grid::{CollapsedGroups, GroupSlot, GroupedSelection};
 use crate::folder_view::item::FileItem;
 use crate::folder_view::model::{self, FolderModel};
+use crate::folder_view::row_reuse::{file_of, RowModel};
 use crate::folder_view::sorting::{SortColumn, SortDirection, SortOrder};
 use crate::folder_view::tree::FolderTree;
 use crate::window::widget_tree::toggle_class;
@@ -82,14 +83,9 @@ const COLUMNS_CHOSEN: &str = "columns-chosen";
 
 /// The Name column's cells: the item's icon beside its name, after the
 /// arrow of a folder that expands in `tree`, or a group's heading.
-fn name_factory(
-    owners: &Rc<CellOwners>,
-    tree: &FolderTree,
-    positions: &PositionMap,
-) -> gtk::SignalListItemFactory {
+fn name_factory(owners: &Rc<CellOwners>, tree: &FolderTree, rows: &ViewRows) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
-    let positions = Some(Rc::clone(positions));
-    cells::connect_mapped_file_cells(&factory, CellLayout::DetailsRow, ROW_ICON_SIZE, owners, positions);
+    cells::connect_mapped_file_cells(&factory, CellLayout::DetailsRow, ROW_ICON_SIZE, owners, rows);
     cells::connect_expanders(&factory, tree);
     factory
 }
@@ -105,12 +101,12 @@ fn text_factory(
     column: SortColumn,
     owners: &Rc<CellOwners>,
     dates: &Rc<Cell<DateStyle>>,
-    positions: &PositionMap,
+    rows: &ViewRows,
 ) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
     let setup_owners = Rc::clone(owners);
-    let positions = Rc::clone(positions);
-    factory.connect_setup(move |_, object| {
+    let rows = rows.clone();
+    factory.connect_setup(move |factory, object| {
         let label = cells::dim_cell_text();
         if column == SortColumn::Size {
             // `.file-row .size-cell{text-align:right}`
@@ -118,7 +114,7 @@ fn text_factory(
         }
         let list_item = cells::as_list_item(object);
         list_item.set_child(Some(&label));
-        setup_owners.register_mapped(&label, list_item, Some(Rc::clone(&positions)));
+        setup_owners.register_mapped(&label, list_item, factory, &rows);
         cells::show_row_tooltip(
             &label,
             &setup_owners,
@@ -185,7 +181,7 @@ struct CellContext {
     /// The day relative dates were last written from (year, month, day).
     dates_day: Cell<Option<(i32, i32, i32)>>,
     tree: FolderTree,
-    positions: PositionMap,
+    rows: ViewRows,
 }
 
 impl std::fmt::Debug for CellContext {
@@ -201,10 +197,31 @@ impl CellContext {
     /// The factory of `column`'s cells.
     fn factory(&self, column: SortColumn) -> gtk::SignalListItemFactory {
         match column {
-            SortColumn::Name => name_factory(&self.owners, &self.tree, &self.positions),
-            _ => text_factory(column, &self.owners, &self.dates, &self.positions),
+            SortColumn::Name => name_factory(&self.owners, &self.tree, &self.rows),
+            _ => text_factory(column, &self.owners, &self.dates, &self.rows),
         }
     }
+}
+
+/// The least a Details row is tall, in pixels, but in Compact view.
+const LEAST_ROW: i32 = 26;
+
+/// The least a Details row is tall in Compact view.
+const LEAST_COMPACT_ROW: i32 = 18;
+
+/// How many rows fill `list` at least, or the window while `list` has no
+/// size; `None` before the window has one.
+fn rows_that_fit(list: &gtk::ColumnView) -> Option<u32> {
+    let root = list.root();
+    let height = match list.height() {
+        0 => root.as_ref().map_or(0, WidgetExt::height),
+        height => height,
+    };
+    let compact = root.is_some_and(|root| root.has_css_class(crate::window::COMPACT_DENSITY_CLASS));
+    let row = if compact { LEAST_COMPACT_ROW } else { LEAST_ROW };
+    (height > 0)
+        .then(|| u32::try_from(height / row + 2).ok())
+        .flatten()
 }
 
 /// Today's date on the clock the date cells and groups count from.
@@ -365,6 +382,8 @@ mod imp {
         pub(super) cells: OnceCell<super::CellContext>,
         /// The folder's selection model, while the view shows it.
         pub(super) items: RefCell<Option<gtk::MultiSelection>>,
+        /// The model the rows show, over the folder's own.
+        pub(super) row_model: OnceCell<crate::folder_view::row_reuse::RowModel>,
         /// Names each item's group while the folder is grouped.
         pub(super) group_title: RefCell<Option<super::GroupTitle>>,
         /// The rows' model while the folder is grouped, shared with the
@@ -554,14 +573,28 @@ impl DetailsView {
             dates: Rc::default(),
             dates_day: Cell::new(today()),
             tree: model.tree().clone(),
-            positions: Rc::new(move |row| match grouping.borrow().as_ref() {
+            rows: ViewRows::new(Rc::new(move |row| match grouping.borrow().as_ref() {
                 Some(grouped) => grouped.item_at(row),
                 None => Some(row),
-            }),
+            })),
         };
         for column in SortColumn::ALL {
             column_view.append_column(&new_view_column(column, &cells));
         }
+        view.imp()
+            .row_model
+            .set(RowModel::new(
+                column_view,
+                owners,
+                &cells.rows,
+                glib::clone!(
+                    #[weak]
+                    column_view,
+                    #[upgrade_or_default]
+                    move || rows_that_fit(&column_view)
+                ),
+            ))
+            .expect("DetailsView::new makes the rows' model once");
         view.imp()
             .titles
             .set(column_titles::ColumnTitles::new(column_view))
@@ -625,7 +658,7 @@ impl DetailsView {
                     // and a heading was heard with the file's details.
                     view.describe_row(row);
                 }
-                if let Some(item) = item.and_downcast_ref::<FileItem>() {
+                if let Some(item) = file_of(item.clone()).as_ref() {
                     // Named as the Name column shows it, without a hidden
                     // extension.
                     owners.name_detail_row(row, item);
@@ -655,6 +688,7 @@ impl DetailsView {
             }
         });
         column_view.set_row_factory(Some(&rows));
+        self.cells().owners.set_detail_row_factory(&rows);
         // What a row says follows the columns shown, their order, the date
         // style and the item counts, as its cells do, not only when GTK
         // binds it again.
@@ -734,10 +768,8 @@ impl DetailsView {
     /// other columns ([`Self::row_description`]), or nothing for a group's
     /// heading.
     fn describe_row(&self, row: &gtk::ColumnViewRow) {
-        let description = row
-            .item()
-            .and_downcast_ref::<FileItem>()
-            .map(|item| self.row_description(item))
+        let description = file_of(row.item())
+            .map(|item| self.row_description(&item))
             .unwrap_or_default();
         row.set_accessible_description(&description);
     }
@@ -787,10 +819,7 @@ impl DetailsView {
             .collect();
         rows.iter()
             .map(|row| {
-                let name = row
-                    .item()
-                    .and_downcast::<FileItem>()
-                    .map(|item| item.entry().name.clone());
+                let name = file_of(row.item()).map(|item| item.entry().name.clone());
                 (name, row.accessible_description().to_string())
             })
             .collect()
@@ -798,7 +827,7 @@ impl DetailsView {
 
     /// What `column` shows for the first `limit` items the view lists.
     pub(crate) fn cell_texts(&self, column: SortColumn, limit: u32) -> Vec<String> {
-        let Some(items) = self.column_view().model() else {
+        let Some(items) = self.row_model().items() else {
             return Vec::new();
         };
         (0..items.n_items().min(limit))

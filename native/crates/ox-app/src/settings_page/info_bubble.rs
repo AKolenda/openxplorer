@@ -13,6 +13,9 @@
 //! scrolled area or the window's edge never cuts it off. Screen readers
 //! read the details as the ⓘ's description, without opening anything.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
@@ -183,24 +186,31 @@ impl InfoBubble {
         ));
         self.button.add_controller(motion);
         let focus = gtk::EventControllerFocus::new();
+        let has_keyboard = Rc::new(Cell::new(false));
         focus.connect_enter(glib::clone!(
             #[weak(rename_to = button)]
             self.button,
             #[weak]
             popover,
+            #[strong]
+            has_keyboard,
             move |_| {
                 // Only the keyboard (Tab) opens it: focus the app moves
                 // here itself, such as into a page chosen with a click,
                 // would leave a bubble that no pointer is on to close.
                 if moved_by_keyboard(&button) {
-                    popover.popup();
+                    has_keyboard.set(true);
+                    open_once_scrolled_to(&button, &popover, &has_keyboard);
                 }
             }
         ));
         focus.connect_leave(glib::clone!(
             #[weak]
             popover,
-            move |_| popover.popdown()
+            move |_| {
+                has_keyboard.set(false);
+                popover.popdown();
+            }
         ));
         self.button.add_controller(focus);
         let keys = gtk::EventControllerKey::new();
@@ -227,6 +237,47 @@ impl InfoBubble {
             move |_| popover.popdown()
         ));
     }
+}
+
+/// Opens `popover` once the page has scrolled `button` into view and come to
+/// rest, unless the keyboard has left it by then. The page scrolls to a
+/// control the keyboard reaches over a few frames. Opened before that, the
+/// bubble of an ⓘ far down the page is placed below the screen, where GTK
+/// finds no monitor to show it on and it does not open.
+fn open_once_scrolled_to(button: &InfoButton, popover: &gtk::Popover, has_keyboard: &Rc<Cell<bool>>) {
+    let last_top = Cell::new(None);
+    button.add_tick_callback(glib::clone!(
+        #[weak]
+        popover,
+        #[strong]
+        has_keyboard,
+        #[upgrade_or]
+        glib::ControlFlow::Break,
+        move |button, _| {
+            if !has_keyboard.get() {
+                return glib::ControlFlow::Break;
+            }
+            let top = top_in_view(button);
+            if top.is_none() || last_top.replace(top) != top {
+                return glib::ControlFlow::Continue;
+            }
+            popover.popup();
+            glib::ControlFlow::Break
+        }
+    ));
+}
+
+/// Where the top of `button` is in the scrolled page around it, in whole
+/// pixels, or `None` while the page does not show all of the button.
+fn top_in_view(button: &InfoButton) -> Option<i32> {
+    let page = button.ancestor(gtk::ScrolledWindow::static_type())?;
+    let bounds = button.compute_bounds(&page)?;
+    #[expect(clippy::cast_possible_truncation, reason = "widget measures are small")]
+    let (top, bottom) = (
+        bounds.y().floor() as i32,
+        (bounds.y() + bounds.height()).ceil() as i32,
+    );
+    (top >= 0 && bottom <= page.height()).then_some(top)
 }
 
 /// Whether keyboard focus reached `button` by the keyboard: GTK shows a

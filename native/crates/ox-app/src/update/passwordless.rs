@@ -36,7 +36,8 @@ pub(crate) enum PasswordlessChange {
 /// none, so Settings does not show it.
 pub(crate) fn passwordless_for_this_build() -> Option<PasswordlessUpdates> {
     let root = Path::new("/");
-    let installation = Installation::detect_for_executable(&this_executable(), root);
+    let installation =
+        Installation::detect_for_executable(&this_executable(), root).on_processor(std::env::consts::ARCH);
     PasswordlessUpdates::detect(installation, root)
 }
 

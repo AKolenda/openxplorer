@@ -44,4 +44,4 @@ Click the current file list and type SC to select a loaded filename beginning wi
 
 ---
 
-OpenXplorer 2.1.7. Project-authored documentation: AGPL-3.0-only.
+OpenXplorer 2.1.10. Project-authored documentation: AGPL-3.0-only.

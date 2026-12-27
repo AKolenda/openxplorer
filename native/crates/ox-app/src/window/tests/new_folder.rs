@@ -312,6 +312,8 @@ fn new_folder_with_selection_supports_undo_and_redo() {
             && fixture.path("two.txt").is_file()
             && !fixture.path("New folder").exists()
     });
+    // Nothing else is written until Undo has ended.
+    wait_until("Undo to end", || !test.window.is_writing_files());
 
     test.activate("redo", None);
     wait_until("items moved back into recreated folder", || {

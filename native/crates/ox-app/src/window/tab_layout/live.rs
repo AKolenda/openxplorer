@@ -371,10 +371,46 @@ impl LiveTabs {
     }
 }
 
+/// Makes slides last ten times [`SLIDE`] until dropped, for a test that
+/// presses the real pointer on a tab while it slides: on a busy machine
+/// the press can come after 200 ms.
+#[cfg(test)]
+#[derive(Debug)]
+#[must_use = "slides are short again as soon as it is dropped"]
+pub(in crate::window) struct LongSlides(());
+
+#[cfg(test)]
+thread_local! {
+    static LONG_SLIDES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+impl LongSlides {
+    pub(in crate::window) fn start() -> Self {
+        LONG_SLIDES.set(true);
+        Self(())
+    }
+
+    fn are_on() -> bool {
+        LONG_SLIDES.get()
+    }
+}
+
+#[cfg(test)]
+impl Drop for LongSlides {
+    fn drop(&mut self) {
+        LONG_SLIDES.set(false);
+    }
+}
+
 /// How long slides last for `widget`: [`SLIDE`], or nothing while the
 /// desktop turns animations off.
 pub(super) fn slide_length(widget: &impl IsA<gtk::Widget>) -> i64 {
     if widget.settings().is_gtk_enable_animations() {
+        #[cfg(test)]
+        if LongSlides::are_on() {
+            return 10 * i64::try_from(SLIDE.as_micros()).unwrap_or(i64::MAX);
+        }
         i64::try_from(SLIDE.as_micros()).unwrap_or(i64::MAX)
     } else {
         0

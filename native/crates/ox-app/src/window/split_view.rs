@@ -452,7 +452,7 @@ impl BrowserWindow {
                 .map(|tab| (tab.id, PaneState::of(tab), tab.uri().to_owned()))
         };
         let Some((id, state, uri)) = beside else { return };
-        self.redraw_when_slow(id);
+        self.redraw_when_slow(id, state.slow);
         let side = self.imp().active_side.get().other();
         // The toast speaks for the active pane only.
         let listing = if ox_core::location::same_location(&uri, ox_core::location::TRASH_URI) {

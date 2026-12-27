@@ -1410,22 +1410,28 @@ fn a_pinned_folder_menu_copies_compresses_and_creates_in_that_folder() {
         Some(format!("\"{}\"", fixture.path("Pinned work").display()))
     );
 
+    // An archive is there before its operation ends, and the next one is
+    // refused until then.
+    let wait_for_the_end = || {
+        wait_until("the operation to end", || !test.window.is_writing_files());
+        test.wait_for_listing("the folder listed again");
+    };
     test.activate("compress-to-zip-of", Some(&pinned));
     wait_until("the ZIP beside the folder", || {
         fixture.path("Pinned work.zip").exists()
     });
-    test.wait_for_listing("the folder listed again");
+    wait_for_the_end();
     test.activate("compress-to-tar-of", Some(&pinned));
     wait_until("the TAR beside the folder", || {
         fs::read(fixture.path("Pinned work.tar"))
             .is_ok_and(|bytes| bytes.get(257..262) == Some(b"ustar".as_slice()))
     });
-    test.wait_for_listing("the folder listed again");
+    wait_for_the_end();
     test.activate("compress-to-7z-of", Some(&pinned));
     wait_until("the 7z beside the folder", || {
         fs::read(fixture.path("Pinned work.7z")).is_ok_and(|bytes| bytes.starts_with(b"7z\xBC\xAF\x27\x1C"))
     });
-    test.wait_for_listing("the folder listed again");
+    wait_for_the_end();
 
     let new_folder =
         crate::window::place_commands::new_menu_in(&pinned, crate::window::command_bar::new_menu(Vec::new()));

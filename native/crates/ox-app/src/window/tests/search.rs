@@ -523,17 +523,21 @@ fn a_deleted_result_leaves_the_search_at_once() {
             "notes draft.txt"
         ]
     );
-    let removed = |name: &str| {
+    // The row goes once the window hears that the operation ended, which
+    // is after it stopped writing.
+    let wait_until_removed = |name: &str| {
         let path = fixture.path(&format!("Documents/Deep/{name}"));
         wait_until("the deletion to end", || {
             !path.exists() && !test.window.is_writing_files()
         });
-        !test.names().iter().any(|shown| shown == name)
+        wait_until("the row to go with the file", || {
+            !test.names().iter().any(|shown| shown == name)
+        });
     };
 
     select_names(&test, &["notes archive.txt"]);
     test.activate("trash", None);
-    assert!(removed("notes archive.txt"), "the row went with the file");
+    wait_until_removed("notes archive.txt");
     test.window.run_search_again();
     wait_until("the cache to answer again", || !test.window.is_search_running());
     assert_eq!(test.names(), ["Notes 2.txt", "Notes 10.txt", "notes draft.txt"]);
@@ -546,7 +550,7 @@ fn a_deleted_result_leaves_the_search_at_once() {
     assert_eq!(test.names(), ["Notes 2.txt", "Notes 10.txt", "notes draft.txt"]);
     test.activate("delete-permanently", None);
     open_dialog(&test).press("Yes");
-    assert!(removed("notes draft.txt"), "the row went with the file");
+    wait_until_removed("notes draft.txt");
     assert_eq!(test.names(), ["Notes 2.txt", "Notes 10.txt"]);
 }
 

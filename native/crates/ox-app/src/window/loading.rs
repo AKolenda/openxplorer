@@ -154,7 +154,11 @@ impl BrowserWindow {
         let is_active = self.imp().session.borrow().is_active(id);
         if is_active {
             self.reset_typeahead();
-            self.hide_message();
+            // A folder lists itself again as its files change, which must
+            // not take away what an operation there has just said.
+            if mode == LoadMode::Navigate {
+                self.hide_message();
+            }
             if mode == LoadMode::Reload {
                 self.folder_pane().model().tree().refresh_expanded();
             }
@@ -642,8 +646,25 @@ impl BrowserWindow {
                 self.expect_hidden_items(&store);
             }
             store.splice(store.n_items(), 0, &items);
+            if self.scrolls_once_listed(run.tab) {
+                for pane in self.folder_panes() {
+                    if pane.model().shows_store(&store) {
+                        pane.show_all_rows();
+                    }
+                }
+            }
         }
         self.redraw_pane(run.tab);
+    }
+
+    /// Whether tab `id` goes to an item or a scroll position once it is
+    /// listed, for which the rows on the way are laid out before.
+    fn scrolls_once_listed(&self, id: TabId) -> bool {
+        self.imp().session.borrow().tab(id).is_some_and(|tab| {
+            tab.reveals_selection
+                || tab.renames_selection
+                || tab.scroll_after_listing.is_some_and(|scroll| scroll > 0.0)
+        })
     }
 
     fn finish_load(&self, run: &LoadRun, result: Result<(), EntryError>) {
@@ -842,6 +863,7 @@ impl BrowserWindow {
             if tab.waits_to_mount && tab.error.is_some() {
                 return;
             }
+            tab.yields_to_new_selection = false;
             (
                 tab.selected.clone(),
                 std::mem::take(&mut tab.reveals_selection),

@@ -32,6 +32,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 
 from build_deb import BuildError, cargo_version
@@ -142,6 +143,19 @@ def build_program(channel: Channel) -> Path:
     return program
 
 
+def download(url: str, target: Path) -> None:
+    """Save url as target, trying again when the server does not answer or breaks off."""
+    for pause in (5, 20, 60, None):
+        try:
+            with urllib.request.urlopen(url, timeout=120) as response, target.open('wb') as file:
+                shutil.copyfileobj(response, file)
+            return
+        except OSError:  # Also urllib's errors and a timeout.
+            if pause is None:
+                raise
+            time.sleep(pause)
+
+
 def fetch_tools(cache: Path = TOOL_CACHE) -> dict[str, Path]:
     """Download each tool into cache unless it is there, verify its digest and return the paths."""
     cache.mkdir(parents=True, exist_ok=True)
@@ -150,9 +164,7 @@ def fetch_tools(cache: Path = TOOL_CACHE) -> dict[str, Path]:
         path = cache / tool.name
         if not path.is_file() or sha256_hex(path) != tool.sha256:
             partial = path.with_suffix('.part')
-            with urllib.request.urlopen(tool.url, timeout=120) as response, \
-                    partial.open('wb') as file:
-                shutil.copyfileobj(response, file)
+            download(tool.url, partial)
             if sha256_hex(partial) != tool.sha256:
                 partial.unlink()
                 raise BuildError(f'{tool.name} from {tool.url} does not have the pinned digest.')

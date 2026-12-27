@@ -5,6 +5,7 @@
 //! views in a stack of their own, the empty page and the landing page, all
 //! in the stack of pages [`super::PanePage`] names.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gtk::prelude::*;
@@ -53,6 +54,9 @@ pub(super) struct PaneParts {
     pub(super) rubber_band: gtk::Box,
     /// Keeps the visible view at its top when its items change there.
     pub(super) top_keeper: TopKeeper,
+    /// How many times the pane was scrolled somewhere, so that restoring
+    /// one position ends with the next.
+    pub(super) scrolls: Rc<Cell<u32>>,
 }
 
 impl PaneParts {
@@ -84,6 +88,7 @@ impl PaneParts {
             drag_hint: drag_hint(),
             rubber_band: rubber_band(),
             top_keeper,
+            scrolls: Rc::default(),
         }
     }
 }

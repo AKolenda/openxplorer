@@ -642,8 +642,9 @@ fn the_right_click_after_choosing_from_a_menu_opens_the_next_menu() {
             Some(("pane", label)) => on_sidebar_row(session, label),
             _ => unreachable!(),
         };
+        // Beside the item first, for the same reason.
         let at = point(&session, from);
-        session.pointer.move_to(at.0, at.1);
+        session.pointer.glide((at.0 + 24, at.1 + 6), at, 8);
         session.pointer.press(Button::Secondary);
         session.pointer.release(Button::Secondary);
         let menu = open_menu(&window).unwrap_or_else(|| panic!("round {round}: {from}'s menu"));

@@ -224,7 +224,7 @@ impl BrowserWindow {
         let from_gallery = super::gallery::shows_gallery_style(self.folder_pane());
         let own_style = from_gallery || keeps_own_style(uri) || self.folder_pane().is_styled_for_own_place();
         self.folder_pane().set_gallery(false);
-        let preferences = self.context().settings_data().preferences;
+        let preferences = self.context().view_preferences();
         let downloads = self.downloads_location();
         let style = preferences.view_in(uri, downloads.as_deref());
         self.folder_pane().set_styled_for(store, uri);
@@ -262,7 +262,7 @@ impl BrowserWindow {
         if uri == ox_core::location::GALLERY_URI {
             return;
         }
-        let preferences = self.context().settings_data().preferences;
+        let preferences = self.context().view_preferences();
         let downloads = self.downloads_location();
         let saved = preferences.view_in(uri, downloads.as_deref());
         // As follow_folder_style decides for the pane a tab switch reused:
@@ -310,7 +310,7 @@ impl BrowserWindow {
         let from_gallery = super::gallery::shows_gallery_style(pane);
         let own_style = from_gallery || keeps_own_style(uri) || pane.is_styled_for_own_place();
         pane.set_gallery(false);
-        let preferences = self.context().settings_data().preferences;
+        let preferences = self.context().view_preferences();
         let downloads = self.downloads_location();
         let style = preferences.view_in(uri, downloads.as_deref());
         pane.set_styled_for(store, uri);
@@ -355,7 +355,7 @@ impl BrowserWindow {
             return;
         }
         let mut style = Self::style_of_pane(pane);
-        let preferences = self.context().settings_data().preferences;
+        let preferences = self.context().view_preferences();
         let shown_uri = self
             .shown_panes()
             .into_iter()
@@ -395,7 +395,7 @@ impl BrowserWindow {
             update.view_options = Some(options);
             update.column_widths = Some(pane.details().widths_to_save());
             self.context()
-                .update_preferences(update, self.preference_failure_reply());
+                .remember_shared_view(update, self.preference_failure_reply());
         }
     }
 
@@ -406,7 +406,7 @@ impl BrowserWindow {
     pub(super) fn this_pc_layout(&self, pane: &FolderPane) -> ThisPcLayout {
         let pc = ox_core::location::PC_URI;
         if !pane.is_styled_for_place(pc) {
-            let style = self.context().settings_data().preferences.view_in(pc, None);
+            let style = self.context().view_preferences().view_in(pc, None);
             self.apply_style_to(pane, &style);
             pane.set_styled_for(&gio::ListStore::new::<glib::Object>(), pc);
             if pane == self.folder_pane() {
@@ -452,7 +452,7 @@ impl BrowserWindow {
     /// navigation pane's folder tree and icon size, which Pure Windows
     /// mode sets too.
     pub(super) fn follow_item_preferences(&self) {
-        let preferences = self.context().settings_data().preferences;
+        let preferences = self.context().view_preferences();
         self.follow_folder_tree_preference(preferences.folder_tree);
         self.follow_sidebar_icon_size(preferences.sidebar_icon_size);
         self.show_item_check_boxes(preferences.selection_marker);

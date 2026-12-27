@@ -6,7 +6,7 @@ resolver = "2"
 members = ["crates/ox-core", "crates/ox-app"]
 
 [workspace.package]
-version = "2.1.7"
+version = "2.1.10"
 edition = "2021"
 license = "AGPL-3.0-only"
 # The oldest Rust the app builds with; sevenz-rust2 needs 1.93 and the current

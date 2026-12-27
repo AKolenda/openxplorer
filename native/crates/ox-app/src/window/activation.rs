@@ -1082,8 +1082,9 @@ mod tests {
         source.destroy();
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
         let ticks = std::sync::atomic::AtomicU32::load(&ticks, std::sync::atomic::Ordering::Relaxed);
+        // Held up for the whole wait, it would tick once after it at most.
         assert!(
-            ticks >= 5,
+            ticks >= 2,
             "the main loop ran {ticks} times while the link was read"
         );
     }

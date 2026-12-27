@@ -41,7 +41,7 @@ mod thumbnail;
 mod type_label;
 
 pub(crate) use enumerate::FolderSpelling;
-pub use enumerate::{enumerate_folder, FolderPreload};
+pub use enumerate::{enumerate_folder, enumerate_folder_for_view, FolderPreload};
 pub use error::EntryError;
 pub use extension::known_extension;
 pub use info::entry_from_info;

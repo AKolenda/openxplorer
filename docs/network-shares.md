@@ -51,4 +51,4 @@ Finish operations and close files on the server first. Sign out can disconnect m
 
 ---
 
-OpenXplorer 2.1.7. Project-authored documentation: AGPL-3.0-only.
+OpenXplorer 2.1.10. Project-authored documentation: AGPL-3.0-only.

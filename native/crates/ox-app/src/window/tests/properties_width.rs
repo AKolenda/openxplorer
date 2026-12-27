@@ -39,10 +39,12 @@ fn shown_width(window: &PropertiesWindow) -> i32 {
 }
 
 /// The shown widgets of `window` wider than it, for the failure message.
+/// A tooltip, which opens where the pointer rests, is a window of its own.
 fn spilling_widgets(window: &PropertiesWindow) -> Vec<String> {
     let width = window.width();
     descendants::<gtk::Widget>(window)
         .into_iter()
+        .filter(|widget| widget.native().as_ref() == Some(window.upcast_ref()))
         .filter(|widget| widget.is_mapped() && widget.width() > width)
         .map(|widget| {
             format!(
@@ -527,6 +529,9 @@ fn every_kind_of_properties_has_one_size() {
             }
             window.select_tab(name);
             wait_for_frames(window, 4);
+            wait_until("the tab to be laid out", || {
+                shown_labels(window).iter().all(|label| label.height() > 0)
+            });
             look(format!("{kind} {name}"));
         }
     });
@@ -681,6 +686,9 @@ fn every_kind_of_properties_draws_windows_dialog_text() {
             }
             window.select_tab(name);
             wait_for_frames(window, 4);
+            wait_until("the tab to be laid out", || {
+                shown_labels(window).iter().all(|label| label.height() > 0)
+            });
             look(format!("{kind} {name}"));
         }
     });

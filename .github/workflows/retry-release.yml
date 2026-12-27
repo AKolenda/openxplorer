@@ -1,8 +1,9 @@
 name: Retry release and deploy
 # A transient runner or network failure fails the job without any fault in
-# the change. Rerun the failed jobs
-# of a main release run, at most twice. Publishing is safe to repeat: an
-# existing release is left unchanged and the website deploy replaces itself.
+# the change. Rerun the failed jobs of a main release run, at most twice. A
+# failed test is not transient, so a run in which nothing else failed stays
+# failed. Publishing is safe to repeat: an existing release is left unchanged
+# and the website deploy replaces itself.
 on:
   workflow_run:
     workflows: ['Build, release and deploy']
@@ -24,6 +25,13 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
+          transient=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled")
+              | select(any(.steps[]; .name == "Run the native check driver" and .conclusion == "failure") | not) | .name')
+          if [ -z "$transient" ]; then
+            echo "::notice::Only the native check driver failed in run $RUN_ID, so it is not rerun."
+            exit 0
+          fi
           # Let a transient failure clear first.
           sleep 60
           echo "Rerunning failed jobs of run $RUN_ID after attempt $ATTEMPT."

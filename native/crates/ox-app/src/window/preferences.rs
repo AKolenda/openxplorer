@@ -189,7 +189,7 @@ impl BrowserWindow {
     /// Applies the shared preferences to a new window and starts saving
     /// the ones the user changes.
     pub(super) fn apply_preferences(&self) {
-        let preferences = self.context().settings_data().preferences;
+        let preferences = self.context().view_preferences();
         for pane in self.folder_panes() {
             self.apply_preferences_to(pane, &preferences);
         }
@@ -280,7 +280,7 @@ impl BrowserWindow {
     /// Shows the folder of each pane in the style now saved for it, with
     /// Downloads' own Group by (VIEW-022).
     fn show_saved_folder_views(&self) {
-        let preferences = self.context().settings_data().preferences;
+        let preferences = self.context().view_preferences();
         let downloads = self.downloads_location();
         for (side, uri) in self.shown_panes() {
             self.apply_style_to(

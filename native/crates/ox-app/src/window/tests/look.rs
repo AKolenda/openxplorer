@@ -14,7 +14,9 @@ use ox_core::settings::ContextMenu;
 use super::context_menus::{choose_menu_style, position_of};
 use super::file_ops_support::open_dialog;
 use super::geometry::{bounds, laid_out, laid_out_with_details_pane, Bounds};
-use super::icons::{assert_same_colour, css_colour, painted, painted_colour, pixel_rows, TRANSITION_TIME};
+use super::icons::{
+    assert_same_colour, css_colour, painted, painted_colour, pixel_rows, wait_out_transitions,
+};
 use crate::icons::Icon;
 use crate::test_support::harness::{
     descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard,
@@ -27,8 +29,7 @@ use crate::window::BrowserWindow;
 /// transitions.
 fn show_theme(test: &TestWindow, theme: &str) {
     test.activate("theme", Some(theme));
-    wait_for(TRANSITION_TIME);
-    wait_for_frames(&test.window, 2);
+    wait_out_transitions(test);
 }
 
 /// Where `widget` is inside `ancestor`, border included, in whole pixels.
@@ -265,8 +266,7 @@ fn the_search_icon_sits_at_the_right_and_focus_draws_the_accent_line() {
         "11 pixels inside the border"
     );
     search.entry().grab_focus();
-    wait_for(TRANSITION_TIME);
-    wait_for_frames(&test.window, 2);
+    wait_out_transitions(&test);
     let accent = css_colour("#0067c0");
     for y in [place.height - 1, place.height - 2] {
         let colour = painted_colour(search, place.width / 2, y);
@@ -722,8 +722,7 @@ fn focus_row(test: &TestWindow, row: &gtk::Widget, ring: bool) {
     row.grab_focus();
     test.window.set_focus_visible(ring);
     wait_until("the row to have the keyboard", || row.has_focus());
-    wait_for(TRANSITION_TIME);
-    wait_for_frames(&test.window, 2);
+    wait_out_transitions(test);
 }
 
 /// Shows `row` under the pointer, or not.
@@ -733,8 +732,7 @@ fn hover(test: &TestWindow, row: &gtk::Widget, hovered: bool) {
     } else {
         row.unset_state_flags(gtk::StateFlags::PRELIGHT);
     }
-    wait_for(TRANSITION_TIME);
-    wait_for_frames(&test.window, 2);
+    wait_out_transitions(test);
 }
 
 /// Asserts that `row` paints `expected` at each x, half way down.
