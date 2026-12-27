@@ -1230,3 +1230,52 @@ fn replace_recognises_done_when_scan_holds_raw_gio_uri() {
     };
     assert_eq!(replaced, &[target_file]);
 }
+
+/// What every file below `folder` holds, by its path in it.
+fn contents(folder: &Path) -> std::collections::BTreeMap<String, String> {
+    fn walk(base: &Path, folder: &Path, found: &mut std::collections::BTreeMap<String, String>) {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(base, &path, found);
+            } else {
+                let name = path.strip_prefix(base).unwrap().to_string_lossy().into_owned();
+                found.insert(name, fs::read_to_string(&path).unwrap());
+            }
+        }
+    }
+    let mut found = std::collections::BTreeMap::new();
+    walk(folder, folder, &mut found);
+    found
+}
+
+/// A folder made inside a folder already being merged, after the check:
+/// the move still removes both emptied source folders, the inner first.
+///
+/// parity: OPS-027
+#[test]
+fn a_folder_merged_late_inside_a_merged_one_leaves_no_empty_folder() {
+    for depth in ["Sub", "Sub/Deeper"] {
+        let folders = Folders::new();
+        let (src, dst) = (folders.source(), folders.destination());
+        write(&src.join("Album").join(depth).join("new.txt"), b"new");
+        write(&dst.join("Album/there.txt"), b"there");
+        let context = OperationContext::default();
+        let scan = scan(TransferMode::Move, &src, &["Album"], &dst);
+        fs::create_dir_all(dst.join("Album").join(depth)).unwrap();
+
+        let first = block_on(run_free_items(&scan, &context, |_| {})).expect("the free items");
+        assert!(!first.plan().has_conflicts());
+        let outcome = block_on(run_answered_items(&[], first, &context, |_| {})).expect("the rest");
+
+        assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result.errors);
+        assert!(!src.join("Album").exists(), "{depth}: the emptied folder is gone");
+        assert!(outcome.result.done.contains(&file_uri(&src.join("Album"))));
+        let undone = block_on(reverse(&outcome.undo.unwrap(), &context, |_| {})).expect("an undo");
+        assert!(undone.result.errors.is_empty(), "{:?}", undone.result.errors);
+        assert_eq!(
+            contents(&src),
+            [(format!("Album/{depth}/new.txt"), "new".to_owned())].into()
+        );
+    }
+}

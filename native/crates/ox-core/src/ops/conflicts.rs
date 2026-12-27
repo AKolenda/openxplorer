@@ -145,6 +145,7 @@ impl ConflictScan {
                 next.items.push(item.clone());
                 continue;
             }
+            let merged_before = next.merged_folders.len();
             let source = GioNode::new(&item.uri);
             let folder = GioNode::new(&item.destination_folder);
             let mut scanner = Scanner {
@@ -169,6 +170,10 @@ impl ConflictScan {
                     &FreeNames::default(),
                     0,
                 )?;
+                // A folder that merges now may be inside one that merged
+                // before, never around it: it was planned whole.
+                let merged_now = next.merged_folders.split_off(merged_before);
+                next.merged_folders.splice(0..0, merged_now);
             }
         }
         Ok(next)
