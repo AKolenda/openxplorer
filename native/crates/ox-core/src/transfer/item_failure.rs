@@ -51,6 +51,9 @@ pub enum FailureCause {
     InsideSource,
     /// Anything else; the question shows the system's error.
     Other,
+    /// As [`Self::Other`], when the item was being renamed, as Undo of a
+    /// rename does: the question says so, not that it was moved.
+    Renaming,
     /// The destination folder's drive is gone and the user skipped the
     /// item it failed: Windows' "Location is not available", whose OK
     /// ends the run.

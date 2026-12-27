@@ -188,12 +188,18 @@ fn wording(question: Question, item: &FailedItem, is_folder: bool, folder: &str)
         ),
         Question::Unexpected => {
             let (heading, message) = if shows_error_code(item) {
-                let heading = unexpected_heading(item.mode, is_folder);
+                let heading = if item.cause == FailureCause::Renaming {
+                    unexpected_rename_heading(is_folder)
+                } else {
+                    unexpected_heading(item.mode, is_folder)
+                };
                 (heading, error_code_line(&item.error))
             } else if item.cause == FailureCause::NeedsAttention {
                 // It says what happened to the item, which may well have
                 // been copied or moved.
                 (String::new(), item.error.clone())
+            } else if item.cause == FailureCause::Renaming {
+                (failed_rename_heading(is_folder), item.error.clone())
             } else {
                 (failed_heading(item.mode, is_folder), item.error.clone())
             };
@@ -249,27 +255,13 @@ fn rename_wording(error: &OpsError, is_folder: bool, folder: &str) -> Option<Wor
         name: String::new(),
         error: said.clone(),
         more_items: false,
-        cause: FailureCause::Other,
+        cause: FailureCause::Renaming,
         uri: String::new(),
         destination_folder: None,
         needed: None,
         administrator: false,
     };
-    let mut wording = wording(question, &renamed, is_folder, folder);
-    if question == Question::Unexpected && !shows_error_code(&renamed) {
-        wording.heading = gettext(if is_folder {
-            crate::i18n::message_id("The folder could not be renamed.")
-        } else {
-            crate::i18n::message_id("The file could not be renamed.")
-        });
-    } else if question == Question::Unexpected {
-        wording.heading = gettext(if is_folder {
-            crate::i18n::message_id("An unexpected error is keeping you from renaming the folder. If you continue to receive this error, you can use the error code to search for help with this problem.")
-        } else {
-            crate::i18n::message_id("An unexpected error is keeping you from renaming the file. If you continue to receive this error, you can use the error code to search for help with this problem.")
-        });
-    }
-    Some(wording)
+    Some(wording(question, &renamed, is_folder, folder))
 }
 
 /// "An unexpected error is keeping you from copying the file. …", by what
@@ -284,6 +276,24 @@ fn unexpected_heading(mode: TransferMode, is_folder: bool) -> String {
         (TransferMode::Trash | TransferMode::Delete, true) => crate::i18n::message_id("An unexpected error is keeping you from deleting the folder. If you continue to receive this error, you can use the error code to search for help with this problem."),
     };
     gettext(template)
+}
+
+/// "An unexpected error is keeping you from renaming the file. …".
+fn unexpected_rename_heading(is_folder: bool) -> String {
+    gettext(if is_folder {
+        crate::i18n::message_id("An unexpected error is keeping you from renaming the folder. If you continue to receive this error, you can use the error code to search for help with this problem.")
+    } else {
+        crate::i18n::message_id("An unexpected error is keeping you from renaming the file. If you continue to receive this error, you can use the error code to search for help with this problem.")
+    })
+}
+
+/// "The file could not be renamed.", above a message of the app's own.
+fn failed_rename_heading(is_folder: bool) -> String {
+    gettext(if is_folder {
+        crate::i18n::message_id("The folder could not be renamed.")
+    } else {
+        crate::i18n::message_id("The file could not be renamed.")
+    })
 }
 
 /// "The file could not be copied.", by what the run does to a file or a
@@ -894,11 +904,12 @@ impl BrowserWindow {
             FailureCause::InUse => (Question::InUse, item.uri.clone()),
             FailureCause::NotFound => (Question::NotFound, item.uri.clone()),
             FailureCause::InsideSource => (Question::InsideSource, item.uri.clone()),
-            FailureCause::Other if is_write_protected(&item.error) => {
+            FailureCause::Other | FailureCause::Renaming if is_write_protected(&item.error) => {
                 (Question::WriteProtected, item.uri.clone())
             }
             FailureCause::NoSpace
             | FailureCause::Other
+            | FailureCause::Renaming
             | FailureCause::NeedsAttention
             | FailureCause::LocationUnavailable => (Question::Unexpected, item.uri.clone()),
         }
@@ -1053,7 +1064,11 @@ mod tests {
             TransferMode::Trash,
             TransferMode::Delete,
         ];
-        let causes = [FailureCause::Other, FailureCause::NeedsAttention];
+        let causes = [
+            FailureCause::Other,
+            FailureCause::Renaming,
+            FailureCause::NeedsAttention,
+        ];
         for (mode, cause) in modes
             .into_iter()
             .flat_map(|mode| causes.map(|cause| (mode, cause)))
@@ -1081,6 +1096,17 @@ mod tests {
         };
         let said = wording(Question::Unexpected, &failed, false, "");
         assert_eq!(said.heading, "The file could not be moved.");
+        for (is_folder, heading) in [
+            (false, "The file could not be renamed."),
+            (true, "The folder could not be renamed."),
+        ] {
+            let renamed = FailedItem {
+                cause: FailureCause::Renaming,
+                ..failed.clone()
+            };
+            let said = wording(Question::Unexpected, &renamed, is_folder, "");
+            assert_eq!(said.heading, heading, "Undo of a rename");
+        }
 
         for is_folder in [false, true] {
             let own = rename_wording(

@@ -21,7 +21,9 @@ use ox_core::ops::{
     BatchRename, FailureAsker, LinkRequest, NumberedRename, OperationContext, TransferRequest, UndoJournal,
     UndoRecord,
 };
-use ox_core::transfer::{Cancellation, ConflictPolicy, FailedItem, FailureAnswer, TransferMode};
+use ox_core::transfer::{
+    Cancellation, ConflictPolicy, FailedItem, FailureAnswer, FailureCause, TransferMode,
+};
 
 use ops_support::{block_on, file_uri};
 use private_trash::require_private_trash;
@@ -276,6 +278,35 @@ fn answering_context(
         ..OperationContext::default()
     };
     (context, asked)
+}
+
+/// Undo of a rename onto a name taken again asks as a rename, for a file
+/// and a folder, not as a move, and overwrites nothing.
+///
+/// parity: OPS-029, OPS-047
+#[test]
+fn undoing_a_rename_onto_a_taken_name_asks_as_a_rename() {
+    let temp = tempfile::tempdir().unwrap();
+    for (old, new) in [("plan.txt", "draft.txt"), ("Reports", "Archive")] {
+        let (old, new) = (temp.path().join(old), temp.path().join(new));
+        for path in [&old, &new] {
+            if path.extension().is_some() {
+                fs::write(path, path.to_string_lossy().as_bytes()).unwrap();
+            } else {
+                fs::create_dir(path).unwrap();
+            }
+        }
+        let record = UndoRecord::Rename {
+            original_uri: file_uri(&old),
+            renamed_uri: file_uri(&new),
+        };
+        let (context, asked) = answering_context(vec![FailureAnswer::Skip], || {});
+        block_on(undo(&record, &context, |_| {})).unwrap();
+        let asked = asked.lock().unwrap();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].cause, FailureCause::Renaming, "{:?}", asked[0]);
+        assert!(old.exists() && new.exists(), "both are kept");
+    }
 }
 
 /// Undo of a move never overwrites a new item under an old name, and it
