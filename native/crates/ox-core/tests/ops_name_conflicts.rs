@@ -1614,3 +1614,51 @@ fn names_that_differ_only_in_case_stay_two_places_to_undo() {
         [("Report.txt".to_owned(), "from c/Report.txt".to_owned())].into()
     );
 }
+
+/// Two folders whose names differ only in case, one new and one merged:
+/// what the merged one replaced comes back, and only that copy's files go.
+///
+/// parity: OPS-026, OPS-029
+#[test]
+fn a_copied_folder_is_not_taken_for_one_of_another_case() {
+    require_private_trash();
+    for (mode, recycles) in [
+        (TransferMode::Copy, true),
+        (TransferMode::Move, true),
+        (TransferMode::Copy, false),
+    ] {
+        let case = format!("{mode:?}, recycles {recycles}");
+        let folders = Folders::new();
+        let (src, dst) = (folders.source(), folders.destination());
+        for name in ["X.txt", "x.txt"] {
+            write(&src.join("A").join(name), b"in A");
+            write(&src.join("a").join(name), b"in a");
+            write(
+                &dst.join("a").join(name),
+                format!("{name} there before").as_bytes(),
+            );
+        }
+        write(&src.join("a/new.txt"), b"new");
+        let before = (contents(&src), contents(&dst));
+        let context = if recycles {
+            OperationContext::default()
+        } else {
+            overwriting()
+        };
+        let outcome = transfer_answering(mode, &folders, &["A", "a"], Resolution::Replace, &context);
+        let record = outcome.undo.expect("one step to undo");
+        let undone = block_on(reverse(&record, &context, |_| {})).expect("an undo");
+        assert!(
+            undone.result.errors.is_empty(),
+            "{case}: {:?}",
+            undone.result.errors
+        );
+        assert_eq!(contents(&src), before.0, "{case}");
+        if recycles {
+            assert_eq!(contents(&dst), before.1, "{case}");
+        } else {
+            let left: Vec<String> = contents(&dst).into_keys().collect();
+            assert_eq!(left, ["a/X.txt", "a/x.txt"], "{case}");
+        }
+    }
+}

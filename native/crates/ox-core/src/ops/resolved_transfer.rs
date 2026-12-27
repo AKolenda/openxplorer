@@ -895,8 +895,12 @@ impl<'a> Run<'a> {
             .collect();
         if self.meets_own {
             // One inside a copied folder goes with it.
-            let places: HashSet<String> = copies.iter().map(|copy| place_key(copy)).collect();
-            copies.retain(|copy| !folders_around(&place_key(copy)).any(|folder| places.contains(folder)));
+            let mut places = Places::default();
+            for copy in &copies {
+                places.add(copy, ());
+            }
+            copies
+                .retain(|copy| !folders_around(copy).any(|folder| places.find(folder, |()| true).is_some()));
         }
         let mut steps = Vec::new();
         if !copies.is_empty() {
