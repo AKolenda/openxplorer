@@ -251,9 +251,7 @@ pub fn normalise_item(uri: &str) -> Result<String, LocationError> {
 /// As [`normalise`], and that the name has characters that can't be read.
 pub fn normalise_kept(uri: &str) -> Result<String, LocationError> {
     normalise(uri).map_err(|refusal| match listed_item_uri(uri) {
-        Some(_) => LocationError::new(crate::i18n::gettext(
-            "This name contains characters that can't be read. Rename it, then try again.",
-        )),
+        Some(_) => LocationError::new(unreadable_name()),
         None => refusal,
     })
 }
@@ -442,6 +440,67 @@ fn below_unreadable(base: &str, typed: &str) -> Option<String> {
         }
     }
     Some(format!("{scheme}://{authority}/{}", segments.join("/")))
+}
+
+/// [`normalise_location`] for a field that shows a path, as a dialog does
+/// with the open folder's: a name that is not UTF-8 shows with the
+/// replacement character in it, and stands for the one item there that
+/// shows so, not for one spelled with that character. The address of a
+/// listed item is taken as [`normalise_item`] takes it.
+///
+/// Looks into the folders of such a path, so nothing is read for any other.
+///
+/// # Errors
+///
+/// As [`normalise_location`], and that the name has characters that can't
+/// be read, when several items show the same.
+pub fn normalise_shown(typed: &str, base: Option<&str>, home: &Path) -> Result<String, LocationError> {
+    let uri = normalise_location(typed, base, home).or_else(|refusal| {
+        let is_uri = typed.contains("://");
+        is_uri
+            .then(|| normalise_item(python_strip(typed)).ok())
+            .flatten()
+            .ok_or(refusal)
+    })?;
+    if !typed.contains(char::REPLACEMENT_CHARACTER) {
+        return Ok(uri);
+    }
+    match gio::File::for_uri(&uri)
+        .path()
+        .filter(|_| uri.starts_with("file:"))
+    {
+        Some(path) => Ok(file_uri(&shown_path(&path)?)),
+        None => Ok(uri),
+    }
+}
+
+/// `path` with each name that shows an unreadable one replaced by it.
+fn shown_path(path: &Path) -> Result<PathBuf, LocationError> {
+    let mut real = PathBuf::new();
+    for part in path.components() {
+        let name = part.as_os_str().to_string_lossy();
+        let next = real.join(part);
+        if !name.contains(char::REPLACEMENT_CHARACTER) || next.symlink_metadata().is_ok() {
+            real = next;
+            continue;
+        }
+        let mut shown_so = std::fs::read_dir(&real)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| Some(entry.ok()?.file_name()))
+            .filter(|listed| listed.to_string_lossy() == name);
+        real = match (shown_so.next(), shown_so.next()) {
+            (Some(listed), None) => real.join(listed),
+            (Some(_), Some(_)) => return Err(LocationError::new(unreadable_name())),
+            (None, _) => next,
+        };
+    }
+    Ok(real)
+}
+
+/// What a name that only a listing can hold is refused with.
+fn unreadable_name() -> String {
+    crate::i18n::gettext("This name contains characters that can't be read. Rename it, then try again.")
 }
 
 /// The path `~` or `~/rest` stands for, `home` or `home/rest`, like
@@ -789,6 +848,32 @@ mod tests {
         }
         let refused = normalise_location("a\nb", Some("file:///tmp/Fold%E9r"), home);
         assert!(refused.is_err(), "a typed control character is still refused");
+    }
+
+    /// A path typed or left as a dialog shows it stands for the item there
+    /// that shows so; two that show the same are refused, never guessed.
+    ///
+    /// parity: NAV-037
+    #[test]
+    fn a_shown_path_stands_for_the_unreadable_name_it_shows() {
+        use std::ffi::OsStr;
+
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().join(OsStr::from_bytes(b"Fold\xe9r"));
+        std::fs::create_dir(&folder).unwrap();
+        let typed = |path: &Path| path.to_string_lossy().into_owned();
+        let resolve = |text: &str| normalise_shown(text, None, Path::new("/home/test"));
+
+        assert_eq!(resolve(&typed(&folder)), Ok(file_uri(&folder)));
+        let inside = folder.join("New/a b.zip");
+        assert_eq!(resolve(&typed(&inside)), Ok(file_uri(&inside)));
+        assert_eq!(resolve(&file_uri(&inside)), Ok(file_uri(&inside)));
+        let plain = temp.path().join("none here \u{fffd}");
+        assert_eq!(resolve(&typed(&plain)), Ok(file_uri(&plain)));
+
+        std::fs::create_dir(temp.path().join(OsStr::from_bytes(b"Fold\xe8r"))).unwrap();
+        assert!(resolve(&typed(&folder)).is_err(), "two folders show the same");
+        assert!(resolve("a\nb").is_err());
     }
 
     #[test]

@@ -17,7 +17,7 @@ use std::path::Path;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::archive::{ArchiveError, ArchivePassword, CompressionRequest, CreatedArchive, ZipCompressor};
-use ox_core::location::{normalise_location, parent_location, validate_name, ItemKind};
+use ox_core::location::{normalise_shown, parent_location, validate_name, ItemKind};
 use ox_core::ops::CreatedItem;
 use ox_core::transfer::Cancellation;
 
@@ -327,7 +327,7 @@ fn archive_request(controls: &CreateArchiveControls, uris: &[String]) -> Result<
     }
     let path = with_method_ending(&typed, ending);
     let home = glib::home_dir();
-    let uri = normalise_location(&path, None, Path::new(&home)).map_err(|error| error.to_string())?;
+    let uri = normalise_shown(&path, None, Path::new(&home)).map_err(|error| error.to_string())?;
     let folder =
         parent_location(&uri).ok_or_else(|| ox_core::i18n::gettext("Enter where to create the archive."))?;
     let name = gio::File::for_uri(&uri)
@@ -552,7 +552,7 @@ fn pick_archive_into(button: &gtk::Button, entry: &gtk::Entry) {
         .build();
     let typed = entry.text();
     let home = glib::home_dir();
-    if let Ok(uri) = normalise_location(&typed, None, Path::new(&home)) {
+    if let Ok(uri) = normalise_shown(&typed, None, Path::new(&home)) {
         let file = gio::File::for_uri(&uri);
         if let Some(name) = file.basename() {
             picker.set_initial_name(Some(&name.to_string_lossy()));

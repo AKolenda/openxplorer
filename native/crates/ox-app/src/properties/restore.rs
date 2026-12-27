@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use gtk::glib;
 use gtk::prelude::*;
-use ox_core::location::normalise_location;
+use ox_core::location::normalise_shown;
 use ox_core::versions::{PreviousVersion, PreviousVersions};
 
 use crate::dialog::{labelled_entry, note, DialogFrame, DialogWidth};
@@ -112,7 +112,7 @@ fn checked_destination(
     typed: &str,
     home: &std::path::Path,
 ) -> Result<String, String> {
-    let folder = normalise_location(typed, None, home).map_err(|error| error.to_string())?;
+    let folder = normalise_shown(typed, None, home).map_err(|error| error.to_string())?;
     // Safety rule PROP-025: a restored copy never goes into a snapshot or
     // backup folder, which stays read-only.
     versions

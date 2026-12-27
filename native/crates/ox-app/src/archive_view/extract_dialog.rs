@@ -30,7 +30,7 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::archive::{suggested_folder_name, ArchiveError, ExtractionSummary, ZipExtractor};
 use ox_core::format;
-use ox_core::location::normalise_location;
+use ox_core::location::normalise_shown;
 use ox_core::transfer::Cancellation;
 
 use super::ArchiveTarget;
@@ -241,7 +241,7 @@ fn pick_folder_into(button: &gtk::Button, entry: &gtk::Entry) {
         .build();
     let typed = entry.text();
     let home = glib::home_dir();
-    let start = normalise_location(&typed, None, Path::new(&home))
+    let start = normalise_shown(&typed, None, Path::new(&home))
         .ok()
         // Only a local folder is checked here, on the main thread; a share
         // could take long to answer.
@@ -376,7 +376,7 @@ impl ExtractForm {
             return Err(ox_core::i18n::gettext_static(NO_FOLDER).to_owned());
         }
         let home = glib::home_dir();
-        let target = normalise_location(typed.trim(), Some(&self.default_destination), Path::new(&home))
+        let target = normalise_shown(typed.trim(), Some(&self.default_destination), Path::new(&home))
             .map_err(|error| error.to_string())?;
         if !(self.is_writable)(&target) {
             return Err(ox_core::i18n::gettext_static(NOT_WRITABLE).to_owned());

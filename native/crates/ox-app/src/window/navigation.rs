@@ -14,7 +14,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::location::{
-    self, normalise_item, normalise_navigation, parent_location, ArchiveLocation, LocationError, VirtualPlace,
+    self, normalise_navigation, parent_location, ArchiveLocation, LocationError, VirtualPlace,
 };
 use ox_core::places::KnownFolder;
 use ox_core::search::SearchFacets;
@@ -194,15 +194,7 @@ impl BrowserWindow {
     /// The address is not a location the app can open.
     pub(super) fn resolve_relative(&self, address: &str) -> Result<String, LocationError> {
         let base = self.address_base();
-        location::normalise_location(address, Some(&base), &glib::home_dir()).or_else(|refusal| {
-            // A listed item's own URI keeps a name no path may be typed
-            // with: a line break, or bytes that are not UTF-8.
-            let is_uri = address.contains("://");
-            is_uri
-                .then(|| normalise_item(address.trim()).ok())
-                .flatten()
-                .ok_or(refusal)
-        })
+        location::normalise_shown(address, Some(&base), &glib::home_dir())
     }
 
     /// Where a relative address starts: the current folder, or the home

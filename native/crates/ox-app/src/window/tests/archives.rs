@@ -204,6 +204,38 @@ fn closing_the_extract_dialog_drops_its_check() {
     );
 }
 
+/// Extract all in a folder whose name is not UTF-8 unpacks into that very
+/// folder, which the dialog shows with replacement characters, and makes
+/// no other folder of the name it shows.
+///
+/// parity: ARC-009
+#[gtk::test]
+fn extract_all_in_a_folder_with_an_unreadable_name_stays_in_it() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let fixture = fixture_with_zip();
+    let folder = fixture
+        .path("x")
+        .with_file_name(std::ffi::OsStr::from_bytes(b"Fold\xe9r"));
+    fs::create_dir(&folder).expect("a folder");
+    fs::rename(fixture.path("Bundle.zip"), folder.join("Bundle.zip")).expect("moved");
+    let items = fs::read_dir(fixture.root()).expect("the fixture").count();
+    let test = TestWindow::open(&ox_core::location::file_uri(&folder));
+    test.select_named("Bundle.zip");
+    test.activate("extract-all", None);
+    let frame = test.wait_for_dialog("the Extract dialog");
+    wait_until("the check", || {
+        texts(&frame).iter().any(|text| text.ends_with("unpacked"))
+    });
+
+    press(&frame, "Extract");
+
+    wait_until("the files in the real folder", || {
+        folder.join("Bundle/readme.txt").exists()
+    });
+    assert_eq!(fs::read_dir(fixture.root()).expect("the fixture").count(), items);
+}
+
 /// parity: ARC-009, ARC-011, ARC-012
 #[gtk::test]
 fn extract_all_unpacks_into_a_new_folder_and_shows_it() {

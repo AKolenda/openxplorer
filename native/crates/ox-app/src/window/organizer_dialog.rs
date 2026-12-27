@@ -22,7 +22,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::i18n::{format_message, gettext};
-use ox_core::location::normalise_location;
+use ox_core::location::{normalise, normalise_shown};
 use ox_core::ops::organizer::{
     new_rule_id, preview_folder, ConflictChoice, FileKind, OrganizePreview, OrganizerRule, PlannedAction,
     RuleAction, RuleCondition, MAX_CONDITIONS, MAX_RULES,
@@ -1071,9 +1071,10 @@ fn destination_uri(text: &str) -> Result<String, String> {
         return Err(gettext("Choose a folder on this computer to put the files in."));
     }
     let home = glib::home_dir();
-    normalise_location(typed, None, Path::new(&home))
+    normalise_shown(typed, None, Path::new(&home))
         .ok()
-        .filter(|uri| uri.starts_with("file:///"))
+        // The rule is kept in the settings, which hold readable names only.
+        .filter(|uri| uri.starts_with("file:///") && normalise(uri).is_ok())
         .ok_or_else(|| gettext("Choose a folder on this computer to put the files in."))
 }
 
