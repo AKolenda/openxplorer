@@ -96,6 +96,65 @@ fn a_zip_opens_in_the_tab_like_a_folder() {
     assert!(!extract_button(&test).is_visible(), "no ZIP selected or open");
 }
 
+/// Delete and Shift+Delete on items inside a ZIP that can be changed ask
+/// the app's question before a permanent delete, with its caption, for a
+/// file, a folder and several items; No keeps them and Yes deletes them
+/// from the ZIP.
+///
+/// parity: ARC-030, OPS-016
+#[gtk::test]
+fn deleting_inside_a_zip_asks_the_permanent_delete_question() {
+    use super::file_ops_support::{open_dialog, select_names, wait_for_no_dialog};
+
+    let fixture = fixture_with_zip();
+    let writable = std::os::unix::fs::PermissionsExt::from_mode(0o644);
+    fs::set_permissions(fixture.path("Bundle.zip"), writable).expect("a ZIP that can be changed");
+    let test = opening_zips_as_folders(&fixture);
+    open_bundle(&test, &fixture);
+
+    let asked = |names: &[&str], action: &str| {
+        select_names(&test, names);
+        test.activate(action, None);
+        let dialog = open_dialog(&test);
+        super::file_ops_support::assert_windows_message_box(dialog.upcast_ref(), "Yes");
+        let asked = (dialog.title_text(), dialog.message_text(), dialog.button_labels());
+        dialog.press("No");
+        wait_for_no_dialog(&test);
+        asked
+    };
+    let buttons = vec!["Yes".to_owned(), "No".to_owned()];
+    assert_eq!(
+        asked(&["readme.txt"], "trash"),
+        (
+            "Delete File".to_owned(),
+            "Are you sure you want to permanently delete this file?".to_owned(),
+            buttons.clone()
+        )
+    );
+    assert_eq!(
+        asked(&["Docs"], "delete-permanently"),
+        (
+            "Delete Folder".to_owned(),
+            "Are you sure you want to permanently delete this folder?".to_owned(),
+            buttons.clone()
+        )
+    );
+    assert_eq!(
+        asked(&["Docs", "readme.txt"], "trash"),
+        (
+            "Delete Multiple Items".to_owned(),
+            "Are you sure you want to permanently delete these 2 items?".to_owned(),
+            buttons
+        )
+    );
+    assert_eq!(test.names(), ["Docs", "readme.txt"], "No keeps the items");
+
+    select_names(&test, &["readme.txt"]);
+    test.activate("trash", None);
+    open_dialog(&test).press("Yes");
+    wait_until("the file to leave the ZIP", || test.names() == ["Docs"]);
+}
+
 /// Selecting a ZIP shows Extract all in the bar, as Explorer does, with
 /// either way of opening ZIPs; selecting anything else hides it.
 ///
