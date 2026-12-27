@@ -1265,32 +1265,6 @@ fn transfer_answering(
     block_on(run_answered_items(&answers, first, context, |_| {})).expect("the answers")
 }
 
-/// Reverses `redo`, which leaves `last` in the destination's report, and
-/// then its own inverse.
-fn assert_redo_and_undo(
-    redo: &UndoRecord,
-    folders: &Folders,
-    context: &OperationContext,
-    last: &str,
-    case: &str,
-) {
-    let redone = block_on(reverse(redo, context, |_| {})).expect("a redo");
-    assert!(
-        redone.result.errors.is_empty(),
-        "{case}: {:?}",
-        redone.result.errors
-    );
-    let report = folders.destination().join("report.txt");
-    assert_eq!(fs::read_to_string(report).unwrap(), last, "{case}");
-    let again = redone.inverse.expect("the redo can be undone");
-    let undone = block_on(reverse(&again, context, |_| {})).expect("a second undo");
-    assert!(
-        undone.result.errors.is_empty(),
-        "{case}: {:?}",
-        undone.result.errors
-    );
-}
-
 /// Items of one name from several folders in one job: Replace puts the
 /// last one in place, and Undo puts every file that still exists back
 /// where it was with its own contents. One that was overwritten is named
@@ -1342,11 +1316,6 @@ fn undo_untangles_items_of_one_job_that_replaced_each_other() {
             last,
             "{case}"
         );
-        if mode == TransferMode::Copy && recycles {
-            // The Recycle Bin keeps whole seconds: what Undo moves there is
-            // the newest from its place for a Redo once a second has passed.
-            std::thread::sleep(std::time::Duration::from_millis(1100));
-        }
         let record = outcome.undo.expect("one step to undo");
         let lost_moves = if mode == TransferMode::Move && !recycles {
             count - 1
@@ -1376,16 +1345,9 @@ fn undo_untangles_items_of_one_job_that_replaced_each_other() {
             assert_eq!(contents(&dst), dst_before, "{case}");
         }
 
-        if recycles && count == 2 {
-            assert!(undone.inverse.is_some(), "{case}: a Redo");
-        }
-        if let Some(redo) = undone.inverse.filter(|_| recycles) {
-            assert_redo_and_undo(&redo, &folders, &context, &last, &case);
-            assert_eq!(
-                (contents(&src), contents(&dst)),
-                (src_before, dst_before),
-                "{case}"
-            );
+        // By a Redo another program's file may be at the place they shared.
+        if recycles {
+            assert!(undone.inverse.is_none(), "{case}: no Redo");
         }
     }
 }

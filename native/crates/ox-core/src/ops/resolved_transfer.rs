@@ -907,7 +907,9 @@ impl<'a> Run<'a> {
             steps.push(UndoRecord::Copy { copies });
         }
         let items: Vec<RecycledPlace> = self.kept.iter().rev().filter_map(Kept::place).collect();
-        if !items.is_empty() {
+        // Also with none to bring back: a copy over a copy of the same run is
+        // not offered to Redo ([`UndoRecord::replace_inverse`]).
+        if !items.is_empty() || !self.superseded.is_empty() {
             steps.push(UndoRecord::Recycled { items });
         }
         steps

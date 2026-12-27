@@ -280,7 +280,7 @@ impl HeldPlaces {
         }
         let expected: Vec<String> = match step {
             UndoRecord::Move { items } => items.iter().map(|item| item.moved_uri.clone()).collect(),
-            UndoRecord::Recycled { .. } | UndoRecord::Trash { .. } => step.locations(),
+            UndoRecord::Recycled { .. } => step.locations(),
             _ => return,
         };
         let mut done: HashMap<String, Vec<&String>> = HashMap::new();

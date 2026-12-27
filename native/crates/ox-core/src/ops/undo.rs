@@ -37,7 +37,6 @@
 //! describes as another record: Redo reverses an Undo with it, and Undo a
 //! Redo. The journal that keeps both directions is `journal`.
 
-use std::collections::HashSet;
 use std::path::PathBuf;
 
 use super::journal::JournalDirection;
@@ -530,14 +529,12 @@ impl UndoRecord {
         restored: &TransferResult,
         reversed_since: u64,
     ) -> Option<UndoRecord> {
-        // Two items from one place cannot be told apart once this is
-        // taken back and undone again: such a step is not offered.
-        let mut places = HashSet::new();
-        let twice = steps.iter().any(|(step, _)| {
-            matches!(step, UndoRecord::Recycled { items }
-                if items.iter().any(|item| !places.insert(&item.original_path)))
-        });
-        if twice {
+        // Steps that go on from one another, as those of items that replaced
+        // each other, are not offered again: by then something else may be at
+        // a place one of them would take.
+        let moves = |step: &&(UndoRecord, TransferResult)| matches!(step.0, UndoRecord::Move { .. });
+        let is_recycled = |step: &(UndoRecord, TransferResult)| matches!(step.0, UndoRecord::Recycled { .. });
+        if steps.iter().any(is_recycled) || steps.iter().filter(moves).count() > 1 {
             return None;
         }
         let mut inverse_steps = Vec::new();
@@ -546,27 +543,14 @@ impl UndoRecord {
                 restored: restored.done.clone(),
             });
         }
-        inverse_steps.extend(
-            steps
-                .iter()
-                .rev()
-                .filter_map(|(step, result)| step.inverse(result, reversed_since)),
-        );
-        // The last ones may as well be its replaced files; one that another
-        // step goes on from keeps its turn.
-        let is_trash = |step: &UndoRecord| matches!(step, UndoRecord::Trash { .. });
-        let last = inverse_steps
-            .iter()
-            .rposition(|step| !is_trash(step))
-            .map_or(0, |i| i + 1);
-        let replaced: Vec<PathBuf> = inverse_steps
-            .split_off(last)
-            .into_iter()
-            .flat_map(|step| match step {
-                UndoRecord::Trash { original_paths, .. } => original_paths,
-                _ => Vec::new(),
-            })
-            .collect();
+        let mut replaced = Vec::new();
+        for (step, result) in steps.iter().rev() {
+            match step.inverse(result, reversed_since) {
+                Some(UndoRecord::Trash { original_paths, .. }) => replaced.extend(original_paths),
+                Some(other) => inverse_steps.push(other),
+                None => {}
+            }
+        }
         if inverse_steps.is_empty() && replaced.is_empty() {
             return None;
         }
