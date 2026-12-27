@@ -13,7 +13,7 @@ use gio::prelude::*;
 
 use super::error::NetworkError;
 use super::mounting::WriteActivity;
-use crate::location::normalise;
+use crate::location::normalise_item;
 
 /// The identifier of `volume` for a single mount request; see
 /// [`volume_id_from`].
@@ -178,7 +178,7 @@ pub fn mount_to_remove<'a>(
     if activity == WriteActivity::Writing {
         return Err(NetworkError::WriteInProgress);
     }
-    let file = gio::File::for_uri(&normalise(uri)?);
+    let file = gio::File::for_uri(&normalise_item(uri)?);
     let holding = mounts.iter().find(|mount| {
         let root = mount.root();
         file.equal(&root) || file.has_prefix(&root)

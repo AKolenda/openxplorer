@@ -22,7 +22,7 @@ use ox_core::integration::{
     available_file_systems, drive_facts, format_drive, set_drive_label, DiskTool, DriveFacts,
     ExecutableSearch, FileSystem, FormatError, FormatRequest, Formatted, Sandbox, UDISKS_NAME,
 };
-use ox_core::location::normalise;
+use ox_core::location::normalise_item;
 use ox_core::network::WriteActivity;
 use ox_core::transfer::Cancellation;
 
@@ -79,7 +79,7 @@ fn installed_program(tool: DiskTool) -> Option<PathBuf> {
 fn mount_at<'a>(mounts: &'a [gio::Mount], uri: &str) -> Option<&'a gio::Mount> {
     mounts
         .iter()
-        .find(|mount| normalise(&mount.root().uri()).as_deref() == Ok(uri))
+        .find(|mount| normalise_item(&mount.root().uri()).as_deref() == Ok(uri))
 }
 
 /// The block device, such as `/dev/sdb1`, of the mount at the canonical
