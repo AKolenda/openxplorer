@@ -562,6 +562,53 @@ fn opening_settings_moves_keyboard_focus_into_the_column() {
     );
 }
 
+/// F6 and Shift+F6 stop on the Settings page, which is the region the
+/// files are for a folder, between the column of categories and the tab
+/// strip. The page itself takes the keyboard then, not a control in it.
+///
+/// parity: ACC-015, SET-019
+#[gtk::test]
+fn f6_stops_on_the_settings_page() {
+    use crate::window::focus_regions::Region;
+
+    let (_fixture, test) = window_with_settings_open();
+    wait_for(FOCUS_SETTLE_TIME);
+    assert_eq!(test.window.focused_region(), Some(Region::Sidebar));
+
+    let mut forward = Vec::new();
+    for _ in 0..5 {
+        forward.push(test.window.focus_next_region(false));
+        assert_eq!(test.window.focused_region(), forward.last().copied().flatten());
+    }
+    let some = |regions: [Region; 5]| regions.map(Some).to_vec();
+    assert_eq!(
+        forward,
+        some([
+            Region::Files,
+            Region::Tabs,
+            Region::Address,
+            Region::Search,
+            Region::Sidebar
+        ])
+    );
+
+    let mut backward = Vec::new();
+    for _ in 0..5 {
+        backward.push(test.window.focus_next_region(true));
+        assert_eq!(test.window.focused_region(), backward.last().copied().flatten());
+    }
+    assert_eq!(
+        backward,
+        some([
+            Region::Search,
+            Region::Address,
+            Region::Tabs,
+            Region::Files,
+            Region::Sidebar
+        ])
+    );
+}
+
 /// parity: SET-019
 #[gtk::test]
 fn an_open_settings_tab_is_shown_again() {

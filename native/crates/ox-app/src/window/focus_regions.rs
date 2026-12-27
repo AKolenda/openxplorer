@@ -322,9 +322,13 @@ impl BrowserWindow {
     fn focus_region(&self, region: Region) -> bool {
         match region {
             Region::Files if self.shows_settings() => {
-                self.settings_page().take_focus();
+                // The page takes the keyboard itself when no control of
+                // it has it, and a widget is not its own ancestor.
+                let page = self.settings_page();
+                page.take_focus();
+                let page: &gtk::Widget = page.upcast_ref();
                 gtk::prelude::GtkWindowExt::focus(self)
-                    .is_some_and(|focus| focus.is_ancestor(self.settings_page()))
+                    .is_some_and(|focus| focus == *page || focus.is_ancestor(page))
             }
             Region::Files | Region::EndPane => {
                 let side = if region == Region::Files {
