@@ -50,18 +50,20 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use gio::prelude::*;
+
 use super::conflicts::{ConflictScan, NameConflict, PlannedItem, PlannedKind};
 use super::context::{on_worker, OperationContext, ReplacedFiles};
 use super::error::OpsError;
 use super::folder_groups::FolderGroups;
 use super::progress::throttled;
-use super::recycle_bin::restore_trashed_since;
+use super::recycle_bin::{just_trashed_from, restore_found, restore_trashed_since, trashed_from};
 use super::results::{merge_results, ItemQuestions};
 use super::run_transfer::{
     gio_transfer_engine, gio_transfer_engine_reporting_all, run_on_engine, run_renamed_on_engine,
     unix_seconds_now, TransferOutcome, TransferRequest,
 };
-use super::undo::{MovedItem, UndoRecord};
+use super::undo::{place_key, MovedItem, RecycledPlace, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, require_item_uri, ItemKind};
 use crate::transfer::{
@@ -107,6 +109,8 @@ pub struct FreeItemsDone {
     before: u64,
     /// The merged folders a move emptied and removed.
     removed_folders: Vec<String>,
+    /// Whether an item may meet one this transfer put there.
+    meets_own: bool,
     /// How far the whole transfer is, which the answered items go on
     /// from.
     job: JobProgress,
@@ -122,6 +126,7 @@ impl FreeItemsDone {
             started: unix_seconds_now(),
             before: 0,
             removed_folders: Vec::new(),
+            meets_own: false,
             job: JobProgress::default(),
         }
     }
@@ -311,7 +316,21 @@ struct Run<'a> {
     /// Every item that landed, from every step.
     landed: Vec<Landed>,
     /// The replaced files now in the Recycle Bin.
-    kept: Vec<PathBuf>,
+    kept: Vec<Kept>,
+    /// Whether an item may meet one this transfer put there: two items of
+    /// one name from different folders.
+    meets_own: bool,
+    /// Where each item landed, by [`place_key`], the latest of a place,
+    /// once an item may meet it, and how many of `landed` are in it.
+    places: HashMap<String, usize>,
+    placed: usize,
+    /// The items of `landed` a later one replaced.
+    superseded: HashSet<usize>,
+    /// Those of them Undo leaves out: nothing can put them back, or, for
+    /// a copy, nothing needs to.
+    dropped: HashSet<usize>,
+    /// Where the items were that this transfer moved and then overwrote.
+    lost: Vec<String>,
     /// Where incoming files overwrote files that are gone.
     overwritten: HashSet<String>,
     /// How far the whole transfer is, which places each step's progress
@@ -337,6 +356,13 @@ impl<'a> Run<'a> {
     ) -> Self {
         let scan = earlier.plan;
         let mode = scan.mode;
+        let mut existing = HashSet::new();
+        let meets_own = earlier.meets_own
+            || scan
+                .conflicts
+                .iter()
+                .any(|conflict| !existing.insert(place_key(&conflict.existing_uri)));
+        drop(existing);
         let mut job = earlier.job;
         job.follow(&scan);
         let job = Arc::new(Mutex::new(job));
@@ -357,6 +383,12 @@ impl<'a> Run<'a> {
             total: earlier.total,
             landed: earlier.landed,
             kept: Vec::new(),
+            meets_own,
+            places: HashMap::new(),
+            placed: 0,
+            superseded: HashSet::new(),
+            dropped: HashSet::new(),
+            lost: Vec::new(),
             overwritten: HashSet::new(),
             job,
             before: earlier.before,
@@ -431,6 +463,7 @@ impl<'a> Run<'a> {
             started: self.started,
             before: self.before,
             removed_folders: self.removed_folders,
+            meets_own: self.meets_own,
             job,
         }
     }
@@ -493,6 +526,7 @@ impl<'a> Run<'a> {
         job.follow(&next);
         drop(job);
         self.scan = Arc::new(next);
+        self.meets_own = true;
         Ok(pending)
     }
 
@@ -629,6 +663,7 @@ impl<'a> Run<'a> {
     /// the replaced file goes to the Recycle Bin first where it can,
     /// unless the user chose to overwrite it as Windows does.
     fn replace(&mut self, item: &PlannedItem, conflict: &NameConflict) -> Result<TransferOutcome, OpsError> {
+        let own = self.own_landing(&conflict.existing_uri);
         let request = |policy| TransferRequest {
             mode: self.scan.mode,
             uris: vec![item.uri.clone()],
@@ -652,16 +687,28 @@ impl<'a> Run<'a> {
             let part = run_on_engine(&mut self.engine, &request(ConflictPolicy::Replace), self.context)?;
             // Only what the engine really overwrote: a name found free by
             // then was published as any copy and stays undoable.
-            self.overwritten.extend(part.result.overwritten.iter().cloned());
+            match own {
+                Some(own) if !part.result.overwritten.is_empty() => self.forget_replaced(own),
+                Some(_) => {}
+                None => self.overwritten.extend(part.result.overwritten.iter().cloned()),
+            }
             return Ok(part);
         };
+        let recycled = self.recycled_from(&path);
         let context = self.context;
         let skip = request(ConflictPolicy::Skip);
         let engine = &mut self.engine;
         let expected = canonical_item(&item.uri);
+        // What went there from this place before tells this one apart.
+        let started = self.started;
+        let there = own
+            .is_some()
+            .then(|| trashed_from(&path, started, recycled, &context.cancel).ok())
+            .flatten();
         let (part, kept) = replace_through_recycle_bin(
             &existing,
             &path,
+            there.as_ref().map(|there| (there, started)),
             context,
             || run_on_engine(engine, &skip, context),
             // Also a move whose original could not be removed: its copy has
@@ -669,9 +716,103 @@ impl<'a> Run<'a> {
             |part| part.result.landed.iter().any(|item| item.source == expected),
         )?;
         if kept {
-            self.kept.push(path);
+            match own {
+                Some(own) => self.keep_replaced(own, path, there.as_ref()),
+                None => self.kept.push(Kept {
+                    path,
+                    trash_uri: None,
+                    landed_before: self.landed.len(),
+                }),
+            }
         }
         Ok(part)
+    }
+
+    /// The item at `uri` when this transfer put it there, by itself or in
+    /// a folder.
+    fn own_landing(&mut self, uri: &str) -> Option<OwnLanding> {
+        if !self.meets_own {
+            return None;
+        }
+        for (index, landed) in self.landed.iter().enumerate().skip(self.placed) {
+            self.places.insert(place_key(&landed.destination), index);
+        }
+        self.placed = self.landed.len();
+        let uri = canonical_item(uri);
+        let mut place = uri.as_str();
+        loop {
+            if let Some(&index) = self.places.get(&place_key(place)) {
+                let landed = &self.landed[index];
+                if is_same_place(place, &landed.destination) {
+                    let rest = &uri[place.len()..];
+                    return Some(OwnLanding {
+                        index,
+                        is_whole: rest.is_empty(),
+                        original_uri: format!("{}{rest}", landed.source),
+                    });
+                }
+            }
+            place = &place[..place.rfind('/')?];
+        }
+    }
+
+    /// The transfer overwrote its own item `own`. A moved one is gone; a
+    /// copied one still has its original.
+    fn forget_replaced(&mut self, own: OwnLanding) {
+        if own.is_whole {
+            self.superseded.insert(own.index);
+            self.dropped.insert(own.index);
+        }
+        if self.scan.mode == TransferMode::Move {
+            self.lost.push(own.original_uri);
+        }
+    }
+
+    /// The transfer's own item `own` went to the Recycle Bin from `path`,
+    /// where those of `there` had gone from the same place before.
+    fn keep_replaced(&mut self, own: OwnLanding, path: PathBuf, there: Option<&HashSet<String>>) {
+        self.tell_kept_apart(&path, there);
+        let trash_uri = there.and_then(|there| just_trashed_from(&path, self.started, there));
+        // The copy of a file that is still in its place is not needed.
+        if self.scan.mode == TransferMode::Copy || trash_uri.is_none() {
+            self.forget_replaced(own);
+            return;
+        }
+        if own.is_whole {
+            self.superseded.insert(own.index);
+        }
+        self.kept.push(Kept {
+            path,
+            trash_uri,
+            landed_before: self.landed.len(),
+        });
+    }
+
+    /// How many items this transfer moved to the Recycle Bin from `path`.
+    fn recycled_from(&self, path: &Path) -> usize {
+        self.kept.iter().filter(|kept| kept.path == path).count()
+    }
+
+    /// Finds out which of `there` is the item this transfer replaced at
+    /// `path` before, now that it is no longer the only one from there.
+    fn tell_kept_apart(&mut self, path: &Path, there: Option<&HashSet<String>>) {
+        let known: HashSet<&String> = self
+            .kept
+            .iter()
+            .filter_map(|kept| kept.trash_uri.as_ref())
+            .collect();
+        let mut others = there.into_iter().flatten().filter(|uri| !known.contains(uri));
+        let only = others.next().filter(|_| others.next().is_none()).cloned();
+        let is_untold = |kept: &Kept| kept.trash_uri.is_none() && kept.path == path;
+        let Some(index) = self.kept.iter().position(is_untold) else {
+            return;
+        };
+        if only.is_some() {
+            self.kept[index].trash_uri = only;
+        } else {
+            self.kept.remove(index);
+            self.lost.push(crate::location::file_uri(path));
+        }
     }
 
     /// Removes the merged folders a move emptied, the deepest first; one
@@ -695,7 +836,10 @@ impl<'a> Run<'a> {
         // The engine records the validated source URI. Borrow those
         // strings and keep the first destination for a repeated source.
         let mut landed = HashMap::with_capacity(self.landed.len());
-        for item in &self.landed {
+        for (index, item) in self.landed.iter().enumerate() {
+            if self.superseded.contains(&index) {
+                continue;
+            }
             landed.entry(item.source.as_str()).or_insert(&item.destination);
         }
         let merged = folder_keys(&self.scan.merged_folders);
@@ -724,38 +868,113 @@ impl<'a> Run<'a> {
                 self.total.result.done.push(key);
             }
         }
-        self.total.created = created;
         drop(landed);
+        if self.meets_own {
+            // Folders of one name are one folder now.
+            let mut seen = HashSet::new();
+            created.retain(|uri| seen.insert(uri.clone()));
+        }
+        self.total.created = created;
         self.total.undo = self.undo_record();
         self.total
+    }
+
+    /// The items that landed and Undo takes back.
+    fn undone_landings(&self) -> impl Iterator<Item = &Landed> {
+        self.landed
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !self.dropped.contains(index))
+            .map(|(_, landed)| landed)
+    }
+
+    /// What takes the copies away, and then brings back what they replaced
+    /// where that needs its own address.
+    fn copy_steps(&self) -> Vec<UndoRecord> {
+        let mut copies: Vec<String> = self
+            .undone_landings()
+            .map(|landed| landed.destination.clone())
+            .filter(|copy| !self.overwritten.contains(copy))
+            .collect();
+        if self.meets_own {
+            // One inside a copied folder goes with it.
+            let places: HashSet<String> = copies.iter().map(|copy| place_key(copy)).collect();
+            copies.retain(|copy| !folders_around(&place_key(copy)).any(|folder| places.contains(folder)));
+        }
+        let mut steps = Vec::new();
+        if !copies.is_empty() {
+            steps.push(UndoRecord::Copy { copies });
+        }
+        let items: Vec<RecycledPlace> = self.kept.iter().rev().filter_map(Kept::place).collect();
+        if !items.is_empty() {
+            steps.push(UndoRecord::Recycled { items });
+        }
+        steps
+    }
+
+    /// What moves the items back. Where items of this move met each other,
+    /// each step goes back over the last one done: an item leaves a place
+    /// before the one it replaced there comes back to it, and leaves a
+    /// folder before that folder goes.
+    fn move_steps(&self) -> Vec<UndoRecord> {
+        let moved = |landed: &Landed| MovedItem {
+            original_uri: landed.source.clone(),
+            moved_uri: landed.destination.clone(),
+        };
+        if !self.meets_own {
+            let items: Vec<MovedItem> = self.undone_landings().map(moved).collect();
+            return (!items.is_empty())
+                .then_some(UndoRecord::Move { items })
+                .into_iter()
+                .collect();
+        }
+        let mut steps = Vec::new();
+        let mut items = Vec::new();
+        // The places of `items` and every folder around them.
+        let mut around: HashSet<String> = HashSet::new();
+        let mut kept = self.kept.iter().rev().peekable();
+        for count in (0..=self.landed.len()).rev() {
+            while let Some(kept) = kept.next_if(|kept| kept.landed_before == count) {
+                let Some(place) = kept.place() else {
+                    continue;
+                };
+                if !items.is_empty() {
+                    around.clear();
+                    steps.push(UndoRecord::Move {
+                        items: std::mem::take(&mut items),
+                    });
+                }
+                steps.push(UndoRecord::Recycled { items: vec![place] });
+            }
+            let Some(index) = count.checked_sub(1).filter(|index| !self.dropped.contains(index)) else {
+                continue;
+            };
+            let landed = &self.landed[index];
+            let place = place_key(&landed.destination);
+            if around.contains(&place) {
+                around.clear();
+                steps.push(UndoRecord::Move {
+                    items: std::mem::take(&mut items),
+                });
+            }
+            around.extend(folders_around(&place).map(str::to_owned));
+            around.insert(place);
+            items.push(moved(landed));
+        }
+        if !items.is_empty() {
+            steps.push(UndoRecord::Move { items });
+        }
+        steps
     }
 
     /// How Undo reverses the whole run: copies go to the Trash, moved
     /// items go back, then the replaced files come back from the Recycle
     /// Bin.
     fn undo_record(&self) -> Option<UndoRecord> {
-        let step = match self.scan.mode {
-            TransferMode::Copy => {
-                let copies: Vec<String> = self
-                    .landed
-                    .iter()
-                    .map(|landed| landed.destination.clone())
-                    .filter(|copy| !self.overwritten.contains(copy))
-                    .collect();
-                (!copies.is_empty()).then_some(UndoRecord::Copy { copies })
-            }
-            TransferMode::Move => {
-                let items: Vec<MovedItem> = self
-                    .landed
-                    .iter()
-                    .map(|landed| MovedItem {
-                        original_uri: landed.source.clone(),
-                        moved_uri: landed.destination.clone(),
-                    })
-                    .collect();
-                (!items.is_empty()).then_some(UndoRecord::Move { items })
-            }
-            TransferMode::Trash | TransferMode::Delete => None,
+        let steps = match self.scan.mode {
+            TransferMode::Copy => self.copy_steps(),
+            TransferMode::Move => self.move_steps(),
+            TransferMode::Trash | TransferMode::Delete => Vec::new(),
         };
         // Undo makes the removed folders again first, the deepest last, so
         // the items can go back into them.
@@ -764,18 +983,21 @@ impl<'a> Run<'a> {
         });
         // The files Replace overwrote, in the order they arrived.
         let overwritten: Vec<String> = self
-            .landed
-            .iter()
+            .undone_landings()
             .map(|landed| landed.destination.clone())
             .filter(|uri| self.overwritten.contains(uri))
+            .chain(self.lost.iter().cloned())
             .collect();
-        if self.kept.is_empty() && remade.is_none() && overwritten.is_empty() {
-            return step;
+        let replaced: Vec<PathBuf> = self
+            .kept
+            .iter()
+            .filter(|kept| kept.trash_uri.is_none())
+            .map(|kept| kept.path.clone())
+            .collect();
+        if replaced.is_empty() && remade.is_none() && overwritten.is_empty() && steps.len() < 2 {
+            return steps.into_iter().next();
         }
-        let steps: Vec<UndoRecord> = remade.into_iter().chain(step).collect();
-        if steps.is_empty() && self.kept.is_empty() && overwritten.is_empty() {
-            return None;
-        }
+        let steps: Vec<UndoRecord> = remade.into_iter().chain(steps).collect();
         Some(UndoRecord::Replace {
             operation: if self.scan.mode == TransferMode::Move {
                 super::undo::Operation::Move
@@ -783,11 +1005,68 @@ impl<'a> Run<'a> {
                 super::undo::Operation::Copy
             },
             steps,
-            replaced: self.kept.clone(),
+            replaced,
             replaced_since: self.started,
             overwritten,
         })
     }
+}
+
+/// A replaced file in the Recycle Bin.
+struct Kept {
+    /// Where it was.
+    path: PathBuf,
+    /// Its address in the Recycle Bin, known when another item went there
+    /// from the same place, or an item of this transfer was there.
+    trash_uri: Option<String>,
+    /// How many items had landed before it was replaced.
+    landed_before: usize,
+}
+
+impl Kept {
+    /// How it comes back by its own address, when that is known.
+    fn place(&self) -> Option<RecycledPlace> {
+        let trash_uri = self.trash_uri.clone()?;
+        Some(RecycledPlace {
+            trash_uri,
+            original_path: self.path.clone(),
+        })
+    }
+}
+
+/// Every folder around the item at `place`, the innermost first.
+fn folders_around(place: &str) -> impl Iterator<Item = &str> {
+    std::iter::successors(Some(place), |place| place.rfind('/').map(|end| &place[..end])).skip(1)
+}
+
+/// An item this transfer put where another one is to go now.
+struct OwnLanding {
+    /// The entry of `landed` it, or the folder it came in, is.
+    index: usize,
+    /// Whether it landed by itself, not in a folder.
+    is_whole: bool,
+    /// Where it was before the transfer.
+    original_uri: String,
+}
+
+/// Whether `uri`, which has the [`place_key`] of `landed`, is that very
+/// item: spelled the same, or one file under both names, as on a drive
+/// that folds case.
+fn is_same_place(uri: &str, landed: &str) -> bool {
+    if uri == canonical_item(landed) {
+        return true;
+    }
+    let id = |uri: &str| {
+        gio::File::for_uri(uri)
+            .query_info(
+                "id::file",
+                gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+                gio::Cancellable::NONE,
+            )
+            .ok()?
+            .attribute_string("id::file")
+    };
+    id(uri).is_some_and(|this| id(landed) == Some(this))
 }
 
 /// How many engine runs `scan` plans at most: each folder's items without
@@ -1065,6 +1344,9 @@ fn grouped(items: &[PlannedItem], keep: impl Fn(&PlannedItem) -> bool) -> Vec<(S
 /// Bin at once. The step's outcome, and true when the replaced item
 /// stays in the Recycle Bin, whose local `path` Undo then restores.
 ///
+/// `there` holds the items that went there from `path` before, since the
+/// time beside it, when there may be some: it tells this one apart.
+///
 /// Copy, move and Restore from the Recycle Bin all replace this way.
 ///
 /// # Errors
@@ -1074,6 +1356,7 @@ fn grouped(items: &[PlannedItem], keep: impl Fn(&PlannedItem) -> bool) -> Vec<(S
 pub(super) fn replace_through_recycle_bin(
     existing: &GioNode,
     path: &Path,
+    there: Option<(&HashSet<String>, u64)>,
     context: &OperationContext,
     place: impl FnOnce() -> Result<TransferOutcome, OpsError>,
     arrived: impl FnOnce(&TransferOutcome) -> bool,
@@ -1107,8 +1390,14 @@ pub(super) fn replace_through_recycle_bin(
     let mut part = placed.unwrap_or_else(|error| failed(&existing.display_name(), &error));
     let path = path.to_path_buf();
     let rollback = OperationContext::new(context.protection.clone());
-    let restored = restore_trashed_since(std::slice::from_ref(&path), since, &rollback);
-    if !restored.is_ok_and(|result| result.errors.is_empty()) {
+    let paths = std::slice::from_ref(&path);
+    let restored = match there {
+        Some((there, started)) => {
+            just_trashed_from(&path, started, there).map(|uri| restore_found(paths, &[Some(uri)], &rollback))
+        }
+        None => restore_trashed_since(paths, since, &rollback).ok(),
+    };
+    if !restored.is_some_and(|result| result.errors.is_empty()) {
         let message = crate::i18n::format_message(
             "{name}: The file it was to replace is in the Recycle Bin. Restore it from there.",
             &[("name", &existing.display_name())],

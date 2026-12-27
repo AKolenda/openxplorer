@@ -174,7 +174,7 @@ pub use templates::{
     list_templates, BuiltinTemplate, NewDocument, Template, TemplateId, TemplateList, MAX_TEMPLATE_BYTES,
     MAX_USER_TEMPLATES,
 };
-pub use undo::{MovedItem, Operation, RenamedPair, UndoRecord};
+pub use undo::{MovedItem, Operation, RecycledPlace, RenamedPair, UndoRecord};
 pub use undo_apply::{removed_by_undo, reverse, reverse_deleting, undo, Reversal};
 pub use unfinished::{
     clean_up_resumed, collect_unfinished_transfers, discard_unfinished, forget_unfinished, items_to_resume,

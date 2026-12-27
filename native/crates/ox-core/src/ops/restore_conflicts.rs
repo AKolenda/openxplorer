@@ -718,7 +718,7 @@ fn replace(
         }
     };
     let arrived = |part: &TransferOutcome| part.result.done.contains(&item.uri);
-    match replace_through_recycle_bin(&existing, &path, context, place, arrived) {
+    match replace_through_recycle_bin(&existing, &path, None, context, place, arrived) {
         Ok((part, replaced)) => {
             if replaced {
                 match restored_there {

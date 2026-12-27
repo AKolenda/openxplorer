@@ -22,7 +22,7 @@
 //!   deleted: the backend treats the insides of a trashed folder as part of
 //!   that item.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
@@ -634,6 +634,45 @@ pub(crate) fn find_trashed_since(
         .iter()
         .map(|path| newest.get(path.as_path()).map(|item| item.uri.clone()))
         .collect())
+}
+
+/// The Recycle Bin items deleted from `path` since `since`, listed again a
+/// few times while there are fewer than `expected`: the backend may list
+/// an item a moment after it went there.
+///
+/// # Errors
+///
+/// When the Recycle Bin cannot be listed.
+pub(super) fn trashed_from(
+    path: &Path,
+    since: u64,
+    expected: usize,
+    cancel: &Cancellation,
+) -> Result<HashSet<String>, OpsError> {
+    let is_from = |item: &RecycledItem| {
+        item.original_path.as_deref() == Some(path) && item.deleted_at.is_some_and(|at| at >= since)
+    };
+    let mut relists = 0;
+    loop {
+        let items: HashSet<String> = list_recycle_bin_blocking(cancel)?
+            .into_iter()
+            .filter(is_from)
+            .map(|item| item.uri)
+            .collect();
+        if items.len() >= expected || relists == RELISTS {
+            return Ok(items);
+        }
+        relists += 1;
+        thread::sleep(RELIST_WAIT);
+    }
+}
+
+/// The item just deleted from `path`, given those that were `there` from
+/// it before: `None` when it cannot be told for certain.
+pub(super) fn just_trashed_from(path: &Path, since: u64, there: &HashSet<String>) -> Option<String> {
+    let now = trashed_from(path, since, there.len() + 1, &Cancellation::new()).ok()?;
+    let mut new = now.into_iter().filter(|uri| !there.contains(uri));
+    new.next().filter(|_| new.next().is_none())
 }
 
 /// Restores each found Recycle Bin item (`found`, from

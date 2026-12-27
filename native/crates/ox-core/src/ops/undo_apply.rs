@@ -36,7 +36,7 @@ use super::recycle_bin::{find_trashed_since, restore_found, restore_trashed_sinc
 use super::rename::rename_back;
 use super::results::{merge_results, AskedItem, ItemQuestions};
 use super::run_transfer::{gio_transfer_engine, recycling_order, unix_seconds_now};
-use super::undo::{MovedItem, RenamedPair, UndoRecord};
+use super::undo::{place_key, MovedItem, RenamedPair, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::transfer::{
     ConflictPolicy, Node, Operation, Progress, TransferEngine, TransferMode, TransferResult,
@@ -203,7 +203,10 @@ fn undo_replace(
     };
     let progress = Arc::new(Mutex::new(progress));
     let mut done = Vec::new();
+    let mut held = HeldPlaces::of(steps);
     for step in steps {
+        let (step, untold) = held.without_held(step, context);
+        let step = &step;
         let sink = Arc::clone(&progress);
         let report = move |report| {
             if let Ok(mut progress) = sink.lock() {
@@ -220,6 +223,9 @@ fn undo_replace(
         } else {
             undo_blocking(step, context, report)?
         };
+        held.note(step, &result);
+        let mut result = result;
+        merge_results(&mut result, untold);
         let cancelled = result.cancelled;
         done.push((step.clone(), result));
         if cancelled {
@@ -232,6 +238,90 @@ fn undo_replace(
         restore_found(replaced, &found, context)
     };
     Ok((done, restored))
+}
+
+/// The places an Undo of several steps could not clear, or could not bring
+/// the item back to: a later step must not take what is there now for the
+/// item it expects, and put it where that one was.
+struct HeldPlaces {
+    /// The places, by [`place_key`].
+    places: HashSet<String>,
+    /// Whether any step goes on from an earlier one.
+    watches: bool,
+}
+
+impl HeldPlaces {
+    /// None yet, of an Undo of `steps`.
+    fn of(steps: &[UndoRecord]) -> Self {
+        let moves = |step: &&UndoRecord| matches!(step, UndoRecord::Move { .. });
+        Self {
+            places: HashSet::new(),
+            watches: steps.iter().filter(moves).count() > 1
+                || steps
+                    .iter()
+                    .any(|step| matches!(step, UndoRecord::Recycled { .. })),
+        }
+    }
+
+    /// Notes each item `step` left where it was, given its `result`.
+    fn note(&mut self, step: &UndoRecord, result: &TransferResult) {
+        if !self.watches {
+            return;
+        }
+        let expected = match step {
+            UndoRecord::Move { items } => items.iter().map(|item| item.moved_uri.clone()).collect(),
+            UndoRecord::Recycled { .. } | UndoRecord::Trash { .. } => step.locations(),
+            _ => return,
+        };
+        let done: HashSet<String> = result.done.iter().map(|uri| place_key(uri)).collect();
+        self.places.extend(
+            expected
+                .iter()
+                .map(|uri| place_key(uri))
+                .filter(|place| !done.contains(place)),
+        );
+    }
+
+    /// `step` without the items at a held place, which are not there, or
+    /// around one, which hold an item that is not theirs; the user is told
+    /// about the latter, as the former was asked about already.
+    fn without_held(&self, step: &UndoRecord, context: &OperationContext) -> (UndoRecord, TransferResult) {
+        let mut told = TransferResult::default();
+        let (UndoRecord::Move { items }, false) = (step, self.places.is_empty()) else {
+            return (step.clone(), told);
+        };
+        let mut questions = ItemQuestions::new(context, TransferMode::Move);
+        let is_inside = |place: &str, folder: &str| {
+            place
+                .strip_prefix(folder)
+                .is_some_and(|rest| rest.starts_with('/'))
+        };
+        let mut goes = |item: &&MovedItem| {
+            let key = place_key(&item.moved_uri);
+            if self.places.contains(&key) {
+                return false;
+            }
+            if !self.places.iter().any(|place| is_inside(place, &key)) {
+                return true;
+            }
+            let node = GioNode::new(&item.moved_uri);
+            let name = node.display_name();
+            let folder = node.parent().map(|parent| parent.display_name());
+            let asked = AskedItem {
+                name: &name,
+                uri: &item.moved_uri,
+                more_items: false,
+            };
+            let left = OpsError::failed(crate::i18n::format_message(
+                "Undo left “{name}” in “{folder}”, because an item in it could not go back first.",
+                &[("name", &name), ("folder", &folder.unwrap_or_default())],
+            ));
+            questions.tell(&mut told, asked, &left);
+            false
+        };
+        let items = items.iter().filter(&mut goes).cloned().collect();
+        (UndoRecord::Move { items }, told)
+    }
 }
 
 /// Reverses the operation `record` describes, sending throttled progress
@@ -276,6 +366,13 @@ fn undo_blocking(
             original_paths,
             trashed_since,
         } => restore_trashed_since(original_paths, *trashed_since, context)?,
+        UndoRecord::Recycled { items } => {
+            let (paths, found): (Vec<_>, Vec<_>) = items
+                .iter()
+                .map(|item| (item.original_path.clone(), Some(item.trash_uri.clone())))
+                .unzip();
+            restore_found(&paths, &found, context)
+        }
         UndoRecord::EmptiedFolders { folders } => make_folders_again(folders, context),
         UndoRecord::RemadeFolders { folders } => remove_empty_folders(folders, context),
         UndoRecord::Replace { .. } => {

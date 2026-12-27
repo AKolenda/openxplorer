@@ -37,6 +37,7 @@
 //! describes as another record: Redo reverses an Undo with it, and Undo a
 //! Redo. The journal that keeps both directions is `journal`.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use super::journal::JournalDirection;
@@ -98,6 +99,14 @@ pub enum UndoRecord {
         /// older item with the same original path stays where it is.
         trashed_since: u64,
     },
+    /// Items a copy or move replaced while they had been put there by the
+    /// same operation, or whose place it took more than once: undone by
+    /// putting each back where it was. Several items deleted from one
+    /// place are told apart by their addresses in the Recycle Bin.
+    Recycled {
+        /// Each item, in the order they come back.
+        items: Vec<RecycledPlace>,
+    },
     /// Restore from the Recycle Bin, undone by moving the items to the
     /// Trash again.
     Restore {
@@ -141,6 +150,15 @@ pub enum UndoRecord {
         /// replacements have: nothing can bring the old ones back.
         overwritten: Vec<String>,
     },
+}
+
+/// One item in the Recycle Bin and the place it was moved there from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecycledPlace {
+    /// Its `trash:///` URI.
+    pub trash_uri: String,
+    /// The local path it had.
+    pub original_path: PathBuf,
 }
 
 /// One item of a batch rename: its URI before and after.
@@ -281,6 +299,7 @@ impl UndoRecord {
             UndoRecord::Copy { .. } => Operation::Copy,
             UndoRecord::Duplicate { .. } => Operation::Duplicate,
             UndoRecord::Move { .. }
+            | UndoRecord::Recycled { .. }
             | UndoRecord::EmptiedFolders { .. }
             | UndoRecord::RemadeFolders { .. } => Operation::Move,
             UndoRecord::Trash { .. } => Operation::Delete,
@@ -349,6 +368,10 @@ impl UndoRecord {
             UndoRecord::Copy { copies } | UndoRecord::Duplicate { copies } => copies.clone(),
             UndoRecord::Restore { restored } => restored.clone(),
             UndoRecord::EmptiedFolders { folders } | UndoRecord::RemadeFolders { folders } => folders.clone(),
+            UndoRecord::Recycled { items } => items
+                .iter()
+                .map(|item| crate::location::file_uri(&item.original_path))
+                .collect(),
             UndoRecord::Trash { original_paths, .. } => original_paths
                 .iter()
                 .map(|path| crate::location::file_uri(path))
@@ -479,7 +502,7 @@ impl UndoRecord {
             UndoRecord::Move { items } => UndoRecord::Move {
                 items: moved_forward_again(items, finished),
             },
-            UndoRecord::Trash { .. } => UndoRecord::Restore {
+            UndoRecord::Trash { .. } | UndoRecord::Recycled { .. } => UndoRecord::Restore {
                 restored: finished.clone(),
             },
             UndoRecord::Replace { .. } => return None,
@@ -507,20 +530,43 @@ impl UndoRecord {
         restored: &TransferResult,
         reversed_since: u64,
     ) -> Option<UndoRecord> {
+        // Two items from one place cannot be told apart once this is
+        // taken back and undone again: such a step is not offered.
+        let mut places = HashSet::new();
+        let twice = steps.iter().any(|(step, _)| {
+            matches!(step, UndoRecord::Recycled { items }
+                if items.iter().any(|item| !places.insert(&item.original_path)))
+        });
+        if twice {
+            return None;
+        }
         let mut inverse_steps = Vec::new();
         if !restored.done.is_empty() {
             inverse_steps.push(UndoRecord::Restore {
                 restored: restored.done.clone(),
             });
         }
-        let mut replaced = Vec::new();
-        for (step, result) in steps.iter().rev() {
-            match step.inverse(result, reversed_since) {
-                Some(UndoRecord::Trash { original_paths, .. }) => replaced.extend(original_paths),
-                Some(other) => inverse_steps.push(other),
-                None => {}
-            }
-        }
+        inverse_steps.extend(
+            steps
+                .iter()
+                .rev()
+                .filter_map(|(step, result)| step.inverse(result, reversed_since)),
+        );
+        // The last ones may as well be its replaced files; one that another
+        // step goes on from keeps its turn.
+        let is_trash = |step: &UndoRecord| matches!(step, UndoRecord::Trash { .. });
+        let last = inverse_steps
+            .iter()
+            .rposition(|step| !is_trash(step))
+            .map_or(0, |i| i + 1);
+        let replaced: Vec<PathBuf> = inverse_steps
+            .split_off(last)
+            .into_iter()
+            .flat_map(|step| match step {
+                UndoRecord::Trash { original_paths, .. } => original_paths,
+                _ => Vec::new(),
+            })
+            .collect();
         if inverse_steps.is_empty() && replaced.is_empty() {
             return None;
         }
@@ -533,6 +579,19 @@ impl UndoRecord {
             overwritten: Vec::new(),
         })
     }
+}
+
+/// The key two addresses of one place share, also on a drive that takes
+/// "Report.txt" and "report.txt" for one name. On any other drive two
+/// places may share it, so a match alone does not say they are one.
+pub(super) fn place_key(uri: &str) -> String {
+    written_out(uri).to_lowercase()
+}
+
+/// `uri` with its characters written out, or as it is when they are not
+/// valid UTF-8.
+fn written_out(uri: &str) -> String {
+    gio::glib::Uri::unescape_string(uri, None).map_or_else(|| uri.to_owned(), String::from)
 }
 
 /// The record that restores `trashed` (the URIs a reversal moved to the
