@@ -413,9 +413,10 @@ fn normalise_plain_path(address: &str, base: Option<&str>, home: &Path) -> Resul
     local_path_uri(&join_path(&base_path, &expanded))
 }
 
-/// The address `typed`, a relative path, has below `base` when a name in
-/// the path of `base` is not UTF-8: joined in the escaped form, which
-/// keeps the bytes of the folders around it. `None` for any other `base`.
+/// The address `typed`, a relative path, has below `base` when only a
+/// listing can name `base`, as one whose path is not UTF-8 or holds a line
+/// break: joined in the escaped form, which keeps the bytes of the folders
+/// around it. `None` for any other `base`.
 fn below_unreadable(base: &str, typed: &str) -> Option<String> {
     let (scheme, rest) = base.split_once("://")?;
     // Relative paths do not start in the Recycle Bin and other pages.
@@ -423,7 +424,7 @@ fn below_unreadable(base: &str, typed: &str) -> Option<String> {
         return None;
     }
     let (authority, path) = rest.split_at(rest.find('/')?);
-    if percent_encoding::percent_decode_str(path).decode_utf8().is_ok() {
+    if normalise(base).is_ok() || normalise_item(base).is_err() {
         return None;
     }
     let mut segments: Vec<Cow<'_, str>> = path
@@ -766,6 +767,22 @@ mod tests {
             ),
             ("smb://nas/work/Fold%E9r", "../plans", "smb://nas/work/plans"),
             ("trash:///Fold%E9r", "Docs", "file:///home/test/Docs"),
+            (
+                "smb://nas/work/two%0Alines",
+                "child",
+                "smb://nas/work/two%0Alines/child",
+            ),
+            ("smb://nas/work/two%0Alines", "..", "smb://nas/work"),
+            (
+                "file:///tmp/two%0Alines",
+                "child",
+                "file:///tmp/two%0Alines/child",
+            ),
+            (
+                "sftp://build/srv/Fold%E9r",
+                "a b",
+                "sftp://build/srv/Fold%E9r/a%20b",
+            ),
         ] {
             let resolved = normalise_location(typed, Some(base), home);
             assert_eq!(resolved.as_deref(), Ok(expected), "{typed} in {base}");
