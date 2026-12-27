@@ -101,7 +101,9 @@ pub enum UndoRecord {
     /// Items a copy or move replaced while they had been put there by the
     /// same operation, or whose place it took more than once: undone by
     /// putting each back where it was. Several items deleted from one
-    /// place are told apart by their addresses in the Recycle Bin.
+    /// place are told apart by their addresses in the Recycle Bin. It also
+    /// marks an operation whose steps go on from one another, with no item
+    /// when none is to come back: such a one is not offered to Redo.
     Recycled {
         /// Each item, in the order they come back.
         items: Vec<RecycledPlace>,
@@ -530,11 +532,10 @@ impl UndoRecord {
         reversed_since: u64,
     ) -> Option<UndoRecord> {
         // Steps that go on from one another, as those of items that replaced
-        // each other, are not offered again: by then something else may be at
-        // a place one of them would take.
-        let moves = |step: &&(UndoRecord, TransferResult)| matches!(step.0, UndoRecord::Move { .. });
+        // or joined each other ([`UndoRecord::Recycled`]), are not offered
+        // again: by then something else may be at a place one would take.
         let is_recycled = |step: &(UndoRecord, TransferResult)| matches!(step.0, UndoRecord::Recycled { .. });
-        if steps.iter().any(is_recycled) || steps.iter().filter(moves).count() > 1 {
+        if steps.iter().any(is_recycled) {
             return None;
         }
         let mut inverse_steps = Vec::new();

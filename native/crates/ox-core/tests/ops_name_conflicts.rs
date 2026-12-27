@@ -1401,6 +1401,9 @@ fn undo_separates_folders_of_one_job_that_merged() {
                 assert_eq!(record.overwritten().len(), 1, "{case}");
             }
             assert_eq!(contents(&src), expected, "{case}");
+            if mode == TransferMode::Move {
+                assert!(undone.inverse.is_none(), "{case}: no Redo");
+            }
             assert!(contents(&dst).is_empty(), "{case}: {:?}", contents(&dst));
         }
     }

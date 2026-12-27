@@ -1033,6 +1033,10 @@ impl<'a> Run<'a> {
         if !items.is_empty() {
             steps.push(UndoRecord::Move { items });
         }
+        if steps.len() > 1 {
+            // They go on from one another: never offered to Redo.
+            steps.push(UndoRecord::Recycled { items: Vec::new() });
+        }
         steps
     }
 
