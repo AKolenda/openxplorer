@@ -42,12 +42,15 @@ const HINTED_CLASS: &str = "hinted";
 /// The close button's glyph.
 const CLOSE_GLYPH: i32 = 12;
 
-/// Whether `key` types a character that starts a search: a letter, a
-/// digit or a sign. Space presses the category the keyboard is on, and
-/// Enter, Escape and the keys that move type nothing.
+/// Whether `key` starts a search typed in the column: what types text
+/// anywhere in the window ([`super::input::is_text_key`]), a letter, a
+/// digit or a sign, and a dead key or Compose, which the input method of
+/// the search box combines with the keys after it. Not Space, which
+/// presses the category the keyboard is on; Enter, Escape and the keys
+/// that move type nothing.
 fn starts_a_search(key: gdk::Key) -> bool {
-    key.to_unicode()
-        .is_some_and(|typed| !typed.is_control() && !typed.is_whitespace())
+    let is_space = key.to_unicode().is_some_and(char::is_whitespace);
+    super::input::is_text_key(key) && !is_space
 }
 
 /// The views the column lists, top to bottom: the categories.
@@ -153,19 +156,20 @@ impl BrowserWindow {
     }
 
     /// Hands the key `keys` is taking to the search box, which searches
-    /// the settings for it and takes the keyboard, so the rest of what is
-    /// typed goes on there.
+    /// the settings for it. The search box takes the keyboard first, with
+    /// the cursor after what it holds, and gets the key then: moving the
+    /// keyboard or the cursor afterwards would end what a dead key or
+    /// Compose has begun, and the keys after this one go there anyway.
     fn type_into_settings_search(&self, keys: &gtk::EventControllerKey) -> glib::Propagation {
         let entry = self.search_box().entry();
         let Some(text) = entry.delegate().and_downcast::<gtk::Text>() else {
             return glib::Propagation::Proceed;
         };
-        if !entry.is_sensitive() || !keys.forward(&text) {
+        if !entry.is_sensitive() || !text.grab_focus_without_selecting() {
             return glib::Propagation::Proceed;
         }
-        if text.grab_focus_without_selecting() {
-            entry.set_position(-1);
-        }
+        entry.set_position(-1);
+        keys.forward(&text);
         glib::Propagation::Stop
     }
 
@@ -185,7 +189,8 @@ impl BrowserWindow {
         self.sidebar_resizer().set_visible(shown);
         let current = view.map(SettingsView::category);
         for (row, listed) in crate::window::children(&*imp.settings_list).zip(listed_views()) {
-            if current == Some(listed.category()) {
+            let is_current = current == Some(listed.category());
+            if is_current {
                 row.add_css_class(CURRENT_CLASS);
             } else {
                 row.remove_css_class(CURRENT_CLASS);
@@ -309,5 +314,46 @@ impl BrowserWindow {
         self.imp().search_hint.set_visible(false);
         self.search_box().remove_css_class(HINTED_CLASS);
         self.context().dismiss_search_hint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What is typed in the column starts a settings search: a letter, a
+    /// digit, a sign, and also a dead key and Compose, which the input
+    /// method combines with the keys after them (Compose, ', e is é).
+    /// Space presses a category, and the keys that move or confirm type
+    /// nothing.
+    ///
+    /// parity: SET-004, SET-019
+    #[test]
+    fn a_dead_key_or_compose_in_the_column_starts_a_search_too() {
+        use gdk::Key;
+
+        for typed in [
+            Key::a,
+            Key::Z,
+            Key::_7,
+            Key::plus,
+            Key::eacute,
+            Key::dead_acute,
+            Key::dead_diaeresis,
+            Key::Multi_key,
+        ] {
+            assert!(starts_a_search(typed), "{:?}", typed.name());
+        }
+        for other in [
+            Key::space,
+            Key::Return,
+            Key::Escape,
+            Key::Down,
+            Key::Tab,
+            Key::BackSpace,
+            Key::Shift_L,
+        ] {
+            assert!(!starts_a_search(other), "{:?}", other.name());
+        }
     }
 }
