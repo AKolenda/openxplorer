@@ -18,7 +18,7 @@ use rustix::fs::Access;
 use super::TerminalError;
 use crate::entry::{Entry, EntryError, EntryKind};
 use crate::location::{
-    file_uri, is_smb_location, is_smb_server, normalise, normalise_item, split_location, unquote_lossy,
+    file_uri, is_smb_location, is_smb_server, normalise_item, split_location, unquote_lossy,
 };
 use crate::transfer::Cancellation;
 
@@ -159,7 +159,7 @@ fn directory_of(uri: &str, entry: &Entry) -> Result<String, TerminalError> {
         return Err(TerminalError::LinkOrSpecialFile);
     }
     if entry.is_dir {
-        return Ok(normalise(entry.target_uri.as_deref().unwrap_or(uri))?);
+        return Ok(normalise_item(entry.target_uri.as_deref().unwrap_or(uri))?);
     }
     if entry.kind == EntryKind::File {
         return parent_of(uri);
@@ -175,7 +175,7 @@ fn parent_of(uri: &str) -> Result<String, TerminalError> {
         Some((parent, _)) if !parent.is_empty() => parent,
         _ => "/",
     };
-    Ok(normalise(&format!(
+    Ok(normalise_item(&format!(
         "{}://{}{parent}",
         parts.scheme, parts.authority
     ))?)
