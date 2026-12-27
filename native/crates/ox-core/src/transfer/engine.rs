@@ -21,6 +21,7 @@ use super::error::TransferError;
 use super::gone_drive::DestinationDrive;
 use super::guard::{check_write_tree, check_write_tree_reading, SourceChange, Unreadable};
 use super::item_failure::{FailedItem, FailureAnswer, FailureCause, ItemFailures};
+use super::item_mark::ItemMark;
 use super::journal::{ResumePoint, TransferJournal};
 use super::labels::{completed_label, item_label, CHECKING_SPACE_LABEL};
 use super::limits::{FreeSpace, Incoming, StorageRules, TreeTotals};
@@ -1486,6 +1487,7 @@ fn record_landed(
     result.landed.push(Landed {
         source: selected.uri.clone(),
         destination: destination.uri(),
+        mark: ItemMark::of_local(destination),
     });
     if replaced {
         result.overwritten.push(destination.uri());

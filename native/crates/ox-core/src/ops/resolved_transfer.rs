@@ -64,12 +64,13 @@ use super::run_transfer::{
     gio_transfer_engine, gio_transfer_engine_reporting_all, run_named_on_engine, run_on_engine,
     unix_seconds_now, TransferOutcome, TransferRequest,
 };
-use super::undo::{MovedItem, UndoRecord};
+use super::undo::{ExpectedItem, MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, require_item_uri, ItemKind};
 use crate::transfer::{
-    written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, Landed, Node, NodeKind,
-    Operation, Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals, MAX_ITEMS,
+    written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, ItemMark, Landed, Node,
+    NodeKind, Operation, Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals,
+    MAX_ITEMS,
 };
 use crate::transfer::{ListedFiles, SourceChange, Unreadable};
 
@@ -314,7 +315,9 @@ struct Run<'a> {
     started: u64,
     /// The outcome so far.
     total: TransferOutcome,
-    /// Every item that landed, from every step.
+    /// Every item that landed, from every step. One that is not local has
+    /// its mark only once another item may meet it, as reading it asks the
+    /// server.
     landed: Vec<Landed>,
     /// The items without a conflict whose names were taken by their turn,
     /// each with that name, which may be one made storable there.
@@ -542,6 +545,7 @@ impl<'a> Run<'a> {
         drop(job);
         self.scan = Arc::new(next);
         self.meets_own = true;
+        self.landed.iter_mut().for_each(note_mark);
         Ok(pending)
     }
 
@@ -639,7 +643,13 @@ impl<'a> Run<'a> {
 
     /// Adds `part` to the outcome; true when the user cancelled.
     fn add(&mut self, part: TransferOutcome) -> bool {
-        self.landed.extend(part.result.landed.iter().cloned());
+        for landed in &part.result.landed {
+            let mut landed = landed.clone();
+            if self.meets_own {
+                note_mark(&mut landed);
+            }
+            self.landed.push(landed);
+        }
         merge_results(&mut self.total.result, part.result);
         self.questions.tell_unseen(&mut self.total.result);
         self.total.result.cancelled
@@ -734,7 +744,7 @@ impl<'a> Run<'a> {
             .is_some()
             .then(|| trashed_from(&path, started, recycled, &context.cancel).ok())
             .flatten();
-        let (part, kept) = replace_through_recycle_bin(
+        let (part, replaced) = replace_through_recycle_bin(
             &existing,
             &path,
             there.as_ref().map(|there| (there, started)),
@@ -744,15 +754,19 @@ impl<'a> Run<'a> {
             // the name.
             |part| part.result.landed.iter().any(|item| item.source == expected),
         )?;
-        if kept {
-            match own {
-                Some(own) => self.keep_replaced(own, path, there.as_ref()),
-                None => self.kept.push(Kept {
-                    path,
-                    trashed: None,
-                    landed_before: self.landed.len(),
-                }),
+        match (replaced, own) {
+            // Also when neither item is at the place now: Undo brings this
+            // transfer's own back from the Recycle Bin.
+            (Replaced::ByIncoming | Replaced::ByNone, Some(own)) => {
+                self.keep_replaced(own, path, there.as_ref());
             }
+            (Replaced::ByIncoming, None) => self.kept.push(Kept {
+                path,
+                trashed: None,
+                landed_before: self.landed.len(),
+            }),
+            // The user was told where it is; there is nothing to undo.
+            (Replaced::ByNone, None) | (Replaced::Not, _) => {}
         }
         Ok(part)
     }
@@ -804,6 +818,14 @@ impl<'a> Run<'a> {
         let is_there = |index: &usize| !self.superseded.contains(index);
         for place in std::iter::once(uri.as_str()).chain(folders_around(&uri)) {
             if let Some(&index) = self.places.find(place, is_there) {
+                // Another program may have put its own item there since.
+                if self.landed[index]
+                    .mark
+                    .as_ref()
+                    .is_some_and(|mark| !mark.is_at(&GioNode::new(place)))
+                {
+                    return None;
+                }
                 let rest = &uri[place.len()..];
                 return Some(OwnLanding {
                     index,
@@ -955,6 +977,21 @@ impl<'a> Run<'a> {
         self.total
     }
 
+    /// The items that landed, as Undo is to find them.
+    fn expected_items(&self) -> Vec<ExpectedItem> {
+        let is_move = self.scan.mode == TransferMode::Move;
+        self.landed
+            .iter()
+            .filter_map(|landed| {
+                Some(ExpectedItem {
+                    original_uri: is_move.then(|| landed.source.clone()),
+                    uri: landed.destination.clone(),
+                    mark: landed.mark.clone()?,
+                })
+            })
+            .collect()
+    }
+
     /// The items that landed and Undo takes back.
     fn undone_landings(&self) -> impl Iterator<Item = &Landed> {
         self.landed
@@ -986,9 +1023,7 @@ impl<'a> Run<'a> {
             steps.push(UndoRecord::Copy { copies });
         }
         let items: Vec<TrashedItem> = self.kept.iter().rev().filter_map(Kept::place).collect();
-        // Also with none to bring back: a copy over a copy of the same run is
-        // not offered to Redo ([`UndoRecord::replace_inverse`]).
-        if !items.is_empty() || !self.superseded.is_empty() {
+        if !items.is_empty() {
             steps.push(UndoRecord::Recycled { items });
         }
         steps
@@ -1047,10 +1082,6 @@ impl<'a> Run<'a> {
         if !items.is_empty() {
             steps.push(UndoRecord::Move { items });
         }
-        if steps.len() > 1 {
-            // They go on from one another: never offered to Redo.
-            steps.push(UndoRecord::Recycled { items: Vec::new() });
-        }
         steps
     }
 
@@ -1058,11 +1089,16 @@ impl<'a> Run<'a> {
     /// items go back, then the replaced files come back from the Recycle
     /// Bin.
     fn undo_record(&self) -> Option<UndoRecord> {
-        let steps = match self.scan.mode {
+        let mut steps = match self.scan.mode {
             TransferMode::Copy => self.copy_steps(),
             TransferMode::Move => self.move_steps(),
             TransferMode::Trash | TransferMode::Delete => Vec::new(),
         };
+        // Items of this run replaced or joined each other.
+        if !steps.is_empty() && (steps.len() > 1 || !self.superseded.is_empty()) {
+            let items = self.expected_items();
+            steps.insert(0, UndoRecord::Expects { items });
+        }
         // Undo makes the removed folders again first, the deepest last, so
         // the items can go back into them.
         let remade = (!self.removed_folders.is_empty()).then(|| UndoRecord::EmptiedFolders {
@@ -1447,12 +1483,31 @@ fn run_where_free(
     Ok(part)
 }
 
+/// Reads the mark of an item whose landing gave it none.
+fn note_mark(landed: &mut Landed) {
+    if landed.mark.is_none() {
+        landed.mark = ItemMark::of(&GioNode::new(&landed.destination));
+    }
+}
+
+/// What became of an existing item that was to be replaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Replaced {
+    /// It is in its place, as before.
+    Not,
+    /// It is in the Recycle Bin and the incoming item in its place.
+    ByIncoming,
+    /// It is in the Recycle Bin, but the incoming item did not arrive, and
+    /// something kept the item from coming back.
+    ByNone,
+}
+
 /// Replace as the name-conflict answers do it where the desktop's Trash
 /// works: the existing item goes to the Recycle Bin, then `place` puts
 /// the incoming item at its free name. Should the incoming item not
 /// arrive (`arrived` says), the replaced one comes back from the Recycle
-/// Bin at once. The step's outcome, and true when the replaced item
-/// stays in the Recycle Bin, whose local `path` Undo then restores.
+/// Bin at once. The step's outcome, and what became of the replaced item,
+/// whose local `path` Undo restores from the Recycle Bin.
 ///
 /// `there` holds the items that went there from `path` before, since the
 /// time beside it, when there may be some: it tells this one apart.
@@ -1470,7 +1525,7 @@ pub(super) fn replace_through_recycle_bin(
     context: &OperationContext,
     place: impl FnOnce() -> Result<TransferOutcome, OpsError>,
     arrived: impl FnOnce(&TransferOutcome) -> bool,
-) -> Result<(TransferOutcome, bool), OpsError> {
+) -> Result<(TransferOutcome, Replaced), OpsError> {
     let existing_uri = existing.uri();
     context.protection.check(&existing_uri)?;
     let since = unix_seconds_now();
@@ -1487,11 +1542,11 @@ pub(super) fn replace_through_recycle_bin(
             result,
             ..TransferOutcome::default()
         };
-        return Ok((outcome, false));
+        return Ok((outcome, Replaced::Not));
     }
     let placed = place();
     if placed.as_ref().is_ok_and(arrived) {
-        return placed.map(|part| (part, true));
+        return placed.map(|part| (part, Replaced::ByIncoming));
     }
     // The incoming item did not take the name: the replaced item comes
     // back from the Recycle Bin, also when the user cancelled the copy,
@@ -1506,7 +1561,8 @@ pub(super) fn replace_through_recycle_bin(
             .map(|item| restore_found(paths, &[Some(item)], &rollback)),
         None => restore_trashed_since(paths, since, &rollback).ok(),
     };
-    if !restored.is_some_and(|result| result.errors.is_empty()) {
+    let is_back = restored.is_some_and(|result| result.errors.is_empty());
+    if !is_back {
         let message = crate::i18n::format_message(
             "{name}: The file it was to replace is in the Recycle Bin. Restore it from there.",
             &[("name", &existing.display_name())],
@@ -1514,7 +1570,8 @@ pub(super) fn replace_through_recycle_bin(
         part.result.recovery.push(message.clone());
         part.result.errors.push(message);
     }
-    Ok((part, false))
+    let replaced = if is_back { Replaced::Not } else { Replaced::ByNone };
+    Ok((part, replaced))
 }
 
 /// An outcome in which the item called `name` failed with `error`.

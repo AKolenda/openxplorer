@@ -33,7 +33,6 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use gio::prelude::*;
@@ -41,7 +40,7 @@ use gio::prelude::*;
 use super::error::OpsError;
 use crate::gio_node::FolderDeletion;
 use crate::location::TRASH_URI;
-use crate::transfer::Cancellation;
+use crate::transfer::{keeps_inodes, Cancellation, FileNumber};
 
 /// The `files` and `info` folders of a Trash folder.
 const FILES: &str = "files";
@@ -53,10 +52,6 @@ const TRASHINFO: &str = ".trashinfo";
 /// of the Recycle Bin rather than asked of the backend one by one.
 pub(super) const LISTED_FROM: usize = 64;
 
-/// The file systems whose files may get other inode numbers while they are
-/// in use, by `statfs` type: FAT, exFAT and any through FUSE.
-const CHANGING_INODES: [rustix::fs::FsWord; 3] = [0x4d44, 0x2011_bab0, 0x6573_5546];
-
 /// What tells a Recycle Bin item apart from another one under its name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredMark {
@@ -64,7 +59,7 @@ pub struct StoredMark {
     /// would change with the computer's time zone.
     deleted: String,
     /// The file, where its number stays.
-    inode: Option<u64>,
+    file: Option<FileNumber>,
 }
 
 /// A Recycle Bin item as the Trash folder holding it keeps it.
@@ -119,12 +114,11 @@ impl StoredItem {
 
     /// What tells the item apart from one stored under its name later.
     pub(super) fn mark(&self) -> Option<StoredMark> {
-        let inode = std::fs::symlink_metadata(&self.file).ok()?.ino();
-        let kind = self.trash().and_then(|trash| rustix::fs::statfs(trash).ok());
-        let keeps_inodes = kind.is_some_and(|kind| !CHANGING_INODES.contains(&kind.f_type));
+        let file = FileNumber::of(&self.file)?;
+        let keeps_inodes = self.trash().is_some_and(keeps_inodes);
         Some(StoredMark {
             deleted: self.described("DeletionDate")?,
-            inode: keeps_inodes.then_some(inode),
+            file: keeps_inodes.then_some(file),
         })
     }
 

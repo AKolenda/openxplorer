@@ -25,11 +25,11 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use gio::prelude::*;
 
-use super::context::{on_worker, OperationContext};
+use super::context::{on_worker, OperationContext, WriteProtection};
 use super::error::OpsError;
 use super::folder_groups::{FolderGroup, FolderGroups};
 use super::place::{folders_around, is_same_spelling, place_key, Places};
@@ -40,7 +40,8 @@ use super::run_transfer::{gio_transfer_engine, recycling_order, unix_seconds_now
 use super::undo::{MovedItem, RenamedPair, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::transfer::{
-    ConflictPolicy, Node, Operation, Progress, TransferEngine, TransferMode, TransferResult,
+    ConflictPolicy, ItemMark, Node, Operation, Progress, TransferEngine, TransferError, TransferMode,
+    TransferResult,
 };
 
 /// What reversing a journal step did, and how to take that back.
@@ -205,9 +206,12 @@ fn undo_replace(
     let progress = Arc::new(Mutex::new(progress));
     let mut done = Vec::new();
     let mut held = HeldPlaces::of(steps);
+    let expected = ExpectedItems::of(steps);
     for step in steps {
-        let (step, untold) = held.without_held(step, context);
+        let planned = step;
+        let (step, told) = held.without_held(step, context);
         let step = &step;
+        let context = &expected.guarding(step, context);
         let sink = Arc::clone(&progress);
         let report = move |report| {
             if let Ok(mut progress) = sink.lock() {
@@ -224,9 +228,9 @@ fn undo_replace(
         } else {
             undo_blocking(step, context, report)?
         };
-        held.note(step, &result);
+        held.note(planned, &result);
         let mut result = result;
-        merge_results(&mut result, untold);
+        merge_results(&mut result, told);
         let cancelled = result.cancelled;
         done.push((step.clone(), result));
         if cancelled {
@@ -266,7 +270,10 @@ impl HeldPlaces {
         let moves = |step: &&UndoRecord| matches!(step, UndoRecord::Move { .. });
         Self {
             places: Places::default(),
-            watches: steps.iter().filter(moves).count() > 1
+            watches: steps
+                .iter()
+                .any(|step| matches!(step, UndoRecord::Expects { .. }))
+                || steps.iter().filter(moves).count() > 1
                 || steps
                     .iter()
                     .any(|step| matches!(step, UndoRecord::Recycled { .. })),
@@ -340,6 +347,77 @@ impl HeldPlaces {
     }
 }
 
+/// What an operation put where its Undo takes items from
+/// ([`UndoRecord::Expects`]), by where each was before and where it was put.
+struct ExpectedItems<'a> {
+    items: HashMap<(Option<&'a str>, &'a str), &'a ItemMark>,
+}
+
+impl<'a> ExpectedItems<'a> {
+    /// What `steps` expect; nothing for most operations.
+    fn of(steps: &'a [UndoRecord]) -> Self {
+        let items = steps
+            .iter()
+            .filter_map(|step| match step {
+                UndoRecord::Expects { items } => Some(items),
+                _ => None,
+            })
+            .flatten()
+            .map(|item| ((item.original_uri.as_deref(), item.uri.as_str()), &item.mark));
+        Self {
+            items: items.collect(),
+        }
+    }
+
+    /// `context` for `step`, in which each of its items is looked at right
+    /// before it is touched: one that is not there any more, though another
+    /// may be under its name, is said to be gone, and what is there now is
+    /// left alone.
+    fn guarding(&self, step: &UndoRecord, context: &OperationContext) -> OperationContext {
+        let item = |original: Option<&str>, uri: &str| {
+            let mark = *self.items.get(&(original, uri))?;
+            Some((uri.to_owned(), mark.clone()))
+        };
+        let marks: HashMap<String, ItemMark> = match step {
+            _ if self.items.is_empty() => HashMap::new(),
+            UndoRecord::Move { items } => items
+                .iter()
+                .filter_map(|moved| item(Some(&moved.original_uri), &moved.moved_uri))
+                .collect(),
+            UndoRecord::Copy { copies } => copies.iter().filter_map(|copy| item(None, copy)).collect(),
+            _ => HashMap::new(),
+        };
+        if marks.is_empty() {
+            return context.clone();
+        }
+        let protection = context.protection.clone();
+        // The item asked about last: the engine asks about its other places
+        // before it moves it.
+        let current: Mutex<Option<String>> = Mutex::new(None);
+        let guard = move |uri: &str| {
+            protection.check_item(uri)?;
+            let mut current = current.lock().unwrap_or_else(PoisonError::into_inner);
+            if marks.contains_key(uri) {
+                *current = Some(uri.to_owned());
+            }
+            let asked = current.as_ref().and_then(|uri| Some((uri, marks.get(uri)?)));
+            match asked {
+                // Gone altogether: the engine says so itself.
+                Some((uri, mark)) if GioNode::new(uri).exists(None) && !mark.is_at(&GioNode::new(uri)) => {
+                    Err(TransferError::NotFound(
+                        crate::system_error::FILE_NOT_FOUND.message(),
+                    ))
+                }
+                _ => Ok(()),
+            }
+        };
+        OperationContext {
+            protection: WriteProtection::new(guard),
+            ..context.clone()
+        }
+    }
+}
+
 /// Reverses the operation `record` describes, sending throttled progress
 /// to `progress` on the worker thread. Take the record from the
 /// [`UndoJournal`](super::UndoJournal) first.
@@ -389,6 +467,8 @@ fn undo_blocking(
                 .unzip();
             restore_found(&paths, &found, context)
         }
+        // Read by the steps after it (`undo_replace`).
+        UndoRecord::Expects { .. } => TransferResult::default(),
         UndoRecord::EmptiedFolders { folders } => make_folders_again(folders, context),
         UndoRecord::RemadeFolders { folders } => remove_empty_folders(folders, context),
         UndoRecord::Replace { .. } => {

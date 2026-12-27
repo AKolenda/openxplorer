@@ -57,7 +57,7 @@ use super::recycle_bin::{
     forget_removed_items, move_out, path_name, recreate_original_folder, restore_item, top_level_item,
 };
 use super::resolved_transfer::{
-    check_answers, failed, replace_through_recycle_bin, Resolution, MAX_KEPT_NUMBER,
+    check_answers, failed, replace_through_recycle_bin, Replaced, Resolution, MAX_KEPT_NUMBER,
 };
 use super::results::{merge_results, AskedItem, ItemQuestions};
 use super::run_transfer::{unix_seconds_now, TransferOutcome};
@@ -724,7 +724,7 @@ fn replace(
     let arrived = |part: &TransferOutcome| part.result.done.contains(&item.uri);
     match replace_through_recycle_bin(&existing, &path, None, context, place, arrived) {
         Ok((part, replaced)) => {
-            if replaced {
+            if replaced == Replaced::ByIncoming {
                 match restored_there {
                     // Back in the Recycle Bin, it is no longer restored.
                     Some(at) => {

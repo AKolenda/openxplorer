@@ -1812,3 +1812,123 @@ fn an_undo_never_restores_another_file_under_a_reused_recycle_bin_name() {
         fs::remove_file(info.join(format!("{name}.trashinfo"))).unwrap();
     }
 }
+
+/// The default context, in which `act` runs as another program would,
+/// before each item is touched, with the item's address.
+fn with_another_program(act: impl Fn(&str) + Send + Sync + 'static) -> OperationContext {
+    OperationContext::new(ox_core::ops::WriteProtection::new(move |uri| {
+        act(uri);
+        Ok(())
+    }))
+}
+
+/// Another program takes the name the moment the first item went to the
+/// Recycle Bin for the second: neither goes in, the first stays in the
+/// Recycle Bin, and Undo moves neither that program's file nor anything
+/// else to the first one's place. Once that file is gone, Undo brings the
+/// first one all the way back.
+///
+/// parity: OPS-028, OPS-029
+#[test]
+fn an_undo_leaves_a_file_that_took_the_place_during_a_replace_alone() {
+    require_private_trash();
+    for mode in [TransferMode::Move, TransferMode::Copy] {
+        for leaves_again in [false, true] {
+            let case = format!("{mode:?}, leaves again {leaves_again}");
+            let folders = Folders::new();
+            let (src, dst) = (folders.source(), folders.destination());
+            write(&src.join("a/minutes.txt"), b"from a");
+            write(&src.join("b/minutes.txt"), b"from b");
+            let before = contents(&src);
+            let place = dst.join("minutes.txt");
+            let (was_there, taken) = (std::sync::atomic::AtomicBool::new(false), place.clone());
+            let context = with_another_program(move |_| {
+                use std::sync::atomic::Ordering;
+                if taken.exists() {
+                    was_there.store(true, Ordering::Relaxed);
+                } else if was_there.swap(false, Ordering::Relaxed) {
+                    fs::write(&taken, b"another program's").unwrap();
+                }
+            });
+            let names = ["a/minutes.txt", "b/minutes.txt"];
+
+            let outcome = transfer_answering(mode, &folders, &names, Resolution::Replace, &context);
+
+            assert_eq!(fs::read(&place).unwrap(), b"another program's", "{case}");
+            assert!(!outcome.result.errors.is_empty(), "{case}: it is said");
+            assert_eq!(fs::read(src.join("b/minutes.txt")).unwrap(), b"from b");
+            if leaves_again {
+                fs::remove_file(&place).unwrap();
+            }
+            let Some(record) = outcome.undo else {
+                assert_eq!((mode, contents(&src)), (TransferMode::Copy, before), "{case}");
+                continue;
+            };
+            let undone = block_on(reverse(&record, &OperationContext::default(), |_| {})).expect("an undo");
+            if leaves_again {
+                assert!(
+                    undone.result.errors.is_empty(),
+                    "{case}: {:?}",
+                    undone.result.errors
+                );
+                assert_eq!(contents(&src), before, "{case}");
+                assert!(contents(&dst).is_empty(), "{case}");
+            } else {
+                assert!(!undone.result.errors.is_empty(), "{case}: it is said");
+                assert_eq!(fs::read(&place).unwrap(), b"another program's", "{case}");
+                let now = contents(&src);
+                assert!(!now.contains_key("a/minutes.txt"), "{case}: {now:?}");
+                assert_eq!(recycled_now(&place), 1, "{case}: a's is still in the Recycle Bin");
+            }
+        }
+    }
+}
+
+/// After a move in which one item replaced another, a file edited in place
+/// goes back with the edit, and another file that took its place is left
+/// alone, also when it was made by a program that saves by replacing.
+///
+/// parity: OPS-028, OPS-029
+#[test]
+fn an_undo_takes_an_edited_file_back_and_leaves_another_one_alone() {
+    require_private_trash();
+    for is_replaced in [false, true] {
+        let folders = Folders::new();
+        let (src, dst) = (folders.source(), folders.destination());
+        write(&src.join("a/budget.txt"), b"from a");
+        write(&src.join("b/budget.txt"), b"from b");
+        let context = OperationContext::default();
+        let names = ["a/budget.txt", "b/budget.txt"];
+        let outcome = transfer_answering(
+            TransferMode::Move,
+            &folders,
+            &names,
+            Resolution::Replace,
+            &context,
+        );
+        let place = dst.join("budget.txt");
+        if is_replaced {
+            fs::write(dst.join("new"), b"another file").unwrap();
+            fs::rename(dst.join("new"), &place).unwrap();
+        } else {
+            fs::write(&place, b"from b, edited").unwrap();
+        }
+
+        let record = outcome.undo.expect("one step to undo");
+        let undone = block_on(reverse(&record, &context, |_| {})).expect("an undo");
+
+        if is_replaced {
+            let said = ox_core::system_error::FILE_NOT_FOUND.message();
+            let errors = &undone.result.errors;
+            assert!(errors[0].contains(&said), "{errors:?}");
+            assert_eq!(fs::read(&place).unwrap(), b"another file");
+            assert!(contents(&src).is_empty(), "{:?}", contents(&src));
+            assert_eq!(recycled_now(&place), 1, "a's is still in the Recycle Bin");
+        } else {
+            assert!(undone.result.errors.is_empty(), "{:?}", undone.result.errors);
+            assert_eq!(fs::read(src.join("a/budget.txt")).unwrap(), b"from a");
+            assert_eq!(fs::read(src.join("b/budget.txt")).unwrap(), b"from b, edited");
+            assert!(contents(&dst).is_empty(), "{:?}", contents(&dst));
+        }
+    }
+}

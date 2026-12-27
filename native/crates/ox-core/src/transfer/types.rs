@@ -7,6 +7,7 @@
 use std::str::FromStr;
 
 use super::error::TransferError;
+use super::item_mark::ItemMark;
 
 /// The kind of [`Operation`] a run performs, by its protocol name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -278,6 +279,9 @@ pub struct Landed {
     pub source: String,
     /// The item's URI now.
     pub destination: String,
+    /// What tells it apart from another item there later, read as soon as it
+    /// was there; `None` for one that is not local.
+    pub mark: Option<ItemMark>,
 }
 
 #[cfg(test)]
