@@ -158,7 +158,9 @@ SCENES = (
     Scene('settings', 'Settings', 'Settings open in a tab, shown like a folder: appearance, '
           'search and indexing, default apps, windows and tabs.',
           Picture(settings='appearance'),
-          (HOME,)),
+          # The categories take the navigation pane's place on Settings, so
+          # its Home row is not there; Back leads to the folder shown before.
+          (Target('Back to Home', 'home', 'Back to Home', tooltip='Back to Home', kind='button'),)),
 )
 
 
