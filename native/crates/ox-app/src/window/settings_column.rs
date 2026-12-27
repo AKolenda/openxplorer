@@ -204,7 +204,8 @@ impl BrowserWindow {
     /// Whether the Settings column shows.
     pub(super) fn shows_settings_column(&self) -> bool {
         let imp = self.imp();
-        imp.side_slot.is_visible()
+        // The slot's own flag: the window may not be on screen yet.
+        imp.side_slot.get_visible()
             && imp.side_slot.visible_child().as_ref() == Some(imp.settings_column.upcast_ref())
     }
 

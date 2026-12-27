@@ -339,9 +339,13 @@ impl BrowserWindow {
         ));
     }
 
-    /// Whether the Settings page is shown.
+    /// Whether the Settings page is shown in the window: the page's own
+    /// flag, which `show_page_for` sets for the tab in front. Not whether
+    /// it is drawn: a window that is not on screen yet, as one made for a
+    /// moved tab, shows Settings all the same, and lays out its bars and
+    /// the column of categories for it.
     pub(super) fn shows_settings(&self) -> bool {
-        self.settings_page().is_visible()
+        self.settings_page().get_visible()
     }
 
     /// Keeps `quick_access`, as the sidebar now shows it, for the folders

@@ -664,6 +664,42 @@ mod tests {
         assert_eq!(kept, Some(true));
     }
 
+    /// A window made for a moved Settings tab shows Settings as any
+    /// window does: no status bar and no command bar, which are about
+    /// files, and the column of categories. The tab arrives before the
+    /// window is on screen, so what shows is decided by the tab's
+    /// location and not by what is drawn yet: it is right from the start,
+    /// and stays right once the window is presented.
+    ///
+    /// parity: TAB-029, SET-001
+    #[gtk::test]
+    fn a_window_made_for_a_moved_settings_tab_has_no_file_bars() {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        run_tab_action_without_target(&test.window, WindowAction::Settings);
+        let moved = active_tab(&test.window);
+        assert!(!test.window.status_bar().get_visible());
+
+        let window = test.window.detach_tab(moved).expect("a new window");
+        let shows = |when: &str| {
+            assert!(window.shows_settings(), "Settings, {when}");
+            assert!(!window.status_bar().get_visible(), "no status bar, {when}");
+            assert!(!window.command_bar().get_visible(), "no command bar, {when}");
+            assert!(window.shows_settings_column(), "the categories, {when}");
+        };
+        shows("before the window is on screen");
+
+        window.present_as_new_window();
+        let _opened = OpenedWindows::only(&[&test.window]);
+        test.window.release_moved_tab(moved, Some(&window));
+        settle();
+        shows("once it is presented");
+        assert!(
+            test.window.status_bar().get_visible(),
+            "the folder has its status bar"
+        );
+    }
+
     /// A tab moved on again before its new window listed it, as a tab moved
     /// to a new window and straight on to another before that window drew
     /// its folder, keeps its selection and scroll position: its window has
