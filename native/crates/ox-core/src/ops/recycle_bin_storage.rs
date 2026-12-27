@@ -32,6 +32,8 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::os::unix::ffi::OsStringExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use gio::prelude::*;
@@ -51,6 +53,20 @@ const TRASHINFO: &str = ".trashinfo";
 /// of the Recycle Bin rather than asked of the backend one by one.
 pub(super) const LISTED_FROM: usize = 64;
 
+/// The file systems whose files may get other inode numbers while they are
+/// in use, by `statfs` type: FAT, exFAT and any through FUSE.
+const CHANGING_INODES: [rustix::fs::FsWord; 3] = [0x4d44, 0x2011_bab0, 0x6573_5546];
+
+/// What tells a Recycle Bin item apart from another one under its name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredMark {
+    /// When it was deleted, as its description says it: read as a time, it
+    /// would change with the computer's time zone.
+    deleted: String,
+    /// The file, where its number stays.
+    inode: Option<u64>,
+}
+
 /// A Recycle Bin item as the Trash folder holding it keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct StoredItem {
@@ -64,6 +80,52 @@ impl StoredItem {
     /// The Trash folder holding the item.
     fn trash(&self) -> Option<&Path> {
         self.file.parent()?.parent()
+    }
+
+    /// What the description of the item says for `key`.
+    fn described(&self, key: &str) -> Option<String> {
+        let description = glib::KeyFile::new();
+        description
+            .load_from_file(&self.info, glib::KeyFileFlags::NONE)
+            .ok()?;
+        let value = description.value("Trash Info", key).ok()?;
+        Some(value.to_string())
+    }
+
+    /// Whether the item is described as deleted from `original`.
+    pub(super) fn is_from(&self, original: &Path) -> bool {
+        let Some(path) = self.described("Path") else {
+            return false;
+        };
+        let path = percent_encoding::percent_decode_str(&path).collect::<Vec<u8>>();
+        let path = PathBuf::from(OsString::from_vec(path));
+        if path.is_absolute() {
+            path == original
+        } else {
+            // A drive's own Trash records it below the drive's top folder.
+            original.ends_with(&path)
+        }
+    }
+
+    /// Whether the item is described as deleted at `time`, in seconds since
+    /// the Unix epoch, as the backend read it a moment ago.
+    pub(super) fn was_deleted_at(&self, time: u64) -> bool {
+        let time = i64::try_from(time)
+            .ok()
+            .and_then(|time| glib::DateTime::from_unix_local(time).ok())
+            .and_then(|time| time.format("%Y-%m-%dT%H:%M:%S").ok());
+        time.is_some() && self.described("DeletionDate").as_deref() == time.as_deref()
+    }
+
+    /// What tells the item apart from one stored under its name later.
+    pub(super) fn mark(&self) -> Option<StoredMark> {
+        let inode = std::fs::symlink_metadata(&self.file).ok()?.ino();
+        let kind = self.trash().and_then(|trash| rustix::fs::statfs(trash).ok());
+        let keeps_inodes = kind.is_some_and(|kind| !CHANGING_INODES.contains(&kind.f_type));
+        Some(StoredMark {
+            deleted: self.described("DeletionDate")?,
+            inode: keeps_inodes.then_some(inode),
+        })
     }
 
     /// Moves the item to the free place `original`, then removes its

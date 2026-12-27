@@ -1735,3 +1735,80 @@ fn replace_overwrites_nothing_when_the_items_changed_since_the_question() {
         }
     }
 }
+
+/// The private Recycle Bin's folders, `files` and `info`.
+fn bin_folders() -> [std::path::PathBuf; 2] {
+    let data = std::env::var_os("XDG_DATA_HOME").expect("a private data folder");
+    ["files", "info"].map(|folder| Path::new(&data).join("Trash").join(folder))
+}
+
+/// Another program empties the Recycle Bin, and another file goes there
+/// under the name that became free: Undo never takes it for the replaced
+/// file, whether it came from elsewhere or from the very same place. It
+/// stays in the Recycle Bin, and Undo says the old one is gone.
+///
+/// parity: OPS-028, OPS-029
+#[test]
+fn an_undo_never_restores_another_file_under_a_reused_recycle_bin_name() {
+    require_private_trash();
+    for from_same_place in [false, true] {
+        let name = if from_same_place {
+            "ledger two.txt"
+        } else {
+            "ledger.txt"
+        };
+        let folders = Folders::new();
+        let (src, dst) = (folders.source(), folders.destination());
+        for folder in ["a", "b", "c"] {
+            write(&src.join(folder).join(name), format!("from {folder}").as_bytes());
+        }
+        let context = OperationContext::default();
+        let names = [format!("a/{name}"), format!("b/{name}")];
+        let names = names.each_ref().map(String::as_str);
+        let outcome = transfer_answering(
+            TransferMode::Move,
+            &folders,
+            &names,
+            Resolution::Replace,
+            &context,
+        );
+        let record = outcome.undo.expect("one step to undo");
+
+        let [files, info] = bin_folders();
+        assert_eq!(fs::read(files.join(name)).unwrap(), b"from a");
+        let other = if from_same_place {
+            // Deleted from the destination while b's file is set aside.
+            fs::rename(dst.join(name), dst.join("aside")).unwrap();
+            fs::rename(src.join("c").join(name), dst.join(name)).unwrap();
+            dst.join(name)
+        } else {
+            src.join("c").join(name)
+        };
+        fs::remove_file(files.join(name)).unwrap();
+        fs::remove_file(info.join(format!("{name}.trashinfo"))).unwrap();
+        gio::prelude::FileExt::trash(&gio::File::for_path(&other), gio::Cancellable::NONE).unwrap();
+        assert_eq!(
+            fs::read(files.join(name)).unwrap(),
+            b"from c",
+            "the name is used again"
+        );
+        if from_same_place {
+            fs::rename(dst.join("aside"), dst.join(name)).unwrap();
+        }
+
+        let undone = block_on(reverse(&record, &context, |_| {})).expect("an undo");
+
+        let said = format!("{name}: It is no longer in the Recycle Bin.");
+        assert_eq!(undone.result.errors, [said]);
+        assert!(!src.join("a").join(name).exists(), "{:?}", contents(&src));
+        assert_eq!(fs::read(src.join("b").join(name)).unwrap(), b"from b");
+        assert!(contents(&dst).is_empty(), "{:?}", contents(&dst));
+        assert_eq!(
+            fs::read(files.join(name)).unwrap(),
+            b"from c",
+            "left in the Recycle Bin"
+        );
+        fs::remove_file(files.join(name)).unwrap();
+        fs::remove_file(info.join(format!("{name}.trashinfo"))).unwrap();
+    }
+}

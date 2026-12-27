@@ -40,6 +40,7 @@
 use std::path::PathBuf;
 
 use super::journal::JournalDirection;
+use super::recycle_bin::TrashedItem;
 use crate::location::ItemKind;
 use crate::transfer::TransferResult;
 
@@ -106,7 +107,7 @@ pub enum UndoRecord {
     /// when none is to come back: such a one is not offered to Redo.
     Recycled {
         /// Each item, in the order they come back.
-        items: Vec<RecycledPlace>,
+        items: Vec<TrashedItem>,
     },
     /// Restore from the Recycle Bin, undone by moving the items to the
     /// Trash again.
@@ -151,15 +152,6 @@ pub enum UndoRecord {
         /// replacements have: nothing can bring the old ones back.
         overwritten: Vec<String>,
     },
-}
-
-/// One item in the Recycle Bin and the place it was moved there from.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RecycledPlace {
-    /// Its `trash:///` URI.
-    pub trash_uri: String,
-    /// The local path it had.
-    pub original_path: PathBuf,
 }
 
 /// One item of a batch rename: its URI before and after.

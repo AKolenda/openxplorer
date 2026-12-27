@@ -56,13 +56,15 @@ use super::error::OpsError;
 use super::folder_groups::FolderGroups;
 use super::place::{folders_around, place_key, Places};
 use super::progress::throttled;
-use super::recycle_bin::{just_trashed_from, restore_found, restore_trashed_since, trashed_from};
+use super::recycle_bin::{
+    just_trashed_from, restore_found, restore_trashed_since, trashed_from, TrashedItem,
+};
 use super::results::{merge_results, ItemQuestions};
 use super::run_transfer::{
     gio_transfer_engine, gio_transfer_engine_reporting_all, run_named_on_engine, run_on_engine,
     unix_seconds_now, TransferOutcome, TransferRequest,
 };
-use super::undo::{MovedItem, RecycledPlace, UndoRecord};
+use super::undo::{MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, require_item_uri, ItemKind};
 use crate::transfer::{
@@ -747,7 +749,7 @@ impl<'a> Run<'a> {
                 Some(own) => self.keep_replaced(own, path, there.as_ref()),
                 None => self.kept.push(Kept {
                     path,
-                    trash_uri: None,
+                    trashed: None,
                     landed_before: self.landed.len(),
                 }),
             }
@@ -827,11 +829,18 @@ impl<'a> Run<'a> {
 
     /// The transfer's own item `own` went to the Recycle Bin from `path`,
     /// where those of `there` had gone from the same place before.
-    fn keep_replaced(&mut self, own: OwnLanding, path: PathBuf, there: Option<&HashSet<String>>) {
+    fn keep_replaced(
+        &mut self,
+        own: OwnLanding,
+        path: PathBuf,
+        there: Option<&HashMap<String, TrashedItem>>,
+    ) {
         self.tell_kept_apart(&path, there);
-        let trash_uri = there.and_then(|there| just_trashed_from(&path, self.started, there));
+        let trashed = there
+            .and_then(|there| just_trashed_from(&path, self.started, there))
+            .map(TrashedItem::kept);
         // The copy of a file that is still in its place is not needed.
-        if self.scan.mode == TransferMode::Copy || trash_uri.is_none() {
+        if self.scan.mode == TransferMode::Copy || trashed.is_none() {
             self.forget_replaced(own);
             return;
         }
@@ -840,7 +849,7 @@ impl<'a> Run<'a> {
         }
         self.kept.push(Kept {
             path,
-            trash_uri,
+            trashed,
             landed_before: self.landed.len(),
         });
     }
@@ -852,20 +861,25 @@ impl<'a> Run<'a> {
 
     /// Finds out which of `there` is the item this transfer replaced at
     /// `path` before, now that it is no longer the only one from there.
-    fn tell_kept_apart(&mut self, path: &Path, there: Option<&HashSet<String>>) {
+    fn tell_kept_apart(&mut self, path: &Path, there: Option<&HashMap<String, TrashedItem>>) {
         let known: HashSet<&String> = self
             .kept
             .iter()
-            .filter_map(|kept| kept.trash_uri.as_ref())
+            .filter_map(|kept| kept.trashed.as_ref())
+            .map(|item| &item.uri)
             .collect();
-        let mut others = there.into_iter().flatten().filter(|uri| !known.contains(uri));
-        let only = others.next().filter(|_| others.next().is_none()).cloned();
-        let is_untold = |kept: &Kept| kept.trash_uri.is_none() && kept.path == path;
+        let mut others = there
+            .into_iter()
+            .flat_map(HashMap::values)
+            .filter(|item| !known.contains(&item.uri));
+        let only = others.next().filter(|_| others.next().is_none());
+        let only = only.cloned().map(TrashedItem::kept);
+        let is_untold = |kept: &Kept| kept.trashed.is_none() && kept.path == path;
         let Some(index) = self.kept.iter().position(is_untold) else {
             return;
         };
         if only.is_some() {
-            self.kept[index].trash_uri = only;
+            self.kept[index].trashed = only;
         } else {
             self.kept.remove(index);
             self.lost.push(crate::location::file_uri(path));
@@ -971,7 +985,7 @@ impl<'a> Run<'a> {
         if !copies.is_empty() {
             steps.push(UndoRecord::Copy { copies });
         }
-        let items: Vec<RecycledPlace> = self.kept.iter().rev().filter_map(Kept::place).collect();
+        let items: Vec<TrashedItem> = self.kept.iter().rev().filter_map(Kept::place).collect();
         // Also with none to bring back: a copy over a copy of the same run is
         // not offered to Redo ([`UndoRecord::replace_inverse`]).
         if !items.is_empty() || !self.superseded.is_empty() {
@@ -1064,7 +1078,7 @@ impl<'a> Run<'a> {
         let replaced: Vec<PathBuf> = self
             .kept
             .iter()
-            .filter(|kept| kept.trash_uri.is_none())
+            .filter(|kept| kept.trashed.is_none())
             .map(|kept| kept.path.clone())
             .collect();
         if replaced.is_empty() && remade.is_none() && overwritten.is_empty() && steps.len() < 2 {
@@ -1091,19 +1105,15 @@ struct Kept {
     path: PathBuf,
     /// Its address in the Recycle Bin, known when another item went there
     /// from the same place, or an item of this transfer was there.
-    trash_uri: Option<String>,
+    trashed: Option<TrashedItem>,
     /// How many items had landed before it was replaced.
     landed_before: usize,
 }
 
 impl Kept {
     /// How it comes back by its own address, when that is known.
-    fn place(&self) -> Option<RecycledPlace> {
-        let trash_uri = self.trash_uri.clone()?;
-        Some(RecycledPlace {
-            trash_uri,
-            original_path: self.path.clone(),
-        })
+    fn place(&self) -> Option<TrashedItem> {
+        self.trashed.clone()
     }
 }
 
@@ -1456,7 +1466,7 @@ fn run_where_free(
 pub(super) fn replace_through_recycle_bin(
     existing: &GioNode,
     path: &Path,
-    there: Option<(&HashSet<String>, u64)>,
+    there: Option<(&HashMap<String, TrashedItem>, u64)>,
     context: &OperationContext,
     place: impl FnOnce() -> Result<TransferOutcome, OpsError>,
     arrived: impl FnOnce(&TransferOutcome) -> bool,
@@ -1492,9 +1502,8 @@ pub(super) fn replace_through_recycle_bin(
     let rollback = OperationContext::new(context.protection.clone());
     let paths = std::slice::from_ref(&path);
     let restored = match there {
-        Some((there, started)) => {
-            just_trashed_from(&path, started, there).map(|uri| restore_found(paths, &[Some(uri)], &rollback))
-        }
+        Some((there, started)) => just_trashed_from(&path, started, there)
+            .map(|item| restore_found(paths, &[Some(item)], &rollback)),
         None => restore_trashed_since(paths, since, &rollback).ok(),
     };
     if !restored.is_some_and(|result| result.errors.is_empty()) {

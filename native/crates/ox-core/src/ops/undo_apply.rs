@@ -385,7 +385,7 @@ fn undo_blocking(
         UndoRecord::Recycled { items } => {
             let (paths, found): (Vec<_>, Vec<_>) = items
                 .iter()
-                .map(|item| (item.original_path.clone(), Some(item.trash_uri.clone())))
+                .map(|item| (item.original_path.clone(), Some(item.clone())))
                 .unzip();
             restore_found(&paths, &found, context)
         }
