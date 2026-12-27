@@ -429,6 +429,9 @@ fn a_zip_in_a_folder_with_an_unreadable_name_opens_like_a_folder() {
     test.select_named("Docs");
     test.activate("open", None);
     test.wait_for_listing("the folder in the ZIP");
+    let inside = test.window.current_uri().expect("a location");
+    let shown = ox_core::location::LocationContext::default().display_location(&inside);
+    assert_eq!(test.window.resolve_address(&shown), Ok(inside), "{shown}");
     test.activate("up", None);
     test.wait_for_listing("the ZIP again");
     test.activate("up", None);

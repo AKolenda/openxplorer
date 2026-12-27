@@ -20,7 +20,10 @@ use super::cloud_names::cloud_name;
 use super::device_uri::DeviceUriMatch;
 use super::normalise::{file_uri, without_user};
 use super::parts::{split_location, split_scheme, LocationKind, LocationParts};
-use super::text::{decode_uri_component, has_only_complete_escapes, strip_one_trailing_slash, unquote_lossy};
+use super::text::{
+    decode_uri_component, has_control_character, has_only_complete_escapes, quote_component,
+    strip_one_trailing_slash, unquote_lossy,
+};
 use super::virtual_place::{VirtualFolder, VirtualPlace};
 use super::{location_kind, ArchiveLocation, Crumb};
 
@@ -150,8 +153,8 @@ impl LocationContext {
     /// local folders, `\\server\share\...` for SMB, `Device / path` for
     /// devices, `Recycle Bin / path` inside virtual folders, the URL with
     /// its path readable for SFTP, FTP, WebDAV, NFS, Google Drive and
-    /// `OneDrive`, else the URI. A path that is not UTF-8 stays the URI too,
-    /// which opens the location again when it is typed or pasted.
+    /// `OneDrive`, else the URI. A path that is not UTF-8 or holds a
+    /// line break stays the URI too, which opens the location again when it is typed or pasted.
     pub fn display_location(&self, uri: &str) -> String {
         if let Some(place) = VirtualPlace::from_uri(uri) {
             return place.title().to_string();
@@ -164,10 +167,16 @@ impl LocationContext {
             } else {
                 "/"
             };
+            // An address is only read back with all of it escaped.
+            let is_address = archive == inside.archive_uri;
             let mut text = archive;
             for segment in inside.segments() {
-                text.push_str(separator);
-                text.push_str(segment);
+                text.push_str(if is_address { "/" } else { separator });
+                if is_address {
+                    text.push_str(&quote_component(segment));
+                } else {
+                    text.push_str(segment);
+                }
             }
             return text;
         }
@@ -177,7 +186,8 @@ impl LocationContext {
         let Some(parts) = location_parts(uri) else {
             return uri.to_string();
         };
-        let Some(path) = decode_uri_component(&parts.path) else {
+        let readable = decode_uri_component(&parts.path).filter(|path| !has_control_character(path));
+        let Some(path) = readable else {
             return uri.to_string();
         };
         match parts.kind() {

@@ -760,6 +760,26 @@ fn a_folder_and_files_with_unreadable_names_open() {
     expected.sort();
     assert_eq!(opened, expected);
 
+    // The address as the address bar gives it for editing leads back here,
+    // also with a line break in the name.
+    let lines = fixture.path("two\nlines");
+    fs::create_dir(&lines).expect("a folder");
+    for uri in [&uri, &ox_core::location::file_uri(&lines)] {
+        test.window.navigate_or_report(uri);
+        wait_until("the folder", || test.window.current_uri().as_ref() == Some(uri));
+        test.activate("location", None);
+        let entry = crate::test_support::harness::descendants::<gtk::Text>(test.window.address_bar())
+            .into_iter()
+            .find(gtk::prelude::WidgetExt::is_mapped)
+            .expect("the address to edit");
+        let shown = entry.text();
+        assert_eq!(test.window.resolve_address(&shown).as_ref(), Ok(uri), "{shown}");
+        test.window.finish_address();
+    }
+    test.window.navigate_or_report(&uri);
+    wait_until("the first folder again", || {
+        test.window.current_uri().as_ref() == Some(&uri) && !test.window.is_loading()
+    });
     // A name typed in the address bar is one in this folder.
     let child = folder.join("child");
     fs::create_dir(&child).expect("a folder in it");
