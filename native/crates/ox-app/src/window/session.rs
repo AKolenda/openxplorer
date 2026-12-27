@@ -423,10 +423,14 @@ impl Session {
         let index = self.tabs.iter().position(|tab| tab.id == id)?;
         let original = &self.tabs[index];
         let (history, left_views) = (original.history.clone(), original.left_views.clone());
+        let opened_for_settings = original.opened_for_settings;
         let copy = self.next_tab_id();
         let mut tab = Tab::new(copy, history.current());
         tab.history = history;
         tab.left_views = left_views;
+        // The copy of a tab opened for Settings is one too: a saved
+        // session leaves both out.
+        tab.opened_for_settings = opened_for_settings;
         self.tabs.insert(index + 1, tab);
         self.active = Some(copy);
         Some(copy)

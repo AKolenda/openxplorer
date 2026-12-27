@@ -542,6 +542,49 @@ mod tests {
         assert_eq!(active, 2);
     }
 
+    /// A tab opened only for Settings stays one when it is closed and
+    /// reopened (Ctrl+Shift+T) and when it is duplicated: the saved
+    /// session leaves it and its copy out, so the folder it was opened
+    /// from comes back once, not once per such tab.
+    ///
+    /// parity: TAB-053, TAB-016
+    #[gtk::test]
+    fn a_settings_tab_reopened_or_duplicated_is_still_left_out() {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        test.activate("settings", None);
+        let front = || test.window.imp().session.borrow().active_id();
+        let settings = front();
+        let only_the_folder = |why: &str| {
+            let (tabs, active) = saved_tabs(&test);
+            let uris: Vec<&str> = tabs.iter().map(|(uri, ..)| uri.as_str()).collect();
+            assert_eq!(uris, [fixture.uri()], "{why}");
+            assert_eq!(active, 0, "{why}");
+        };
+        only_the_folder("with the Settings tab open");
+
+        test.activate("close-tab", None);
+        test.wait_for_listing("the folder's tab");
+        test.activate("reopen-closed-tab", None);
+        assert!(test.window.shows_settings(), "Settings is back");
+        assert_ne!(front(), settings, "as a new tab");
+        only_the_folder("after closing and reopening the Settings tab");
+
+        let duplicate = crate::window::WindowAction::DuplicateTab.detailed_name();
+        let target = front().expect("a tab in front").to_variant();
+        WidgetExt::activate_action(&test.window, &duplicate, Some(&target)).expect("Duplicate tab");
+        assert_eq!(test.window.tab_count(), 3);
+        only_the_folder("after duplicating the Settings tab");
+
+        // A copy taken to a folder is a folder's tab, as the original is.
+        test.window
+            .navigate(&fixture.uri_of("Documents"))
+            .expect("a folder");
+        test.wait_for_listing("the folder in the copy");
+        let (tabs, _) = saved_tabs(&test);
+        assert_eq!(tabs.len(), 2);
+    }
+
     /// A tab left out before the tab in front does not shift which tab
     /// comes back in front; a window with nothing but Settings saves no
     /// session.
