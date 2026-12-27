@@ -116,14 +116,15 @@ pub(super) fn run_on_engine(
 
 /// Checks and runs, on `engine`, the copy or move of the item at `uri`
 /// into `destination_folder` under `name`: a name conflict the user
-/// answered with Rename (OPS-028). The checks are those of
-/// [`run_on_engine`], and Undo reverses it like any copy or move.
-pub(super) fn run_renamed_on_engine(
+/// answered with Rename (OPS-028), whose new name must be free, or, with a
+/// `policy`, an item whose own name that drive cannot store (XFER-028). The
+/// checks are those of [`run_on_engine`].
+pub(super) fn run_named_on_engine(
     engine: &mut TransferEngine,
     mode: TransferMode,
     destination_folder: &str,
     uri: &str,
-    name: &str,
+    (name, policy): (&OsStr, Option<ConflictPolicy>),
     context: &OperationContext,
 ) -> Result<TransferOutcome, OpsError> {
     let item = require_item_uri(uri)?;
@@ -131,7 +132,7 @@ pub(super) fn run_renamed_on_engine(
         mode,
         uris: vec![item.clone()],
         destination_folder: Some(destination_folder.to_owned()),
-        policy: ConflictPolicy::Skip,
+        policy: policy.unwrap_or(ConflictPolicy::Skip),
     };
     let Some(folder) = checked_destination(&request, &context.protection)? else {
         return Err(OpsError::failed(crate::i18n::gettext(
@@ -141,21 +142,13 @@ pub(super) fn run_renamed_on_engine(
     if changes_sources(mode) {
         context.protection.check(&item)?;
     }
-    let result = engine.run_renamed(mode, &folder, &item, OsStr::new(name), &context.cancel)?;
-    let landed: Vec<Landed> = result
-        .done
-        .iter()
-        .map(|source| Landed {
-            source: source.clone(),
-            destination: GioNode::new(&folder).child(OsStr::new(name)).uri(),
-        })
-        .collect();
-    let created = landed.iter().map(|item| item.destination.clone()).collect();
-    let undo = transfer_undo(mode, ConflictPolicy::Skip, landed);
+    let result = match policy {
+        Some(policy) => engine.run_as(mode, &folder, policy, &item, name, &context.cancel)?,
+        None => engine.run_renamed(mode, &folder, &item, name, &context.cancel)?,
+    };
     Ok(TransferOutcome {
         result,
-        created,
-        undo,
+        ..TransferOutcome::default()
     })
 }
 

@@ -6,7 +6,7 @@
 //! and the copy of one item (staging, publishing, device checks) is in
 //! `staged_copy.rs`.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -35,8 +35,8 @@ use super::source_removal::{remove_copied_source, CopiedItem};
 use super::staged_copy::{ItemStaging, StagedCopy};
 use super::staging::{discard_stage, leftover_report};
 use super::types::{
-    progress_fraction, ConflictPolicy, ItemCount, Landed, Operation, Progress, ProgressScope, TransferMode,
-    TransferResult,
+    progress_fraction, ConflictPolicy, ItemCount, Landed, NameTaken, Operation, Progress, ProgressScope,
+    TransferMode, TransferResult,
 };
 use super::unstorable::{Fix, Unstorable, UnstorableAnswer, UnstorableItem};
 
@@ -205,7 +205,7 @@ struct RunState {
 }
 
 /// How an item that did not fail ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum ItemOutcome {
     /// Copied, moved, trashed or deleted.
     Done,
@@ -213,7 +213,8 @@ enum ItemOutcome {
     /// it is already in.
     Skipped,
     /// Left alone: its name is taken and the policy is Skip.
-    NameTaken,
+    /// The name.
+    NameTaken(OsString),
 }
 
 /// A selected item, resolved and inspected without following links.
@@ -466,6 +467,40 @@ impl TransferEngine {
         name: &OsStr,
         cancel: &Cancellation,
     ) -> Result<TransferResult, TransferError> {
+        let name = (name, true);
+        self.run_one(mode, destination_folder, ConflictPolicy::Skip, uri, name, cancel)
+    }
+
+    /// Copies or moves the item at `uri` into `destination_folder` under
+    /// `name`, the one made storable there before, with `policy` for an
+    /// item of that name, as [`run`](Self::run) does with the item's own.
+    ///
+    /// # Errors
+    ///
+    /// As [`run_renamed`](Self::run_renamed).
+    pub(crate) fn run_as(
+        &mut self,
+        mode: TransferMode,
+        destination_folder: &str,
+        policy: ConflictPolicy,
+        uri: &str,
+        name: &OsStr,
+        cancel: &Cancellation,
+    ) -> Result<TransferResult, TransferError> {
+        self.run_one(mode, destination_folder, policy, uri, (name, false), cancel)
+    }
+
+    /// Runs one item under the name of `name`, which says too whether that
+    /// must be free.
+    fn run_one(
+        &mut self,
+        mode: TransferMode,
+        destination_folder: &str,
+        policy: ConflictPolicy,
+        uri: &str,
+        name: (&OsStr, bool),
+        cancel: &Cancellation,
+    ) -> Result<TransferResult, TransferError> {
         if !matches!(mode, TransferMode::Copy | TransferMode::Move) {
             return Err(TransferError::failed(crate::i18n::gettext(
                 "Only copies and moves can rename an item.",
@@ -473,23 +508,18 @@ impl TransferEngine {
         }
         let uris = [uri.to_owned()];
         let uris = distinct_items(&uris)?;
-        self.run_transfer(
-            mode,
-            destination_folder,
-            ConflictPolicy::Skip,
-            Some(name),
-            &uris,
-            cancel,
-        )
+        self.run_transfer(mode, destination_folder, policy, Some(name), &uris, cancel)
     }
 
-    /// Copies or moves `uris` into the folder at `folder_uri`.
+    /// Copies or moves `uris` into the folder at `folder_uri`; one item
+    /// alone may get a `name` other than its own, and whether that must be
+    /// free.
     fn run_transfer(
         &mut self,
         mode: TransferMode,
         folder_uri: &str,
         policy: ConflictPolicy,
-        name: Option<&OsStr>,
+        name: Option<(&OsStr, bool)>,
         uris: &[&str],
         cancel: &Cancellation,
     ) -> Result<TransferResult, TransferError> {
@@ -560,7 +590,8 @@ impl TransferEngine {
             policy,
             destination_folder: folder.as_ref(),
             requested_folder: folder.as_ref(),
-            name,
+            name: name.map(|(name, _)| name),
+            needs_free_name: name.is_some_and(|(_, needs_free_name)| needs_free_name),
             free_names: Some(&free_names),
         };
         Ok(self.run_items(ItemAction::Transfer(placement), uris, cancel))
@@ -622,7 +653,12 @@ impl TransferEngine {
                 let written = Accounting::checkpoint(&self.byte_counts).written();
                 // An item whose name was taken meanwhile has not ended: the
                 // user is asked about it next, also after a crash.
-                if state.result.name_taken.last().is_some_and(|taken| taken == uri) {
+                if state
+                    .result
+                    .name_taken
+                    .last()
+                    .is_some_and(|taken| taken.source == *uri)
+                {
                     journal.item_postponed(uri, written);
                 } else {
                     journal.item_settled(uri, written);
@@ -804,9 +840,12 @@ impl TransferEngine {
         }
         match outcome {
             Ok(ItemOutcome::Skipped) => result.skipped.push(uri.to_owned()),
-            Ok(ItemOutcome::NameTaken) => {
+            Ok(ItemOutcome::NameTaken(name)) => {
                 result.skipped.push(uri.to_owned());
-                result.name_taken.push(uri.to_owned());
+                result.name_taken.push(NameTaken {
+                    source: uri.to_owned(),
+                    name,
+                });
             }
             Ok(ItemOutcome::Done) => {
                 result.done.push(uri.to_owned());
@@ -1098,7 +1137,11 @@ impl TransferEngine {
         }
         self.unstorable.start_item(source, batch.cancel);
         // XFER-028: a name or link the destination cannot store.
-        let Fix::Name(name) = self.unstorable.fix(source, Some(selected.kind), batch.cancel)? else {
+        let name = placement.name.map_or_else(|| source.name(), OsStr::to_owned);
+        let fixed = self
+            .unstorable
+            .fix(source, name, Some(selected.kind), batch.cancel)?;
+        let Fix::Name(name) = fixed else {
             return Ok(ItemOutcome::Skipped);
         };
         let free = placement.takes_as_free(&name);
@@ -1106,7 +1149,7 @@ impl TransferEngine {
         let destination = match placed {
             Place::At(destination) => destination,
             Place::Itself => return Ok(ItemOutcome::Skipped),
-            Place::NameTaken => return Ok(ItemOutcome::NameTaken),
+            Place::NameTaken => return Ok(ItemOutcome::NameTaken(name)),
         };
         let destination = destination.as_ref();
         let outcome = self.transfer_to(batch, placement, selected, destination, state, staging);
@@ -1114,7 +1157,7 @@ impl TransferEngine {
             // Taken since the folder was listed: left alone, as when it is
             // found taken right before. Nothing was overwritten.
             Err(TransferError::Exists(_)) if free && destination.exists(Some(batch.cancel)) => {
-                Ok(ItemOutcome::NameTaken)
+                Ok(ItemOutcome::NameTaken(name))
             }
             outcome => outcome,
         }

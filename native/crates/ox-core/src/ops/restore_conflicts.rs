@@ -139,6 +139,7 @@ pub fn restore_questions(scan: &ConflictScan) -> Vec<(ConflictScan, Vec<usize>)>
                 items: Vec::new(),
                 conflicts: Vec::new(),
                 merged_folders: Vec::new(),
+                renamed_folders: Vec::new(),
             };
             questions.push((question, Vec::new()));
             questions.len() - 1
@@ -148,6 +149,7 @@ pub fn restore_questions(scan: &ConflictScan) -> Vec<(ConflictScan, Vec<usize>)>
         question.items.push(PlannedItem {
             uri: item.uri.clone(),
             destination_folder: item.destination_folder.clone(),
+            name: None,
             kind: PlannedKind::Conflict(question.conflicts.len()),
         });
         question.conflicts.push(scan.conflicts[index].clone());
@@ -170,6 +172,7 @@ fn scan_blocking(
         items: Vec::new(),
         conflicts: Vec::new(),
         merged_folders: Vec::new(),
+        renamed_folders: Vec::new(),
     };
     let mut earlier: Vec<(PathBuf, String)> = Vec::new();
     for uri in uris {
@@ -193,6 +196,7 @@ fn scan_blocking(
         scan.items.push(PlannedItem {
             uri: uri.clone(),
             destination_folder,
+            name: None,
             kind,
         });
     }

@@ -708,7 +708,10 @@ impl<'a> Copier<'a> {
         made: &mut Option<OsString>,
     ) -> Result<Option<Box<dyn Node>>, TransferError> {
         // XFER-028: a name or link the destination cannot store.
-        let Fix::Name(name) = self.unstorable.fix(child, Some(kind), self.cancel)? else {
+        let Fix::Name(name) = self
+            .unstorable
+            .fix(child, child.name(), Some(kind), self.cancel)?
+        else {
             return Ok(None);
         };
         let child_target = child_node(target, &name)?;

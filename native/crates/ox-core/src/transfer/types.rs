@@ -232,7 +232,7 @@ pub struct TransferResult {
     /// The items of `skipped` left alone because Skip found their name
     /// taken, for a caller that found it free before the run and asks
     /// about it now (OPS-027).
-    pub name_taken: Vec<String>,
+    pub name_taken: Vec<NameTaken>,
     /// User-facing messages, `name: reason`, plus any staging left behind.
     pub errors: Vec<String>,
     /// The user cancelled; later items were not started.
@@ -259,6 +259,16 @@ pub struct TransferResult {
     /// free by then, as when another program removed the item after the
     /// conflict was found, is not here.
     pub overwritten: Vec<String>,
+}
+
+/// An item left alone because its name is taken where it was to go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NameTaken {
+    /// The item's URI.
+    pub source: String,
+    /// The name it was to have there: its own, or the one made storable on
+    /// that drive (XFER-028).
+    pub name: std::ffi::OsString,
 }
 
 /// One copied or moved item and where it is now.

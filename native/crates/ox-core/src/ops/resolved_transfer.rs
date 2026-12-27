@@ -46,7 +46,7 @@
 //! [`scan_name_conflicts`]: super::scan_name_conflicts
 
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -59,15 +59,15 @@ use super::progress::throttled;
 use super::recycle_bin::{just_trashed_from, restore_found, restore_trashed_since, trashed_from};
 use super::results::{merge_results, ItemQuestions};
 use super::run_transfer::{
-    gio_transfer_engine, gio_transfer_engine_reporting_all, run_on_engine, run_renamed_on_engine,
+    gio_transfer_engine, gio_transfer_engine_reporting_all, run_named_on_engine, run_on_engine,
     unix_seconds_now, TransferOutcome, TransferRequest,
 };
 use super::undo::{MovedItem, RecycledPlace, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, require_item_uri, ItemKind};
 use crate::transfer::{
-    written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, Landed, Node, Operation,
-    Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals, MAX_ITEMS,
+    written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, Landed, Node, NodeKind,
+    Operation, Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals, MAX_ITEMS,
 };
 use crate::transfer::{ListedFiles, SourceChange, Unreadable};
 
@@ -314,8 +314,9 @@ struct Run<'a> {
     total: TransferOutcome,
     /// Every item that landed, from every step.
     landed: Vec<Landed>,
-    /// The items without a conflict whose names were taken by their turn.
-    name_taken: HashSet<PlannedPlace>,
+    /// The items without a conflict whose names were taken by their turn,
+    /// each with that name, which may be one made storable there.
+    name_taken: HashMap<PlannedPlace, OsString>,
     /// The replaced files now in the Recycle Bin.
     kept: Vec<Kept>,
     /// Whether an item may meet one this transfer put there: two items of
@@ -383,7 +384,7 @@ impl<'a> Run<'a> {
             started: earlier.started,
             total: earlier.total,
             landed: earlier.landed,
-            name_taken: HashSet::new(),
+            name_taken: HashMap::new(),
             kept: Vec::new(),
             meets_own,
             places: Places::default(),
@@ -492,18 +493,18 @@ impl<'a> Run<'a> {
     /// new items that go in without a question.
     fn plan_again(
         &mut self,
-        taken: &HashSet<PlannedPlace>,
+        taken: &HashMap<PlannedPlace, OsString>,
         ask: bool,
     ) -> Result<HashSet<PlannedPlace>, OpsError> {
-        let taken: HashSet<PlannedPlace> = self
+        let taken: HashMap<PlannedPlace, OsString> = self
             .scan
             .items
             .iter()
-            .filter(|item| {
+            .filter(|item| item.kind == PlannedKind::Free)
+            .filter_map(|item| {
                 let place = (canonical_item(&item.uri), item.destination_folder.clone());
-                item.kind == PlannedKind::Free && taken.contains(&place)
+                Some((item.place(), taken.get(&place)?.clone()))
             })
-            .map(PlannedItem::place)
             .collect();
         let known: HashSet<PlannedPlace> = self.scan.items.iter().map(PlannedItem::place).collect();
         let cancel = &self.context.cancel;
@@ -516,7 +517,7 @@ impl<'a> Run<'a> {
         };
         let is_again = |item: &&PlannedItem| {
             let place = item.place();
-            taken.contains(&place) || !known.contains(&place)
+            taken.contains_key(&place) || !known.contains(&place)
         };
         let again: Vec<&PlannedItem> = next.items.iter().filter(is_again).collect();
         let measured = JobProgress::measured_items(next.mode, &again, &self.context.cancel)?;
@@ -529,10 +530,10 @@ impl<'a> Run<'a> {
         self.before = self
             .before
             .saturating_sub(u64::try_from(taken.len()).unwrap_or(u64::MAX));
-        let ended_early: HashSet<String> = taken.iter().map(|(uri, _)| canonical_item(uri)).collect();
+        let ended_early: HashSet<String> = taken.keys().map(|(uri, _)| canonical_item(uri)).collect();
         self.total.result.skipped.retain(|uri| !ended_early.contains(uri));
         let mut job = lock(&self.job);
-        let taken: Vec<&String> = taken.iter().map(|(uri, _)| uri).collect();
+        let taken: Vec<&String> = taken.keys().map(|(uri, _)| uri).collect();
         let again: Vec<&String> = again.iter().map(|item| &item.uri).collect();
         job.take_back(&taken, &again, measured);
         job.follow(&next);
@@ -554,7 +555,7 @@ impl<'a> Run<'a> {
             let runs = |item: &PlannedItem| {
                 item.kind == kind && only.is_none_or(|only| only.contains(&item.place()))
             };
-            for (folder, uris) in grouped(&scan.items, runs) {
+            for (folder, uris) in grouped(&scan.items, |item| runs(item) && item.name.is_none()) {
                 for chunk in uris.chunks(MAX_ITEMS) {
                     let request = TransferRequest {
                         mode: scan.mode,
@@ -563,17 +564,35 @@ impl<'a> Run<'a> {
                         policy,
                     };
                     let ran = |run: &mut Self| run_on_engine(&mut run.engine, &request, run.context);
-                    let cancelled = self.step(chunk, ran)?;
-                    let taken = std::mem::take(&mut self.total.result.name_taken);
-                    self.name_taken
-                        .extend(taken.into_iter().map(|uri| (uri, folder.clone())));
-                    if cancelled {
+                    if self.free_step(chunk, &folder, ran)? {
                         return Ok(true);
                     }
                 }
             }
+            for item in scan.items.iter().filter(|item| runs(item) && item.name.is_some()) {
+                let ran = |run: &mut Self| run_item(&mut run.engine, scan.mode, item, policy, run.context);
+                if self.free_step(std::slice::from_ref(&item.uri), &item.destination_folder, ran)? {
+                    return Ok(true);
+                }
+            }
         }
         Ok(false)
+    }
+
+    /// [`Self::step`] for items without a conflict going into `folder`:
+    /// those whose names were taken are kept, to be planned again.
+    fn free_step(
+        &mut self,
+        uris: &[String],
+        folder: &str,
+        run: impl FnOnce(&mut Self) -> Result<TransferOutcome, OpsError>,
+    ) -> Result<bool, OpsError> {
+        let cancelled = self.step(uris, run)?;
+        for taken in std::mem::take(&mut self.total.result.name_taken) {
+            self.name_taken
+                .insert((taken.source, folder.to_owned()), taken.name);
+        }
+        Ok(cancelled)
     }
 
     /// The answered conflicts, the safe answers first, then, for a move,
@@ -633,7 +652,9 @@ impl<'a> Run<'a> {
     ) -> Result<TransferOutcome, OpsError> {
         let source = GioNode::new(&item.uri);
         let folder = GioNode::new(&item.destination_folder);
-        let Some(name) = source.name().to_str().map(str::to_owned) else {
+        // Numbered as it is called there: a name made storable stays so.
+        let own = item.name.clone().unwrap_or_else(|| source.name());
+        let Some(name) = own.to_str().map(str::to_owned) else {
             return Ok(failed(
                 &source.display_name(),
                 &OpsError::failed(crate::i18n::gettext(
@@ -659,12 +680,12 @@ impl<'a> Run<'a> {
             {
                 continue;
             }
-            return run_renamed_on_engine(
+            return run_named_on_engine(
                 &mut self.engine,
                 self.scan.mode,
                 &item.destination_folder,
                 &item.uri,
-                &candidate,
+                (OsStr::new(&candidate), None),
                 self.context,
             );
         }
@@ -677,43 +698,32 @@ impl<'a> Run<'a> {
     }
 
     /// The incoming item of `conflict` takes the existing one's place;
-    /// the replaced file goes to the Recycle Bin first where it can,
+    /// the replaced file goes to the Recycle Bin first where there is one,
     /// unless the user chose to overwrite it as Windows does.
     fn replace(&mut self, item: &PlannedItem, conflict: &NameConflict) -> Result<TransferOutcome, OpsError> {
         let own = self.own_landing(&conflict.existing_uri);
-        let request = |policy| TransferRequest {
-            mode: self.scan.mode,
-            uris: vec![item.uri.clone()],
-            destination_folder: Some(item.destination_folder.clone()),
-            policy,
-        };
-        let cancel = &self.context.cancel;
+        let mode = self.scan.mode;
         let existing = GioNode::new(&conflict.existing_uri);
-        let path = existing.path();
-        // Both are asked again: an incoming item missing during the scan
-        // has unknown facts, and may be back as a folder (XFER-009).
-        let is_file = |node: &GioNode| node.is_directory(Some(cancel)).is_ok_and(|is_folder| !is_folder);
-        let both_files = !conflict.incoming.is_folder
-            && !conflict.existing.is_folder
-            && is_file(&existing)
-            && is_file(&GioNode::new(&item.uri));
-        let recycles = self.context.replaced_files == ReplacedFiles::RecycleBin;
-        let keepable =
-            recycles && both_files && path.is_some() && existing.can_trash(Some(cancel)).unwrap_or(false);
-        let (true, Some(path)) = (keepable, path) else {
-            let part = run_on_engine(&mut self.engine, &request(ConflictPolicy::Replace), self.context)?;
-            // Only what the engine really overwrote: a name found free by
-            // then was published as any copy and stays undoable.
-            match own {
-                Some(own) if !part.result.overwritten.is_empty() => self.forget_replaced(own),
-                Some(_) => {}
-                None => self.overwritten.extend(part.result.overwritten.iter().cloned()),
+        let path = match self.replacement(item, conflict, &existing) {
+            Replacement::Recycles(path) => path,
+            Replacement::Overwrites => {
+                let policy = ConflictPolicy::Replace;
+                let part = run_item(&mut self.engine, mode, item, policy, self.context)?;
+                // Only what the engine really overwrote: a name found free by
+                // then was published as any copy and stays undoable.
+                match own {
+                    Some(own) if !part.result.overwritten.is_empty() => self.forget_replaced(own),
+                    Some(_) => {}
+                    None => self.overwritten.extend(part.result.overwritten.iter().cloned()),
+                }
+                return Ok(part);
             }
-            return Ok(part);
+            Replacement::NeedsFreeName => {
+                return run_where_free(&mut self.engine, mode, item, &existing, self.context);
+            }
         };
         let recycled = self.recycled_from(&path);
         let context = self.context;
-        let skip = request(ConflictPolicy::Skip);
         let engine = &mut self.engine;
         let expected = canonical_item(&item.uri);
         // What went there from this place before tells this one apart.
@@ -727,7 +737,7 @@ impl<'a> Run<'a> {
             &path,
             there.as_ref().map(|there| (there, started)),
             context,
-            || run_on_engine(engine, &skip, context),
+            || run_where_free(engine, mode, item, &existing, context),
             // Also a move whose original could not be removed: its copy has
             // the name.
             |part| part.result.landed.iter().any(|item| item.source == expected),
@@ -743,6 +753,38 @@ impl<'a> Run<'a> {
             }
         }
         Ok(part)
+    }
+
+    /// How `existing` makes room for `item`. With replaced files going to
+    /// the Recycle Bin, one is overwritten only where there is none, as on
+    /// a share (XFER-014), never because a look at it failed or it is not
+    /// what the plan found.
+    fn replacement(&self, item: &PlannedItem, conflict: &NameConflict, existing: &GioNode) -> Replacement {
+        if self.context.replaced_files != ReplacedFiles::RecycleBin {
+            return Replacement::Overwrites;
+        }
+        let cancel = Some(&self.context.cancel);
+        // Both are asked again: an incoming item missing during the scan
+        // has unknown facts, and may be back as a folder (XFER-009).
+        let is_folder = |node: &GioNode| node.info(cancel).map(|info| info.kind == NodeKind::Directory);
+        let (Ok(incoming), Ok(there)) = (is_folder(&GioNode::new(&item.uri)), is_folder(existing)) else {
+            return Replacement::NeedsFreeName;
+        };
+        if incoming || there || conflict.incoming.is_folder || conflict.existing.is_folder {
+            // The engine never puts a file in a folder's place, nor the
+            // other way round, and says so; two folders it would merge,
+            // overwriting the files they share.
+            return if incoming == there {
+                Replacement::NeedsFreeName
+            } else {
+                Replacement::Overwrites
+            };
+        }
+        match (existing.path(), existing.can_trash(cancel)) {
+            (Some(path), Ok(true)) => Replacement::Recycles(path),
+            (_, Ok(false)) | (None, Ok(true)) => Replacement::Overwrites,
+            (_, Err(_)) => Replacement::NeedsFreeName,
+        }
     }
 
     /// The item at `uri` when this transfer put it there, by itself or in
@@ -876,7 +918,12 @@ impl<'a> Run<'a> {
             if let Some(&target) = landed.get(key.as_str()) {
                 created.push(target.clone());
             } else if merged.contains(&key) {
-                created.push(destination.child(&GioNode::new(uri).name()).uri());
+                let mut renamed = self.scan.renamed_folders.iter();
+                let renamed = renamed.find(|(folder, _)| canonical_item(folder) == key);
+                created.push(match renamed {
+                    Some((_, there)) => there.clone(),
+                    None => destination.child(&GioNode::new(uri).name()).uri(),
+                });
             }
             // A cut paste must also consume each emptied top-level folder.
             if removed.remove(&key) {
@@ -1332,6 +1379,60 @@ fn grouped(items: &[PlannedItem], keep: impl Fn(&PlannedItem) -> bool) -> Vec<(S
         .collect()
 }
 
+/// How an existing item makes room for the one that replaces it.
+enum Replacement {
+    /// It goes to the Recycle Bin from this path.
+    Recycles(PathBuf),
+    /// The engine puts the incoming item over it.
+    Overwrites,
+    /// It does not: the incoming item goes in only if its name is free.
+    NeedsFreeName,
+}
+
+/// Copies or moves `item` alone into its folder, under the name planned
+/// for it.
+fn run_item(
+    engine: &mut TransferEngine,
+    mode: TransferMode,
+    item: &PlannedItem,
+    policy: ConflictPolicy,
+    context: &OperationContext,
+) -> Result<TransferOutcome, OpsError> {
+    let Some(name) = &item.name else {
+        let request = TransferRequest {
+            mode,
+            uris: vec![item.uri.clone()],
+            destination_folder: Some(item.destination_folder.clone()),
+            policy,
+        };
+        return run_on_engine(engine, &request, context);
+    };
+    let folder = &item.destination_folder;
+    run_named_on_engine(engine, mode, folder, &item.uri, (name, Some(policy)), context)
+}
+
+/// [`run_item`] where nothing may be replaced: a name that is taken, by
+/// `existing` or another item, is said, never passed over.
+fn run_where_free(
+    engine: &mut TransferEngine,
+    mode: TransferMode,
+    item: &PlannedItem,
+    existing: &GioNode,
+    context: &OperationContext,
+) -> Result<TransferOutcome, OpsError> {
+    let mut part = run_item(engine, mode, item, ConflictPolicy::Skip, context)?;
+    if !std::mem::take(&mut part.result.name_taken).is_empty() {
+        part.result.skipped.clear();
+        let name = existing.display_name();
+        let taken = OpsError::Exists(crate::i18n::format_message(
+            "An item named “{name}” already exists. Nothing was overwritten.",
+            &[("name", &name)],
+        ));
+        super::results::record_failure(&mut part.result, &name, &taken);
+    }
+    Ok(part)
+}
+
 /// Replace as the name-conflict answers do it where the desktop's Trash
 /// works: the existing item goes to the Recycle Bin, then `place` puts
 /// the incoming item at its free name. Should the incoming item not
@@ -1501,5 +1602,168 @@ mod tests {
 
         let bytes = report.bytes.unwrap();
         assert_eq!((bytes.batch_written, bytes.batch_size), (30, Some(35)));
+    }
+
+    /// A run of a copy or move of `names` of `src` into `dst`, an NTFS
+    /// folder: names it cannot store are cleaned up, as the user accepts
+    /// once for each, and every conflict gets `answer`.
+    fn run_onto_ntfs(
+        mode: TransferMode,
+        (src, dst): (&Path, &Path),
+        names: &[&str],
+        answer: Resolution,
+        recycles: bool,
+    ) -> (TransferOutcome, OperationContext, usize) {
+        use crate::transfer::UnstorableAnswer;
+
+        let asked = Arc::new(Mutex::new(0));
+        let counter = Arc::clone(&asked);
+        let context = OperationContext {
+            unstorable: Some(super::super::UnstorableAsker::new(move |_| {
+                *counter.lock().unwrap() += 1;
+                UnstorableAnswer::Replace
+            })),
+            replaced_files: if recycles {
+                ReplacedFiles::RecycleBin
+            } else {
+                ReplacedFiles::Overwrite
+            },
+            ..OperationContext::default()
+        };
+        let uris: Vec<String> = names
+            .iter()
+            .map(|name| crate::location::file_uri(&src.join(name)))
+            .collect();
+        let block = |future: std::pin::Pin<Box<dyn std::future::Future<Output = TransferOutcome>>>| {
+            gio::glib::MainContext::new().block_on(future)
+        };
+        let run_context = context.clone();
+        let destination = crate::location::file_uri(dst);
+        let outcome = block(Box::pin(async move {
+            let cancel = crate::transfer::Cancellation::new();
+            let scan = super::super::scan_name_conflicts(mode, &uris, &destination, &cancel)
+                .await
+                .expect("a scan");
+            let first = run_free_items(&scan, &run_context, |_| {})
+                .await
+                .expect("the free items");
+            let answers = vec![answer; first.plan().conflicts.len()];
+            assert_eq!(answers.len(), 1, "the cleaned name is taken: {:?}", first.plan());
+            run_answered_items(&answers, first, &run_context, |_| {})
+                .await
+                .expect("the answers")
+        }));
+        let asked = *asked.lock().unwrap();
+        (outcome, context, asked)
+    }
+
+    /// What each file below `folder` holds.
+    fn held(folder: &Path) -> std::collections::BTreeMap<String, String> {
+        let mut found = std::collections::BTreeMap::new();
+        let mut folders = vec![folder.to_owned()];
+        while let Some(next) = folders.pop() {
+            for entry in std::fs::read_dir(next).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else {
+                    let name = path.strip_prefix(folder).unwrap().to_string_lossy().into_owned();
+                    found.insert(name, std::fs::read_to_string(&path).unwrap());
+                }
+            }
+        }
+        found
+    }
+
+    /// A name cleaned up for an NTFS drive that is taken there: the item
+    /// there is the one asked about and answered for. Replace moves it to
+    /// the Recycle Bin, or overwrites it as the setting says, Keep both
+    /// numbers the cleaned name, Skip changes nothing, and Undo puts back
+    /// all that still exists. So for a file in a folder whose cleaned name
+    /// is an existing folder's.
+    ///
+    /// parity: OPS-026, OPS-028, OPS-029, XFER-028
+    #[test]
+    fn a_name_cleaned_for_the_drive_meets_the_item_of_that_name() {
+        let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
+        let temp = std::env::temp_dir();
+        assert!(
+            data.is_some_and(|data| data.starts_with(&temp)),
+            "only with check.py's private Recycle Bin"
+        );
+        for mode in [TransferMode::Copy, TransferMode::Move] {
+            for (item, there) in [
+                ("report?.txt", "report_.txt"),
+                ("Al:bum/song.txt", "Al_bum/song.txt"),
+                ("Al:bum/so?ng.txt", "Al_bum/so_ng.txt"),
+            ] {
+                for answer in [Resolution::Replace, Resolution::KeepBoth, Resolution::Skip] {
+                    for recycles in [true, false] {
+                        let case = format!("{mode:?} {item} {answer:?}, recycles {recycles}");
+                        let folder = tempfile::tempdir().unwrap();
+                        let (src, dst) = (folder.path().join("src"), folder.path().join("dst"));
+                        crate::gio_node::pretended::ntfs(&dst);
+                        for (path, text) in [(src.join(item), "new"), (dst.join(there), "old")] {
+                            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                            std::fs::write(path, text).unwrap();
+                        }
+                        let before = (held(&src), held(&dst));
+                        let top = item.split('/').next().unwrap();
+
+                        let (outcome, context, asked) =
+                            run_onto_ntfs(mode, (&src, &dst), &[top], answer, recycles);
+
+                        assert!(
+                            outcome.result.errors.is_empty(),
+                            "{case}: {:?}",
+                            outcome.result.errors
+                        );
+                        let now = held(&dst);
+                        let numbered = there.replace(".txt", " (2).txt");
+                        let expected = match answer {
+                            Resolution::Replace => vec![(there, "new")],
+                            Resolution::KeepBoth => vec![(numbered.as_str(), "new"), (there, "old")],
+                            Resolution::Skip => vec![(there, "old")],
+                        };
+                        let expected: std::collections::BTreeMap<String, String> = expected
+                            .into_iter()
+                            .map(|(name, text)| (name.to_owned(), text.to_owned()))
+                            .collect();
+                        assert_eq!(now, expected, "{case}");
+                        assert_eq!(
+                            outcome.created.is_empty(),
+                            item.contains(".txt") && !item.contains('/') && answer == Resolution::Skip,
+                            "{case}"
+                        );
+                        for created in &outcome.created {
+                            assert!(GioNode::new(created).exists(None), "{case}: {created}");
+                        }
+                        // Told after what matters most: nothing was lost.
+                        let asked_right = asked == item.matches(['?', ':']).count();
+                        let Some(record) = outcome.undo else {
+                            assert!(asked_right, "{case}: asked {asked} times");
+                            assert_eq!(answer, Resolution::Skip, "{case}");
+                            assert_eq!((held(&src), now), before, "{case}");
+                            continue;
+                        };
+                        let overwrites = answer == Resolution::Replace && !recycles;
+                        assert_eq!(record.overwritten().len(), usize::from(overwrites), "{case}");
+                        let undone = gio::glib::MainContext::new()
+                            .block_on(super::super::reverse(&record, &context, |_| {}))
+                            .expect("an undo");
+                        assert!(
+                            undone.result.errors.is_empty(),
+                            "{case}: {:?}",
+                            undone.result.errors
+                        );
+                        assert_eq!(held(&src), before.0, "{case}");
+                        if !overwrites {
+                            assert_eq!(held(&dst), before.1, "{case}");
+                        }
+                        assert!(asked_right, "{case}: asked {asked} times");
+                    }
+                }
+            }
+        }
     }
 }
