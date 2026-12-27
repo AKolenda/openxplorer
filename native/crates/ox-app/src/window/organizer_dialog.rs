@@ -22,7 +22,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::i18n::{format_message, gettext};
-use ox_core::location::{normalise, normalise_shown};
+use ox_core::location::{field_text, normalise, normalise_shown};
 use ox_core::ops::organizer::{
     new_rule_id, preview_folder, ConflictChoice, FileKind, OrganizePreview, OrganizerRule, PlannedAction,
     RuleAction, RuleCondition, MAX_CONDITIONS, MAX_RULES,
@@ -1104,11 +1104,7 @@ fn pick_folder_into(button: &gtk::Button, entry: &gtk::Entry) {
             entry,
             move |chosen| {
                 if let Ok(folder) = chosen {
-                    let text = folder.path().map_or_else(
-                        || folder.uri().to_string(),
-                        |path| path.to_string_lossy().into_owned(),
-                    );
-                    entry.set_text(&text);
+                    entry.set_text(&field_text(&folder.uri()));
                 }
             }
         ),

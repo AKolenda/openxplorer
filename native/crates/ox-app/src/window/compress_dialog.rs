@@ -17,7 +17,7 @@ use std::path::Path;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::archive::{ArchiveError, ArchivePassword, CompressionRequest, CreatedArchive, ZipCompressor};
-use ox_core::location::{normalise_shown, parent_location, validate_name, ItemKind};
+use ox_core::location::{field_text, normalise_shown, parent_location, validate_name, ItemKind};
 use ox_core::ops::CreatedItem;
 use ox_core::transfer::Cancellation;
 
@@ -379,13 +379,9 @@ fn with_method_ending(path: &str, ending: &str) -> String {
 }
 
 /// How the field shows the archive `name` in `folder`: a local path, or
-/// the location's address.
+/// the location's address ([`field_text`]).
 fn location_text(folder: &str, name: &str) -> String {
-    let file = gio::File::for_uri(folder).child(name);
-    file.path().map_or_else(
-        || file.uri().to_string(),
-        |path| path.to_string_lossy().into_owned(),
-    )
+    field_text(&gio::File::for_uri(folder).child(name).uri())
 }
 
 /// A field label, as the other dialogs' (`field-label`).
@@ -577,11 +573,7 @@ fn pick_archive_into(button: &gtk::Button, entry: &gtk::Entry) {
             entry,
             move |chosen| {
                 if let Ok(file) = chosen {
-                    let text = file.path().map_or_else(
-                        || file.uri().to_string(),
-                        |path| path.to_string_lossy().into_owned(),
-                    );
-                    entry.set_text(&text);
+                    entry.set_text(&field_text(&file.uri()));
                 }
             }
         ),
