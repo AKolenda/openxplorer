@@ -24,7 +24,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gtk::glib;
-use gtk::prelude::FileExt;
 use gtk::subclass::prelude::*;
 use ox_core::entry::enumerate_folder;
 use ox_core::location::typed_address;
@@ -46,8 +45,8 @@ pub(super) struct CompletionListing {
     listed: RefCell<Option<(String, Names)>>,
     /// The folder being listed, and the listing.
     running: RefCell<Option<(String, glib::JoinHandle<()>)>>,
-    /// The last location that is not on this PC asked about, and whether
-    /// it is a folder ([`BrowserWindow::typed_folder_exists`]).
+    /// The last location asked about, and whether it is a folder
+    /// ([`BrowserWindow::typed_folder_exists`]).
     asked: RefCell<Option<(String, bool)>>,
     /// The location being asked about, and the question.
     asking: RefCell<Option<(String, glib::JoinHandle<()>)>>,
@@ -61,8 +60,8 @@ enum TypedSettings {
     Pages(String),
     /// A folder of that name in the current folder, which comes first.
     Folder,
-    /// Not known yet: the folder is not on this PC and is being asked
-    /// about; the address is completed again once it answers.
+    /// Not known yet: the folder is being asked about; the address is
+    /// completed again once it answers.
     Asked,
 }
 
@@ -305,9 +304,10 @@ impl BrowserWindow {
     /// it names Settings: "Settings/", "settings / search/" or
     /// `ox:settings/search/`. `None` for anything else. While the current
     /// folder (the home folder on a page) holds a folder of that name,
-    /// that folder comes first, as the address opens it first. A folder
-    /// on this PC is looked at directly; one on a share or a device is
-    /// asked about without waiting ([`Self::typed_folder_exists`]).
+    /// that folder comes first, as the address opens it first. Whether it
+    /// is there is asked without waiting ([`Self::typed_folder_exists`]),
+    /// on this PC as on a share or a device: a path of this PC may be a
+    /// network mount that answers slowly or not at all.
     fn typed_settings_folder(&self, base: &str) -> Option<TypedSettings> {
         let named = base.trim().trim_end_matches('/');
         let by_address = ox_core::location::settings_page_keys(named)
@@ -318,13 +318,7 @@ impl BrowserWindow {
         } else {
             let uri = Self::settings_location_titled(base)?;
             if let Ok(folder) = self.resolve_relative(base) {
-                let file = gtk::gio::File::for_uri(&folder);
-                let exists = if file.has_uri_scheme("file") {
-                    Some(file.path().is_some_and(|path| path.is_dir()))
-                } else {
-                    self.typed_folder_exists(&folder)
-                };
-                match exists {
+                match self.typed_folder_exists(&folder) {
                     Some(true) => return Some(TypedSettings::Folder),
                     Some(false) => {}
                     None => return Some(TypedSettings::Asked),
@@ -344,8 +338,8 @@ impl BrowserWindow {
         }
     }
 
-    /// Whether the location `folder`, which is not on this PC, is a
-    /// folder, when that is known: the last answer is kept while the
+    /// Whether the location `folder` is a folder, when that is known: the
+    /// last answer is kept while the
     /// address is edited. Else `None`, and GIO is asked without blocking
     /// the window, unless it is being asked about `folder` already; the
     /// address is completed again once it answers, for the text typed by

@@ -7,6 +7,8 @@
 //! GTK has no public way to synthesise input events, so these tests emit
 //! the signals of the controllers a real click, key or wheel reaches.
 
+use std::time::Duration;
+
 use gtk::glib::translate::IntoGlib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -301,6 +303,84 @@ fn a_folder_that_is_not_on_this_pc_is_asked_about_without_waiting() {
             "{location}"
         );
     }
+}
+
+/// While "Settings/" is typed, whether the current folder holds a folder
+/// of that name is asked without waiting on a folder of this PC too,
+/// which may be a slow or lost network mount: nothing is offered until
+/// the answer is there, so the pages of Settings never show before a real
+/// folder's items, and the answer completes the text typed by then.
+///
+/// parity: NAV-030, SET-001
+#[gtk::test]
+fn settings_typed_beside_a_folder_named_settings_waits_for_the_answer() {
+    use crate::test_support::held;
+
+    let fixture = Fixture::standard();
+    std::fs::create_dir_all(fixture.root().join("Settings/Printers")).expect("a folder named Settings");
+    std::fs::create_dir_all(fixture.root().join("Settings/Scanners")).expect("another folder in it");
+    let test = TestWindow::open(&fixture.uri());
+    let address = test.window.address_bar();
+    let folder = test.window.resolve_relative("Settings/").expect("a location");
+    let lookup = held::lookup_key(&folder);
+    let hold = held::hold(&lookup);
+    test.activate("location", None);
+
+    address.entry().set_text("Settings/");
+    wait_until("the folder to be asked about", || held::waits(&lookup) == 1);
+    wait_for(Duration::from_millis(200));
+    assert!(
+        !address.suggestions_shown(),
+        "nothing before the answer: {:?}",
+        address.suggestion_rows()
+    );
+    // One more character, as a key types it: the same folder is not asked
+    // about again.
+    let mut end = -1;
+    address.entry().insert_text("S", &mut end);
+    assert_eq!(address.entry().text(), "Settings/S");
+    wait_for(Duration::from_millis(200));
+    assert!(!address.suggestions_shown());
+    assert_eq!(held::waits(&lookup), 1, "asked once while it is edited");
+
+    drop(hold);
+    wait_until("the folder's items", || address.suggestions_shown());
+    assert_eq!(address.suggestion_rows(), ["Settings/Scanners/"]);
+    // Backspace: the answer is kept, so both folders show at once.
+    address.entry().delete_text(9, 10);
+    assert_eq!(address.entry().text(), "Settings/");
+    assert_eq!(
+        address.suggestion_rows(),
+        ["Settings/Printers/", "Settings/Scanners/"]
+    );
+}
+
+/// Without a folder of that name, "Settings/" offers the pages of
+/// Settings once the same question is answered, and not before.
+///
+/// parity: NAV-030, SET-001
+#[gtk::test]
+fn settings_typed_without_such_a_folder_offers_its_pages_after_the_answer() {
+    use crate::test_support::held;
+
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let address = test.window.address_bar();
+    let folder = test.window.resolve_relative("Settings/").expect("a location");
+    let lookup = held::lookup_key(&folder);
+    let hold = held::hold(&lookup);
+    test.activate("location", None);
+
+    address.entry().set_text("Settings/");
+    wait_until("the folder to be asked about", || held::waits(&lookup) == 1);
+    wait_for(Duration::from_millis(200));
+    assert!(!address.suggestions_shown(), "not before the answer");
+
+    drop(hold);
+    wait_until("the pages of Settings", || address.suggestions_shown());
+    let rows = address.suggestion_rows();
+    assert_eq!(rows.len(), 9, "{rows:?}");
+    assert_eq!(rows[..2], ["Settings/General", "Settings/Appearance"]);
 }
 
 /// parity: NAV-026
