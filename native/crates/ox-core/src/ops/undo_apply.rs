@@ -23,7 +23,7 @@
 //!   that folder, as a merging move does once it emptied it: the folder
 //!   is made again first.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::sync::{Arc, Mutex};
 
@@ -32,11 +32,12 @@ use gio::prelude::*;
 use super::context::{on_worker, OperationContext};
 use super::error::OpsError;
 use super::folder_groups::{FolderGroup, FolderGroups};
+use super::place::{folders_around, is_same_spelling, place_key, Places};
 use super::recycle_bin::{find_trashed_since, restore_found, restore_trashed_since};
 use super::rename::rename_back;
 use super::results::{merge_results, AskedItem, ItemQuestions};
 use super::run_transfer::{gio_transfer_engine, recycling_order, unix_seconds_now};
-use super::undo::{place_key, MovedItem, RenamedPair, UndoRecord};
+use super::undo::{MovedItem, RenamedPair, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::transfer::{
     ConflictPolicy, Node, Operation, Progress, TransferEngine, TransferMode, TransferResult,
@@ -244,10 +245,19 @@ fn undo_replace(
 /// the item back to: a later step must not take what is there now for the
 /// item it expects, and put it where that one was.
 struct HeldPlaces {
-    /// The places, by [`place_key`].
-    places: HashSet<String>,
+    /// The places, and every folder around one.
+    places: Places<Held>,
     /// Whether any step goes on from an earlier one.
     watches: bool,
+}
+
+/// What a held address is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Held {
+    /// The place itself.
+    Place,
+    /// A folder around one.
+    Around,
 }
 
 impl HeldPlaces {
@@ -255,7 +265,7 @@ impl HeldPlaces {
     fn of(steps: &[UndoRecord]) -> Self {
         let moves = |step: &&UndoRecord| matches!(step, UndoRecord::Move { .. });
         Self {
-            places: HashSet::new(),
+            places: Places::default(),
             watches: steps.iter().filter(moves).count() > 1
                 || steps
                     .iter()
@@ -268,18 +278,25 @@ impl HeldPlaces {
         if !self.watches {
             return;
         }
-        let expected = match step {
+        let expected: Vec<String> = match step {
             UndoRecord::Move { items } => items.iter().map(|item| item.moved_uri.clone()).collect(),
             UndoRecord::Recycled { .. } | UndoRecord::Trash { .. } => step.locations(),
             _ => return,
         };
-        let done: HashSet<String> = result.done.iter().map(|uri| place_key(uri)).collect();
-        self.places.extend(
-            expected
-                .iter()
-                .map(|uri| place_key(uri))
-                .filter(|place| !done.contains(place)),
-        );
+        let mut done: HashMap<String, Vec<&String>> = HashMap::new();
+        for uri in &result.done {
+            done.entry(place_key(uri)).or_default().push(uri);
+        }
+        for uri in expected {
+            let candidates = done.get(&place_key(&uri));
+            if candidates.is_some_and(|done| done.iter().any(|done| is_same_spelling(done, &uri))) {
+                continue;
+            }
+            for folder in folders_around(&uri) {
+                self.places.add(folder, Held::Around);
+            }
+            self.places.add(&uri, Held::Place);
+        }
     }
 
     /// `step` without the items at a held place, which are not there, or
@@ -291,17 +308,16 @@ impl HeldPlaces {
             return (step.clone(), told);
         };
         let mut questions = ItemQuestions::new(context, TransferMode::Move);
-        let is_inside = |place: &str, folder: &str| {
-            place
-                .strip_prefix(folder)
-                .is_some_and(|rest| rest.starts_with('/'))
-        };
         let mut goes = |item: &&MovedItem| {
-            let key = place_key(&item.moved_uri);
-            if self.places.contains(&key) {
+            let is = |held: Held| {
+                self.places
+                    .find(&item.moved_uri, |found| *found == held)
+                    .is_some()
+            };
+            if is(Held::Place) {
                 return false;
             }
-            if !self.places.iter().any(|place| is_inside(place, &key)) {
+            if !is(Held::Around) {
                 return true;
             }
             let node = GioNode::new(&item.moved_uri);

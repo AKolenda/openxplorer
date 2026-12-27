@@ -581,19 +581,6 @@ impl UndoRecord {
     }
 }
 
-/// The key two addresses of one place share, also on a drive that takes
-/// "Report.txt" and "report.txt" for one name. On any other drive two
-/// places may share it, so a match alone does not say they are one.
-pub(super) fn place_key(uri: &str) -> String {
-    written_out(uri).to_lowercase()
-}
-
-/// `uri` with its characters written out, or as it is when they are not
-/// valid UTF-8.
-fn written_out(uri: &str) -> String {
-    gio::glib::Uri::unescape_string(uri, None).map_or_else(|| uri.to_owned(), String::from)
-}
-
 /// The record that restores `trashed` (the URIs a reversal moved to the
 /// Trash since `since`) from the Recycle Bin, by their local paths, which
 /// the Recycle Bin records as their original locations.

@@ -1544,3 +1544,73 @@ fn a_folder_merged_late_inside_a_merged_one_leaves_no_empty_folder() {
         );
     }
 }
+
+/// On a drive that tells "Report.txt" from "report.txt" they are two
+/// places: the third item meets the first, not the second, and Undo keeps
+/// them apart, also when one of them cannot go back.
+///
+/// parity: OPS-026, OPS-029
+#[test]
+fn names_that_differ_only_in_case_stay_two_places_to_undo() {
+    require_private_trash();
+    let names = ["a/Report.txt", "b/report.txt", "c/Report.txt"];
+    for (mode, recycles) in [
+        (TransferMode::Move, true),
+        (TransferMode::Move, false),
+        (TransferMode::Copy, true),
+        (TransferMode::Copy, false),
+    ] {
+        let case = format!("{mode:?}, recycles {recycles}");
+        let folders = Folders::new();
+        let (src, dst) = (folders.source(), folders.destination());
+        for name in names {
+            write(&src.join(name), format!("from {name}").as_bytes());
+        }
+        let mut before = contents(&src);
+        let context = if recycles {
+            OperationContext::default()
+        } else {
+            overwriting()
+        };
+        let outcome = transfer_answering(mode, &folders, &names, Resolution::Replace, &context);
+        assert_eq!(contents(&dst)["Report.txt"], "from c/Report.txt", "{case}");
+        assert_eq!(contents(&dst)["report.txt"], "from b/report.txt", "{case}");
+
+        let record = outcome.undo.expect("one step to undo");
+        let undone = block_on(reverse(&record, &context, |_| {})).expect("an undo");
+        assert!(
+            undone.result.errors.is_empty(),
+            "{case}: {:?}",
+            undone.result.errors
+        );
+        if mode == TransferMode::Move && !recycles {
+            before.remove("a/Report.txt");
+            assert_eq!(record.overwritten().len(), 1, "{case}");
+        }
+        assert_eq!(contents(&src), before, "{case}");
+        assert!(contents(&dst).is_empty(), "{case}: {:?}", contents(&dst));
+    }
+
+    // The third cannot go back: only the first waits for it.
+    let folders = Folders::new();
+    let (src, dst) = (folders.source(), folders.destination());
+    for name in names {
+        write(&src.join(name), format!("from {name}").as_bytes());
+    }
+    let context = OperationContext::default();
+    let outcome = transfer_answering(
+        TransferMode::Move,
+        &folders,
+        &names,
+        Resolution::Replace,
+        &context,
+    );
+    write(&src.join("c/Report.txt"), b"a new one");
+    block_on(reverse(&outcome.undo.unwrap(), &context, |_| {})).expect("an undo");
+    assert_eq!(contents(&src)["b/report.txt"], "from b/report.txt");
+    assert!(!src.join("a/Report.txt").exists());
+    assert_eq!(
+        contents(&dst),
+        [("Report.txt".to_owned(), "from c/Report.txt".to_owned())].into()
+    );
+}

@@ -50,12 +50,11 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use gio::prelude::*;
-
 use super::conflicts::{ConflictScan, NameConflict, PlannedItem, PlannedKind};
 use super::context::{on_worker, OperationContext, ReplacedFiles};
 use super::error::OpsError;
 use super::folder_groups::FolderGroups;
+use super::place::{folders_around, place_key, Places};
 use super::progress::throttled;
 use super::recycle_bin::{just_trashed_from, restore_found, restore_trashed_since, trashed_from};
 use super::results::{merge_results, ItemQuestions};
@@ -63,7 +62,7 @@ use super::run_transfer::{
     gio_transfer_engine, gio_transfer_engine_reporting_all, run_on_engine, run_renamed_on_engine,
     unix_seconds_now, TransferOutcome, TransferRequest,
 };
-use super::undo::{place_key, MovedItem, RecycledPlace, UndoRecord};
+use super::undo::{MovedItem, RecycledPlace, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, require_item_uri, ItemKind};
 use crate::transfer::{
@@ -320,9 +319,9 @@ struct Run<'a> {
     /// Whether an item may meet one this transfer put there: two items of
     /// one name from different folders.
     meets_own: bool,
-    /// Where each item landed, by [`place_key`], the latest of a place,
-    /// once an item may meet it, and how many of `landed` are in it.
-    places: HashMap<String, usize>,
+    /// Where each item landed, by its index in `landed`, once an item may
+    /// meet it, and how many of them are in it.
+    places: Places<usize>,
     placed: usize,
     /// The items of `landed` a later one replaced.
     superseded: HashSet<usize>,
@@ -384,7 +383,7 @@ impl<'a> Run<'a> {
             landed: earlier.landed,
             kept: Vec::new(),
             meets_own,
-            places: HashMap::new(),
+            places: Places::default(),
             placed: 0,
             superseded: HashSet::new(),
             dropped: HashSet::new(),
@@ -735,25 +734,23 @@ impl<'a> Run<'a> {
             return None;
         }
         for (index, landed) in self.landed.iter().enumerate().skip(self.placed) {
-            self.places.insert(place_key(&landed.destination), index);
+            self.places.add(&landed.destination, index);
         }
         self.placed = self.landed.len();
         let uri = canonical_item(uri);
-        let mut place = uri.as_str();
-        loop {
-            if let Some(&index) = self.places.get(&place_key(place)) {
-                let landed = &self.landed[index];
-                if is_same_place(place, &landed.destination) {
-                    let rest = &uri[place.len()..];
-                    return Some(OwnLanding {
-                        index,
-                        is_whole: rest.is_empty(),
-                        original_uri: format!("{}{rest}", landed.source),
-                    });
-                }
+        // One replaced since is there no longer.
+        let is_there = |index: &usize| !self.superseded.contains(index);
+        for place in std::iter::once(uri.as_str()).chain(folders_around(&uri)) {
+            if let Some(&index) = self.places.find(place, is_there) {
+                let rest = &uri[place.len()..];
+                return Some(OwnLanding {
+                    index,
+                    is_whole: rest.is_empty(),
+                    original_uri: format!("{}{rest}", self.landed[index].source),
+                });
             }
-            place = &place[..place.rfind('/')?];
         }
+        None
     }
 
     /// The transfer overwrote its own item `own`. A moved one is gone; a
@@ -930,7 +927,8 @@ impl<'a> Run<'a> {
         }
         let mut steps = Vec::new();
         let mut items = Vec::new();
-        // The places of `items` and every folder around them.
+        // The keys of `items` and every folder around them: two places
+        // that share one only make a step more.
         let mut around: HashSet<String> = HashSet::new();
         let mut kept = self.kept.iter().rev().peekable();
         for count in (0..=self.landed.len()).rev() {
@@ -957,7 +955,7 @@ impl<'a> Run<'a> {
                     items: std::mem::take(&mut items),
                 });
             }
-            around.extend(folders_around(&place).map(str::to_owned));
+            around.extend(folders_around(&landed.destination).map(place_key));
             around.insert(place);
             items.push(moved(landed));
         }
@@ -1034,11 +1032,6 @@ impl Kept {
     }
 }
 
-/// Every folder around the item at `place`, the innermost first.
-fn folders_around(place: &str) -> impl Iterator<Item = &str> {
-    std::iter::successors(Some(place), |place| place.rfind('/').map(|end| &place[..end])).skip(1)
-}
-
 /// An item this transfer put where another one is to go now.
 struct OwnLanding {
     /// The entry of `landed` it, or the folder it came in, is.
@@ -1047,26 +1040,6 @@ struct OwnLanding {
     is_whole: bool,
     /// Where it was before the transfer.
     original_uri: String,
-}
-
-/// Whether `uri`, which has the [`place_key`] of `landed`, is that very
-/// item: spelled the same, or one file under both names, as on a drive
-/// that folds case.
-fn is_same_place(uri: &str, landed: &str) -> bool {
-    if uri == canonical_item(landed) {
-        return true;
-    }
-    let id = |uri: &str| {
-        gio::File::for_uri(uri)
-            .query_info(
-                "id::file",
-                gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-                gio::Cancellable::NONE,
-            )
-            .ok()?
-            .attribute_string("id::file")
-    };
-    id(uri).is_some_and(|this| id(landed) == Some(this))
 }
 
 /// How many engine runs `scan` plans at most: each folder's items without

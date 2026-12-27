@@ -95,6 +95,7 @@ pub mod organizer;
 #[cfg(test)]
 pub(crate) use opendocument::stored_zip;
 mod pasted_file;
+mod place;
 mod progress;
 mod recycle_bin;
 mod recycle_bin_drag;
