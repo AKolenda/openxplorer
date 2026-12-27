@@ -134,3 +134,78 @@ fn a_folder_opened_under_a_resting_pointer_selects_nothing_by_pointing() {
     pointer.move_to(x + 5, y);
     wait_until("pointing to select", || test.selected_names() == ["File 1.txt"]);
 }
+
+/// With "Show the item under the pointer" on, the details pane drops the
+/// item the pointer rested on once the list scrolls it away, over blank
+/// space or over another item, which only the pointer's own movement
+/// follows. A selection made from the keyboard then shows at once.
+///
+/// parity: PROP-010
+#[gtk::test]
+fn the_details_pane_drops_an_item_scrolled_away_from_a_resting_pointer() {
+    let fixture = Fixture::standard();
+    let folder = fixture.path("Many");
+    fs::create_dir(&folder).expect("fixture subfolder");
+    for number in 0..200 {
+        fs::write(folder.join(format!("File {number:03}.txt")), b"text").expect("a file");
+    }
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri_of("Many"));
+    super::support::show_file_name_extensions(&test);
+    test.open_details_pane();
+    test.activate("view", Some("large"));
+    wait_for_frames(&test.window, 6);
+    let pane = test.window.details_pane();
+    pane.toggle_option("follow-hover");
+    let view = test.window.folder_pane().input_widget();
+    let adjustment = test.window.folder_pane().icon_view().scroll_adjustment();
+    let (x, y) = item_on_screen(&mut pointer, &test, "File 001.txt");
+    let rest = |pointer: &mut Pointer| {
+        adjustment.set_value(0.0);
+        test.window.folder_model().select_none();
+        wait_for_frames(&test.window, 6);
+        pointer.move_to(x - 4, y);
+        pointer.move_to(x, y);
+        wait_until("the pane to follow the pointer", || {
+            pane.shown_name() == "File 001.txt"
+        });
+    };
+    rest(&mut pointer);
+    let item = test.window.folder_pane().owners();
+    let bounds = item
+        .file_cell_at(test.position_of("File 001.txt"), &view)
+        .and_then(|cell| cell.compute_bounds(&view))
+        .expect("the item is laid out");
+    let at = (
+        f64::from(bounds.x()) + 30.0,
+        f64::from(bounds.y() + bounds.height() / 2.0),
+    );
+    // The first offsets that bring blank space and another item there.
+    let mut offsets = [None, None];
+    for step in 1..60 {
+        let offset = f64::from(step) * 5.0;
+        adjustment.set_value(offset);
+        wait_for_frames(&test.window, 2);
+        match item.position_at(&view, at.0, at.1) {
+            None => offsets[0] = offsets[0].or(Some(offset)),
+            Some(position) if position != test.position_of("File 001.txt") => {
+                offsets[1] = offsets[1].or(Some(offset + 20.0));
+            }
+            Some(_) => {}
+        }
+    }
+
+    for (what, offset) in ["blank space", "another item"].into_iter().zip(offsets) {
+        rest(&mut pointer);
+        adjustment.set_value(offset.unwrap_or_else(|| panic!("{what} comes under the pointer")));
+        wait_until(&format!("{what}: the item to be dropped"), || {
+            pane.shown_name().ends_with(" items)")
+        });
+        wait_for_frames(&test.window, 6);
+        assert!(pane.shown_name().ends_with(" items)"), "{what} is not followed");
+        test.select_named("File 007.txt");
+        wait_until(&format!("{what}: the selection to show"), || {
+            pane.shown_name() == "File 007.txt"
+        });
+    }
+}
