@@ -61,7 +61,7 @@ use self::answer::{accept_choice, accept_sign_in};
 use self::operation::{connect_signals, send_reply, MountReply};
 use self::state::{Candidate, Inner, PendingRequest};
 use super::session_credentials::SessionCredentials;
-use crate::location::{normalise, LocationError};
+use crate::location::{normalise_item, LocationError};
 
 /// How long an unanswered challenge stays open before its mount is
 /// aborted.
@@ -154,7 +154,7 @@ impl MountPrompts {
         uri: &str,
         choice: CredentialChoice,
     ) -> Result<gio::MountOperation, LocationError> {
-        let uri = normalise(uri)?;
+        let uri = normalise_item(uri)?;
         let operation = gio::MountOperation::new();
         self.inner.track(&operation, uri, choice);
         connect_signals(&operation, &self.inner);
