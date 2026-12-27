@@ -512,3 +512,86 @@ fn a_quick_ctrl_double_click_beside_a_details_name_opens_nothing() {
     );
     pointer.move_to(720, 500);
 }
+
+/// With single-click on, an item scrolled away from a resting pointer is
+/// no longer underlined and the pointer no longer a hand for it, over
+/// another item and over blank space; the item that came there is pointed
+/// at, and selected, only once the pointer itself moves.
+///
+/// parity: SEL-018
+#[gtk::test]
+fn an_item_scrolled_away_from_a_resting_pointer_is_no_longer_underlined() {
+    let fixture = Fixture::empty();
+    for number in 0..200 {
+        fixture.write(&format!("Notes {number:03}.txt"));
+    }
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    single_click(&test, PreferencesUpdate::default());
+    for view_name in ["details", "large"] {
+        test.activate("view", Some(view_name));
+        wait_for_frames(&test.window, 6);
+        let pane = test.window.folder_pane();
+        let view = pane.input_widget();
+        let adjustment = if view_name == "details" {
+            pane.details().vadjustment()
+        } else {
+            pane.icon_view().scroll_adjustment()
+        };
+        let name = "Notes 001.txt";
+        let item = item_on_screen(&mut pointer, &test, name);
+        let bounds = cell_of(&test, name)
+            .compute_bounds(&view)
+            .expect("the item is laid out");
+        let at = (
+            f64::from(bounds.x()) + 30.0,
+            f64::from(bounds.y() + bounds.height() / 2.0),
+        );
+        let underlined = || {
+            descendants::<FileCell>(&view)
+                .iter()
+                .any(|cell| cell.has_css_class(POINTED_CLASS))
+        };
+        let is_hand = || {
+            let cursor = pane.view_widget().cursor().and_then(|cursor| cursor.name());
+            cursor.as_deref() == Some("pointer")
+        };
+        // Scrolled by about a row: another item, or the space between two.
+        for offset in [bounds.height(), bounds.height() * 1.6] {
+            adjustment.set_value(0.0);
+            wait_for_frames(&test.window, 6);
+            pointer.move_to(item.0 - 4, item.1);
+            pointer.move_to(item.0, item.1);
+            pause();
+            assert_eq!(test.selected_names(), [name], "{view_name}: pointing selects");
+            assert!(underlined() && is_hand(), "{view_name}");
+
+            adjustment.set_value(f64::from(offset));
+            wait_for_frames(&test.window, 6);
+            if pane.owners().position_at(&view, at.0, at.1) == Some(test.position_of(name)) {
+                continue;
+            }
+            wait_until(&format!("{view_name}, {offset}: the underline to go"), || {
+                !underlined()
+            });
+            assert!(!is_hand(), "{view_name}, {offset}: no hand for an item elsewhere");
+            pause();
+            assert_eq!(
+                test.selected_names(),
+                [name],
+                "{view_name}, {offset}: the item that came there is not selected"
+            );
+        }
+        // The pointer's own movement points at what is there now.
+        adjustment.set_value(f64::from(bounds.height() * 3.0));
+        wait_for_frames(&test.window, 6);
+        for step in 0..60 {
+            pointer.move_to(item.0, item.1 + step);
+            wait_for_frames(&test.window, 1);
+            if underlined() {
+                break;
+            }
+        }
+        assert!(underlined() && is_hand(), "{view_name}: the pointer moved");
+    }
+}

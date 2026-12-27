@@ -139,6 +139,21 @@ struct Pointed {
     /// Selects it once the pointer has rested on it; gone once it did, or
     /// once a key or a press took over.
     timer: Option<glib::SourceId>,
+    /// Whether it shows: the name underlined, the pointer a hand.
+    shown: bool,
+}
+
+impl Pointed {
+    /// Takes the underline and the hand away.
+    fn stop_showing(&mut self) {
+        self.shown = false;
+        if let Some(cell) = self.cell.upgrade() {
+            cell.remove_css_class(POINTED_CLASS);
+        }
+        if let Some(view) = self.view.upgrade() {
+            view.set_cursor(None);
+        }
+    }
 }
 
 impl BrowserWindow {
@@ -238,6 +253,8 @@ impl BrowserWindow {
             move |motion, x, y| {
                 if is_real_movement(motion) {
                     window.pointer_over_click_items(&view, Some((x, y)));
+                } else {
+                    window.click_items_moved_under_pointer(&view, (x, y));
                 }
             }
         ));
@@ -435,16 +452,16 @@ impl BrowserWindow {
             return;
         }
         let position = point.and_then(|point| self.click_item_at(view, point));
-        let same = self
-            .imp()
-            .single_click
-            .pointed
-            .borrow()
-            .as_ref()
-            .is_some_and(|pointed| {
-                Some(pointed.position) == position && pointed.view.upgrade().as_ref() == Some(view)
-            });
-        if same {
+        let is_shown = |pointed: &Pointed| pointed.shown;
+        if self.is_pointed_item(view, position)
+            && self
+                .imp()
+                .single_click
+                .pointed
+                .borrow()
+                .as_ref()
+                .is_some_and(is_shown)
+        {
             return;
         }
         // Before the hand: forgetting the item before takes its view's
@@ -474,7 +491,42 @@ impl BrowserWindow {
             position,
             cell: cell.as_ref().map(ObjectExt::downgrade).unwrap_or_default(),
             timer: Some(timer),
+            shown: true,
         }));
+    }
+
+    /// Whether the item pointed at is the one at `position` in `view`.
+    fn is_pointed_item(&self, view: &gtk::Widget, position: Option<u32>) -> bool {
+        let pointed = self.imp().single_click.pointed.borrow();
+        pointed.as_ref().is_some_and(|pointed| {
+            Some(pointed.position) == position && pointed.view.upgrade().as_ref() == Some(view)
+        })
+    }
+
+    /// The items moved under the pointer resting at `point` in `view`, as
+    /// scrolling does: the item pointed at that is elsewhere now is no
+    /// longer underlined, nor the pointer a hand for it. The item there now
+    /// is pointed at once the pointer itself moves, or once the time
+    /// pointing takes to select, still running, ends
+    /// ([`Self::select_pointed_item`]).
+    fn click_items_moved_under_pointer(&self, view: &gtk::Widget, point: (f64, f64)) {
+        let is_elsewhere = self.imp().single_click.pointed.borrow().is_some()
+            && !self.is_pointed_item(view, self.click_item_at(view, point));
+        if !is_elsewhere {
+            return;
+        }
+        let is_selecting = {
+            let mut pointed = self.imp().single_click.pointed.borrow_mut();
+            pointed.as_mut().is_some_and(|pointed| {
+                if pointed.timer.is_some() {
+                    pointed.stop_showing();
+                }
+                pointed.timer.is_some()
+            })
+        };
+        if !is_selecting {
+            self.forget_pointed_item();
+        }
     }
 
     /// Keeps the item pointed at from being selected by the pointer
@@ -562,18 +614,13 @@ impl BrowserWindow {
     /// Forgets the item the pointer is on: its name is no longer
     /// underlined and resting there selects nothing.
     fn forget_pointed_item(&self) {
-        let Some(pointed) = self.imp().single_click.pointed.take() else {
+        let Some(mut pointed) = self.imp().single_click.pointed.take() else {
             return;
         };
-        if let Some(timer) = pointed.timer {
+        if let Some(timer) = pointed.timer.take() {
             timer.remove();
         }
-        if let Some(cell) = pointed.cell.upgrade() {
-            cell.remove_css_class(POINTED_CLASS);
-        }
-        if let Some(view) = pointed.view.upgrade() {
-            view.set_cursor(None);
-        }
+        pointed.stop_showing();
     }
 }
 
