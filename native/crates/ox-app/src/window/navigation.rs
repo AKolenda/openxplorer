@@ -771,6 +771,12 @@ impl BrowserWindow {
             tab.left_views.remember(left, view);
         }
         tab.forget_location_state();
+        // Back at a folder, a tab opened for Settings is a folder's tab,
+        // as when it is taken to one (`push_location`): Forward to
+        // Settings does not make it a Settings tab again.
+        if Page::from_uri(tab.uri()) != Some(Page::Settings) {
+            tab.opened_for_settings = false;
+        }
         if let Some(returned) = tab.left_views.take(tab.history.position()) {
             tab.selected = returned.current.into_iter().collect();
             tab.scroll_after_listing = Some(returned.scroll);

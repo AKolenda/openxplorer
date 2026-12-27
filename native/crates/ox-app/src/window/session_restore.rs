@@ -585,6 +585,37 @@ mod tests {
         assert_eq!(tabs.len(), 2);
     }
 
+    /// A tab opened for Settings that went Back to the folder behind it
+    /// has shown a folder: it is a folder's tab from then on, also when
+    /// Forward takes it to Settings again, and comes back at its folder.
+    /// Steps between pages of Settings change nothing.
+    ///
+    /// parity: TAB-053, SET-001
+    #[gtk::test]
+    fn a_settings_tab_that_went_back_to_its_folder_is_a_folders_tab() {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        test.activate("settings", None);
+        test.window
+            .navigate("ox:settings/appearance")
+            .expect("Appearance");
+        test.activate("back", None);
+        test.activate("forward", None);
+        let (tabs, _) = saved_tabs(&test);
+        assert_eq!(tabs.len(), 1, "steps inside Settings keep it a Settings tab");
+
+        test.activate("back", None);
+        test.activate("back", None);
+        test.wait_for_listing("the folder behind Settings");
+        test.activate("forward", None);
+        assert!(test.window.shows_settings(), "Forward is Settings again");
+
+        let (tabs, active) = saved_tabs(&test);
+        let uris: Vec<&str> = tabs.iter().map(|(uri, ..)| uri.as_str()).collect();
+        assert_eq!(uris, [fixture.uri(), fixture.uri()]);
+        assert_eq!(active, 1);
+    }
+
     /// A tab left out before the tab in front does not shift which tab
     /// comes back in front; a window with nothing but Settings saves no
     /// session.
