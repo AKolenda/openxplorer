@@ -1624,3 +1624,69 @@ fn a_copied_folder_is_not_taken_for_one_of_another_case() {
         }
     }
 }
+
+/// A folder and a file in it, both chosen, and a folder of that name made
+/// in the destination after the check: a copy puts the file in both places
+/// it was chosen for, a move in the first one it reaches, and Undo takes
+/// it all back.
+///
+/// parity: OPS-026, OPS-027, OPS-029
+#[test]
+fn a_file_chosen_with_its_folder_is_never_left_out_when_the_folder_merges_late() {
+    require_private_trash();
+    for mode in [TransferMode::Copy, TransferMode::Move] {
+        for names in [["Album", "Album/track.txt"], ["Album/track.txt", "Album"]] {
+            for also_taken in [false, true] {
+                let case = format!("{mode:?} {names:?}, the file's name taken too {also_taken}");
+                let folders = Folders::new();
+                let (src, dst) = (folders.source(), folders.destination());
+                write(&src.join("Album/track.txt"), b"track");
+                write(&src.join("Album/other.txt"), b"other");
+                let before = contents(&src);
+                let context = OperationContext::default();
+                let scan = scan(mode, &src, &names, &dst);
+                write(&dst.join("Album/there.txt"), b"there");
+                if also_taken {
+                    write(&dst.join("track.txt"), b"another program's");
+                }
+                let dst_before = contents(&dst);
+
+                let first = block_on(run_free_items(&scan, &context, |_| {})).expect("the free items");
+                let answers = vec![Resolution::Replace; first.plan().conflicts.len()];
+                let outcome =
+                    block_on(run_answered_items(&answers, first, &context, |_| {})).expect("the answers");
+
+                let now = contents(&dst);
+                assert_eq!(now["Album/other.txt"], "other", "{case}");
+                assert_eq!(now["Album/there.txt"], "there", "{case}");
+                let places = ["track.txt", "Album/track.txt"];
+                let arrived = places.map(|place| now.get(place).is_some_and(|text| text == "track"));
+                if mode == TransferMode::Copy {
+                    assert_eq!(arrived, [true, true], "{case}: {now:?}");
+                    assert!(
+                        outcome.result.errors.is_empty(),
+                        "{case}: {:?}",
+                        outcome.result.errors
+                    );
+                } else {
+                    assert!(arrived[0] || arrived[1], "{case}: {now:?}");
+                    assert!(!src.join("Album").exists(), "{case}: {:?}", contents(&src));
+                    // The place it could not go to as well is told about,
+                    // and what was there is still there.
+                    assert_eq!(outcome.result.errors.is_empty(), !also_taken, "{case}");
+                    if also_taken {
+                        assert_eq!(now["track.txt"], "another program's", "{case}");
+                    }
+                }
+                let undone = block_on(reverse(&outcome.undo.expect("one step"), &context, |_| {}));
+                let undone = undone.expect("an undo");
+                assert!(
+                    undone.result.errors.is_empty(),
+                    "{case}: {:?}",
+                    undone.result.errors
+                );
+                assert_eq!((contents(&src), contents(&dst)), (before, dst_before), "{case}");
+            }
+        }
+    }
+}

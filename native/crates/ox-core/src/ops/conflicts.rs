@@ -95,6 +95,18 @@ pub struct PlannedItem {
     pub kind: PlannedKind,
 }
 
+/// An item and the folder it goes into, which tell planned items apart: a
+/// folder and a file in it may both be chosen, and the file then goes both
+/// into the folder's copy and beside it.
+pub(super) type PlannedPlace = (String, String);
+
+impl PlannedItem {
+    /// Which planned item this is.
+    pub(super) fn place(&self) -> PlannedPlace {
+        (self.uri.clone(), self.destination_folder.clone())
+    }
+}
+
 /// The plan of a copy or move and its conflicts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConflictScan {
@@ -132,7 +144,7 @@ impl ConflictScan {
     /// As [`scan_name_conflicts`].
     pub(super) fn with_names_taken(
         &self,
-        taken: &HashSet<String>,
+        taken: &HashSet<PlannedPlace>,
         ask: bool,
         cancel: &Cancellation,
     ) -> Result<Self, OpsError> {
@@ -141,7 +153,7 @@ impl ConflictScan {
             ..self.clone()
         };
         for item in &self.items {
-            if item.kind != PlannedKind::Free || !taken.contains(&item.uri) {
+            if item.kind != PlannedKind::Free || !taken.contains(&item.place()) {
                 next.items.push(item.clone());
                 continue;
             }

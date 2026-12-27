@@ -50,7 +50,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use super::conflicts::{ConflictScan, NameConflict, PlannedItem, PlannedKind};
+use super::conflicts::{ConflictScan, NameConflict, PlannedItem, PlannedKind, PlannedPlace};
 use super::context::{on_worker, OperationContext, ReplacedFiles};
 use super::error::OpsError;
 use super::folder_groups::FolderGroups;
@@ -314,6 +314,8 @@ struct Run<'a> {
     total: TransferOutcome,
     /// Every item that landed, from every step.
     landed: Vec<Landed>,
+    /// The items without a conflict whose names were taken by their turn.
+    name_taken: HashSet<PlannedPlace>,
     /// The replaced files now in the Recycle Bin.
     kept: Vec<Kept>,
     /// Whether an item may meet one this transfer put there: two items of
@@ -381,6 +383,7 @@ impl<'a> Run<'a> {
             started: earlier.started,
             total: earlier.total,
             landed: earlier.landed,
+            name_taken: HashSet::new(),
             kept: Vec::new(),
             meets_own,
             places: Places::default(),
@@ -474,9 +477,7 @@ impl<'a> Run<'a> {
     fn free_items_until_settled(&mut self) -> Result<(), OpsError> {
         let mut cancelled = self.free_items(None)?;
         for round in 1..=NAME_ROUNDS {
-            let taken: HashSet<String> = std::mem::take(&mut self.total.result.name_taken)
-                .into_iter()
-                .collect();
+            let taken = std::mem::take(&mut self.name_taken);
             if cancelled || taken.is_empty() {
                 break;
             }
@@ -489,15 +490,22 @@ impl<'a> Run<'a> {
     /// Plans the items `taken` again, whose names were taken since the
     /// check; the last time (`ask`), all of them as conflicts. Returns the
     /// new items that go in without a question.
-    fn plan_again(&mut self, taken: &HashSet<String>, ask: bool) -> Result<HashSet<String>, OpsError> {
-        let taken: HashSet<String> = self
+    fn plan_again(
+        &mut self,
+        taken: &HashSet<PlannedPlace>,
+        ask: bool,
+    ) -> Result<HashSet<PlannedPlace>, OpsError> {
+        let taken: HashSet<PlannedPlace> = self
             .scan
             .items
             .iter()
-            .filter(|item| item.kind == PlannedKind::Free && taken.contains(&canonical_item(&item.uri)))
-            .map(|item| item.uri.clone())
+            .filter(|item| {
+                let place = (canonical_item(&item.uri), item.destination_folder.clone());
+                item.kind == PlannedKind::Free && taken.contains(&place)
+            })
+            .map(PlannedItem::place)
             .collect();
-        let known: HashSet<String> = self.scan.items.iter().map(|item| item.uri.clone()).collect();
+        let known: HashSet<PlannedPlace> = self.scan.items.iter().map(PlannedItem::place).collect();
         let cancel = &self.context.cancel;
         let next = match self.scan.with_names_taken(&taken, ask, cancel) {
             Ok(next) => next,
@@ -506,22 +514,27 @@ impl<'a> Run<'a> {
             // as a whole.
             Err(_) => self.scan.with_names_taken(&taken, true, cancel)?,
         };
-        let is_again = |item: &&PlannedItem| taken.contains(&item.uri) || !known.contains(&item.uri);
+        let is_again = |item: &&PlannedItem| {
+            let place = item.place();
+            taken.contains(&place) || !known.contains(&place)
+        };
         let again: Vec<&PlannedItem> = next.items.iter().filter(is_again).collect();
         let measured = JobProgress::measured_items(next.mode, &again, &self.context.cancel)?;
         let pending = again
             .iter()
             .filter(|item| item.kind == PlannedKind::Free)
-            .map(|item| item.uri.clone())
+            .map(|item| item.place())
             .collect();
         // They have not ended: neither counted as handled nor as skipped.
         self.before = self
             .before
             .saturating_sub(u64::try_from(taken.len()).unwrap_or(u64::MAX));
-        let ended_early: HashSet<String> = taken.iter().map(|uri| canonical_item(uri)).collect();
+        let ended_early: HashSet<String> = taken.iter().map(|(uri, _)| canonical_item(uri)).collect();
         self.total.result.skipped.retain(|uri| !ended_early.contains(uri));
         let mut job = lock(&self.job);
-        job.take_back(&taken, measured);
+        let taken: Vec<&String> = taken.iter().map(|(uri, _)| uri).collect();
+        let again: Vec<&String> = again.iter().map(|item| &item.uri).collect();
+        job.take_back(&taken, &again, measured);
         job.follow(&next);
         drop(job);
         self.scan = Arc::new(next);
@@ -531,15 +544,16 @@ impl<'a> Run<'a> {
 
     /// The items without a conflict, and copies into their own folder,
     /// `only` those when given; true when the user cancelled.
-    fn free_items(&mut self, only: Option<&HashSet<String>>) -> Result<bool, OpsError> {
+    fn free_items(&mut self, only: Option<&HashSet<PlannedPlace>>) -> Result<bool, OpsError> {
         let scan = Arc::clone(&self.scan);
         let groups = [
             (PlannedKind::Free, ConflictPolicy::Skip),
             (PlannedKind::OwnFolderCopy, ConflictPolicy::KeepBoth),
         ];
         for (kind, policy) in groups {
-            let runs =
-                |item: &PlannedItem| item.kind == kind && only.is_none_or(|only| only.contains(&item.uri));
+            let runs = |item: &PlannedItem| {
+                item.kind == kind && only.is_none_or(|only| only.contains(&item.place()))
+            };
             for (folder, uris) in grouped(&scan.items, runs) {
                 for chunk in uris.chunks(MAX_ITEMS) {
                     let request = TransferRequest {
@@ -549,7 +563,11 @@ impl<'a> Run<'a> {
                         policy,
                     };
                     let ran = |run: &mut Self| run_on_engine(&mut run.engine, &request, run.context);
-                    if self.step(chunk, ran)? {
+                    let cancelled = self.step(chunk, ran)?;
+                    let taken = std::mem::take(&mut self.total.result.name_taken);
+                    self.name_taken
+                        .extend(taken.into_iter().map(|uri| (uri, folder.clone())));
+                    if cancelled {
                         return Ok(true);
                     }
                 }
@@ -1158,22 +1176,20 @@ impl JobProgress {
         self.several_steps = planned_steps(scan) > 1;
     }
 
-    /// The items `taken` come after all, as what `again` measured: their
-    /// step had counted their files as done and their bytes as gone.
-    fn take_back(&mut self, taken: &HashSet<String>, again: HashMap<String, TreeTotals>) {
-        let before = self.planned_by(taken);
-        self.planned.retain(|uri, _| !taken.contains(uri));
+    /// The items `taken` come after all, as the items `again`, which write
+    /// what `measured` says: their step had counted their files as done and
+    /// their bytes as gone.
+    fn take_back(&mut self, taken: &[&String], again: &[&String], measured: HashMap<String, TreeTotals>) {
+        let before = self.planned_by(taken.iter().copied());
         self.files_before = self.files_before.saturating_sub(before.files);
         let mut totals = self.totals.unwrap_or(TreeTotals {
             bytes: self.bytes_before,
             files: self.files_before,
         });
         totals.files = totals.files.saturating_sub(before.files);
-        for written in again.values() {
-            totals = totals.plus(*written);
-        }
+        self.planned.extend(measured);
+        totals = totals.plus(self.planned_by(again.iter().copied()));
         self.totals = Some(totals).filter(|totals| totals.files > 0);
-        self.planned.extend(again);
     }
 
     /// The next step handles `items` planned items, `uris`, after
