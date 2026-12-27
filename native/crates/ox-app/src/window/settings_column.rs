@@ -42,6 +42,14 @@ const HINTED_CLASS: &str = "hinted";
 /// The close button's glyph.
 const CLOSE_GLYPH: i32 = 12;
 
+/// Whether `key` types a character that starts a search: a letter, a
+/// digit or a sign. Space presses the category the keyboard is on, and
+/// Enter, Escape and the keys that move type nothing.
+fn starts_a_search(key: gdk::Key) -> bool {
+    key.to_unicode()
+        .is_some_and(|typed| !typed.is_control() && !typed.is_whitespace())
+}
+
 /// The views the column lists, top to bottom: the categories.
 fn listed_views() -> Vec<SettingsView> {
     SettingsView::all()
@@ -92,7 +100,7 @@ impl BrowserWindow {
                 }
             }
         ));
-        self.leave_the_column_with_tab();
+        self.take_the_columns_keys();
         // The navigation pane shown or hidden is a folder's matter; the
         // slot is fitted again for the tab in front.
         self.sidebar().connect_visible_notify(glib::clone!(
@@ -103,11 +111,15 @@ impl BrowserWindow {
         self.build_search_hint();
     }
 
-    /// Makes the column one Tab stop: GTK's list box takes Tab as Down, so
-    /// every category would be a stop of its own. Tab goes on to the
-    /// first control of the page shown and Shift+Tab back to the search
-    /// box; the arrow keys move through the categories.
-    fn leave_the_column_with_tab(&self) {
+    /// The keys the column takes before its list does. Tab: the column
+    /// is one Tab stop (GTK's list box takes Tab as Down, so every
+    /// category would be a stop of its own); Tab goes on to the first
+    /// control of the page shown and Shift+Tab back to the search box. A
+    /// character typed starts a settings search, as typing on the page
+    /// does: the keyboard is in the column when Settings opens, which is
+    /// outside the page, so the search box's own key capture does not see
+    /// it. The arrow keys, Enter and Space stay the list's.
+    fn take_the_columns_keys(&self) {
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         keys.connect_key_pressed(glib::clone!(
@@ -115,7 +127,7 @@ impl BrowserWindow {
             self,
             #[upgrade_or]
             glib::Propagation::Proceed,
-            move |_, key, _, modifiers| {
+            move |keys, key, _, modifiers| {
                 // Caps Lock and Num Lock make no other key: only the
                 // shortcut modifiers but Shift do.
                 let shift = gdk::ModifierType::SHIFT_MASK;
@@ -126,6 +138,7 @@ impl BrowserWindow {
                 let backward = match key {
                     gdk::Key::ISO_Left_Tab => true,
                     gdk::Key::Tab | gdk::Key::KP_Tab => modifiers.contains(shift),
+                    _ if starts_a_search(key) => return window.type_into_settings_search(keys),
                     _ => return glib::Propagation::Proceed,
                 };
                 if backward {
@@ -137,6 +150,23 @@ impl BrowserWindow {
             }
         ));
         self.imp().settings_list.add_controller(keys);
+    }
+
+    /// Hands the key `keys` is taking to the search box, which searches
+    /// the settings for it and takes the keyboard, so the rest of what is
+    /// typed goes on there.
+    fn type_into_settings_search(&self, keys: &gtk::EventControllerKey) -> glib::Propagation {
+        let entry = self.search_box().entry();
+        let Some(text) = entry.delegate().and_downcast::<gtk::Text>() else {
+            return glib::Propagation::Proceed;
+        };
+        if !entry.is_sensitive() || !keys.forward(&text) {
+            return glib::Propagation::Proceed;
+        }
+        if text.grab_focus_without_selecting() {
+            entry.set_position(-1);
+        }
+        glib::Propagation::Stop
     }
 
     /// Shows, in the navigation pane's slot, what the tab in front calls

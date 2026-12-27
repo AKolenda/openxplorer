@@ -1642,6 +1642,44 @@ fn the_dragging_help_says_alt_creates_shortcuts() {
     assert!(!text.contains("Alt to choose"), "{text}");
 }
 
+/// Typing right after Settings opens searches the settings: the
+/// keyboard is on a category in the column then, outside the page, and a
+/// character typed there goes to the search box. The arrow keys still
+/// move through the categories and open none.
+///
+/// parity: SET-004, SET-019
+#[gtk::test]
+fn typing_in_the_column_of_categories_searches_the_settings() {
+    use gtk::gdk::Key;
+
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let mut pointer = crate::test_support::pointer::Pointer::connect();
+    test.activate("settings", None);
+    let page = settings_page_of(&test);
+    let rows = test.window.settings_column_rows();
+    wait_until("the column shows", || rows[0].is_mapped());
+    let (x, y) = crate::test_support::pointer::screen_point(&mut pointer, &test.window, (4.0, 4.0), (8, 8));
+    pointer.move_to(x, y);
+    wait_until("General has the keyboard", || rows[0].has_focus());
+
+    pointer.tap_key(Key::Down);
+    wait_until("Down moves to Appearance", || rows[1].has_focus());
+    assert_eq!(page.view(), SettingsView::Category(Category::General));
+
+    for key in [Key::z, Key::o, Key::o, Key::m] {
+        pointer.tap_key(key);
+    }
+    wait_until("the settings are searched for what was typed", || {
+        page.search_text() == "zoom"
+    });
+    let entry = page.imp().search_entry();
+    assert!(
+        entry.has_focus() || entry.focus_child().is_some(),
+        "typing goes on in the search box"
+    );
+}
+
 /// Real Enter on a category of the column opens it, and the keyboard
 /// stays on that category.
 ///
