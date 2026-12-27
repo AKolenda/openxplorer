@@ -107,7 +107,7 @@ impl BrowserWindow {
     /// same way, as Windows asks as it meets it. Every other failure is
     /// asked about in the progress window too (OPS-047). Cancel at a
     /// question keeps what was restored, and says nothing.
-    async fn restore_asking(
+    pub(super) async fn restore_asking(
         &self,
         uris: &[String],
         into: Option<&str>,

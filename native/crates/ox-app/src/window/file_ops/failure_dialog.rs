@@ -12,8 +12,9 @@
 //! | Another program holds it | File In Use (Folder …) | The action can't be completed because the file is open in another program · Close the file and try again. | Try Again · Skip · Cancel |
 //! | It is gone | Item Not Found | Could not find this item · This is no longer located in <folder>. Verify the item's location and try again. | Try Again · Skip · Cancel |
 //! | A folder would go into a folder inside it | Interrupted Action | The destination folder is a subfolder of the source folder. | Skip · Cancel |
-//! | Anything else | Interrupted Action | An unexpected error is keeping you from copying the file. … · Error 0x8007048F: The device is not connected. | Try Again · Skip · Cancel |
-//! | Something to sort out by hand, such as a kept backup | Interrupted Action | An unexpected error is keeping you from copying the file. … · what happened and where | OK, shown after Cancel too |
+//! | Another error of the system | Interrupted Action | An unexpected error is keeping you from copying the file. … · Error 0x8007048F: The device is not connected. | Try Again · Skip · Cancel |
+//! | A failure the app itself explains | Interrupted Action | The file could not be copied. · what happened | Try Again · Skip · Cancel |
+//! | Something to sort out by hand, such as a kept backup | Interrupted Action | what happened and where | OK, shown after Cancel too |
 //!
 //! Each names the item as Windows does: its icon and name, then its Type,
 //! Size and Date modified (a folder's Date created; for the destination
@@ -23,6 +24,9 @@
 //! unexpected error, as Windows shows it there: its error code line, in
 //! Windows' words ([`SystemError::code_line`]). The progress
 //! window's More details shows where the item is and where it was going.
+//! Windows' "unexpected error" sentence points at that error code, so it
+//! is said only above one ([`shows_error_code`]): the app's own messages
+//! have none, and say by themselves what happened.
 //!
 //! Continue, with the administrator shield "Open as administrator" shows,
 //! runs the item again under `admin://`, the access Open as administrator
@@ -160,10 +164,16 @@ fn wording(question: Question, item: &FailedItem, is_folder: bool, folder: &str)
         Question::NotFound => (
             gettext("Item Not Found"),
             gettext("Could not find this item"),
-            format_message(
-                "This is no longer located in {folder}. Verify the item's location and try again.",
-                &[("folder", folder)],
-            ),
+            // Where it was is unknown, as for an item gone from the Recycle
+            // Bin, whose message says so.
+            if folder.is_empty() {
+                item.error.clone()
+            } else {
+                format_message(
+                    "This is no longer located in {folder}. Verify the item's location and try again.",
+                    &[("folder", folder)],
+                )
+            },
         ),
         Question::InsideSource => (
             gettext("Interrupted Action"),
@@ -176,11 +186,19 @@ fn wording(question: Question, item: &FailedItem, is_folder: bool, folder: &str)
             gettext("The disk is write-protected."),
             gettext("Remove the write-protection or use another disk."),
         ),
-        Question::Unexpected => (
-            gettext("Interrupted Action"),
-            unexpected_heading(item.mode, is_folder),
-            error_code_line(&item.error),
-        ),
+        Question::Unexpected => {
+            let (heading, message) = if shows_error_code(item) {
+                let heading = unexpected_heading(item.mode, is_folder);
+                (heading, error_code_line(&item.error))
+            } else if item.cause == FailureCause::NeedsAttention {
+                // It says what happened to the item, which may well have
+                // been copied or moved.
+                (String::new(), item.error.clone())
+            } else {
+                (failed_heading(item.mode, is_folder), item.error.clone())
+            };
+            (gettext("Interrupted Action"), heading, message)
+        }
     };
     Wording {
         caption,
@@ -212,7 +230,7 @@ fn error_code_line(error: &str) -> String {
 /// another way: a cancellation, or a taken name, which has questions of
 /// its own. Access denied, an item in use and an item gone have Windows'
 /// own questions; anything else is "Interrupted Action" with the error
-/// code line.
+/// code line, or what the app itself says about it.
 fn rename_wording(error: &OpsError, is_folder: bool, folder: &str) -> Option<Wording> {
     let said = error.to_string();
     let sentence = said
@@ -238,7 +256,13 @@ fn rename_wording(error: &OpsError, is_folder: bool, folder: &str) -> Option<Wor
         administrator: false,
     };
     let mut wording = wording(question, &renamed, is_folder, folder);
-    if question == Question::Unexpected {
+    if question == Question::Unexpected && !shows_error_code(&renamed) {
+        wording.heading = gettext(if is_folder {
+            crate::i18n::message_id("The folder could not be renamed.")
+        } else {
+            crate::i18n::message_id("The file could not be renamed.")
+        });
+    } else if question == Question::Unexpected {
         wording.heading = gettext(if is_folder {
             crate::i18n::message_id("An unexpected error is keeping you from renaming the folder. If you continue to receive this error, you can use the error code to search for help with this problem.")
         } else {
@@ -260,6 +284,37 @@ fn unexpected_heading(mode: TransferMode, is_folder: bool) -> String {
         (TransferMode::Trash | TransferMode::Delete, true) => crate::i18n::message_id("An unexpected error is keeping you from deleting the folder. If you continue to receive this error, you can use the error code to search for help with this problem."),
     };
     gettext(template)
+}
+
+/// "The file could not be copied.", by what the run does to a file or a
+/// folder: above a message of the app's own, which says why.
+fn failed_heading(mode: TransferMode, is_folder: bool) -> String {
+    let template = match (mode, is_folder) {
+        (TransferMode::Copy, false) => crate::i18n::message_id("The file could not be copied."),
+        (TransferMode::Copy, true) => crate::i18n::message_id("The folder could not be copied."),
+        (TransferMode::Move, false) => crate::i18n::message_id("The file could not be moved."),
+        (TransferMode::Move, true) => crate::i18n::message_id("The folder could not be moved."),
+        (TransferMode::Trash | TransferMode::Delete, false) => {
+            crate::i18n::message_id("The file could not be deleted.")
+        }
+        (TransferMode::Trash | TransferMode::Delete, true) => {
+            crate::i18n::message_id("The folder could not be deleted.")
+        }
+    };
+    gettext(template)
+}
+
+/// Whether the question about `item` shows the system's error code: not
+/// for a message of the app's own, also one that ends in the system's
+/// reason after telling the user what to sort out.
+fn shows_error_code(item: &FailedItem) -> bool {
+    let is_place = |text: &str| text.starts_with('/') || text.starts_with("file://");
+    let sentence = match item.error.rsplit_once(": ") {
+        Some((before, _)) if item.cause == FailureCause::NeedsAttention && !is_place(before) => &item.error,
+        Some((_, sentence)) => sentence,
+        None => &item.error,
+    };
+    SystemError::from_sentence(sentence).is_some()
 }
 
 /// "There is not enough space on {drive}.", then what `needed` bytes the
@@ -976,6 +1031,87 @@ mod tests {
             unexpected.message,
             "Error 0x8007045D: The request could not be performed because of an I/O device error."
         );
+    }
+
+    /// No question mentions an error code that it does not show: the app's
+    /// own messages come without Windows' sentence about one, and a
+    /// message with a code keeps it.
+    ///
+    /// parity: OPS-047
+    #[test]
+    fn a_message_without_a_code_never_mentions_one() {
+        let taken = "An item named “plan.docx” already exists in its original folder. \
+                     It was left in the Recycle Bin.";
+        let copied = "The item was copied to file:///media/sample/USB/Reports, but the original could \
+                      not be removed. Check the copy, then delete the original. \
+                      /home/sample/Reports/plan.docx: Access is denied.";
+        let reason = "The request could not be performed because of an I/O device error.";
+        let placed = format!("/home/sample/Reports/plan.docx: {reason}");
+        let modes = [
+            TransferMode::Copy,
+            TransferMode::Move,
+            TransferMode::Trash,
+            TransferMode::Delete,
+        ];
+        let causes = [FailureCause::Other, FailureCause::NeedsAttention];
+        for (mode, cause) in modes
+            .into_iter()
+            .flat_map(|mode| causes.map(|cause| (mode, cause)))
+        {
+            for is_folder in [false, true] {
+                for error in [taken, copied, reason, &placed, "Quota rules changed."] {
+                    let failed = FailedItem {
+                        error: error.to_owned(),
+                        ..item(mode, cause)
+                    };
+                    let said = wording(Question::Unexpected, &failed, is_folder, "");
+                    let shows_code = said.message.starts_with("Error 0x");
+                    assert_eq!(said.heading.contains("error code"), shows_code, "{said:?}");
+                    assert_eq!(said.heading.contains("unexpected error"), shows_code, "{said:?}");
+                    assert!(shows_code || said.message == error, "said whole: {said:?}");
+                    if error == reason || error == placed {
+                        assert!(shows_code, "{said:?}");
+                    }
+                }
+            }
+        }
+        let failed = FailedItem {
+            error: taken.to_owned(),
+            ..item(TransferMode::Move, FailureCause::Other)
+        };
+        let said = wording(Question::Unexpected, &failed, false, "");
+        assert_eq!(said.heading, "The file could not be moved.");
+
+        for is_folder in [false, true] {
+            let own = rename_wording(
+                &OpsError::Failed("Close the archive first.".into()),
+                is_folder,
+                "/home/sample",
+            );
+            let own = own.expect("a question");
+            assert!(!own.heading.contains("error code"), "{own:?}");
+            assert_eq!(own.message, "Close the archive first.");
+            let system = rename_wording(&OpsError::Failed(reason.into()), is_folder, "/home/sample");
+            let system = system.expect("a question");
+            assert!(system.heading.contains("error code"), "{system:?}");
+            assert!(system.message.starts_with("Error 0x"), "{system:?}");
+        }
+    }
+
+    /// An item gone from a place nobody knows names no place: Undo of a
+    /// delete after the Recycle Bin was emptied.
+    ///
+    /// parity: OPS-047, OPS-029
+    #[test]
+    fn an_item_gone_from_an_unknown_place_says_why() {
+        let gone = FailedItem {
+            error: "It is no longer in the Recycle Bin.".into(),
+            uri: String::new(),
+            ..item(TransferMode::Move, FailureCause::NotFound)
+        };
+        let said = wording(Question::NotFound, &gone, false, "");
+        assert_eq!(said.heading, "Could not find this item");
+        assert_eq!(said.message, "It is no longer in the Recycle Bin.");
     }
 
     /// A full drive says how much the item needs and what to do, as

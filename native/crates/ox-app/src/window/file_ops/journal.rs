@@ -16,13 +16,15 @@
 //! here with "When replacing a file, move the old one to the Recycle Bin"
 //! off, can't bring them back: Undo says so plainly first (OPS-028).
 //! Items that cannot go to the Recycle Bin, as on a share, are deleted
-//! permanently only after Delete's own question there (OPS-016).
+//! permanently only after Delete's own question there (OPS-016). An Undo
+//! that brings items back from the Recycle Bin onto names that are taken
+//! again asks "Replace or Skip Files", as Restore there does (OPS-041).
 
 use ox_core::ops::{
-    changed_copies_except, plan_delete, removed_by_undo, reverse_deleting, JournalDirection, JournalEntry,
-    STOPPED_TITLE,
+    changed_copies_except, plan_delete, removed_by_undo, reverse_deleting, trashed_items_for_taken_names,
+    JournalDirection, JournalEntry, OperationContext, OpsError, Reversal, TrashedItems, STOPPED_TITLE,
 };
-use ox_core::transfer::Cancellation;
+use ox_core::transfer::{Cancellation, TransferResult};
 
 use super::FileCommand;
 use crate::dialog::{self, Dialog};
@@ -44,6 +46,15 @@ enum OverwrittenAnswer {
     UndoTheRest,
     /// The user cancelled: the step stays to undo.
     Cancelled,
+}
+
+/// A step reversed, and the items to select afterwards.
+struct Reversed {
+    reversal: Reversal,
+    select: Vec<String>,
+    /// The user cancelled at the question about a taken name before
+    /// anything came back.
+    cancelled_at_question: bool,
 }
 
 /// The command that walks the journal in `direction`.
@@ -95,19 +106,24 @@ impl BrowserWindow {
             self.context().put_back_journal_step(direction, step);
             return;
         };
-        let progress = self.progress_reporter(&context.cancel);
         // A player of a file the reversal renames, moves back or deletes
         // stops before it starts.
         let _players = crate::media_player::hold_players_within(&step.record.locations()).await;
-        let outcome = reverse_deleting(&step.record, &delete_permanently, &context, progress).await;
+        let outcome = self.reverse_step(&step, &delete_permanently, &context).await;
         self.end_operation();
         match outcome {
-            Ok(reversal) => {
+            // Cancelled at the question before anything came back: the step
+            // stays to undo.
+            Ok(reversed) if reversed.cancelled_at_question => {
+                self.context().put_back_journal_step(direction, step);
+                self.reload_selecting(Vec::new());
+            }
+            Ok(Reversed { reversal, select, .. }) => {
                 self.context()
                     .record_reversal(direction, step.operation, reversal.inverse);
                 // Each failure was asked about while the reversal ran:
                 // nothing more is said, as in Windows Explorer.
-                self.reload_selecting(reversal.result.done.clone());
+                self.reload_selecting(select);
             }
             Err(error) => {
                 self.context().put_back_journal_step(direction, step);
@@ -123,6 +139,54 @@ impl BrowserWindow {
                 .await;
             }
         }
+    }
+
+    /// Reverses `step` as the operation of `context`. Items that come back
+    /// from the Recycle Bin onto a name that is taken now are restored as
+    /// Restore restores them, which asks about each taken name; the user's
+    /// answers are taken back by Redo with the rest.
+    async fn reverse_step(
+        &self,
+        step: &JournalEntry,
+        delete_permanently: &[String],
+        context: &OperationContext,
+    ) -> Result<Reversed, OpsError> {
+        let taken = trashed_items_for_taken_names(&step.record, &context.cancel).await?;
+        let Some(TrashedItems { uris, gone }) = taken else {
+            let progress = self.progress_reporter(&context.cancel);
+            let reversal = reverse_deleting(&step.record, delete_permanently, context, progress).await?;
+            let select = reversal.result.done.clone();
+            return Ok(Reversed {
+                reversal,
+                select,
+                cancelled_at_question: false,
+            });
+        };
+        let mut result = TransferResult::default();
+        if let Some(gone) = gone {
+            // Each is asked about: it is no longer in the Recycle Bin.
+            let progress = self.progress_reporter(&context.cancel);
+            result = reverse_deleting(&gone, &[], context, progress).await?.result;
+        }
+        if result.cancelled || uris.is_empty() {
+            return Ok(Reversed {
+                cancelled_at_question: result.cancelled,
+                reversal: Reversal {
+                    result,
+                    inverse: None,
+                },
+                select: Vec::new(),
+            });
+        }
+        let restored = self.restore_asking(&uris, None, context).await?;
+        Ok(Reversed {
+            cancelled_at_question: restored.result.cancelled && restored.created.is_empty(),
+            reversal: Reversal {
+                result: restored.result,
+                inverse: restored.undo,
+            },
+            select: restored.created,
+        })
     }
 
     /// Says that Undo of `step` can't bring back the files its Replace

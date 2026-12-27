@@ -615,6 +615,64 @@ pub(crate) fn restore_trashed_since(
     Ok(restore_found(original_paths, &found, context))
 }
 
+/// What an Undo of Move to Trash finds when a name it restores is taken
+/// again ([`trashed_items_for_taken_names`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrashedItems {
+    /// The Recycle Bin items to restore.
+    pub uris: Vec<String>,
+    /// The step for the items that are no longer in the Recycle Bin, whose
+    /// Undo says so; `None` when every item is there.
+    pub gone: Option<UndoRecord>,
+}
+
+/// The items an Undo (or Redo) of `record` restores, when `record` is a
+/// Move to Trash and something else has one of their names now: the window
+/// then restores them as Restore does, which asks "Replace or Skip Files"
+/// about each taken name ([`super::scan_restore_conflicts`]). `None` for
+/// anything else, which [`super::reverse_deleting`] reverses.
+///
+/// # Errors
+///
+/// When the Recycle Bin cannot be listed, and cancellation.
+pub async fn trashed_items_for_taken_names(
+    record: &UndoRecord,
+    cancel: &Cancellation,
+) -> Result<Option<TrashedItems>, OpsError> {
+    let UndoRecord::Trash {
+        original_paths,
+        trashed_since,
+    } = record.clone()
+    else {
+        return Ok(None);
+    };
+    let cancel = cancel.clone();
+    on_worker(move || {
+        // A link counts, even one whose target is gone.
+        if !original_paths.iter().any(|path| path.symlink_metadata().is_ok()) {
+            return Ok(None);
+        }
+        let found = find_trashed_since(&original_paths, trashed_since, &cancel)?;
+        let mut items = TrashedItems {
+            uris: Vec::new(),
+            gone: None,
+        };
+        let mut gone = Vec::new();
+        for (path, uri) in original_paths.into_iter().zip(found) {
+            match uri {
+                Some(uri) => items.uris.push(uri),
+                None => gone.push(path),
+            }
+        }
+        items.gone = (!gone.is_empty()).then_some(UndoRecord::Trash {
+            original_paths: gone,
+            trashed_since,
+        });
+        Ok(Some(items))
+    })
+    .await
+}
+
 /// The Recycle Bin item, for each of `original_paths`, deleted from it
 /// most recently since `since`, or `None` when there is none. Undo of a
 /// Replace looks them up before it moves anything else to the Trash
