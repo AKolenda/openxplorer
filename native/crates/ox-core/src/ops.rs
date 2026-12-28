@@ -160,8 +160,9 @@ pub use resolved_transfer::{
     run_answered_items, run_free_items, run_resolved_transfer, FreeItemsDone, Resolution,
 };
 pub use restore_conflicts::{
-    restore_answered_items, restore_free_items, restore_questions, restores_into_one_folder,
-    scan_drag_out_conflicts, scan_restore_conflicts, tell_taken_items, RestoreSoFar,
+    found_in_recycle_bin, restore_answered_items, restore_free_items, restore_questions,
+    restores_into_one_folder, scan_drag_out_conflicts, scan_restore_conflicts, tell_taken_items,
+    RestoreSoFar,
 };
 pub use run_transfer::{run_transfer, TransferOutcome, TransferRequest};
 pub use shortcut_destination::{destination_of, resolve_shortcut, ShortcutDestination};

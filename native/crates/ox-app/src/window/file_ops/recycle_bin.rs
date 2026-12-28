@@ -19,11 +19,11 @@
 
 use ox_core::location::TRASH_URI;
 use ox_core::ops::{
-    delete_from_recycle_bin_reporting, empty_recycle_bin_reporting, list_recycle_bin, list_recycle_bin_names,
-    permanent_delete_confirmation, restore_answered_items, restore_free_items, restore_questions,
-    restores_into_one_folder, scan_drag_out_conflicts, scan_restore_conflicts, starting_label,
-    tell_taken_items, ConflictScan, DeleteItem, OperationContext, OpsError, Resolution, RestoreSoFar,
-    TransferOutcome,
+    delete_from_recycle_bin_reporting, empty_recycle_bin_reporting, found_in_recycle_bin, list_recycle_bin,
+    list_recycle_bin_names, permanent_delete_confirmation, restore_answered_items, restore_free_items,
+    restore_questions, restores_into_one_folder, scan_drag_out_conflicts, scan_restore_conflicts,
+    starting_label, tell_taken_items, ConflictScan, DeleteItem, OperationContext, OpsError, Resolution,
+    RestoreSoFar, TransferOutcome, TrashedItem,
 };
 use ox_core::transfer::{Cancellation, TransferMode};
 
@@ -61,7 +61,10 @@ impl BrowserWindow {
         let Some(context) = self.begin_operation(ox_core::i18n::gettext_static(RESTORING)) else {
             return;
         };
-        let outcome = self.restore_asking(&uris, None, &context).await;
+        let outcome = match found_in_recycle_bin(&uris, &context.cancel).await {
+            Ok(found) => self.restore_asking(&uris, None, found, &context).await,
+            Err(error) => Err(error),
+        };
         self.end_restore(outcome).await;
     }
 
@@ -76,8 +79,19 @@ impl BrowserWindow {
         };
         let outcome = match list_recycle_bin(&context.cancel).await {
             Ok(items) => {
+                let found = items
+                    .iter()
+                    .filter_map(|item| {
+                        Some(TrashedItem {
+                            uri: item.uri.clone(),
+                            original_path: item.original_path.clone()?,
+                            deleted_at: item.deleted_at?,
+                            mark: None,
+                        })
+                    })
+                    .collect();
                 let uris: Vec<String> = items.into_iter().map(|item| item.uri).collect();
-                self.restore_asking(&uris, None, &context).await
+                self.restore_asking(&uris, None, found, &context).await
             }
             Err(error) => Err(error),
         };
@@ -106,11 +120,14 @@ impl BrowserWindow {
     /// item restored before it from the same place, is asked about the
     /// same way, as Windows asks as it meets it. Every other failure is
     /// asked about in the progress window too (OPS-047). Cancel at a
-    /// question keeps what was restored, and says nothing.
+    /// question keeps what was restored, and says nothing. Each of `found`,
+    /// the items as they were found, is restored only while its address
+    /// still holds it ([`RestoreSoFar::expecting`]).
     pub(super) async fn restore_asking(
         &self,
         uris: &[String],
         into: Option<&str>,
+        found: Vec<TrashedItem>,
         context: &OperationContext,
     ) -> Result<TransferOutcome, OpsError> {
         let mut scan = Self::restore_scan(uris, into, &context.cancel).await?;
@@ -125,7 +142,7 @@ impl BrowserWindow {
             destination,
         };
         self.describe_operation(&context.cancel, Some(action.clone()));
-        let mut so_far = restore_free_items(&scan, RestoreSoFar::new(), context).await?;
+        let mut so_far = restore_free_items(&scan, RestoreSoFar::expecting(found), context).await?;
         for round in 1..=TAKEN_ROUNDS {
             if so_far.cancelled() {
                 return Ok(so_far.into_outcome());
@@ -216,7 +233,9 @@ impl BrowserWindow {
         let Some(context) = self.begin_operation(ox_core::i18n::gettext_static(RESTORING)) else {
             return;
         };
-        let outcome = self.restore_asking(&uris, Some(&folder), &context).await;
+        let outcome = self
+            .restore_asking(&uris, Some(&folder), Vec::new(), &context)
+            .await;
         self.end_restore(outcome).await;
     }
 

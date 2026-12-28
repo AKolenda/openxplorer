@@ -152,7 +152,7 @@ impl BrowserWindow {
         context: &OperationContext,
     ) -> Result<Reversed, OpsError> {
         let taken = trashed_items_for_taken_names(&step.record, &context.cancel).await?;
-        let Some(TrashedItems { uris, gone }) = taken else {
+        let Some(TrashedItems { items, gone }) = taken else {
             let progress = self.progress_reporter(&context.cancel);
             let reversal = reverse_deleting(&step.record, delete_permanently, context, progress).await?;
             let select = reversal.result.done.clone();
@@ -168,7 +168,7 @@ impl BrowserWindow {
             let progress = self.progress_reporter(&context.cancel);
             result = reverse_deleting(&gone, &[], context, progress).await?.result;
         }
-        if result.cancelled || uris.is_empty() {
+        if result.cancelled || items.is_empty() {
             return Ok(Reversed {
                 cancelled_at_question: result.cancelled,
                 reversal: Reversal {
@@ -178,7 +178,10 @@ impl BrowserWindow {
                 select: Vec::new(),
             });
         }
-        let restored = self.restore_asking(&uris, None, context).await?;
+        // Each is restored only while its address still holds the item
+        // found, as Undo of a delete onto a free name checks too.
+        let uris: Vec<String> = items.iter().map(|item| item.uri.clone()).collect();
+        let restored = self.restore_asking(&uris, None, items, context).await?;
         Ok(Reversed {
             cancelled_at_question: restored.result.cancelled && restored.created.is_empty(),
             reversal: Reversal {

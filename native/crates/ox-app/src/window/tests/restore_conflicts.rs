@@ -17,7 +17,7 @@ use ox_core::ops::{delete_from_recycle_bin, list_recycle_bin};
 use ox_core::settings::PreferencesUpdate;
 use ox_core::transfer::Cancellation;
 
-use super::file_ops_support::{dialog_over, require_private_trash, select_names};
+use super::file_ops_support::{dialog_over, failure_question, require_private_trash, select_names};
 use super::name_conflicts::{button, question_window, texts};
 use crate::test_support::harness::{
     capture, capture_dialog, captured_themes, wait_for, wait_until, Fixture, TestWindow, ThemeGuard,
@@ -689,4 +689,107 @@ fn undoing_a_deleted_folder_onto_a_taken_name_asks_too() {
     });
     drop(test);
     forget_trashed_items_of(&fixture);
+}
+
+/// What the other fictional file, deleted from another folder, holds.
+const OTHER: &[u8] = b"Another fictional file of the same name\n";
+
+/// The Recycle Bin items that came from `path`.
+fn recycled_from(path: &Path) -> Vec<String> {
+    let context = gtk::glib::MainContext::default();
+    context
+        .block_on(list_recycle_bin(&Cancellation::new()))
+        .expect("a readable Recycle Bin")
+        .into_iter()
+        .filter(|item| item.original_path.as_deref() == Some(path))
+        .map(|item| item.uri)
+        .collect()
+}
+
+/// Undo of a delete onto a taken name, with the Recycle Bin item taken
+/// out of it while "Replace or Skip Files" shows, as another program
+/// emptying it would; with `other`, a file of the same name deleted from
+/// another folder then gets that item's address. `answer` is the row
+/// clicked. Neither the newer file nor the other item is touched: the
+/// newer file stays, the other item stays in the Recycle Bin, and Replace
+/// says "Could not find this item", as for any item gone from it.
+fn undo_meets_a_changed_recycle_bin_item(answer: &str, other: bool) {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    let name = "Notes 2.txt";
+    let elsewhere = fixture.path("Elsewhere");
+    fs::create_dir_all(&elsewhere).expect("the other folder is made");
+    let test = TestWindow::open(&fixture.uri());
+    let newer = |path: &Path| fs::write(path, NEWER).expect("the newer file is written");
+
+    delete_and_take_name(&test, &fixture, name, newer);
+    test.activate("undo", None);
+    let window = question_window(&test);
+    let found = recycled_from(&fixture.path(name));
+    assert_eq!(found.len(), 1, "{found:?}");
+    gio::File::for_uri(&found[0])
+        .delete(None::<&gio::Cancellable>)
+        .expect("the item leaves the Recycle Bin");
+    if other {
+        fs::write(elsewhere.join(name), OTHER).expect("the other file is written");
+        trash(&elsewhere.join(name));
+        wait_until("the other file to take the same address", || {
+            recycled_from(&elsewhere.join(name)) == found
+        });
+    }
+
+    button(&window, answer).emit_clicked();
+    if answer.starts_with("Replace") {
+        let failed = failure_question(&test);
+        let texts = failed.failure_texts();
+        assert!(
+            texts[0].starts_with("Could not find this item\n\nThis is no longer located in Recycle Bin."),
+            "{texts:?}"
+        );
+        assert!(texts.contains(&name.to_owned()), "{texts:?}");
+        failed.press_failure("Skip");
+    }
+    wait_until("the Undo to end", || !test.window.is_writing_files());
+    wait_for(Duration::from_millis(300));
+    assert_eq!(holds(&fixture.path(name)), NEWER, "the newer file stays as it is");
+    assert!(
+        recycled_from(&fixture.path(name)).is_empty(),
+        "the newer file is not moved to the Recycle Bin"
+    );
+    let left = recycled_from(&elsewhere.join(name));
+    assert_eq!(
+        left.len(),
+        usize::from(other),
+        "the other item stays in the Recycle Bin"
+    );
+    assert!(!elsewhere.join(name).exists(), "the other item is not restored");
+    forget_trashed_items_of(&fixture);
+}
+
+/// Undo of a delete onto a taken name never restores another item that
+/// got the deleted item's Recycle Bin address while "Replace or Skip
+/// Files" showed: Replace says the item is gone and leaves the newer file.
+///
+/// parity: OPS-029, OPS-041
+#[gtk::test]
+fn replace_never_restores_another_item_under_the_same_address() {
+    undo_meets_a_changed_recycle_bin_item("Replace the file in the destination", true);
+}
+
+/// The same, answered Skip: nothing changes.
+///
+/// parity: OPS-029, OPS-041
+#[gtk::test]
+fn skip_leaves_another_item_under_the_same_address_alone() {
+    undo_meets_a_changed_recycle_bin_item("Skip this file", true);
+}
+
+/// Undo of a delete onto a taken name whose Recycle Bin item is gone while
+/// "Replace or Skip Files" shows: Replace says so and leaves the newer
+/// file as it is.
+///
+/// parity: OPS-029, OPS-041
+#[gtk::test]
+fn replace_leaves_the_newer_file_when_the_item_left_the_recycle_bin() {
+    undo_meets_a_changed_recycle_bin_item("Replace the file in the destination", false);
 }

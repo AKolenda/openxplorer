@@ -113,7 +113,7 @@ impl TrashedItem {
     /// Whether the item at its address is still this one. Asks the Trash
     /// folder itself where the item is `stored`, as the backend may still
     /// answer for the item that was there before.
-    fn is_there(&self, stored: Option<&StoredItem>, cancel: &Cancellation) -> bool {
+    pub(super) fn is_there(&self, stored: Option<&StoredItem>, cancel: &Cancellation) -> bool {
         let item = gio::File::for_uri(&self.uri);
         let asked = match stored {
             Some(_) => None,
@@ -689,8 +689,9 @@ pub(crate) fn restore_trashed_since(
 /// again ([`trashed_items_for_taken_names`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrashedItems {
-    /// The Recycle Bin items to restore.
-    pub uris: Vec<String>,
+    /// The Recycle Bin items to restore, each as it was found, so the
+    /// restore can tell whether its address still holds it.
+    pub items: Vec<TrashedItem>,
     /// The step for the items that are no longer in the Recycle Bin, whose
     /// Undo says so; `None` when every item is there.
     pub gone: Option<UndoRecord>,
@@ -724,13 +725,13 @@ pub async fn trashed_items_for_taken_names(
         }
         let found = find_trashed_since(&original_paths, trashed_since, &cancel)?;
         let mut items = TrashedItems {
-            uris: Vec::new(),
+            items: Vec::new(),
             gone: None,
         };
         let mut gone = Vec::new();
         for (path, item) in original_paths.into_iter().zip(found) {
             match item {
-                Some(item) => items.uris.push(item.uri),
+                Some(item) => items.items.push(item),
                 None => gone.push(path),
             }
         }
