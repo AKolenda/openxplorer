@@ -12256,6 +12256,10 @@ msgstr "アドレス内のパーセント エンコードされたテキスト�
 msgid "Use {location} without a server name."
 msgstr "{location} はサーバー名を付けずに使用してください。"
 
+#: crates/ox-core/src/network/error.rs
+msgid "Another program is copying files to or from this phone. Wait until it has finished, and then try again."
+msgstr "別のプログラムがこの電話との間でファイルをコピーしています。終わるまで待ってから、もう一度お試しください。"
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/network/error.rs
 msgid "Disconnected, but saved credentials could not be removed. {advice}"
@@ -12288,6 +12292,14 @@ msgstr "このサーバーのサインアウトは既に進行中です。"
 #: crates/ox-core/src/network/error.rs
 msgid "Sign-out is in progress. Reconnect after it finishes."
 msgstr "サインアウトが進行中です。完了してから再接続してください。"
+
+#: crates/ox-core/src/network/error.rs
+msgid "The phone could not be opened. Unlock it, choose file transfer in its USB settings, close other programs that use it, and then try again."
+msgstr "電話を開けませんでした。ロックを解除し、USB の設定でファイル転送を選び、電話を使用しているほかのプログラムを閉じてから、もう一度お試しください。"
+
+#: crates/ox-core/src/network/error.rs
+msgid "The phone was not found. Check that it is connected and unlocked, and that phone support for GVfs is installed (the package gvfs-mtp or gvfs-backends)."
+msgstr "電話が見つかりませんでした。接続されてロックが解除されていること、GVfs の電話サポート (gvfs-mtp または gvfs-backends パッケージ) がインストールされていることを確認してください。"
 
 #: crates/ox-core/src/network/error.rs
 msgid "The system cannot disconnect one of this server’s mounts. Close other applications using it and try again."

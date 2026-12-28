@@ -9,13 +9,18 @@
 use std::time::Duration;
 
 use super::record::DesktopId;
-use super::DefaultAppsError;
+use super::{DefaultAppsError, APP_ID};
 use crate::integration::host_command::{CommandFailure, HostCommand};
 use crate::integration::mime_type::MimeType;
 use crate::integration::sandbox::Sandbox;
 
 /// The program that reads and sets the default handlers.
 const XDG_MIME: &str = "xdg-mime";
+
+/// The addresses of phones, which KDE Plasma opens a phone with. The app's
+/// desktop entry does not claim them (native/packaging/README.md, "Desktop
+/// integration data").
+const PHONE_LINK: &str = "x-scheme-handler/mtp";
 
 /// How long one `xdg-mime` call may take, as in the Python app.
 const XDG_MIME_TIMEOUT: Duration = Duration::from_secs(8);
@@ -63,30 +68,59 @@ impl XdgMime {
 
 impl MimeDefaults for XdgMime {
     fn default_handler(&self, mime_type: MimeType) -> Result<String, DefaultAppsError> {
-        self.run(&query_command(mime_type))
+        self.run(&query_command(mime_type.as_str()))
     }
 
     fn set_default_handler(&self, handler: &DesktopId, mime_type: MimeType) -> Result<(), DefaultAppsError> {
-        self.run(&change_command(handler, mime_type)).map(drop)
+        // Phones first: `xdg-mime` writes the change before it updates
+        // KDE's caches, which on a busy computer can take longer than it is
+        // given. The folders then have changed hands although this fails,
+        // and phones would stay behind.
+        if mime_type == MimeType::Directory {
+            self.give_phones_to(handler);
+        }
+        self.run(&change_command(handler, mime_type.as_str())).map(drop)
+    }
+}
+
+impl XdgMime {
+    /// Makes `handler`, the new default for folders, open phones too, both
+    /// when the app becomes the default and when the previous file manager
+    /// is put back. Without a handler for [`PHONE_LINK`], KDE Plasma first
+    /// asks its own MTP service for the phone, which fails while this app
+    /// shows it. An application the user chose for phones keeps them, and
+    /// phones never keep the folders from changing hands: a failure is
+    /// only logged.
+    fn give_phones_to(self, handler: &DesktopId) {
+        let changed = self.run(&query_command(PHONE_LINK)).and_then(|current| {
+            if current.is_empty() || current == APP_ID {
+                self.run(&change_command(handler, PHONE_LINK))
+            } else {
+                Ok(current)
+            }
+        });
+        if let Err(error) = changed {
+            glib::g_debug!(crate::LOG_DOMAIN, "Phones keep their handler: {error}");
+        }
     }
 }
 
 /// `xdg-mime query default <type>`: asks for the default handler of
 /// `mime_type`.
-fn query_command(mime_type: MimeType) -> HostCommand {
+fn query_command(mime_type: &str) -> HostCommand {
     HostCommand::new(XDG_MIME)
         .arg("query")
         .arg("default")
-        .arg(mime_type.as_str())
+        .arg(mime_type)
 }
 
 /// `xdg-mime default <handler> <type>`: makes `handler` the default of
 /// `mime_type`. The handler comes first, as `xdg-mime` expects.
-fn change_command(handler: &DesktopId, mime_type: MimeType) -> HostCommand {
+fn change_command(handler: &DesktopId, mime_type: &str) -> HostCommand {
     HostCommand::new(XDG_MIME)
         .arg("default")
         .arg(handler.as_str())
-        .arg(mime_type.as_str())
+        .arg(mime_type)
 }
 
 impl From<CommandFailure> for DefaultAppsError {
@@ -121,7 +155,7 @@ mod tests {
     /// parity: INT-010, SAFE-020
     #[test]
     fn the_query_asks_xdg_mime_for_the_default_of_one_type() {
-        let query = query_command(MimeType::Directory).to_command(Sandbox::Host);
+        let query = query_command(MimeType::Directory.as_str()).to_command(Sandbox::Host);
 
         assert_eq!(argv(&query), ["xdg-mime", "query", "default", "inode/directory"]);
         // `subprocess.run(..., timeout=8)` in desktop_integration.py.
@@ -133,7 +167,8 @@ mod tests {
     /// parity: INT-008, SAFE-020
     #[test]
     fn the_change_names_the_handler_before_the_type() {
-        let change = change_command(&DesktopId::openxplorer(), MimeType::Zip).to_command(Sandbox::Host);
+        let change =
+            change_command(&DesktopId::openxplorer(), MimeType::Zip.as_str()).to_command(Sandbox::Host);
 
         assert_eq!(
             argv(&change),

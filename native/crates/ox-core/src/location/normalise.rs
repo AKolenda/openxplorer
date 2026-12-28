@@ -654,12 +654,16 @@ fn normalise_device_location(address: &str, scheme: &str) -> Result<String, Loca
     Ok(format!("{scheme}://{}{}", device.authority, quote_path(&path)))
 }
 
-/// Rejects over-long identifiers, credentials, escapes, whitespace,
-/// controls and brackets other than one enclosing pair.
+/// Rejects over-long identifiers, credentials, whitespace, controls,
+/// brackets other than one enclosing pair, and escapes other than those
+/// `GVfs` writes for the punctuation in a device's serial number, such as
+/// `%3A` for the colons of a phone that has none and is named after its USB
+/// port.
 fn check_device_authority(authority: &str) -> Result<(), LocationError> {
     let is_too_long = authority.chars().count() > MAX_DEVICE_AUTHORITY_CHARS;
     // `@` would carry credentials (SAFE-010).
-    let has_forbidden_character = authority.contains(['@', '%'])
+    let has_forbidden_character = authority.contains('@')
+        || !has_only_serial_escapes(authority)
         || contains_python_space(authority)
         || has_control_character(authority);
     let has_stray_bracket = authority.contains(['[', ']']) && !is_one_bracketed_identifier(authority);
@@ -669,6 +673,16 @@ fn check_device_authority(authority: &str) -> Result<(), LocationError> {
         )));
     }
     Ok(())
+}
+
+/// Whether every `%` of `authority` starts an escape for punctuation that a
+/// serial number may hold and an address has no use for (`udev` allows
+/// `#+-.:=@_` there).
+fn has_only_serial_escapes(authority: &str) -> bool {
+    authority.split('%').skip(1).all(|after| {
+        let escape = after.get(..2).map(str::to_ascii_uppercase);
+        matches!(escape.as_deref(), Some("23" | "2B" | "3A" | "3D"))
+    })
 }
 
 /// `[usb:001,002]`: one `[` at the start, one `]` at the end, none inside.

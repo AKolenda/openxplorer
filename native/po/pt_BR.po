@@ -11908,6 +11908,10 @@ msgid "Use {location} without a server name."
 msgstr "Use {location} sem um nome de servidor."
 
 #: crates/ox-core/src/network/error.rs
+msgid "Another program is copying files to or from this phone. Wait until it has finished, and then try again."
+msgstr "Outro programa está copiando arquivos para este telefone ou a partir dele. Aguarde até que ele termine e tente novamente."
+
+#: crates/ox-core/src/network/error.rs
 msgid "Disconnected, but saved credentials could not be removed. {advice}"
 msgstr "Desconectado, mas não foi possível remover as credenciais salvas. {advice}"
 
@@ -11938,6 +11942,14 @@ msgstr "Já há uma saída em andamento para este servidor."
 #: crates/ox-core/src/network/error.rs
 msgid "Sign-out is in progress. Reconnect after it finishes."
 msgstr "A saída está em andamento. Reconecte-se depois que ela terminar."
+
+#: crates/ox-core/src/network/error.rs
+msgid "The phone could not be opened. Unlock it, choose file transfer in its USB settings, close other programs that use it, and then try again."
+msgstr "Não foi possível abrir o telefone. Desbloqueie-o, escolha a transferência de arquivos nas configurações de USB dele, feche outros programas que o usam e tente novamente."
+
+#: crates/ox-core/src/network/error.rs
+msgid "The phone was not found. Check that it is connected and unlocked, and that phone support for GVfs is installed (the package gvfs-mtp or gvfs-backends)."
+msgstr "O telefone não foi encontrado. Verifique se ele está conectado e desbloqueado e se o suporte a telefones do GVfs está instalado (o pacote gvfs-mtp ou gvfs-backends)."
 
 #: crates/ox-core/src/network/error.rs
 msgid "The system cannot disconnect one of this server’s mounts. Close other applications using it and try again."

@@ -12306,6 +12306,10 @@ msgstr "Adresteki yüzde kodlamalı metin geçerli UTF-8 olmalıdır."
 msgid "Use {location} without a server name."
 msgstr "{location} adresini sunucu adı olmadan kullanın."
 
+#: crates/ox-core/src/network/error.rs
+msgid "Another program is copying files to or from this phone. Wait until it has finished, and then try again."
+msgstr "Başka bir program bu telefona veya telefondan dosya kopyalıyor. Bitmesini bekleyin ve yeniden deneyin."
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/network/error.rs
 msgid "Disconnected, but saved credentials could not be removed. {advice}"
@@ -12338,6 +12342,14 @@ msgstr "Bu sunucu için oturum kapatma işlemi zaten sürüyor."
 #: crates/ox-core/src/network/error.rs
 msgid "Sign-out is in progress. Reconnect after it finishes."
 msgstr "Oturum kapatma sürüyor. Bittikten sonra yeniden bağlanın."
+
+#: crates/ox-core/src/network/error.rs
+msgid "The phone could not be opened. Unlock it, choose file transfer in its USB settings, close other programs that use it, and then try again."
+msgstr "Telefon açılamadı. Kilidini açın, USB ayarlarında dosya aktarımını seçin, telefonu kullanan diğer programları kapatın ve yeniden deneyin."
+
+#: crates/ox-core/src/network/error.rs
+msgid "The phone was not found. Check that it is connected and unlocked, and that phone support for GVfs is installed (the package gvfs-mtp or gvfs-backends)."
+msgstr "Telefon bulunamadı. Bağlı ve kilidinin açık olduğunu ve GVfs telefon desteğinin (gvfs-mtp veya gvfs-backends paketi) yüklü olduğunu denetleyin."
 
 #: crates/ox-core/src/network/error.rs
 msgid "The system cannot disconnect one of this server’s mounts. Close other applications using it and try again."
