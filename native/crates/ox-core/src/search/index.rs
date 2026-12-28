@@ -291,6 +291,22 @@ impl SearchIndex {
         Ok(())
     }
 
+    /// Writes to the database without changing anything in it, to find out
+    /// whether it can be written now: not while another process holds the
+    /// write lock past the busy timeout, on a full disk or when read-only.
+    ///
+    /// # Errors
+    ///
+    /// As [`SearchIndex::open`].
+    pub(super) fn confirm_writable(&self) -> Result<(), SearchError> {
+        let connection = self.connect()?;
+        connection.execute(
+            "UPDATE cache_revision SET revision=revision WHERE singleton=1",
+            (),
+        )?;
+        Ok(())
+    }
+
     /// Opens a connection, or takes one this process left open, after
     /// checking the directory and database files.
     ///

@@ -11,6 +11,7 @@ use std::io;
 use std::path::PathBuf;
 
 use gio::prelude::*;
+use rusqlite::ErrorCode;
 
 use crate::entry::EntryError;
 use crate::location::LocationError;
@@ -110,6 +111,18 @@ impl SearchError {
     /// Whether the operation stopped because it was cancelled.
     pub fn is_cancelled(&self) -> bool {
         matches!(self, Self::Cancelled | Self::Read(EntryError::Cancelled))
+    }
+
+    /// Whether the database could not take a write now, but may later: the
+    /// disk is full, or another process holds the write lock.
+    pub(crate) fn is_temporary_write_failure(&self) -> bool {
+        let Self::Database(error) = self else {
+            return false;
+        };
+        matches!(
+            error.sqlite_error_code(),
+            Some(ErrorCode::DiskFull | ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+        )
     }
 
     /// Whether a folder read found no folder at its location: the item was
