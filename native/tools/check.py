@@ -45,13 +45,14 @@ NATIVE = Path(__file__).resolve().parents[1]
 REQUIRED_TOOLS = ('cargo', 'git', 'python3', 'dbus-run-session', 'xvfb-run', 'Xvfb', 'xauth',
                   'mkfifo')
 
-# The slowest run, with the longest GTK tests, takes about four minutes on a
+# The slowest run, with the longest GTK tests, takes about two minutes on a
 # hosted runner.
 DEFAULT_TEST_TIMEOUT = 900.0
-# How many test runs share the machine unless --jobs says otherwise. GTK tests
-# mostly wait for frames and timers, so more would fit, but the ones that drag
-# with a real pointer or watch an animation need a processor at once.
-DEFAULT_JOBS = min(8, os.cpu_count() or 1)
+# How many test runs share the machine unless --jobs says otherwise: three for
+# every two processors. GTK tests mostly wait for frames and timers, but the
+# ones that drag with a real pointer or watch an animation need a processor at
+# once, so there are not more.
+DEFAULT_JOBS = min(8, (os.cpu_count() or 1) * 3 // 2)
 # The ox-app test executable holds over 3,000 GTK tests, which take half an
 # hour one after another, so an executable's tests are split into runs of this
 # many. A new process, display and session bus take about a second.
