@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use gio::prelude::*;
 
+use super::changes::{ChangedItem, ChangedItems};
 use super::crawl::{run_scan, ScanJob};
 use super::error::SearchError;
 use super::index::SearchIndex;
@@ -190,17 +191,16 @@ impl IndexService {
             state.watch.take()
         };
         if let Some(watch) = watch {
-            // Stopping the watch joins its reader thread, which looks at
-            // its stop flag only every 200 ms, so the worker does it after
-            // the cancelled jobs. Should the worker have ended, the job is
-            // dropped here and the watch stops on this thread.
+            // Stopping the watch joins its reader thread, so the worker does
+            // it after the cancelled jobs. Should the worker have ended, the
+            // job is dropped here and the watch stops on this thread.
             self.queue(Job::StopWatch(watch));
         }
     }
 
     /// Closes the service and waits for the worker thread to end, which
     /// happens as soon as the queued jobs notice their cancellation and the
-    /// inotify watch has stopped (up to 200 ms).
+    /// inotify watch has stopped.
     pub fn shut_down(mut self) {
         let worker = self.worker.take();
         // Dropping closes the service and the job queue.
@@ -275,10 +275,11 @@ impl IndexService {
         Ok(self.queue(Job::Scan(ScanJob { root, cancellable })))
     }
 
-    /// Queues a live update of `folder` below `root` (`update` in Python)
+    /// Queues a live update of `folder` below `root`, in which `items`
+    /// changed (`update` in Python),
     /// and returns whether it was queued: not when one is queued already,
     /// the root is being scanned or the service closed.
-    pub(super) fn start_update(&self, root: &IndexRoot, folder: &str) -> bool {
+    pub(super) fn start_update(&self, root: &IndexRoot, folder: &str, items: ChangedItems) -> bool {
         let key = FolderKey {
             root: root.uri.clone(),
             folder: folder.to_owned(),
@@ -295,14 +296,15 @@ impl IndexService {
         let job = UpdateJob {
             root: root.clone(),
             folder: folder.to_owned(),
+            items,
             cancellable,
         };
         self.queue(Job::Update(job))
     }
 
-    /// Records that `folder` below `root` changed at `changed_at`
-    /// (`changed` in Python). The owner re-reads it on a later tick;
-    /// another process passes it on to the owner. Changes are ignored while
+    /// Records that `item` in `folder` below `root` changed at `changed_at`
+    /// (`changed` in Python). The owner reads it on a later tick; another
+    /// process passes the folder on to the owner. Changes are ignored while
     /// Auto-index is paused.
     ///
     /// # Errors
@@ -312,6 +314,7 @@ impl IndexService {
         &self,
         root: &str,
         folder: &str,
+        item: ChangedItem,
         changed_at: Instant,
     ) -> Result<(), SearchError> {
         let mut state = self.shared.state();
@@ -327,7 +330,7 @@ impl IndexService {
             };
             return self.shared.index.enqueue(&request);
         }
-        state.record_dirty_folder(root, folder, changed_at);
+        state.record_dirty_folder(root, folder, item, changed_at);
         Ok(())
     }
 

@@ -6,6 +6,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 
@@ -65,6 +66,15 @@ const DEPENDENCY_FOLDERS: [(&str, Marker); 9] = [
     ("bower_components", Marker::Beside(&["bower.json"])),
     ("vendor", Marker::Beside(&["composer.json", "go.mod", "Gemfile"])),
 ];
+
+/// Whether the file `name` is one that shows what a folder beside it, or
+/// the folder it is in, really is (see [`Marker`]).
+pub(super) fn is_marker_file(name: &OsStr) -> bool {
+    DEPENDENCY_FOLDERS.iter().any(|(_, marker)| match marker {
+        Marker::Name => false,
+        Marker::Beside(files) | Marker::Inside(files) => files.iter().any(|file| name == *file),
+    })
+}
 
 /// Filesystem types that are checked on a timer instead of watched.
 const NETWORK_FILESYSTEMS: [&str; 7] = [

@@ -6,13 +6,14 @@
 //! begun, as `IndexTests.setUp` does. `test_command_queue_deduplicates` is
 //! ported next to the request queue, in `requests.rs`.
 
+use std::collections::HashSet;
 use std::fs::{self, DirBuilder, Permissions};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 
 use super::fixtures::{found_names, listed_file, listed_folder, root_state, search, ScannedShare, SHARE};
 use super::index::SearchIndex;
 use super::root::{Caching, HiddenItems, RootStatus};
-use super::scan::ScanOutcome;
+use super::scan::{FolderListing, FolderWrite, ScanOutcome};
 use crate::test_support::permission_bits;
 
 /// Ported from `v2.0.0:desktop/tests/test_v05.py::IndexTests::test_cached_regular_not_directory`
@@ -376,17 +377,20 @@ fn a_stale_live_listing_cannot_write_after_the_root_changes() {
         }
         let expected = share.index.status().unwrap();
 
-        let added = share
+        let items = [listed_file(SHARE, "stale.pdf")];
+        let listing = FolderListing {
+            folder: SHARE,
+            modified: None,
+            items: &items,
+            replaced: &HashSet::new(),
+            must_be_cached: true,
+        };
+        let write = share
             .index
-            .replace_folder_contents(
-                &before,
-                SHARE,
-                &[listed_file(SHARE, "stale.pdf")],
-                &gio::Cancellable::new(),
-            )
+            .replace_folder_contents(&before, &listing, &gio::Cancellable::new())
             .unwrap();
 
-        assert!(added.is_empty(), "{change}");
+        assert_eq!(write, FolderWrite::Discarded, "{change}");
         assert!(share.found_names("stale").is_empty(), "{change}");
         assert_eq!(share.index.status().unwrap(), expected, "{change}");
     }

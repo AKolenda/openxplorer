@@ -51,6 +51,7 @@
 //! | `policy` | What may be indexed, and network roots | `index_service.py` |
 //! | `mounts` | The kernel's mount table | `mount_support.py` |
 //! | `watch` | inotify watches | `local_watch.py` |
+//! | `changes` | What changed in a watched folder since it was read | new |
 //! | `tree_watch` | Watching a whole folder tree, for Gallery (HOME-021) | new |
 //! | `reader` | Reading one folder through GIO | `gio_backend.py` |
 //! | `pins` | Indexing pinned folders (SRCH-040) | new |
@@ -59,6 +60,7 @@
 //! | `text` | Folding, display paths and URI containment | `search_index.py` |
 //! | `error` | The error of every operation | both |
 
+mod changes;
 mod commands;
 mod contents;
 mod crawl;

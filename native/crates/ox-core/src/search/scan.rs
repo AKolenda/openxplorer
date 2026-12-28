@@ -10,7 +10,7 @@
 //! failed scan keeps the earlier results.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rusqlite::types::{ToSql, ValueRef};
 use rusqlite::{OptionalExtension, Statement, Transaction};
@@ -122,6 +122,36 @@ impl From<Entry> for ListedItem {
             type_label: entry.type_label,
         }
     }
+}
+
+/// The complete listing of a changed folder.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FolderListing<'a> {
+    pub(crate) folder: &'a str,
+    /// When the folder itself was last modified, in seconds since the epoch;
+    /// `None` when it is not known.
+    pub(crate) modified: Option<u64>,
+    pub(crate) items: &'a [ListedItem],
+    /// The subfolders deleted or moved since the folder was last listed: one
+    /// of its name among `items` is a new folder.
+    pub(crate) replaced: &'a HashSet<String>,
+    /// Whether to store the listing only when the cache holds the folder
+    /// itself. Once a root is scanned, one it does not hold is left out, as
+    /// a hidden folder is.
+    pub(crate) must_be_cached: bool,
+}
+
+/// What became of the listing of a changed folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum FolderWrite {
+    /// It is cached; these folders are new and have to be read next.
+    Stored { new_folders: Vec<String> },
+    /// The root was cleared, reconfigured or rescanned meanwhile, so the
+    /// listing does not belong to what is cached now.
+    Discarded,
+    /// The cache does not hold the folder itself: reading its parent tells
+    /// whether it should.
+    NotCached,
 }
 
 /// How a scan ended.
@@ -408,14 +438,14 @@ impl SearchIndex {
         Ok(())
     }
 
-    /// Makes the cached children of `folder` exactly `items` and returns the
-    /// folders among them that were not cached as folders before, for the
-    /// caller to read next (`replace_directory` in Python).
+    /// Makes the cached children of a folder exactly those of `listing` and
+    /// returns the folders among them that were not cached as folders before,
+    /// for the caller to read next (`replace_directory` in Python).
     ///
     /// Safety rule "never prune after a failed read": the caller passes
     /// only a complete listing. A deleted or renamed folder, or one that
     /// became a file, loses its cached descendants; the files themselves
-    /// are never touched. Items outside `root` or not directly in `folder`
+    /// are never touched. Items outside `root` or not directly in the folder
     /// are ignored. A listing whose root was cleared, reconfigured or
     /// rescanned while it was read is discarded inside the transaction.
     ///
@@ -426,58 +456,23 @@ impl SearchIndex {
     pub(crate) fn replace_folder_contents(
         &self,
         root: &IndexRoot,
-        folder: &str,
-        items: &[ListedItem],
+        listing: &FolderListing<'_>,
         cancellable: &gio::Cancellable,
-    ) -> Result<Vec<String>, SearchError> {
-        let Some(generation) = &root.generation else {
-            return Ok(Vec::new());
-        };
+    ) -> Result<FolderWrite, SearchError> {
+        let FolderListing { folder, items, .. } = *listing;
         let children = children_of(&root.uri, folder, items)?;
         let mut connection = self.connect()?;
         let transaction = begin_immediate(&mut connection)?;
         check_cancelled(cancellable)?;
-        // A clear, reconfiguration or new scan may have happened during the
-        // listing, or while this writer waited for SQLite. Check the state
-        // the listing belongs to under the same lock as its replacement.
-        let is_current: bool = transaction.query_row(
-            "SELECT EXISTS(SELECT 1 FROM roots
-             WHERE uri=?1 AND enabled=1 AND generation=?2 AND include_hidden=?3)",
-            (
-                &root.uri,
-                generation.as_str(),
-                root.hidden_items == HiddenItems::Include,
-            ),
-            |row| row.get(0),
-        )?;
-        if !is_current {
-            return Ok(Vec::new());
+        if let Some(refused) = refused_write(&transaction, root, folder, listing.must_be_cached)? {
+            return Ok(refused);
         }
-        let root = root.uri.as_str();
-        let cached = cached_children(&transaction, root, folder)?;
-        let gone = cached.iter().filter(|(uri, was_folder)| {
-            let still_a_folder = children.get(*uri).is_some_and(|item| item.is_dir);
-            !children.contains_key(*uri) || (**was_folder && !still_a_folder)
-        });
-        delete_subtrees(&transaction, root, gone.map(|(uri, _)| uri.as_str()))?;
-        let entries: Vec<StoredEntry<'_>> = children
-            .iter()
-            .map(|(uri, item)| StoredEntry::new(uri.clone(), folder.to_owned(), item))
-            .collect();
-        let mut folder_text = FolderText::default();
-        let mut changed = Vec::new();
-        let mut statement = transaction.prepare(CACHED_ENTRY)?;
-        for entry in &entries {
-            let columns = entry.columns(&mut folder_text);
-            // An unchanged item is not written again, as in a scan.
-            let may_be_unchanged = cached.contains_key(&entry.uri);
-            if !may_be_unchanged || columns.unchanged_row(&mut statement, root)?.is_none() {
-                changed.push(columns);
-            }
-        }
-        drop(statement);
-        upsert_rows(&transaction, root, generation, &changed)?;
-        transaction.execute("UPDATE roots SET last_event=?1 WHERE uri=?2", (unix_now(), root))?;
+        let mut cached = cached_children(&transaction, &root.uri, folder)?;
+        let replaced = listing.replaced.iter();
+        let replaced = replaced.filter(|uri| cached.remove(*uri).is_some());
+        delete_subtrees(&transaction, &root.uri, replaced.map(String::as_str))?;
+        store_children(&transaction, root, folder, &children, &cached)?;
+        store_modified(&transaction, &root.uri, folder, listing.modified)?;
         check_cancelled(cancellable)?;
         transaction.commit()?;
         let new_folders = children
@@ -485,7 +480,49 @@ impl SearchIndex {
             .filter(|(uri, item)| item.is_dir && cached.get(uri) != Some(&true))
             .map(|(uri, _)| uri)
             .collect();
-        Ok(new_folders)
+        Ok(FolderWrite::Stored { new_folders })
+    }
+
+    /// [`SearchIndex::replace_folder_contents`] for the files at `changed`
+    /// only: `items` are those of them that are there now. The rest of
+    /// `folder` stays as it is cached, except that it was last `modified`
+    /// then, as in [`FolderListing::modified`].
+    ///
+    /// # Errors
+    ///
+    /// As [`SearchIndex::replace_folder_contents`].
+    pub(crate) fn replace_files(
+        &self,
+        root: &IndexRoot,
+        folder: &str,
+        modified: Option<u64>,
+        changed: &[String],
+        items: &[ListedItem],
+        cancellable: &gio::Cancellable,
+    ) -> Result<FolderWrite, SearchError> {
+        let children = children_of(&root.uri, folder, items)?;
+        let mut connection = self.connect()?;
+        let transaction = begin_immediate(&mut connection)?;
+        check_cancelled(cancellable)?;
+        if let Some(refused) = refused_write(&transaction, root, folder, true)? {
+            return Ok(refused);
+        }
+        let mut cached = HashMap::new();
+        let mut find = transaction.prepare("SELECT is_dir FROM entries WHERE root=?1 AND uri=?2")?;
+        for uri in changed {
+            let found = find.query_row((&root.uri, uri), |row| row.get(0));
+            if let Some(is_dir) = found.optional()? {
+                cached.insert(uri.clone(), is_dir);
+            }
+        }
+        drop(find);
+        store_children(&transaction, root, folder, &children, &cached)?;
+        store_modified(&transaction, &root.uri, folder, modified)?;
+        check_cancelled(cancellable)?;
+        transaction.commit()?;
+        Ok(FolderWrite::Stored {
+            new_folders: Vec::new(),
+        })
     }
 
     /// Up to `limit` cached folders of `root` whose URIs sort after `after`,
@@ -507,6 +544,101 @@ impl SearchIndex {
         let folders = statement.query_map((root, after, limit), |row| row.get(0))?;
         Ok(folders.collect::<rusqlite::Result<_>>()?)
     }
+}
+
+/// Why nothing may be stored of `folder`, or `None` when it may. See
+/// [`FolderListing::must_be_cached`].
+///
+/// A clear, reconfiguration or new scan may have happened during the
+/// listing, or while this writer waited for `SQLite`, so this checks the state
+/// the listing belongs to under the same lock as its replacement.
+fn refused_write(
+    transaction: &Transaction<'_>,
+    root: &IndexRoot,
+    folder: &str,
+    must_be_cached: bool,
+) -> rusqlite::Result<Option<FolderWrite>> {
+    let is_current: bool = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM roots
+         WHERE uri=?1 AND enabled=1 AND generation=?2 AND include_hidden=?3)",
+        (
+            &root.uri,
+            root.generation.as_ref().map(ScanGeneration::as_str),
+            root.hidden_items == HiddenItems::Include,
+        ),
+        |row| row.get(0),
+    )?;
+    if !is_current {
+        return Ok(Some(FolderWrite::Discarded));
+    }
+    if !must_be_cached {
+        return Ok(None);
+    }
+    let is_cached: bool = transaction.query_row(
+        "SELECT ?1=?2 OR EXISTS(SELECT 1 FROM entries WHERE root=?1 AND uri=?2 AND is_dir=1)",
+        (&root.uri, folder),
+        |row| row.get(0),
+    )?;
+    Ok((!is_cached).then_some(FolderWrite::NotCached))
+}
+
+/// Replaces the rows `cached`, by URI and with whether each was a folder, by
+/// `children` of `folder`. A child stored as it is already is left alone.
+fn store_children(
+    transaction: &Transaction<'_>,
+    root: &IndexRoot,
+    folder: &str,
+    children: &BTreeMap<String, &ListedItem>,
+    cached: &HashMap<String, bool>,
+) -> rusqlite::Result<()> {
+    let Some(generation) = &root.generation else {
+        return Ok(());
+    };
+    let root = root.uri.as_str();
+    let gone = cached.iter().filter(|(uri, was_folder)| {
+        let still_a_folder = children.get(*uri).is_some_and(|item| item.is_dir);
+        !children.contains_key(*uri) || (**was_folder && !still_a_folder)
+    });
+    delete_subtrees(transaction, root, gone.map(|(uri, _)| uri.as_str()))?;
+    let entries: Vec<StoredEntry<'_>> = children
+        .iter()
+        .map(|(uri, item)| StoredEntry::new(uri.clone(), folder.to_owned(), item))
+        .collect();
+    let mut folder_text = FolderText::default();
+    let mut changed = Vec::new();
+    let mut statement = transaction.prepare(CACHED_ENTRY)?;
+    for entry in &entries {
+        let columns = entry.columns(&mut folder_text);
+        // An unchanged item is not written again, as in a scan.
+        let may_be_unchanged = cached.contains_key(&entry.uri);
+        if !may_be_unchanged || columns.unchanged_row(&mut statement, root)?.is_none() {
+            changed.push(columns);
+        }
+    }
+    drop(statement);
+    upsert_rows(transaction, root, generation, &changed)?;
+    transaction.execute("UPDATE roots SET last_event=?1 WHERE uri=?2", (unix_now(), root))?;
+    Ok(())
+}
+
+/// Stores when the cached `folder` itself was last modified. That changes
+/// with what is in it, and no event says so where the folder is listed.
+fn store_modified(
+    transaction: &Transaction<'_>,
+    root: &str,
+    folder: &str,
+    modified: Option<u64>,
+) -> rusqlite::Result<()> {
+    let Some(modified) = modified else {
+        return Ok(());
+    };
+    #[expect(clippy::cast_precision_loss, reason = "seconds since 1970 fit an f64 exactly")]
+    let modified = modified as f64;
+    transaction.execute(
+        "UPDATE entries SET modified=?1 WHERE root=?2 AND uri=?3 AND is_dir=1 AND modified<>?1",
+        (modified, root, folder),
+    )?;
+    Ok(())
 }
 
 /// The rows for the indexable items strictly below `root`.

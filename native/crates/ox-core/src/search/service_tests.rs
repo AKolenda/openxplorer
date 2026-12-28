@@ -7,6 +7,7 @@
 use std::fs;
 use std::time::Instant;
 
+use super::changes::ChangedItem;
 use super::fixtures::{found_names, LocalRoot};
 use super::limits::ServiceLimits;
 use super::root::{RootStatus, UpdateMode};
@@ -187,12 +188,12 @@ fn too_many_changed_folders_force_a_full_rescan() {
     let mut state = service.shared.state();
     for number in 0..=8192 {
         let folder = format!("{}/{number}", local.root);
-        state.record_dirty_folder(&local.root, &folder, Instant::now());
+        state.record_dirty_folder(&local.root, &folder, ChangedItem::Unknown, Instant::now());
     }
     assert!(state.forced_rescans.is_empty());
 
     let last = format!("{}/last", local.root);
-    state.record_dirty_folder(&local.root, &last, Instant::now());
+    state.record_dirty_folder(&local.root, &last, ChangedItem::Unknown, Instant::now());
 
     assert!(state.forced_rescans.contains(&local.root));
     assert_eq!(state.dirty.len(), 1);

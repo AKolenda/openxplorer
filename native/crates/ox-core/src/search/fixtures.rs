@@ -13,6 +13,7 @@
 //! [`ServiceLimits`] and the service state, which integration tests cannot
 //! reach, and a unit test cannot include a module of `tests/`.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 use std::thread;
@@ -25,7 +26,7 @@ use super::limits::ServiceLimits;
 use super::query::{SearchHit, SearchQuery};
 use super::reader::GioFolderReader;
 use super::root::{Caching, HiddenItems, IndexRoot};
-use super::scan::{ListedItem, RunningScan, ScanOutcome};
+use super::scan::{FolderListing, FolderWrite, ListedItem, RunningScan, ScanOutcome};
 use super::service::{IndexService, IndexSettings};
 use crate::entry::EntryKind;
 use crate::location::file_uri;
@@ -142,10 +143,20 @@ impl ScannedShare {
     /// the new folders among them (`replace_directory` in Python).
     pub(super) fn replace(&self, folder: &str, items: &[ListedItem]) -> Vec<String> {
         let root = root_state(&self.index, SHARE);
-        let new_folders = self
+        let listing = FolderListing {
+            folder,
+            modified: None,
+            items,
+            replaced: &HashSet::new(),
+            must_be_cached: true,
+        };
+        let write = self
             .index
-            .replace_folder_contents(&root, folder, items, &gio::Cancellable::new());
-        new_folders.expect("the folder's children are replaced")
+            .replace_folder_contents(&root, &listing, &gio::Cancellable::new());
+        match write.expect("the folder's children are replaced") {
+            FolderWrite::Stored { new_folders } => new_folders,
+            refused => panic!("{folder} is not stored: {refused:?}"),
+        }
     }
 
     /// The names a search of every cached folder for `text` finds.

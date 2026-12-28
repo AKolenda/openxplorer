@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use gio::prelude::*;
 
+use super::changes::{ChangedItem, ChangedItems};
 use super::error::SearchError;
 use super::index::SearchIndex;
 use super::limits::ServiceLimits;
@@ -21,7 +22,7 @@ use super::reader::FolderReader;
 use super::root::{Monitoring, UpdateMode};
 use super::service::{AutoIndex, IndexSettings};
 use super::text::host_of;
-use super::watch::{LocalWatch, WatchError};
+use super::watch::{LocalWatch, WatchError, Watching};
 
 /// Called after anything the Search settings or results show changed
 /// (the `cacheChanged` event of the Python app).
@@ -35,6 +36,15 @@ const MAX_DIRTY_FOLDERS: usize = 8192;
 pub(super) struct FolderKey {
     pub(super) root: String,
     pub(super) folder: String,
+}
+
+/// A folder that changed and waits for its live update.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct DirtyFolder {
+    /// When it last changed.
+    pub(super) changed_at: Instant,
+    /// Everything that changed in it.
+    pub(super) items: ChangedItems,
 }
 
 /// Where the timed checks of one root continue.
@@ -66,8 +76,15 @@ pub(super) struct ServiceState {
     pub(super) scans: HashMap<String, gio::Cancellable>,
     /// Running or queued live updates.
     pub(super) updates: HashMap<FolderKey, gio::Cancellable>,
-    /// Folders that changed, with when they last changed.
-    pub(super) dirty: HashMap<FolderKey, Instant>,
+    /// Folders that changed since their last update was queued.
+    pub(super) dirty: HashMap<FolderKey, DirtyFolder>,
+    /// Folders a live update began to read and did not store, because it
+    /// failed or was stopped: what changed in them is unknown, so their next
+    /// update reads them whole.
+    unread: HashSet<FolderKey>,
+    /// The subfolders deleted or moved since each folder was last read as a
+    /// whole. One that is there again has other contents than are cached.
+    replaced_folders: HashMap<FolderKey, HashSet<String>>,
     /// Roots that need a full rescan, after an overflow.
     pub(super) forced_rescans: HashSet<String>,
     /// SMB hosts the user is signing out of.
@@ -93,6 +110,8 @@ impl ServiceState {
             scans: HashMap::new(),
             updates: HashMap::new(),
             dirty: HashMap::new(),
+            unread: HashSet::new(),
+            replaced_folders: HashMap::new(),
             forced_rescans: HashSet::new(),
             paused_hosts: HashSet::new(),
             failed_watches: HashMap::new(),
@@ -141,11 +160,17 @@ impl ServiceState {
         }
     }
 
-    /// Records that `folder` below `root` changed at `changed_at`.
+    /// Records that `item` in `folder` below `root` changed at `changed_at`.
     ///
     /// Beyond [`MAX_DIRTY_FOLDERS`] waiting folders, a full rescan of the
     /// root replaces its live updates (SRCH-029).
-    pub(super) fn record_dirty_folder(&mut self, root: &str, folder: &str, changed_at: Instant) {
+    pub(super) fn record_dirty_folder(
+        &mut self,
+        root: &str,
+        folder: &str,
+        item: ChangedItem,
+        changed_at: Instant,
+    ) {
         if self.dirty.len() > MAX_DIRTY_FOLDERS {
             self.forced_rescans.insert(root.to_owned());
             self.dirty.retain(|key, _| key.root != root);
@@ -154,7 +179,16 @@ impl ServiceState {
             root: root.to_owned(),
             folder: folder.to_owned(),
         };
-        self.dirty.insert(key, changed_at);
+        if let ChangedItem::FolderReplaced(subfolder) = &item {
+            let replaced = self.replaced_folders.entry(key.clone()).or_default();
+            replaced.insert(subfolder.clone());
+        }
+        let dirty = self.dirty.entry(key).or_insert_with(|| DirtyFolder {
+            changed_at,
+            items: ChangedItems::none(),
+        });
+        dirty.changed_at = changed_at;
+        dirty.items.add(item);
     }
 
     /// Gives up ownership once the service closed and no job runs
@@ -246,10 +280,11 @@ impl Shared {
         }
     }
 
-    /// Watches `folder` of a local root and returns why it could not be
-    /// watched, without recording it, for a caller that first finds out
-    /// whether the folder still exists. Network roots are never
-    /// push-watched, and nothing is watched while Auto-index is paused.
+    /// Watches `folder` of a local root and returns whether it was watched
+    /// already, or why it could not be watched, without recording it, for a
+    /// caller that first finds out whether the folder still exists. Network
+    /// roots are never push-watched, and nothing is watched while Auto-index
+    /// is paused.
     ///
     /// # Errors
     ///
@@ -260,10 +295,10 @@ impl Shared {
         root: &str,
         folder: &str,
         storage: RootStorage,
-    ) -> Result<(), WatchError> {
+    ) -> Result<Watching, WatchError> {
         let state = self.state();
         if state.settings.auto_index == AutoIndex::Paused || storage == RootStorage::Network {
-            return Ok(());
+            return Ok(Watching::New);
         }
         match &state.watch {
             Some(watch) => watch.add(root, folder),
@@ -292,6 +327,33 @@ impl Shared {
     pub(super) fn forget_watches_below(&self, root: &str, folder: &str) {
         if let Some(watch) = &self.state().watch {
             watch.remove_subtree(root, folder);
+        }
+    }
+
+    /// Notes that a live update is about to read `key`, and returns whether
+    /// an earlier one left it unread.
+    pub(super) fn begin_folder(&self, key: FolderKey) -> bool {
+        !self.state().unread.insert(key)
+    }
+
+    /// Notes that the cache holds what `key` holds, or nothing of it.
+    pub(super) fn finish_folder(&self, key: &FolderKey) {
+        self.state().unread.remove(key);
+    }
+
+    /// Takes the subfolders of `key` that were deleted or moved since it was
+    /// last read. Called before it is read, so that those of a later change
+    /// wait for the next update.
+    pub(super) fn take_replaced_folders(&self, key: &FolderKey) -> HashSet<String> {
+        self.state().replaced_folders.remove(key).unwrap_or_default()
+    }
+
+    /// Puts back what [`Shared::take_replaced_folders`] took, after an update
+    /// that stored nothing.
+    pub(super) fn return_replaced_folders(&self, key: FolderKey, folders: HashSet<String>) {
+        if !folders.is_empty() {
+            let mut state = self.state();
+            state.replaced_folders.entry(key).or_default().extend(folders);
         }
     }
 
