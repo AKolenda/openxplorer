@@ -195,7 +195,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("neutralSelectionColors", neutral_selection_colors, true, "Neutral selection colors (like Windows)"),
     like_windows!("recentFilesInNavigationPane", recent_files_in_navigation_pane, false, "Show Recent files in the navigation pane"),
     like_windows!("connectExternalShares", connect_external_shares, true, "Connect to shares opened by other apps right away (like Windows)"),
-    like_windows!("modalDialogsOnGnome", modal_dialogs_on_gnome, true, "Keep Open/Save dialogs modal on GNOME (like Windows)"),
+    like_windows!("modalDialogsOnGnome", modal_dialogs_on_gnome, true, "Block the app while its Open/Save dialog is open (like Windows)"),
     like_windows!("openWithSearchField", open_with_search_field, false, "Show a search field in Open with"),
     like_windows!("itemChecksOnCtrl", item_checks_on_ctrl, false, "Show check boxes only while Ctrl is held"),
     like_windows!("showUpdateButton", show_update_button, false, "Show update notices in the window"),
