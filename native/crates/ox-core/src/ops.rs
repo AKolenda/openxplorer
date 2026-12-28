@@ -164,6 +164,7 @@ pub use restore_conflicts::{
     restores_into_one_folder, scan_drag_out_conflicts, scan_restore_conflicts, tell_taken_items,
     RestoreSoFar,
 };
+pub use results::merge_results;
 pub use run_transfer::{run_transfer, TransferOutcome, TransferRequest};
 pub use shortcut_destination::{destination_of, resolve_shortcut, ShortcutDestination};
 pub use shortcuts::{

@@ -21,8 +21,9 @@
 //! again asks "Replace or Skip Files", as Restore there does (OPS-041).
 
 use ox_core::ops::{
-    changed_copies_except, plan_delete, removed_by_undo, reverse_deleting, trashed_items_for_taken_names,
-    JournalDirection, JournalEntry, OperationContext, OpsError, Reversal, TrashedItems, STOPPED_TITLE,
+    changed_copies_except, merge_results, plan_delete, removed_by_undo, reverse_deleting,
+    trashed_items_for_taken_names, JournalDirection, JournalEntry, OperationContext, OpsError, Reversal,
+    TrashedItems, UndoRecord, STOPPED_TITLE,
 };
 use ox_core::transfer::{Cancellation, TransferResult};
 
@@ -55,6 +56,44 @@ struct Reversed {
     /// The user cancelled at the question about a taken name before
     /// anything came back.
     cancelled_at_question: bool,
+}
+
+/// One record that takes back both `first` and `then`, the reversals of
+/// one step of the journal, so its Redo (or Undo) covers every item.
+fn joined(first: Option<UndoRecord>, then: Option<UndoRecord>) -> Option<UndoRecord> {
+    match (first, then) {
+        (None, record) | (record, None) => record,
+        (Some(UndoRecord::Restore { mut restored }), Some(UndoRecord::Restore { restored: more })) => {
+            restored.extend(more);
+            Some(UndoRecord::Restore { restored })
+        }
+        (
+            Some(first),
+            Some(UndoRecord::Replace {
+                operation,
+                mut steps,
+                replaced,
+                replaced_since,
+                overwritten,
+            }),
+        ) => {
+            steps.insert(0, first);
+            Some(UndoRecord::Replace {
+                operation,
+                steps,
+                replaced,
+                replaced_since,
+                overwritten,
+            })
+        }
+        (Some(first), Some(then)) => Some(UndoRecord::Replace {
+            operation: then.operation(),
+            steps: vec![first, then],
+            replaced: Vec::new(),
+            replaced_since: 0,
+            overwritten: Vec::new(),
+        }),
+    }
 }
 
 /// The command that walks the journal in `direction`.
@@ -162,33 +201,40 @@ impl BrowserWindow {
                 cancelled_at_question: false,
             });
         };
-        let mut result = TransferResult::default();
+        let mut earlier = Reversal {
+            result: TransferResult::default(),
+            inverse: None,
+        };
         if let Some(gone) = gone {
-            // Each is asked about: it is no longer in the Recycle Bin.
+            // Each is looked up again, as the Recycle Bin may list an item
+            // late: one there now comes back and Redo takes it too; each
+            // other one is asked about, as no longer in the Recycle Bin.
             let progress = self.progress_reporter(&context.cancel);
-            result = reverse_deleting(&gone, &[], context, progress).await?.result;
+            earlier = reverse_deleting(&gone, &[], context, progress).await?;
         }
-        if result.cancelled || items.is_empty() {
+        if earlier.result.cancelled || items.is_empty() {
+            let select = earlier.result.done.clone();
             return Ok(Reversed {
-                cancelled_at_question: result.cancelled,
-                reversal: Reversal {
-                    result,
-                    inverse: None,
-                },
-                select: Vec::new(),
+                cancelled_at_question: earlier.result.cancelled && select.is_empty(),
+                reversal: earlier,
+                select,
             });
         }
         // Each is restored only while its address still holds the item
         // found, as Undo of a delete onto a free name checks too.
         let uris: Vec<String> = items.iter().map(|item| item.uri.clone()).collect();
         let restored = self.restore_asking(&uris, None, items, context).await?;
+        let mut select = earlier.result.done.clone();
+        select.extend(restored.created);
+        let mut result = earlier.result;
+        merge_results(&mut result, restored.result);
         Ok(Reversed {
-            cancelled_at_question: restored.result.cancelled && restored.created.is_empty(),
+            cancelled_at_question: result.cancelled && select.is_empty(),
             reversal: Reversal {
-                result: restored.result,
-                inverse: restored.undo,
+                result,
+                inverse: joined(earlier.inverse, restored.undo),
             },
-            select: restored.created,
+            select,
         })
     }
 
@@ -315,5 +361,53 @@ mod tests {
         let plural = "msgid \"{count} file was replaced, so Undo can't bring back the old file.\"\n\
                       msgid_plural \"{count} files were replaced, so Undo can't bring back the old files.\"";
         assert!(template.contains(plural), "a plural entry in the template");
+    }
+
+    use ox_core::ops::{Operation, UndoRecord};
+
+    fn restore(uris: &[&str]) -> UndoRecord {
+        UndoRecord::Restore {
+            restored: uris.iter().map(|uri| (*uri).to_owned()).collect(),
+        }
+    }
+
+    /// Redo after an Undo of a delete takes back every item that came
+    /// back: those looked up again as no longer in the Recycle Bin and
+    /// found after all, and those restored past "Replace or Skip Files".
+    ///
+    /// parity: OPS-029, OPS-031
+    #[test]
+    fn redo_takes_back_the_items_of_both_parts_of_the_undo() {
+        let (late, asked) = ("file:///tmp/example/late.txt", "file:///tmp/example/asked.txt");
+        assert_eq!(super::joined(None, None), None);
+        assert_eq!(
+            super::joined(Some(restore(&[late])), None),
+            Some(restore(&[late]))
+        );
+        assert_eq!(
+            super::joined(None, Some(restore(&[asked]))),
+            Some(restore(&[asked]))
+        );
+        assert_eq!(
+            super::joined(Some(restore(&[late])), Some(restore(&[asked]))),
+            Some(restore(&[late, asked]))
+        );
+        let replaced = UndoRecord::Replace {
+            operation: Operation::Restore,
+            steps: vec![restore(&[asked])],
+            replaced: vec!["/tmp/example/asked.txt".into()],
+            replaced_since: 7,
+            overwritten: Vec::new(),
+        };
+        assert_eq!(
+            super::joined(Some(restore(&[late])), Some(replaced)),
+            Some(UndoRecord::Replace {
+                operation: Operation::Restore,
+                steps: vec![restore(&[late]), restore(&[asked])],
+                replaced: vec!["/tmp/example/asked.txt".into()],
+                replaced_since: 7,
+                overwritten: Vec::new(),
+            })
+        );
     }
 }

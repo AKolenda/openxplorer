@@ -229,7 +229,7 @@ pub(crate) fn record_failure(result: &mut TransferResult, name: &str, error: &Op
 }
 
 /// Adds the result of one run to the whole operation's.
-pub(crate) fn merge_results(total: &mut TransferResult, part: TransferResult) {
+pub fn merge_results(total: &mut TransferResult, part: TransferResult) {
     total.done.extend(part.done);
     total.skipped.extend(part.skipped);
     total.name_taken.extend(part.name_taken);

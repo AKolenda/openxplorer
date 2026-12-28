@@ -422,13 +422,11 @@ pub async fn restore_free_items(
                 // The conflicts asked about next are current items too.
                 more_items: index + 1 < free.len() || scan.has_conflicts(),
             };
-            let restore = || {
-                still_found(&so_far.found, &item.uri, &context.cancel)?;
-                match restore_into(&item.uri, &item.destination_folder, &context) {
-                    Ok(restored) => Ok(Some(restored)),
-                    Err(OpsError::Exists(_)) => Ok(None),
-                    Err(error) => Err(error),
-                }
+            let restore = || match restore_into(&item.uri, &item.destination_folder, &so_far.found, &context)
+            {
+                Ok(restored) => Ok(Some(restored)),
+                Err(OpsError::Exists(_)) => Ok(None),
+                Err(error) => Err(error),
             };
             match questions.run(&mut so_far.outcome.result, asked, restore) {
                 Some(None) => so_far.taken.push(item.uri.clone()),
@@ -529,8 +527,7 @@ pub async fn restore_answered_items(
                 };
                 if resolution == Resolution::KeepBoth {
                     let restored = questions.run(&mut so_far.outcome.result, asked, || {
-                        still_found(&so_far.found, &item.uri, &context.cancel)?;
-                        keep_both(item, conflict, &context)
+                        keep_both(item, conflict, &so_far.found, &context)
                     });
                     so_far.add(&item.uri, restored);
                 } else {
@@ -653,7 +650,13 @@ fn original_name(uri: &str) -> String {
 /// name, never overwriting, and returns its new URI; with no folder, as
 /// for an item the plan could not place, back where it came from, which
 /// says why it cannot be.
-fn restore_into(uri: &str, folder: &str, context: &OperationContext) -> Result<String, OpsError> {
+fn restore_into(
+    uri: &str,
+    folder: &str,
+    found: &[TrashedItem],
+    context: &OperationContext,
+) -> Result<String, OpsError> {
+    still_found(found, uri, &context.cancel)?;
     if folder.is_empty() {
         return restore_item(uri, context);
     }
@@ -683,8 +686,10 @@ fn restore_into(uri: &str, folder: &str, context: &OperationContext) -> Result<S
 fn keep_both(
     item: &PlannedItem,
     conflict: &NameConflict,
+    found: &[TrashedItem],
     context: &OperationContext,
 ) -> Result<String, OpsError> {
+    still_found(found, &item.uri, &context.cancel)?;
     let trashed = top_level_item(&item.uri)?;
     let existing = gio::File::for_uri(&conflict.existing_uri);
     let folder = existing.parent().ok_or_else(|| OpsError::failed(String::new()))?;
@@ -745,7 +750,7 @@ fn replace(
     let cancel = &context.cancel;
     if !existing.exists(Some(cancel)) {
         let restored = questions.run(&mut so_far.outcome.result, asked, || {
-            restore_into(&item.uri, &item.destination_folder, context)
+            restore_into(&item.uri, &item.destination_folder, &so_far.found, context)
         });
         so_far.add(&item.uri, restored);
         return;
@@ -768,7 +773,7 @@ fn replace(
         // A failure changed nothing, so it is asked about in the progress
         // window (OPS-047) and Try Again restores it over again.
         let overwritten = questions.run(&mut so_far.outcome.result, asked, || {
-            restore_over(item, &existing, context)
+            restore_over(item, &existing, &so_far.found, context)
         });
         if let Some(restored) = overwritten {
             // An item this restore already put there is overwritten: it
@@ -803,7 +808,7 @@ fn replace(
     };
     let place = || {
         let mut part = TransferOutcome::default();
-        match restore_into(&item.uri, &item.destination_folder, context) {
+        match restore_into(&item.uri, &item.destination_folder, &so_far.found, context) {
             Ok(restored) => {
                 part.result.done.push(item.uri.clone());
                 part.created.push(restored);
@@ -868,8 +873,10 @@ fn replace(
 fn restore_over(
     item: &PlannedItem,
     existing: &GioNode,
+    found: &[TrashedItem],
     context: &OperationContext,
 ) -> Result<String, OpsError> {
+    still_found(found, &item.uri, &context.cancel)?;
     context.cancel.check()?;
     let trashed = top_level_item(&item.uri)?;
     let kept = KeptFile::of(&trashed, context)?;
