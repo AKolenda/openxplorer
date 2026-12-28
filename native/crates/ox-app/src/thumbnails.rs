@@ -1078,7 +1078,7 @@ async fn archived_picture(request: &PreviewRequest, inside: ArchiveLocation) -> 
     }
     let (local_only, fit) = (request.local_only, (request.pixels, request.pixels));
     let decoded = making(request)
-        .blocking_in_turn(&|| request.on_screen.get(), move |cancel| {
+        .blocking_in_turn(&request.on_screen, move |cancel| {
             let decode = || decode_archive_picture(&inside, local_only, fit, cancel);
             // Tried once more in another decoder, as [`by_decoding`] does.
             let decoded = decode().or_else(|refusal| match refusal {
@@ -1172,7 +1172,7 @@ async fn make_thumbnail(
 ) -> Result<Option<Made>, Missing> {
     if let Some(service) = service::service().await {
         if service.supports(&request.uri, &request.content_type) && service.makes(flavor) {
-            let _slot = making(request).take_in_turn(&|| request.on_screen.get()).await;
+            let _slot = making(request).take_in_turn(&request.on_screen).await;
             let made = service.make(&request.uri, &request.content_type, flavor).await;
             if made {
                 return Ok(None);
@@ -1285,7 +1285,7 @@ async fn by_document(
     let target = request.target_uri.clone();
     let made = DOCUMENT_MAKING
         .with(Rc::clone)
-        .blocking_in_turn(&|| request.on_screen.get(), move |cancel| {
+        .blocking_in_turn(&request.on_screen, move |cancel| {
             documents::write_thumbnail(&job, target.as_deref(), cancel)
         })
         .await;
@@ -1319,7 +1319,7 @@ async fn by_decoding(
     };
     let cache_dir = cache_dir.to_path_buf();
     let decoded = making(request)
-        .blocking_in_turn(&|| request.on_screen.get(), move |cancel| {
+        .blocking_in_turn(&request.on_screen, move |cancel| {
             let made = writer::write_thumbnail(&cache_dir, &source, flavor, cancel);
             // A refusal is also what a decoder that died says, as one that
             // used up its processor time over many pictures: the picture
@@ -1358,7 +1358,7 @@ async fn by_thumbnailer(
         shown: request.pixels,
     };
     making(request)
-        .blocking_in_turn(&|| request.on_screen.get(), move |cancel| {
+        .blocking_in_turn(&request.on_screen, move |cancel| {
             // The desktop's entries are files, read in the worker rather
             // than on the thread that asked, and once per run; what the
             // user turned off is read for each request, so a change takes
