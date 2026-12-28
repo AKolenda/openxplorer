@@ -234,14 +234,23 @@ impl BrowserWindow {
             let entries: Vec<ox_core::entry::Entry> =
                 selected.iter().map(|item| item.entry().as_item()).collect();
             let uris = entries.iter().map(|entry| entry.uri.clone()).collect();
+            let listed = self.listed_folder();
             self.after_mounting_each(uris, move |window| {
-                window.show_selection_properties(entries, tab);
+                window.show_selection_properties(entries, listed, tab);
             });
             return;
         }
         if let Some(target) = self.properties_target() {
             self.show_properties(target, tab);
         }
+    }
+
+    /// The folder the active tab lists and how many items it holds, hidden
+    /// ones included; `None` until it is listed.
+    fn listed_folder(&self) -> Option<(String, usize)> {
+        let session = self.imp().session.borrow();
+        let tab = session.active().filter(|tab| tab.listing_state.is_listed())?;
+        Some((tab.uri().to_owned(), tab.store.n_items() as usize))
     }
 
     /// Opens Properties of the location `uri` on `tab`; the location need
@@ -354,8 +363,13 @@ impl BrowserWindow {
     }
 
     /// Opens Properties of several selected items (PROP-002).
-    fn show_selection_properties(&self, entries: Vec<ox_core::entry::Entry>, tab: PropertiesTab) {
-        let window = open_selection_properties(self, entries, &self.properties_context(), tab);
+    fn show_selection_properties(
+        &self,
+        entries: Vec<ox_core::entry::Entry>,
+        listed: Option<(String, usize)>,
+        tab: PropertiesTab,
+    ) {
+        let window = open_selection_properties(self, entries, listed, &self.properties_context(), tab);
         self.present_properties(&window);
     }
 

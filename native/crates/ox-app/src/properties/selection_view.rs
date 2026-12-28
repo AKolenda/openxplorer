@@ -12,8 +12,8 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gtk::glib;
 use gtk::prelude::*;
-use gtk::{gio, glib};
 use ox_core::entry::Entry;
 use ox_core::format;
 use ox_core::location::parent_location;
@@ -22,9 +22,10 @@ use ox_core::transfer::Cancellation;
 
 use super::folder_count::{count_folders, FolderCountRows, Totals};
 use super::item_window::{can_edit_permissions, can_rename, PropertiesContext};
-use super::metadata::{read_properties, ItemProperties};
+use super::metadata::ItemProperties;
 use super::permissions_editor::{permissions_editor, EditedItems};
 use super::selection_attributes::SelectionAttributes;
+use super::selection_read::{read_selection, SelectionFacts};
 use super::window::{divider, page, PropertiesWindow, Rows};
 use super::{PropertiesTab, READING};
 use crate::dialog::{note, quiet_text, PropertyGrid};
@@ -53,10 +54,12 @@ pub(crate) fn selection_title(names: &[String]) -> String {
 
 /// Opens the Properties of `entries`, which are at least two, on General
 /// or Security as `initial` says. It starts measuring the folders and
-/// reading the items' permissions at once.
+/// reading the items' permissions at once. `listed` is the folder the
+/// window lists and how many items are in it, when that is known.
 pub(crate) fn open_selection_properties(
     opener: &BrowserWindow,
     entries: Vec<Entry>,
+    listed: Option<(String, usize)>,
     context: &PropertiesContext,
     initial: PropertiesTab,
 ) -> PropertiesWindow {
@@ -80,7 +83,6 @@ pub(crate) fn open_selection_properties(
     let cancel = Cancellation::new();
     window.track_work(cancel.clone());
     let rows = fill_general(&general, &entries, context);
-    measure(&entries, &rows, &cancel);
     // Read-only and Hidden change the items after Security's change, which
     // acts on their names before Hidden renames them.
     let attributes = SelectionAttributes::new(&window, &entries, Arc::clone(&context.versions));
@@ -96,18 +98,27 @@ pub(crate) fn open_selection_properties(
         .collect();
     let read = ReadItems {
         entries,
+        listed,
+        rows,
+        cancel,
         standard_folders,
         context: context.clone(),
         window: window.downgrade(),
         attributes,
     };
-    read_permissions(&security, read);
+    read_items(&security, read);
     window
 }
 
-/// What the items' permissions are read for.
+/// The items to read, and what they are read for.
 struct ReadItems {
     entries: Vec<Entry>,
+    /// The folder the window lists, and how many items are in it.
+    listed: Option<(String, usize)>,
+    /// The General tab's Size, Size on disk and Contains.
+    rows: FolderCountRows,
+    /// Stops the reading when the window closes.
+    cancel: Cancellation,
     /// Which entries are standard folders, which keep their names.
     standard_folders: Vec<bool>,
     context: PropertiesContext,
@@ -192,208 +203,145 @@ pub(super) fn counts_as_folder(entry: &Entry) -> bool {
     entry.is_dir && !entry.is_symlink
 }
 
-/// Reads the space each selected file takes, then counts the selected
-/// folders one after another, showing the totals as they climb.
-fn measure(entries: &[Entry], rows: &FolderCountRows, cancel: &Cancellation) {
+/// Reads every item once, for its permissions and the space it takes on
+/// disk, then fills the Security tab ([`fill_permissions`]) and counts the
+/// selected folders one after another, showing the totals as they climb.
+fn read_items(panel: &gtk::Box, read: ReadItems) {
+    let ReadItems {
+        entries,
+        listed,
+        rows,
+        cancel,
+        standard_folders,
+        context,
+        window,
+        attributes,
+    } = read;
+    let panel = panel.downgrade();
     let folders: Vec<String> = entries
         .iter()
         .filter(|entry| counts_as_folder(entry))
         .map(|entry| entry.uri.clone())
         .collect();
-    let files: Vec<(String, Option<u64>)> = entries
-        .iter()
-        .filter(|entry| !counts_as_folder(entry))
-        // A link to a folder is measured as the link itself.
-        .map(|entry| {
-            (
-                entry.uri.clone(),
-                (!entry.is_dir).then(|| entry.size.unwrap_or_default()),
-            )
-        })
-        .collect();
-    let rows = rows.clone();
-    let cancel = cancel.clone();
-    glib::spawn_future_local(async move {
-        let mut totals = Totals::zero();
-        for (uri, bytes) in files {
-            let (bytes, allocated) = match bytes {
-                Some(bytes) => (bytes, size_on_disk(&uri, &cancel).await),
-                None => link_sizes(&uri, &cancel).await,
-            };
-            totals.bytes = totals.bytes.saturating_add(bytes);
-            totals.files += 1;
-            totals.on_disk = totals
-                .on_disk
-                .zip(allocated)
-                .map(|(total, allocated)| total.saturating_add(allocated));
-            if cancel.is_cancelled() {
-                return;
-            }
-        }
-        totals.folders = folders.len() as u64;
-        count_folders(folders, totals, &rows, &cancel);
-    });
-}
-
-/// The bytes the file at `uri` takes on disk; for a link, the file it
-/// points to, as the Size row counts it (a listed link has its target's
-/// size). `None` when it cannot be read, its backend does not say, or
-/// `cancel` stops the reading, as closing the dialog does.
-async fn size_on_disk(uri: &str, cancel: &Cancellation) -> Option<u64> {
-    let info = query(uri, gio::FileQueryInfoFlags::NONE, cancel).await?;
-    info.has_attribute("standard::allocated-size")
-        .then(|| info.attribute_uint64("standard::allocated-size"))
-}
-
-/// The size of the link at `uri` itself and the bytes it takes on disk,
-/// for a link to a folder, which is not measured as the folder.
-async fn link_sizes(uri: &str, cancel: &Cancellation) -> (u64, Option<u64>) {
-    let Some(info) = query(uri, gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, cancel).await else {
-        return (0, None);
+    let files = entries.len() - folders.len();
+    // Folders alone are counted at once: no file adds to their totals.
+    let waiting = if files == 0 {
+        count_folders(folders, selected_totals(entries.len(), 0), &rows, &cancel);
+        None
+    } else {
+        Some(folders)
     };
-    let allocated = info
-        .has_attribute("standard::allocated-size")
-        .then(|| info.attribute_uint64("standard::allocated-size"));
-    (u64::try_from(info.size()).unwrap_or_default(), allocated)
-}
-
-/// The size attributes of the item at `uri`, read off the main thread.
-async fn query(uri: &str, flags: gio::FileQueryInfoFlags, cancel: &Cancellation) -> Option<gio::FileInfo> {
-    let (sender, receiver) = async_channel::bounded(1);
-    gio::File::for_uri(uri).query_info_async(
-        "standard::size,standard::allocated-size",
-        flags,
-        glib::Priority::DEFAULT,
-        Some(cancel.cancellable()),
-        move |result| {
-            let _ = sender.try_send(result);
-        },
-    );
-    receiver.recv().await.ok()?.ok()
-}
-
-/// Reads every item's permissions, then fills the Security tab: the
-/// items' owner and group, and the editor when every item can be
-/// changed here; and lets the General tab's Read-only and Hidden be
-/// changed where every item allows it.
-fn read_permissions(panel: &gtk::Box, read: ReadItems) {
-    let panel = panel.downgrade();
     glib::spawn_future_local(async move {
-        let ReadItems {
-            entries,
-            standard_folders,
-            context,
-            window,
-            attributes,
-        } = read;
-        let mut items: Vec<ItemProperties> = Vec::new();
-        for entry in entries {
-            let Ok(properties) = read_properties(entry.opened_uri().to_owned()).await else {
-                items.clear();
-                break;
+        let Some(facts) = read_selection(entries, listed, &cancel).await else {
+            return;
+        };
+        if let Some(folders) = waiting {
+            let totals = Totals {
+                bytes: facts.file_bytes,
+                on_disk: facts.files_on_disk,
+                ..selected_totals(folders.len(), files)
             };
-            items.push(properties);
+            count_folders(folders, totals, &rows, &cancel);
         }
-        let Some(panel) = panel.upgrade() else {
-            return;
-        };
-        while let Some(child) = panel.first_child() {
-            panel.remove(&child);
-        }
-        let Some(first) = items.first() else {
-            panel.append(&note(ox_core::i18n::gettext_static(NOT_EDITABLE)));
-            return;
-        };
-        let can_change_permissions = items.iter().all(|item| can_edit_permissions(item, &context));
-        let can_rename_all = items
-            .iter()
-            .zip(&standard_folders)
-            .all(|(item, standard)| can_rename(item, &context, *standard));
-        attributes.fill(&items, can_change_permissions, can_rename_all);
-        let grid = PropertyGrid::new();
-        let same = |value: fn(&ItemProperties) -> Option<&str>| {
-            let first = value(first);
-            if items.iter().all(|item| value(item) == first) {
-                first.unwrap_or_default().to_owned()
-            } else {
-                ox_core::i18n::gettext("Multiple")
-            }
-        };
-        grid.add_row(
-            &ox_core::i18n::gettext("Owner"),
-            &same(|item| item.owner.as_deref()),
-        );
-        grid.add_row(
-            &ox_core::i18n::gettext("Group"),
-            &same(|item| item.group.as_deref()),
-        );
-        panel.append(grid.widget());
-        if !can_change_permissions {
-            panel.append(&note(ox_core::i18n::gettext_static(NOT_EDITABLE)));
-            return;
-        }
-        let shared = |account: fn(&ItemProperties) -> Option<Account>| {
-            let first = account(first);
-            items
-                .iter()
-                .all(|item| account(item) == first)
-                .then_some(first)
-                .flatten()
-        };
-        let edited = EditedItems {
-            items: items.iter().map(ItemProperties::edited_item).collect(),
-            owner: shared(ItemProperties::owner_account),
-            group: shared(ItemProperties::group_account),
-        };
-        let (editor, change) = permissions_editor(edited, Arc::clone(&context.versions));
-        panel.append(&editor);
-        // Read-only on General shows what the editor's change made.
-        let follows = Rc::downgrade(&attributes);
-        change.connect_applied(move || {
-            let attributes = follows.upgrade();
-            async move {
-                if let Some(attributes) = attributes {
-                    attributes.follow_permissions().await;
-                }
-            }
-        });
-        // Hidden renames the items after the editor's change is made; a
-        // later change follows them.
-        let follows = Rc::downgrade(&change);
-        attributes.connect_renamed(move |from, to| {
-            if let Some(change) = follows.upgrade() {
-                change.follow_rename(from, to);
-            }
-        });
-        // The window's OK and Apply make the editor's change too.
-        if let Some(window) = window.upgrade() {
-            window.add_pending(change);
+        if let Some(panel) = panel.upgrade() {
+            fill_permissions(&panel, &facts, &standard_folders, &context, &window, &attributes);
         }
     });
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// The totals of a selection of `folders` and `files` before either is
+/// measured.
+fn selected_totals(folders: usize, files: usize) -> Totals {
+    Totals {
+        files: files as u64,
+        folders: folders as u64,
+        ..Totals::zero()
+    }
+}
 
-    /// Closing Properties cancels the reading of each item's space on
-    /// disk too, so a slow backend is not left answering a closed dialog.
-    ///
-    /// parity: PROP-033
-    #[gtk::test]
-    fn a_cancelled_dialog_stops_reading_the_space_on_disk() {
-        let folder = tempfile::tempdir().expect("a folder");
-        let file = folder.path().join("notes.txt");
-        std::fs::write(&file, vec![1_u8; 10_000]).expect("the file is written");
-        let uri = gio::File::for_path(&file).uri().to_string();
-        let open = Cancellation::new();
-        let read = glib::MainContext::default().block_on(size_on_disk(&uri, &open));
-        assert!(read.is_some_and(|bytes| bytes > 0), "the space is read");
-
-        let closed = Cancellation::new();
-        closed.cancel();
-        let read = glib::MainContext::default().block_on(size_on_disk(&uri, &closed));
-
-        assert_eq!(read, None, "nothing is read once the dialog closed");
+/// Fills the Security tab with what was read: the items' owner and group,
+/// and the editor when every item can be changed here; and lets the
+/// General tab's Read-only and Hidden be changed where every item allows
+/// it.
+fn fill_permissions(
+    panel: &gtk::Box,
+    facts: &SelectionFacts,
+    standard_folders: &[bool],
+    context: &PropertiesContext,
+    window: &glib::WeakRef<PropertiesWindow>,
+    attributes: &Rc<SelectionAttributes>,
+) {
+    let items = &facts.items;
+    while let Some(child) = panel.first_child() {
+        panel.remove(&child);
+    }
+    let Some(first) = items.first() else {
+        panel.append(&note(ox_core::i18n::gettext_static(NOT_EDITABLE)));
+        return;
+    };
+    let can_change_permissions = items.iter().all(|item| can_edit_permissions(item, context));
+    let can_rename_all = items
+        .iter()
+        .zip(standard_folders)
+        .all(|(item, standard)| can_rename(item, context, *standard));
+    attributes.fill(items, can_change_permissions, can_rename_all);
+    let grid = PropertyGrid::new();
+    let same = |value: fn(&ItemProperties) -> Option<&str>| {
+        let first = value(first);
+        if items.iter().all(|item| value(item) == first) {
+            first.unwrap_or_default().to_owned()
+        } else {
+            ox_core::i18n::gettext("Multiple")
+        }
+    };
+    grid.add_row(
+        &ox_core::i18n::gettext("Owner"),
+        &same(|item| item.owner.as_deref()),
+    );
+    grid.add_row(
+        &ox_core::i18n::gettext("Group"),
+        &same(|item| item.group.as_deref()),
+    );
+    panel.append(grid.widget());
+    if !can_change_permissions {
+        panel.append(&note(ox_core::i18n::gettext_static(NOT_EDITABLE)));
+        return;
+    }
+    let shared = |account: fn(&ItemProperties) -> Option<Account>| {
+        let first = account(first);
+        items
+            .iter()
+            .all(|item| account(item) == first)
+            .then_some(first)
+            .flatten()
+    };
+    let edited = EditedItems {
+        items: items.iter().map(ItemProperties::edited_item).collect(),
+        owner: shared(ItemProperties::owner_account),
+        group: shared(ItemProperties::group_account),
+    };
+    let (editor, change) = permissions_editor(edited, Arc::clone(&context.versions));
+    panel.append(&editor);
+    // Read-only on General shows what the editor's change made.
+    let follows = Rc::downgrade(attributes);
+    change.connect_applied(move || {
+        let attributes = follows.upgrade();
+        async move {
+            if let Some(attributes) = attributes {
+                attributes.follow_permissions().await;
+            }
+        }
+    });
+    // Hidden renames the items after the editor's change is made; a
+    // later change follows them.
+    let follows = Rc::downgrade(&change);
+    attributes.connect_renamed(move |from, to| {
+        if let Some(change) = follows.upgrade() {
+            change.follow_rename(from, to);
+        }
+    });
+    // The window's OK and Apply make the editor's change too.
+    if let Some(window) = window.upgrade() {
+        window.add_pending(change);
     }
 }
