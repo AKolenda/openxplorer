@@ -631,6 +631,23 @@ impl FolderPane {
         self.visible_vadjustment().value()
     }
 
+    /// Draws the next frame in its final colours. Out of sight the pane
+    /// missed a change of the colours, and GTK would fade its selection and
+    /// column titles over from the old ones as it comes back.
+    pub(super) fn skip_fades_once(&self) {
+        const NO_FADES: &str = "no-fades";
+        self.add_css_class(NO_FADES);
+        let drawn = Cell::new(false);
+        self.add_tick_callback(move |pane, _| {
+            // The first call comes before the first frame is styled.
+            if !drawn.replace(true) {
+                return glib::ControlFlow::Continue;
+            }
+            pane.remove_css_class(NO_FADES);
+            glib::ControlFlow::Break
+        });
+    }
+
     /// Scrolls the visible view to `position` once the view has measured
     /// its new items; set straight after a model change, the position
     /// would be clamped to the old, shorter list.

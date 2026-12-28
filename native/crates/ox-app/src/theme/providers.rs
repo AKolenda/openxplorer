@@ -73,6 +73,8 @@ pub(super) struct Providers {
     accent: gtk::CssProvider,
     /// The high-contrast rules, empty at normal contrast.
     high_contrast: gtk::CssProvider,
+    /// How often the colours were drawn anew.
+    color_changes: Cell<u32>,
 }
 
 impl Providers {
@@ -114,12 +116,23 @@ impl Providers {
             text_size: provider_with(&css_for_text_size(TextSize::DEFAULT)),
             accent: provider_with(""),
             high_contrast: provider_with(""),
+            color_changes: Cell::new(0),
         }
+    }
+
+    /// How often the palette, the accent or the contrast was drawn anew.
+    pub(super) fn color_changes(&self) -> u32 {
+        self.color_changes.get()
+    }
+
+    fn count_color_change(&self) {
+        self.color_changes.set(self.color_changes.get().wrapping_add(1));
     }
 
     /// Loads the palette of `appearance`.
     pub(super) fn draw_palette(&self, appearance: Appearance) {
         self.palette.load_from_string(stylesheets::palette(appearance));
+        self.count_color_change();
         self.drawn.set(appearance);
         // GTK's built-in theme draws whatever the skin leaves unstyled, so
         // it switches variant too. These are the settings of the skin's own
@@ -134,6 +147,7 @@ impl Providers {
     pub(super) fn draw_accent(&self, accent: Accent, appearance: Appearance, neutral_items: bool) {
         self.accent
             .load_from_string(&accent::stylesheet(accent, appearance, neutral_items));
+        self.count_color_change();
     }
 
     /// Loads the font sizes and heights of `size`, `icon_spacing`, and the
@@ -162,6 +176,7 @@ impl Providers {
             Contrast::High => stylesheets::HIGH_CONTRAST_RULES,
         };
         self.high_contrast.load_from_string(rules);
+        self.count_color_change();
     }
 }
 

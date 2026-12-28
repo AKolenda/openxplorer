@@ -5,6 +5,10 @@
    in Windows Explorer (navigation.css, VIEW-068). */
 
 .folder-pane { background-color: @ox_bg; }
+/* The first frame of a pane that was out of sight while the colours
+   changed (FolderPane::skip_fades_once). The class is repeated to outweigh
+   every rule that gives something in the pane a transition. */
+.no-fades.no-fades.no-fades.no-fades.no-fades * { transition: none; }
 
 /* ---- Details view: header ---- */
 /* The web list pads its header 14px at both ends and insets its rows 12px

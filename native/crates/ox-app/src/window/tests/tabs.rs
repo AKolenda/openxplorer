@@ -8,9 +8,12 @@ use gtk::subclass::prelude::*;
 
 use super::support::{click_at, middle_click_at};
 use crate::folder_view::item::FileItem;
-use crate::test_support::harness::{descendants, wait_for, wait_until, Fixture, TestWindow, STANDARD_NAMES};
+use crate::test_support::harness::{
+    descendants, settle, wait_for, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard,
+    STANDARD_NAMES,
+};
 use crate::window::address_bar::AddressMode;
-use crate::window::session::{TabId, TabPlacement};
+use crate::window::session::{PaneSide, TabId, TabPlacement};
 use ox_core::network::NetworkError;
 
 fn tab_ids(test: &TestWindow) -> Vec<TabId> {
@@ -150,6 +153,73 @@ fn switching_back_to_a_tab_restores_its_scroll_position() {
     wait_until("the second tab's focused item again", || {
         pane().focused_position() == Some(1)
     });
+}
+
+/// The rows of the pane on screen that show an item, top to bottom.
+fn details_rows(test: &TestWindow) -> Vec<gtk::Widget> {
+    descendants::<gtk::Widget>(test.window.folder_pane().details().column_view())
+        .into_iter()
+        .filter(|widget| widget.css_name() == "row")
+        .collect()
+}
+
+/// GTK styles every visible widget again when the window's theme, width or
+/// text size changes, on screen or not, so the panes kept for the tabs
+/// behind are hidden. A tab gone back to still has the very same rows, in
+/// the colours chosen while it was behind.
+///
+/// parity: TAB-008
+#[gtk::test]
+fn panes_of_tabs_behind_are_hidden_and_come_back_with_their_rows() {
+    let _theme = ThemeGuard::keep();
+    let fixture = Fixture::standard();
+    let test = open_three_tabs(&fixture);
+    let only_the_front_pane_is_visible = |when: &str| {
+        let front = test.window.folder_pane();
+        assert!(front.is_mapped(), "{when}: the front tab's pane is on screen");
+        // The right side's pane belongs to a column hidden with it.
+        let visible =
+            test.window.folder_panes().into_iter().filter(|pane| {
+                pane.get_visible() && pane.is_ancestor(test.window.pane_column(PaneSide::Start))
+            });
+        assert_eq!(visible.collect::<Vec<_>>(), [front], "{when}");
+    };
+    let [left, middle, right] = tab_ids(&test)[..] else {
+        panic!("three tabs are open");
+    };
+    test.activate("theme", Some("light"));
+    only_the_front_pane_is_visible("with three tabs opened");
+    test.activate_tab(left);
+    settle();
+    let rows = details_rows(&test);
+    assert!(!rows.is_empty(), "the first tab has rows");
+    let title = |test: &TestWindow| {
+        descendants::<gtk::Widget>(test.window.folder_pane().details().column_view())
+            .into_iter()
+            .find(|widget| widget.css_name() == "button")
+            .expect("a column title")
+            .color()
+    };
+    let light = title(&test);
+
+    test.activate_tab(middle);
+    only_the_front_pane_is_visible("with the middle tab shown");
+    assert!(rows.iter().all(|row| !row.is_visible()), "its rows are hidden");
+    test.activate("theme", Some("dark"));
+    settle();
+    test.activate_tab(right);
+    wait_for_frames(&test.window, 3);
+    test.activate_tab(left);
+    only_the_front_pane_is_visible("back on the first tab");
+    let at_once = title(&test);
+    wait_for_frames(&test.window, 4);
+    wait_for(std::time::Duration::from_millis(200));
+
+    assert_eq!(details_rows(&test), rows, "no row was built anew");
+    assert!(rows.iter().all(WidgetExt::is_mapped), "its rows show again");
+    assert_ne!(at_once, light, "in the theme chosen meanwhile");
+    assert_eq!(at_once, title(&test), "at once, without a fade from the old one");
+    assert!(!test.window.folder_pane().has_css_class("no-fades"));
 }
 
 /// The tab widget at `index` of the strip.

@@ -366,6 +366,12 @@ impl Skin {
         self.draw_explorer_icons();
     }
 
+    /// How often the colours changed so far, for what is kept out of sight
+    /// and must know whether it still shows the colours of now.
+    pub(crate) fn color_changes(&self) -> u32 {
+        self.providers().color_changes()
+    }
+
     /// Calls `callback` whenever the palette or the theme choice changed;
     /// a window disconnects the returned handler when it closes.
     pub(crate) fn connect_appearance_changed(&self, callback: impl Fn() + 'static) -> glib::SignalHandlerId {

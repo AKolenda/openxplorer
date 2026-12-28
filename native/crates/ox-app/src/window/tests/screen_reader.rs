@@ -406,3 +406,36 @@ fn the_category_shown_is_heard_as_selected() {
     test.activate("back", None);
     wait_until("Appearance again after Back", || selected() == ["Appearance"]);
 }
+
+/// Only the front tab's files are heard. A tab gone back to is heard again
+/// with its rows and its selection, whose pane was hidden meanwhile
+/// (`pane_pool.rs`).
+///
+/// parity: ACC-002, TAB-008
+#[gtk::test]
+fn a_tab_gone_back_to_is_heard_again_and_tabs_behind_are_not() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("view", Some("details"));
+    test.select_named("Notes 2.txt");
+    let Some(bus) = AtSpi::connect(&test.window) else {
+        return;
+    };
+    let before = bus.find("table row", "Notes 2");
+    assert_eq!(before.len(), 1, "{before:?}");
+
+    test.activate("open-tab", Some(&fixture.uri_of("Documents")));
+    test.wait_for_listing("the second tab");
+    assert!(
+        bus.find("table row", "Notes 2").is_empty(),
+        "the first tab is behind"
+    );
+    test.activate("next-tab", None);
+    wait_until("the first tab's row to be heard", || {
+        bus.find("table row", "Notes 2").len() == 1
+    });
+
+    let after = bus.find("table row", "Notes 2");
+    assert!(after[0].has("selected"), "{after:?}");
+    assert_eq!(after[0].description, before[0].description);
+}
