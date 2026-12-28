@@ -3469,6 +3469,44 @@ mod tests {
         assert_eq!(Portal::finish(&answer).0, RESPONSE_CANCELLED);
     }
 
+    /// An Open dialog whose type is Chromium's All Files (`*.*`) lists
+    /// the files without a dot in their name, counts them, finds them in
+    /// a search and opens one; hidden files keep following Hidden items.
+    ///
+    /// parity: INT-032
+    #[gtk::test]
+    fn all_files_in_an_open_dialog_lists_files_without_a_dot() {
+        let fixture = Fixture::empty();
+        for name in ["notes", "report.txt", ".hidden", "start-server"] {
+            fixture.write(name);
+        }
+        let portal = Portal::new();
+        let test = &portal.test;
+        let filters = [("All Files", vec![(0_u32, "*.*")])];
+        let answer = dialog_on(
+            &portal,
+            &fixture,
+            "OpenFile",
+            vec![("filters", filters.to_variant())],
+        );
+        let listed = ["notes", "report.txt", "start-server"];
+        wait_until("every file but the hidden one", || test.names() == listed);
+
+        test.window.search_box().entry().set_text("server");
+        wait_until("the file without a dot among the results", || {
+            test.names() == ["start-server"]
+        });
+        test.window.search_box().entry().set_text("");
+        wait_until("the folder again", || test.names() == listed);
+
+        test.select_named("start-server");
+        let picker = test.window.picker().expect("an Open dialog");
+        picker.accept.emit_clicked();
+        let (response, uris) = Portal::finish(&answer);
+        assert_eq!(response, RESPONSE_SUCCESS);
+        assert_eq!(uris, [fixture.uri_of("start-server")]);
+    }
+
     /// Sets the modification time of `name` in `fixture` to `seconds` ago.
     fn date_file(fixture: &Fixture, name: &str, seconds: u64) {
         fs::File::options()
@@ -5752,6 +5790,14 @@ mod tests {
         let all_files = file_type("All Files", &["*.*"]);
         assert_eq!(super::saved_name("Notes v2.1", Some(&all_files)), "Notes v2.1");
         assert_eq!(super::saved_name("report", Some(&all_files)), "report");
+        // All Files beside a type in one entry of the list: every name
+        // fits it, so none gets the type's extension.
+        let any_or_text = file_type("Text or anything", &["*.txt", "*.*"]);
+        assert_eq!(super::saved_name("report", Some(&any_or_text)), "report");
+        assert_eq!(super::saved_name("Mr. Smith", Some(&any_or_text)), "Mr. Smith");
+        // Changing the type to All Files leaves the name as it is.
+        assert_eq!(super::renamed_for_type("report", &text, &all_files), None);
+        assert_eq!(super::renamed_for_type("report.txt", &text, &any_or_text), None);
     }
 
     /// Changing a Save dialog's type swaps the extension of the old type
