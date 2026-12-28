@@ -169,7 +169,7 @@ pub(super) struct SortRules {
 impl SortRules {
     /// The keys the items are sorted by, first to last, before their
     /// names.
-    fn keys(&self) -> Vec<(SortBy, SortDirection)> {
+    pub(super) fn keys(&self) -> Vec<(SortBy, SortDirection)> {
         if let Some((role, direction)) = self.options.get().role {
             return vec![(SortBy::Role(role), direction)];
         }

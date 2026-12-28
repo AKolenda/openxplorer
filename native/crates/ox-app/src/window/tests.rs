@@ -63,6 +63,7 @@ mod focus;
 mod focus_ring;
 mod folder_location;
 mod folder_options;
+mod folder_sizes;
 mod folder_tree;
 mod gallery;
 mod gallery_commands;

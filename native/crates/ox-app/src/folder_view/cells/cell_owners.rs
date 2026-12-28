@@ -794,6 +794,28 @@ impl CellOwners {
         bound
     }
 
+    /// The cells `factory` fills in that show one of `items`.
+    pub(crate) fn cells_of(
+        &self,
+        factory: &gtk::ListItemFactory,
+        items: &HashSet<FileItem>,
+    ) -> Vec<BoundCell> {
+        self.owners
+            .borrow()
+            .iter()
+            .filter_map(|owner| {
+                let filled_by = owner.factory.as_ref()?.upgrade()?;
+                let list_item = owner.gtk_list_item()?;
+                let shows = filled_by.upcast_ref::<gtk::ListItemFactory>() == factory
+                    && file_of(list_item.item()).is_some_and(|item| items.contains(&item));
+                shows.then(|| BoundCell {
+                    list_item: list_item.upcast(),
+                    factory: filled_by,
+                })
+            })
+            .collect()
+    }
+
     /// The names of the Details rows bound now, for tests.
     #[cfg(test)]
     pub(crate) fn detail_row_names(&self) -> Vec<String> {
