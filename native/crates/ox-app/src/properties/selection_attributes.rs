@@ -20,7 +20,7 @@
 //! applied yet stays.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -28,7 +28,9 @@ use std::sync::Arc;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::entry::Entry;
-use ox_core::permissions::hidden_list::{check_listable, hidden_list_for, set_all_listed, HiddenLists};
+use ox_core::permissions::hidden_list::{
+    check_listable, hidden_list_for, set_all_listed, HiddenLists, HIDDEN_LIST,
+};
 use ox_core::permissions::{apply_outside_in_background, ModeChange, PermissionRequest};
 use ox_core::transfer::Cancellation;
 use ox_core::versions::PreviousVersions;
@@ -36,7 +38,7 @@ use ox_core::versions::PreviousVersions;
 use super::metadata::{read_properties, ItemProperties};
 use super::selection_view::selection_title;
 use super::window::{ApplyFuture, Pending, PropertiesWindow};
-use crate::window::BrowserWindow;
+use crate::window::{change_hidden_lists, BrowserWindow};
 
 /// A check box over items that may differ.
 struct MixedCheck {
@@ -429,8 +431,9 @@ impl SelectionAttributes {
     /// `.hidden` list, as Windows sets the Hidden attribute without
     /// renaming; only an item off this computer gets a leading dot. Not
     /// `hide` takes every item off the list and removes a leading dot
-    /// from a name that has one. The renames come first, as the list itself
-    /// may be among the items. Stops at the first refusal; the items
+    /// from a name that has one. The lists come first, while every folder
+    /// still has its name; only a list that is itself among the renamed
+    /// items waits for the renames. Stops at the first refusal; the items
     /// changed before it keep their change.
     async fn rename_all(
         &self,
@@ -438,8 +441,18 @@ impl SelectionAttributes {
         parent: &gtk::Window,
         hide: bool,
     ) -> Result<(), String> {
-        // By the names the lists have now, before any rename.
-        let listings = self.listings(hide);
+        let lists_among_items: HashSet<PathBuf> = self
+            .items
+            .borrow()
+            .iter()
+            .filter(|item| !hide && item.name == HIDDEN_LIST)
+            .filter_map(|item| gio::File::for_uri(&item.uri).path())
+            .collect();
+        let (renamed_lists, listings) = self
+            .listings(hide)
+            .into_iter()
+            .partition(|listing| lists_among_items.contains(&listing.list));
+        self.list_all(opener, listings, hide).await?;
         let count = self.items.borrow().len();
         for index in 0..count {
             let item = self.items.borrow()[index].clone();
@@ -482,7 +495,7 @@ impl SelectionAttributes {
             // A list that names it does so by its old name.
             items[index].listed = false;
         }
-        self.list_all(opener, listings, hide).await
+        self.list_all(opener, renamed_lists, hide).await
     }
 
     /// Puts the names of `listings` on their folders' `.hidden` lists for
@@ -498,46 +511,27 @@ impl SelectionAttributes {
         if listings.is_empty() {
             return Ok(());
         }
-        // The app stays until the lists are written, also when its last
-        // window closes, and no drive starts to be formatted meanwhile
-        // (DEV-012). A format that already runs does not hold Hidden back.
-        let app = opener.application();
-        let _running = app.as_ref().map(gio::prelude::ApplicationExtManual::hold);
-        let _writing = opener.hold_write().ok();
         let may_change = self.versions.write_guard();
-        let worker = gio::spawn_blocking(move || {
+        let (changed, outcome) = change_hidden_lists(Some(opener), move || {
             let (mut changed, mut folders) = (Vec::new(), Vec::new());
+            let mut outcome = Ok(());
             for listing in listings {
-                let (count, outcome) =
+                let count;
+                (count, outcome) =
                     listing.apply(hide, |uri| may_change(uri).map_err(|refusal| refusal.to_string()));
                 if count > 0 {
                     changed.extend_from_slice(&listing.indexes[..count]);
                     folders.push(listing.folder);
                 }
                 if outcome.is_err() {
-                    return (changed, folders, outcome);
+                    break;
                 }
             }
-            (changed, folders, Ok(()))
-        });
-        let (changed, folders, outcome) = match worker.await {
-            Ok(done) => done,
-            Err(panic) => std::panic::resume_unwind(panic),
-        };
+            (folders, (changed, outcome))
+        })
+        .await;
         for index in changed {
             self.items.borrow_mut()[index].listed = hide;
-        }
-        // The opener may have closed while the lists were written; a window
-        // that is still open then tells every other one.
-        let open = match app {
-            Some(app) if opener.application().is_none() => app
-                .windows()
-                .into_iter()
-                .find_map(|window| window.downcast::<BrowserWindow>().ok()),
-            _ => Some(opener.clone()),
-        };
-        if let Some(open) = open {
-            open.announce_hidden_changed(folders);
         }
         outcome
     }

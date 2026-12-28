@@ -262,6 +262,7 @@ pub(crate) use disk_usage::{
 };
 pub(crate) use file_ops::{allow_linux_name_characters, refuse_forbidden_characters, trim_typed_name};
 pub(crate) use folder_pane::FolderView;
+pub(crate) use item_dialogs::change_hidden_lists;
 pub(crate) use menu_popover::OPENING_MOTION as MENU_OPENING_MOTION;
 pub(crate) use menu_popover::SUBMENU_DELAY;
 #[cfg(feature = "fuzzing")]

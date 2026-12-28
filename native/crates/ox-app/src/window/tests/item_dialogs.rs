@@ -1800,6 +1800,45 @@ fn hiding_several_items_changes_their_list_once() {
     window.close();
 }
 
+/// A hidden folder and an item its `.hidden` list names, both found by a
+/// search, are both shown again: the list is changed before the folder
+/// loses its dot and takes the list to a new path.
+///
+/// parity: PROP-002
+#[gtk::test]
+fn showing_a_hidden_folder_and_a_listed_item_in_it_shows_both() {
+    let fixture = Fixture::standard();
+    fs::create_dir(fixture.path(".Plans")).expect("a folder");
+    fs::write(fixture.path(".Plans/Plans draft.txt"), b"plan").expect("a file");
+    fs::write(fixture.path(".Plans/.hidden"), "Plans draft.txt\nOther.txt\n").expect("a list");
+    let test = TestWindow::open(&fixture.uri());
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        show_hidden: Some(true),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
+    test.search_for("Plans");
+    super::file_ops_support::select_names(&test, &[".Plans", "Plans draft.txt"]);
+    test.activate("properties", None);
+    wait_until("Properties", || !test.window.properties_windows().is_empty());
+    let window = test.window.properties_windows().remove(0);
+    let hidden = check(&tab(&window, "general"), "Hidden");
+    wait_until("the items read", || hidden.is_sensitive());
+    assert!(hidden.is_active(), "both are hidden");
+
+    hidden.set_active(false);
+    press(&window, "Apply");
+
+    wait_until("the folder without its dot", || {
+        fixture.path("Plans").exists() && hidden.is_sensitive()
+    });
+    assert_eq!(
+        fs::read_to_string(fixture.path("Plans/.hidden")).expect("the list"),
+        "Other.txt\n"
+    );
+    assert!(!window.apply_button().is_sensitive(), "nothing is left to apply");
+    window.close();
+}
+
 /// A list that cannot be written says so, hides nothing, and leaves the
 /// choice to apply again.
 ///
