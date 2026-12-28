@@ -24,7 +24,7 @@ use super::text::{
     decode_uri_component, has_control_character, has_only_complete_escapes, quote_component,
     strip_one_trailing_slash, unquote_lossy,
 };
-use super::virtual_place::{VirtualFolder, VirtualPlace};
+use super::virtual_place::{settings_page_keys, settings_page_uri, VirtualFolder, VirtualPlace};
 use super::{location_kind, ArchiveLocation, Crumb};
 
 /// Name of a device whose mount is not known.
@@ -61,6 +61,10 @@ pub struct LocationContext {
     /// server's tab, crumb and search box use the computer's name, as
     /// Windows names `\\PC` after the computer.
     pub computer_names: Vec<(String, String)>,
+    /// The pages of Settings, as (key, title) pairs: the key is a
+    /// component of the page's location (`appearance` in
+    /// `ox:settings/appearance`), the title what its tab and crumb say.
+    pub settings_pages: Vec<(String, String)>,
 }
 
 impl LocationContext {
@@ -93,6 +97,9 @@ impl LocationContext {
     /// server name at a root, "Local Disk" for `/`, and the place title for
     /// a virtual place. Unparseable input is returned unchanged.
     pub fn base_name(&self, uri: &str) -> String {
+        if let Some(title) = self.settings_page_titles(uri).and_then(|mut titles| titles.pop()) {
+            return title;
+        }
         if let Some(place) = VirtualPlace::from_uri(uri) {
             return place.title().to_string();
         }
@@ -150,12 +157,22 @@ impl LocationContext {
     }
 
     /// Text for the editable address bar and tooltips: a plain path for
-    /// local folders, `\\server\share\...` for SMB, `Device / path` for
+    /// local folders, `Settings/Appearance` for a page of Settings, read
+    /// as a folder's path, `\\server\share\...` for SMB, `Device / path` for
     /// devices, `Recycle Bin / path` inside virtual folders, the URL with
     /// its path readable for SFTP, FTP, WebDAV, NFS, Google Drive and
     /// `OneDrive`, else the URI. A path that is not UTF-8 or holds a
     /// line break stays the URI too, which opens the location again when it is typed or pasted.
     pub fn display_location(&self, uri: &str) -> String {
+        if let Some(titles) = self.settings_page_titles(uri) {
+            // As a folder's path reads: "Settings/Search/Indexed folders".
+            let mut address = VirtualPlace::Settings.title().to_owned();
+            for title in titles {
+                address.push('/');
+                address.push_str(&title);
+            }
+            return address;
+        }
         if let Some(place) = VirtualPlace::from_uri(uri) {
             return place.title().to_string();
         }
@@ -214,8 +231,12 @@ impl LocationContext {
 
     /// Breadcrumb buttons from the root to `uri`. Local folders start at
     /// `/`, SMB at the server, devices at the device name and virtual
-    /// folders at their title; the app's pages are a single crumb.
+    /// folders at their title; the app's pages are a single crumb, but for
+    /// the pages of Settings, which follow a Settings crumb.
     pub fn breadcrumbs(&self, uri: &str) -> Vec<Crumb> {
+        if let Some(crumbs) = self.settings_crumbs(uri) {
+            return crumbs;
+        }
         if let Some(place) = VirtualPlace::from_uri(uri) {
             return vec![Crumb::new(place.title(), place.uri())];
         }
@@ -227,6 +248,31 @@ impl LocationContext {
         }
         self.folder_crumbs(uri)
             .unwrap_or_else(|| vec![Crumb::new(uri, uri)])
+    }
+
+    /// The titles of the Settings pages `uri` leads through, outermost
+    /// first: none for Settings itself, and `None` for another location. A
+    /// page the context does not know is called by its key.
+    fn settings_page_titles(&self, uri: &str) -> Option<Vec<String>> {
+        let keys = settings_page_keys(uri)?;
+        let title_of = |key: &String| {
+            let known = self.settings_pages.iter().find(|(known, _)| known == key);
+            known.map_or_else(|| key.clone(), |(_, title)| title.clone())
+        };
+        Some(keys.iter().map(title_of).collect())
+    }
+
+    /// The crumbs of Settings or one of its pages: Settings, then one per
+    /// page on the way, as "Settings › Appearance".
+    fn settings_crumbs(&self, uri: &str) -> Option<Vec<Crumb>> {
+        let keys = settings_page_keys(uri)?;
+        let titles = self.settings_page_titles(uri)?;
+        let place = VirtualPlace::Settings;
+        let mut crumbs = vec![Crumb::new(place.title(), place.uri())];
+        for (index, title) in titles.iter().enumerate() {
+            crumbs.push(Crumb::new(title, settings_page_uri(&keys[..=index])));
+        }
+        Some(crumbs)
     }
 
     /// The crumbs of a location inside a ZIP: the crumbs of the ZIP's own
@@ -346,9 +392,14 @@ pub fn crumb_divider(uri: &str, index: usize) -> Option<&'static str> {
 }
 
 /// The folder Up goes to, or `None` at a root, a server listing, a device
-/// root, a virtual place root or an app page. The result is canonical: no
-/// trailing slash except at a root.
+/// root, a virtual place root or an app page. Up from a page of Settings
+/// goes to the page that leads to it, and from a category to Settings. The
+/// result is canonical: no trailing slash except at a root.
 pub fn parent_location(uri: &str) -> Option<String> {
+    if let Some(mut keys) = settings_page_keys(uri) {
+        keys.pop()?;
+        return Some(settings_page_uri(&keys));
+    }
     if VirtualPlace::from_uri(uri).is_some() {
         return None;
     }
@@ -570,6 +621,47 @@ mod tests {
             parent_location("mtp://[usb:001,010]/DCIM").as_deref(),
             Some(PHONE_ROOT)
         );
+    }
+
+    /// Settings is a location like the others: a category is below it,
+    /// a page one of its rows opens below the category, and Up and the
+    /// crumbs lead back the same way.
+    #[test]
+    fn the_pages_of_settings_are_locations_below_it() {
+        let context = LocationContext {
+            settings_pages: vec![
+                ("search".into(), "Search".into()),
+                ("indexed-folders".into(), "Indexed folders".into()),
+            ],
+            ..LocationContext::default()
+        };
+        let page = "ox:settings/search/indexed-folders";
+        assert_eq!(context.title_for(page), "Indexed folders");
+        assert_eq!(context.title_for("ox:settings/search"), "Search");
+        assert_eq!(context.display_location(page), "Settings/Search/Indexed folders");
+        assert_eq!(context.display_location(SETTINGS_URI), "Settings");
+        let crumbs: Vec<(String, String)> = context
+            .breadcrumbs(page)
+            .into_iter()
+            .map(|crumb| (crumb.label, crumb.uri))
+            .collect();
+        let crumb = |label: &str, uri: &str| (label.to_owned(), uri.to_owned());
+        assert_eq!(
+            crumbs,
+            [
+                crumb("Settings", SETTINGS_URI),
+                crumb("Search", "ox:settings/search"),
+                crumb("Indexed folders", page),
+            ]
+        );
+        assert_eq!(parent_location(page).as_deref(), Some("ox:settings/search"));
+        assert_eq!(
+            parent_location("ox:settings/search").as_deref(),
+            Some(SETTINGS_URI)
+        );
+        assert_eq!(parent_location(SETTINGS_URI), None);
+        // A page the context does not know is called by its key.
+        assert_eq!(context.title_for("ox:settings/about"), "about");
     }
 
     /// parity: NAV-017

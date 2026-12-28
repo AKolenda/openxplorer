@@ -229,6 +229,7 @@ mod tests {
             snapshot_roots: Vec::new(),
             network_mounts: Vec::new(),
             computer_names: Vec::new(),
+            settings_pages: Vec::new(),
         };
         let root = ArchiveLocation::root(ZIP);
         let maps = root.member("tidewater/maps/");

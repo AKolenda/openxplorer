@@ -176,6 +176,11 @@ pub(super) struct Tab {
     /// Its network folder changed while it was in the background: it is
     /// listed again when next shown (TAB-056).
     pub changed_while_hidden: bool,
+    /// The tab was opened for Settings (Ctrl+,, the gear), with the folder
+    /// shown before behind it for Back, and has shown nothing but
+    /// Settings since: a saved session leaves it out, so that folder does
+    /// not come back twice. Cleared once the tab is taken to a folder.
+    pub opened_for_settings: bool,
     /// Its listings do not mount an unmounted share: another application
     /// asked to show the location (`FileManager1`), so the tab says it is
     /// not mounted until the user asks to connect with Try again (or F5),
@@ -226,6 +231,7 @@ impl Tab {
             gallery_watch: None,
             revealed_item: None,
             changed_while_hidden: false,
+            opened_for_settings: false,
             waits_to_mount: false,
             is_activating: false,
             opening: None,
@@ -417,10 +423,14 @@ impl Session {
         let index = self.tabs.iter().position(|tab| tab.id == id)?;
         let original = &self.tabs[index];
         let (history, left_views) = (original.history.clone(), original.left_views.clone());
+        let opened_for_settings = original.opened_for_settings;
         let copy = self.next_tab_id();
         let mut tab = Tab::new(copy, history.current());
         tab.history = history;
         tab.left_views = left_views;
+        // The copy of a tab opened for Settings is one too: a saved
+        // session leaves both out.
+        tab.opened_for_settings = opened_for_settings;
         self.tabs.insert(index + 1, tab);
         self.active = Some(copy);
         Some(copy)

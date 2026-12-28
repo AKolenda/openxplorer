@@ -79,7 +79,7 @@ fn open_folder_action(modifiers: gdk::ModifierType) -> Option<WindowAction> {
 /// Whether `key` starts or continues typed text: a printable character, or a
 /// dead key or the Compose key, which the input method composes with the
 /// keys after it.
-fn is_text_key(key: gdk::Key) -> bool {
+pub(super) fn is_text_key(key: gdk::Key) -> bool {
     let printable = key.to_unicode().is_some_and(|character| !character.is_control());
     printable || key == gdk::Key::Multi_key || key.name().is_some_and(|name| name.starts_with("dead_"))
 }
@@ -117,6 +117,7 @@ impl BrowserWindow {
         self.follow_keyboard_item();
         self.install_selection_keys();
         self.install_tooltip_hiding();
+        self.follow_resting_pointer();
         self.install_typing_anywhere();
         self.install_slow_click_rename();
         self.address_bar().connect_cancelled(glib::clone!(

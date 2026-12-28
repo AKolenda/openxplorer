@@ -662,6 +662,14 @@ fn escape_cancels_a_copy_that_asks_about_one_name() {
     escape_cancels_the_question(&["Notes 2.txt"], false);
 }
 
+/// The same for several taken names.
+///
+/// parity: OPS-026
+#[gtk::test]
+fn escape_cancels_a_copy_that_asks_about_several_names() {
+    escape_cancels_the_question(&["Notes 2.txt", "Notes 10.txt"], false);
+}
+
 /// Escape on "Replace or Skip Files" for one taken name of a move (Cut,
 /// Paste) cancels the move: everything stays where it was.
 ///
@@ -671,7 +679,7 @@ fn escape_cancels_a_move_that_asks_about_one_name() {
     escape_cancels_the_question(&["Notes 2.txt"], true);
 }
 
-/// The same for the plural question, about several taken names of a move.
+/// The same for several taken names of a move.
 ///
 /// parity: OPS-026
 #[gtk::test]

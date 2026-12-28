@@ -1106,6 +1106,12 @@ pub struct Preferences {
     /// so it never pops up again. Stored only once it was.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub star_prompt_dismissed: bool,
+    /// The one-time hint that the settings search moved to the window's
+    /// search box was shown and put away, or this profile never had the
+    /// earlier Settings, so it never shows (again). Stored only once it
+    /// is so.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub settings_search_hint_seen: bool,
     /// Until when "Remind me later" keeps the prompt to make the app the
     /// default file explorer away, in seconds since the Unix epoch.
     /// Stored once it was pressed.
@@ -1305,6 +1311,7 @@ impl Default for Preferences {
             update_notice_dismissed: None,
             star_prompt_launches: 0,
             star_prompt_dismissed: false,
+            settings_search_hint_seen: false,
             default_prompt_snooze_until: 0,
         }
     }
@@ -1523,6 +1530,9 @@ impl Preferences {
         replace_if_some(&mut self.star_prompt_launches, update.star_prompt_launches);
         if update.star_prompt_dismissed == Some(true) {
             self.star_prompt_dismissed = true;
+        }
+        if update.settings_search_hint_seen == Some(true) {
+            self.settings_search_hint_seen = true;
         }
         replace_if_some(&mut self.stay_ready, update.stay_ready);
         replace_if_some(&mut self.ask_to_make_default, update.ask_to_make_default);
@@ -2226,6 +2236,9 @@ pub struct PreferencesUpdate {
     pub star_prompt_launches: Option<u32>,
     /// The GitHub star prompt was dismissed; `false` is ignored.
     pub star_prompt_dismissed: Option<bool>,
+    /// The hint that the settings search moved was seen; `false` is
+    /// ignored.
+    pub settings_search_hint_seen: Option<bool>,
     /// See [`Preferences::stay_ready`].
     pub stay_ready: Option<bool>,
     /// See [`Preferences::ask_to_make_default`].
@@ -2445,6 +2458,7 @@ impl PreferencesUpdate {
                 .and_then(Value::as_u64)
                 .map(|launches| u32::try_from(launches).unwrap_or(u32::MAX)),
             star_prompt_dismissed: flag("starPromptDismissed"),
+            settings_search_hint_seen: flag("settingsSearchHintSeen"),
             stay_ready: flag("stayReady"),
             ask_to_make_default: flag("askToMakeDefault"),
             default_prompt_snooze_until: values.get("defaultPromptSnoozeUntil").and_then(Value::as_u64),

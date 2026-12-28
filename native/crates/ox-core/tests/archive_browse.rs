@@ -150,6 +150,36 @@ fn only_the_selected_member_is_copied_read_only() {
     );
 }
 
+/// A picture the app shows itself is read into memory under the rules of a
+/// copy, up to the caller's limit, and leaves nothing on the disk.
+///
+/// parity: ARC-006
+#[test]
+fn a_member_is_read_into_memory_without_a_copy() {
+    let link = TestMember::with_unix_mode("link.png", file_type::SYMLINK | 0o777, b"/etc/passwd");
+    let fixture = BrowseFixture::bank(&[link]);
+    let read = |member: &str, limit: u64| {
+        fixture
+            .browser
+            .read_member(&file_uri(&fixture.archive), member, limit, &fixture.cancel)
+    };
+
+    assert_eq!(read("Documents/bank.txt", 13).expect("read"), b"old statement");
+    assert_eq!(
+        read("Documents/bank.txt", 12).unwrap_err(),
+        ArchiveError::PreviewLimitReached
+    );
+    assert_eq!(
+        read("../escape.txt", 100).unwrap_err(),
+        ArchiveError::NotARegularMember
+    );
+    assert_eq!(
+        read("link.png", 100).unwrap_err(),
+        ArchiveError::MemberNotPreviewable
+    );
+    assert!(!fixture.previews.exists());
+}
+
 /// Ported from `v2.0.0:desktop/tests/test_v05.py::ZipTests::test_traversal_rejected`.
 ///
 /// parity: ARC-006

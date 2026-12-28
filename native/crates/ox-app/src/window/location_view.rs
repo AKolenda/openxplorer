@@ -19,6 +19,7 @@ use ox_core::places::{KnownFolder, NetworkLocation, Place};
 
 use crate::icons::{Art, Icon, Storage, Tint};
 use crate::locations::Page;
+use crate::settings_page::SettingsView;
 use crate::volumes::VolumeKind;
 
 use super::address_bar::CrumbButton;
@@ -397,13 +398,21 @@ impl BrowserWindow {
 
     /// Updates the window title, history buttons, breadcrumbs, tabs,
     /// sidebar highlight and landing page for the active tab's location,
-    /// and shows the Settings page on the Settings tab.
+    /// and shows the Settings page while that location is in Settings.
     pub(super) fn render_location(&self) {
+        self.settle_settings_location();
         let Some(location) = self.active_location() else {
             return;
         };
         let uri = location.uri.as_str();
         let on_page = Page::from_uri(uri).is_some();
+        // Up from a page one of a category's rows opens goes to the
+        // category; a category has nothing above it but Settings, which
+        // is General.
+        let has_parent = match SettingsView::from_uri(uri) {
+            Some(view) => view.parent().is_some(),
+            None => parent_location(uri).is_some(),
+        };
         let title = self.imp().locations.borrow().title_for(uri);
         // No tooltip of the place left stays over the one shown now
         // (VIEW-073).
@@ -411,7 +420,7 @@ impl BrowserWindow {
         self.render_title();
         self.set_action_enabled(WindowAction::Back, location.can_go_back);
         self.set_action_enabled(WindowAction::Forward, location.can_go_forward);
-        self.set_action_enabled(WindowAction::Up, parent_location(uri).is_some());
+        self.set_action_enabled(WindowAction::Up, has_parent);
         self.show_navigation_tooltips();
         let in_zip = is_archive_location(uri);
         // A ZIP opened like a folder is neither pinned nor searched: its
@@ -419,12 +428,19 @@ impl BrowserWindow {
         self.set_action_enabled(WindowAction::PinFolder, !on_page && !in_zip);
         self.render_address(uri);
         let search = self.search_box();
-        // "Search PC" for a computer, whose tab says "\\\\PC".
-        search.set_folder_title(title.trim_start_matches('\\'));
+        // "Search PC" for a computer, whose tab says "\\\\PC"; "Search
+        // Settings" on every page of Settings.
+        if Page::from_uri(uri) == Some(Page::Settings) {
+            search.set_folder_title(Page::Settings.title());
+        } else {
+            search.set_folder_title(title.trim_start_matches('\\'));
+        }
         // Windows 11's Home searches the home folder (HOME-035); the other
         // pages search nothing.
         let searches_home = Page::from_uri(uri) == Some(Page::Home);
-        search.set_enabled((!on_page || searches_home) && !in_zip && !is_device_location(uri));
+        // Settings searches its own settings there (`show_page_for`).
+        let on_settings = Page::from_uri(uri) == Some(Page::Settings);
+        search.set_enabled((!on_page || searches_home || on_settings) && !in_zip && !is_device_location(uri));
         self.show_extract_button();
         self.update_more_menu();
         let tab = self.imp().session.borrow().active_id();
@@ -443,7 +459,7 @@ impl BrowserWindow {
         self.expand_pane_to(uri);
         self.follow_with_folder_tree();
         self.render_landing();
-        self.show_surface_for(uri);
+        self.show_page_for(uri);
         self.picker_selection_changed();
     }
 
@@ -652,17 +668,14 @@ impl BrowserWindow {
     }
 
     /// Replaces the breadcrumbs with the editable address (Ctrl+L, Alt+D),
-    /// with the whole address selected. The Settings tab has no address to
-    /// edit (`editAddress` in app.js). Pressing either again while editing
+    /// with the whole address selected, on Settings as in a folder.
+    /// Pressing either again while editing
     /// keeps editing and selects the whole text, typed or not, as
     /// Explorer's "Alt+D: Select the address bar": editing ends only with
     /// Enter, Esc or the keyboard moving elsewhere, never with these keys,
     /// so the next keys never reach the file list.
     pub(super) fn edit_address(&self) {
         let Some(uri) = self.current_uri() else { return };
-        if Page::from_uri(&uri) == Some(Page::Settings) {
-            return;
-        }
         if self.address_bar().is_typing() {
             self.address_bar().select_whole_text();
             return;
@@ -680,7 +693,11 @@ impl BrowserWindow {
         // focused widget makes GTK hand the keyboard to whatever control comes
         // next in the focus chain, such as a crumb or the Details pane's close
         // button, and typing then goes nowhere near the folder.
-        self.folder_pane().focus_view();
+        if self.shows_settings() {
+            self.settings_page().take_focus();
+        } else {
+            self.folder_pane().focus_view();
+        }
         if let Some(uri) = self.current_uri() {
             let address = self.imp().locations.borrow().display_location(&uri);
             self.address_bar().show_crumbs(&address);

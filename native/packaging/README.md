@@ -410,7 +410,7 @@ flatpak run io.winspace.Development.Native
 | `--talk-name=org.freedesktop.Flatpak` | `flatpak-spawn --host`: Open in Terminal starts the host's terminal, and making OpenXplorer the default file manager (opt-in) runs the host's `xdg-mime`. |
 | `--system-talk-name=org.freedesktop.UDisks2` | Format… on a removable drive: the app's Format dialog asks the host's UDisks to unmount, format and mount the drive again. UDisks checks with polkit, which may ask for the user's password. |
 | `--talk-name=org.kde.kdeconnect`, `--talk-name=org.gnome.Shell.Extensions.GSConnect` | Send to ▸ a phone: while KDE Connect or GSConnect runs, the app asks it for the paired phones and hands it the files to send; it is never started by asking. |
-| `--share=network` | "Check for updates" asks GitHub whether a newer release exists. SMB and phone traffic goes through GVfs on the host. |
+| `--share=network` | "Check for updates" asks GitHub whether a newer release exists. Previous Versions asks an SMB server for its snapshots over a connection of the app's own, since GVfs cannot. All other SMB and phone traffic goes through GVfs on the host. |
 
 The desktop portals, which every Flatpak may use, cover opening files with other
 applications, moving files to the Trash, notifications and the desktop's dark
@@ -487,55 +487,63 @@ every later release through `flatpak update`, GNOME Software or KDE Discover.
 
 ### Publishing on Flathub
 
-The Flatpak is published as a bundle with each release and in the Flatpak
-repository above. Flathub is not pursued: its generative AI policy
-(https://docs.flathub.org/docs/for-app-authors/requirements#generative-ai-policy)
-bars AI-written manifests, AI-opened or AI-written submissions, and lets
-reviewers reject an app for the extent of AI-written code, which describes
-this project. The notes below stay for a hand-written submission.
+The app is ready to be built for Flathub under its own ID,
+`app.openxplorer.OpenXplorer`. The submission itself, and the manifest in it,
+must be written by a person (below).
 
-Already in place:
+**The ID.** Flathub takes only an ID whose domain the project controls.
+`winspace.io` does not resolve, so `io.winspace.Development` cannot go there;
+`openxplorer.app` is the project's. Flathub gets a channel of its own instead
+of a rename, because the old ID is a compatibility contract (AGENTS.md): the
+packages, the release's bundle and `flatpak.openxplorer.app` keep it, and
+nobody's installed app changes. The two Flatpaks are separate apps to Flatpak.
+Each keeps its own settings in `~/.var/app/<id>/`; saved SMB passwords are
+shared through the Secret Service.
 
-- The stable metainfo
-  ([`data/io.winspace.Development.metainfo.xml`](data/io.winspace.Development.metainfo.xml))
-  passes `appstreamcli validate`: licences, developer, launchable, stock icon,
-  categories, keywords, homepage, help, source and bug tracker links, branding
-  colours, screenshots of the native app on `openxplorer.app`, a release
-  entry with notes for every version, and an OARS 1.1
-  content rating of social-info mild (the update check contacts GitHub's API
-  for the latest release); no other attribute applies (no violence, drugs,
-  sex, language, social chat, purchases or ads).
-- The icon is scalable SVG, and the build is offline: every crate comes from
-  [`flatpak/cargo-sources.json`](flatpak/cargo-sources.json).
-- Every permission is explained above ("Flatpak permissions") and below.
+**What the channel changes.** Building with
+`OX_APP_ID=app.openxplorer.OpenXplorer` sets the bus name, window class and
+desktop ID (`crates/ox-app/build.rs`). `package_data.py --app-id
+app.openxplorer.OpenXplorer --layout flatpak` installs the stable desktop
+entry and metainfo with the ID replaced, so release notes are written once;
+no other layout accepts the ID. That build never checks GitHub for a release
+on its own, because Flathub updates it and publishes later than GitHub; the
+user can still check in Settings › About.
 
-Still to do:
+**Flathub's generative AI policy**
+(https://docs.flathub.org/docs/for-app-authors/requirements#generative-ai-policy):
 
-- **Sources of the Flathub manifest.** Flathub builds the manifest from its
-  `flathub/<app-id>` repository, where the `dir` source above must be the
-  release's source archive (`openxplorer-<version>.tar.gz` from
-  `native/tools/source_archive.py`) or a git tag, with its checksum.
-- **Linter exceptions.** Run `flatpak run --command=flatpak-builder-lint
-  org.flatpak.Builder manifest native/packaging/flatpak/io.winspace.Development.yml`
-  and `... repo repo`, and ask for an exception for each finding in the
-  submission, with the reasons below.
+- The manifest must contain nothing AI-generated or AI-assisted. The manifests
+  in `flatpak/` do not qualify, so do not copy them or their comments; there is
+  no Flathub manifest in this repository for that reason.
+- AI tools must not open the pull request or write its commit messages,
+  description or replies. The text of this file does not qualify either: use
+  it for facts and explain them in your own words.
+- AI-generated code, documentation, translations and packaging in the app must
+  be disclosed, with the parts and the approximate extent. Reviewers may
+  reject the app for it.
 
-Only the owner can:
+**Facts the submission needs:**
 
-- **Verify the application ID.** Flathub accepts `io.winspace.Development` only
-  from whoever controls `winspace.io`, which does not resolve, by serving a
-  token at `https://winspace.io/.well-known/org.flathub.VerifiedApps.txt`.
-  The alternative is an ID under a domain the project controls, such as
-  `app.openxplorer.OpenXplorer` for `openxplorer.app`; the ID is a
-  compatibility contract (AGENTS.md: the desktop entry, AppStream ID, D-Bus
-  name and Flatpak ID), so a new ID needs `build.rs`, the packaging data and
-  the migration of existing Flatpak users (`~/.var/app/<id>/`) changed
-  together, and an `<id>` rename entry (`<provides>`/`<replaces>`) in the
-  metainfo.
-- Open the submission pull request on `flathub/flathub`, accept Flathub's
-  terms, and maintain the `flathub/<app-id>` repository it creates.
+- The channel exists from the first release after 2.1.10. An older tag's
+  build stops at the unknown ID.
+- Flathub builds from the release's git tag and commit, not from a local
+  folder, and without network access. The crate sources are generated from
+  that tag's `native/Cargo.lock`.
+- `appstreamcli validate` accepts the installed metainfo, and its screenshots
+  are served from `openxplorer.app`.
+- Flathub's linter (`manifest`, `builddir` and `repo`) reports no error for a
+  build with these permissions, only the warning
+  `finish-args-flatpak-spawn-access`, for `org.freedesktop.Flatpak` (below).
+- Flathub also builds for aarch64 unless told not to. Releases are built and
+  tested on x86-64 only.
+- Flathub reviews file managers strictly and takes one only from its own
+  developers.
 
-#### Why each permission is needed (for the Flathub review)
+**After Flathub accepts the app,** its developer portal gives a token to serve
+at `https://openxplorer.app/.well-known/org.flathub.VerifiedApps.txt`
+(`apps/web/public/.well-known/`), which marks the app as verified.
+
+#### Why each permission is needed
 
 - `--socket=wayland`, `--socket=fallback-x11`, `--share=ipc`,
   `--device=dri`: the standard set for a GTK 4 window drawn with the GPU.
@@ -571,9 +579,10 @@ Only the owner can:
   connected phones and hands it the files to send, which it sends and shows
   in its own notification; the app never starts either service.
 - `--share=network`: "Check for updates" reads GitHub's public release list to
-  say whether a newer version exists; Flatpak installs it. SMB and phones
-  go through the host's GVfs, not this permission. If Flathub asks to drop
-  it, the Flatpak build must hide the update check first.
+  say whether a newer version exists; Flatpak installs it. Previous Versions
+  asks an SMB server for its snapshots over a connection of the app's own
+  (`crates/ox-core/src/network/shadow_copies.rs`), because GVfs cannot send
+  that request. All other SMB and phone traffic goes through the host's GVfs.
 
 ## AppImage
 

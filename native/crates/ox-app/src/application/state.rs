@@ -94,6 +94,8 @@ impl AppState {
 
     /// Counts this start of the app for the GitHub star prompt (UPD-023).
     pub(super) fn count_launch_for_star_prompt(&self) {
+        // First, while a new profile still has no settings file.
+        self.context.skip_search_hint_in_a_new_profile();
         self.context.count_launch_for_star_prompt();
     }
 
@@ -680,7 +682,8 @@ mod tests {
     use std::path::Path;
 
     use ox_core::integration::{FileManagerMethod, FileManagerRequest};
-    use ox_core::location::SETTINGS_URI;
+    /// Where Settings opens: General, its first category.
+    const SETTINGS_URI: &str = "ox:settings/general";
     use ox_core::settings::{Appearance, PreferencesUpdate, Theme};
     use tempfile::TempDir;
 

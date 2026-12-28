@@ -21,6 +21,7 @@ use ox_core::search::SearchFacets;
 
 use crate::history::{LeftView, SearchStep};
 use crate::locations::{self, Page};
+use crate::settings_page::SettingsView;
 
 use super::loading::LoadMode;
 use super::search_steps::ResultsView;
@@ -81,6 +82,10 @@ impl BrowserWindow {
         if locations::is_home_alias(typed) {
             return Ok(self.home_location());
         }
+        // Settings and its pages, each a location of its own.
+        if let Some(view) = SettingsView::from_uri(typed) {
+            return Ok(view.uri());
+        }
         if let Some(page) = Page::from_uri(typed) {
             return Ok(page.uri().to_owned());
         }
@@ -140,7 +145,8 @@ impl BrowserWindow {
     }
 
     /// The place whose title is `typed` ("Home", "This PC", "Network",
-    /// "Recycle Bin", "Recent", "Recent locations"), as the address bar
+    /// "Recycle Bin", "Recent", "Recent locations", "Settings" and what
+    /// the address bar shows for a page of Settings), as the address bar
     /// shows them: "Home" leads where the navigation pane's Home does, the
     /// home folder or, while "Open Quick access on Home" is on, the Home
     /// page. Typing "Recycle Bin" and pressing Enter opens it, as in
@@ -153,6 +159,7 @@ impl BrowserWindow {
         }
         Page::from_title(typed)
             .map(|page| page.uri().to_owned())
+            .or_else(|| Self::settings_location_titled(typed))
             .or_else(|| listed_place(VirtualPlace::from_title(typed)))
     }
 
@@ -303,6 +310,27 @@ impl BrowserWindow {
         Ok(())
     }
 
+    /// Adds a tab at the end and shows it at `uri`, as a tab that came
+    /// there from `origin`: Back in it goes to `origin`. Settings opens
+    /// so, in a tab of its own that Back leaves for the folder shown
+    /// before. A file dialog keeps its one tab (INT-032).
+    pub(super) fn add_tab_from(&self, origin: &str, uri: &str) {
+        if self.is_picking() && self.tab_count() >= 1 {
+            return;
+        }
+        self.save_tab_view();
+        let id = {
+            let mut session = self.imp().session.borrow_mut();
+            let id = session.add_at(origin, TabPlacement::Foreground, TabPosition::End);
+            if let Some(tab) = session.tab_mut(id) {
+                tab.history.push(uri);
+                tab.opened_for_settings = Page::from_uri(uri) == Some(Page::Settings);
+            }
+            id
+        };
+        self.show_tab(id);
+    }
+
     /// Adds a tab for `address` at the end and shows it: Ctrl+T, and
     /// locations from other applications and the command line.
     ///
@@ -325,12 +353,19 @@ impl BrowserWindow {
         if self.refuse_while_active_tab_moves() {
             return Ok(());
         }
+        let to_settings = Page::from_uri(&uri) == Some(Page::Settings);
+        // A file dialog shows no Settings (INT-032), typed or not.
+        if to_settings && self.is_picking() {
+            return Ok(());
+        }
         let left = self.current_uri();
         let Some(id) = self.push_location(&uri) else {
             return self.add_tab(&uri);
         };
         self.leave_location(LeftSearch::MayKeep);
         self.render_navigation();
+        // Up in Settings leaves a page, not a folder with an item to select.
+        let left = left.filter(|_| !to_settings);
         if let Some(child) = left.as_deref().and_then(|left| child_toward(&uri, left)) {
             self.reveal_when_listed(id, child);
         }
@@ -362,7 +397,7 @@ impl BrowserWindow {
     /// Adds `uri` to the active tab's history, remembering where the view
     /// was in the location it leaves; the tab, or `None` before the window
     /// has one.
-    fn push_location(&self, uri: &str) -> Option<TabId> {
+    pub(super) fn push_location(&self, uri: &str) -> Option<TabId> {
         let view = self.left_view();
         let mut session = self.imp().session.borrow_mut();
         let tab = session.active_mut()?;
@@ -374,6 +409,10 @@ impl BrowserWindow {
             }
         }
         tab.forget_location_state();
+        // Taken to a folder, a tab opened for Settings is a folder's tab.
+        if Page::from_uri(uri) != Some(Page::Settings) {
+            tab.opened_for_settings = false;
+        }
         Some(tab.id)
     }
 
@@ -421,6 +460,7 @@ impl BrowserWindow {
     /// Remembers both panes of the active tab before another tab is shown,
     /// including an inactive pane scrolled without receiving focus.
     pub(super) fn save_tab_view(&self) {
+        self.keep_settings_search();
         self.save_beside_view();
         // Search results still being found again: the tab keeps where it
         // was in them.
@@ -513,6 +553,7 @@ impl BrowserWindow {
             model.select_uris(&view.selected);
         });
         self.render_navigation();
+        self.restore_settings_search(id);
         self.update_content();
         self.update_details_pane();
         self.show_pane_view_state();
@@ -695,7 +736,9 @@ impl BrowserWindow {
     /// tab strip, which the keyboard may be working in while another tab
     /// changes folder, are left alone.
     fn focus_files_after_navigation(&self) {
-        if self.focus_is_in_text_field() {
+        // Settings takes the keyboard itself as it is shown
+        // (`show_page_for`).
+        if self.shows_settings() || self.focus_is_in_text_field() {
             return;
         }
         let on_tabs = GtkWindowExt::focus(self).is_some_and(|focus| focus.is_ancestor(self.tab_strip()));
@@ -728,6 +771,12 @@ impl BrowserWindow {
             tab.left_views.remember(left, view);
         }
         tab.forget_location_state();
+        // Back at a folder, a tab opened for Settings is a folder's tab,
+        // as when it is taken to one (`push_location`): Forward to
+        // Settings does not make it a Settings tab again.
+        if Page::from_uri(tab.uri()) != Some(Page::Settings) {
+            tab.opened_for_settings = false;
+        }
         if let Some(returned) = tab.left_views.take(tab.history.position()) {
             tab.selected = returned.current.into_iter().collect();
             tab.scroll_after_listing = Some(returned.scroll);

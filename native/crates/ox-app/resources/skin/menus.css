@@ -275,6 +275,34 @@ window.ox .notice-card button.notice-card-close {
   color: @ox_muted;
 }
 
+/* The one-time teaching tip that the settings search moved to the search
+   box: a small flyout right under the box, flush with its right end, and
+   on its top edge a pointer at the box's magnifier (a square turned 45
+   degrees, its lower half over the bubble's edge, so a triangle 14px wide
+   and 7px tall with the bubble's fill and border shows above the bubble).
+   The tip starts in the navigation row's bottom padding: the pointer's
+   tip ends 2px under the box's accent line. */
+.search-tip { margin: -6px 11px 0 0; }
+.search-hint {
+  background-color: @ox_flyout;
+  color: @ox_text;
+  border: 1px solid @ox_flyout_stroke;
+  border-radius: 6px;
+  padding: 8px 8px 8px 14px;
+  margin: 6px 0 8px 8px;
+  box-shadow: 0 0 2px @ox_shadow_ambient, 0 4px 10px @ox_shadow_key;
+}
+.search-tip-beak {
+  min-width: 10px;
+  min-height: 10px;
+  margin: 1px 14px 0 0;
+  background-color: @ox_flyout;
+  border-top: 1px solid @ox_flyout_stroke;
+  border-left: 1px solid @ox_flyout_stroke;
+  transform: rotate(45deg);
+}
+window.ox .search-hint button.search-hint-close { min-width: 24px; min-height: 24px; padding: 0; color: @ox_muted; }
+
 /* The accent part of a command glyph drawn from the Windows symbol font:
    the part Windows 11 File Explorer draws in its accent blue (New's plus,
    Cut's rings, Copy's front sheet, Rename's text, Share's arrow, Sort's

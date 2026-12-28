@@ -97,6 +97,7 @@ impl Environment {
             snapshot_roots: self.snapshot_roots.clone(),
             network_mounts,
             computer_names: Vec::new(),
+            settings_pages: Vec::new(),
         }
     }
 }

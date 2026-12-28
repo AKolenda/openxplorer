@@ -1,3 +1,43 @@
+# 2.1.11 — 2026-12-28
+
+Undo is safer: after a move or copy in which files replaced each other, it puts each file back where it came from, or says why it can't. If a name is taken while a copy or move runs, OpenXplorer now asks about it instead of skipping the item. Dragging a file right after a tooltip showed no longer crashes the app, and files whose names contain unreadable characters now open. Pictures inside a ZIP file show as thumbnails and previews. Settings now opens in the browsing window, with Back, Forward, the address bar and the search box.
+
+Settings keeps the navigation row: Back and Forward step through its pages, you can type an address such as `Settings/Appearance`, and the search box at the top right searches the settings.
+
+The app's connection to your keyring also gets a security fix: a malformed message could cut it off.
+
+## What's Changed
+* [Show Settings in the browsing window](https://github.com/AKolenda/openxplorer/pull/665) by @addition-official
+* [Ask, tell and clean up honestly when a copy or move meets trouble](https://github.com/AKolenda/openxplorer/pull/663) by @addition-official
+* [Fix a crash when a drag starts on a tooltip](https://github.com/AKolenda/openxplorer/pull/649) by @addition-official
+* [Open, search and start with names that are not UTF-8 or hold a line break](https://github.com/AKolenda/openxplorer/pull/660) by @addition-official
+* [Let a click reach the item under a pointer that has not moved](https://github.com/AKolenda/openxplorer/pull/662) by @addition-official
+* [Show pictures inside a ZIP as thumbnails and previews](https://github.com/AKolenda/openxplorer/pull/668)
+* [Keep a tab's scroll position when you come back to it](https://github.com/AKolenda/openxplorer/pull/670)
+* [Keep a ZIP's own comment when something in it is changed](https://github.com/AKolenda/openxplorer/pull/664) by @addition-official
+* [Take the cursor out of the search box on a click on Home or in the details pane](https://github.com/AKolenda/openxplorer/pull/648) by @addition-official
+* [Say plainly what the GNOME Open/Save dialog setting does](https://github.com/AKolenda/openxplorer/pull/661) by @addition-official
+* [Add a separate build for Flathub; existing packages keep their app ID](https://github.com/AKolenda/openxplorer/pull/669)
+* [Update the Rust packages, with a security fix for the keyring connection (RUSTSEC-2026-0724)](https://github.com/AKolenda/openxplorer/pull/667)
+* [Update the website packages](https://github.com/AKolenda/openxplorer/pull/666)
+
+## Packages
+Choose a package from the release assets below. Availability varies by distribution.
+
+| Package | For |
+| --- | --- |
+| `openxplorer_2.1.11_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.1.11-1.fc*.x86_64.rpm` | Fedora |
+| `openxplorer-2.1.11-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.1.11-1-x86_64.pkg.tar.zst` | Arch Linux |
+| `io.winspace.Development.flatpak` | Any distribution with Flatpak |
+| `OpenXplorer-2.1.11-x86_64.AppImage` | x86-64 distributions as new as Ubuntu 24.04 or Debian 13 |
+| `OpenXplorer-2.1.11-x86_64.AppImage.zsync` | Delta updates for compatible AppImage managers |
+| `openxplorer-2.1.11-source.zip` | Corresponding source (AGPL-3.0-only) |
+| `SHA256SUMS` | Checksums of the published packages and source archive |
+
+**[Full changelog](https://github.com/AKolenda/openxplorer/compare/v2.1.10...v2.1.11)**
+
 # 2.1.10 — 2026-12-23
 
 A folder now keeps its new view when you open or duplicate it right after changing the view. Before, it could go back to the old view or columns, most likely on a slow disk. The Polish translation is complete.

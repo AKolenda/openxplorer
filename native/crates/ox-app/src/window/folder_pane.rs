@@ -814,8 +814,9 @@ impl FolderPane {
 
     /// Gives the item at `uri` keyboard focus once the view has laid out
     /// its items and scrolled to where [`Self::restore_scroll_position`]
-    /// put it, if the item is still shown then. It never scrolls to the item,
-    /// which may have been scrolled out of view.
+    /// put it, if the item is still listed then. The view stays where it
+    /// is: the tab may have been left scrolled away from that item, and
+    /// its search results may be back and scrolled by now.
     pub(super) fn focus_item_later(&self, uri: String) {
         glib::idle_add_local_once(glib::clone!(
             #[weak(rename_to = pane)]
