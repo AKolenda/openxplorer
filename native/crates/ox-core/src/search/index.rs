@@ -23,7 +23,7 @@ use super::error::SearchError;
 use super::root::{CacheStatus, Caching, HiddenItems, IndexRoot, Monitoring, RootStatus, SearchEngine};
 use super::schema;
 use super::text::{display_path, truncate_chars};
-use crate::location::{is_device_location, is_smb_server, normalise, python_strip};
+use crate::location::{is_device_location, is_smb_server, normalise, normalise_kept, python_strip};
 use crate::private_storage::{
     private_directory, private_file, validate_sqlite_files, FileIdentity, PrivateFileOptions,
 };
@@ -430,7 +430,7 @@ pub(super) fn begin_immediate(connection: &mut Connection) -> rusqlite::Result<T
 /// The location error of an invalid address, [`SearchError::DeviceLocation`]
 /// and [`SearchError::ServerList`].
 pub(super) fn indexable_root(uri: &str) -> Result<String, SearchError> {
-    let uri = normalise(uri)?;
+    let uri = normalise_kept(uri)?;
     if is_device_location(&uri) {
         return Err(SearchError::DeviceLocation);
     }

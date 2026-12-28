@@ -174,6 +174,8 @@ pub(in crate::archive) struct ZipWriter<W: Write> {
     zip64_threshold: u64,
     /// Encrypts every file with `WinZip` AES when set.
     password: Option<ArchivePassword>,
+    /// The archive's own comment, as stored.
+    comment: Vec<u8>,
 }
 
 impl<W: Write> ZipWriter<W> {
@@ -188,7 +190,15 @@ impl<W: Write> ZipWriter<W> {
             level: Compression::default(),
             zip64_threshold: u64::from(MARKER_32),
             password: None,
+            comment: Vec::new(),
         }
+    }
+
+    /// The same writer, ending the archive with `comment`, the bytes of the
+    /// comment another archive has.
+    pub(in crate::archive) fn with_comment(mut self, comment: Vec<u8>) -> Self {
+        self.comment = comment;
+        self
     }
 
     /// The same writer, encrypting every file with `WinZip` AES-256 under
@@ -487,7 +497,11 @@ impl<W: Write> ZipWriter<W> {
         push_u16(&mut end, count_field);
         push_u32(&mut end, self.field_32(directory_size));
         push_u32(&mut end, self.field_32(directory_offset));
-        push_u16(&mut end, 0);
+        // Another archive's comment, read from a field of the same size, so
+        // it always fits.
+        let comment_length = u16::try_from(self.comment.len()).unwrap_or(u16::MAX);
+        push_u16(&mut end, comment_length);
+        end.extend_from_slice(&self.comment[..usize::from(comment_length)]);
         self.output.write_all(&end)?;
         self.output.flush()?;
         Ok(self.output.inner)

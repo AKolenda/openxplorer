@@ -385,7 +385,6 @@ fn a_paste_run_in_groups_reports_the_whole_pastes_size_and_items() {
     .unwrap();
     let sink = Arc::clone(&answered);
     block_on(run_answered_items(
-        &scan,
         &[Resolution::Replace],
         done,
         &context,

@@ -11,5 +11,5 @@
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    ExitCode::from(ox_core::network::mount_share_command(std::env::args().skip(1)))
+    ExitCode::from(ox_core::network::mount_share_command(std::env::args_os().skip(1)))
 }

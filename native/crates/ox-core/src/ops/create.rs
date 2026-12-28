@@ -13,7 +13,7 @@ use super::context::{on_worker, OperationContext};
 use super::error::OpsError;
 use super::run_transfer::{gio_transfer_engine, TransferOutcome};
 use super::undo::{MovedItem, Operation as UndoOperation, UndoRecord};
-use crate::location::{is_smb_server, normalise, require_item_uri, validate_name, ItemKind};
+use crate::location::{is_smb_server, normalise_item, require_item_uri, validate_name, ItemKind};
 use crate::transfer::{ConflictPolicy, Operation, Progress, MAX_ITEMS};
 
 /// An item an operation created.
@@ -240,7 +240,7 @@ fn create_folder_with_items_blocking(
             "Open a network share before creating files or folders.",
         )));
     }
-    let folder_uri = normalise(folder_uri)?;
+    let folder_uri = normalise_item(folder_uri)?;
     context.protection.check(&folder_uri)?;
     let destination_file = gio::File::for_uri(&folder_uri);
     for uri in uris {
@@ -385,7 +385,7 @@ pub(super) fn create_item_blocking(
             "Open a network share before creating files or folders.",
         )));
     }
-    let folder_uri = normalise(folder_uri)?;
+    let folder_uri = normalise_item(folder_uri)?;
     context.protection.check(&folder_uri)?;
     context.cancel.check()?;
     let item = gio::File::for_uri(&folder_uri).child(name);

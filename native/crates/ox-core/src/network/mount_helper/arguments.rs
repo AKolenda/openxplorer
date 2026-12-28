@@ -3,6 +3,8 @@
 //! `--share //server/share`, required, and the flags `--remove` and
 //! `--plan`.
 
+use std::ffi::OsString;
+
 /// The one-line usage `argparse` printed.
 pub(super) const USAGE: &str = "usage: openxplorer-mount-share [-h] --share SHARE [--remove] [--plan]";
 
@@ -55,6 +57,24 @@ pub(super) enum UsageError {
     Unrecognized(String),
 }
 
+/// [`parse`] for the arguments as the system hands them over. One that is
+/// not UTF-8 is refused: no share is set up under a name it only resembles.
+///
+/// # Errors
+///
+/// As [`parse`].
+pub(super) fn parse_raw(arguments: impl IntoIterator<Item = OsString>) -> Result<Request, UsageError> {
+    let readable = arguments
+        .into_iter()
+        .map(|argument| {
+            argument
+                .into_string()
+                .map_err(|raw| UsageError::Unrecognized(raw.to_string_lossy().into_owned()))
+        })
+        .collect::<Result<Vec<String>, _>>()?;
+    parse(readable)
+}
+
 /// Reads the command-line `arguments`, without the program name. As with
 /// `argparse`, the last `--share` wins and `-h` answers before anything is
 /// checked.
@@ -89,4 +109,27 @@ pub(super) fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Reque
         remove,
         plan_only,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A share name that is not UTF-8 is refused, not read as another one.
+    ///
+    /// parity: NET-028
+    #[test]
+    fn an_argument_that_is_not_utf8_is_refused() {
+        use std::os::unix::ffi::OsStringExt;
+
+        let share = OsString::from_vec(b"//nas/caf\xe9".to_vec());
+        assert_eq!(
+            parse_raw(["--plan".into(), "--share".into(), share]),
+            Err(UsageError::Unrecognized("//nas/caf\u{fffd}".into()))
+        );
+        assert_eq!(
+            parse_raw(["--plan", "--share", "//nas/café"].map(OsString::from)),
+            parse(["--plan", "--share", "//nas/café"].map(str::to_owned))
+        );
+    }
 }

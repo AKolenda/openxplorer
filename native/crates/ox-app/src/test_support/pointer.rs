@@ -196,6 +196,19 @@ impl Pointer {
         wait_for(STEP_SETTLE);
     }
 
+    /// Moves the pointer to (`x`, `y`) and presses `button` there in one go,
+    /// as a touch or a pen does: the X server has the press before the
+    /// window handles the movement, so nothing the window does once the
+    /// pointer moved, such as hiding a tooltip, comes before the press.
+    pub(crate) fn jump_and_press(&mut self, button: Button, (x, y): (i32, i32)) {
+        self.held.push(button);
+        let mut requests = self.fake_request(MOTION_NOTIFY, 0, x, y);
+        requests.extend(self.fake_request(BUTTON_PRESS, button as u8, 0, 0));
+        self.send(&requests);
+        self.sync();
+        wait_for(STEP_SETTLE);
+    }
+
     /// Asks the top-level window under the pointer to close, as a window
     /// manager does when its title bar's close button (X) is clicked: the
     /// `WM_DELETE_WINDOW` message of the ICCCM, which GTK takes as a close

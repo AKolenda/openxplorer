@@ -21,7 +21,7 @@ use super::run_transfer::TransferOutcome;
 use super::undo::UndoRecord;
 use crate::entry::{entry_from_info, ATTRIBUTES};
 use crate::gio_node::GioNode;
-use crate::location::{normalise, TRASH_URI};
+use crate::location::{normalise_item, TRASH_URI};
 use crate::transfer::{Node, TransferMode};
 
 /// True for an item directly in the Recycle Bin, which a drag may carry.
@@ -44,7 +44,7 @@ pub async fn move_out_of_recycle_bin(
     folder_uri: &str,
     context: &OperationContext,
 ) -> Result<TransferOutcome, OpsError> {
-    let folder = gio::File::for_uri(&normalise(folder_uri)?);
+    let folder = gio::File::for_uri(&normalise_item(folder_uri)?);
     let uris = uris.to_vec();
     let context = context.clone();
     on_worker(move || Ok(move_items_blocking(&uris, &folder, &context))).await

@@ -23,8 +23,9 @@
 //! caller still waits for it: Chromium and GTK stop taking input in the
 //! window that asked while their dialog is open. A Qt app asking through
 //! the portal leaves that to the dialog, so there its window stays usable.
-//! Settings' "Keep Open/Save dialogs modal on GNOME (like Windows)", off by
-//! default, keeps the dialog modal there too, glued to the caller's window.
+//! Settings' "Block the app while its Open/Save dialog is open, on GNOME
+//! (like Windows)", off by default, keeps the dialog modal there too, glued
+//! to the caller's window.
 //!
 //! GTK has no way to make an X11 window a child of another
 //! process's window, and a modal window without a parent could lock the
@@ -109,8 +110,8 @@ fn is_modal_child(keep_modal: bool, desktop_attaches: bool) -> bool {
 /// caller named a Wayland window, makes it a child of that window once it
 /// is realized: a modal one, unless the desktop would then glue it to that
 /// window ([`desktop_attaches_modal_dialogs`]) and `keep_modal` (Settings'
-/// "Keep Open/Save dialogs modal on GNOME (like Windows)") is false. The
-/// flag returned turns true then.
+/// "Block the app while its Open/Save dialog is open (like Windows)") is
+/// false. The flag returned turns true then.
 pub(super) fn attach_to_caller(window: &gtk::Window, parent: &str, keep_modal: bool) -> Rc<Cell<bool>> {
     gtk::WindowGroup::new().add_window(window);
     let attached: Rc<Cell<bool>> = Rc::default();
@@ -160,8 +161,8 @@ mod tests {
     use super::*;
 
     /// On GNOME the dialog is not modal by default, the owner's choice,
-    /// and modal with "Keep Open/Save dialogs modal on GNOME (like
-    /// Windows)" on; elsewhere it is modal either way (#382).
+    /// and modal with "Block the app while its Open/Save dialog is open
+    /// (like Windows)" on; elsewhere it is modal either way (#382).
     #[test]
     fn the_dialog_stays_modal_on_gnome_only_when_asked() {
         assert!(!is_modal_child(false, true));

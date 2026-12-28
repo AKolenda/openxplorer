@@ -23,7 +23,7 @@ use super::seven_zip::{
 use super::tar::{TarArchive, TarCompression, TarMemberReader};
 use super::zip::{MemberReader, ZipArchive, ZipMember};
 use super::{ArchiveError, ArchivePassword};
-use crate::location::normalise;
+use crate::location::normalise_item;
 use crate::network::local_path;
 use crate::private_storage::KernelOpenFlags;
 use crate::transfer::Cancellation;
@@ -78,7 +78,7 @@ pub struct GioArchiveOpener;
 impl ArchiveOpener for GioArchiveOpener {
     fn open(&self, uri: &str, cancel: &Cancellation) -> Result<Box<dyn ArchiveStream>, ArchiveError> {
         cancel.check()?;
-        let uri = normalise(uri)?;
+        let uri = normalise_item(uri)?;
         let Some(path) = local_path(&uri) else {
             let file = gio::File::for_uri(&uri);
             return Ok(Box::new(GioArchiveReader::open(&file, cancel)?));

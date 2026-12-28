@@ -425,7 +425,12 @@ impl DesktopIntegration {
 /// which inside Flatpak is `/app/bin/<command>`, with `--filemanager-service`.
 fn service_commandline() -> Vec<String> {
     let program = std::env::current_exe().map_or_else(
-        |_| std::env::args().next().unwrap_or_default(),
+        |_| {
+            crate::arguments::of_this_process()
+                .into_iter()
+                .next()
+                .unwrap_or_default()
+        },
         |path| path.to_string_lossy().into_owned(),
     );
     vec![program, SERVICE_OPTION.to_owned()]

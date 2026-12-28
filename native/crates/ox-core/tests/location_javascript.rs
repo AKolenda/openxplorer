@@ -211,11 +211,25 @@ fn is_root_uri(uri: &str) -> bool {
     authority.is_some_and(|authority| !authority.contains('/'))
 }
 
+/// Whether the last name of `uri`, an item's own URI, is not UTF-8. One
+/// deliberate difference: the native app opens such a folder and shows its
+/// name as the file list does, with the replacement character for what
+/// cannot be read, where app.js showed the whole URI.
+fn has_unreadable_name(uri: &str) -> bool {
+    location::normalise(uri).is_err() && location::normalise_item(uri).is_ok()
+}
+
 #[test]
 fn base_names_match_app_js() {
     assert_every_uri(
         "baseName",
-        |case| case.base_name.clone(),
+        |case| {
+            if has_unreadable_name(&case.uri) {
+                "\u{fffd}".to_owned()
+            } else {
+                case.base_name.clone()
+            }
+        },
         LocationContext::base_name,
     );
 }
@@ -248,6 +262,8 @@ fn tab_titles_match_app_js() {
         |case| {
             if location::is_smb_server(&case.uri) {
                 format!("\\\\{}", case.title_for)
+            } else if has_unreadable_name(&case.uri) {
+                "\u{fffd}".to_owned()
             } else {
                 case.title_for.clone()
             }
@@ -293,6 +309,13 @@ fn breadcrumbs_match_app_js() {
     assert_every_uri(
         "breadcrumbSegments",
         |case| {
+            if has_unreadable_name(&case.uri) {
+                return vec![
+                    Crumb::new("/", "file:///"),
+                    Crumb::new("tmp", "file:///tmp"),
+                    Crumb::new("\u{fffd}", &case.uri),
+                ];
+            }
             let mut crumbs = case.breadcrumbs();
             if location::location_kind(&case.uri) == location::LocationKind::Smb
                 && location::ArchiveLocation::from_uri(&case.uri).is_none()

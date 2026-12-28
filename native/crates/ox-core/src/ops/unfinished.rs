@@ -11,8 +11,12 @@
 //! never finished; locks, unlike process ids, also tell that inside the
 //! Flatpak's own process namespace and after a reboot. Its folders are
 //! searched for the engine's private staging and backup items, and the
-//! user is told where they are. Nothing is deleted, because the staging
-//! item of an interrupted move may hold the only copy.
+//! user is told where they are. Nothing that holds anything is deleted,
+//! because the staging item of an interrupted move may hold the only copy.
+//! An empty staging folder, which every item of a run gets for itself and
+//! which a kill between two steps leaves, holds nothing: it is removed as
+//! an empty folder, which the file system refuses for any other, and is
+//! not worth a report.
 //!
 //! A copy or move also keeps a transfer journal
 //! ([`crate::transfer::JournalFolder`]): the first window then offers to
@@ -94,7 +98,8 @@ impl UnfinishedMarks {
     }
 
     /// The staging and backup items that runs which never finished left in
-    /// their destination folders, as URIs; their marks are removed.
+    /// their destination folders, as URIs; their marks are removed, and so
+    /// are empty staging folders, which are not among them.
     ///
     /// # Errors
     ///
@@ -102,11 +107,12 @@ impl UnfinishedMarks {
     /// skipped.
     pub async fn collect_leftovers(&self) -> Result<Vec<String>, OpsError> {
         let marks = self.clone();
-        on_worker(move || Ok(marks.collect_leftovers_blocking())).await
+        on_worker(move || Ok(marks.collect_leftovers_blocking(&[]))).await
     }
 
     /// [`Self::collect_leftovers`] without the staging items in
-    /// `journalled`, which the question about an unfinished copy covers.
+    /// `journalled`, which the question about an unfinished copy covers and
+    /// which stay as they are, also empty ones.
     ///
     /// # Errors
     ///
@@ -115,18 +121,14 @@ impl UnfinishedMarks {
         let marks = self.clone();
         on_worker(move || {
             let journalled: Vec<gio::File> = journalled.iter().map(|uri| gio::File::for_uri(uri)).collect();
-            let mut leftovers = marks.collect_leftovers_blocking();
-            leftovers.retain(|uri| {
-                let item = gio::File::for_uri(uri);
-                !journalled.iter().any(|staging| staging.equal(&item))
-            });
-            Ok(leftovers)
+            Ok(marks.collect_leftovers_blocking(&journalled))
         })
         .await
     }
 
-    /// [`Self::collect_leftovers`] on the calling thread.
-    fn collect_leftovers_blocking(&self) -> Vec<String> {
+    /// [`Self::collect_leftovers`] without `journalled`, on the calling
+    /// thread.
+    fn collect_leftovers_blocking(&self, journalled: &[gio::File]) -> Vec<String> {
         let Ok(entries) = fs::read_dir(&self.folder) else {
             return Vec::new();
         };
@@ -152,7 +154,28 @@ impl UnfinishedMarks {
             }
             let _ = fs::remove_file(&path);
         }
+        leftovers.retain(|uri| {
+            let item = gio::File::for_uri(uri);
+            !journalled.iter().any(|staging| staging.equal(&item))
+        });
+        // Asked once the staging is listed: a run that made one of them has
+        // had its mark since before, and an empty folder it is about to fill
+        // is not touched.
+        if !leftovers.is_empty() && !self.has_running() {
+            leftovers.retain(|uri| !remove_empty_staging(uri));
+        }
         leftovers
+    }
+
+    /// Whether a copy or move runs now, in this or another window's
+    /// process; also true when that cannot be told.
+    fn has_running(&self) -> bool {
+        let Ok(entries) = fs::read_dir(&self.folder) else {
+            return true;
+        };
+        entries
+            .flatten()
+            .any(|entry| fs::File::open(entry.path()).is_ok_and(|mark| mark.try_lock().is_err()))
     }
 }
 
@@ -339,6 +362,19 @@ pub fn leftovers_message(leftovers: &[String]) -> String {
     crate::i18n::format_message("OpenXplorer stopped before a copy or move finished. It left these private items:\n\n{items}\n\nInspect them before removing them: an interrupted move may have left the only copy of an item there.", &[("items", &lines.join("\n"))])
 }
 
+/// Removes the engine's own staging folder at `uri` when it is empty;
+/// whether it did. The system's own removal of an empty folder is all that
+/// is asked for, which refuses a folder that holds anything, a file and a
+/// link, so nothing can be lost here. A location without a path keeps it.
+fn remove_empty_staging(uri: &str) -> bool {
+    let item = gio::File::for_uri(uri);
+    let is_staging = item
+        .basename()
+        .and_then(|name| name.to_str().map(is_own_staging_name))
+        .unwrap_or(false);
+    is_staging && item.path().is_some_and(|path| fs::remove_dir(path).is_ok())
+}
+
 /// The staging and backup items directly in `folder`, without following
 /// links.
 fn own_leftovers_in(folder: &str) -> Vec<String> {
@@ -377,18 +413,19 @@ mod tests {
         fs::create_dir(&target).expect("the target");
         let staging = format!(".winspace-transfer-{}.part", "a".repeat(32));
         fs::create_dir(target.join(&staging)).expect("the staging folder");
+        fs::write(target.join(&staging).join("payload"), b"part").expect("what it staged");
         fs::write(target.join("kept.txt"), b"kept").expect("an ordinary file");
         let target_uri = gio::File::for_path(&target).uri().to_string();
 
         drop(marks.mark(std::slice::from_ref(&target_uri)).expect("a mark"));
-        let after_finished_run = marks.collect_leftovers_blocking();
+        let after_finished_run = marks.collect_leftovers_blocking(&[]);
         let running = marks.mark(std::slice::from_ref(&target_uri)).expect("a mark");
-        let while_it_runs = marks.collect_leftovers_blocking();
+        let while_it_runs = marks.collect_leftovers_blocking(&[]);
         // A crash: the mark stays, and nothing holds its lock any more.
         let crashed = marks.folder.join("0123456789abcdef");
         fs::write(&crashed, &target_uri).expect("a crashed run's mark");
-        let after_crash = marks.collect_leftovers_blocking();
-        let once_reported = marks.collect_leftovers_blocking();
+        let after_crash = marks.collect_leftovers_blocking(&[]);
+        let once_reported = marks.collect_leftovers_blocking(&[]);
 
         assert!(after_finished_run.is_empty());
         assert!(while_it_runs.is_empty(), "a running copy keeps its mark");
@@ -401,5 +438,41 @@ mod tests {
         let message = leftovers_message(&after_crash);
         assert!(message.contains(&target.join(&staging).display().to_string()));
         assert!(message.ends_with("may have left the only copy of an item there."));
+    }
+
+    /// An empty staging folder a killed run left is removed and not told
+    /// about; one that holds something, one the journal covers, a user's
+    /// folder and, while another copy runs, every one stay.
+    ///
+    /// parity: OPS-038
+    #[test]
+    fn only_empty_staging_folders_of_the_engine_are_removed_unsaid() {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let marks = UnfinishedMarks::new(temp.path().join("marks"));
+        let target = temp.path().join("target");
+        let staging = |letter: &str| target.join(format!(".winspace-transfer-{}.part", letter.repeat(32)));
+        let (empty, full, journalled) = (staging("a"), staging("b"), staging("c"));
+        let users = target.join(".empty.part");
+        for folder in [&empty, &full, &journalled, &users] {
+            fs::create_dir_all(folder).expect("a folder");
+        }
+        fs::write(full.join("payload"), b"the only copy").expect("a staged file");
+        let target_uri = gio::File::for_path(&target).uri().to_string();
+        fs::create_dir_all(&marks.folder).expect("the marks");
+        let crash = || fs::write(marks.folder.join("0123456789abcdef"), &target_uri).expect("a mark");
+        let covered = [gio::File::for_path(&journalled)];
+
+        let running = marks.mark(&["file:///elsewhere".to_owned()]).expect("a mark");
+        crash();
+        assert_eq!(marks.collect_leftovers_blocking(&covered).len(), 2);
+        assert!(empty.is_dir(), "another copy may be about to fill it");
+        drop(running);
+        crash();
+        let leftovers = marks.collect_leftovers_blocking(&covered);
+
+        assert_eq!(leftovers, [gio::File::for_path(&full).uri().to_string()]);
+        assert!(!empty.exists());
+        assert_eq!(fs::read(full.join("payload")).expect("kept"), b"the only copy");
+        assert!(journalled.is_dir() && users.is_dir());
     }
 }

@@ -39,7 +39,7 @@ use super::results::{AskedItem, ItemQuestions};
 use super::run_transfer::TransferOutcome;
 use super::shortcuts::{create_shortcut_named, ShortcutNames};
 use super::undo::UndoRecord;
-use crate::location::{file_uri, normalise, typed_local_path, validate_name};
+use crate::location::{file_uri, normalise, normalise_item, typed_local_path, validate_name};
 use crate::transfer::{TransferMode, MAX_ITEMS};
 
 /// Why the folder takes no links.
@@ -108,7 +108,7 @@ pub fn shortcut_location(typed: &str, folder: &str) -> Result<ShortcutLocation, 
     }
     let not_local = || OpsError::failed(crate::i18n::gettext(NOT_A_SHORTCUT_LOCATION));
     let target = typed_local_path(typed).ok_or_else(not_local)?;
-    let folder = gio::File::for_uri(&normalise(folder)?)
+    let folder = gio::File::for_uri(&normalise_item(folder)?)
         .path()
         .ok_or_else(not_local)?;
     if folder.join(&target).symlink_metadata().is_err() {
@@ -190,7 +190,7 @@ pub async fn create_link(request: &NewLink, context: &OperationContext) -> Resul
 
 /// [`create_link`] on the calling thread.
 fn create_link_blocking(request: &NewLink, context: &OperationContext) -> Result<CreatedLink, OpsError> {
-    let folder_uri = normalise(&request.folder)?;
+    let folder_uri = normalise_item(&request.folder)?;
     context.protection.check(&folder_uri)?;
     let folder = gio::File::for_uri(&folder_uri)
         .path()
@@ -294,7 +294,7 @@ fn create_links_blocking(
             "Select between 1 and 100,000 items.",
         )));
     }
-    let folder_uri = normalise(&request.destination_folder)?;
+    let folder_uri = normalise_item(&request.destination_folder)?;
     context.protection.check(&folder_uri)?;
     let folder = gio::File::for_uri(&folder_uri)
         .path()

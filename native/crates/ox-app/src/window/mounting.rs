@@ -531,7 +531,7 @@ impl BrowserWindow {
             } else {
                 to.resolve_relative_path(from.relative_path(&file)?)
             };
-            ox_core::location::normalise(&target.uri()).ok()
+            ox_core::location::normalise_item(&target.uri()).ok()
         };
         let (stale, active_to): (Vec<gio::ListStore>, Option<String>) = {
             let mut session = self.imp().session.borrow_mut();

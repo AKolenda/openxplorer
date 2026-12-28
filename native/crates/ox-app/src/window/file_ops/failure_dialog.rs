@@ -207,6 +207,19 @@ fn error_code_line(error: &str) -> String {
     SystemError::from_sentence(sentence).map_or_else(|| error.to_owned(), SystemError::code_line)
 }
 
+/// The line under "An unexpected error…" about something the user must sort
+/// out by hand: all of `error`, which says what happened, where the item is
+/// now and what to do, also when it ends in the system's reason. Only a
+/// reason that stands alone, or after nothing but the item's place, which
+/// is named above it, gets Windows' error code line.
+fn attention_line(error: &str) -> String {
+    let is_place = |place: &str| place.starts_with('/') || place.starts_with("file://");
+    match error.rsplit_once(": ") {
+        Some((before, _)) if !is_place(before) => error.to_owned(),
+        _ => error_code_line(error),
+    }
+}
+
 /// What Windows asks when renaming `name`, a folder when `is_folder`, in
 /// `folder` failed with `error`, or `None` for a failure that is said
 /// another way: a cancellation, or a taken name, which has questions of
@@ -711,7 +724,8 @@ impl BrowserWindow {
     async fn tell_about_failure(&self, item: &FailedItem, cancel: &Cancellation) -> FailureAnswer {
         let entry = read_entry(&item.uri).await;
         let is_folder = entry.as_ref().is_some_and(|entry| entry.is_dir);
-        let wording = wording(Question::Unexpected, item, is_folder, "");
+        let mut wording = wording(Question::Unexpected, item, is_folder, "");
+        wording.message = attention_line(&item.error);
         let name = last_name(&item.name).to_owned();
         let text = [wording.heading.as_str(), wording.message.as_str()]
             .into_iter()
@@ -888,6 +902,21 @@ mod tests {
             needed: None,
             administrator: true,
         }
+    }
+
+    /// What the user must sort out by hand is said whole, where the copy is
+    /// and what to do included, not only the system's reason at its end.
+    #[test]
+    fn what_needs_attention_is_said_whole() {
+        let message = "The item was copied to file:///media/sample/USB/Reports, but the original could \
+                       not be removed. Check the copy, then delete the original. \
+                       /home/sample/Reports/plan.docx: Access is denied.";
+        assert_eq!(attention_line(message), message);
+        let reason = "The request could not be performed because of an I/O device error.";
+        assert_eq!(attention_line(reason), error_code_line(reason));
+        assert_ne!(attention_line(reason), reason, "with its code");
+        let placed = format!("/home/sample/plan.docx: {reason}");
+        assert_eq!(attention_line(&placed), error_code_line(reason));
     }
 
     /// Each failure takes Windows 11's caption and words.

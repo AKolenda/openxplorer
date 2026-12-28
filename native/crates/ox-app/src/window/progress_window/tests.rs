@@ -346,6 +346,7 @@ fn taken_name(fixture: &Fixture) -> ox_core::ops::ConflictScan {
             existing: ItemFacts::default(),
         }],
         merged_folders: Vec::new(),
+        renamed_folders: Vec::new(),
     }
 }
 

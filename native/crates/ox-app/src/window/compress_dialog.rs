@@ -17,7 +17,7 @@ use std::path::Path;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::archive::{ArchiveError, ArchivePassword, CompressionRequest, CreatedArchive, ZipCompressor};
-use ox_core::location::{normalise_location, parent_location, validate_name, ItemKind};
+use ox_core::location::{field_text, normalise_shown, parent_location, validate_name, ItemKind};
 use ox_core::ops::CreatedItem;
 use ox_core::transfer::Cancellation;
 
@@ -327,13 +327,14 @@ fn archive_request(controls: &CreateArchiveControls, uris: &[String]) -> Result<
     }
     let path = with_method_ending(&typed, ending);
     let home = glib::home_dir();
-    let uri = normalise_location(&path, None, Path::new(&home)).map_err(|error| error.to_string())?;
+    let uri = normalise_shown(&path, None, Path::new(&home)).map_err(|error| error.to_string())?;
     let folder =
         parent_location(&uri).ok_or_else(|| ox_core::i18n::gettext("Enter where to create the archive."))?;
-    let name = gio::File::for_uri(&uri)
-        .basename()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = gio::File::for_uri(&uri).basename().unwrap_or_default();
+    // Never created under another name than the one typed.
+    let name = name.to_str().map(str::to_owned).ok_or_else(|| {
+        ox_core::i18n::gettext("This name contains characters that can't be read. Rename it, then try again.")
+    })?;
     validate_name(&name).map_err(|error| error.to_string())?;
     Ok(CompressionRequest {
         uris: uris.to_vec(),
@@ -379,13 +380,9 @@ fn with_method_ending(path: &str, ending: &str) -> String {
 }
 
 /// How the field shows the archive `name` in `folder`: a local path, or
-/// the location's address.
+/// the location's address ([`field_text`]).
 fn location_text(folder: &str, name: &str) -> String {
-    let file = gio::File::for_uri(folder).child(name);
-    file.path().map_or_else(
-        || file.uri().to_string(),
-        |path| path.to_string_lossy().into_owned(),
-    )
+    field_text(&gio::File::for_uri(folder).child(name).uri())
 }
 
 /// A field label, as the other dialogs' (`field-label`).
@@ -552,7 +549,7 @@ fn pick_archive_into(button: &gtk::Button, entry: &gtk::Entry) {
         .build();
     let typed = entry.text();
     let home = glib::home_dir();
-    if let Ok(uri) = normalise_location(&typed, None, Path::new(&home)) {
+    if let Ok(uri) = normalise_shown(&typed, None, Path::new(&home)) {
         let file = gio::File::for_uri(&uri);
         if let Some(name) = file.basename() {
             picker.set_initial_name(Some(&name.to_string_lossy()));
@@ -577,11 +574,7 @@ fn pick_archive_into(button: &gtk::Button, entry: &gtk::Entry) {
             entry,
             move |chosen| {
                 if let Ok(file) = chosen {
-                    let text = file.path().map_or_else(
-                        || file.uri().to_string(),
-                        |path| path.to_string_lossy().into_owned(),
-                    );
-                    entry.set_text(&text);
+                    entry.set_text(&field_text(&file.uri()));
                 }
             }
         ),

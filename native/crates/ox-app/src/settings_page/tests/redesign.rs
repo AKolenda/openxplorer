@@ -269,7 +269,7 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Neutral selection colors (like Windows)",
         "Show Recent files in the navigation pane",
         "Connect to shares opened by other apps right away (like Windows)",
-        "Keep Open/Save dialogs modal on GNOME (like Windows)",
+        "Block the app while its Open/Save dialog is open (like Windows)",
         "Allow Linux file name characters when renaming",
         "Add “ - Shortcut” to new shortcuts",
         // The Details view's sort arrow (VIEW-014).

@@ -135,6 +135,7 @@ impl AppState {
         // it is made on a thread of its own, so the first window or Open
         // dialog never waits for it (`volume_monitor.rs`).
         crate::volume_monitor::start();
+        crate::tooltip_guard::let_the_pointer_through_tooltips();
         // Installing the skin forces GTK's own theme and its dark
         // preference off, so what GTK says of the desktop is read first.
         let gtk_desktop = GtkDesktop::read(&display);

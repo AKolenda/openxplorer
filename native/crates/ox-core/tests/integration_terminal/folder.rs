@@ -409,3 +409,24 @@ fn the_whole_request_runs_on_a_worker_thread_and_stops_when_cancelled() {
 
     assert!(matches!(refused, Err(TerminalError::Cancelled)), "{refused:?}");
 }
+
+/// A folder whose name is not UTF-8, as the list has it, and the folder of
+/// a file in it are prepared like any other.
+///
+/// parity: OPEN-017
+#[test]
+fn a_folder_with_an_unreadable_name_is_prepared() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let root = temporary_folder();
+    let folder = root.path().join(std::ffi::OsStr::from_bytes(b"Fold\xe9r"));
+    std::fs::create_dir(&folder).expect("a folder");
+    let file = folder.join("plan.txt");
+    std::fs::write(&file, b"text").expect("a file");
+    for item in [&folder, &file] {
+        let prepared =
+            prepare_directory(&file_uri(item), &GioChecks, &Cancellation::new()).expect("prepared");
+        assert_eq!(prepared.path, real_path(&folder));
+        assert_eq!(prepared.uri, file_uri(&folder));
+    }
+}

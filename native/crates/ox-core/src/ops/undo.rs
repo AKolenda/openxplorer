@@ -40,8 +40,9 @@
 use std::path::PathBuf;
 
 use super::journal::JournalDirection;
+use super::recycle_bin::TrashedItem;
 use crate::location::ItemKind;
-use crate::transfer::TransferResult;
+use crate::transfer::{ItemMark, TransferResult};
 
 /// One operation Undo can reverse, with exactly what it needs to do so.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,6 +99,22 @@ pub enum UndoRecord {
         /// older item with the same original path stays where it is.
         trashed_since: u64,
     },
+    /// Items a copy or move replaced while they had been put there by the
+    /// same operation, or whose place it took more than once: undone by
+    /// putting each back where it was. Several items deleted from one
+    /// place are told apart by their addresses in the Recycle Bin.
+    Recycled {
+        /// Each item, in the order they come back.
+        items: Vec<TrashedItem>,
+    },
+    /// What the steps after it expect at the places they take items from,
+    /// for an operation whose items met each other: another item there is
+    /// left alone, as moving it would put one file in the place of another.
+    /// Its steps go on from one another, so it is not offered to Redo.
+    Expects {
+        /// Each item the operation put somewhere.
+        items: Vec<ExpectedItem>,
+    },
     /// Restore from the Recycle Bin, undone by moving the items to the
     /// Trash again.
     Restore {
@@ -141,6 +158,19 @@ pub enum UndoRecord {
         /// replacements have: nothing can bring the old ones back.
         overwritten: Vec<String>,
     },
+}
+
+/// An item an operation put somewhere, as it was then.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExpectedItem {
+    /// Where it was before a move; `None` for a copy.
+    pub original_uri: Option<String>,
+    /// Where it was put.
+    pub uri: String,
+    /// What tells it apart from another item there. `None` when that could
+    /// not be read: nothing can be known to be this item, so whatever is
+    /// there is left alone.
+    pub mark: Option<ItemMark>,
 }
 
 /// One item of a batch rename: its URI before and after.
@@ -281,6 +311,8 @@ impl UndoRecord {
             UndoRecord::Copy { .. } => Operation::Copy,
             UndoRecord::Duplicate { .. } => Operation::Duplicate,
             UndoRecord::Move { .. }
+            | UndoRecord::Recycled { .. }
+            | UndoRecord::Expects { .. }
             | UndoRecord::EmptiedFolders { .. }
             | UndoRecord::RemadeFolders { .. } => Operation::Move,
             UndoRecord::Trash { .. } => Operation::Delete,
@@ -349,6 +381,12 @@ impl UndoRecord {
             UndoRecord::Copy { copies } | UndoRecord::Duplicate { copies } => copies.clone(),
             UndoRecord::Restore { restored } => restored.clone(),
             UndoRecord::EmptiedFolders { folders } | UndoRecord::RemadeFolders { folders } => folders.clone(),
+            // Each is a step's own item too.
+            UndoRecord::Expects { .. } => Vec::new(),
+            UndoRecord::Recycled { items } => items
+                .iter()
+                .map(|item| crate::location::file_uri(&item.original_path))
+                .collect(),
             UndoRecord::Trash { original_paths, .. } => original_paths
                 .iter()
                 .map(|path| crate::location::file_uri(path))
@@ -427,7 +465,9 @@ impl UndoRecord {
                 })
             }
             // The private folder the move emptied is not made again.
-            UndoRecord::EmptiedFolders { .. } | UndoRecord::RemadeFolders { .. } => None,
+            UndoRecord::EmptiedFolders { .. }
+            | UndoRecord::RemadeFolders { .. }
+            | UndoRecord::Expects { .. } => None,
             other => Some(other),
         }
     }
@@ -479,10 +519,10 @@ impl UndoRecord {
             UndoRecord::Move { items } => UndoRecord::Move {
                 items: moved_forward_again(items, finished),
             },
-            UndoRecord::Trash { .. } => UndoRecord::Restore {
+            UndoRecord::Trash { .. } | UndoRecord::Recycled { .. } => UndoRecord::Restore {
                 restored: finished.clone(),
             },
-            UndoRecord::Replace { .. } => return None,
+            UndoRecord::Replace { .. } | UndoRecord::Expects { .. } => return None,
             // Made again, they are removed again, the innermost first; and
             // the other way round.
             UndoRecord::EmptiedFolders { .. } => UndoRecord::RemadeFolders {
@@ -507,6 +547,13 @@ impl UndoRecord {
         restored: &TransferResult,
         reversed_since: u64,
     ) -> Option<UndoRecord> {
+        // Steps that go on from one another, as those of items that replaced
+        // or joined each other ([`UndoRecord::Expects`]), are not offered
+        // again: by then something else may be at a place one would take.
+        let expects = |step: &(UndoRecord, TransferResult)| matches!(step.0, UndoRecord::Expects { .. });
+        if steps.iter().any(expects) {
+            return None;
+        }
         let mut inverse_steps = Vec::new();
         if !restored.done.is_empty() {
             inverse_steps.push(UndoRecord::Restore {

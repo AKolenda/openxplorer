@@ -221,6 +221,7 @@ pub(crate) fn record_failure(result: &mut TransferResult, name: &str, error: &Op
 pub(crate) fn merge_results(total: &mut TransferResult, part: TransferResult) {
     total.done.extend(part.done);
     total.skipped.extend(part.skipped);
+    total.name_taken.extend(part.name_taken);
     total.errors.extend(part.errors);
     total.recovery.extend(part.recovery);
     total.presented.extend(part.presented);

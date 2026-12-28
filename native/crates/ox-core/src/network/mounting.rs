@@ -25,7 +25,10 @@ use super::error::NetworkError;
 use super::prompts::{CredentialChoice, MountOutcome, MountPrompts};
 use super::sign_out::SignOutRegistry;
 use crate::entry::EntryError;
-use crate::location::{normalise, require_share, safe_label, split_location, unquote_lossy};
+use crate::location::{
+    normalise, normalise_item, parent_location, require_share, safe_label, split_location, unquote_lossy,
+    LocationError,
+};
 
 /// The label of a mapped share whose address names no folder.
 const FALLBACK_SHARE_LABEL: &str = crate::i18n::message_id("Network folder");
@@ -90,7 +93,7 @@ async fn mount_location_as(
     uri: &str,
     choice: CredentialChoice,
 ) -> Result<(), NetworkError> {
-    let uri = normalise(uri)?;
+    let uri = address_to_mount(uri)?;
     let mut prompted = PromptedOperation::new(prompts, &uri, choice)?;
     let file = gio::File::for_uri(&uri);
     let mounted = file
@@ -99,6 +102,17 @@ async fn mount_location_as(
     accept_mount(mounted, choice)?;
     prompted.outcome = MountOutcome::Mounted;
     Ok(())
+}
+
+/// The address that mounts the volume holding `uri`: `uri`, or, where only a
+/// listing can name it, as with a line break in a name, the nearest folder
+/// around it with an address of its own. `GVfs` looks at the folder it is
+/// asked for while it mounts a share, and refuses the share for such a name.
+fn address_to_mount(uri: &str) -> Result<String, LocationError> {
+    let uri = normalise_item(uri)?;
+    let nearest = std::iter::successors(Some(uri.clone()), |uri| parent_location(uri))
+        .find_map(|folder| normalise(&folder).ok());
+    Ok(nearest.unwrap_or(uri))
 }
 
 /// What GIO's answer to a mount means: a share that is already mounted

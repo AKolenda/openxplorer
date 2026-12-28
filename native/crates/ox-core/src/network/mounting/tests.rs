@@ -206,3 +206,36 @@ fn different_credentials_are_refused_for_a_share_already_connected() {
     let failed = Err(glib::Error::new(gio::IOErrorEnum::PermissionDenied, "refused"));
     assert!(accept_mount(failed, CredentialChoice::Known).is_err());
 }
+
+/// A folder with a line break in its name leads to its share's mount too:
+/// the address is taken as the list has it, and a password in it is still
+/// refused.
+///
+/// parity: NET-004
+#[test]
+fn a_folder_with_an_unreadable_name_mounts_its_share() {
+    with_prompts(|fixture| {
+        let mount = |uri: &'static str| fixture.block_on(mount_location(&fixture.prompts, uri));
+        // No server: what is refused is the connection, not the address.
+        let tried = mount("smb://127.0.0.1:1/work/two%0Alines");
+        assert!(
+            matches!(tried, Err(ref error) if !matches!(error, NetworkError::Location(_))),
+            "{tried:?}"
+        );
+        let refused = mount("smb://ana:secret@127.0.0.1:1/work/two%0Alines");
+        assert!(matches!(refused, Err(NetworkError::Location(_))), "{refused:?}");
+    });
+}
+
+/// parity: NET-004
+#[test]
+fn a_volume_is_mounted_by_the_nearest_readable_address() {
+    for (uri, mounted) in [
+        ("smb://nas/work/two%0Alines", "smb://nas/work"),
+        ("smb://nas/work/a/two%0Alines/b", "smb://nas/work/a"),
+        ("smb://nas/work/a", "smb://nas/work/a"),
+        ("sftp://build/Fold%E9r", "sftp://build/"),
+    ] {
+        assert_eq!(address_to_mount(uri).as_deref(), Ok(mounted), "{uri}");
+    }
+}

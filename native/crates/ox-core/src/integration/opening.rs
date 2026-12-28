@@ -22,7 +22,7 @@ use super::applications::{ApplicationDatabase, ApplicationInfo, InstalledApplica
 use super::sandbox::Sandbox;
 use super::worker::on_worker;
 use crate::entry::{inspect, Entry, EntryKind};
-use crate::location::normalise;
+use crate::location::normalise_item;
 use crate::transfer::Cancellation;
 
 /// The content type of a file GIO could not identify.
@@ -124,7 +124,7 @@ where
     /// [`OpenError::Entry`] or [`OpenError::Location`] when it cannot be
     /// queried.
     pub fn prepare(&self, uri: &str, cancel: &Cancellation) -> Result<PreparedOpen, OpenError> {
-        let uri = normalise(uri)?;
+        let uri = normalise_item(uri)?;
         let entry = inspect(&uri, Some(cancel.cancellable()))?;
         if entry.is_dir {
             return Err(OpenError::IsFolder);

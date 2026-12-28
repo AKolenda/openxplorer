@@ -50,7 +50,7 @@ use super::progress::JobProgress;
 use super::source::{open_archive, open_archive_to_extract, ArchiveOpener, OpenedArchive};
 use super::worker::on_worker;
 use super::{ArchiveError, ArchivePassword};
-use crate::location::{is_smb_server, normalise, validate_name};
+use crate::location::{is_smb_server, normalise_item, validate_name};
 use crate::transfer::{
     Cancellation, Node, NodeFactory, NodeKind, Progress, ProgressScope, TransferError, WriteGuard,
 };
@@ -268,8 +268,8 @@ impl ZipExtractor {
     ) -> Result<ExtractedFolder, ArchiveError> {
         // Once the user cancelled, GIO aborts the call in progress with an
         // error of its own; each step that asks GIO maps it to Cancelled.
-        let archive_uri = normalise(&request.archive_uri)?;
-        let destination_uri = normalise(&request.destination_uri)?;
+        let archive_uri = normalise_item(&request.archive_uri)?;
+        let destination_uri = normalise_item(&request.destination_uri)?;
         let destination = self
             .prepare_destination(&destination_uri, &request.folder_name, cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
