@@ -6680,22 +6680,9 @@ msgstr ""
 msgid "A whole drive cannot be added to an archive. Open the drive and choose its items."
 msgstr ""
 
-#: crates/ox-app/src/window/archive_edit.rs
-msgid "Delete Item"
-msgid_plural "Delete Multiple Items"
-msgstr[0] ""
-msgstr[1] ""
-
 #: crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/file_ops/new_items.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "New folder"
 msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/archive_edit.rs
-msgid "Remove {count} item from {archive}? This cannot be undone."
-msgid_plural "Remove {count} items from {archive}? This cannot be undone."
-msgstr[0] ""
-msgstr[1] ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/archive_edit.rs
