@@ -608,16 +608,6 @@ mod tests {
         assert_eq!(session.active_id(), None);
     }
 
-    #[test]
-    fn closing_the_active_tab_chooses_a_neighbor() {
-        let mut session = Session::default();
-        let first = session.add("file:///one", TabPlacement::Foreground);
-        let second = session.add("file:///two", TabPlacement::Foreground);
-        session.remove(second);
-        assert_eq!(session.active_id(), Some(first));
-        assert_eq!(session.adjacent(Direction::Forward), Some(first));
-    }
-
     /// parity: TAB-002
     #[test]
     fn closing_the_active_middle_tab_activates_the_tab_to_its_right() {

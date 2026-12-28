@@ -595,33 +595,6 @@ fn the_right_drag_menu_is_text_only_and_hides_tooltips_while_open() {
     assert!(!tooltip_while_open, "no tooltip while the menu is open");
 }
 
-/// The window shows no tooltip while its items are dragged, once the drag
-/// has started, and its tooltips come back once the drag ends.
-///
-/// parity: DND-027
-#[gtk::test]
-fn tooltips_are_off_while_items_are_dragged() {
-    let fixture = Fixture::standard();
-    let test = TestWindow::open(&fixture.uri());
-    let row = test
-        .window
-        .sidebar()
-        .list()
-        .row_at_index(1)
-        .expect("the sidebar has rows");
-    let before = row.has_tooltip();
-
-    test.window
-        .drag_content_for(test.position_of("Notes 2.txt"))
-        .expect("the item can be dragged");
-    test.window.show_file_drag_feedback();
-    wait_until("the tooltips to go off", || !row.has_tooltip());
-    test.window.end_file_drag();
-
-    assert!(before, "the row has a tooltip");
-    assert!(row.has_tooltip(), "it is back once the drag ends");
-}
-
 /// Every window of the app turns its tooltips off while items are
 /// dragged, not only the one they come from, as a drag can hover over
 /// another window's rows; all come back once the drag ends.

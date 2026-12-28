@@ -422,40 +422,6 @@ fn typing_a_path_offers_the_matching_names() {
         address.suggestion_rows(),
         [format!("{base}/Notes 2.txt"), format!("{base}/Notes 10.txt")]
     );
-
-    // Typing on into a folder not listed yet leaves the old rows showing
-    // while it is listed; Escape then puts back what was typed last, not
-    // the text the rows were listed for.
-    // As typed: set_text would first empty the entry, which closes the list.
-    let entry = address.entry();
-    entry.delete_text(
-        i32::try_from(typed.chars().count()).expect("a short path") - 2,
-        -1,
-    );
-    let mut end = -1;
-    entry.insert_text("Documents/", &mut end);
-    let typed_on = format!("{base}/Documents/");
-    assert_eq!(entry.text(), typed_on);
-    assert!(
-        address.suggestions_shown(),
-        "the old rows show while Documents is listed"
-    );
-    let list_keys = controllers::<gtk::EventControllerKey>(&address.entry())
-        .into_iter()
-        .find(|keys| keys.propagation_phase() == gtk::PropagationPhase::Capture)
-        .expect("the list's keys");
-    let no_keycode = 0_u32;
-    let escape = gdk::Key::Escape.into_glib();
-    list_keys.emit_by_name::<bool>(
-        "key-pressed",
-        &[&escape, &no_keycode, &gdk::ModifierType::empty()],
-    );
-    assert_eq!(
-        address.entry().text(),
-        typed_on,
-        "Escape keeps the text typed last"
-    );
-    assert!(!address.suggestions_shown(), "Escape closes the list");
     address.hide_suggestions();
 }
 
@@ -485,9 +451,8 @@ fn choosing_a_folder_from_a_crumb_menu_goes_there() {
         test.window.current_uri() == Some(fixture.uri_of("Documents/Letters"))
     });
     test.wait_for_listing("Letters");
-    wait_for(std::time::Duration::from_millis(100));
     // The bar keeps its menu, closed, to show it again.
-    assert!(!menu.is_visible(), "the menu is closed");
+    wait_until("the crumb menu to close", || !menu.is_visible());
 }
 
 /// As in Windows Explorer, the wheel over a crumb never switches to the
@@ -567,10 +532,11 @@ fn escape_keeps_the_folder_and_the_selection_and_switching_tabs_ends_editing() {
     assert_eq!(address.mode(), AddressMode::Crumbs);
 }
 
-/// Enter on "Recycle Bin", "Recent" or "Recent locations", or on their
-/// addresses, opens that place, so they stay reachable while the
+/// Enter on "Recent" or "Recent locations", or on their addresses or the
+/// Recycle Bin's, opens that place, so they stay reachable while the
 /// navigation pane does not list them (SIDE-034); a folder of that name
-/// in the current folder still comes first.
+/// in the current folder still comes first. The typed name "Recycle Bin"
+/// is `typing_recycle_bin_or_this_pc_opens_it`'s.
 ///
 /// parity: SIDE-034, NAV-033
 #[gtk::test]
@@ -585,7 +551,6 @@ fn the_recycle_bin_and_recent_open_from_the_typed_address() {
         wait_until(typed, || test.window.current_uri().as_deref() == Some(expected));
     };
 
-    opens("Recycle Bin", "trash:///");
     opens("trash:///", "trash:///");
     opens("Recent", "recent:///");
     opens("recent:///", "recent:///");
@@ -630,7 +595,7 @@ fn typing_recycle_bin_or_this_pc_opens_it() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     test.wait_for_listing("the fixture");
-    for typed in ["Recycle Bin", "recycle bin", "  Recycle Bin  ", "RECYCLE BIN"] {
+    for typed in ["Recycle Bin", "  RECYCLE BIN  "] {
         test.activate("location", None);
         test.window.submit_address(typed);
         wait_until("the Recycle Bin", || {

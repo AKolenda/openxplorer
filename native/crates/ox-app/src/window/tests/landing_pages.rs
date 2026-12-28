@@ -16,7 +16,8 @@ use super::support::{art_image_showing, arts_in, menu_button_with_class};
 use crate::icons::{Art, Connection, Icon};
 use crate::locations::Page;
 use crate::test_support::harness::{
-    capture_with_menus, descendants, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard,
+    capture_with_menus, captured_themes, descendants, wait_for_frames, wait_until, Fixture, TestWindow,
+    ThemeGuard,
 };
 use crate::test_support::mounted_volume;
 use crate::volumes::VolumeKind;
@@ -715,11 +716,11 @@ fn a_drive_tile_menu_is_the_file_menu_with_windows_drive_items() {
 }
 
 /// This PC's Local Disk tile menu, compact and classic, and the file
-/// list's menu of a folder, light and dark: with `OX_NATIVE_CAPTURE_DIR`
-/// set, saved there as `native-drive-tile-menu-*.png`,
+/// list's menu of a folder: with `OX_NATIVE_CAPTURE_DIR` set, saved there
+/// light and dark as `native-drive-tile-menu-*.png`,
 /// `native-drive-tile-classic-*.png` and `native-file-menu-*.png` for
-/// visual review. Without it, they only prove the menus open in both
-/// themes.
+/// visual review. Without it, they only prove the menus open, in the light
+/// theme.
 #[gtk::test]
 fn the_drive_tile_menu_is_captured_light_and_dark() {
     let _theme = ThemeGuard::keep();
@@ -727,7 +728,7 @@ fn the_drive_tile_menu_is_captured_light_and_dark() {
     let test = TestWindow::open(&fixture.uri());
     test.window.set_default_size(960, 900);
     wait_until("the taller window", || test.window.height() >= 860);
-    for theme in ["light", "dark"] {
+    for &theme in captured_themes() {
         test.activate("theme", Some(theme));
         test.window.navigate(&fixture.uri()).expect("the fixture");
         test.wait_for_listing("the fixture");

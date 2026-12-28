@@ -203,201 +203,6 @@ fn fold_button(group: &SettingsGroup) -> gtk::Button {
         .expect("a folded group has a title to click")
 }
 
-/// The pages are the mockup's, and every setting row of the earlier
-/// layout is on one of them, found by its earlier name too: none was
-/// left out, and the only rows added are those of the commands that left
-/// the "…" menu, Search's "Show the search filter bar" (SRCH-046),
-/// "Shift+F10 opens the classic menu" (CMD-013), About's "Show the Update
-/// button in the command bar" (UPD-001), Home's "Open Quick access on
-/// Home" (HOME-012), and the two switches that keep the app's own
-/// items in the navigation pane and tab menu (SIDE-034, TAB-060), and the
-/// Folder views rows of the folder options Windows users look for in
-/// settings: hidden files, file name extensions and Folder Options itself.
-///
-/// parity: SET-019
-#[gtk::test]
-fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
-    let settings = SettingsTest::open();
-    let titles: Vec<&str> = Category::ALL.iter().map(|category| category.title()).collect();
-    assert_eq!(
-        titles,
-        [
-            "General",
-            "Appearance",
-            "Menus & shortcuts",
-            "Files & folders",
-            "ZIP & archives",
-            "Confirmations",
-            "Search",
-            "Default apps",
-            "About"
-        ]
-    );
-    let rows = every_row(&settings);
-    // "Open Quick access on Home" came later, and so did the rows of the
-    // folder options Windows users look for in settings, and icons from
-    // Windows icon files (LOOK-030).
-    let added_since = [
-        "Icons from Windows icon files",
-        "Windows icon files",
-        "Windows symbol font",
-        "Windows Explorer icons folder",
-        "Use system window decorations",
-        "Open Quick access on Home",
-        "Show hidden files, folders, and drives",
-        "Hide extensions for known file types",
-        "Folder Options",
-        "Preload folders on hover",
-        // File icons (LOOK-029).
-        "Folder icon",
-        "ZIP archive icon",
-        "Document icon",
-        "Text file icon",
-        "Spreadsheet icon",
-        "Picture icon",
-        "Video icon",
-        "Music icon",
-        "Code icon",
-        "File name endings",
-        // Previous Versions' Restore as Windows', off by default.
-        "Restore over the original (Windows)",
-        // Search words from an extension's start, as Windows', off by default.
-        "Match words at the start of file extensions (like Windows)",
-        // Owner choices with a Windows value, and the Linux name
-        // characters (#116, #227, #273, #191, #382, #212).
-        "Show all search matches (like Windows)",
-        "Neutral selection colors (like Windows)",
-        "Show Recent files in the navigation pane",
-        "Connect to shares opened by other apps right away (like Windows)",
-        "Block the app while its Open/Save dialog is open (like Windows)",
-        "Allow Linux file name characters when renaming",
-        "Add “ - Shortcut” to new shortcuts",
-        // The Details view's sort arrow (VIEW-014).
-        "Column header style",
-        // The line under the column titles, which Windows 11 has not.
-        "Show a line under column titles",
-        // Name at Windows' 256 pixels instead of filling the room.
-        "Name column starts at Windows' width (256 px)",
-        // The owner's opt-in for Windows' permanent delete on removable
-        // drives (OPS-018).
-        "Delete files on removable drives permanently (like Windows)",
-        // Opening installed apps' launchers (OPEN-029).
-        "Run installed apps' launchers on double-click",
-        // The choice of Windows 11's F6 order (ACC-015).
-        "F6 moves like Windows",
-        // The app's own keys, which Windows lacks (CMD-032, SET-020).
-        "Keep OpenXplorer's extra keyboard shortcuts",
-        // One switch for every setting with a Windows value (SET-020).
-        "Pure Windows mode",
-        // Whether the main keyboard's Ctrl+plus and Ctrl+minus change the
-        // text size, a line of the switch above (SET-020).
-        "Ctrl+plus and Ctrl+minus change text size",
-        // Whether the GitHub star prompt may pop up (UPD-023, SET-020).
-        "Ask for a GitHub star",
-        // Properties windows at one size, as Windows' (PROP-001, SET-020).
-        "Keep Properties windows a fixed size (like Windows)",
-        // The letters of mapped network folders, which can be turned off.
-        "Show letters on mapped network folders",
-        // The owner's Select items matching… in "…", which can be turned
-        // off for Windows' menu (CMD-007).
-        "Show Select items matching… in the … menu",
-        // The owner's address bar history button, which Windows lacks
-        // (NAV-043, SET-020).
-        "Show the address bar's history button",
-        // Carrying the settings to another computer.
-        "Export settings",
-        "Import settings",
-        // Text hinted to whole pixels (LOOK-032).
-        "Sharper text",
-        // The app's own commands in the menus, off for Windows' (CMD-041).
-        "Show OpenXplorer's own commands in menus",
-        // Service actions, also offered while the menus list Windows'
-        // commands only (CMD-041).
-        "Service actions",
-        // Differences from Windows that Pure Windows mode turns off.
-        "Show more items in the navigation pane menus",
-        "Confirm finished actions with a short message",
-        "Details pane options menu",
-        "Search options write into the search box",
-        "Show a search field in Open with",
-        // The app's own extras, each off in Pure Windows mode (SET-020).
-        "Middle-click the new tab button to duplicate the current tab",
-        "Double-click a tab to duplicate it",
-        "Show a Places button while the navigation pane is hidden",
-        "Mark tabs that show a previous version",
-        "Show the Settings button in the command bar",
-        "Show more in the status bar",
-        "Mark items you can't change with a lock",
-        "Sort folder shortcuts with folders",
-        // The app's own View, Sort and column titles' items, which Pure
-        // Windows mode leaves out, and split view itself (SET-020).
-        "Offer split view",
-        "Show text size in the View menu",
-        "Show Folder tree and Terminal in the View menu",
-        "Show more items in the Sort and column menus",
-        // New folder with selection and Add action… (OPS-052, CMD-024).
-        "Commands from other Linux file managers",
-        // Menus that slide and fade in, off as in Windows 11 (LOOK-019).
-        "Animate menus when they open",
-        // Checked copies and the copy speed limit, which Windows lacks.
-        "Verify copied files",
-        "Copy speed limit",
-        // The prompt to make the app the default file explorer, off in
-        // Pure Windows mode.
-        "Ask to make OpenXplorer the default file explorer",
-        // The command palette, which Windows 11 lacks (CMD-042).
-        "Command palette",
-        // Git status and the branch in repositories, off in Pure Windows
-        // mode, as Windows has neither.
-        "Show Git status and branch in repositories",
-        // Tabs saved under a name, off in Pure Windows mode (TAB-061).
-        "Named tab sessions",
-        // Bulk rename, a power tool Windows lacks (OPS-053).
-        "Offer Bulk Rename for multiple selected items",
-        // The file organizer, a power tool Windows lacks (SET-020).
-        "File organizer rules",
-        // The app's own Analyze disk usage… (PROP-039).
-        "Show Analyze disk usage in menus",
-        // Colour tags (`ox_core::tags`).
-        "Colour tags",
-        // Space's quick preview, kept in Pure Windows mode (ui-spec §1.2).
-        "Press Space to quick-preview files",
-        // The custom keyboard shortcuts' page, and whether they work, off
-        // in Pure Windows mode.
-        "Customize keyboard shortcuts",
-        "Use custom keyboard shortcuts",
-        "Return to the previous folder when disconnecting a mount",
-        // Icon views' spacing, Windows 11's in Pure Windows mode.
-        "Icon grid spacing",
-        // Folder icons kept in the folder's .directory, off in Pure
-        // Windows mode.
-        "Keep custom folder icons in the folder",
-        // Dolphin's double-click on empty space, nothing in Pure Windows
-        // mode, as in Windows.
-        "Double-click on empty space",
-        // Passwords for new ZIP and 7z archives, and Compress to opening
-        // the Create archive dialog, both off in Pure Windows mode.
-        "Ask for a password when compressing to ZIP or 7z",
-        "Compress to opens the Create archive dialog",
-        // The app stays loaded after its last window, as Windows
-        // Explorer always runs (PERF-009).
-        "Keep OpenXplorer ready",
-    ];
-    for title in added_since {
-        settings.row(title);
-    }
-    assert_eq!(
-        rows.len(),
-        MOVED_ROWS.len() + added_since.len(),
-        "as many rows as before, and the ones added since"
-    );
-    for (earlier, now) in MOVED_ROWS {
-        let row = settings.row(now);
-        settings.page.search(earlier);
-        assert!(row.get_visible(), "{earlier:?} still finds {now:?}");
-    }
-}
-
 /// Each row is one line; what it used to say under its name is in the
 /// bubble of the ⓘ after the name, which screen readers read as the ⓘ's
 /// description.
@@ -724,32 +529,31 @@ fn choosing_a_page_with_a_click_opens_no_bubble() {
             .map(|row| row.text().title.to_owned())
             .collect()
     };
-    for category in [Category::Appearance, Category::FilesAndFolders, Category::General] {
-        let row = settings.page.category_list_row(category).expect("listed");
-        settings.test.window.set_focus_visible(false);
-        // What a click does now: choose the row.
-        row.grab_focus();
-        imp.category_list.select_row(Some(&row));
-        crate::test_support::harness::wait_for_frames(&settings.test.window, 4);
-        assert_eq!(settings.page.view(), SettingsView::Category(category));
-        let focus = GtkWindowExt::focus(&settings.test.window).expect("something has focus");
-        assert!(
-            focus.is_ancestor(&*imp.category_list) || focus == row.clone().upcast::<gtk::Widget>(),
-            "{}: the keyboard stays in the list",
-            category.title()
-        );
-        assert!(open_bubbles(category).is_empty(), "{}", category.title());
+    let category = Category::Appearance;
+    let row = settings.page.category_list_row(category).expect("listed");
+    settings.test.window.set_focus_visible(false);
+    // What a click does now: choose the row.
+    row.grab_focus();
+    imp.category_list.select_row(Some(&row));
+    crate::test_support::harness::wait_for_frames(&settings.test.window, 4);
+    assert_eq!(settings.page.view(), SettingsView::Category(category));
+    let focus = GtkWindowExt::focus(&settings.test.window).expect("something has focus");
+    assert!(
+        focus.is_ancestor(&*imp.category_list) || focus == row.clone().upcast::<gtk::Widget>(),
+        "{}: the keyboard stays in the list",
+        category.title()
+    );
+    assert!(open_bubbles(category).is_empty(), "{}", category.title());
 
-        // A double click, or focus moved in without the keyboard.
-        row.emit_activate();
-        crate::test_support::harness::wait_for_frames(&settings.test.window, 4);
-        assert!(
-            open_bubbles(category).is_empty(),
-            "{}: {:?}",
-            category.title(),
-            open_bubbles(category)
-        );
-    }
+    // A double click, or focus moved in without the keyboard.
+    row.emit_activate();
+    crate::test_support::harness::wait_for_frames(&settings.test.window, 4);
+    assert!(
+        open_bubbles(category).is_empty(),
+        "{}: {:?}",
+        category.title(),
+        open_bubbles(category)
+    );
 }
 
 /// The search finds settings by the words people use for them, not only

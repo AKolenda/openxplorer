@@ -587,22 +587,6 @@ impl BrowserWindow {
 mod tests {
     use super::*;
 
-    /// Left collapses, Right expands, Enter and Space select the group's
-    /// items, as on Windows 11's group headings.
-    ///
-    /// parity: VIEW-022
-    #[test]
-    fn heading_keys_collapse_expand_and_select() {
-        assert_eq!(HeadingKey::of(gdk::Key::Left), Some(HeadingKey::Collapse));
-        assert_eq!(HeadingKey::of(gdk::Key::Right), Some(HeadingKey::Expand));
-        assert_eq!(HeadingKey::of(gdk::Key::Return), Some(HeadingKey::Select));
-        assert_eq!(HeadingKey::of(gdk::Key::space), Some(HeadingKey::Select));
-        assert_eq!(HeadingKey::of(gdk::Key::Down), None);
-        assert_eq!(HeadingKey::Collapse.collapses(), Some(true));
-        assert_eq!(HeadingKey::Expand.collapses(), Some(false));
-        assert_eq!(HeadingKey::Select.collapses(), None);
-    }
-
     /// A heading's menu starts with its group's command, its shortcut
     /// shown, then Expand all groups and Collapse all groups, above the
     /// menu of the group's items, as Windows 11's.

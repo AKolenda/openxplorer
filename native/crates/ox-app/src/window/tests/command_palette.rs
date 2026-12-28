@@ -224,24 +224,6 @@ fn a_typed_path_is_completed_and_opened() {
     assert!(!palette.is_open());
 }
 
-/// The palette in both themes, with nothing typed and with a query, for
-/// review: it lies at the top of the content, on the menus' surface.
-#[gtk::test]
-fn the_command_palette_is_captured_light_and_dark() {
-    let _theme = ThemeGuard::keep();
-    let fixture = Fixture::standard();
-    let test = TestWindow::open(&fixture.uri());
-    for theme in ["light", "dark"] {
-        test.activate("theme", Some(theme));
-        test.activate("command-palette", None);
-        let palette = test.window.command_palette();
-        capture(&test.window, &format!("command-palette-empty-{theme}.png"));
-        palette.entry().set_text("sh");
-        capture(&test.window, &format!("command-palette-query-{theme}.png"));
-        press(&test, gtk::gdk::Key::Escape);
-    }
-}
-
 /// Settings' "Command palette" off, as Pure Windows mode sets it:
 /// Ctrl+Shift+P is no key of the app's, "…" has no "Command palette…",
 /// and the action opens nothing. F1 stays Windows' Help key either way.

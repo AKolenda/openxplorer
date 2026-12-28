@@ -47,11 +47,11 @@ fn trash(items: &[&Path]) {
     assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result.errors);
 }
 
-/// Every Recycle Bin item that came from `path`, waiting up to five
+/// Every Recycle Bin item that came from `path`, waiting up to thirty
 /// seconds for `count` of them: the backend may list an item late, and a
 /// Recycle Bin daemon that is still starting may refuse the first reads.
 fn recycled_from(path: &Path, count: usize) -> Vec<RecycledItem> {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let listed = block_on(list_recycle_bin(&Cancellation::new()));
         if let Ok(listed) = &listed {

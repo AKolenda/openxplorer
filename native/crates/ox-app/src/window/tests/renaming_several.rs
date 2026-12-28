@@ -282,15 +282,15 @@ fn one_selected_item_gets_exactly_the_typed_name() {
 /// parity: OPS-050
 #[gtk::test]
 fn several_items_off_screen_are_named_in_the_rename_dialog() {
-    let fixture = Fixture::with_files(400);
+    let fixture = Fixture::with_files(100);
     let test = TestWindow::open(&fixture.uri());
-    select_names(&test, &["file 0398.txt", "file 0399.txt"]);
+    select_names(&test, &["file 0098.txt", "file 0099.txt"]);
 
     test.activate("rename", None);
     let dialog = open_dialog(&test);
     assert_eq!(dialog.title_text(), "Rename");
     let field = text_field(&dialog);
-    assert_eq!(field.text(), "file 0398.txt");
+    assert_eq!(field.text(), "file 0098.txt");
     field.set_text("Plan.txt");
     dialog.press("Save");
 
@@ -298,7 +298,7 @@ fn several_items_off_screen_are_named_in_the_rename_dialog() {
         test.selected_names() == ["Plan (1).txt", "Plan (2).txt"]
     });
     assert_ended_without_a_message(&test);
-    assert!(!fixture.path("file 0398.txt").exists());
+    assert!(!fixture.path("file 0098.txt").exists());
 }
 
 /// Save or Enter on the unchanged name in the Rename dialog, which asks
@@ -362,9 +362,9 @@ fn a_dotted_name_typed_for_a_folder_is_numbered_whole() {
 /// parity: OPS-050, OPS-013
 #[gtk::test]
 fn a_hiding_name_in_the_rename_dialog_asks_first() {
-    let fixture = Fixture::with_files(400);
+    let fixture = Fixture::with_files(100);
     let test = TestWindow::open(&fixture.uri());
-    select_names(&test, &["file 0398.txt", "file 0399.txt"]);
+    select_names(&test, &["file 0098.txt", "file 0099.txt"]);
     test.activate("rename", None);
     let dialog = open_dialog(&test);
     let field = text_field(&dialog);
@@ -384,7 +384,7 @@ fn a_hiding_name_in_the_rename_dialog_asks_first() {
 
     assert!(dialog.is_visible(), "the Rename dialog stays");
     assert_eq!(field.text(), ".Plan.txt", "the typed name is kept");
-    assert!(fixture.path("file 0398.txt").is_file());
+    assert!(fixture.path("file 0098.txt").is_file());
     assert!(!fixture.path(".Plan (1).txt").exists());
 
     dialog.press("Save");
@@ -393,5 +393,5 @@ fn a_hiding_name_in_the_rename_dialog_asks_first() {
     wait_until("the hidden names", || {
         fixture.path(".Plan (1).txt").is_file() && fixture.path(".Plan (2).txt").is_file()
     });
-    assert!(!fixture.path("file 0398.txt").exists());
+    assert!(!fixture.path("file 0098.txt").exists());
 }

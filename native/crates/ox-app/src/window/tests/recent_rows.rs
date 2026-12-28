@@ -764,7 +764,14 @@ fn recent_locations_sort_by_visited_time_descending() {
     let zebra = fixture.uri_of("Zebra");
     add_to_desktop_history(&alpha, FOLDER_CONTENT_TYPE);
     // GtkRecentManager 以秒级精度记录 visited，等待跨秒以确保 Zebra 的访问时间严格晚于 Alpha。
-    wait_for(std::time::Duration::from_millis(1100));
+    let unix_second = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("a clock after 1970")
+            .as_secs()
+    };
+    let alpha_added = unix_second();
+    wait_until("the next second", || unix_second() > alpha_added);
     add_to_desktop_history(&zebra, FOLDER_CONTENT_TYPE);
 
     let test = TestWindow::open(&fixture.uri());

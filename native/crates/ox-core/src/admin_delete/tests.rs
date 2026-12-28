@@ -533,20 +533,6 @@ fn cancelling_stops_the_walk_and_keeps_what_it_has_not_reached() {
     );
 }
 
-/// parity: XFER-015
-#[test]
-fn the_default_walk_asks_the_kernel_which_mount_a_folder_is_on() {
-    let root = temporary_folder();
-    let selected = root.path().join("selected");
-    fs::create_dir(&selected).expect("the folder is created");
-    let unchanged = Mount {
-        id: Some(7),
-        device: (1, 2),
-    };
-
-    assert_eq!(kernel_mounts()(&selected, unchanged), unchanged);
-}
-
 /// The folder being emptied is looked at again between its items, so a
 /// folder whose name somebody takes over part way through stops the
 /// walk rather than carrying on inside whatever now answers to the

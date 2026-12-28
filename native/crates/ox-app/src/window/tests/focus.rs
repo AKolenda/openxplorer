@@ -22,7 +22,8 @@ use ox_core::places::FolderLocations;
 use crate::folder_view::grid::IconSize;
 
 use crate::test_support::harness::{
-    capture, descendants, settle, wait_for, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard,
+    capture, captured_themes, descendants, settle, wait_for, wait_for_frames, wait_until, Fixture,
+    TestWindow, ThemeGuard,
 };
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::address_bar::AddressMode;
@@ -641,14 +642,14 @@ fn tab_after_escaping_the_address_goes_round_in_explorers_order_with_every_stop_
     }
     // Large icons is where the user found the list taking the keyboard on
     // itself; the open Details pane, with no file selected, took it on its
-    // scrolled window. Neither drew anything. Each theme, view and pane
-    // state shows up with each value of the others once, which keeps the
-    // walk short.
+    // scrolled window. Neither drew anything. The two walks with the pane
+    // show every stop in both themes and both views; the one without it
+    // checks the order that leaves the pane out, and leaves Shift+Tab and
+    // the narrow window to the others.
     for (theme, view, details_pane) in [
         ("light", "large", true),
-        ("light", "details", false),
-        ("dark", "large", false),
         ("dark", "details", true),
+        ("light", "details", false),
     ] {
         let test = TestWindow::open(&file_uri(&inside));
         test.activate("theme", Some(theme));
@@ -661,7 +662,11 @@ fn tab_after_escaping_the_address_goes_round_in_explorers_order_with_every_stop_
         wait_for_frames(&test.window, 3);
         let mut pointer = Pointer::connect();
         let pane = if details_pane { "pane" } else { "nopane" };
-        walk_the_tab_order(&test, &mut pointer, &format!("{theme}-{view}-{pane}"));
+        let name = format!("{theme}-{view}-{pane}");
+        walk_the_tab_order(&test, &mut pointer, &name);
+        if details_pane {
+            the_shift_tab_and_the_overflow_stops(&test, &mut pointer, &name);
+        }
         // The pointer goes back to the screen's centre, where Xvfb starts
         // it: GTK 4.14 crashes in a later test that closes a popover under
         // a pointer left over the screen elsewhere.
@@ -808,7 +813,6 @@ fn walk_the_tab_order(test: &TestWindow, pointer: &mut Pointer, theme: &str) {
     );
 
     address_stops_follow_the_crumbs(test, &visited);
-    the_shift_tab_and_the_overflow_stops(test, pointer, theme);
 }
 
 /// The address bar's first stop: the chevron, or the « shown in its place
@@ -921,7 +925,7 @@ fn the_keyboard_on_an_empty_list_rings_its_note() {
     settle();
     assert!(ringed(), "the keyboard rings the note");
     let _theme = ThemeGuard::keep();
-    for theme in ["light", "dark"] {
+    for &theme in captured_themes() {
         test.activate("theme", Some(theme));
         capture(&test.window, &format!("address-tab-order-{theme}-empty-list.png"));
     }

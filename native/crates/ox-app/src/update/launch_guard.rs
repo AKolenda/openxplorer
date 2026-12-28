@@ -358,9 +358,18 @@ mod tests {
         }
     }
 
+    /// Stands for this build's identity, on both sides of the comparison:
+    /// reading the real one hashes the whole test binary.
+    fn same_build() -> RuntimeIdentity {
+        RuntimeIdentity {
+            build: "this build".to_owned(),
+            ..unknown_identity(running_version())
+        }
+    }
+
     fn instance_running(file: Option<ExecutableFile>) -> InstanceGuard<RunningInstance> {
         InstanceGuard::new(RunningInstance {
-            identity: running_identity(running_version()).expect("the test binary is readable"),
+            identity: same_build(),
             file,
             asked_to_quit: std::cell::Cell::new(false),
         })
@@ -385,14 +394,14 @@ mod tests {
             let digest_read = std::cell::Cell::new(false);
             let outcome = require_current_on(&guard, LaunchMode::Normal, false, || {
                 digest_read.set(true);
-                this_identity()
+                same_build()
             });
             assert!(outcome.is_ok(), "the same build runs: {outcome:?}");
             assert!(digest_read.get(), "another file is compared by its digest");
         }
 
         let guard = instance_running(Some(this_file()));
-        let outcome = require_current_on(&guard, LaunchMode::Restart, false, this_identity);
+        let outcome = require_current_on(&guard, LaunchMode::Restart, false, same_build);
         assert!(outcome.is_ok(), "{outcome:?}");
         assert!(
             guard.bus().asked_to_quit.get(),

@@ -205,8 +205,9 @@ fn deleting_moving_or_replacing_a_playing_recording_stops_its_player_first() {
     super::file_ops_support::require_private_trash();
     let fixture = Fixture::standard();
     write_clip(&fixture.path("Harbor walk.ogv"), 20);
-    write_clip(&fixture.path("Pier.ogv"), 20);
-    write_clip(&fixture.path("Dunes.ogv"), 20);
+    for name in ["Pier.ogv", "Dunes.ogv"] {
+        fs::copy(fixture.path("Harbor walk.ogv"), fixture.path(name)).expect("a copy");
+    }
     fs::copy(fixture.path("Pier.ogv"), fixture.path("Documents/Dunes.ogv")).expect("a namesake");
     let test = window_with_player(&fixture, false);
 
@@ -273,7 +274,7 @@ fn deleting_moving_or_replacing_a_playing_recording_stops_its_player_first() {
 #[gtk::test]
 fn a_player_that_aborts_leaves_the_icon_and_the_app_running() {
     let fixture = Fixture::standard();
-    write_clip(&fixture.path("Harbor walk.ogv"), 20);
+    write_clip(&fixture.path("Harbor walk.ogv"), 2);
     write_song(&fixture.path("Song.ogg"));
     let test = window_with_player(&fixture, false);
     let pane = test.window.details_pane();
@@ -320,17 +321,31 @@ fn open_files_and_threads() -> (usize, usize) {
     (count("/proc/self/fd"), count("/proc/self/task"))
 }
 
-/// Selects each of `names` in turn, staying `dwell` on each.
-fn walk(test: &TestWindow, names: &[String], dwell: Duration) {
+/// Selects each of `names` in turn, too quickly for a player to start.
+fn walk_quickly(test: &TestWindow, names: &[String]) {
     for name in names {
         select_names(test, &[name.as_str()]);
-        wait_for(dwell);
+        wait_for(Duration::from_millis(30));
+    }
+}
+
+/// Selects each of `names` in turn, staying until its own player has
+/// started and prepared its recording.
+fn walk_until_each_plays(test: &TestWindow, names: &[String]) {
+    let pane = test.window.details_pane();
+    for name in names {
+        let previous = player_stream(pane);
+        select_names(test, &[name.as_str()]);
+        wait_until(&format!("the player of {name}"), || {
+            player_stream(pane)
+                .is_some_and(|stream| previous.as_ref() != Some(&stream) && stream.is_prepared())
+        });
     }
 }
 
 /// Arrowing through 200 recordings with the Details pane, then with the
-/// Preview pane, quickly and then slowly enough for each player to start,
-/// leaves the app with the open files and threads it had: no player, nor
+/// Preview pane, quickly and then through some slowly enough for each
+/// player to start, leaves the app with the open files and threads it had: no player, nor
 /// anything `GStreamer` leaks, stays behind in the app. GTK 4.14's own
 /// player leaked about ten files and eight threads for each recording
 /// shown, until the app ran out of files and `GLib` aborted it.
@@ -368,11 +383,8 @@ fn arrowing_through_200_recordings_leaves_nothing_behind() {
             test.activate("preview-pane", None);
             wait_until("the Preview pane", || pane.is_visible());
         }
-        walk(&test, &names, Duration::from_millis(30));
-        walk(&test, &names[..12], Duration::from_millis(700));
-        wait_until("a player for the last recording", || {
-            player_stream(pane).is_some()
-        });
+        walk_quickly(&test, &names);
+        walk_until_each_plays(&test, &names[..6]);
         select_names(&test, &["Notes 2.txt"]);
         wait_until("the open files and threads to come back", || {
             let (now_files, now_threads) = open_files_and_threads();
@@ -389,8 +401,8 @@ fn arrowing_through_200_recordings_leaves_nothing_behind() {
 #[gtk::test]
 fn a_paste_over_a_recording_whose_player_waits_to_start_keeps_it_from_starting() {
     let fixture = Fixture::standard();
-    write_clip(&fixture.path("Dunes.ogv"), 20);
-    write_clip(&fixture.path("Documents/Dunes.ogv"), 30);
+    write_clip(&fixture.path("Dunes.ogv"), 2);
+    write_clip(&fixture.path("Documents/Dunes.ogv"), 3);
     let test = window_with_player(&fixture, true);
     let pane = test.window.details_pane();
     select_names(&test, &["Dunes.ogv"]);

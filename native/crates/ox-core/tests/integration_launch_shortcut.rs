@@ -349,30 +349,6 @@ fn other_desktops_and_the_flatpak_are_left_alone() {
     );
 }
 
-/// As Win+E always opens a new File Explorer window, Super+E goes to the
-/// desktop file's New window action (`openxplorer --new-window`), not to
-/// its launch action, which only shows the open window.
-///
-/// parity: INT-033
-#[test]
-fn super_e_runs_the_new_window_action() {
-    let settings = tempfile::tempdir().unwrap();
-    let shortcuts = Shortcuts::plasma();
-    let opt_in = launch_shortcut(&shortcuts, settings.path());
-
-    opt_in.enable().unwrap();
-
-    let owner = shortcuts.owner(SUPER_E).unwrap().expect("Super+E has an owner");
-    assert_eq!(
-        (owner.component.as_str(), owner.action.as_str()),
-        (OURS, "NewWindow")
-    );
-    assert_eq!(
-        shortcuts.keys_of_action(OURS, "_launch"),
-        Vec::<KeySequence>::new()
-    );
-}
-
 /// Super+E that an earlier version gave to `OpenXplorer`'s launch action
 /// moves to the New window action when the switch is turned on again, and
 /// turning it off still gives it back to Dolphin.

@@ -1345,7 +1345,7 @@ fn a_pinned_folder_menu_is_windows_11_and_keeps_its_strip_nearest_the_pointer() 
     menu.popdown();
     wait_until("the menu to close", || !menu.is_mapped());
 
-    for theme in ["light", "dark"] {
+    for theme in crate::test_support::harness::captured_themes() {
         test.activate("theme", Some(theme));
         for position in StripPosition::ALL {
             choose_strip_position(&test, position);

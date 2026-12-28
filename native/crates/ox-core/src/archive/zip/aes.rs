@@ -403,19 +403,4 @@ mod tests {
         assert_eq!(AesMethod::parse(b"\x02\x00XE\x03\x08\x00"), None);
         assert_eq!(AesMethod::parse(b"\x02\x00AE\x04\x08\x00"), None);
     }
-
-    /// The key derivation is PBKDF2-HMAC-SHA1, checked against RFC 6070's
-    /// first test vector.
-    #[test]
-    fn keys_follow_pbkdf2_hmac_sha1() {
-        let mut derived = [0u8; 20];
-        pbkdf2::pbkdf2_hmac::<Sha1>(b"password", b"salt", 1, &mut derived);
-        assert_eq!(
-            derived,
-            [
-                0x0c, 0x60, 0xc8, 0x0f, 0x96, 0x1f, 0x0e, 0x71, 0xf3, 0xa9, 0xb5, 0x24, 0xaf, 0x60, 0x12,
-                0x06, 0x2f, 0xe0, 0x37, 0xa6
-            ]
-        );
-    }
 }

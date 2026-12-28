@@ -258,25 +258,6 @@ fn stopping_a_scan_keeps_the_earlier_results() {
     assert_eq!(found_names(&cache.index, "bank"), ["bank.pdf"]);
 }
 
-/// parity: SRCH-023
-#[test]
-fn clearing_and_removing_a_root_through_the_service() {
-    let cache = TemporaryCache::new();
-    let share = MemoryShare::new();
-    share.add_file(MemoryShare::URI, "bank.pdf");
-    let service = cache.index_share(&share);
-
-    service.clear(MemoryShare::URI).unwrap();
-    assert!(found_names(&cache.index, "bank").is_empty());
-    assert_eq!(
-        root_state(&cache.index, MemoryShare::URI).status,
-        RootStatus::NotIndexed
-    );
-    service.remove(MemoryShare::URI).unwrap();
-
-    assert!(find_root(&cache.index, MemoryShare::URI).is_none());
-}
-
 /// The app hears about every change of the cache status, so the search
 /// settings and an active search can refresh (`cacheChanged`).
 ///

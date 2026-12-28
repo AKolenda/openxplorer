@@ -105,7 +105,7 @@ fn a_picture_read_overtaken_by_turning_picture_paste_off_is_dropped() {
     let slow_owner = ScriptedOwner::new(
         "image/png",
         Script::Late {
-            delay: Duration::from_millis(1500),
+            delay: Duration::from_millis(600),
             payload: PNG.to_vec(),
         },
     );

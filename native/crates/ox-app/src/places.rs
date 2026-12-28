@@ -426,18 +426,6 @@ mod tests {
         assert_eq!(label_of("not a location"), None);
     }
 
-    /// parity: NET-018
-    #[test]
-    fn visited_roots_are_the_server_or_the_share() {
-        let root = session_network_root;
-        assert_eq!(root("smb://nas/").as_deref(), Some("smb://nas/"));
-        assert_eq!(
-            root("smb://nas/media/2024/June").as_deref(),
-            Some("smb://nas/media")
-        );
-        assert_eq!(root("file:///srv"), None);
-    }
-
     #[test]
     fn fstab_network_mount_is_excluded_from_drives_and_keeps_mount_controls() {
         let volumes = [

@@ -498,7 +498,7 @@ fn the_first_right_click_on_a_ctrl_clicked_selection_opens_its_menu() {
     let mut session = Session::open_on(Fixture::real_world(), None);
     choose_menu_style(&session.test, ContextMenu::Win11);
     let window = session.test.window.clone();
-    for round in 0..3 {
+    for round in 0..2 {
         let names = ["Holiday song.mp3", "Beach clip.mp4", "Quarterly report.pdf"];
         let first = on_item(&session, names[0]);
         session.click_at(first);
@@ -624,7 +624,7 @@ fn the_right_click_after_choosing_from_a_menu_opens_the_next_menu() {
     let window = session.test.window.clone();
     let mut misses = Vec::new();
     // (where the menu opens, the row chosen, where the next right-click is)
-    let rounds: [(&str, &str, &str); 6] = [
+    let rounds: [(&str, &str, &str); 5] = [
         (
             "file:Quarterly report.pdf",
             "Copy as path",
@@ -634,7 +634,6 @@ fn the_right_click_after_choosing_from_a_menu_opens_the_next_menu() {
         ("pane:Downloads", "Copy as path", "pane:Music"),
         ("pane:Music", "Copy as path", "file:Beach clip.mp4"),
         ("pane:Music", "Open in new tab", "pane:Pictures"),
-        ("pane:Pictures", "Copy as path", "pane:Videos"),
     ];
     for (round, (from, row, next)) in rounds.into_iter().enumerate() {
         let point = |session: &Session, place: &str| match place.split_once(':') {

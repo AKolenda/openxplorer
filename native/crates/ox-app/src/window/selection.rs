@@ -357,7 +357,8 @@ mod tests {
         use crate::folder_view::{item::FileItem, reconcile};
         use crate::test_support::harness::{Fixture, TestWindow};
 
-        let fixture = Fixture::with_files(1024);
+        // More files than the 200 rows a GTK list view keeps widgets for.
+        let fixture = Fixture::with_files(256);
         let test = TestWindow::open(&fixture.uri());
         let model = test.window.folder_model();
         model.select_only(0);

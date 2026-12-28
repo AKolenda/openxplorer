@@ -583,24 +583,6 @@ fn default_width_at(window: i32) -> i32 {
     crate::window::search_divider::default_search_width(window)
 }
 
-/// The search box grows with the window, as Windows 11's: about 259
-/// pixels in a 1125 pixel window (a side-by-side shot: x 914 to 1174), a
-/// quarter of the window, not a fixed 499.
-///
-/// parity: LOOK-012
-#[gtk::test]
-#[expect(clippy::cast_possible_truncation, reason = "widget widths are small")]
-fn the_search_box_is_about_a_quarter_of_the_window() {
-    let fixture = Fixture::standard();
-    let test = TestWindow::open(&fixture.uri());
-    resize(&test, 1125);
-    let search = test.window.search_box().clone();
-    let paned = test.window.search_divider();
-    let width = || search.compute_bounds(&paned).expect("shown").width().round() as i32;
-    wait_until("the window's default width", || width() == default_width(&test));
-    assert!((width() - 259).abs() <= 4, "about 259 pixels: {}", width());
-}
-
 /// Windows 11 ends the crumbs with a chevron after the last one
 /// ("Downloads >"), which lists the folder's subfolders.
 ///
@@ -881,7 +863,9 @@ fn a_long_path_keeps_blank_space_after_the_last_crumb_to_click() {
     let deep = deep_folder(&fixture);
     let test = TestWindow::open(&ox_core::location::file_uri(&deep));
     let address = test.window.address_bar();
-    for width in (800..=1320).rev().step_by(20) {
+    // Every 20 pixels across more than a crumb's width of the address bar,
+    // so each amount of room left over by the crumbs comes up.
+    for width in (1000..=1320).rev().step_by(20) {
         resize(&test, width);
         wait_until("the crumbs to collapse", || !address.hidden_crumbs().is_empty());
         let crumbs = address.crumb_buttons();

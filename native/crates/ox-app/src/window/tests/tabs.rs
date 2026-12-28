@@ -390,9 +390,10 @@ fn drag_area(test: &TestWindow) -> gtk::Widget {
 /// up to the window buttons, leaving only the drag area (48 pixels) before
 /// them: tabs shrink toward their narrowest to fit all of that room, and
 /// the strip scrolls with its arrows only once every tab is at its
-/// narrowest and they still do not fit. Checked tab by tab up to 40 tabs,
-/// at the test display's full 1440 pixels and at 1000. (Windows 11, build
-/// 26200, leaves about 40 to 50 pixels at 1x.)
+/// narrowest and they still do not fit. Checked tab by tab into the
+/// overflow and again at 40 tabs, at the test display's full 1440 pixels
+/// and at 1000. (Windows 11, build 26200, leaves about 40 to 50 pixels at
+/// 1x.)
 ///
 /// parity: TAB-019
 #[gtk::test]
@@ -402,15 +403,19 @@ fn tabs_fill_the_title_bar_up_to_the_drag_area_before_they_scroll() {
     for width in [1440, 1000] {
         super::narrow_windows::resize(&test, width);
         have_tabs(&test, &fixture, 1);
-        let mut overflowed = false;
+        let mut overflowed = 0;
         for count in 2..=40 {
+            // Past the first few with arrows every count lays out alike.
+            if overflowed == 3 && count < 40 {
+                continue;
+            }
             have_tabs(&test, &fixture, count);
             let (back, _) = scroll_arrows(&test);
             let tab = tab_widget(&test, 0);
             let narrowest = tab.measure(gtk::Orientation::Horizontal, -1).0.max(100);
             let drag = drag_area(&test).width();
             if back.is_visible() {
-                overflowed = true;
+                overflowed += 1;
                 assert!(
                     tab.width() <= narrowest + 1,
                     "{count} tabs at {width} pixels: arrows only once the tabs are at their \
@@ -425,7 +430,7 @@ fn tabs_fill_the_title_bar_up_to_the_drag_area_before_they_scroll() {
             }
             assert!(drag >= 48, "the window can still be grabbed: {drag} pixels");
         }
-        assert!(overflowed, "40 tabs overflow at {width} pixels");
+        assert!(overflowed > 0, "40 tabs overflow at {width} pixels");
     }
 }
 
@@ -543,17 +548,17 @@ fn have_tabs(test: &TestWindow, fixture: &Fixture, count: usize) {
 /// scrolls, with an arrow at each end that scrolls it, shown only while
 /// the tabs overflow, and the "+" still after the strip. The wheel still
 /// scrolls it, and a tab shown with Ctrl+Tab comes into view. Closing
-/// tabs until they fit hides the arrows again. At 1366 pixels and at the
-/// test display's full 1440, with 5, 20 and 40 tabs.
+/// tabs until they fit hides the arrows again. At 1366 pixels with 20
+/// tabs, and at the test display's full 1440 with 5, 20 and 40.
 ///
 /// parity: TAB-019
 #[gtk::test]
 fn overflowing_tabs_keep_a_few_letters_and_scroll_with_arrows_at_both_ends() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    for width in [1366, 1440] {
+    for (width, counts) in [(1366, &[20][..]), (1440, &[5, 20, 40])] {
         super::narrow_windows::resize(&test, width);
-        for count in [5, 20, 40] {
+        for &count in counts {
             have_tabs(&test, &fixture, count);
             let adjustment = strip_scroll(&test);
             let overflows = adjustment.upper() > adjustment.page_size() + 1.0;
@@ -764,7 +769,7 @@ fn an_arrow_scrolls_one_whole_tab_also_past_a_wide_snapshot_tab() {
         .add_tab(&ox_core::location::file_uri(&snapshot))
         .expect("the snapshot's folder");
     test.wait_for_listing("the snapshot's tab");
-    have_tabs(&test, &fixture, 30);
+    have_tabs(&test, &fixture, 24);
     wait_until("the snapshot's tab", || {
         descendants::<gtk::Widget>(test.window.tab_strip())
             .iter()

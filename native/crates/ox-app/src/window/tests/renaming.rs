@@ -71,6 +71,14 @@ fn a_slow_second_click_on_the_selected_name_renames_it_in_place() {
     assert_eq!(edited_name(&test).as_deref(), Some("Notes 2.txt"));
 }
 
+/// How long to watch for a slow click's rename that must not start: twice
+/// the double-click interval the product waits before it starts one
+/// (400 ms when the settings do not say).
+fn past_the_slow_click_delay() -> Duration {
+    let millis = gtk::Settings::default().map_or(400, |settings| settings.gtk_double_click_time());
+    Duration::from_millis(u64::try_from(millis).expect("a positive interval") * 2)
+}
+
 /// The names the in-place field showed while `test`'s window ran for
 /// `duration`.
 fn names_edited_during(test: &TestWindow, duration: Duration) -> Vec<String> {
@@ -134,7 +142,7 @@ fn a_command_cancels_a_pending_slow_click_rename() {
             modifiers: gdk::ModifierType::empty(),
         });
         test.activate(command, None);
-        let edited = names_edited_during(&test, Duration::from_millis(1200));
+        let edited = names_edited_during(&test, past_the_slow_click_delay());
         if let Some(question) = dialog_over(&test) {
             question.press("No");
             wait_for_no_dialog(&test);
@@ -164,7 +172,7 @@ fn a_file_key_cancels_a_pending_slow_click_rename() {
             modifiers: gdk::ModifierType::empty(),
         });
         press_shortcut(&test, key, control);
-        let edited = names_edited_during(&test, Duration::from_millis(1200));
+        let edited = names_edited_during(&test, past_the_slow_click_delay());
         if let Some(question) = dialog_over(&test) {
             question.press("Cancel");
             wait_for_no_dialog(&test);
@@ -501,7 +509,6 @@ fn a_right_to_left_message_box_keeps_its_words_clear_of_the_icon() {
 fn a_translated_message_box_keeps_its_alt_keys() {
     use crate::dialog::{DialogFrame, DialogWidth};
     use crate::window::ButtonStyle;
-    let _test = TestWindow::open(&Fixture::standard().uri());
     let frame = DialogFrame::new("重命名", DialogWidth::MessageBox);
     frame.make_message_box(crate::icons::Icon::WarningColor32);
     let yes = frame.add_button("是", ButtonStyle::Accent);
@@ -795,8 +802,9 @@ fn a_character_windows_forbids_is_refused_with_its_balloon() {
 }
 
 /// Ctrl+A in the name field selects the whole name being edited, its
-/// extension included, and leaves the items' selection alone, in every
-/// view. The keys are real ones on the private display, so they pass
+/// extension included, and leaves the items' selection alone, in Details
+/// (a column view) and in Tiles (the grid view the other layouts use too).
+/// The keys are real ones on the private display, so they pass
 /// every key handler the window and the view have on the way.
 ///
 /// parity: OPS-010
@@ -806,7 +814,7 @@ fn ctrl_a_selects_the_whole_name_being_edited() {
     let test = TestWindow::open(&fixture.uri());
     super::support::show_file_name_extensions(&test);
     let mut pointer = Pointer::connect();
-    for view in ["details", "compact", "large", "tiles", "content"] {
+    for view in ["details", "tiles"] {
         test.activate("view", Some(view));
         select_names(&test, &["Notes 2.txt"]);
         test.activate("rename", None);

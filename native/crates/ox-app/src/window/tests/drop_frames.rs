@@ -92,10 +92,11 @@ fn a_drag_over_the_navigation_pane_or_the_address_bar_draws_no_frame_round_it() 
 
 /// With `OX_NATIVE_CAPTURE_DIR` set, saves the window while a drag is
 /// over the navigation pane and the address bar, with the folder tree
-/// shown, in both themes; without it, proves neither is framed in green.
+/// shown, in both themes; without it, proves neither is framed in green
+/// in the dark theme (the test above covers the light one).
 #[gtk::test]
 fn the_navigation_pane_under_a_drag_is_captured() {
-    use crate::test_support::harness::{capture, ThemeGuard};
+    use crate::test_support::harness::{capture, captured_themes, ThemeGuard};
 
     let _theme = ThemeGuard::keep();
     let fixture = Fixture::standard();
@@ -108,7 +109,11 @@ fn the_navigation_pane_under_a_drag_is_captured() {
     wait_until("the tree shows a folder", || tree.selected_uri().is_some());
     let list: gtk::Widget = test.window.sidebar().list().clone().upcast();
     let address: gtk::Widget = test.window.address_bar().clone().upcast();
-    for theme in ["light", "dark"] {
+    let themes: &[&str] = match captured_themes() {
+        ["light"] => &["dark"],
+        both => both,
+    };
+    for &theme in themes {
         test.activate("theme", Some(theme));
         wait_for_frames(&test.window, 3);
         for widget in [&list, &address] {

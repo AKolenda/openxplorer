@@ -15,6 +15,7 @@ import argparse
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 import enum
+import functools
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -417,7 +418,7 @@ def install_desktop_data(staging: Staging, channel: Channel, paths: InstalledPat
     """Install the desktop entry, metainfo, launcher icon and D-Bus service file."""
     app_id = channel.app_id
     share = paths.share
-    catalogues = {po.stem: dict(i18n.parse_po(po.read_text(encoding='utf-8')))
+    catalogues = {po.stem: translation(po)
                   for po in sorted(i18n.PO_FOLDER.glob('*.po'))}
     for suffix, folder in (('.desktop', 'applications'), ('.metainfo.xml', 'metainfo')):
         metadata = package_i18n.translate(PACKAGING_DATA / f'{app_id}{suffix}', catalogues)
@@ -465,6 +466,18 @@ def build_portal_file(app_id: str) -> str:
     return template.replace('@APP_ID@', app_id)
 
 
+@functools.cache
+def translation(po: Path) -> dict[str, str]:
+    """Return the messages of a translation, reading its large file only once."""
+    return dict(i18n.parse_po(po.read_text(encoding='utf-8')))
+
+
+@functools.cache
+def compiled_translation(po: Path) -> bytes:
+    """Return a translation's .mo catalogue, compiling it only once."""
+    return i18n.mo_bytes(list(translation(po).items()))
+
+
 def install_translations(staging: Staging, share: PurePosixPath, domain: str) -> None:
     """Install each translation in native/po compiled, where ox_core::i18n looks for it.
 
@@ -475,7 +488,7 @@ def install_translations(staging: Staging, share: PurePosixPath, domain: str) ->
         catalogue = share / 'locale' / po.stem / 'LC_MESSAGES' / f'{domain}.mo'
         target = staging.path_of(catalogue)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(i18n.mo_bytes(i18n.parse_po(po.read_text(encoding='utf-8'))))
+        target.write_bytes(compiled_translation(po))
         target.chmod(DATA_MODE)
 
 

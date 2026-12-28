@@ -81,9 +81,9 @@ fn recycle_bin() -> Vec<RecycledItem> {
 ///
 /// `GVfs`'s Trash backend learns of a new item from a file monitor, so a
 /// listing right after a trash or a delete can still miss it; this waits
-/// up to five seconds for it.
+/// up to thirty seconds for it.
 fn recycled_from(path: &Path) -> RecycledItem {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let items = recycle_bin();
         let found = items
@@ -381,14 +381,19 @@ fn emptying_the_recycle_bin_deletes_everything_in_it_folders_included() {
     );
 
     let result = block_on(empty_recycle_bin(&OperationContext::default())).unwrap();
-    let count = block_on(recycle_bin_item_count(&Cancellation::new())).unwrap();
 
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     assert_eq!(result.done.len(), before.len());
     let listed: HashSet<&String> = before.iter().map(|item| &item.uri).collect();
     let emptied: HashSet<&String> = result.done.iter().collect();
     assert_eq!(emptied, listed, "emptying deleted only what was checked");
-    assert_eq!(count, 0);
+    // It learns of the deletions asynchronously too.
+    let count = || block_on(recycle_bin_item_count(&Cancellation::new())).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while count() > 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(count(), 0);
     assert!(recycle_bin().is_empty());
 }
 

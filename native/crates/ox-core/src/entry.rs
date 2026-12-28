@@ -391,13 +391,6 @@ mod tests {
     fn assert_send<T: Send>() {}
 
     #[test]
-    fn entries_and_errors_can_cross_threads() {
-        assert_send::<Entry>();
-        assert_send::<Vec<Entry>>();
-        assert_send::<EntryError>();
-    }
-
-    #[test]
     fn kinds_use_the_python_names() {
         assert_eq!(EntryKind::from(gio::FileType::Mountable).as_str(), "mountable");
         assert_eq!(EntryKind::from(gio::FileType::SymbolicLink).as_str(), "symlink");

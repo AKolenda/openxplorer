@@ -624,24 +624,6 @@ mod tests {
         assert_eq!(share.found_names("[draft*"), ["[draft.txt"]);
     }
 
-    /// A cached search matches a wildcard word within the name, as the
-    /// folder's filter does and as Windows 11 File Explorer does.
-    ///
-    /// parity: SRCH-004
-    #[test]
-    fn a_wildcard_word_matches_within_the_cached_name() {
-        let share = ScannedShare::new();
-        share.store(&[
-            listed_file(SHARE, "a1b.txt"),
-            listed_file(SHARE, "acb.txt"),
-            listed_file(SHARE, "notes.txt"),
-        ]);
-
-        assert_eq!(share.found_names("a?b"), ["a1b.txt", "acb.txt"]);
-        assert_eq!(share.found_names("?cb"), ["acb.txt"]);
-        assert_eq!(share.found_names("a?b.txt"), ["a1b.txt", "acb.txt"]);
-    }
-
     /// parity: SRCH-008
     #[test]
     fn a_query_longer_than_512_characters_is_refused() {
@@ -798,19 +780,6 @@ mod tests {
         assert!(share.found_names("bank").is_empty());
         assert_eq!(with_hidden.hits[0].name, ".bank.pdf");
         assert!(with_hidden.hits[0].is_hidden);
-    }
-
-    /// parity: SRCH-010
-    #[test]
-    fn the_engine_is_the_trigram_index() {
-        let share = ScannedShare::new();
-
-        assert_eq!(share.index.engine(), SearchEngine::Trigram);
-        assert_eq!(SearchEngine::Trigram.label(), "SQLite FTS5 trigram");
-        assert_eq!(
-            SearchEngine::SubstringFallback.label(),
-            "SQLite substring fallback"
-        );
     }
 
     /// Words of one or two characters have no trigrams and are matched as

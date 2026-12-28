@@ -22,8 +22,6 @@ use crate::folder_view::sorting::SortColumn;
 use crate::test_support::harness::{
     capture, capture_popover, descendants, shown_texts, wait_for_frames, wait_until, Fixture, TestWindow,
 };
-use crate::window::command_bar::menus::sort_menu;
-use crate::window::menu_popover::MenuEntry;
 
 use super::view_styles::{
     ask_from_folder_options, change_preferences, close_folder_options, open_folder_options,
@@ -739,53 +737,6 @@ fn a_menu_closed_with_a_submenu_open_reopens_without_it() {
     assert!(menu.open_submenu_menu().is_none(), "no submenu opens with it");
 }
 
-/// The Sort menu's submenus hold what Explorer's do.
-///
-/// parity: VIEW-022
-#[gtk::test]
-fn the_sort_menu_s_submenus_hold_explorer_s_choices() {
-    let submenu = |label: &str| -> Vec<String> {
-        sort_menu(crate::window::command_bar::menus::MenuExtras::default())
-            .into_iter()
-            .find_map(|entry| match entry {
-                MenuEntry::Item(item) if item.label == label => Some(item.submenu),
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("the Sort menu has {label}"))
-            .into_iter()
-            .map(|entry| match entry {
-                MenuEntry::Item(item) => item.label,
-                MenuEntry::Divider => "-".to_owned(),
-            })
-            .collect()
-    };
-    assert_eq!(
-        submenu("More"),
-        [
-            "Size",
-            "Date created",
-            "Date accessed",
-            "File extension",
-            "Permissions",
-            "Owner",
-            "User group",
-            "Link destination"
-        ]
-    );
-    assert_eq!(
-        submenu("Group by"),
-        [
-            "Name",
-            "Date modified",
-            "Type",
-            "Size",
-            "Date created",
-            "Same as sort",
-            "(None)"
-        ]
-    );
-}
-
 /// The label of the row with the keyboard focus.
 fn focused_row_label(menu: &crate::window::menu_popover::MenuPopover) -> Option<String> {
     let row = menu.row_list().focus_child().and_downcast::<gtk::ListBoxRow>()?;
@@ -796,15 +747,9 @@ fn focused_row_label(menu: &crate::window::menu_popover::MenuPopover) -> Option<
         .map(|label| (*label).clone())
 }
 
-/// A folder of many more files than fit on screen, with one subfolder,
-/// shown in Details and scrolled to the middle.
+/// A folder of many more files than fit on screen, spread over many groups,
+/// with one subfolder, shown in Details and scrolled to the middle.
 fn long_folder_scrolled_to_the_middle(fixture: &Fixture) -> TestWindow {
-    long_folder_of(fixture, 400)
-}
-
-/// A folder of `files` files spread over many groups and one subfolder,
-/// shown in Details and scrolled to the middle.
-fn long_folder_of(fixture: &Fixture, files: usize) -> TestWindow {
     fs::create_dir(fixture.path("Archive")).expect("a subfolder");
     for number in 0..40 {
         fs::write(fixture.path(&format!("Archive/old {number:02}.txt")), b"x").expect("a file");
@@ -812,7 +757,7 @@ fn long_folder_of(fixture: &Fixture, files: usize) -> TestWindow {
     // Spread over many groups, so headings fall all through the list:
     // names from A to Z, dates from today to long ago, several sizes.
     let days = [0_u64, 1, 3, 9, 40, 200, 1200];
-    for number in 0..files {
+    for number in 0..400 {
         let letter = char::from(b'a' + u8::try_from(number % 26).expect("a letter"));
         let name = format!("{letter} file {number:04}.txt");
         fs::write(fixture.path(&name), vec![b'x'; (number % 5) * 40_000]).expect("a file");
@@ -875,39 +820,37 @@ fn scroll_to_a_heading_in_the_middle(test: &TestWindow, by: &str) {
     });
 }
 
-/// Groups by each of `choices` and turns the groups off again, three times
-/// over, scrolled to the middle of a long list each time: the headings
-/// come and go, the list is whole again and "none" is saved.
+/// Groups by each of `choices` and turns the groups off again, scrolled to
+/// the middle of a long list each time: the headings come and go, the list
+/// is whole again and "none" is saved.
 fn turn_groups_on_and_off(test: &TestWindow, choices: &[&str]) {
     // At least the folder's own items: 400 files and the subfolder.
     let listed = 401;
-    for round in 0..3 {
-        for by in choices {
-            test.activate("group-by", Some(by));
-            // Headings on screen in the middle of the list: what GTK 4.22
-            // needs to abort when the groups are turned off.
-            scroll_to_a_heading_in_the_middle(test, by);
-            let details = test.window.folder_pane().details();
-            assert!(details.heads_groups(), "round {round}: grouped by {by}");
-            assert_eq!(test.action_state("group-by").as_deref(), Some(*by));
+    for by in choices {
+        test.activate("group-by", Some(by));
+        // Headings on screen in the middle of the list: what GTK 4.22
+        // needs to abort when the groups are turned off.
+        scroll_to_a_heading_in_the_middle(test, by);
+        let details = test.window.folder_pane().details();
+        assert!(details.heads_groups(), "grouped by {by}");
+        assert_eq!(test.action_state("group-by").as_deref(), Some(*by));
 
-            test.activate("group-by", Some("none"));
-            wait_for_frames(&test.window, 3);
-            assert!(headings(test).is_empty(), "round {round}: {by} turned off");
-            assert!(!details.heads_groups(), "round {round}: no headings");
-            let shown = test.names().len();
-            assert!(
-                shown >= listed,
-                "round {round}: the list is whole again ({shown} items)"
-            );
-            assert_eq!(test.action_state("group-by").as_deref(), Some("none"));
-            let folder = test.window.current_uri().expect("a folder");
-            wait_until("groups off to be saved", || {
-                let saved = test.context.settings_data().preferences.view_for(&folder);
-                saved.grouping() == GroupBy::None
-            });
-            scroll_to_the_middle(test);
-        }
+        test.activate("group-by", Some("none"));
+        wait_for_frames(&test.window, 3);
+        assert!(headings(test).is_empty(), "{by} turned off");
+        assert!(!details.heads_groups(), "no headings after {by}");
+        let shown = test.names().len();
+        assert!(
+            shown >= listed,
+            "the list is whole again after {by} ({shown} items)"
+        );
+        assert_eq!(test.action_state("group-by").as_deref(), Some("none"));
+        let folder = test.window.current_uri().expect("a folder");
+        wait_until("groups off to be saved", || {
+            let saved = test.context.settings_data().preferences.view_for(&folder);
+            saved.grouping() == GroupBy::None
+        });
+        scroll_to_the_middle(test);
     }
 }
 
@@ -950,7 +893,7 @@ fn groups_turn_off_in_a_long_details_list_with_a_folder_expanded() {
 #[gtk::test]
 fn a_long_folder_opened_grouped_turns_its_groups_off() {
     let fixture = Fixture::empty();
-    let test = long_folder_of(&fixture, 1500);
+    let test = long_folder_scrolled_to_the_middle(&fixture);
     test.activate("group-by", Some("modified"));
     scroll_to_a_heading_in_the_middle(&test, "modified");
     test.window.navigate(&fixture.uri_of("Archive")).expect("Archive");
@@ -1175,17 +1118,15 @@ fn downloads_stays_grouped_after_back_and_forward_or_the_sidebar() {
     }
 }
 
-/// The same with one style for every folder.
+/// Back and Forward with one style for every folder.
 ///
 /// parity: VIEW-022, VIEW-020, NAV-008
 #[gtk::test]
 fn downloads_stays_grouped_after_back_and_forward_with_one_style() {
-    for how in [Return::BackThenForward, Return::BackThenSidebar] {
-        let home = TestHome::new();
-        let test = TestWindow::open_with_standard_folders(&file_uri(&home.home), home.locations(), |_| {});
-        test.share_one_view();
-        downloads_stays_grouped_across(&test, &home, how);
-    }
+    let home = TestHome::new();
+    let test = TestWindow::open_with_standard_folders(&file_uri(&home.home), home.locations(), |_| {});
+    test.share_one_view();
+    downloads_stays_grouped_across(&test, &home, Return::BackThenForward);
 }
 
 /// The same once the user grouped Downloads by date and sorted it

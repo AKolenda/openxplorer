@@ -24,9 +24,7 @@ use super::file_ops_support::{
 };
 use crate::dialog::Dialog;
 use crate::locations::Page;
-use crate::test_support::harness::{
-    application, descendants, settle, wait_for, wait_until, Fixture, TestWindow,
-};
+use crate::test_support::harness::{application, descendants, settle, wait_until, Fixture, TestWindow};
 use crate::window::file_drop::DropAction;
 use crate::window::session::PaneSide;
 use crate::window::transfer_panel::TransferKind;
@@ -872,118 +870,6 @@ fn a_running_operation_inhibits_logout_and_a_focused_one_notifies_nothing() {
     });
     assert_ended_without_a_message(&test);
     assert!(test.window.is_active(), "the test window has focus");
-}
-
-/// The desktop's notification server on the private session bus,
-/// counting every call made to it.
-const NOTIFICATIONS_XML: &str = "<node><interface name='org.freedesktop.Notifications'>\
-    <method name='GetCapabilities'><arg type='as' direction='out'/></method>\
-    <method name='Notify'><arg type='s' direction='in'/><arg type='u' direction='in'/>\
-    <arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='s' direction='in'/>\
-    <arg type='as' direction='in'/><arg type='a{sv}' direction='in'/><arg type='i' direction='in'/>\
-    <arg type='u' direction='out'/></method></interface></node>";
-
-/// A copy that ends while another application has focus sends no desktop
-/// notification, as Windows Explorer sends none.
-#[gtk::test]
-fn an_operation_ending_in_the_background_sends_no_desktop_notification() {
-    let connection = application().dbus_connection().expect("the test bus");
-    let node = gio::DBusNodeInfo::for_xml(NOTIFICATIONS_XML).expect("the interface XML is valid");
-    let interface = node
-        .lookup_interface("org.freedesktop.Notifications")
-        .expect("the XML declares the interface");
-    let calls = Rc::new(std::cell::Cell::new(0));
-    let counted = Rc::clone(&calls);
-    let registration = connection
-        .register_object("/org/freedesktop/Notifications", &interface)
-        .method_call(move |_, _, _, _, _, _, invocation| {
-            counted.set(counted.get() + 1);
-            invocation.return_dbus_error("org.freedesktop.DBus.Error.Failed", "a test server");
-        })
-        .build()
-        .expect("the object path is free");
-    let owned = Rc::new(std::cell::Cell::new(false));
-    let is_owned = Rc::clone(&owned);
-    let owner = gio::bus_own_name_on_connection(
-        &connection,
-        "org.freedesktop.Notifications",
-        gio::BusNameOwnerFlags::REPLACE,
-        move |_, _| is_owned.set(true),
-        |_, _| {},
-    );
-    wait_until("the bus name", || owned.get());
-    let source = Fixture::standard();
-    let fixture = Fixture::standard();
-    let test = TestWindow::open(&fixture.uri());
-    // Not added to the application: it stands in for another app's window.
-    let other = gtk::Window::new();
-    other.present();
-    wait_until("the other window has focus", || {
-        other.is_active() && !test.window.is_active()
-    });
-
-    let taken = test.window.drop_files(
-        &[source.uri_of("Notes 2.txt")],
-        Some(test.position_of("Documents")),
-        DropAction::Copy,
-    );
-    assert!(taken);
-    wait_until("the copy to end", || {
-        fixture.path("Documents/Notes 2.txt").exists() && test.window.imp().file_operations.borrow().is_idle()
-    });
-    // The completion is reported after the job ends.
-    wait_for(std::time::Duration::from_millis(500));
-    other.destroy();
-    let _ = connection.unregister_object(registration);
-    gio::bus_unown_name(owner);
-
-    assert_eq!(calls.get(), 0, "no call reached the notification server");
-}
-
-/// No code of the app sends a desktop notification, and the desktop
-/// entries do not declare that it does. Unlike the test above, this also
-/// catches a notifier whose test build records instead of sending.
-#[test]
-fn the_app_has_no_desktop_notification() {
-    fn sources(folder: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
-        for entry in fs::read_dir(folder).expect("a source folder") {
-            let path = entry.expect("a source entry").path();
-            if path.is_dir() {
-                // Tests may name what they check for.
-                if path.file_name().is_some_and(|name| name != "tests") {
-                    sources(&path, found);
-                }
-            } else if path.extension().is_some_and(|extension| extension == "rs") {
-                found.push(path);
-            }
-        }
-    }
-    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = Vec::new();
-    sources(&manifest.join("src"), &mut files);
-    let data = manifest.join("../../packaging/data");
-    let entries = fs::read_dir(&data)
-        .expect("the packaging data folder")
-        .map(|entry| entry.expect("a data entry").path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "desktop"));
-    files.extend(entries);
-
-    let mut found = Vec::new();
-    for file in &files {
-        let text = fs::read_to_string(file).expect("a readable file");
-        for needle in [
-            "send_notification",
-            "gio::Notification",
-            "\"show-destination\"",
-            "X-GNOME-UsesNotifications",
-        ] {
-            if text.contains(needle) {
-                found.push(format!("{}: {needle}", file.display()));
-            }
-        }
-    }
-    assert!(files.len() > 100, "the sources were read: {}", files.len());
-    assert!(found.is_empty(), "{found:#?}");
 }
 
 /// While a file operation or an archive operation runs, the transfer

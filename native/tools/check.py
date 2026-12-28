@@ -75,7 +75,9 @@ POLL_SECONDS = 0.05
 # Keep the virtual screen fixed. With RANDR on Xvfb 26.1, GTK windows
 # can fail to settle at their requested sizes in both the 2x snapshots
 # and ordinary layout tests. The tests resize windows, never the screen.
-XVFB_SERVER_ARGUMENTS = '-screen 0 1440x1000x24 -extension RANDR'
+# -r turns key repeat off: on a busy machine a tapped key can stay down past
+# the repeat delay, and one bound to New tab then opened tabs without end.
+XVFB_SERVER_ARGUMENTS = '-screen 0 1440x1000x24 -extension RANDR -r'
 
 # Variables that would connect a test to the user's live desktop session, or
 # carry its choices into the tests.

@@ -169,8 +169,6 @@ fn a_real_double_click_on_a_folder_of_the_tree_opens_and_closes_it() {
         PROBE,
     );
     let double_click = |pointer: &mut Pointer| {
-        // Apart from the last clicks by more than the double-click time.
-        crate::test_support::harness::wait_for(std::time::Duration::from_millis(700));
         pointer.move_to(on.0, on.1);
         for _ in 0..2 {
             pointer.press(Button::Primary);
@@ -181,6 +179,8 @@ fn a_real_double_click_on_a_folder_of_the_tree_opens_and_closes_it() {
     double_click(&mut pointer);
     wait_until("the folder to open", || tree.outline().len() > closed.len());
     let opened = tree.outline();
+    // Apart from the last clicks by more than the double-click time.
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(700));
     double_click(&mut pointer);
     wait_until("the folder to close", || tree.outline() == closed);
 

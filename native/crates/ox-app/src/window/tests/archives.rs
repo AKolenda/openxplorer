@@ -20,8 +20,8 @@ use ox_core::transfer::Cancellation;
 use super::item_dialogs::{press, texts};
 use crate::archive_view::ArchiveBrowserView;
 use crate::test_support::harness::{
-    capture, capture_dialog, capture_popover, descendants, wait_for, wait_until, Fixture, TestWindow,
-    ThemeGuard,
+    capture, capture_dialog, capture_popover, captured_themes, descendants, wait_for, wait_until, Fixture,
+    TestWindow, ThemeGuard,
 };
 
 /// A standard fixture with `Bundle.zip`, which holds `Docs/a.txt` and
@@ -1035,7 +1035,7 @@ fn extracting_onto_existing_files_names_the_archive() {
         "{shown:?}"
     );
     let _theme = ThemeGuard::keep();
-    for theme in ["light", "dark"] {
+    for &theme in captured_themes() {
         test.activate("theme", Some(theme));
         capture_dialog(&window, &format!("native-extract-conflict-{theme}.png"));
     }
@@ -1069,7 +1069,7 @@ fn compress_to_tar_puts_the_selection_into_a_new_tar_beside_it() {
         .first_selected()
         .expect("Notes 2.txt is selected");
     let _theme = ThemeGuard::keep();
-    for theme in ["light", "dark"] {
+    for &theme in captured_themes() {
         test.activate("theme", Some(theme));
         test.window.right_click(Some(notes));
         let menu = test.window.context_menu();

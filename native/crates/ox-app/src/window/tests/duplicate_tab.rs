@@ -14,11 +14,10 @@ use gtk::subclass::prelude::*;
 
 use super::shift_f10_keys::press_shift_f10;
 use super::support::{click_gesture, middle_of};
-use crate::test_support::harness::{skin, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard};
+use crate::test_support::harness::{wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::Pointer;
 use crate::window::folder_pane::FolderView;
 use crate::window::session::TabId;
-use ox_core::settings::Theme;
 
 /// The folders the three tabs went to, left to right.
 const FOLDERS: [&str; 3] = ["Alpha", "Beta", "Gamma"];
@@ -116,15 +115,10 @@ fn assert_copied_after(
 /// parity: TAB-012, TAB-013, TAB-060
 #[gtk::test]
 fn duplicate_tab_puts_the_copy_right_after_its_tab_in_front() {
-    let _theme = ThemeGuard::keep();
-    let themes = [(Theme::Light, "light"), (Theme::Dark, "dark")];
-    let cases = themes.into_iter().flat_map(|theme| {
-        [true, false]
-            .into_iter()
-            .flat_map(move |extra| (0..3).map(move |original| (theme, extra, original)))
-    });
-    for ((theme, theme_name), extra_items, original) in cases {
-        skin().set_theme(theme);
+    let cases = [true, false]
+        .into_iter()
+        .flat_map(|extra| (0..3).map(move |original| (extra, original)));
+    for (extra_items, original) in cases {
         let fixture = Fixture::standard();
         let test = three_tabs_with_history(&fixture);
         test.set_more_tab_menu_items(extra_items);
@@ -144,7 +138,7 @@ fn duplicate_tab_puts_the_copy_right_after_its_tab_in_front() {
         } else {
             "Windows 11's menu"
         };
-        let case = format!("{theme_name}, {menu_name}: tab {} of 3", original + 1);
+        let case = format!("{menu_name}: tab {} of 3", original + 1);
 
         let tab = tab_widget(&test, original);
         let point = middle_of(&tab, &tab);
@@ -179,20 +173,16 @@ fn duplicate_tab_puts_the_copy_right_after_its_tab_in_front() {
 /// parity: TAB-012, TAB-013, TAB-060
 #[gtk::test]
 fn duplicate_tab_from_the_keyboard_puts_the_copy_right_after_its_tab() {
-    let _theme = ThemeGuard::keep();
     let mut keyboard = Pointer::connect();
-    for (theme, theme_name) in [(Theme::Light, "light"), (Theme::Dark, "dark")] {
-        skin().set_theme(theme);
-        for extra_items in [true, false] {
-            duplicate_from_the_keyboard(&mut keyboard, theme_name, extra_items);
-        }
+    for extra_items in [true, false] {
+        duplicate_from_the_keyboard(&mut keyboard, extra_items);
     }
 }
 
-/// Duplicates the middle of three tabs from the keyboard, in the theme
-/// `theme_name` names, from the app's own tab menu or, without
-/// `extra_items`, Windows 11's, and checks the copy.
-fn duplicate_from_the_keyboard(keyboard: &mut Pointer, theme_name: &str, extra_items: bool) {
+/// Duplicates the middle of three tabs from the keyboard, from the app's
+/// own tab menu or, without `extra_items`, Windows 11's, and checks the
+/// copy.
+fn duplicate_from_the_keyboard(keyboard: &mut Pointer, extra_items: bool) {
     let fixture = Fixture::standard();
     let test = three_tabs_with_history(&fixture);
     test.set_more_tab_menu_items(extra_items);
@@ -226,7 +216,7 @@ fn duplicate_from_the_keyboard(keyboard: &mut Pointer, theme_name: &str, extra_i
         &before,
         original,
         FolderView::Details,
-        &format!("{theme_name}, extra items {extra_items}: Shift+F10, Duplicate tab"),
+        &format!("extra items {extra_items}: Shift+F10, Duplicate tab"),
     );
     test.set_more_tab_menu_items(true);
 }

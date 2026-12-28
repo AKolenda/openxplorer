@@ -13,7 +13,13 @@ use crate::test_support::harness::{shown_texts, wait_for_frames, wait_until, Fix
 const FOLDERS: [usize; 6] = [0, 2, 17, 60, 230, 700];
 
 /// How often the folder, the view or something else changes.
-const STEPS: u32 = 120;
+const STEPS: u32 = 50;
+
+/// Where the numbers start: one of the few whose [`STEPS`] steps show, in
+/// each of the six views, three folders or more, one of them with more
+/// items than GTK builds rows for, and use every sort and group, and
+/// select, refresh and hurry three times each.
+const SEED: u64 = 23_251;
 
 /// Numbers that look random and are the same in every run.
 struct Numbers(u64);
@@ -96,7 +102,7 @@ fn rows_kept_for_the_next_folder_show_its_items() {
     fill(&fixture);
     let uri = |folder: usize| fixture.uri_of(&format!("folder {folder}"));
     let test = TestWindow::open(&uri(2));
-    let mut numbers = Numbers(1);
+    let mut numbers = Numbers(SEED);
     for step in 0..STEPS {
         let pick = numbers.below(12);
         let what = match pick {

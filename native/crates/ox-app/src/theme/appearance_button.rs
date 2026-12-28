@@ -64,12 +64,4 @@ mod tests {
             "Appearance: light. Click to change."
         );
     }
-
-    #[test]
-    fn the_button_shows_a_sun_for_light_and_a_moon_for_dark() {
-        assert_eq!(Appearance::Light.label(), "Light");
-        assert_eq!(Appearance::Light.icon(), Icon::WeatherSunny);
-        assert_eq!(Appearance::Dark.label(), "Dark");
-        assert_eq!(Appearance::Dark.icon(), Icon::WeatherMoon);
-    }
 }

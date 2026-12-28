@@ -1560,19 +1560,19 @@ fn every_preference_switch_saves_persists_and_turns_back_exactly() {
     assert!(checked.len() >= 30, "{checked:?}");
 }
 
-/// Every category's page, light and dark, at a narrow window's width,
-/// for the pictures `$OX_NATIVE_CAPTURE_DIR` collects (nothing is saved
-/// without it); each page shows its rows.
+/// Every category's page at a narrow window's width shows its rows; while
+/// pictures are collected in `$OX_NATIVE_CAPTURE_DIR`, each is saved light
+/// and dark.
 ///
 /// parity: SET-019
 #[gtk::test]
 fn every_settings_page_is_captured_light_and_dark() {
-    use crate::test_support::harness::capture;
+    use crate::test_support::harness::{capture, captured_themes};
 
     let _theme = ThemeGuard::keep();
     let settings = SettingsTest::open();
     settings.test.window.set_default_size(760, 540);
-    for theme in ["light", "dark"] {
+    for &theme in captured_themes() {
         settings.test.activate("theme", Some(theme));
         for category in Category::ALL {
             settings.page.show_view(SettingsView::Category(category));
