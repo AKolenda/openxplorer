@@ -1755,6 +1755,92 @@ fn several_items_attributes_show_mixed_and_apply_to_every_item() {
     window.close();
 }
 
+/// Hiding several items writes their folder's `.hidden` list and lists
+/// the folder again once for all of them. The list is read as it is at
+/// Apply, so a line another program added since the window opened stays,
+/// and so do doubled ones.
+///
+/// parity: PROP-002
+#[gtk::test]
+fn hiding_several_items_changes_their_list_once() {
+    let fixture = Fixture::standard();
+    fs::write(fixture.path(".hidden"), "Other.txt\nOther.txt\n").expect("a list");
+    let test = TestWindow::open(&fixture.uri());
+    test.start_search_cache();
+    test.index_folder(&fixture.uri());
+    super::file_ops_support::select_names(&test, &["Notes 2.txt", "Notes 10.txt"]);
+    test.activate("properties", None);
+    let window = test.wait_for_properties("Notes 2.txt, Notes 10.txt Properties");
+    let hidden = check(&tab(&window, "general"), "Hidden");
+    wait_until("the items read", || hidden.is_sensitive());
+    let written = || {
+        let folders = test.context.search_cache().written_folders();
+        folders.iter().filter(|folder| **folder == fixture.uri()).count()
+    };
+    assert_eq!(written(), 0);
+
+    hidden.set_active(true);
+    fs::write(fixture.path(".hidden"), "Other.txt\nOther.txt\nElsewhere.txt\n").expect("a list");
+    press(&window, "Apply");
+
+    wait_until("the folder read again", || written() > 0 && hidden.is_sensitive());
+    assert_eq!(
+        fs::read_to_string(fixture.path(".hidden")).expect("the list"),
+        "Other.txt\nOther.txt\nElsewhere.txt\nNotes 2.txt\nNotes 10.txt\n"
+    );
+    assert_eq!(written(), 1, "one relist for both items");
+    assert!(!window.apply_button().is_sensitive(), "nothing is left to apply");
+
+    hidden.set_active(false);
+    press(&window, "Apply");
+    wait_until("the names off the list", || {
+        fs::read_to_string(fixture.path(".hidden"))
+            .is_ok_and(|text| text == "Other.txt\nOther.txt\nElsewhere.txt\n")
+    });
+    window.close();
+}
+
+/// A list that cannot be written says so, hides nothing, and leaves the
+/// choice to apply again.
+///
+/// parity: PROP-002
+#[gtk::test]
+fn a_list_that_cannot_be_written_leaves_hidden_to_apply_again() {
+    let fixture = Fixture::standard();
+    fs::create_dir(fixture.path(".hidden")).expect("a folder in the list's place");
+    let test = TestWindow::open(&fixture.uri());
+    super::file_ops_support::select_names(&test, &["Notes 2.txt", "Notes 10.txt"]);
+    test.activate("properties", None);
+    let window = test.wait_for_properties("Notes 2.txt, Notes 10.txt Properties");
+    let hidden = check(&tab(&window, "general"), "Hidden");
+    wait_until("the items read", || hidden.is_sensitive());
+
+    hidden.set_active(true);
+    press(&window, "Apply");
+
+    let refusal = message_over(&window);
+    assert!(
+        refusal
+            .message_text()
+            .starts_with("The item could not be hidden or shown."),
+        "{}",
+        refusal.message_text()
+    );
+    refusal.press("OK");
+    assert!(hidden.is_active() && hidden.is_sensitive());
+    assert!(
+        window.apply_button().is_sensitive(),
+        "the choice is still to apply"
+    );
+
+    fs::remove_dir(fixture.path(".hidden")).expect("the folder goes");
+    press(&window, "Apply");
+    wait_until("every name hidden", || {
+        hidden_list_names(fixture.root(), "Notes 2.txt") && hidden_list_names(fixture.root(), "Notes 10.txt")
+    });
+    window.close();
+}
+
 /// A folder that happens to be a mount point, such as a `tmpfs` at
 /// `/tmp`, is a Mounted Volume when it is reached in a folder's listing,
 /// and also from the navigation pane when This PC does not list it as a

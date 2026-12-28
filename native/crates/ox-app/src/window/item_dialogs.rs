@@ -15,6 +15,7 @@
 //! the browser window's content.
 
 use std::cell::{OnceCell, RefCell};
+use std::rc::Rc;
 
 use crate::properties::PropertiesWindow;
 
@@ -572,21 +573,30 @@ impl BrowserWindow {
         }
     }
 
-    /// Lists `folder` again in every browser window after Properties
-    /// changed what its `.hidden` list hides (PROP-002, PROP-005): at once,
-    /// and again once `GLib` has dropped the list it read, which it keeps
-    /// for some seconds per folder ([`HIDDEN_CACHE_SECONDS`]), so the change shows also where the
+    /// Lists `folders` again in every browser window after Properties
+    /// changed what their `.hidden` lists hide (PROP-002, PROP-005): at once,
+    /// and again once `GLib` has dropped the lists it read, which it keeps
+    /// for some seconds per folder ([`HIDDEN_CACHE_SECONDS`]), so the change shows also where a
     /// folder was listed just before.
-    pub(crate) fn announce_hidden_changed(&self, folder: &str) {
-        self.relist_everywhere(folder);
+    pub(crate) fn announce_hidden_changed(&self, folders: Vec<String>) {
+        if folders.is_empty() {
+            return;
+        }
+        let folders: Rc<[String]> = folders.into();
+        let relist = |window: &Self, folders: &[String]| {
+            for folder in folders {
+                window.relist_everywhere(folder);
+            }
+        };
+        relist(self, &folders);
         for seconds in HIDDEN_CACHE_SECONDS {
-            let folder = folder.to_owned();
+            let folders = Rc::clone(&folders);
             glib::timeout_add_seconds_local_once(
                 seconds,
                 glib::clone!(
                     #[weak(rename_to = window)]
                     self,
-                    move || window.relist_everywhere(&folder)
+                    move || relist(&window, &folders)
                 ),
             );
         }

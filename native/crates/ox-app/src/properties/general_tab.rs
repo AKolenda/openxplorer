@@ -714,7 +714,7 @@ impl GeneralEdits {
             .parent()
             .map(|folder| folder.uri().to_string());
         if let (Some(opener), Some(folder)) = (window.and_then(PropertiesWindow::opener), folder) {
-            opener.announce_hidden_changed(&folder);
+            opener.announce_hidden_changed(vec![folder]);
         }
         Ok(())
     }
