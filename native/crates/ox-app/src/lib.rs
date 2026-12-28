@@ -51,6 +51,7 @@ mod progress_ring;
 mod properties;
 mod resize_edges;
 mod resizer_control;
+mod resting_scroll_bar;
 mod search;
 mod settings_page;
 mod settings_store;
