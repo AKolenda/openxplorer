@@ -15,12 +15,13 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::location::file_uri;
-use ox_core::network::{mount_volume, NetworkError, WriteActivity};
+use ox_core::network::{mount_volume, volume_id, KdePhoneAddress, NetworkError, WriteActivity};
 
 use crate::devices::Removal;
 use crate::dialog::DialogButton;
@@ -44,6 +45,10 @@ pub(super) struct MovedTabs {
     /// tab while the removal runs.
     front: Option<(TabId, HistoryMark)>,
 }
+
+/// How long a phone another program opens here waits for the volume
+/// monitor, which can take its time after a boot.
+const MONITOR_PATIENCE: Duration = Duration::from_secs(30);
 
 /// The note of "Disconnect this mount?", under the location.
 const DISCONNECT_NOTE: &str = crate::i18n::message_id(
@@ -157,6 +162,34 @@ impl BrowserWindow {
         let operation = gtk::MountOperation::new(Some(self));
         match mount_volume(&volumes, id, Some(operation.upcast_ref())).await {
             Ok(root) => Some(root),
+            Err(error) if error.is_cancelled() => None,
+            Err(error) => {
+                self.show_failure(
+                    ox_core::i18n::gettext_static("Could not mount device"),
+                    &error.to_string(),
+                );
+                None
+            }
+        }
+    }
+
+    /// Mounts the phone KDE opens here by its own address, as its Disks &
+    /// Devices widget does, and returns where the address leads on it; a
+    /// failure shows "Could not mount device".
+    pub(super) async fn mount_kde_phone(&self, phone: &KdePhoneAddress) -> Option<String> {
+        let volumes = crate::volume_monitor::within(MONITOR_PATIENCE)
+            .await
+            .map(|monitor| monitor.volumes())
+            .unwrap_or_default();
+        let mounted = match phone.volume(&volumes).await {
+            Some(volume) => {
+                let operation = gtk::MountOperation::new(Some(self));
+                mount_volume(&volumes, &volume_id(&volume), Some(operation.upcast_ref())).await
+            }
+            None => Err(NetworkError::PhoneNotFound),
+        };
+        match mounted {
+            Ok(root) => Some(phone.location_on(&root)),
             Err(error) if error.is_cancelled() => None,
             Err(error) => {
                 self.show_failure(

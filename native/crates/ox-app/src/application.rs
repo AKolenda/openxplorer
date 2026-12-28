@@ -474,7 +474,7 @@ fn check_command_line(arguments: &[String]) -> Result<(), CommandLineError> {
         .locations
         .iter()
         .map(gio::File::for_commandline_arg)
-        .map(|file| ox_core::location::normalise_item(&file.uri()))
+        .map(|file| ox_core::network::normalise_opened(&file.uri()))
         .collect::<Result<Vec<_>, _>>()?;
     CommandRequest::from_options(has_option, resolved).map(drop)
 }

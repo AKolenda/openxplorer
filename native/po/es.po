@@ -12230,6 +12230,10 @@ msgid "Finds servers advertising on this network. Firewalls, VLANs, disabled dis
 msgstr "Busca los servidores que se anuncian en esta red. Los firewalls, las VLAN, la detección deshabilitada o la falta de servicios de GVfs pueden ocultar dispositivos. Escribe la dirección de un servidor manualmente si hace falta."
 
 #: crates/ox-core/src/network/error.rs
+msgid "Another program is copying files to or from this phone. Wait until it has finished, and then try again."
+msgstr "Otro programa está copiando archivos a este teléfono o desde él. Espere a que termine y vuelva a intentarlo."
+
+#: crates/ox-core/src/network/error.rs
 msgid "Disconnected, but saved credentials could not be removed. {advice}"
 msgstr "Se desconectó, pero no se pudieron quitar las credenciales guardadas. {advice}"
 
@@ -12260,6 +12264,14 @@ msgstr "Ya se está cerrando sesión en este servidor."
 #: crates/ox-core/src/network/error.rs
 msgid "Sign-out is in progress. Reconnect after it finishes."
 msgstr "Se está cerrando sesión. Vuelve a conectarte cuando termine."
+
+#: crates/ox-core/src/network/error.rs
+msgid "The phone could not be opened. Unlock it, choose file transfer in its USB settings, close other programs that use it, and then try again."
+msgstr "No se pudo abrir el teléfono. Desbloquéelo, elija la transferencia de archivos en sus ajustes de USB, cierre los demás programas que lo usen y vuelva a intentarlo."
+
+#: crates/ox-core/src/network/error.rs
+msgid "The phone was not found. Check that it is connected and unlocked, and that phone support for GVfs is installed (the package gvfs-mtp or gvfs-backends)."
+msgstr "No se encontró el teléfono. Compruebe que está conectado y desbloqueado, y que la compatibilidad de GVfs con teléfonos está instalada (el paquete gvfs-mtp o gvfs-backends)."
 
 #: crates/ox-core/src/network/error.rs
 msgid "The system cannot disconnect one of this server’s mounts. Close other applications using it and try again."

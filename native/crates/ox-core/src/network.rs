@@ -30,6 +30,7 @@
 //! | `prompts` | `GVfs`'s sign-in questions, answered by the window's dialog | `auth_bridge.py` |
 //! | `mounting` | Mount on demand and Map network drive | `winspace.py`, `gio_backend.py` |
 //! | `volumes` | Connect drives and phones, Disconnect, Eject and Safely remove | `winspace.py`, `volume_locations.py` |
+//! | `kde_phone` | Phones that KDE Plasma names its own way or keeps to itself | KDE's `kmtpd` |
 //! | `sign_out` | Sign out of a server | `winspace.py` |
 //! | `discovery` | Servers advertising on the local network | `winspace.py`, `gio_backend.py` |
 //! | `computers` | The services of one device merged into one computer | Windows' Network folder |
@@ -61,6 +62,7 @@ mod credential;
 mod credential_store;
 mod discovery;
 mod error;
+mod kde_phone;
 mod keyring;
 mod local_path;
 mod mount_helper;
@@ -93,6 +95,7 @@ pub use discovery::{
     discover_servers, discovery_sources, DiscoveredServer, Discovery, DiscoverySources, DISCOVERY_NOTE,
 };
 pub use error::NetworkError;
+pub use kde_phone::{normalise_opened, KdePhoneAddress};
 pub use keyring::{Keyring, KeyringCollection, KeyringError, NewSecret, SecretAttributes};
 pub(crate) use local_path::in_smb_export;
 pub use local_path::{fuse_export_location, fuse_export_path, local_path, outside_location};

@@ -55,6 +55,9 @@ finish-args:
   # when it runs, for the paired phones and hands it the files to send.
   - --talk-name=org.kde.kdeconnect
   - --talk-name=org.gnome.Shell.Extensions.GSConnect
+  # Opening a phone that KDE's MTP service, kmtpd, has open: the app asks it
+  # which phones it holds and to let go, so GVfs can read the phone.
+  - --talk-name=org.kde.kmtpd5
   # "Check for updates" asks GitHub whether a newer release exists; Flatpak
   # installs it. Previous Versions asks an SMB server for its snapshots over
   # a connection of the app's own, since GVfs cannot. All other SMB and phone

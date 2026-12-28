@@ -2,8 +2,11 @@
 # The launcher of the native app once it replaces the Python app. Every key
 # and value is the Python package's (DESKTOP in v2.0.0:desktop/tools/build_deb.py):
 # the ID, icon name, MIME types, StartupWMClass and quick actions are
-# compatibility contracts (AGENTS.md). native/packaging/README.md explains
-# the choices.
+# compatibility contracts (AGENTS.md). X-KDE-Protocols, whose list KDE splits at
+# commas, is the native app's: KDE hands it a phone's mtp: address, which
+# KDE's kioexec fails to open otherwise. It is no x-scheme-handler/mtp, which
+# would take phones from Dolphin where Dolphin is the default file manager.
+# native/packaging/README.md explains the choices.
 [Desktop Entry]
 Type=Application
 Name=OpenXplorer
@@ -16,6 +19,7 @@ Icon=io.winspace.Development
 Terminal=false
 Categories=System;FileTools;FileManager;
 MimeType=inode/directory;x-scheme-handler/smb;application/zip;application/x-zip;application/x-zip-compressed;
+X-KDE-Protocols=mtp
 StartupNotify=true
 StartupWMClass=io.winspace.Development
 Actions=NewWindow;Windows;Settings;
