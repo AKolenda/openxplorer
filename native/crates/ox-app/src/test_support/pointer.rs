@@ -104,6 +104,18 @@ impl Pointer {
         pointer
     }
 
+    /// Puts the pointer in the screen's last corner, outside any window that
+    /// does not fill it, for a test that makes a hover up: the window looks
+    /// for what is under the resting pointer after each layout
+    /// (`window/resting_pointer.rs`), which would end that hover.
+    pub(crate) fn park() {
+        let mut pointer = Self::connect();
+        let (width, height) = pointer.screen;
+        pointer.move_to(width - 1, height - 1);
+        pointer.sync();
+        wait_for(STEP_SETTLE);
+    }
+
     /// Moves the pointer to (`x`, `y`) of the screen.
     pub(crate) fn move_to(&mut self, x: i32, y: i32) {
         self.fake(MOTION_NOTIFY, 0, x, y);
