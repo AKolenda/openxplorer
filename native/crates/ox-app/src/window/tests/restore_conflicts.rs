@@ -3,7 +3,7 @@
 //! folder, as Windows 11 asks it: the progress window's "Replace or Skip
 //! Files" question, under "Moving 1 item to <folder>", never the
 //! 1.x app's "Operation result" dialog, which is gone (OPS-041, OPS-026,
-//! OPS-028, OPS-023). Every file is a
+//! OPS-028, OPS-023). Undo of a delete asks the same (OPS-029). Every file is a
 //! fictional one of the fixture, in the test run's private Recycle Bin.
 
 use std::fs;
@@ -17,7 +17,7 @@ use ox_core::ops::{delete_from_recycle_bin, list_recycle_bin};
 use ox_core::settings::PreferencesUpdate;
 use ox_core::transfer::Cancellation;
 
-use super::file_ops_support::{dialog_over, require_private_trash, select_names};
+use super::file_ops_support::{dialog_over, failure_question, require_private_trash, select_names};
 use super::name_conflicts::{button, question_window, texts};
 use crate::test_support::harness::{
     capture, capture_dialog, captured_themes, wait_for, wait_until, Fixture, TestWindow, ThemeGuard,
@@ -570,4 +570,281 @@ fn restore_replace_recycles_the_newer_file_by_default() {
     });
     drop(test);
     forget_trashed_items_of(&fixture);
+}
+
+/// Deletes `name` in the window as the Delete key does and waits until it
+/// is gone, then has another program make `newer` under its name.
+fn delete_and_take_name(test: &TestWindow, fixture: &Fixture, name: &str, newer: impl FnOnce(&Path)) {
+    select_names(test, &[name]);
+    test.activate("trash", None);
+    wait_until("the item to be deleted", || {
+        !fixture.path(name).exists() && test.context.progress_window().is_none()
+    });
+    newer(&fixture.path(name));
+}
+
+/// What the file at `path` holds.
+fn holds(path: &Path) -> Vec<u8> {
+    fs::read(path).expect("a readable file")
+}
+
+/// Undo of a delete whose name another file has now asks "Replace or Skip
+/// Files", as Restore does, and never mentions an error. Cancel changes
+/// nothing and keeps the step to undo; Skip leaves both files; Replace puts
+/// the deleted file back and the newer one into the Recycle Bin, and Redo
+/// and Undo exchange the two again.
+///
+/// parity: OPS-029, OPS-031, OPS-041
+#[gtk::test]
+fn undoing_a_delete_onto_a_taken_name_asks_replace_or_skip_files() {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    let name = "Notes 2.txt";
+    let before = holds(&fixture.path(name));
+    let test = TestWindow::open(&fixture.uri());
+    let newer = |path: &Path| fs::write(path, NEWER).expect("the newer file is written");
+
+    delete_and_take_name(&test, &fixture, name, newer);
+    test.activate("undo", None);
+    let window = question_window(&test);
+    let shown = texts(&window);
+    assert!(
+        shown.contains(&format!("The destination already has a file named \"{name}\"")),
+        "{shown:?}"
+    );
+    assert!(!shown.iter().any(|text| text.contains("error")), "{shown:?}");
+    window.close();
+    ends_without_a_report(&test);
+    assert_eq!(holds(&fixture.path(name)), NEWER, "Cancel changes nothing");
+    assert_eq!(recycled_from_fixture(&fixture), 1);
+
+    // The step is still there to undo.
+    test.activate("undo", None);
+    button(&question_window(&test), "Replace the file in the destination").emit_clicked();
+    ends_without_a_report(&test);
+    assert_eq!(holds(&fixture.path(name)), before, "the deleted file is back");
+    wait_until("the newer file to be in the Recycle Bin", || {
+        recycled_from_fixture(&fixture) == 1
+    });
+
+    test.activate("redo", None);
+    wait_until("Redo to bring the newer file back", || {
+        fixture.path(name).exists() && holds(&fixture.path(name)) == NEWER
+    });
+    ends_without_a_report(&test);
+    assert_eq!(
+        recycled_from_fixture(&fixture),
+        1,
+        "the deleted file is deleted again"
+    );
+    test.activate("undo", None);
+    wait_until("Undo to exchange them again", || {
+        fixture.path(name).exists() && holds(&fixture.path(name)) == before
+    });
+    ends_without_a_report(&test);
+
+    // A second delete, answered Skip.
+    delete_and_take_name(&test, &fixture, name, newer);
+    test.activate("undo", None);
+    button(&question_window(&test), "Skip this file").emit_clicked();
+    ends_without_a_report(&test);
+    assert_eq!(holds(&fixture.path(name)), NEWER);
+    assert_eq!(recycled_from_fixture(&fixture), 2, "both older files are kept");
+    drop(test);
+    forget_trashed_items_of(&fixture);
+}
+
+/// The same for a folder: Replace moves the whole newer folder to the
+/// Recycle Bin, and nothing in either is lost.
+///
+/// parity: OPS-029, OPS-041
+#[gtk::test]
+fn undoing_a_deleted_folder_onto_a_taken_name_asks_too() {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    let name = "Reports";
+    fs::create_dir(fixture.path(name)).expect("a folder");
+    fs::write(fixture.path(name).join("plan.txt"), TRASHED).expect("a file in it");
+    let test = TestWindow::open(&fixture.uri());
+    delete_and_take_name(&test, &fixture, name, |path| {
+        fs::create_dir(path).expect("the newer folder");
+        fs::write(path.join("new.txt"), NEWER).expect("a file in it");
+    });
+
+    test.activate("undo", None);
+    let window = question_window(&test);
+    let shown = texts(&window);
+    assert!(!shown.iter().any(|text| text.contains("error")), "{shown:?}");
+    let replace = shown
+        .iter()
+        .find(|text| text.starts_with("Replace the "))
+        .expect("Replace is offered");
+    button(&window, replace).emit_clicked();
+    ends_without_a_report(&test);
+
+    assert_eq!(holds(&fixture.path(name).join("plan.txt")), TRASHED);
+    assert!(!fixture.path(name).join("new.txt").exists());
+    wait_until("the newer folder to be in the Recycle Bin", || {
+        recycled_from_fixture(&fixture) == 1
+    });
+    drop(test);
+    forget_trashed_items_of(&fixture);
+}
+
+/// What the other fictional file, deleted from another folder, holds.
+const OTHER: &[u8] = b"Another fictional file of the same name\n";
+
+/// The Recycle Bin items that came from `path`.
+fn recycled_from(path: &Path) -> Vec<String> {
+    let context = gtk::glib::MainContext::default();
+    context
+        .block_on(list_recycle_bin(&Cancellation::new()))
+        .expect("a readable Recycle Bin")
+        .into_iter()
+        .filter(|item| item.original_path.as_deref() == Some(path))
+        .map(|item| item.uri)
+        .collect()
+}
+
+/// Undo of a delete onto a taken name, with the Recycle Bin item taken
+/// out of it while "Replace or Skip Files" shows, as another program
+/// emptying it would; with `other`, a file of the same name deleted from
+/// another folder then gets that item's address. `answer` is the row
+/// clicked. Neither the newer file nor the other item is touched: the
+/// newer file stays, the other item stays in the Recycle Bin, and Replace
+/// says "Could not find this item", as for any item gone from it.
+fn undo_meets_a_changed_recycle_bin_item(answer: &str, other: bool) {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    let name = "Notes 2.txt";
+    let elsewhere = fixture.path("Elsewhere");
+    fs::create_dir_all(&elsewhere).expect("the other folder is made");
+    let test = TestWindow::open(&fixture.uri());
+    let newer = |path: &Path| fs::write(path, NEWER).expect("the newer file is written");
+
+    delete_and_take_name(&test, &fixture, name, newer);
+    test.activate("undo", None);
+    let window = question_window(&test);
+    let found = recycled_from(&fixture.path(name));
+    assert_eq!(found.len(), 1, "{found:?}");
+    gio::File::for_uri(&found[0])
+        .delete(None::<&gio::Cancellable>)
+        .expect("the item leaves the Recycle Bin");
+    if other {
+        fs::write(elsewhere.join(name), OTHER).expect("the other file is written");
+        trash(&elsewhere.join(name));
+        wait_until("the other file to take the same address", || {
+            recycled_from(&elsewhere.join(name)) == found
+        });
+    }
+
+    button(&window, answer).emit_clicked();
+    if answer.starts_with("Replace") {
+        let failed = failure_question(&test);
+        let texts = failed.failure_texts();
+        assert!(
+            texts[0].starts_with("Could not find this item\n\nThis is no longer located in Recycle Bin."),
+            "{texts:?}"
+        );
+        assert!(texts.contains(&name.to_owned()), "{texts:?}");
+        failed.press_failure("Skip");
+    }
+    wait_until("the Undo to end", || !test.window.is_writing_files());
+    wait_for(Duration::from_millis(300));
+    assert_eq!(holds(&fixture.path(name)), NEWER, "the newer file stays as it is");
+    assert!(
+        recycled_from(&fixture.path(name)).is_empty(),
+        "the newer file is not moved to the Recycle Bin"
+    );
+    let left = recycled_from(&elsewhere.join(name));
+    assert_eq!(
+        left.len(),
+        usize::from(other),
+        "the other item stays in the Recycle Bin"
+    );
+    assert!(!elsewhere.join(name).exists(), "the other item is not restored");
+    forget_trashed_items_of(&fixture);
+}
+
+/// Undo of a delete onto a taken name never restores another item that
+/// got the deleted item's Recycle Bin address while "Replace or Skip
+/// Files" showed: Replace says the item is gone and leaves the newer file.
+///
+/// parity: OPS-029, OPS-041
+#[gtk::test]
+fn replace_never_restores_another_item_under_the_same_address() {
+    undo_meets_a_changed_recycle_bin_item("Replace the file in the destination", true);
+}
+
+/// The same, answered Skip: nothing changes.
+///
+/// parity: OPS-029, OPS-041
+#[gtk::test]
+fn skip_leaves_another_item_under_the_same_address_alone() {
+    undo_meets_a_changed_recycle_bin_item("Skip this file", true);
+}
+
+/// Undo of a delete onto a taken name whose Recycle Bin item is gone while
+/// "Replace or Skip Files" shows: Replace says so and leaves the newer
+/// file as it is.
+///
+/// parity: OPS-029, OPS-041
+#[gtk::test]
+fn replace_leaves_the_newer_file_when_the_item_left_the_recycle_bin() {
+    undo_meets_a_changed_recycle_bin_item("Replace the file in the destination", false);
+}
+
+/// Rewrites the `DeletionDate` line of the Recycle Bin description of the
+/// item `name` with `rewrite`, as another program writing it otherwise
+/// would.
+fn rewrite_deletion_date(name: &str, rewrite: impl Fn(&str) -> String) {
+    let path = gtk::glib::user_data_dir()
+        .join("Trash")
+        .join("info")
+        .join(format!("{name}.trashinfo"));
+    let text = fs::read_to_string(&path).expect("the description is readable");
+    let text: Vec<String> = text
+        .lines()
+        .map(|line| match line.strip_prefix("DeletionDate=") {
+            Some(date) => format!("DeletionDate={}", rewrite(date)),
+            None => line.to_owned(),
+        })
+        .collect();
+    fs::write(&path, text.join("\n") + "\n").expect("the description is written");
+}
+
+/// Restore puts back an item whose description the app cannot compare
+/// with what the Recycle Bin shows, as Restore does without the check: a
+/// `DeletionDate` with fractional seconds, which `GVfs` still reads, and one
+/// that is no date at all.
+///
+/// parity: OPS-041
+#[gtk::test]
+fn restore_puts_back_items_whose_description_cannot_be_compared() {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    let names = ["Fraction date.txt", "No date.txt"];
+    for name in names {
+        fixture.write(name);
+        trash(&fixture.path(name));
+    }
+    rewrite_deletion_date(names[0], |date| format!("{date}.250"));
+    rewrite_deletion_date(names[1], |_| "someday".to_owned());
+    let test = TestWindow::open(TRASH_URI);
+    wait_until("the trashed files to be listed", || {
+        let shown = test.names();
+        names.iter().all(|name| shown.contains(&(*name).to_owned()))
+    });
+    select_names(&test, &names);
+
+    test.activate("restore", None);
+    ends_without_a_report(&test);
+    for name in names {
+        assert_eq!(holds(&fixture.path(name)), TRASHED, "{name} is restored");
+    }
+    assert_eq!(
+        recycled_from_fixture(&fixture),
+        0,
+        "nothing is left in the Recycle Bin"
+    );
 }

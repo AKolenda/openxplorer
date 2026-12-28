@@ -6680,22 +6680,9 @@ msgstr ""
 msgid "A whole drive cannot be added to an archive. Open the drive and choose its items."
 msgstr ""
 
-#: crates/ox-app/src/window/archive_edit.rs
-msgid "Delete Item"
-msgid_plural "Delete Multiple Items"
-msgstr[0] ""
-msgstr[1] ""
-
 #: crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/file_ops/new_items.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "New folder"
 msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/archive_edit.rs
-msgid "Remove {count} item from {archive}? This cannot be undone."
-msgid_plural "Remove {count} items from {archive}? This cannot be undone."
-msgstr[0] ""
-msgstr[1] ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/archive_edit.rs
@@ -8301,6 +8288,38 @@ msgstr ""
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
 msgid "The disk is write-protected."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The file could not be copied."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The file could not be deleted."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The file could not be moved."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The file could not be renamed."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The folder could not be copied."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The folder could not be deleted."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The folder could not be moved."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The folder could not be renamed."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -13223,7 +13242,7 @@ msgstr ""
 msgid "An item named “{name}” already exists here. It was left in the Recycle Bin."
 msgstr ""
 
-#: crates/ox-core/src/ops/recycle_bin_storage.rs
+#: crates/ox-core/src/ops/recycle_bin_storage.rs crates/ox-core/src/ops/restore_conflicts.rs
 msgid "It is no longer in the Recycle Bin."
 msgstr ""
 

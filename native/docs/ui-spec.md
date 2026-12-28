@@ -894,7 +894,8 @@ dialog over the browsing window asks in Windows 11's words. Source:
 | Busy (EBUSY, ETXTBSY) | File In Use (Folder In Use) | The action can't be completed because the file is open in another program; Close the file and try again. | Try Again, Skip, Cancel |
 | Gone | Item Not Found | Could not find this item; This is no longer located in <folder>. Verify the item's location and try again. | Try Again, Skip, Cancel |
 | A folder pasted into a folder inside it | Interrupted Action | The destination folder is a subfolder of the source folder. (copy and move alike) | Skip, Cancel |
-| Anything else | Interrupted Action | An unexpected error is keeping you from copying the file. …; the system's error | Try Again, Skip, Cancel |
+| Another error of the system | Interrupted Action | An unexpected error is keeping you from copying the file. …; the system's error with its code | Try Again, Skip, Cancel |
+| A failure the app itself explains, which has no code | Interrupted Action | The file could not be copied.; what happened | Try Again, Skip, Cancel |
 
 The caption is the dialog's heading (the app's dialogs draw no title bar),
 and the text under it starts with Windows' main instruction. Under the

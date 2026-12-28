@@ -55,6 +55,7 @@ use super::context::{on_worker, OperationContext, ReplacedFiles};
 use super::error::OpsError;
 use super::recycle_bin::{
     forget_removed_items, move_out, path_name, recreate_original_folder, restore_item, top_level_item,
+    TrashedItem,
 };
 use super::resolved_transfer::{
     check_answers, failed, replace_through_recycle_bin, Replaced, Resolution, MAX_KEPT_NUMBER,
@@ -284,6 +285,9 @@ pub struct RestoreSoFar {
     /// Whether the user answered a failure Skip with "Do this for all
     /// current items", which holds for the rest of the restore.
     skip_all: bool,
+    /// The Recycle Bin items as they were found ([`RestoreSoFar::expecting`]):
+    /// each is restored only while its address still holds it.
+    found: Vec<TrashedItem>,
 }
 
 impl Default for RestoreSoFar {
@@ -303,7 +307,20 @@ impl RestoreSoFar {
             started: unix_seconds_now(),
             taken: Vec::new(),
             skip_all: false,
+            found: Vec::new(),
         }
+    }
+
+    /// A restore of the Recycle Bin items `found`, as they were found: an
+    /// Undo's items, or those Restore was chosen for. The question may
+    /// show for a long time, and meanwhile the Recycle Bin may lose an
+    /// item and give its address to another. Right before each item is
+    /// restored, and before Replace moves or overwrites the file in its
+    /// way, the item at that address must still be the one found; one
+    /// that is not is left alone and said to be gone, and the file in the
+    /// folder stays as it is. An item not in `found` is restored as before.
+    pub fn expecting(found: Vec<TrashedItem>) -> Self {
+        Self { found, ..Self::new() }
     }
 
     /// True when the user cancelled while the free items were restored.
@@ -405,7 +422,8 @@ pub async fn restore_free_items(
                 // The conflicts asked about next are current items too.
                 more_items: index + 1 < free.len() || scan.has_conflicts(),
             };
-            let restore = || match restore_into(&item.uri, &item.destination_folder, &context) {
+            let restore = || match restore_into(&item.uri, &item.destination_folder, &so_far.found, &context)
+            {
                 Ok(restored) => Ok(Some(restored)),
                 Err(OpsError::Exists(_)) => Ok(None),
                 Err(error) => Err(error),
@@ -507,14 +525,21 @@ pub async fn restore_answered_items(
                     uri: &item.uri,
                     more_items: true,
                 };
-                match resolution {
-                    Resolution::KeepBoth => {
-                        let restored = questions.run(&mut so_far.outcome.result, asked, || {
-                            keep_both(item, conflict, &context)
-                        });
-                        so_far.add(&item.uri, restored);
+                if resolution == Resolution::KeepBoth {
+                    let restored = questions.run(&mut so_far.outcome.result, asked, || {
+                        keep_both(item, conflict, &so_far.found, &context)
+                    });
+                    so_far.add(&item.uri, restored);
+                } else {
+                    // Before the file in the way is touched: a gone or
+                    // different item leaves it as it is.
+                    let found = &so_far.found;
+                    let still = questions.run(&mut so_far.outcome.result, asked, || {
+                        still_found(found, &item.uri, &context.cancel)
+                    });
+                    if still.is_some() {
+                        replace(item, conflict, &context, &mut so_far, &mut questions);
                     }
-                    _ => replace(item, conflict, &context, &mut so_far, &mut questions),
                 }
                 if so_far.cancelled() {
                     break 'answers;
@@ -542,6 +567,69 @@ fn replaced_later(scan: &ConflictScan, answers: &[Resolution], index: usize) -> 
         .any(|(later, conflict)| answers[later] == Resolution::Replace && conflict.existing_uri == *existing)
 }
 
+/// Whether the Recycle Bin item at `uri` is still the one of `found` there,
+/// if `found` has one: else "It is no longer in the Recycle Bin.", as
+/// Undo says of an item it cannot find.
+fn still_found(found: &[TrashedItem], uri: &str, cancel: &Cancellation) -> Result<(), OpsError> {
+    match found.iter().find(|item| item.uri == uri) {
+        Some(item) if !item.is_there(None, cancel) => {
+            cancel.check()?;
+            Err(OpsError::NotFound(crate::i18n::gettext(
+                "It is no longer in the Recycle Bin.",
+            )))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The Recycle Bin items `uris` as they are now, for a restore that checks
+/// each is still the same item right before it is restored
+/// ([`RestoreSoFar::expecting`]). One the Recycle Bin does not say where
+/// and when it was deleted from, or whose description cannot be compared
+/// with that even now (missing, damaged or written in another form), is
+/// left out, and restored as before: the check only ever stops an item
+/// that changed while the restore ran.
+///
+/// # Errors
+///
+/// Only cancellation.
+pub async fn found_in_recycle_bin(
+    uris: &[String],
+    cancel: &Cancellation,
+) -> Result<Vec<TrashedItem>, OpsError> {
+    let uris = uris.to_vec();
+    let cancel = cancel.clone();
+    on_worker(move || {
+        let mut found = Vec::new();
+        for uri in uris {
+            cancel.check()?;
+            let item = gio::File::for_uri(&uri);
+            let Ok(info) = item.query_info(
+                ATTRIBUTES,
+                gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+                Some(cancel.cancellable()),
+            ) else {
+                continue;
+            };
+            let entry = entry_from_info(&item, &info);
+            let deleted_at = entry.trash_deletion_date.and_then(|at| u64::try_from(at).ok());
+            if let (Some(original_path), Some(deleted_at)) = (entry.trash_orig_path, deleted_at) {
+                let item = TrashedItem {
+                    uri,
+                    original_path,
+                    deleted_at,
+                    mark: None,
+                };
+                if item.is_there(None, &cancel) {
+                    found.push(item);
+                }
+            }
+        }
+        Ok(found)
+    })
+    .await
+}
+
 /// The name the Recycle Bin item `uri` had where it was deleted from, as
 /// the user knows it, for its questions: the Recycle Bin may keep it as
 /// "Twin.2.txt" beside another "Twin.txt". Its own name when the Recycle
@@ -562,7 +650,13 @@ fn original_name(uri: &str) -> String {
 /// name, never overwriting, and returns its new URI; with no folder, as
 /// for an item the plan could not place, back where it came from, which
 /// says why it cannot be.
-fn restore_into(uri: &str, folder: &str, context: &OperationContext) -> Result<String, OpsError> {
+fn restore_into(
+    uri: &str,
+    folder: &str,
+    found: &[TrashedItem],
+    context: &OperationContext,
+) -> Result<String, OpsError> {
+    still_found(found, uri, &context.cancel)?;
     if folder.is_empty() {
         return restore_item(uri, context);
     }
@@ -592,8 +686,10 @@ fn restore_into(uri: &str, folder: &str, context: &OperationContext) -> Result<S
 fn keep_both(
     item: &PlannedItem,
     conflict: &NameConflict,
+    found: &[TrashedItem],
     context: &OperationContext,
 ) -> Result<String, OpsError> {
+    still_found(found, &item.uri, &context.cancel)?;
     let trashed = top_level_item(&item.uri)?;
     let existing = gio::File::for_uri(&conflict.existing_uri);
     let folder = existing.parent().ok_or_else(|| OpsError::failed(String::new()))?;
@@ -654,7 +750,7 @@ fn replace(
     let cancel = &context.cancel;
     if !existing.exists(Some(cancel)) {
         let restored = questions.run(&mut so_far.outcome.result, asked, || {
-            restore_into(&item.uri, &item.destination_folder, context)
+            restore_into(&item.uri, &item.destination_folder, &so_far.found, context)
         });
         so_far.add(&item.uri, restored);
         return;
@@ -677,7 +773,7 @@ fn replace(
         // A failure changed nothing, so it is asked about in the progress
         // window (OPS-047) and Try Again restores it over again.
         let overwritten = questions.run(&mut so_far.outcome.result, asked, || {
-            restore_over(item, &existing, context)
+            restore_over(item, &existing, &so_far.found, context)
         });
         if let Some(restored) = overwritten {
             // An item this restore already put there is overwritten: it
@@ -712,7 +808,7 @@ fn replace(
     };
     let place = || {
         let mut part = TransferOutcome::default();
-        match restore_into(&item.uri, &item.destination_folder, context) {
+        match restore_into(&item.uri, &item.destination_folder, &so_far.found, context) {
             Ok(restored) => {
                 part.result.done.push(item.uri.clone());
                 part.created.push(restored);
@@ -777,8 +873,10 @@ fn replace(
 fn restore_over(
     item: &PlannedItem,
     existing: &GioNode,
+    found: &[TrashedItem],
     context: &OperationContext,
 ) -> Result<String, OpsError> {
+    still_found(found, &item.uri, &context.cancel)?;
     context.cancel.check()?;
     let trashed = top_level_item(&item.uri)?;
     let kept = KeptFile::of(&trashed, context)?;

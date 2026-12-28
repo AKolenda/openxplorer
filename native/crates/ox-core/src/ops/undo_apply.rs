@@ -509,7 +509,7 @@ fn undo_rename(original_uri: &str, renamed_uri: &str, context: &OperationContext
 /// failure is asked about in the progress window.
 pub(super) fn undo_batch_rename(items: &[RenamedPair], context: &OperationContext) -> TransferResult {
     let mut total = TransferResult::default();
-    let mut questions = ItemQuestions::new(context, TransferMode::Move);
+    let mut questions = ItemQuestions::new(context, TransferMode::Move).renaming();
     for (index, item) in items.iter().rev().enumerate() {
         if context.cancel.is_cancelled() {
             total.cancelled = true;
