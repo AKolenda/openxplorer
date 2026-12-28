@@ -112,7 +112,7 @@
 .address .crumb-divider.crumb-divider-end { min-width: 16px; background-position: 4px center; }
 /* Its glyph stays where a 20px divider centres it, 4px in: the chevron
    after a crumb does not move when another crumb follows it. */
-.address .crumb-divider.crumb-divider-end:dir(rtl) { background-position: right 4px center; }
+.address .crumb-divider.crumb-divider-end:dir(rtl) { background-position: calc(100% - 4px) center; }
 /* A divider opens the subfolder menu of the crumb before it (NAV-020). */
 .address .crumb-divider:hover { background-color: @ox_hover; }
 /* As in Windows 11 Explorer, a chevron follows the location icon and
