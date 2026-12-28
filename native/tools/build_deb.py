@@ -31,7 +31,7 @@ import tomllib
 import xml.etree.ElementTree as ElementTree
 
 import package_data
-from package_data import CARGO_MANIFEST, REPOSITORY, Channel, InstallRequest, Layout
+from package_data import CARGO_MANIFEST, HOST_CHANNELS, REPOSITORY, Channel, InstallRequest, Layout
 
 OUTPUT_DIRECTORY = REPOSITORY / 'dist' / 'native'
 DEBIAN_DATA = REPOSITORY / 'native' / 'packaging' / 'debian'
