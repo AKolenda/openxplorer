@@ -592,19 +592,30 @@ fn last_name(name: &str) -> &str {
     name.rsplit('/').next().unwrap_or(name)
 }
 
+/// What the user answered about a rename that failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::window) enum RenameAnswer {
+    /// Rename to the same name once more.
+    TryAgain,
+    /// Cancel, Escape or closing it: the item keeps its old name.
+    Cancel,
+    /// Not asked: the message line says why.
+    NotAsked,
+}
+
 impl BrowserWindow {
     /// Asks, as Windows does when a rename fails, whether to try renaming
     /// the item at `uri`, called `name`, again: its caption, what went
-    /// wrong, the item, and Try Again or Cancel. True for Try Again. A
-    /// failure Windows has no such question for (a cancellation, a taken
-    /// name) is shown in the message line instead, and answers false.
+    /// wrong, the item, and Try Again or Cancel. A failure Windows has no
+    /// such question for (a cancellation, a taken name) is shown in the
+    /// message line instead.
     pub(in crate::window) async fn ask_to_rename_again(
         &self,
         uri: &str,
         name: &str,
         is_folder: bool,
         error: &OpsError,
-    ) -> bool {
+    ) -> RenameAnswer {
         let folder = parent_location(uri)
             .map(|folder| self.imp().locations.borrow().display_location(&folder))
             .unwrap_or_default();
@@ -612,7 +623,7 @@ impl BrowserWindow {
             if !error.is_cancelled() {
                 self.show_message(&error.to_string());
             }
-            return false;
+            return RenameAnswer::NotAsked;
         };
         let text = [said.heading.as_str(), name, said.message.as_str()]
             .into_iter()
@@ -625,7 +636,11 @@ impl BrowserWindow {
         dialog.open();
         let answer = dialog.next_response().await;
         dialog.finish();
-        answer == Some(again)
+        if answer == Some(again) {
+            RenameAnswer::TryAgain
+        } else {
+            RenameAnswer::Cancel
+        }
     }
 
     /// An asker for the worker of the operation `cancel` stops: each
