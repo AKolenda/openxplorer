@@ -770,7 +770,6 @@ mod tests {
         assert_eq!(canonical("~user").as_deref(), Ok("file:///home/test/~user"));
     }
 
-    /// parity: NAV-034
     /// A relative path typed in a folder whose name is not UTF-8 keeps the
     /// folder's bytes, on this computer and on a share, and leads out of it
     /// again.
@@ -845,6 +844,7 @@ mod tests {
         assert!(resolve("/tmp/two\nlines").is_err(), "typed text stays strict");
     }
 
+    /// parity: NAV-034
     #[test]
     fn relative_paths_join_the_right_base() {
         assert_eq!(

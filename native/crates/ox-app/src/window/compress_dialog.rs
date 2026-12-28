@@ -330,10 +330,11 @@ fn archive_request(controls: &CreateArchiveControls, uris: &[String]) -> Result<
     let uri = normalise_shown(&path, None, Path::new(&home)).map_err(|error| error.to_string())?;
     let folder =
         parent_location(&uri).ok_or_else(|| ox_core::i18n::gettext("Enter where to create the archive."))?;
-    let name = gio::File::for_uri(&uri)
-        .basename()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = gio::File::for_uri(&uri).basename().unwrap_or_default();
+    // Never created under another name than the one typed.
+    let name = name.to_str().map(str::to_owned).ok_or_else(|| {
+        ox_core::i18n::gettext("This name contains characters that can't be read. Rename it, then try again.")
+    })?;
     validate_name(&name).map_err(|error| error.to_string())?;
     Ok(CompressionRequest {
         uris: uris.to_vec(),
