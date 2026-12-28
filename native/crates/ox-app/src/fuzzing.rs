@@ -59,12 +59,14 @@ pub fn picture_decode(data: &[u8]) {
 
 /// What Properties and the Preview pane read from a picture's start and
 /// from the media reader's output, the gallery's EXIF dates, Rotate left
-/// and right, and a desktop thumbnailer's entry and picture.
+/// and right, the small picture a camera stores in a photo, and a desktop
+/// thumbnailer's entry and picture.
 pub fn media_details(data: &[u8]) {
     crate::media_details::fuzz_details(data);
     let _ = crate::folder_view::gallery::exif_facts_in(data);
     crate::photo_rotate::fuzz_turn(data);
     crate::thumbnails::fuzz_thumbnailer(data);
+    crate::thumbnails::fuzz_camera_picture(data);
 }
 
 /// A video or audio file read as the media reader process reads it, with

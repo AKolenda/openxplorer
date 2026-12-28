@@ -37,7 +37,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use rustix::process::{kill_process_group, waitid, Pid, Signal, WaitId, WaitIdOptions};
 
-use super::{Decoded, Limits, Refusal, READ_CHUNK};
+use super::{Decoded, FindSmaller, Limits, Refusal, Smaller, HEADER_LIMIT, READ_CHUNK};
 
 /// The first argument that starts the app as a picture decoder, which
 /// serves requests ([`REQUEST`]) on standard input until it ends.
@@ -88,6 +88,13 @@ const REFUSALS: [(u8, Refusal); 5] = [
 pub(super) enum Source {
     /// A file GIO reads, on this computer or a share.
     File(gio::File),
+    /// A file GIO reads, unless `smaller` finds a smaller copy of its
+    /// picture in its first bytes to send instead, which sets `used`.
+    Smaller {
+        file: gio::File,
+        smaller: FindSmaller,
+        used: Arc<AtomicBool>,
+    },
     /// A file the caller opened and checked itself.
     Reader(Box<dyn Read + Send>),
 }
@@ -124,7 +131,9 @@ pub(super) fn decode(
             result
         }
         Runner::InProcess => match source {
-            Source::File(file) => super::decode_here_to_fit(&file, width, height, limits, cancellable),
+            Source::File(file) | Source::Smaller { file, .. } => {
+                super::decode_here_to_fit(&file, width, height, limits, cancellable)
+            }
             Source::Reader(mut reader) => {
                 super::decode_reader_here_to_fit(&mut reader, width, height, limits, cancellable)
             }
@@ -845,6 +854,38 @@ fn passed_on(name: &str) -> bool {
 /// `None` on an error.
 type ReadChunk = dyn FnMut(&mut [u8]) -> Option<usize>;
 
+/// The smaller copy of the picture `whole` reads, when `smaller` finds one
+/// in its first bytes, which sets `used`; else the picture `whole` reads,
+/// from its first byte on. No more than [`HEADER_LIMIT`] is read to tell,
+/// and nothing is read twice.
+fn smaller_or_whole(mut whole: Box<ReadChunk>, smaller: &FindSmaller, used: &AtomicBool) -> Box<ReadChunk> {
+    let mut start = Vec::new();
+    let mut buffer = vec![0; READ_CHUNK];
+    let mut ended = false;
+    while start.len() < HEADER_LIMIT {
+        let Some(read) = whole(&mut buffer).filter(|read| *read > 0) else {
+            ended = true;
+            break;
+        };
+        start.extend_from_slice(&buffer[..read]);
+        match smaller(&start) {
+            Smaller::ReadOn => {}
+            Smaller::None => break,
+            Smaller::Picture(picture) => {
+                used.store(true, Ordering::Relaxed);
+                let mut picture = std::io::Cursor::new(picture);
+                return Box::new(move |buffer: &mut [u8]| picture.read(buffer).ok());
+            }
+        }
+    }
+    let mut start = std::io::Cursor::new(start);
+    Box::new(move |buffer: &mut [u8]| match start.read(buffer).ok()? {
+        0 if ended => Some(0),
+        0 => whole(buffer),
+        read => Some(read),
+    })
+}
+
 /// Sends `request`, then `source` in chunks, then the end, to a decoder's
 /// `stdin`, on a thread of its own, so a decoder that stops reading (it
 /// decoded a GIF's first frame, refused the header, or hangs) never holds
@@ -868,12 +909,18 @@ fn feed(
             let sent = (|| -> Option<()> {
                 stdin.write_all(&request).ok()?;
                 let mut buffer = vec![0; READ_CHUNK];
-                let mut next: Option<Box<ReadChunk>> = match source {
-                    Source::File(file) => file.read(cancellable.as_ref()).ok().map(|stream| {
+                let open = |file: gio::File| {
+                    file.read(cancellable.as_ref()).ok().map(|stream| {
                         let cancellable = cancellable.clone();
                         Box::new(move |buffer: &mut [u8]| stream.read(buffer, cancellable.as_ref()).ok())
                             as Box<ReadChunk>
-                    }),
+                    })
+                };
+                let mut next: Option<Box<ReadChunk>> = match source {
+                    Source::File(file) => open(file),
+                    Source::Smaller { file, smaller, used } => {
+                        open(file).map(|whole| smaller_or_whole(whole, &smaller, &used))
+                    }
                     Source::Reader(mut reader) => {
                         Some(Box::new(move |buffer: &mut [u8]| reader.read(buffer).ok()) as Box<ReadChunk>)
                     }

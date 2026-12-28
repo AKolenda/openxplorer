@@ -231,6 +231,15 @@ pub(crate) fn turn_jpeg(bytes: &[u8], quarters: u8) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// The JPEG `bytes`, which has no EXIF, with one that holds `orientation`;
+/// `None` for bytes that are no JPEG.
+pub(crate) fn with_orientation(bytes: &[u8], orientation: u16) -> Option<Vec<u8>> {
+    let mut turned = vec![0xff, 0xd8];
+    turned.extend(app1(&orientation_only_tiff(orientation))?);
+    turned.extend_from_slice(bytes.strip_prefix(&[0xff, 0xd8])?);
+    Some(turned)
+}
+
 /// An APP1 segment holding the TIFF block `tiff`.
 fn app1(tiff: &[u8]) -> Option<Vec<u8>> {
     let length = u16::try_from(2 + 6 + tiff.len()).ok()?;

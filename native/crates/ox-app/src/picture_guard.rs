@@ -44,7 +44,8 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use gtk::gdk_pixbuf::{Pixbuf, PixbufFormat, PixbufLoader};
@@ -189,6 +190,50 @@ pub(crate) fn decode_to_fit(
         limits,
         cancellable,
     )
+}
+
+/// What the first bytes of a file say about a smaller copy of its picture.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Smaller {
+    /// More of the file must be read to tell.
+    ReadOn,
+    /// There is none to use: the file's own picture is decoded.
+    None,
+    /// This picture is decoded instead.
+    Picture(Vec<u8>),
+}
+
+/// Looks for a smaller copy of a file's picture in its first bytes.
+pub(crate) type FindSmaller = Box<dyn Fn(&[u8]) -> Smaller + Send>;
+
+/// The picture in `file`, decoded as [`decode_to_fit`] decodes it, or in
+/// its place the smaller copy of it `smaller` finds in the file's first
+/// bytes, and then nothing more of the file is read. The file is opened
+/// once, and the bytes `smaller` looked at are not read again. A copy that
+/// cannot be decoded leaves the file's own picture to be decoded. The size
+/// handed back is the decoded picture's. Blocks.
+pub(crate) fn decode_smaller_to_fit(
+    file: &gio::File,
+    width: i32,
+    height: i32,
+    limits: Limits,
+    cancellable: Option<&gio::Cancellable>,
+    smaller: FindSmaller,
+) -> Result<Decoded, Refusal> {
+    let used = Arc::new(AtomicBool::new(false));
+    let source = decoder::Source::Smaller {
+        file: file.clone(),
+        smaller,
+        used: Arc::clone(&used),
+    };
+    match decoder::decode(source, width, height, limits, cancellable) {
+        Err(Refusal::Unreadable | Refusal::Damaged | Refusal::TooLarge { .. })
+            if used.load(Ordering::Relaxed) =>
+        {
+            decode_to_fit(file, width, height, limits, cancellable)
+        }
+        result => result,
+    }
 }
 
 /// The picture in `file`, decoded as [`decode_to_fit`] decodes a file's:

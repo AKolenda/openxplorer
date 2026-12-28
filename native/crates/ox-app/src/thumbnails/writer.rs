@@ -23,6 +23,7 @@ use gtk::{gio, glib};
 use ox_core::entry::{thumbnail_file, ThumbnailFlavor};
 use ox_core::thumbnail_cache::{self, Version};
 
+use super::camera_picture;
 use crate::picture_guard::{self, Limits, Refusal};
 
 /// How hard a thumbnail's PNG is compressed, from 0 to 9: a photo's takes
@@ -224,10 +225,12 @@ pub(super) fn scaled_png(bytes: &[u8], edge: i32) -> Option<Pixbuf> {
 /// square, or at its own size when smaller: a large photo is never held
 /// in memory at full size, and a picture over the pixel limit, damaged,
 /// slow or animated is refused or cut to its first frame
-/// ([`picture_guard`]).
+/// ([`picture_guard`]). A photo with a small picture of itself that serves
+/// as well is read no further than that ([`camera_picture`]).
 fn scaled_picture(uri: &str, edge: i32, cancellation: &gio::Cancellable) -> Result<Pixbuf, Refusal> {
     let file = gio::File::for_uri(uri);
-    picture_guard::decode_to_fit(&file, edge, edge, Limits::DISPLAY, Some(cancellation))
+    let smaller = Box::new(move |start: &[u8]| camera_picture::smaller_in(start, edge));
+    picture_guard::decode_smaller_to_fit(&file, edge, edge, Limits::DISPLAY, Some(cancellation), smaller)
         .map(|decoded| decoded.pixbuf)
 }
 

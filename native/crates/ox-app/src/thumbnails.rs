@@ -34,6 +34,7 @@
 //! picture inside an archive opened like a folder is unpacked into memory
 //! and kept there alone ([`archived_picture`]).
 
+mod camera_picture;
 pub(crate) mod folder_preview;
 mod memory;
 mod network_fs;
@@ -61,6 +62,8 @@ use ox_core::location::ArchiveLocation;
 use ox_core::settings::{ViewOptions, PREVIEW_SIZE_LIMIT};
 use ox_core::thumbnail_cache::{self, Version};
 
+#[cfg(feature = "fuzzing")]
+pub(crate) use camera_picture::fuzz_camera_picture;
 pub(crate) use network_fs::is_on_network_filesystem;
 pub(crate) use slots::Slots;
 pub(crate) use thumbnailers::documents;

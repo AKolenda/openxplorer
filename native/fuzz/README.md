@@ -43,7 +43,7 @@ thread may still be running when an input ends.
 | `core_formats` | The root helpers' command lines, mount plans, update releases and addresses, account and share lists, search words, saved sessions |
 | `picture_headers` | The app's own picture header readers, fed in pieces, and the decoder and drawer answers |
 | `picture_decode` | A picture decoded as the decoder process decodes it |
-| `media_details` | Picture headers, EXIF and XMP as Properties reads them, the reader's JSON, Rotate, thumbnailer entries |
+| `media_details` | Picture headers, EXIF and XMP as Properties reads them, the reader's JSON, Rotate, a photo's small picture for its thumbnail, thumbnailer entries |
 | `media_streams` | Video and audio files read with GStreamer as the media reader does (slow; use `-timeout=10`) |
 | `text_preview` | The Preview pane's text and rich text readers, desktop links |
 | `app_protocols` | The media player's lines, a portal's parent window, typed names, the command line |
