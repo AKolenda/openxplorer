@@ -158,9 +158,8 @@ fn a_failed_email_shows_the_error_and_cancelling_shows_nothing() {
         "{shown:?}"
     );
     super::item_dialogs::press(&dialog, "OK");
+    wait_until("the error to close", || test.shown_dialog().is_none());
 
-    let fixture = Fixture::standard();
-    let test = laid_out(&fixture.uri());
     let cancelled = EmailPortal::answering(1);
     use_portal(&test, &cancelled.name());
     select_names(&test, &["Notes 2.txt"]);

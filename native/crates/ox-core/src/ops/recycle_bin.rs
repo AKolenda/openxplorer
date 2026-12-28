@@ -34,7 +34,9 @@ use gio::prelude::*;
 use super::context::{on_worker, unless_cancelled, OperationContext};
 use super::error::OpsError;
 use super::progress::PROGRESS_INTERVAL;
-use super::recycle_bin_storage::{listed_targets, stored_target, StoreDeleter, StoredItem, LISTED_FROM};
+use super::recycle_bin_storage::{
+    listed_targets, stored_item, stored_target, StoreDeleter, StoredItem, StoredMark, LISTED_FROM,
+};
 use super::results::{AskedItem, ItemQuestions};
 use super::run_transfer::TransferOutcome;
 use super::undo::UndoRecord;
@@ -71,6 +73,74 @@ pub struct RecycledItem {
     pub original_path: Option<PathBuf>,
     /// When it was deleted, in seconds since the Unix epoch.
     pub deleted_at: Option<u64>,
+}
+
+/// One item in the Recycle Bin, told apart from any other that is there
+/// under the same address later: the Recycle Bin uses a name again once
+/// its item is gone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrashedItem {
+    /// Its `trash:///` URI.
+    pub uri: String,
+    /// The local path it was deleted from.
+    pub original_path: PathBuf,
+    /// When it was deleted, in seconds since the Unix epoch.
+    pub deleted_at: u64,
+    /// What the Trash folder itself says of it, for one kept for long;
+    /// `None` only for one found a moment ago.
+    pub mark: Option<StoredMark>,
+}
+
+impl TrashedItem {
+    /// `item`, when the Recycle Bin recorded where it came from and when.
+    fn of(item: &RecycledItem) -> Option<Self> {
+        Some(Self {
+            uri: item.uri.clone(),
+            original_path: item.original_path.clone()?,
+            deleted_at: item.deleted_at?,
+            mark: None,
+        })
+    }
+
+    /// The item with its mark, to be told apart for as long as an Undo is
+    /// kept; `None` when what it takes for that cannot be read.
+    pub(super) fn kept(mut self) -> Option<Self> {
+        let stored = stored_item(&gio::File::for_uri(&self.uri), &Cancellation::new())?;
+        self.mark = Some(stored.mark()?);
+        Some(self)
+    }
+
+    /// Whether the item at its address is still this one. Asks the Trash
+    /// folder itself where the item is `stored`, as the backend may still
+    /// answer for the item that was there before.
+    fn is_there(&self, stored: Option<&StoredItem>, cancel: &Cancellation) -> bool {
+        let item = gio::File::for_uri(&self.uri);
+        let asked = match stored {
+            Some(_) => None,
+            None => stored_item(&item, cancel),
+        };
+        if let Some(stored) = stored.or(asked.as_ref()) {
+            return match &self.mark {
+                Some(mark) => stored.is_from(&self.original_path) && stored.mark().as_ref() == Some(mark),
+                None => stored.is_from(&self.original_path) && stored.was_deleted_at(self.deleted_at),
+            };
+        }
+        if self.mark.is_some() {
+            // It was in a Trash folder, and cannot be compared now.
+            return false;
+        }
+        let info = item.query_info(
+            ATTRIBUTES,
+            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+            Some(cancel.cancellable()),
+        );
+        info.is_ok_and(|info| {
+            let entry = entry_from_info(&item, &info);
+            let deleted_at = entry.trash_deletion_date.and_then(|at| u64::try_from(at).ok());
+            entry.trash_orig_path.as_deref() == Some(self.original_path.as_path())
+                && deleted_at == Some(self.deleted_at)
+        })
+    }
 }
 
 /// Lists the items in the Recycle Bin.
@@ -658,9 +728,9 @@ pub async fn trashed_items_for_taken_names(
             gone: None,
         };
         let mut gone = Vec::new();
-        for (path, uri) in original_paths.into_iter().zip(found) {
-            match uri {
-                Some(uri) => items.uris.push(uri),
+        for (path, item) in original_paths.into_iter().zip(found) {
+            match item {
+                Some(item) => items.uris.push(item.uri),
                 None => gone.push(path),
             }
         }
@@ -685,21 +755,71 @@ pub(crate) fn find_trashed_since(
     original_paths: &[PathBuf],
     since: u64,
     cancel: &Cancellation,
-) -> Result<Vec<Option<String>>, OpsError> {
+) -> Result<Vec<Option<TrashedItem>>, OpsError> {
     let items = listing_holding(original_paths, since, cancel)?;
     let newest = newest_trashed_by_path(&items, since);
     Ok(original_paths
         .iter()
-        .map(|path| newest.get(path.as_path()).map(|item| item.uri.clone()))
+        .map(|path| {
+            let item = newest.get(path.as_path())?;
+            TrashedItem::of(item)
+        })
         .collect())
+}
+
+/// The Recycle Bin items deleted from `path` since `since`, by their
+/// addresses, listed again a
+/// few times while there are fewer than `expected`: the backend may list
+/// an item a moment after it went there.
+///
+/// # Errors
+///
+/// When the Recycle Bin cannot be listed.
+pub(super) fn trashed_from(
+    path: &Path,
+    since: u64,
+    expected: usize,
+    cancel: &Cancellation,
+) -> Result<HashMap<String, TrashedItem>, OpsError> {
+    let is_from = |item: &RecycledItem| {
+        item.original_path.as_deref() == Some(path) && item.deleted_at.is_some_and(|at| at >= since)
+    };
+    let mut relists = 0;
+    loop {
+        let items: HashMap<String, TrashedItem> = list_recycle_bin_blocking(cancel)?
+            .into_iter()
+            .filter(is_from)
+            .filter_map(|item| Some((item.uri.clone(), TrashedItem::of(&item)?)))
+            .collect();
+        if items.len() >= expected || relists == RELISTS {
+            return Ok(items);
+        }
+        relists += 1;
+        thread::sleep(RELIST_WAIT);
+    }
+}
+
+/// The item just deleted from `path`, given those that were `there` from
+/// it before: `None` when it cannot be told for certain.
+pub(super) fn just_trashed_from(
+    path: &Path,
+    since: u64,
+    there: &HashMap<String, TrashedItem>,
+) -> Option<TrashedItem> {
+    let now = trashed_from(path, since, there.len() + 1, &Cancellation::new()).ok()?;
+    let mut new = now
+        .into_values()
+        .filter(|item| there.get(&item.uri) != Some(item));
+    new.next().filter(|_| new.next().is_none())
 }
 
 /// Restores each found Recycle Bin item (`found`, from
 /// [`find_trashed_since`]) to its path of `original_paths`, never
-/// overwriting, asking about each failure.
+/// overwriting, asking about each failure. One that is not the item found
+/// any more stays where it is, and the one found is said to be gone.
 pub(crate) fn restore_found(
     original_paths: &[PathBuf],
-    found: &[Option<String>],
+    found: &[Option<TrashedItem>],
     context: &OperationContext,
 ) -> TransferResult {
     let mut result = TransferResult::default();
@@ -713,22 +833,26 @@ pub(crate) fn restore_found(
     } else {
         HashMap::new()
     };
+    let gone = || OpsError::NotFound(crate::i18n::gettext("It is no longer in the Recycle Bin."));
     let mut questions = ItemQuestions::new(context, TransferMode::Move);
     for (index, (original_path, item)) in original_paths.iter().zip(found).enumerate() {
         let name = path_name(original_path);
         let asked = AskedItem {
             name: &name,
-            uri: item.as_deref().unwrap_or_default(),
+            uri: item.as_ref().map_or("", |item| item.uri.as_str()),
             more_items: index + 1 < original_paths.len(),
         };
         let restore = || match item {
-            Some(uri) => {
-                let stored = targets.get(uri).and_then(|target| stored_target(target));
-                put_back(&gio::File::for_uri(uri), original_path, stored.as_ref(), context)
+            Some(item) => {
+                let stored = targets.get(&item.uri).and_then(|target| stored_target(target));
+                if !item.is_there(stored.as_ref(), &context.cancel) {
+                    context.cancel.check()?;
+                    return Err(gone());
+                }
+                let trashed = gio::File::for_uri(&item.uri);
+                put_back(&trashed, original_path, stored.as_ref(), context)
             }
-            None => Err(OpsError::NotFound(crate::i18n::gettext(
-                "It is no longer in the Recycle Bin.",
-            ))),
+            None => Err(gone()),
         };
         if let Some(uri) = questions.run(&mut result, asked, restore) {
             result.done.push(uri);

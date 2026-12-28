@@ -41,7 +41,7 @@ use super::results::{AskedItem, ItemQuestions};
 use super::run_transfer::TransferOutcome;
 use super::undo::UndoRecord;
 use crate::location::{
-    file_uri, fitted_name, kept_both_name, normalise, validate_name, ItemKind, LocationError,
+    file_uri, fitted_name, kept_both_name, normalise_item, validate_name, ItemKind, LocationError,
 };
 use crate::network::local_path;
 use crate::transfer::{TransferMode, MAX_ITEMS};
@@ -149,8 +149,8 @@ pub fn create_shortcut_named(
     name: Option<&str>,
     names: ShortcutNames,
 ) -> Result<String, OpsError> {
-    let target_uri = normalise(target_uri)?;
-    let folder = gio::File::for_uri(&normalise(folder_uri)?);
+    let target_uri = normalise_item(target_uri)?;
+    let folder = gio::File::for_uri(&normalise_item(folder_uri)?);
     let target = gio::File::for_uri(&target_uri);
     let info = target.query_info(
         "standard::display-name,standard::type",
@@ -304,7 +304,7 @@ fn create_shortcuts_blocking(
             "Select between 1 and 100,000 items.",
         )));
     }
-    let folder = normalise(&request.destination_folder)?;
+    let folder = normalise_item(&request.destination_folder)?;
     context.protection.check(&folder)?;
     let mut outcome = TransferOutcome::default();
     let mut questions = ItemQuestions::new(context, TransferMode::Copy);

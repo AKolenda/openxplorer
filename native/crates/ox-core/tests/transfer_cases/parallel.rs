@@ -711,7 +711,6 @@ fn quick_checking_engine(fixture: &Fixture, provider: Arc<Editing>, workers: usi
 #[test]
 fn a_file_edited_after_it_was_listed_is_copied_and_checked_as_it_is_then() {
     let appended = b", and a line added after the folder was listed";
-    let mut runs = Vec::new();
     for workers in [1, 4] {
         let fixture = Fixture::new();
         let folder = small_files(&fixture.source_folder, 20);
@@ -746,9 +745,14 @@ fn a_file_edited_after_it_was_listed_is_copied_and_checked_as_it_is_then() {
             total,
             "{workers}: the bytes copied"
         );
-        runs.push(snapshot(&fixture.destination_folder.join("documents")));
+        // Compared with its own source: which file is listed last can differ
+        // between two folders with the same names.
+        assert_eq!(
+            snapshot(&fixture.destination_folder.join("documents")),
+            snapshot(&folder),
+            "{workers}"
+        );
     }
-    assert_eq!(runs[0], runs[1]);
 }
 
 /// A file edited while a worker copies it fails its check and is not
@@ -791,7 +795,6 @@ fn a_file_edited_while_copied_side_by_side_fails_its_check_as_one_at_a_time() {
 /// parity: XFER-017
 #[test]
 fn a_file_replaced_by_a_folder_after_it_was_listed_is_copied_as_a_folder() {
-    let mut runs = Vec::new();
     for workers in [1, 4] {
         let fixture = Fixture::new();
         let folder = small_files(&fixture.source_folder, 20);
@@ -808,7 +811,5 @@ fn a_file_replaced_by_a_folder_after_it_was_listed_is_copied_as_a_folder() {
         assert!(result.errors.is_empty(), "{workers}: {result:?}");
         let copied = fixture.destination_folder.join("documents");
         assert_eq!(snapshot(&copied), snapshot(&folder), "{workers}");
-        runs.push(snapshot(&copied));
     }
-    assert_eq!(runs[0], runs[1]);
 }

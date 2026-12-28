@@ -21,7 +21,7 @@
 %global debug_package %{nil}
 
 Name:           %{package_name}
-Version:        2.1.10
+Version:        2.1.11
 Release:        1%{?dist}
 Summary:        %{summary_text}
 # The program is AGPL-3.0-only; the Rust crates compiled into it are MIT,
@@ -158,6 +158,13 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 %endif
 
 %changelog
+* Mon Dec 28 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.11-1
+- Undo a move or copy correctly when items replaced each other, and ask about names taken meanwhile.
+- Fix a crash when a drag starts on a tooltip.
+- Open files and folders whose names are not UTF-8 or hold a line break.
+- Show pictures inside ZIP files as thumbnails and previews.
+- Show Settings in the browsing window.
+
 * Wed Dec 23 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.10-1
 - Show a folder's new view when it is opened again before the view is saved.
 - Complete the Polish translation.

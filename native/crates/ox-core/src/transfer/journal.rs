@@ -786,6 +786,19 @@ impl TransferJournal {
     /// The item at `uri` ended, copied, moved, skipped or failed; the run
     /// had written `run_written` bytes by then.
     pub(crate) fn item_settled(&self, uri: &str, run_written: u64) {
+        self.item_ended(uri, run_written, true);
+    }
+
+    /// The item at `uri` was left alone for now, as its name is taken and
+    /// the user is asked about it next: it stays among the items to
+    /// resume. The run had written `run_written` bytes by then.
+    pub(crate) fn item_postponed(&self, uri: &str, run_written: u64) {
+        self.item_ended(uri, run_written, false);
+    }
+
+    /// The run is through with the item at `uri` for now, and for good when
+    /// it is `settled`; its staging is gone either way.
+    fn item_ended(&self, uri: &str, run_written: u64, settled: bool) {
         let mut state = self.lock();
         state.run_written = run_written;
         let Some(index) = Self::index_of(&state, uri) else {
@@ -793,9 +806,10 @@ impl TransferJournal {
         };
         let slot = usize::try_from(index)
             .ok()
+            .filter(|_| settled)
             .and_then(|slot| state.settled.get_mut(slot));
-        if let Some(settled) = slot.filter(|settled| !**settled) {
-            *settled = true;
+        if let Some(ended) = slot.filter(|ended| !**ended) {
+            *ended = true;
             state.record.settled.push(index);
         }
         if state

@@ -26,8 +26,7 @@ const REST_DELAY: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Every page Settings has.
 fn every_view() -> impl Iterator<Item = SettingsView> {
-    let categories = Category::ALL.into_iter().map(SettingsView::Category);
-    categories.chain(Subpage::ALL.into_iter().map(SettingsView::Subpage))
+    SettingsView::all()
 }
 
 impl SettingsPage {

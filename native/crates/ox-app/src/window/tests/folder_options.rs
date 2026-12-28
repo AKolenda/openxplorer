@@ -445,59 +445,6 @@ fn folder_options_is_a_modal_window_of_its_own() {
     assert!(other.window.is_visible());
 }
 
-/// Folder Options beside the window it was opened from, light and dark,
-/// for review with `$OX_NATIVE_CAPTURE_DIR` (and `GDK_SCALE=2`): the
-/// window, each tab of Folder Options, and, under a window manager, the
-/// screen with Folder Options moved partly off its window.
-#[gtk::test]
-fn folder_options_as_a_window_is_captured_light_and_dark() {
-    use crate::test_support::harness::{capture, capture_dialog, wait_for_frames, ThemeGuard};
-
-    let _theme = ThemeGuard::keep();
-    for theme in ["light", "dark"] {
-        let fixture = Fixture::standard();
-        let test = TestWindow::open(&fixture.uri());
-        test.activate("theme", Some(theme));
-        test.window.set_default_size(760, 540);
-        let options = open_folder_options(&test);
-        capture(&test.window, &format!("folder-options-window-parent-{theme}.png"));
-        for tab in ["view", "search", "general"] {
-            options.select_tab(tab);
-            capture_dialog(&options, &format!("folder-options-window-{tab}-{theme}.png"));
-        }
-        if let Some(directory) = std::env::var_os("OX_NATIVE_CAPTURE_DIR") {
-            if std::env::var_os("OX_CAPTURE_SCREEN").is_some() {
-                // Moved by the window manager, as dragging its title bar does.
-                let moved = std::process::Command::new("xdotool")
-                    .args([
-                        "search",
-                        "--sync",
-                        "--name",
-                        "^Folder Options$",
-                        "windowmove",
-                        "%@",
-                        "1340",
-                        "200",
-                    ])
-                    .status()
-                    .is_ok_and(|status| status.success());
-                assert!(moved, "the window manager moves Folder Options");
-                crate::test_support::harness::wait_for(std::time::Duration::from_millis(500));
-                wait_for_frames(&options, 3);
-                let path = std::path::Path::new(&directory)
-                    .join(format!("folder-options-window-screen-{theme}.png"));
-                let saved = std::process::Command::new("import")
-                    .args(["-window", "root"])
-                    .arg(&path)
-                    .status()
-                    .is_ok_and(|status| status.success());
-                assert!(saved, "the screen is saved");
-            }
-        }
-        close_folder_options(&test, &options, "Cancel");
-    }
-}
-
 /// Counts the primary presses that reach `window`, before any of its
 /// widgets takes them.
 fn count_presses(window: &impl IsA<gtk::Widget>) -> std::rc::Rc<std::cell::Cell<u32>> {

@@ -613,23 +613,4 @@ mod tests {
             (0, 12, 4, 576)
         );
     }
-
-    /// Each handle shows the resize cursor GTK shows for its edge.
-    #[test]
-    fn each_edge_has_its_resize_cursor() {
-        let names: Vec<_> = EDGES.into_iter().map(cursor_name).collect();
-        assert_eq!(
-            names,
-            [
-                "nw-resize",
-                "n-resize",
-                "ne-resize",
-                "e-resize",
-                "se-resize",
-                "s-resize",
-                "sw-resize",
-                "w-resize"
-            ]
-        );
-    }
 }

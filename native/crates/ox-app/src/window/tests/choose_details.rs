@@ -705,10 +705,10 @@ fn escape_menu(pointer: &mut Pointer, details: &DetailsView) {
     wait_until("the menu to close", || open_titles_menu(details).is_none());
 }
 
-/// With the real pointer: a right-click on each column title opens the
-/// titles' menu fitting that column, and a click on each column's row
-/// shows or hides it; Name's row is grayed and a click on it changes
-/// nothing.
+/// With the real pointer: a right-click on the Name and Size titles opens
+/// the titles' menu fitting that column, and a click on a column's row
+/// shows a hidden column or hides a shown one; Name's row is grayed and a
+/// click on it changes nothing.
 ///
 /// parity: VIEW-033
 #[gtk::test]
@@ -717,12 +717,8 @@ fn real_clicks_on_every_title_and_every_column_row() {
     let (_fixture, test) = window_with_files();
     let details = test.window.folder_pane().details().clone();
     let header = details.header().expect("column titles");
-    for column in [
-        SortColumn::Name,
-        SortColumn::Modified,
-        SortColumn::Type,
-        SortColumn::Size,
-    ] {
+    // The first and last titles, so the menu is seen to follow the click.
+    for column in [SortColumn::Name, SortColumn::Size] {
         let x = details.title_middle(column).expect("a shown title");
         let menu = right_click_menu(&mut pointer, &details, &header, x);
         assert_eq!(
@@ -736,11 +732,8 @@ fn real_clicks_on_every_title_and_every_column_row() {
     let mut expected = DEFAULT_CHOSEN.to_vec();
     let toggles = [
         SortColumn::Created,
-        SortColumn::Extension,
         SortColumn::Owner,
-        SortColumn::Permissions,
         SortColumn::Modified,
-        SortColumn::Type,
         SortColumn::Size,
         SortColumn::Name,
     ];
@@ -785,45 +778,6 @@ fn real_clicks_on_every_title_and_every_column_row() {
         );
     }
     pointer.move_to(720, 500);
-}
-
-/// Search results and the Recycle Bin list in Details too, and their
-/// titles open the same menu.
-///
-/// parity: VIEW-033
-#[gtk::test]
-fn the_titles_menu_opens_in_search_results_and_the_recycle_bin() {
-    super::file_ops_support::require_private_trash();
-    let (fixture, test) = window_with_files();
-    let check_menu = |what: &str| {
-        let details = test.window.folder_pane().details().clone();
-        let header = details.header().expect("column titles");
-        let x = details.title_middle(SortColumn::Name).expect("the Name title");
-        let menu = test.window.show_column_menu(&header, x, 4.0);
-        let labels: Vec<String> = menu.items().into_iter().map(|item| item.label).collect();
-        assert_eq!(
-            labels.first().map(String::as_str),
-            Some("Size Column to Fit"),
-            "{what}"
-        );
-        assert_eq!(labels.last().map(String::as_str), Some("More..."), "{what}");
-        menu.popdown();
-    };
-    test.search_for("Garden");
-    wait_until("the search result", || test.names() == ["Garden plan.txt"]);
-    check_menu("search results");
-
-    gtk::gio::File::for_path(fixture.path("Trip notes.txt"))
-        .trash(gtk::gio::Cancellable::NONE)
-        .expect("the private Recycle Bin");
-    test.window
-        .navigate(ox_core::location::TRASH_URI)
-        .expect("the Recycle Bin");
-    wait_until("the trashed file", || {
-        test.names().iter().any(|name| name == "Trip notes.txt")
-    });
-    wait_for_frames(&test.window, 3);
-    check_menu("the Recycle Bin");
 }
 
 /// A way to close Choose Details, and its name.

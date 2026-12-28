@@ -4,7 +4,8 @@
 //! With `OX_NATIVE_CAPTURE_DIR` set (and `GDK_SCALE=2` for 2x), these save
 //! `network-progress-share-*.png`, `network-sign-in-retry-*.png` and
 //! `network-undo-share-copy-*.png` there, in the light and dark themes.
-//! Without it, they check what each surface says in both themes.
+//! Without it, they check what each surface says, the copy's progress in
+//! the light theme only and the others in both.
 
 use gtk::prelude::*;
 use ox_core::transfer::{ByteProgress, ItemCount, Progress, ProgressScope};
@@ -12,7 +13,9 @@ use ox_core::transfer::{ByteProgress, ItemCount, Progress, ProgressScope};
 use super::file_ops_support::{
     is_enabled, open_dialog, require_private_trash, select_names, wait_for_no_dialog,
 };
-use crate::test_support::harness::{capture_dialog, wait_for, wait_until, Fixture, TestWindow, ThemeGuard};
+use crate::test_support::harness::{
+    capture_dialog, captured_themes, wait_for, wait_until, Fixture, TestWindow, ThemeGuard,
+};
 use crate::window::transfer_panel::{Action, Verb};
 
 /// The theme keys, as `win.theme` takes them.
@@ -28,7 +31,10 @@ fn a_large_copy_from_a_share_is_captured_light_and_dark() {
     let test = TestWindow::open(&fixture.uri());
     let documents = fixture.uri_of("Documents");
     let size: u64 = 300 * 1024 * 1024;
-    for theme in THEMES {
+    // The speed graph and time remaining of the pictures need reports apart
+    // in time; the words checked do not.
+    let pictured = std::env::var_os("OX_NATIVE_CAPTURE_DIR").is_some();
+    for &theme in captured_themes() {
         test.activate("theme", Some(theme));
         let context = test
             .window
@@ -58,7 +64,9 @@ fn a_large_copy_from_a_share_is_captured_light_and_dark() {
                 items: Some(ItemCount { done: 0, total: 1 }),
                 name: Some("Holiday video.mkv".to_owned()),
             });
-            wait_for(std::time::Duration::from_millis(600));
+            if pictured {
+                wait_for(std::time::Duration::from_millis(600));
+            }
         }
         let header = panel.header_text();
         let percent = panel.percent_text();

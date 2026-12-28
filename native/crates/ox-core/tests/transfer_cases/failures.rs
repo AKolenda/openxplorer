@@ -12,7 +12,7 @@ use ox_core::transfer::{Cancellation, ConflictPolicy, MoveByCopyingItem, Node, N
 
 use crate::transfer_support::{
     faults::{Fault, Faults},
-    local::{LocalNode, Provider},
+    local::{local_path_of, LocalNode, Provider},
     *,
 };
 
@@ -440,4 +440,114 @@ fn a_retried_entry_inside_a_folder_counts_its_bytes_once() {
         "never more than the files: {written:?}"
     );
     assert_eq!(written.last(), Some(&1500));
+}
+
+/// A destination that does not tell names apart by case, which only a
+/// refused write shows, as a share's server does.
+struct FoldsCase;
+
+impl FoldsCase {
+    /// Whether the destination has an item of the name of `target` in
+    /// another case.
+    fn is_taken(target: &std::path::Path) -> bool {
+        let folded = |path: &std::path::Path| path.file_name().map(std::ffi::OsStr::to_ascii_lowercase);
+        std::fs::read_dir(target.parent().expect("a folder"))
+            .expect("a listing")
+            .any(|entry| folded(&entry.expect("an entry").path()) == folded(target))
+    }
+}
+
+impl Provider for FoldsCase {
+    fn copy_file(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: &Cancellation,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(), TransferError> {
+        if Self::is_taken(&local_path_of(target)) {
+            return Err(TransferError::Exists("File exists".into()));
+        }
+        node.local_copy_file(target, cancel, progress)
+    }
+
+    fn create_directory(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
+        if Self::is_taken(node.local_path()) {
+            return Err(TransferError::Exists("File exists".into()));
+        }
+        node.local_create_directory(cancel)
+    }
+
+    fn move_native(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(), TransferError> {
+        if is_staging_path(node.local_path().parent().expect("a folder")) {
+            return node.local_move_native(target, cancel);
+        }
+        Err(TransferError::NotSupported("Another file system".into()))
+    }
+}
+
+/// Two entries of a folder whose names differ in case only, moved onto a
+/// drive that does not tell them apart: the second is asked about by name,
+/// the first and the rest of the folder arrive, and what was left out
+/// stays where it was.
+///
+/// parity: OPS-047, XFER-013
+#[test]
+fn an_entry_whose_name_another_took_is_asked_about_and_the_rest_is_copied() {
+    use ox_core::transfer::{FailedItem, FailureAnswer};
+
+    let fixture = Fixture::new();
+    let folder = fixture.source_folder.join("album");
+    std::fs::create_dir_all(folder.join("Extra")).expect("a folder");
+    std::fs::create_dir(folder.join("extra")).expect("a folder");
+    for (name, contents) in [
+        ("README.txt", "upper"),
+        ("readme.txt", "lower"),
+        ("song.txt", "song"),
+        ("Extra/a.txt", "upper a"),
+        ("extra/a.txt", "lower a"),
+    ] {
+        write(&folder.join(name), contents);
+    }
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let heard = Arc::clone(&asked);
+    let mut engine = fixture
+        .engine(Arc::new(FoldsCase))
+        .with_move_by_copying_question(|_| true)
+        .with_failure_question(move |item: &FailedItem| {
+            heard.lock().expect("the names").push(item.name.clone());
+            FailureAnswer::Skip
+        });
+
+    let result = fixture.run(&mut engine, &[&folder], Request::Move(ConflictPolicy::Skip));
+
+    let mut asked = asked.lock().expect("the names").clone();
+    asked.sort_by_key(|name| name.to_lowercase());
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert!(asked[0].eq_ignore_ascii_case("album/extra"), "{asked:?}");
+    assert!(asked[1].eq_ignore_ascii_case("album/readme.txt"), "{asked:?}");
+    assert_eq!(result.done.len(), 1, "{result:?}");
+    let copy = fixture.destination_folder.join("album");
+    assert_eq!(read(&copy.join("song.txt")), "song");
+    // Each pair has one half in the copy and the other in the original.
+    for (upper, lower, contents) in [
+        ("README.txt", "readme.txt", ("upper", "lower")),
+        ("Extra/a.txt", "extra/a.txt", ("upper a", "lower a")),
+    ] {
+        let (moved, kept) = if copy.join(upper).exists() {
+            (upper, lower)
+        } else {
+            (lower, upper)
+        };
+        let expected = |name: &str| if name == upper { contents.0 } else { contents.1 };
+        assert_eq!(read(&copy.join(moved)), expected(moved));
+        assert_eq!(read(&folder.join(kept)), expected(kept));
+        assert!(!folder.join(moved).exists() && !copy.join(kept).exists());
+    }
+    fixture.assert_no_staging();
 }

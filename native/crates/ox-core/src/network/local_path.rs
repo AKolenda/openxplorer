@@ -16,7 +16,9 @@ use gio::prelude::*;
 
 use super::mount_table::{read_mount_table, resolve_smb_path};
 use super::server::{ServerKey, DEFAULT_SMB_PORT};
-use crate::location::{is_smb_location, normalise, quote_component, split_location, unquote_lossy};
+use crate::location::{
+    is_smb_location, normalise, normalise_item, quote_component, split_location, unquote_lossy,
+};
 
 /// Prefix of `GVfs`'s FUSE directory names for SMB shares, for example
 /// `smb-share:server=nas,share=projects`.
@@ -26,7 +28,7 @@ const FUSE_SHARE_PREFIX: &str = "smb-share:";
 /// SMB location, the path inside a CIFS mount or the `GVfs` FUSE export.
 /// `None` when there is none, or for other locations.
 pub fn local_path(uri: &str) -> Option<PathBuf> {
-    let file = gio::File::for_uri(&normalise(uri).ok()?);
+    let file = gio::File::for_uri(&normalise_item(uri).ok()?);
     if let Some(path) = file.path() {
         return Some(path);
     }

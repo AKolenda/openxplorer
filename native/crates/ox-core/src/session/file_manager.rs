@@ -76,7 +76,7 @@ impl FileManagerRequest {
         }
         let uris = uris
             .iter()
-            .map(|uri| location::normalise(uri.as_ref()))
+            .map(|uri| location::normalise_item(uri.as_ref()))
             .collect::<Result<_, _>>()?;
         Ok(Self { method, uris })
     }
@@ -85,6 +85,17 @@ impl FileManagerRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An item whose name is not UTF-8 is shown in its folder too, with the
+    /// others asked for; another scheme or a password is still refused.
+    #[test]
+    fn an_item_with_an_unreadable_name_can_be_shown() {
+        let request = |uri: &str| FileManagerRequest::new("ShowItems", &["file:///tmp/a", uri]);
+        let shown = request("file:///tmp/Fold%E9r/two%0Alines.txt").expect("shown");
+        assert_eq!(shown.uris[1], "file:///tmp/Fold%E9r/two%0Alines.txt");
+        assert!(request("https://example.invalid/%E9").is_err());
+        assert!(request("smb://ana:secret@nas/work/%E9").is_err());
+    }
 
     #[test]
     fn method_names_round_trip() {

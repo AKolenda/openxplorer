@@ -367,3 +367,42 @@ fn a_details_row_is_heard_with_its_type_size_and_date() {
         "a folder's empty Size is left out: {folder:?}"
     );
 }
+
+/// The category Settings shows is heard as the selected one of the list
+/// of categories, and no other is: the mark on it is not only a color.
+/// It follows the page shown, by a click in the column as by Back and by
+/// an address.
+///
+/// parity: ACC-001, SET-019
+#[gtk::test]
+fn the_category_shown_is_heard_as_selected() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let Some(bus) = AtSpi::connect(&test.window) else {
+        return;
+    };
+    test.activate("settings", None);
+    let selected = || -> Vec<String> {
+        let categories = ["General", "Appearance", "Search", "About"];
+        let heard = categories.iter().flat_map(|name| bus.find("list item", name));
+        heard
+            .filter(|category| category.has("selected"))
+            .map(|category| category.name)
+            .collect()
+    };
+    assert_eq!(
+        bus.find("list item", "General").len(),
+        1,
+        "a category is a list item"
+    );
+    wait_until("General to be heard as selected", || selected() == ["General"]);
+
+    test.window.settings_column_rows()[1].emit_by_name::<()>("activate", &[]);
+    wait_until("Appearance", || selected() == ["Appearance"]);
+    test.window
+        .navigate("ox:settings/search/indexed-folders")
+        .expect("a page below Search");
+    wait_until("Search, for a page below it", || selected() == ["Search"]);
+    test.activate("back", None);
+    wait_until("Appearance again after Back", || selected() == ["Appearance"]);
+}

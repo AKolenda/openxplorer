@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use ox_core::entry::{Entry, EntryKind};
-use ox_core::location::{file_uri, is_smb_location, is_smb_server, normalise};
+use ox_core::location::{file_uri, is_smb_location, is_smb_server, normalise_item};
 use ox_core::ops::is_recycle_bin_item;
 
 /// The most items one drag carries: as many as one transfer takes, so a
@@ -104,7 +104,7 @@ pub(super) fn is_draggable(entry: &Entry) -> bool {
             EntryKind::File | EntryKind::Shortcut | EntryKind::Symlink
         );
     let uri = entry.item_uri();
-    let is_valid_address = normalise(uri).is_ok();
+    let is_valid_address = normalise_item(uri).is_ok();
     let may_leave = (is_valid_address && is_draggable_location(uri)) || is_recycle_bin_item(uri);
     (is_plain_item || is_recent_file) && may_leave
 }

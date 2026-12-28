@@ -170,7 +170,7 @@ fn read_whole_folder(
     let mut items = Vec::new();
     let mut receive = |batch| {
         check_cancelled(&job.cancellable)?;
-        items.extend(scope.admit(batch)?);
+        items.extend(scope.admit(batch));
         if items.len() > shared.limits.entries_per_folder {
             return Err(SearchError::FolderTooLarge);
         }

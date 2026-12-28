@@ -327,6 +327,7 @@ mod imp {
             pane.attach_options_menu();
             pane.install_preview_divider();
             pane.install_width_edge();
+            pane.release_text_fields_on_click();
             // A pane shown again catches up with the selection, whose
             // preview was not read while it was hidden.
             // It waits for the main loop: the pane is shown while the
@@ -411,6 +412,21 @@ glib::wrapper! {
 }
 
 impl DetailsPane {
+    /// A click in the pane takes the keyboard out of the search box or
+    /// the address being typed, before what was clicked takes it itself
+    /// if it does (`home_page::release_text_field`).
+    fn release_text_fields_on_click(&self) {
+        let click = gtk::GestureClick::new();
+        click.set_button(gtk::gdk::BUTTON_PRIMARY);
+        click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        click.connect_pressed(|gesture, _, _, _| {
+            if let Some(pane) = gesture.widget() {
+                super::home_page::release_text_field(&pane);
+            }
+        });
+        self.add_controller(click);
+    }
+
     /// Shows the glyphs the template leaves empty.
     fn show_glyphs(&self) {
         let imp = self.imp();

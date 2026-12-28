@@ -18,7 +18,7 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::entry::{inspect, Entry, EntryError, EntryKind};
 use ox_core::integration::{unique_applications, APP_ID, FOLDER_CONTENT_TYPE, UNKNOWN_CONTENT_TYPE};
-use ox_core::location::{normalise, LocationError};
+use ox_core::location::{normalise_item, LocationError};
 use ox_core::network::local_path;
 use ox_core::transfer::Cancellation;
 
@@ -524,7 +524,7 @@ pub(crate) async fn prepare_launch(uri: String, app_id: String) -> Result<Prepar
         if !offered {
             return Err(OpenWithError::Unavailable);
         }
-        let uri = normalise(&uri)?;
+        let uri = normalise_item(&uri)?;
         let target = local_path(&uri).map_or(LaunchTarget::Uri(uri), LaunchTarget::Path);
         Ok(PreparedLaunch {
             target,
@@ -549,7 +549,7 @@ pub(crate) async fn prepare_target(uri: String) -> Result<PreparedLaunch, OpenWi
         if entry.kind == EntryKind::Symlink {
             return Err(OpenWithError::Symlink);
         }
-        let uri = normalise(&uri)?;
+        let uri = normalise_item(&uri)?;
         let target = local_path(&uri).map_or(LaunchTarget::Uri(uri), LaunchTarget::Path);
         Ok(PreparedLaunch {
             target,

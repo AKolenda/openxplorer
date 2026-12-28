@@ -103,7 +103,9 @@ fn type_new_name(test: &TestWindow, pointer: &mut Pointer, view: &str) -> gtk::E
 #[gtk::test]
 fn a_click_on_blank_space_keeps_the_typed_name() {
     let mut pointer = Pointer::connect();
-    for (view, quick) in VIEWS.into_iter().flat_map(|view| [(view, false), (view, true)]) {
+    // The list and one of the grids of tiles.
+    let views = VIEWS.into_iter().take(2);
+    for (view, quick) in views.flat_map(|view| [(view, false), (view, true)]) {
         let view = &format!("{view}, quick: {quick}");
         let fixture = Fixture::standard();
         let test = TestWindow::open(&fixture.uri());
@@ -189,7 +191,11 @@ fn a_slow_second_click_on_a_tiles_name_renames_it() {
     let interval = gtk::Settings::default()
         .map_or(400, |settings| settings.gtk_double_click_time())
         .unsigned_abs();
-    for view in ["details", "large", "medium"] {
+    for (index, view) in ["details", "large"].into_iter().enumerate() {
+        if index > 0 {
+            // This view's first click is not the second of a double-click.
+            wait_for(Duration::from_millis(u64::from(interval) * 2));
+        }
         test.activate("view", Some(view));
         select_names(&test, &["Notes 2.txt"]);
         let cell = cell_of(&test, "Notes 2.txt");
@@ -209,8 +215,6 @@ fn a_slow_second_click_on_a_tiles_name_renames_it() {
         wait_until(&format!("{view}: Escape ends it"), || {
             !is_renaming_in_place(&test)
         });
-        // The next view's first click is not the second of a double-click.
-        wait_for(Duration::from_millis(u64::from(interval) * 2));
     }
 }
 

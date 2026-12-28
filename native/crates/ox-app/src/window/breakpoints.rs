@@ -213,15 +213,22 @@ impl BrowserWindow {
             self.add_css_class(class);
         }
         self.fit_details_pane();
-        let compact = band.is_compact();
         self.tab_strip().set_tab_width(band.tab_width());
-        self.search_box().set_visible(!compact);
+        self.fit_search_box();
         self.command_bar().fit_to_width(band);
         for pane in self.folder_panes() {
             self.fit_columns_in(pane);
         }
         self.settings_page().fit_to_width(band.settings_page_width());
         self.render_landing();
+    }
+
+    /// Shows the search box unless the window is at its most compact.
+    /// Settings keeps it there too: it is the only place a settings
+    /// search is typed.
+    pub(super) fn fit_search_box(&self) {
+        let compact = self.imp().window_width.get().is_compact();
+        self.search_box().set_visible(!compact || self.shows_settings());
     }
 
     /// Shows the columns of `pane` that the window has room for.
@@ -295,7 +302,7 @@ impl BrowserWindow {
             laid_out if laid_out > 0 => laid_out,
             _ => width,
         };
-        if !self.sidebar().is_visible() {
+        if !self.sidebar().get_visible() {
             return workspace;
         }
         let sidebar = self

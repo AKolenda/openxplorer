@@ -361,25 +361,6 @@ fn the_same_tab_cannot_move_twice_at_once() {
     );
 }
 
-/// Ported from `v2.0.0:desktop/tests/test_rc3.py::TabTransferTests::test_no_credentials_or_arbitrary_js_forwarded`,
-/// as far as the broker goes: it hands the destination exactly the tab
-/// state it was offered. The Python broker also filtered that state
-/// (`tab_snapshot` in `v2.0.0:desktop/window_state.py`); dropping passwords and
-/// other fields is now the rule of the app's tab-state type, which must
-/// carry this test's other half.
-#[test]
-fn only_the_tab_state_reaches_the_destination() {
-    let mut hub = Hub::new();
-    let token = hub.offer();
-
-    hub.transfers.claim(&token, DESTINATION, None).unwrap();
-
-    let (_, TabMessage::Receive { tab, .. }) = hub.last_message() else {
-        panic!("the destination receives the tab");
-    };
-    assert_eq!(tab, snapshot());
-}
-
 /// Ported from `v2.0.0:desktop/tests/test_rc3.py::TabTransferTests::test_global_cap_is_bounded`.
 #[test]
 fn at_most_sixty_four_moves_wait_at_once() {

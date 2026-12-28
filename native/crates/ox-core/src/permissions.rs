@@ -27,7 +27,7 @@ pub use accounts::{current_user_is_superuser, group_choices, user_choices, Accou
 use gio::prelude::*;
 
 use crate::entry::EntryError;
-use crate::location::normalise;
+use crate::location::normalise_item;
 use crate::transfer::Cancellation;
 use crate::versions::ProtectedLocations;
 
@@ -338,7 +338,7 @@ fn apply_within(
     cancel: &Cancellation,
     protected: Option<&ProtectedLocations>,
 ) -> Result<(), EntryError> {
-    let file = gio::File::for_uri(&normalise(uri)?);
+    let file = gio::File::for_uri(&normalise_item(uri)?);
     let info = file.query_info(
         MODE_ATTRIBUTES,
         gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,

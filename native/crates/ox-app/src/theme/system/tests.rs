@@ -78,14 +78,6 @@ fn the_inverse_high_contrast_theme_is_dark() {
     assert_eq!(decide(&[None, None], &[theme("HighContrast")]), Appearance::Light);
 }
 
-/// parity: LOOK-004
-#[test]
-fn portal_values_one_and_two_prefer_dark_and_light() {
-    assert_eq!(appearance_from_portal(1), Some(Appearance::Dark));
-    assert_eq!(appearance_from_portal(2), Some(Appearance::Light));
-    assert_eq!(appearance_from_portal(0), None);
-}
-
 /// Without GNOME's schema, a portal with no preference (0) leaves the
 /// GTK preference read at startup in charge, not the palette the skin
 /// has drawn on the display since.

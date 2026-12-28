@@ -13,7 +13,7 @@
 use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
-use ox_core::location::{normalise, LocationError};
+use ox_core::location::{normalise_item, LocationError};
 use ox_core::network::outside_location;
 
 /// A command-line option the application registers, as `CLI_OPTIONS`
@@ -160,7 +160,7 @@ impl CommandRequest {
                 }
             })
             .map(|argument| command_line.create_file_for_arg(argument))
-            .map(|file| normalise(&file.uri()))
+            .map(|file| normalise_item(&file.uri()))
             .collect::<Result<Vec<_>, _>>()?;
         Self::from_options(|option| options.contains(option.name()), locations)
     }

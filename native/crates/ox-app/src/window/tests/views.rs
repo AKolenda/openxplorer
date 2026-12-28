@@ -591,11 +591,12 @@ fn closing_a_window_disconnects_it_from_the_shared_skin() {
     assert!(shared.has_listeners());
     assert!(lone.has_listeners());
     drop(third);
-    assert!(!lone.has_listeners(), "the closed window left no handler");
+    // Work still under way may hold a closed window a moment longer.
+    wait_until("the closed window to leave no handler", || !lone.has_listeners());
     drop(second);
     assert!(shared.has_listeners(), "the open window still follows the skin");
     drop(first);
-    assert!(!shared.has_listeners(), "the last window left no handler");
+    wait_until("the last window to leave no handler", || !shared.has_listeners());
 }
 
 /// A window that opened in the icon view used to keep one column, because

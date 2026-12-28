@@ -149,6 +149,10 @@ fn typed_addresses_are_normalised_like_core_py() {
     });
 }
 
+/// The folder a relative name is typed in may be one `core.py` could not
+/// name, as its path is not UTF-8. One deliberate difference: the name goes
+/// into that very folder, where `core.py` refused it or took another one.
+///
 /// parity: NAV-034
 #[test]
 fn relative_names_resolve_against_their_folder_like_core_py() {
@@ -160,7 +164,14 @@ fn relative_names_resolve_against_their_folder_like_core_py() {
         .filter(|case| !is_native_gain(&case.input))
     {
         let actual = location::normalise_location(&case.input, Some(&case.base), &fixture.home);
-        mismatches.expect_outcome((&case.input, &case.base), &case.outcome, &actual);
+        let is_unreadable =
+            location::normalise(&case.base).is_err() && location::normalise_item(&case.base).is_ok();
+        if is_unreadable {
+            let inside = Ok(format!("{}/{}", case.base, case.input));
+            mismatches.expect_equal((&case.input, &case.base), &inside, &actual);
+        } else {
+            mismatches.expect_outcome((&case.input, &case.base), &case.outcome, &actual);
+        }
     }
     mismatches.assert_none();
 }

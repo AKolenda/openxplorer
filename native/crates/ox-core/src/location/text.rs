@@ -143,7 +143,7 @@ pub(crate) fn decode_uri_component(text: &str) -> Option<String> {
 }
 
 /// True when every `%` in `text` starts a `%XX` escape.
-fn has_only_complete_escapes(text: &str) -> bool {
+pub(super) fn has_only_complete_escapes(text: &str) -> bool {
     text.split('%').skip(1).all(starts_with_two_hex_digits)
 }
 

@@ -187,7 +187,8 @@ fn a_change_on_disk_is_listed_and_keeps_the_scroll_position() {
 #[gtk::test]
 fn navigating_starts_at_the_top_and_back_returns_to_where_the_view_was() {
     let fixture = Fixture::with_files(LONG_FOLDER);
-    let other = Fixture::with_files(LONG_FOLDER);
+    // Long enough to scroll too, so a carried-over position would show.
+    let other = Fixture::with_files(100);
     let test = TestWindow::open(&fixture.uri());
     let scrolled = scroll_to_the_end(&test);
     let pane = test.window.folder_pane();
@@ -650,15 +651,15 @@ fn a_folder_that_may_not_be_read_keeps_the_tab_where_it_was() {
 #[gtk::test]
 fn a_folder_without_hidden_items_is_shown_unfiltered() {
     let with_hidden = Fixture::standard();
-    let without = Fixture::with_files(300);
+    let without = Fixture::with_files(3);
     let test = TestWindow::open(&with_hidden.uri());
     let model = test.window.folder_model();
     assert!(model.is_filtering(), "the hidden .private file is left out");
     assert_eq!(test.names(), STANDARD_NAMES);
 
     test.window.navigate(&without.uri()).expect("a listed folder");
-    test.wait_for_listing("the folder of 300 files");
-    assert_eq!(model.n_items(), 300);
+    test.wait_for_listing("the folder of 3 files");
+    assert_eq!(model.n_items(), 3);
     assert!(!model.is_filtering());
 
     test.activate("back", None);

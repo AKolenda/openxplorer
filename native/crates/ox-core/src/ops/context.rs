@@ -49,10 +49,17 @@ impl WriteProtection {
     ///
     /// The guard's refusal.
     pub(crate) fn check(&self, uri: &str) -> Result<(), OpsError> {
-        match &self.guard {
-            Some(guard) => guard(uri).map_err(OpsError::from),
-            None => Ok(()),
-        }
+        self.check_item(uri).map_err(OpsError::from)
+    }
+
+    /// [`Self::check`] with the guard's own error, for a guard around this
+    /// one.
+    ///
+    /// # Errors
+    ///
+    /// The guard's refusal.
+    pub(super) fn check_item(&self, uri: &str) -> Result<(), TransferError> {
+        self.guard.as_ref().map_or(Ok(()), |guard| guard(uri))
     }
 
     /// XFER-020: asks the protection about `destination` and every location

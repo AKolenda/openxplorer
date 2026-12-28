@@ -340,9 +340,17 @@ fn empty_recycle_bin_asks_then_deletes_everything_in_it() {
     fixture.write("Old notes.txt");
     trash(&fixture.path("Old draft.txt"));
     trash(&fixture.path("Old notes.txt"));
-    let count = require_only_test_items_in_the_recycle_bin();
     let test = TestWindow::open(TRASH_URI);
-    wait_until("the trashed files to be listed", || test.names().len() == count);
+    // The Trash backend may list a new item late, so they are counted only
+    // once both show.
+    wait_until("the trashed files to be listed", || {
+        let names = test.names();
+        ["Old draft.txt", "Old notes.txt"]
+            .iter()
+            .all(|name| names.iter().any(|shown| shown == name))
+    });
+    let count = require_only_test_items_in_the_recycle_bin();
+    wait_until("every item in the Recycle Bin", || test.names().len() == count);
 
     // The classic menu; the compact one is checked in page_menus.rs.
     super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win10);

@@ -634,16 +634,21 @@ fn small_print_is_drawn_as_sharp_as_the_original_shrunk_to_the_tile() {
         .expect("the cached thumbnail");
     let test = gallery_window(&home);
     test.window.set_default_size(1200, 800);
+    let mut smaller = 0;
     for size in ["medium", "large"] {
         test.activate("view", Some(size));
         let mut last = f64::MAX;
+        let mut shown = 0;
         for _ in 0..200 {
             wait_for_frames(&test.window, 1);
-            if let Some((tile_width, tile_height, drawn)) = test.window.gallery_tile_pixels("notes.png") {
+            // Not the tile still laid out at the size before.
+            let tile = test.window.gallery_tile_pixels("notes.png");
+            if let Some((tile_width, tile_height, drawn)) = tile.filter(|tile| tile.1 > smaller) {
+                shown = tile_height;
                 let (tile_width, tile_height) = (tile_width as usize, tile_height as usize);
                 let reference = area_average(&rgb, width, height, tile_width, tile_height);
                 last = mean_difference(&drawn, &reference, tile_width, tile_height);
-                if last < 3.0 {
+                if last < 6.0 {
                     break;
                 }
             }
@@ -653,6 +658,7 @@ fn small_print_is_drawn_as_sharp_as_the_original_shrunk_to_the_tile() {
             last < 6.0,
             "{size}: the tile differs from a straight shrink by {last:.1} per channel"
         );
+        smaller = shown;
     }
 }
 

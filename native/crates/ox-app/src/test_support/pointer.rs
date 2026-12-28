@@ -104,6 +104,18 @@ impl Pointer {
         pointer
     }
 
+    /// Puts the pointer in the screen's last corner, outside any window that
+    /// does not fill it, for a test that makes a hover up: the window looks
+    /// for what is under the resting pointer after each layout
+    /// (`window/resting_pointer.rs`), which would end that hover.
+    pub(crate) fn park() {
+        let mut pointer = Self::connect();
+        let (width, height) = pointer.screen;
+        pointer.move_to(width - 1, height - 1);
+        pointer.sync();
+        wait_for(STEP_SETTLE);
+    }
+
     /// Moves the pointer to (`x`, `y`) of the screen.
     pub(crate) fn move_to(&mut self, x: i32, y: i32) {
         self.fake(MOTION_NOTIFY, 0, x, y);
@@ -191,6 +203,19 @@ impl Pointer {
         for &(x, y) in path {
             requests.extend(self.fake_request(MOTION_NOTIFY, 0, x, y));
         }
+        self.send(&requests);
+        self.sync();
+        wait_for(STEP_SETTLE);
+    }
+
+    /// Moves the pointer to (`x`, `y`) and presses `button` there in one go,
+    /// as a touch or a pen does: the X server has the press before the
+    /// window handles the movement, so nothing the window does once the
+    /// pointer moved, such as hiding a tooltip, comes before the press.
+    pub(crate) fn jump_and_press(&mut self, button: Button, (x, y): (i32, i32)) {
+        self.held.push(button);
+        let mut requests = self.fake_request(MOTION_NOTIFY, 0, x, y);
+        requests.extend(self.fake_request(BUTTON_PRESS, button as u8, 0, 0));
         self.send(&requests);
         self.sync();
         wait_for(STEP_SETTLE);

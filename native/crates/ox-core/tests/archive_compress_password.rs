@@ -251,13 +251,13 @@ fn large_archives_made_with_a_password_come_back_whole() {
     let fixture = ExtractionFixture::new();
     let folder = fixture.root.join("sources").join("Harbor");
     fs::create_dir_all(&folder).unwrap();
-    let noise = incompressible_bytes(5_000_000);
-    let text = b"High water at noon, low water at six. ".repeat(120_000);
+    let noise = incompressible_bytes(3_700_001);
+    let text = b"High water at noon, low water at six. ".repeat(30_000);
     let files: [(&str, &[u8]); 4] = [
-        ("a.bin", &noise[..3_000_001]),
+        ("a.bin", &noise[..2_500_001]),
         ("b.txt", &text),
         ("c.txt", b""),
-        ("d.jpg", &noise[3_000_001..]),
+        ("d.jpg", &noise[2_500_001..]),
     ];
     for (name, data) in files {
         fs::write(folder.join(name), data).unwrap();

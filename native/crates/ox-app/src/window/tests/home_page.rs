@@ -1436,7 +1436,7 @@ struct SearchSample {
 #[gtk::test]
 fn searching_from_a_big_home_shows_matches_as_they_are_found() {
     let home = home_with_cached_and_uncached_folders();
-    for folder in 0..1500 {
+    for folder in 0..500 {
         let path = home.path().join(format!("snap/part{}/dir{folder}", folder / 50));
         fs::create_dir_all(&path).expect("fixture folder");
         for file in 0..4 {

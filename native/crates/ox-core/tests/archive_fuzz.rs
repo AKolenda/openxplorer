@@ -23,11 +23,18 @@ use archive_support::{
 /// How long one mutated archive may take to list and preview.
 const PER_ARCHIVE: Duration = Duration::from_secs(10);
 
-fn rounds() -> usize {
+/// The mutations of each ZIP or 7z sample.
+const ROUNDS: usize = 400;
+/// The mutations of each of the several TAR compressions and ISO namings,
+/// each with its own seed.
+const VARIANT_ROUNDS: usize = 100;
+
+/// `OX_FUZZ_ROUNDS`, or else `default`.
+fn rounds(default: usize) -> usize {
     std::env::var("OX_FUZZ_ROUNDS")
         .ok()
         .and_then(|rounds| rounds.parse().ok())
-        .unwrap_or(400)
+        .unwrap_or(default)
 }
 
 /// A small deterministic generator (xorshift).
@@ -90,7 +97,7 @@ fn exercise(archive: Vec<u8>, previews: &std::path::Path) {
     );
 }
 
-fn fuzz(name: &str, seed: u64, sample: &[u8]) {
+fn fuzz(name: &str, seed: u64, sample: &[u8], default_rounds: usize) {
     let previews = tempfile::tempdir().expect("a temporary folder");
     let mut seeds = Seeds(seed);
     let browser = ArchiveBrowser::new(memory_opener(sample.to_vec()), previews.path().to_path_buf());
@@ -109,10 +116,11 @@ fn fuzz(name: &str, seed: u64, sample: &[u8]) {
     for cut in (0..sample.len()).step_by((sample.len() / 64).max(1)) {
         exercise(sample[..cut].to_vec(), previews.path());
     }
-    for _ in 0..rounds() {
+    let rounds = rounds(default_rounds);
+    for _ in 0..rounds {
         exercise(mutate(sample, &mut seeds), previews.path());
     }
-    eprintln!("{name}: {} mutations survived", rounds());
+    eprintln!("{name}: {rounds} mutations survived");
 }
 
 fn sample_zip() -> Vec<u8> {
@@ -148,7 +156,7 @@ fn sample_tar(mode: &str) -> Vec<u8> {
 /// parity: ARC-022, ARC-024
 #[test]
 fn mutated_zips_are_listed_or_refused() {
-    fuzz("zip", 0x5EED_0001, &sample_zip());
+    fuzz("zip", 0x5EED_0001, &sample_zip(), ROUNDS);
 }
 
 /// parity: ARC-022
@@ -159,8 +167,10 @@ fn mutated_seven_zips_are_listed_or_refused() {
         SevenEntry::file("Docs/Guide.txt", &b"hello world ".repeat(40)),
         SevenEntry::file("readme.txt", b"hello"),
     ];
-    fuzz("7z solid", 0x5EED_0002, &seven_zip_bytes(&entries, true));
-    fuzz("7z", 0x5EED_0003, &seven_zip_bytes(&entries, false));
+    let sample = seven_zip_bytes(&entries, true);
+    fuzz("7z solid", 0x5EED_0002, &sample, ROUNDS);
+    let sample = seven_zip_bytes(&entries, false);
+    fuzz("7z", 0x5EED_0003, &sample, ROUNDS);
 }
 
 /// parity: ARC-024
@@ -172,7 +182,7 @@ fn mutated_tars_are_listed_or_refused() {
         ("w:bz2", 0x5EED_0006),
         ("w:xz", 0x5EED_0007),
     ] {
-        fuzz(mode, seed, &sample_tar(mode));
+        fuzz(mode, seed, &sample_tar(mode), VARIANT_ROUNDS);
     }
 }
 
@@ -209,6 +219,7 @@ fn mutated_iso_images_are_listed_or_refused() {
             0x5EED_000A,
         ),
     ] {
-        fuzz(&format!("{naming:?}"), seed, &iso_image(&entries, naming));
+        let image = iso_image(&entries, naming);
+        fuzz(&format!("{naming:?}"), seed, &image, VARIANT_ROUNDS);
     }
 }

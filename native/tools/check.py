@@ -45,13 +45,14 @@ NATIVE = Path(__file__).resolve().parents[1]
 REQUIRED_TOOLS = ('cargo', 'git', 'python3', 'dbus-run-session', 'xvfb-run', 'Xvfb', 'xauth',
                   'mkfifo')
 
-# The slowest run, with the longest GTK tests, takes about four minutes on a
+# The slowest run, with the longest GTK tests, takes about two minutes on a
 # hosted runner.
 DEFAULT_TEST_TIMEOUT = 900.0
-# How many test runs share the machine unless --jobs says otherwise. GTK tests
-# mostly wait for frames and timers, so more would fit, but the ones that drag
-# with a real pointer or watch an animation need a processor at once.
-DEFAULT_JOBS = min(8, os.cpu_count() or 1)
+# How many test runs share the machine unless --jobs says otherwise: three for
+# every two processors, as GTK tests mostly wait for frames and timers. More
+# would starve the ones that drag with a real pointer or watch an animation,
+# which need a processor at once.
+DEFAULT_JOBS = min(8, (os.cpu_count() or 1) * 3 // 2)
 # The ox-app test executable holds over 3,000 GTK tests, which take half an
 # hour one after another, so an executable's tests are split into runs of this
 # many. A new process, display and session bus take about a second.
@@ -75,7 +76,9 @@ POLL_SECONDS = 0.05
 # Keep the virtual screen fixed. With RANDR on Xvfb 26.1, GTK windows
 # can fail to settle at their requested sizes in both the 2x snapshots
 # and ordinary layout tests. The tests resize windows, never the screen.
-XVFB_SERVER_ARGUMENTS = '-screen 0 1440x1000x24 -extension RANDR'
+# -r turns key repeat off: on a busy machine a tapped key can stay down past
+# the repeat delay, and one bound to New tab then opened tabs without end.
+XVFB_SERVER_ARGUMENTS = '-screen 0 1440x1000x24 -extension RANDR -r'
 
 # Variables that would connect a test to the user's live desktop session, or
 # carry its choices into the tests.

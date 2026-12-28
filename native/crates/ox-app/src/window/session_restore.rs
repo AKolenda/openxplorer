@@ -9,7 +9,9 @@
 //! histories, selections and scroll positions, the window in front first;
 //! a start without locations opens them all again, as Windows 11 reopens
 //! every folder window with its tabs (Insider build 22635.4580,
-//! KB5050094). The Settings tab is not saved.
+//! KB5050094). Settings is not restored: a folder's tab that is at
+//! Settings comes back at its folder, and a tab opened for Settings is
+//! left out ([`snapshot`]).
 //!
 //! The window in front saves every window while they are open: every
 //! [`SESSION_SAVE_SECONDS`] seconds when something changed, written off
@@ -87,37 +89,73 @@ fn bounded_history(history: &History) -> (Vec<String>, usize) {
     (entries[start..end].to_vec(), position - start)
 }
 
-/// The saved form of the pane `tab`.
-fn snapshot(tab: &Tab) -> TabSnapshot {
-    let (history, index) = bounded_history(&tab.history);
-    let mut selection = tab.selected.clone();
-    selection.truncate(MAX_SELECTED_ITEMS);
-    TabSnapshot {
-        uri: tab.uri().to_owned(),
-        history,
-        index,
-        scroll: tab.scroll.clamp(0.0, MAX_SCROLL),
-        selection,
+/// Whether `uri` is Settings or one of its pages, which no session
+/// restores.
+fn is_settings(uri: &str) -> bool {
+    Page::from_uri(uri) == Some(Page::Settings)
+}
+
+/// The saved form of the pane `tab`; `None` for one that has shown nothing
+/// but Settings.
+///
+/// Settings is a location a folder's tab can go to, so a pane at Settings
+/// is saved at the last location before it in its Back history that is
+/// not Settings, with the history up to there: the folder returns, and
+/// Settings is not restored. A tab opened for Settings itself (Ctrl+,,
+/// the gear) has the folder it was opened from behind it only so that
+/// Back leaves Settings; it is left out, or that folder would come back
+/// twice.
+fn snapshot(tab: &Tab) -> Option<TabSnapshot> {
+    if !is_settings(tab.uri()) {
+        let (history, index) = bounded_history(&tab.history);
+        let mut selection = tab.selected.clone();
+        selection.truncate(MAX_SELECTED_ITEMS);
+        return Some(TabSnapshot {
+            uri: tab.uri().to_owned(),
+            history,
+            index,
+            scroll: tab.scroll.clamp(0.0, MAX_SCROLL),
+            selection,
+            view: View::default(),
+            sort: SortField::default(),
+            direction: SortDirection::default(),
+            settings_section: None,
+        });
+    }
+    if tab.opened_for_settings {
+        return None;
+    }
+    let (mut entries, position) = tab.history.saved_locations();
+    let folder = entries[..=position].iter().rposition(|uri| !is_settings(uri))?;
+    entries.truncate(folder + 1);
+    let start = (folder + 1).saturating_sub(MAX_HISTORY_ENTRIES);
+    Some(TabSnapshot {
+        uri: entries[folder].clone(),
+        history: entries[start..].to_vec(),
+        index: folder - start,
+        scroll: 0.0,
+        selection: Vec::new(),
         view: View::default(),
         sort: SortField::default(),
         direction: SortDirection::default(),
         settings_section: None,
-    }
+    })
 }
 
 /// The saved form of the tab whose active pane is `tab`: its panes left
-/// first, and which of them is active.
-fn saved_tab(tab: &Tab) -> SavedTab {
-    let mut panes = vec![(tab.side, snapshot(tab))];
+/// first, and which of them is active. `None` for a tab that has shown
+/// nothing but Settings.
+fn saved_tab(tab: &Tab) -> Option<SavedTab> {
+    let mut panes = vec![(tab.side, snapshot(tab)?)];
     if let Some(beside) = tab.beside() {
-        panes.push((beside.side, snapshot(beside)));
+        panes.extend(snapshot(beside).map(|pane| (beside.side, pane)));
     }
     panes.sort_by_key(|(side, _)| *side == PaneSide::End);
     let active_pane = panes.iter().position(|(side, _)| *side == tab.side).unwrap_or(0);
-    SavedTab {
+    Some(SavedTab {
         panes: panes.into_iter().map(|(_, pane)| pane).collect(),
         active_pane,
-    }
+    })
 }
 
 /// Whether a save of a window's tabs takes the other windows' along.
@@ -153,22 +191,24 @@ impl BrowserWindow {
     }
 
     /// The window's tabs as a session to reopen; `None` when it shows only
-    /// Settings.
+    /// Settings. A folder's tab at Settings is saved at its folder
+    /// ([`snapshot`]); a tab that has shown nothing but Settings is left
+    /// out, and when that tab was in front, the tab before it is.
     pub(crate) fn saved_session(&self) -> Option<SavedSession> {
         self.save_tab_view();
         let session = self.imp().session.borrow();
-        let kept = session
-            .tabs()
-            .iter()
-            .filter(|tab| Page::from_uri(tab.uri()) != Some(Page::Settings))
-            .take(MAX_SAVED_TABS);
         let mut active_tab = 0;
         let mut tabs = Vec::new();
-        for tab in kept {
+        for tab in session.tabs() {
+            let saved = saved_tab(tab).filter(|_| tabs.len() < MAX_SAVED_TABS);
             if session.is_active(tab.id) {
-                active_tab = tabs.len();
+                // The tab itself, or the last one kept before it.
+                active_tab = match saved {
+                    Some(_) => tabs.len(),
+                    None => tabs.len().saturating_sub(1),
+                };
             }
-            tabs.push(saved_tab(tab));
+            tabs.extend(saved);
         }
         (!tabs.is_empty()).then_some(SavedSession { tabs, active_tab })
     }
@@ -430,5 +470,172 @@ mod tests {
         assert_eq!(beside.uri(), fixture.uri_of("Documents"));
         drop(session);
         restored.destroy();
+    }
+
+    /// The saved tabs of `test`'s window: each tab's location, its history
+    /// and where it is in it, and the tab in front.
+    fn saved_tabs(test: &TestWindow) -> (Vec<(String, Vec<String>, usize)>, usize) {
+        let saved = test.window.saved_session().expect("tabs to save");
+        let tabs = saved.tabs.iter().map(|tab| {
+            let pane = &tab.panes[tab.active_pane];
+            (pane.uri.clone(), pane.history.clone(), pane.index)
+        });
+        (tabs.collect(), saved.active_tab)
+    }
+
+    /// Settings is a location a folder's tab can go to: such a tab comes
+    /// back at its folder, with its Back history up to there, whether it
+    /// was at Settings or at one of its categories. Settings itself is not
+    /// restored, and a tab opened for Settings (Ctrl+,) is left out, with
+    /// the tab before it in front.
+    ///
+    /// parity: TAB-053, SET-001
+    #[gtk::test]
+    fn a_folder_tab_at_settings_comes_back_at_its_folder() {
+        let fixture = Fixture::standard();
+        let documents = fixture.uri_of("Documents");
+        let test = TestWindow::open(&fixture.uri());
+        test.window.add_tab(&fixture.uri()).expect("a second tab");
+        test.window.navigate(&documents).expect("Documents");
+        test.wait_for_listing("Documents");
+        let folder_tab = (documents.clone(), vec![fixture.uri(), documents.clone()], 1_usize);
+        let first_tab = (fixture.uri(), vec![fixture.uri()], 0_usize);
+
+        // The second tab goes to Settings, as "Settings" typed in its
+        // address bar takes it there.
+        test.window.navigate("settings:").expect("Settings");
+        let (tabs, active) = saved_tabs(&test);
+        assert_eq!(tabs, [first_tab.clone(), folder_tab.clone()]);
+        assert_eq!(active, 1, "the tab that was at Settings is in front");
+
+        // And on to a category.
+        test.window
+            .navigate("ox:settings/appearance")
+            .expect("Appearance");
+        let (tabs, active) = saved_tabs(&test);
+        assert_eq!(tabs, [first_tab.clone(), folder_tab.clone()]);
+        assert_eq!(active, 1);
+
+        // The second tab goes back to its folder; then Ctrl+, in the
+        // first tab opens a tab of its own, which is left out.
+        test.activate("back", None);
+        test.activate("back", None);
+        test.wait_for_listing("Documents again");
+        test.activate("previous-tab", None);
+        test.activate("settings", None);
+        assert_eq!(test.window.tab_count(), 3);
+        let (tabs, active) = saved_tabs(&test);
+        let uris: Vec<&str> = tabs.iter().map(|(uri, ..)| uri.as_str()).collect();
+        assert_eq!(
+            uris,
+            [fixture.uri(), documents.clone()],
+            "the folder Ctrl+, was pressed in does not come back twice"
+        );
+        assert_eq!(active, 1, "the last tab kept before the Settings tab");
+
+        // Back in the Settings tab shows the folder: a folder's tab now.
+        test.activate("back", None);
+        test.wait_for_listing("the folder behind Settings");
+        let (tabs, active) = saved_tabs(&test);
+        assert_eq!(tabs.len(), 3);
+        assert_eq!(tabs[2].0, fixture.uri());
+        assert_eq!(active, 2);
+    }
+
+    /// A tab opened only for Settings stays one when it is closed and
+    /// reopened (Ctrl+Shift+T) and when it is duplicated: the saved
+    /// session leaves it and its copy out, so the folder it was opened
+    /// from comes back once, not once per such tab.
+    ///
+    /// parity: TAB-053, TAB-016
+    #[gtk::test]
+    fn a_settings_tab_reopened_or_duplicated_is_still_left_out() {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        test.activate("settings", None);
+        let front = || test.window.imp().session.borrow().active_id();
+        let settings = front();
+        let only_the_folder = |why: &str| {
+            let (tabs, active) = saved_tabs(&test);
+            let uris: Vec<&str> = tabs.iter().map(|(uri, ..)| uri.as_str()).collect();
+            assert_eq!(uris, [fixture.uri()], "{why}");
+            assert_eq!(active, 0, "{why}");
+        };
+        only_the_folder("with the Settings tab open");
+
+        test.activate("close-tab", None);
+        test.wait_for_listing("the folder's tab");
+        test.activate("reopen-closed-tab", None);
+        assert!(test.window.shows_settings(), "Settings is back");
+        assert_ne!(front(), settings, "as a new tab");
+        only_the_folder("after closing and reopening the Settings tab");
+
+        let duplicate = crate::window::WindowAction::DuplicateTab.detailed_name();
+        let target = front().expect("a tab in front").to_variant();
+        WidgetExt::activate_action(&test.window, &duplicate, Some(&target)).expect("Duplicate tab");
+        assert_eq!(test.window.tab_count(), 3);
+        only_the_folder("after duplicating the Settings tab");
+
+        // A copy taken to a folder is a folder's tab, as the original is.
+        test.window
+            .navigate(&fixture.uri_of("Documents"))
+            .expect("a folder");
+        test.wait_for_listing("the folder in the copy");
+        let (tabs, _) = saved_tabs(&test);
+        assert_eq!(tabs.len(), 2);
+    }
+
+    /// A tab opened for Settings that went Back to the folder behind it
+    /// has shown a folder: it is a folder's tab from then on, also when
+    /// Forward takes it to Settings again, and comes back at its folder.
+    /// Steps between pages of Settings change nothing.
+    ///
+    /// parity: TAB-053, SET-001
+    #[gtk::test]
+    fn a_settings_tab_that_went_back_to_its_folder_is_a_folders_tab() {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        test.activate("settings", None);
+        test.window
+            .navigate("ox:settings/appearance")
+            .expect("Appearance");
+        test.activate("back", None);
+        test.activate("forward", None);
+        let (tabs, _) = saved_tabs(&test);
+        assert_eq!(tabs.len(), 1, "steps inside Settings keep it a Settings tab");
+
+        test.activate("back", None);
+        test.activate("back", None);
+        test.wait_for_listing("the folder behind Settings");
+        test.activate("forward", None);
+        assert!(test.window.shows_settings(), "Forward is Settings again");
+
+        let (tabs, active) = saved_tabs(&test);
+        let uris: Vec<&str> = tabs.iter().map(|(uri, ..)| uri.as_str()).collect();
+        assert_eq!(uris, [fixture.uri(), fixture.uri()]);
+        assert_eq!(active, 1);
+    }
+
+    /// A tab left out before the tab in front does not shift which tab
+    /// comes back in front; a window with nothing but Settings saves no
+    /// session.
+    ///
+    /// parity: TAB-053
+    #[gtk::test]
+    fn the_tab_in_front_stays_in_front_when_a_settings_tab_is_left_out() {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open("settings:");
+        assert!(test.window.saved_session().is_none(), "only Settings");
+        test.window.add_tab(&fixture.uri()).expect("a folder");
+        test.window
+            .add_tab(&fixture.uri_of("Documents"))
+            .expect("another folder");
+        test.wait_for_listing("the last tab");
+
+        let (tabs, active) = saved_tabs(&test);
+
+        let uris: Vec<&str> = tabs.iter().map(|(uri, ..)| uri.as_str()).collect();
+        assert_eq!(uris, [fixture.uri(), fixture.uri_of("Documents")]);
+        assert_eq!(active, 1);
     }
 }

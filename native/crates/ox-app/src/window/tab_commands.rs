@@ -37,6 +37,9 @@ pub(super) struct ClosedTab {
     scroll: f64,
     /// Its place in the strip, counted from the left.
     index: usize,
+    /// Whether it was opened for Settings and had shown nothing else,
+    /// which a saved session leaves out (`Tab::opened_for_settings`).
+    opened_for_settings: bool,
 }
 
 impl ClosedTab {
@@ -218,6 +221,7 @@ impl BrowserWindow {
                 selected: tab.selected.clone(),
                 scroll: tab.scroll,
                 index,
+                opened_for_settings: tab.opened_for_settings,
             }
         };
         {
@@ -260,6 +264,7 @@ impl BrowserWindow {
         if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
             tab.selected = closed.selected;
             tab.scroll_after_listing = Some(closed.scroll);
+            tab.opened_for_settings = closed.opened_for_settings;
         }
         self.show_tab(id);
     }
