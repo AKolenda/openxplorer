@@ -141,6 +141,8 @@ struct LoadRun {
     mount_retry: MountRetry,
     /// A reload's rows, held back until the listing is complete.
     held_rows: RefCell<Vec<Entry>>,
+    /// Counts the listing as work for the folder's watch while it runs.
+    _work: Option<watch::Work>,
 }
 
 impl BrowserWindow {
@@ -153,14 +155,21 @@ impl BrowserWindow {
         };
         let is_active = self.imp().session.borrow().is_active(id);
         if is_active {
-            self.reset_typeahead();
+            // A folder that keeps changing is listed again and again, which
+            // must not cut off a name being typed.
+            if mode == LoadMode::Navigate {
+                self.reset_typeahead();
+            }
             // A folder lists itself again as its files change, which must
             // not take away what an operation there has just said.
             if mode == LoadMode::Navigate {
                 self.hide_message();
             }
             if mode == LoadMode::Reload {
-                self.folder_pane().model().tree().refresh_expanded();
+                self.folder_pane()
+                    .model()
+                    .tree()
+                    .refresh_expanded(self.watch_work(id, watch::Task::Details));
             }
         }
         if mode == LoadMode::Navigate {
@@ -352,9 +361,23 @@ impl BrowserWindow {
             self,
             move || window.folder_unmounted(id)
         ));
+        watch.while_changing(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[upgrade_or]
+            false,
+            move || window.imp().session.borrow().is_on_screen(id)
+        ));
         if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
             tab.watch = Some(watch);
         }
+    }
+
+    /// Counts work for tab `id`'s folder until dropped, so that a folder
+    /// which keeps changing is listed again only after a rest.
+    pub(super) fn watch_work(&self, id: TabId, task: watch::Task) -> Option<watch::Work> {
+        let session = self.imp().session.borrow();
+        session.tab(id)?.watch.as_ref().map(|watch| watch.work(task))
     }
 
     /// The watched folder changed: list it again, or once more after the
@@ -363,7 +386,7 @@ impl BrowserWindow {
     pub(super) fn folder_changed(&self, id: TabId) {
         {
             let mut session = self.imp().session.borrow_mut();
-            let is_visible = session.is_active(id) || session.beside_active() == Some(id);
+            let is_visible = session.is_on_screen(id);
             let Some(tab) = session.tab_mut(id) else { return };
             if waits_until_shown(is_visible, tab.uri()) {
                 tab.changed_while_hidden = true;
@@ -554,6 +577,7 @@ impl BrowserWindow {
             mode,
             mount_retry,
             held_rows: RefCell::default(),
+            _work: self.watch_work(id, watch::Task::Listing),
         });
         let batch_run = Rc::clone(&run);
         if Page::from_uri(&start.uri) == Some(Page::Network) {
