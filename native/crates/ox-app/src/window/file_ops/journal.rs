@@ -16,13 +16,16 @@
 //! here with "When replacing a file, move the old one to the Recycle Bin"
 //! off, can't bring them back: Undo says so plainly first (OPS-028).
 //! Items that cannot go to the Recycle Bin, as on a share, are deleted
-//! permanently only after Delete's own question there (OPS-016).
+//! permanently only after Delete's own question there (OPS-016). An Undo
+//! that brings items back from the Recycle Bin onto names that are taken
+//! again asks "Replace or Skip Files", as Restore there does (OPS-041).
 
 use ox_core::ops::{
-    changed_copies_except, plan_delete, removed_by_undo, reverse_deleting, JournalDirection, JournalEntry,
-    STOPPED_TITLE,
+    changed_copies_except, merge_results, plan_delete, removed_by_undo, reverse_deleting,
+    trashed_items_for_taken_names, JournalDirection, JournalEntry, OperationContext, OpsError, Reversal,
+    TrashedItems, UndoRecord, STOPPED_TITLE,
 };
-use ox_core::transfer::Cancellation;
+use ox_core::transfer::{Cancellation, TransferResult};
 
 use super::FileCommand;
 use crate::dialog::{self, Dialog};
@@ -44,6 +47,53 @@ enum OverwrittenAnswer {
     UndoTheRest,
     /// The user cancelled: the step stays to undo.
     Cancelled,
+}
+
+/// A step reversed, and the items to select afterwards.
+struct Reversed {
+    reversal: Reversal,
+    select: Vec<String>,
+    /// The user cancelled at the question about a taken name before
+    /// anything came back.
+    cancelled_at_question: bool,
+}
+
+/// One record that takes back both `first` and `then`, the reversals of
+/// one step of the journal, so its Redo (or Undo) covers every item.
+fn joined(first: Option<UndoRecord>, then: Option<UndoRecord>) -> Option<UndoRecord> {
+    match (first, then) {
+        (None, record) | (record, None) => record,
+        (Some(UndoRecord::Restore { mut restored }), Some(UndoRecord::Restore { restored: more })) => {
+            restored.extend(more);
+            Some(UndoRecord::Restore { restored })
+        }
+        (
+            Some(first),
+            Some(UndoRecord::Replace {
+                operation,
+                mut steps,
+                replaced,
+                replaced_since,
+                overwritten,
+            }),
+        ) => {
+            steps.insert(0, first);
+            Some(UndoRecord::Replace {
+                operation,
+                steps,
+                replaced,
+                replaced_since,
+                overwritten,
+            })
+        }
+        (Some(first), Some(then)) => Some(UndoRecord::Replace {
+            operation: then.operation(),
+            steps: vec![first, then],
+            replaced: Vec::new(),
+            replaced_since: 0,
+            overwritten: Vec::new(),
+        }),
+    }
 }
 
 /// The command that walks the journal in `direction`.
@@ -95,19 +145,24 @@ impl BrowserWindow {
             self.context().put_back_journal_step(direction, step);
             return;
         };
-        let progress = self.progress_reporter(&context.cancel);
         // A player of a file the reversal renames, moves back or deletes
         // stops before it starts.
         let _players = crate::media_player::hold_players_within(&step.record.locations()).await;
-        let outcome = reverse_deleting(&step.record, &delete_permanently, &context, progress).await;
+        let outcome = self.reverse_step(&step, &delete_permanently, &context).await;
         self.end_operation();
         match outcome {
-            Ok(reversal) => {
+            // Cancelled at the question before anything came back: the step
+            // stays to undo.
+            Ok(reversed) if reversed.cancelled_at_question => {
+                self.context().put_back_journal_step(direction, step);
+                self.reload_selecting(Vec::new());
+            }
+            Ok(Reversed { reversal, select, .. }) => {
                 self.context()
                     .record_reversal(direction, step.operation, reversal.inverse);
                 // Each failure was asked about while the reversal ran:
                 // nothing more is said, as in Windows Explorer.
-                self.reload_selecting(reversal.result.done.clone());
+                self.reload_selecting(select);
             }
             Err(error) => {
                 self.context().put_back_journal_step(direction, step);
@@ -123,6 +178,64 @@ impl BrowserWindow {
                 .await;
             }
         }
+    }
+
+    /// Reverses `step` as the operation of `context`. Items that come back
+    /// from the Recycle Bin onto a name that is taken now are restored as
+    /// Restore restores them, which asks about each taken name; the user's
+    /// answers are taken back by Redo with the rest.
+    async fn reverse_step(
+        &self,
+        step: &JournalEntry,
+        delete_permanently: &[String],
+        context: &OperationContext,
+    ) -> Result<Reversed, OpsError> {
+        let taken = trashed_items_for_taken_names(&step.record, &context.cancel).await?;
+        let Some(TrashedItems { items, gone }) = taken else {
+            let progress = self.progress_reporter(&context.cancel);
+            let reversal = reverse_deleting(&step.record, delete_permanently, context, progress).await?;
+            let select = reversal.result.done.clone();
+            return Ok(Reversed {
+                reversal,
+                select,
+                cancelled_at_question: false,
+            });
+        };
+        let mut earlier = Reversal {
+            result: TransferResult::default(),
+            inverse: None,
+        };
+        if let Some(gone) = gone {
+            // Each is looked up again, as the Recycle Bin may list an item
+            // late: one there now comes back and Redo takes it too; each
+            // other one is asked about, as no longer in the Recycle Bin.
+            let progress = self.progress_reporter(&context.cancel);
+            earlier = reverse_deleting(&gone, &[], context, progress).await?;
+        }
+        if earlier.result.cancelled || items.is_empty() {
+            let select = earlier.result.done.clone();
+            return Ok(Reversed {
+                cancelled_at_question: earlier.result.cancelled && select.is_empty(),
+                reversal: earlier,
+                select,
+            });
+        }
+        // Each is restored only while its address still holds the item
+        // found, as Undo of a delete onto a free name checks too.
+        let uris: Vec<String> = items.iter().map(|item| item.uri.clone()).collect();
+        let restored = self.restore_asking(&uris, None, items, context).await?;
+        let mut select = earlier.result.done.clone();
+        select.extend(restored.created);
+        let mut result = earlier.result;
+        merge_results(&mut result, restored.result);
+        Ok(Reversed {
+            cancelled_at_question: result.cancelled && select.is_empty(),
+            reversal: Reversal {
+                result,
+                inverse: joined(earlier.inverse, restored.undo),
+            },
+            select,
+        })
     }
 
     /// Says that Undo of `step` can't bring back the files its Replace
@@ -248,5 +361,53 @@ mod tests {
         let plural = "msgid \"{count} file was replaced, so Undo can't bring back the old file.\"\n\
                       msgid_plural \"{count} files were replaced, so Undo can't bring back the old files.\"";
         assert!(template.contains(plural), "a plural entry in the template");
+    }
+
+    use ox_core::ops::{Operation, UndoRecord};
+
+    fn restore(uris: &[&str]) -> UndoRecord {
+        UndoRecord::Restore {
+            restored: uris.iter().map(|uri| (*uri).to_owned()).collect(),
+        }
+    }
+
+    /// Redo after an Undo of a delete takes back every item that came
+    /// back: those looked up again as no longer in the Recycle Bin and
+    /// found after all, and those restored past "Replace or Skip Files".
+    ///
+    /// parity: OPS-029, OPS-031
+    #[test]
+    fn redo_takes_back_the_items_of_both_parts_of_the_undo() {
+        let (late, asked) = ("file:///tmp/example/late.txt", "file:///tmp/example/asked.txt");
+        assert_eq!(super::joined(None, None), None);
+        assert_eq!(
+            super::joined(Some(restore(&[late])), None),
+            Some(restore(&[late]))
+        );
+        assert_eq!(
+            super::joined(None, Some(restore(&[asked]))),
+            Some(restore(&[asked]))
+        );
+        assert_eq!(
+            super::joined(Some(restore(&[late])), Some(restore(&[asked]))),
+            Some(restore(&[late, asked]))
+        );
+        let replaced = UndoRecord::Replace {
+            operation: Operation::Restore,
+            steps: vec![restore(&[asked])],
+            replaced: vec!["/tmp/example/asked.txt".into()],
+            replaced_since: 7,
+            overwritten: Vec::new(),
+        };
+        assert_eq!(
+            super::joined(Some(restore(&[late])), Some(replaced)),
+            Some(UndoRecord::Replace {
+                operation: Operation::Restore,
+                steps: vec![restore(&[late]), restore(&[asked])],
+                replaced: vec!["/tmp/example/asked.txt".into()],
+                replaced_since: 7,
+                overwritten: Vec::new(),
+            })
+        );
     }
 }

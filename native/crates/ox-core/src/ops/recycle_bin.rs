@@ -113,7 +113,7 @@ impl TrashedItem {
     /// Whether the item at its address is still this one. Asks the Trash
     /// folder itself where the item is `stored`, as the backend may still
     /// answer for the item that was there before.
-    fn is_there(&self, stored: Option<&StoredItem>, cancel: &Cancellation) -> bool {
+    pub(super) fn is_there(&self, stored: Option<&StoredItem>, cancel: &Cancellation) -> bool {
         let item = gio::File::for_uri(&self.uri);
         let asked = match stored {
             Some(_) => None,
@@ -683,6 +683,65 @@ pub(crate) fn restore_trashed_since(
 ) -> Result<TransferResult, OpsError> {
     let found = find_trashed_since(original_paths, since, &context.cancel)?;
     Ok(restore_found(original_paths, &found, context))
+}
+
+/// What an Undo of Move to Trash finds when a name it restores is taken
+/// again ([`trashed_items_for_taken_names`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrashedItems {
+    /// The Recycle Bin items to restore, each as it was found, so the
+    /// restore can tell whether its address still holds it.
+    pub items: Vec<TrashedItem>,
+    /// The step for the items that are no longer in the Recycle Bin, whose
+    /// Undo says so; `None` when every item is there.
+    pub gone: Option<UndoRecord>,
+}
+
+/// The items an Undo (or Redo) of `record` restores, when `record` is a
+/// Move to Trash and something else has one of their names now: the window
+/// then restores them as Restore does, which asks "Replace or Skip Files"
+/// about each taken name ([`super::scan_restore_conflicts`]). `None` for
+/// anything else, which [`super::reverse_deleting`] reverses.
+///
+/// # Errors
+///
+/// When the Recycle Bin cannot be listed, and cancellation.
+pub async fn trashed_items_for_taken_names(
+    record: &UndoRecord,
+    cancel: &Cancellation,
+) -> Result<Option<TrashedItems>, OpsError> {
+    let UndoRecord::Trash {
+        original_paths,
+        trashed_since,
+    } = record.clone()
+    else {
+        return Ok(None);
+    };
+    let cancel = cancel.clone();
+    on_worker(move || {
+        // A link counts, even one whose target is gone.
+        if !original_paths.iter().any(|path| path.symlink_metadata().is_ok()) {
+            return Ok(None);
+        }
+        let found = find_trashed_since(&original_paths, trashed_since, &cancel)?;
+        let mut items = TrashedItems {
+            items: Vec::new(),
+            gone: None,
+        };
+        let mut gone = Vec::new();
+        for (path, item) in original_paths.into_iter().zip(found) {
+            match item {
+                Some(item) => items.items.push(item),
+                None => gone.push(path),
+            }
+        }
+        items.gone = (!gone.is_empty()).then_some(UndoRecord::Trash {
+            original_paths: gone,
+            trashed_since,
+        });
+        Ok(Some(items))
+    })
+    .await
 }
 
 /// The Recycle Bin item, for each of `original_paths`, deleted from it
