@@ -59,10 +59,11 @@ pub const URI_LIST: &str = "text/uri-list";
 /// pasting into a terminal gives the files' paths. It carries
 /// [`LocationContext::copied_location`], so a local item is its path, an SMB
 /// item its `\\server\share\…` path and a phone's item `Pixel 7 / path`.
-/// Nothing is quoted: Windows' quoted form belongs to Copy as path. A
-/// selection with an address that holds a control character publishes no
-/// text at all, since pasting it into a terminal would paste more lines than
-/// the items it names ([`ClipboardFiles::encode`]).
+/// Nothing is quoted: Windows' quoted form belongs to Copy as path. An item
+/// with a line break in its name is its URI, which escapes it. A selection
+/// with an address that still holds a control character publishes no text at
+/// all, since pasting it into a terminal would paste more lines than the
+/// items it names ([`ClipboardFiles::encode`]).
 pub const TEXT: &str = "text/plain;charset=utf-8";
 /// KDE's cut marker, published beside [`URI_LIST`]: `1` for cut, `0` for
 /// copy.
@@ -222,9 +223,8 @@ impl ClipboardFiles {
             // v2.0.0:desktop/file_clipboard.py, `require_item_uri` in v2.0.0:desktop/core.py).
             // `require_item_uri` lets an item already listed keep a line
             // break or a tab in its name, escaped (`%0A`), as a drag carries
-            // it: each list still has one line per item, and such a
-            // selection publishes no text ([`Self::text`]). NUL and an
-            // escaped `/` stay refused.
+            // it: each list still has one line per item, as the text has
+            // ([`Self::text`]). NUL and an escaped `/` stay refused.
             let uri = require_item_uri(uri)?;
             if seen.insert(uri.clone()) {
                 canonical.push(uri);
@@ -366,10 +366,10 @@ impl ClipboardFiles {
     /// a payload whose lines are not items, which a terminal would paste as
     /// more than was copied. A control character is one, and so is U+2028 or
     /// U+2029 ([`breaks_a_line`]), which an editor honors as a line break.
-    /// An item another program named with a line break or a tab brings one
-    /// (its URI holds it escaped, as `%0A`), and so could a device's label,
-    /// which the app cleans as it reads it: this is the guard that keeps
-    /// such a name from ever becoming a second line.
+    /// An item another program named with a line break or a tab brings none:
+    /// its address is its URI, which holds it escaped, as `%0A`. A device's
+    /// label could, though the app cleans it as it reads it: this is the
+    /// guard that keeps such a name from ever becoming a second line.
     fn text(&self, locations: &LocationContext) -> Option<String> {
         let lines: Vec<String> = self
             .uris

@@ -636,9 +636,9 @@ fn share_roots_cannot_be_copied_and_keep_the_location_message() {
 /// Items other programs named with bytes that are not UTF-8, or with a
 /// line break or a tab, go on the clipboard as a drag carries them: every
 /// file-list format holds their names escaped (`%0A`), so no line of a
-/// list is added, and the selection publishes no text, whose lines must
-/// be its items. A list another application published with such a name
-/// pastes too, as Nautilus copies them.
+/// list is added, and so does the text, whose lines must be its items. A
+/// list another application published with such a name pastes too, as
+/// Nautilus copies them.
 ///
 /// parity: CLIP-004, CLIP-005, OPS-035
 #[test]
@@ -663,7 +663,10 @@ fn names_with_a_line_break_or_latin1_bytes_go_on_the_clipboard_escaped() {
             .iter()
             .map(|payload| payload.mime_type)
             .collect();
-        assert_eq!(formats, [CUSTOM, GNOME, URI_LIST, KDE_CUT], "no text: {uri}");
+        assert_eq!(formats, [CUSTOM, GNOME, URI_LIST, TEXT, KDE_CUT], "{uri}");
+        let text = String::from_utf8(published(&files, TEXT)).expect("UTF-8 text");
+        assert_eq!(text.lines().next(), Some(uri), "its escaped address");
+        assert_eq!(text.lines().count(), 2, "one line per item: {uri}");
         assert_eq!(
             published(&files, URI_LIST),
             format!("{uri}\r\n{README_URI}\r\n").into_bytes(),

@@ -235,6 +235,12 @@ fn archives_in_a_folder_with_an_unreadable_name_stay_in_it() {
         wait_until("the files in the real folder", || {
             folder.join("Bundle #1/readme.txt").exists() && test.shown_dialog().is_none()
         });
+        // Extract all opens what it extracted; going back any sooner would
+        // be undone by it.
+        let extracted = ox_core::location::file_uri(&folder.join("Bundle #1"));
+        wait_until("the extracted folder", || {
+            test.window.current_uri().as_deref() == Some(extracted.as_str()) && !test.window.is_loading()
+        });
 
         test.window
             .navigate_or_report(&ox_core::location::file_uri(&folder));
