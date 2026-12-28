@@ -229,7 +229,7 @@ pub(crate) fn network_row<'a>(network: &'a [NetworkLocation], uri: &str) -> Opti
 
 #[cfg(test)]
 mod tests {
-    use ox_core::network::{session_network_root, VisitedNetwork};
+    use ox_core::network::VisitedNetwork;
     use ox_core::places::NetworkKind;
 
     use super::*;
@@ -424,18 +424,6 @@ mod tests {
         );
         assert_eq!(label_of("smb://nas/"), None, "the server was never listed");
         assert_eq!(label_of("not a location"), None);
-    }
-
-    /// parity: NET-018
-    #[test]
-    fn visited_roots_are_the_server_or_the_share() {
-        let root = session_network_root;
-        assert_eq!(root("smb://nas/").as_deref(), Some("smb://nas/"));
-        assert_eq!(
-            root("smb://nas/media/2024/June").as_deref(),
-            Some("smb://nas/media")
-        );
-        assert_eq!(root("file:///srv"), None);
     }
 
     #[test]

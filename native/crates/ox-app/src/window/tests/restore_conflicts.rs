@@ -20,7 +20,7 @@ use ox_core::transfer::Cancellation;
 use super::file_ops_support::{dialog_over, require_private_trash, select_names};
 use super::name_conflicts::{button, question_window, texts};
 use crate::test_support::harness::{
-    capture, capture_dialog, wait_for, wait_until, Fixture, TestWindow, ThemeGuard,
+    capture, capture_dialog, captured_themes, wait_for, wait_until, Fixture, TestWindow, ThemeGuard,
 };
 
 /// What a fixture file holds; the file trashed and restored.
@@ -225,9 +225,19 @@ fn restoring_two_items_from_the_same_place_asks_about_the_second() {
         "{shown:?}"
     );
     assert!(dialog_over(&test).is_none(), "nothing over the browsing window");
+    // The first went back before the question, as Windows restores the
+    // free names first.
+    let first_back = fs::read(fixture.path(name)).expect("one of them is back");
     button(&window, "Skip this file").emit_clicked();
     ends_without_a_report(&test);
-    assert!(fixture.path(name).is_file(), "one of them is back");
+    assert_eq!(
+        fs::read(fixture.path(name)).unwrap(),
+        first_back,
+        "the first stays restored"
+    );
+    wait_until("the second to stay in the Recycle Bin", || {
+        recycled_from_fixture(&fixture) == 1
+    });
     forget_trashed_items_of(&fixture);
 }
 
@@ -260,8 +270,8 @@ fn restore_all_items_asks_once_about_every_taken_name() {
 }
 
 /// The question, the File Conflict window and the result, in both
-/// themes, for review against Windows 11: one taken name, then Restore
-/// all items with two. Saves `native-restore-question-*.png`,
+/// themes while pictures are taken, for review against Windows 11: one
+/// taken name, then Restore all items with two. Saves `native-restore-question-*.png`,
 /// `native-restore-file-conflict-*.png`, `native-restore-result-*.png`,
 /// `native-restore-all-question-*.png` and
 /// `native-restore-all-result-*.png` into `$OX_NATIVE_CAPTURE_DIR`.
@@ -269,7 +279,7 @@ fn restore_all_items_asks_once_about_every_taken_name() {
 fn restore_conflicts_are_captured_light_and_dark() {
     require_private_trash();
     let _theme = ThemeGuard::keep();
-    for theme in ["light", "dark"] {
+    for &theme in captured_themes() {
         let fixture = Fixture::standard();
         let one = "Report.txt - Shortcut";
         let test = trash_and_take_names(&fixture, &[one]);
@@ -285,7 +295,10 @@ fn restore_conflicts_are_captured_light_and_dark() {
         }
         button(&window, "Compare info for both files").emit_clicked();
         let conflicts = super::name_conflicts::conflict_window(&window);
-        wait_for(Duration::from_millis(1500));
+        if std::env::var_os("OX_NATIVE_CAPTURE_DIR").is_some() {
+            // The picture shows both files' details once they have loaded.
+            wait_for(Duration::from_millis(1500));
+        }
         capture_dialog(&conflicts, &format!("native-restore-file-conflict-{theme}.png"));
         // Closing it goes back to the question, as in Windows 11.
         conflicts.close();
@@ -336,7 +349,7 @@ fn restore_conflicts_are_captured_light_and_dark() {
 fn the_question_greys_more_details_and_compares_the_files_only_in_the_file_conflict_window() {
     require_private_trash();
     let _theme = ThemeGuard::keep();
-    for theme in ["light", "dark"] {
+    for &theme in captured_themes() {
         let fixture = Fixture::standard();
         let name = "Report.txt - Shortcut";
         let test = trash_and_take_names(&fixture, &[name]);
@@ -396,8 +409,9 @@ fn the_question_greys_more_details_and_compares_the_files_only_in_the_file_confl
 ///
 /// - Replace restores it over the first, which goes back to the Recycle
 ///   Bin, with no Operation result report;
-/// - Skip leaves it in the Recycle Bin, with the first restored;
 /// - Compare info, both kept, restores it as "Twin (2).txt".
+///
+/// Skip is `restoring_two_items_from_the_same_place_asks_about_the_second`.
 ///
 /// parity: OPS-041, OPS-026, OPS-028
 #[gtk::test]
@@ -406,7 +420,7 @@ fn replace_restores_the_second_of_two_twins_over_the_first() {
     let name = "Twin.txt";
     let first: &[u8] = b"The first fictional twin\n";
     let second: &[u8] = b"The second fictional twin, longer\n";
-    for answer in ["Replace", "Skip", "Keep both"] {
+    for answer in ["Replace", "Keep both"] {
         let fixture = Fixture::standard();
         for contents in [first, second] {
             fs::write(fixture.path(name), contents).expect("Twin.txt is written");
@@ -438,18 +452,16 @@ fn replace_restores_the_second_of_two_twins_over_the_first() {
         assert!(first_back == first || first_back == second);
         let other = if first_back == first { second } else { first };
         let kept_both = fixture.path("Twin (2).txt");
-        match answer {
-            "Replace" => button(&window, "Replace the file in the destination").emit_clicked(),
-            "Skip" => button(&window, "Skip this file").emit_clicked(),
-            _ => {
-                button(&window, "Compare info for both files").emit_clicked();
-                let conflicts = super::name_conflicts::conflict_window(&window);
-                let (incoming, existing) = conflicts.row_checks(0);
-                incoming.set_active(true);
-                existing.set_active(true);
-                button(&conflicts, "Continue").emit_clicked();
-                wait_until("both versions", || kept_both.is_file());
-            }
+        if answer == "Replace" {
+            button(&window, "Replace the file in the destination").emit_clicked();
+        } else {
+            button(&window, "Compare info for both files").emit_clicked();
+            let conflicts = super::name_conflicts::conflict_window(&window);
+            let (incoming, existing) = conflicts.row_checks(0);
+            incoming.set_active(true);
+            existing.set_active(true);
+            button(&conflicts, "Continue").emit_clicked();
+            wait_until("both versions", || kept_both.is_file());
         }
         ends_without_a_report(&test);
 
@@ -464,21 +476,14 @@ fn replace_restores_the_second_of_two_twins_over_the_first() {
                 .count()
                 == count
         };
-        match answer {
-            "Replace" => {
-                assert_eq!(restored, other, "the second replaced the first");
-                assert!(!kept_both.exists());
-                wait_until("the first twin to be in the Recycle Bin", || in_bin(1));
-            }
-            "Skip" => {
-                assert_eq!(restored, first_back, "the first stays restored");
-                wait_until("the second twin to stay in the Recycle Bin", || in_bin(1));
-            }
-            _ => {
-                assert_eq!(restored, first_back);
-                assert_eq!(fs::read(&kept_both).unwrap(), other, "the second is numbered");
-                wait_until("the Recycle Bin to hold neither twin", || in_bin(0));
-            }
+        if answer == "Replace" {
+            assert_eq!(restored, other, "the second replaced the first");
+            assert!(!kept_both.exists());
+            wait_until("the first twin to be in the Recycle Bin", || in_bin(1));
+        } else {
+            assert_eq!(restored, first_back);
+            assert_eq!(fs::read(&kept_both).unwrap(), other, "the second is numbered");
+            wait_until("the Recycle Bin to hold neither twin", || in_bin(0));
         }
         drop(test);
         forget_trashed_items_of(&fixture);

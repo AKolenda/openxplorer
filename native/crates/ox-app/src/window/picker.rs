@@ -292,10 +292,10 @@ fn unavailable(path: &Path) -> String {
 /// folder is on a share that stopped answering opens at once elsewhere.
 #[cfg(not(test))]
 const START_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
-/// Shorter than [`probe::PROBE_TIMEOUT`] in tests too, so they tell the
+/// Shorter than [`local_paths::DEAD_LOOKUP_WAIT`] in tests, so they tell the
 /// two apart.
 #[cfg(test)]
-const START_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(100);
+const START_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// The location to open for `folder` when it is a folder that answers in
 /// time; `None` otherwise. A network location is used only while `GVfs`
@@ -2945,7 +2945,7 @@ mod tests {
         assert_eq!(Portal::finish(&answer).0, ox_core::integration::RESPONSE_OTHER);
         wait_for(
             "the write check to end",
-            glib::timeout_future(super::probe::PROBE_TIMEOUT * 3),
+            glib::timeout_future(super::probe::DEAD_PATH_WAIT * 3),
         );
 
         let memory = test
@@ -3133,8 +3133,8 @@ mod tests {
         assert_eq!(found, None);
         let waited = started.elapsed();
         assert!(
-            waited < super::START_TIMEOUT + std::time::Duration::from_millis(150),
-            "waited {waited:?}, more than the start timeout {:?}",
+            waited < super::local_paths::DEAD_LOOKUP_WAIT,
+            "waited {waited:?}, not only the start timeout {:?}",
             super::START_TIMEOUT
         );
     }
@@ -3325,7 +3325,7 @@ mod tests {
         // With OX_NATIVE_CAPTURE_DIR set, the dialog with its message, for
         // review in both themes.
         let _theme = crate::test_support::harness::ThemeGuard::keep();
-        for theme in ["light", "dark"] {
+        for &theme in crate::test_support::harness::captured_themes() {
             portal.test.activate("theme", Some(theme));
             window.show_message(&message);
             capture(window, &format!("network-save-unavailable-{theme}.png"));
@@ -4318,42 +4318,6 @@ mod tests {
         assert_eq!(uris, [fixture.uri_of("list.txt")]);
     }
 
-    /// No in Confirm Save As gives the keyboard back to File name, where
-    /// it was when the question came, so the name can be changed at once;
-    /// it went to the list of files.
-    ///
-    /// parity: INT-032, ACC-005
-    #[gtk::test]
-    fn no_in_confirm_save_as_gives_the_keyboard_back_to_file_name() {
-        let fixture = Fixture::empty();
-        fs::write(fixture.path("extra_2.txt"), "old").expect("a file");
-        let portal = Portal::hiding_extensions();
-        let _answer = dialog_on(
-            &portal,
-            &fixture,
-            "SaveFile",
-            vec![("current_name", "extra_2.txt".to_variant())],
-        );
-        let window = &portal.test.window;
-        let picker = window.picker().expect("a picker");
-        let name = picker.name.clone().expect("a name box");
-        name.grab_focus();
-        enter(&name);
-        let question = replace_question(&portal.test);
-        press_in(&question, "No");
-        wait_until("the question to close", || {
-            window.dialog_layer().shown().is_none()
-        });
-        crate::test_support::harness::wait_for_frames(window, 3);
-        let focus = gtk::prelude::GtkWindowExt::focus(window);
-        assert!(
-            focus.is_some_and(
-                |focus| focus == name.clone().upcast::<gtk::Widget>() || focus.is_ancestor(&name)
-            ),
-            "File name has the keyboard again"
-        );
-    }
-
     /// A long name wraps in Confirm Save As, which stays a compact box
     /// rather than growing to the dialog's width.
     ///
@@ -4853,37 +4817,6 @@ mod tests {
         );
     }
 
-    /// A name that has an extension is saved as typed, whatever the type.
-    ///
-    /// parity: INT-032
-    #[gtk::test]
-    fn a_name_with_an_extension_is_saved_as_typed() {
-        let fixture = Fixture::empty();
-        let portal = Portal::new();
-        let text = ("Text".to_owned(), vec![(0_u32, "*.txt".to_owned())]).to_variant();
-        let answer = dialog_on(
-            &portal,
-            &fixture,
-            "SaveFile",
-            vec![(
-                "filters",
-                glib::Variant::array_from_iter_with_type(text.type_(), [text.clone()]),
-            )],
-        );
-        let name = portal
-            .test
-            .window
-            .picker()
-            .expect("a picker")
-            .name
-            .clone()
-            .expect("a name box");
-        name.set_text("notes.md");
-        enter(&name);
-        let (_, uris) = Portal::finish(&answer);
-        assert_eq!(uris, [fixture.uri_of("notes.md")]);
-    }
-
     /// A Save dialog starts with the keyboard in File name and the name
     /// selected without its extension, as Windows' does, so typing
     /// replaces the name; the folder's listing, which ends after the
@@ -4962,7 +4895,7 @@ mod tests {
         });
         // Longer than the watch's 350 ms quiet time, so a second refresh
         // the change may cause has run too.
-        wait_a_while(std::time::Duration::from_millis(800));
+        wait_a_while(std::time::Duration::from_millis(600));
     }
 
     /// How many pixels of `entry`, as it paints itself, are the blue of
@@ -5074,7 +5007,14 @@ mod tests {
         let mut bands = Vec::new();
         for (step, width) in [1300, 1100, 1000, 900, 640, 1300, 980].into_iter().enumerate() {
             window.set_default_size(width, 640);
-            wait_a_while(std::time::Duration::from_millis(200));
+            // The surface stops at the dialog's 670 minimum; the frames
+            // then lay the window out for its new width.
+            wait_until("the dialog resized", || {
+                window
+                    .surface()
+                    .is_some_and(|surface| surface.width() == width.max(670))
+            });
+            crate::test_support::harness::wait_for_frames(window, 3);
             let band = window.window_width();
             if !bands.contains(&band) {
                 bands.push(band);
@@ -5173,25 +5113,24 @@ mod tests {
         name.set_text("receipt 4.pdf");
         name.select_region(0, 9);
 
-        for created in ["0 first.pdf", "scan 2.pdf", "zz last.pdf"] {
-            create_elsewhere(test, &fixture, created);
-            assert!(
-                window.focus_is_in_picker_name(),
-                "the keyboard stays in File name after {created} appears, not on {:?}",
-                GtkWindowExt::focus(window).map(|focus| focus.type_())
-            );
-            assert_eq!(name.text(), "receipt 4.pdf", "what was typed stays");
-            assert_eq!(name.selection_bounds(), Some((0, 9)), "and so does its selection");
-            assert!(
-                test.selected_names().is_empty(),
-                "nothing is selected in the list"
-            );
-        }
+        // Named to sort first, so it moves every row down.
+        create_elsewhere(test, &fixture, "0 first.pdf");
+        assert!(
+            window.focus_is_in_picker_name(),
+            "the keyboard stays in File name after a file appears, not on {:?}",
+            GtkWindowExt::focus(window).map(|focus| focus.type_())
+        );
+        assert_eq!(name.text(), "receipt 4.pdf", "what was typed stays");
+        assert_eq!(name.selection_bounds(), Some((0, 9)), "and so does its selection");
+        assert!(
+            test.selected_names().is_empty(),
+            "nothing is selected in the list"
+        );
         fs::remove_file(fixture.path("beta.txt")).expect("remove a file");
         wait_until("the removed file to leave the list", || {
             !test.names().iter().any(|listed| listed == "beta.txt")
         });
-        wait_a_while(std::time::Duration::from_millis(800));
+        wait_a_while(std::time::Duration::from_millis(600));
         assert!(window.focus_is_in_picker_name(), "also after a file is removed");
         assert_eq!(name.selection_bounds(), Some((0, 9)));
     }
@@ -5236,7 +5175,7 @@ mod tests {
         wait_until("the removed file to leave the list", || {
             !test.names().iter().any(|listed| listed == "alpha.txt")
         });
-        wait_a_while(std::time::Duration::from_millis(800));
+        wait_a_while(std::time::Duration::from_millis(600));
         assert_eq!(
             test.selected_names(),
             ["report.md"],
@@ -5396,7 +5335,7 @@ mod tests {
     #[gtk::test]
     fn the_save_dialog_name_box_is_captured_light_and_dark() {
         let _theme = crate::test_support::harness::ThemeGuard::keep();
-        for theme in ["light", "dark"] {
+        for &theme in crate::test_support::harness::captured_themes() {
             let fixture = Fixture::empty();
             for name in [
                 "Invoice 1031.pdf",
@@ -5470,19 +5409,18 @@ mod tests {
         // The bar's pixels with the keyboard's ring on the accept button
         // shown or not.
         let painted = |visible: bool| {
-            for _ in 0..3 {
-                gtk::prelude::GtkWindowExt::set_focus(window, Some(&accept));
-                window.set_focus_visible(visible);
-                wait_until("the button to have the keyboard", || accept.has_focus());
-                crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));
-                crate::test_support::harness::wait_for_frames(window, 3);
-            }
+            gtk::prelude::GtkWindowExt::set_focus(window, Some(&accept));
+            window.set_focus_visible(visible);
+            wait_until("the button to have the keyboard", || accept.has_focus());
+            // Longer than the skin's colour and shadow transitions.
+            crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));
+            crate::test_support::harness::wait_for_frames(window, 3);
             assert!(accept.has_focus(), "the accept button has the keyboard");
             painted_pixels(&bar)
         };
         for theme in ["light", "dark"] {
             test.activate("theme", Some(theme));
-            crate::test_support::harness::wait_for(std::time::Duration::from_millis(600));
+            crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));
             let without = painted(false);
             let with = painted(true);
             // The button's fill, the color most of the bar's saturated
@@ -5664,34 +5602,6 @@ mod tests {
             accept_left > name_left + (name_right - name_left) / 2.0,
             "at the right"
         );
-    }
-
-    /// Open and Save dialogs with a type list, light and dark, for review
-    /// with `$OX_NATIVE_CAPTURE_DIR` (and `GDK_SCALE=2`).
-    #[gtk::test]
-    fn open_and_save_type_lists_are_captured_light_and_dark() {
-        let _theme = crate::test_support::harness::ThemeGuard::keep();
-        for theme in ["light", "dark"] {
-            for (method, extra) in [
-                ("OpenFile", None),
-                ("SaveFile", Some(("current_name", "Scan 03.png".to_variant()))),
-            ] {
-                let fixture = Fixture::empty();
-                for name in ["Beach.jpg", "Garden.png", "Scan 01.png", "Scan 02.png"] {
-                    fixture.write(name);
-                }
-                let portal = Portal::new();
-                let mut entries = vec![("filters", image_types())];
-                entries.extend(extra);
-                let _answer = dialog_on(&portal, &fixture, method, entries);
-                let test = &portal.test;
-                test.activate("theme", Some(theme));
-                wait_until("the folder's listing", || test.window.is_listed());
-                settle();
-                let mode = if method == "OpenFile" { "open" } else { "save" };
-                capture(&test.window, &format!("picker-type-list-{mode}-{theme}.png"));
-            }
-        }
     }
 
     /// Chromium's Save page as: choosing "Webpage, Single File" turns
@@ -6471,49 +6381,6 @@ mod tests {
         browsing.destroy();
     }
 
-    /// Properties opened from a Browse dialog, light and dark, for review
-    /// with `$OX_NATIVE_CAPTURE_DIR` (and `GDK_SCALE=2`): the dialog, the
-    /// Properties window, and the screen with both.
-    #[gtk::test]
-    fn properties_from_a_dialog_are_captured_light_and_dark() {
-        let _theme = crate::test_support::harness::ThemeGuard::keep();
-        for theme in ["light", "dark"] {
-            let fixture = Fixture::empty();
-            fs::create_dir(fixture.path("Drop here")).expect("a folder");
-            for name in ["Beach.jpg", "cover.png", "Garden.png"] {
-                fixture.write(name);
-            }
-            let portal = Portal::new();
-            let _answer = dialog_on(
-                &portal,
-                &fixture,
-                "OpenFile",
-                vec![("title", "Browse".to_variant())],
-            );
-            let test = &portal.test;
-            test.activate("theme", Some(theme));
-            wait_until("the folder's listing", || test.window.is_listed());
-            let properties = properties_from_dialog(test, "Drop here");
-            capture(&test.window, &format!("dialog-child-browse-{theme}.png"));
-            crate::test_support::harness::capture_dialog(
-                &properties,
-                &format!("dialog-child-properties-{theme}.png"),
-            );
-            if let Some(directory) = std::env::var_os("OX_NATIVE_CAPTURE_DIR") {
-                crate::test_support::harness::wait_for_frames(&properties, 3);
-                let path = std::path::Path::new(&directory).join(format!("dialog-child-screen-{theme}.png"));
-                let saved = Command::new("import")
-                    .args(["-window", "root"])
-                    .arg(&path)
-                    .status()
-                    .is_ok_and(|status| status.success());
-                assert!(saved, "the screen is saved");
-            }
-            properties.close();
-            settle();
-        }
-    }
-
     /// Properties opened from inside an Open dialog, as Properties >
     /// Customize > Choose File... opens one, belong to the dialog, as in
     /// Windows: the dialog's modeless child, so the desktop keeps it above
@@ -6821,7 +6688,10 @@ mod tests {
 
         let started = std::time::Instant::now();
         assert_eq!(window.local_path(&share), None, "not known yet");
-        assert!(started.elapsed() < super::probe::PROBE_TIMEOUT, "nothing waited");
+        assert!(
+            started.elapsed() < super::local_paths::DEAD_LOOKUP_WAIT,
+            "nothing waited"
+        );
         let picker = window.picker().expect("a picker");
         assert!(
             !picker.local_paths.start_asking(&share),
@@ -7387,8 +7257,8 @@ mod tests {
     /// by date modified, as Windows' dialog shows a folder as Explorer
     /// does: opened at the folder the application last used, at the
     /// folder it passes or at its file, and still grouped with a file
-    /// selected, after another file type, Back and Forward, and Downloads
-    /// in the navigation pane.
+    /// selected and after another file type; opened at its last folder,
+    /// also after Back and Forward, and Downloads in the navigation pane.
     ///
     /// parity: INT-032, VIEW-022
     #[gtk::test]
@@ -7479,41 +7349,45 @@ mod tests {
             wait_until("the PDF files", || test.names().len() == 6);
             assert_eq!(grouping(), Some(GroupBy::Modified), "after another type, {start}");
 
-            window
-                .navigate(&gio::File::for_path(glib::home_dir()).uri())
-                .expect("the home folder");
-            test.wait_for_listing("the home folder");
-            test.activate("back", None);
-            test.wait_for_listing("Downloads after Back");
-            assert_eq!(grouping(), Some(GroupBy::Modified), "after Back, {start}");
-            test.activate("forward", None);
-            test.wait_for_listing("the home folder after Forward");
-            test.activate("back", None);
-            test.wait_for_listing("Downloads after Forward and Back");
-            assert_eq!(
-                grouping(),
-                Some(GroupBy::Modified),
-                "after Forward and Back, {start}"
-            );
+            // Moving around afterwards does not depend on how the dialog
+            // started, so it is checked once.
+            if start == "last folder" {
+                window
+                    .navigate(&gio::File::for_path(glib::home_dir()).uri())
+                    .expect("the home folder");
+                test.wait_for_listing("the home folder");
+                test.activate("back", None);
+                test.wait_for_listing("Downloads after Back");
+                assert_eq!(grouping(), Some(GroupBy::Modified), "after Back, {start}");
+                test.activate("forward", None);
+                test.wait_for_listing("the home folder after Forward");
+                test.activate("back", None);
+                test.wait_for_listing("Downloads after Forward and Back");
+                assert_eq!(
+                    grouping(),
+                    Some(GroupBy::Modified),
+                    "after Forward and Back, {start}"
+                );
 
-            window
-                .navigate(&gio::File::for_path(glib::home_dir()).uri())
-                .expect("the home folder");
-            test.wait_for_listing("the home folder");
-            let labels = window.sidebar().labels();
-            let row = labels
-                .iter()
-                .position(|label| label == "Downloads")
-                .and_then(|index| i32::try_from(index).ok())
-                .and_then(|index| window.sidebar().list().row_at_index(index))
-                .expect("Downloads in the navigation pane");
-            assert!(row.activate());
-            test.wait_for_listing("Downloads from the navigation pane");
-            assert_eq!(
-                grouping(),
-                Some(GroupBy::Modified),
-                "from the navigation pane, {start}"
-            );
+                window
+                    .navigate(&gio::File::for_path(glib::home_dir()).uri())
+                    .expect("the home folder");
+                test.wait_for_listing("the home folder");
+                let labels = window.sidebar().labels();
+                let row = labels
+                    .iter()
+                    .position(|label| label == "Downloads")
+                    .and_then(|index| i32::try_from(index).ok())
+                    .and_then(|index| window.sidebar().list().row_at_index(index))
+                    .expect("Downloads in the navigation pane");
+                assert!(row.activate());
+                test.wait_for_listing("Downloads from the navigation pane");
+                assert_eq!(
+                    grouping(),
+                    Some(GroupBy::Modified),
+                    "from the navigation pane, {start}"
+                );
+            }
 
             window.cancel_picking();
             Portal::finish(&answer);

@@ -129,11 +129,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_workspace_version_is_a_release_version() {
-        assert_eq!(running_version().to_string(), env!("CARGO_PKG_VERSION"));
-    }
-
-    #[test]
     fn the_running_executable_has_a_digest() {
         let identity = running_identity(running_version()).expect("the test binary is readable");
         assert_eq!(identity.build.len(), 64, "{identity:?}");

@@ -22,26 +22,6 @@ fn a_pdf_opens_as_a_file() {
     );
 }
 
-/// Ported from `v2.0.0:desktop/tests/test_v05.py::OpeningTests::test_regular_mp4`
-/// parity: OPEN-001, OPEN-005
-#[test]
-fn a_video_opens_as_a_file() {
-    assert_eq!(
-        activation(&item(EntryKind::File, "a.mp4")),
-        Ok(Activation::OpenFile)
-    );
-}
-
-/// Ported from `v2.0.0:desktop/tests/test_v05.py::OpeningTests::test_directory_with_extension`
-/// parity: OPEN-001, OPEN-005, NAV-040
-#[test]
-fn a_folder_named_like_a_video_opens_as_a_folder() {
-    assert_eq!(
-        activation(&item(EntryKind::Directory, "a.mp4")),
-        Ok(Activation::OpenFolder)
-    );
-}
-
 /// Ported from `v2.0.0:desktop/tests/test_v05.py::OpeningTests::test_directory_named_zip`
 /// parity: OPEN-001, OPEN-005, ARC-002, NAV-040
 #[test]

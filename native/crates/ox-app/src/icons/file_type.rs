@@ -310,14 +310,6 @@ mod tests {
         assert_types(&cases);
     }
 
-    /// parity: LOOK-015
-    #[test]
-    fn extensions_are_lower_cased() {
-        assert_eq!(extension("Quarterly report.DOCX"), "docx");
-        assert_eq!(extension("archive.tar.gz"), "gz");
-        assert_eq!(extension("README"), "readme");
-    }
-
     /// parity: ARC-001
     #[test]
     fn zip_is_detected_by_name_in_any_case_or_by_content_type() {

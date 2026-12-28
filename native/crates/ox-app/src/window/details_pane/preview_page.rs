@@ -18,7 +18,7 @@
 use gtk::gio;
 use gtk::prelude::FileExt;
 
-use ox_core::location::is_smb_location;
+use ox_core::location::{is_archive_location, is_smb_location};
 
 use crate::folder_view::item::FileItem;
 use crate::i18n::message_id;
@@ -136,13 +136,15 @@ pub(in crate::window) fn preview_page(selection: &[FileItem], rules: PreviewRule
     if is_smb_location(uri) && !rules.remote_previews {
         return PreviewPage::Message(NO_PREVIEW);
     }
-    // SMB pictures stream through GIO. Other SMB readers can resolve a
-    // mount path on a worker. Skip unsupported files without a local path.
-    if !is_smb_location(uri) && gio::File::for_uri(uri).path().is_none() {
-        return PreviewPage::Message(NO_PREVIEW);
-    }
     let content_type = entry.content_type.as_deref().unwrap_or_default();
     let kind = content_type.split('/').next().unwrap_or_default();
+    // SMB pictures stream through GIO, and one in an archive is unpacked
+    // into memory. Other SMB readers can resolve a mount path on a worker.
+    // Skip unsupported files without a local path.
+    let is_archived_picture = kind == "image" && is_archive_location(uri);
+    if !is_smb_location(uri) && !is_archived_picture && gio::File::for_uri(uri).path().is_none() {
+        return PreviewPage::Message(NO_PREVIEW);
+    }
     let file = PreviewFile {
         uri: uri.to_owned(),
         modified: entry.modified.and_then(|seconds| u64::try_from(seconds).ok()),
@@ -446,6 +448,26 @@ mod tests {
             PreviewPage::Message(NO_PREVIEW),
             "a location without a file of its own is not read"
         );
+    }
+
+    /// A picture inside an archive is shown; its other files, which have no
+    /// file of their own to read, are not.
+    ///
+    /// parity: VIEW-070, ARC-026
+    #[test]
+    fn a_picture_inside_an_archive_is_previewed() {
+        let page = |name: &str, content_type: &str| {
+            let root = ox_core::location::ArchiveLocation::root("file:///tmp/ox-test/Photos.zip");
+            let mut entry = file_entry(name);
+            entry.uri = root.member(name).uri();
+            entry.content_type = Some(content_type.to_owned());
+            preview_page(&[FileItem::new(entry)], LOCAL)
+        };
+        assert!(matches!(
+            page("Harbour.png", "image/png"),
+            PreviewPage::Picture(_)
+        ));
+        assert_eq!(page("Notes.txt", "text/plain"), PreviewPage::Message(NO_PREVIEW));
     }
 
     /// parity: VIEW-070

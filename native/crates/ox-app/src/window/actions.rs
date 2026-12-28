@@ -452,14 +452,10 @@ impl BrowserWindow {
         self.add_action_entries(steps);
     }
 
-    /// Ctrl+F: the settings search on the Settings tab, else the search
-    /// box.
+    /// Ctrl+F: the search box, which searches the settings while Settings
+    /// is shown.
     fn focus_search(&self) {
-        if self.shows_settings() {
-            self.settings_page().focus_search();
-        } else {
-            self.search_box().focus();
-        }
+        self.search_box().focus();
     }
 
     /// Opens a tab for `address`, showing a refused address in the

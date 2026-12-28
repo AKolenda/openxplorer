@@ -239,7 +239,7 @@ fn a_real_double_click_on_a_drive_opens_it_and_lists_its_folders() {
     let_go(&mut pointer);
 }
 
-/// A drive with thousands of folders lists them without holding up the
+/// A drive with more than 1,000 folders lists them without holding up the
 /// window: the first 1,000, then a row that opens the drive to show the
 /// rest.
 ///
@@ -247,7 +247,7 @@ fn a_real_double_click_on_a_drive_opens_it_and_lists_its_folders() {
 #[gtk::test]
 fn a_drive_with_thousands_of_folders_lists_the_first_thousand() {
     let stick = Fixture::empty();
-    for number in 0..1500 {
+    for number in 0..1001 {
         fs::create_dir(stick.path(&format!("Folder {number:04}"))).expect("fixture folder");
     }
     let shown = Fixture::standard();

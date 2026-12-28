@@ -28,7 +28,7 @@ use super::scan::SNAPSHOT_COLLECTION_NAMES;
 use super::{FileIdentity, PartialReason, ScanStatus, SizeEntry, SizeEntryKind, SizeError, SizeProvider};
 use super::{GioSizeProvider, LocalSizeProvider};
 use crate::entry::EntryError;
-use crate::location::{file_uri, is_smb_server, normalise, split_location, LocationKind};
+use crate::location::{file_uri, is_smb_server, normalise_item, split_location, LocationKind};
 use crate::transfer::Cancellation;
 
 /// The most items one disk-usage scan looks at.
@@ -226,7 +226,7 @@ impl<'a> DiskUsageScan<'a> {
         if limits.max_entries == 0 || limits.max_duration.is_zero() || limits.max_nodes == 0 {
             return Err(SizeError::InvalidLimits);
         }
-        let uri = normalise(uri)?;
+        let uri = normalise_item(uri)?;
         if is_smb_server(&uri) {
             return Err(SizeError::ServerRoot);
         }
@@ -626,7 +626,7 @@ pub fn scan_disk_usage(
     cancel: &Cancellation,
     progress: impl FnMut(DiskUsageProgress),
 ) -> Result<DiskUsageTree, SizeError> {
-    let uri = normalise(uri)?;
+    let uri = normalise_item(uri)?;
     if split_location(&uri)?.kind() == LocationKind::Local {
         let provider = LocalSizeProvider::new()?;
         // A link to a folder, opened as the folder, is analyzed at its

@@ -8,7 +8,7 @@
 use gio::prelude::*;
 
 use super::{entry_from_info, Entry, EntryError, ATTRIBUTES};
-use crate::location::normalise;
+use crate::location::{normalise_item, normalise_kept};
 
 /// A validated Quick access pin.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,7 +32,7 @@ pub struct PinTarget {
 /// [`EntryError::Location`] when `uri` is not a supported location, or the
 /// GIO failure sorted by [`EntryError`].
 pub fn inspect(uri: &str, cancellable: Option<&gio::Cancellable>) -> Result<Entry, EntryError> {
-    let uri = normalise(uri)?;
+    let uri = normalise_item(uri)?;
     let file = gio::File::for_uri(&uri);
     let info = file.query_info(ATTRIBUTES, gio::FileQueryInfoFlags::NONE, cancellable)?;
     Ok(entry_from_info(&file, &info))
@@ -67,7 +67,7 @@ pub fn pin_target(entry: &Entry, label: Option<&str>) -> Result<PinTarget, Entry
     if !entry.is_dir {
         return Err(EntryError::NotPinnable);
     }
-    let uri = normalise(entry.navigation_uri())?;
+    let uri = normalise_kept(entry.navigation_uri())?;
     let label = label
         .filter(|label| !label.is_empty())
         .map_or_else(|| entry.name.clone(), str::to_owned);

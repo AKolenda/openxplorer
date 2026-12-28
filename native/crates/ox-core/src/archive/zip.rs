@@ -54,6 +54,8 @@ pub(crate) struct ZipArchive<S> {
     members: Vec<ZipMember>,
     /// Added to a recorded offset, gives the file position.
     shift: i128,
+    /// The archive's own comment, as stored.
+    comment: Vec<u8>,
     cancel: Cancellation,
 }
 
@@ -72,6 +74,7 @@ impl<S: Read + Seek> ZipArchive<S> {
             source,
             members: directory.members,
             shift: directory.shift,
+            comment: directory.comment,
             cancel: cancel.clone(),
         })
     }
@@ -79,6 +82,11 @@ impl<S: Read + Seek> ZipArchive<S> {
     /// Every member, in central directory order.
     pub(crate) fn members(&self) -> &[ZipMember] {
         &self.members
+    }
+
+    /// The archive's own comment, as stored; empty when it has none.
+    pub(crate) fn comment(&self) -> &[u8] {
+        &self.comment
     }
 
     /// Starts reading the data of the member at `index` in

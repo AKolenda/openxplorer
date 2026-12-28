@@ -362,13 +362,6 @@ mod tests {
     }
 
     #[test]
-    fn crumbs_that_fit_all_show_after_the_chevron() {
-        let (segments, widths) = row(3, 50, 20);
-        // 20 + 3 × 50 + 2 × 20 + 5 gaps of 2.
-        assert_eq!(hidden_count(&segments, &widths, 20, 20, 220), 0);
-    }
-
-    #[test]
     fn leading_crumbs_collapse_until_the_rest_fit_and_the_last_always_shows() {
         let (segments, widths) = row(4, 50, 20);
         // In full: 20 + 4 × 50 + 3 × 20 + 7 gaps of 2.

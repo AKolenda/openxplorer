@@ -11,8 +11,8 @@
 //! the [`folder_pane`], the [`details_pane`], the [`status_bar`] and the
 //! [`toast`]. The running file operations show in the application's
 //! separate [`progress_window`], each an action of its own
-//! ([`transfer_panel`]). On the Settings tab the [`SettingsPage`] takes
-//! the place of everything under the title bar ([`settings_tab`]).
+//! ([`transfer_panel`]). Settings is a location like a folder: its
+//! [`SettingsPage`] is shown where the files are ([`settings_tab`]).
 //!
 //! The controller lives in submodules, one job each: tab state
 //! ([`session`], read through [`active_tab`]), changing location
@@ -156,6 +156,7 @@ mod quick_preview;
 mod quiet_tooltips;
 mod recycle_bin_place;
 mod relocated_files;
+mod resting_pointer;
 mod result_location;
 mod root_places;
 mod rubber_band;
@@ -174,6 +175,7 @@ mod session;
 mod session_restore;
 mod this_pc_views;
 pub(crate) use session_restore::{save_front_session, save_windows_for_quit};
+mod settings_column;
 mod settings_tab;
 mod share;
 mod shortcut_registry;
@@ -265,7 +267,6 @@ pub(crate) use menu_popover::SUBMENU_DELAY;
 #[cfg(feature = "fuzzing")]
 pub(crate) use picker::fuzz_quoted_names;
 pub(crate) use progress_window::ProgressWindow;
-pub(crate) use search_box::{show_bundled_clear_icon, show_bundled_magnifier};
 pub(crate) use shortcut_registry::{
     check_key as check_shortcut_key, commands as shortcut_commands, keys_with as shortcut_keys_with,
     labels_of as shortcut_labels, pressed_key as pressed_shortcut_key,

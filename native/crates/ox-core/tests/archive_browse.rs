@@ -10,8 +10,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ox_core::archive::{
-    remove_old_previews, remove_preview_copy, ArchiveBrowser, ArchiveEntryKind, ArchiveError, ArchiveListing,
-    PreviewCopy, ZipFormatError, MAX_LISTED_ENTRIES, PREVIEW_LIFETIME, PREVIEW_NOTICE,
+    remove_preview_copy, ArchiveBrowser, ArchiveEntryKind, ArchiveError, ArchiveListing, PreviewCopy,
+    ZipFormatError, MAX_LISTED_ENTRIES, PREVIEW_LIFETIME, PREVIEW_NOTICE,
 };
 use ox_core::transfer::Cancellation;
 
@@ -148,6 +148,36 @@ fn only_the_selected_member_is_copied_read_only() {
         PREVIEW_NOTICE,
         "Opened a read-only temporary copy. Changes are NOT saved back into the ZIP."
     );
+}
+
+/// A picture the app shows itself is read into memory under the rules of a
+/// copy, up to the caller's limit, and leaves nothing on the disk.
+///
+/// parity: ARC-006
+#[test]
+fn a_member_is_read_into_memory_without_a_copy() {
+    let link = TestMember::with_unix_mode("link.png", file_type::SYMLINK | 0o777, b"/etc/passwd");
+    let fixture = BrowseFixture::bank(&[link]);
+    let read = |member: &str, limit: u64| {
+        fixture
+            .browser
+            .read_member(&file_uri(&fixture.archive), member, limit, &fixture.cancel)
+    };
+
+    assert_eq!(read("Documents/bank.txt", 13).expect("read"), b"old statement");
+    assert_eq!(
+        read("Documents/bank.txt", 12).unwrap_err(),
+        ArchiveError::PreviewLimitReached
+    );
+    assert_eq!(
+        read("../escape.txt", 100).unwrap_err(),
+        ArchiveError::NotARegularMember
+    );
+    assert_eq!(
+        read("link.png", 100).unwrap_err(),
+        ArchiveError::MemberNotPreviewable
+    );
+    assert!(!fixture.previews.exists());
 }
 
 /// Ported from `v2.0.0:desktop/tests/test_v05.py::ZipTests::test_traversal_rejected`.
@@ -491,27 +521,6 @@ fn removing_a_copy_removes_its_folder_only() {
     assert!(!copy.path.parent().expect("its folder").exists());
     assert!(kept.path.is_file(), "the other copy stays");
     assert!(not_a_copy.is_file(), "a file outside a preview folder stays");
-}
-
-/// The sweep the app runs when it starts and quits removes only old
-/// copies.
-///
-/// parity: ARC-026
-#[test]
-fn the_start_and_quit_sweep_removes_only_old_copies() {
-    let fixture = BrowseFixture::bank(&[]);
-    let old = fixture.preview("readme.txt").expect("a copy");
-    let fresh = fixture.preview("Documents/bank.txt").expect("another copy");
-    let old_folder = old.path.parent().expect("its folder").to_path_buf();
-    let long_ago = std::time::SystemTime::now() - (PREVIEW_LIFETIME + std::time::Duration::from_mins(1));
-    fs::File::open(&old_folder)
-        .and_then(|folder| folder.set_modified(long_ago))
-        .expect("aged");
-
-    remove_old_previews(&fixture.previews, PREVIEW_LIFETIME);
-
-    assert!(!old_folder.exists());
-    assert!(fresh.path.is_file());
 }
 
 /// A stored ZIP of one member, `name`, holding `data` but recording

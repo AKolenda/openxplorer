@@ -20,7 +20,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use gio::prelude::*;
 
 use crate::entry::EntryError;
-use crate::location::normalise;
+use crate::location::normalise_item;
 use crate::transfer::Cancellation;
 
 /// How much is read at a time.
@@ -95,7 +95,7 @@ pub fn matches(expected: &str, computed: &str) -> bool {
 ///
 /// Why the file could not be read, or [`EntryError::Cancelled`].
 pub fn compute(uri: &str, kind: ChecksumKind, cancel: &Cancellation) -> Result<String, EntryError> {
-    let file = gio::File::for_uri(&normalise(uri)?);
+    let file = gio::File::for_uri(&normalise_item(uri)?);
     let info = file.query_info(
         gio::FILE_ATTRIBUTE_STANDARD_TYPE,
         gio::FileQueryInfoFlags::NONE,

@@ -7,7 +7,7 @@
 //! `native-transfer-*.png`,
 //! `native-rename-in-place-*.png`, `native-menu-compact-*.png` and
 //! `native-cut-details-*.png` / `native-cut-icons-*.png` there. Without
-//! it, they only prove the surfaces open in both themes.
+//! it, they only prove the surfaces open, in the light theme.
 
 use std::path::PathBuf;
 
@@ -18,11 +18,9 @@ use ox_core::transfer::{Progress, ProgressScope};
 use super::file_ops_support::{is_enabled, open_dialog, select_names, wait_for_no_dialog};
 use crate::dialog::Dialog;
 use crate::test_support::harness::{
-    capture, capture_popover, descendants, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard,
+    capture, capture_popover, captured_themes, descendants, wait_for_frames, wait_until, Fixture, TestWindow,
+    ThemeGuard,
 };
-
-/// The theme keys, as `win.theme` takes them.
-const THEMES: [&str; 2] = ["light", "dark"];
 
 /// Saves `dialog` as `filename` in `$OX_NATIVE_CAPTURE_DIR`, when set.
 fn capture_dialog(test: &TestWindow, dialog: &Dialog, filename: &str) {
@@ -48,7 +46,7 @@ fn the_delete_dialog_is_captured_light_and_dark() {
     let _theme = ThemeGuard::keep();
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    for theme in THEMES {
+    for &theme in captured_themes() {
         test.activate("theme", Some(theme));
         select_names(&test, &["Notes 2.txt"]);
         test.activate("delete-permanently", None);
@@ -105,7 +103,7 @@ fn the_conflict_questions_are_captured_light_and_dark() {
     wait_until("Paste to be enabled", || {
         !test.window.is_loading() && is_enabled(&test, "paste")
     });
-    for theme in THEMES {
+    for &theme in captured_themes() {
         test.activate("theme", Some(theme));
         test.activate("paste", None);
         wait_until("the Replace or Skip Files question", || {
@@ -135,7 +133,10 @@ fn the_conflict_questions_are_captured_light_and_dark() {
             progress.conflict_window().is_some()
         });
         let conflicts = progress.conflict_window().expect("it shows");
-        crate::test_support::harness::wait_for(std::time::Duration::from_millis(1500));
+        // The thumbnails load before the picture is taken.
+        if std::env::var_os("OX_NATIVE_CAPTURE_DIR").is_some() {
+            crate::test_support::harness::wait_for(std::time::Duration::from_millis(1500));
+        }
         crate::test_support::harness::capture_dialog(
             &conflicts,
             &format!("native-file-conflict-{theme}.png"),
@@ -160,7 +161,7 @@ fn cut_items_are_captured_light_and_dark() {
     test.activate("cut", None);
     wait_until("Paste to be enabled", || is_enabled(&test, "paste"));
     select_names(&test, &["Notes 10.txt"]);
-    for theme in THEMES {
+    for &theme in captured_themes() {
         test.activate("theme", Some(theme));
         test.activate("view", Some("details"));
         capture(&test.window, &format!("native-cut-details-{theme}.png"));
@@ -185,7 +186,7 @@ fn the_transfer_panel_and_the_compact_menu_are_captured_light_and_dark() {
     wait_until("the compact style", || {
         test.context.settings_data().preferences.context_menu == ContextMenu::Win11
     });
-    for theme in THEMES {
+    for &theme in captured_themes() {
         test.activate("theme", Some(theme));
         test.window.begin_operation("Copy: Notes 2.txt (1/3)");
         test.window.transfer_panel().show_progress(&Progress {
@@ -223,7 +224,7 @@ fn the_progress_windows_details_are_captured_light_and_dark() {
     let _theme = ThemeGuard::keep();
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    for theme in THEMES {
+    for &theme in captured_themes() {
         test.activate("theme", Some(theme));
         let context = test
             .window
@@ -240,7 +241,14 @@ fn the_progress_windows_details_are_captured_light_and_dark() {
             progress.press_details();
         }
         let size = 40 * 1024 * 1024;
-        for step in 1..=44_u64 {
+        // A picture wants a graph across the window; otherwise a few
+        // samples draw it.
+        let steps: u64 = if std::env::var_os("OX_NATIVE_CAPTURE_DIR").is_some() {
+            44
+        } else {
+            3
+        };
+        for step in 1..=steps {
             let wobble = [3, 5, 2, 6, 4][usize::try_from(step % 5).unwrap()];
             wait_for_frames(&progress, u32::try_from(wobble).unwrap());
             panel.show_progress(&Progress {

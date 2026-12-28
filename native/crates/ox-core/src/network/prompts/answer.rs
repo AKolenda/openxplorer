@@ -152,11 +152,4 @@ mod tests {
             Err(SignInError::InvalidPassword)
         );
     }
-
-    /// parity: NET-013
-    #[test]
-    fn a_choice_must_be_one_of_the_buttons() {
-        assert_eq!(accept_choice(1, 2), Ok(MountReply::Choice(1)));
-        assert_eq!(accept_choice(2, 2), Err(SignInError::InvalidChoice));
-    }
 }

@@ -32,10 +32,24 @@ pub(crate) struct Placement<'a> {
     /// item replacing itself are still recognised.
     pub(crate) requested_folder: &'a dyn Node,
     /// The name the item gets instead of its own, when the user answered
-    /// a conflict with Rename; `None` keeps each item's name.
+    /// a conflict with Rename, or when its own was made storable before;
+    /// `None` keeps each item's name.
     pub(crate) name: Option<&'a OsStr>,
+    /// Whether that name must be free, as one the user or a number made
+    /// is; a taken one fails the item, whatever the policy.
+    pub(crate) needs_free_name: bool,
     /// The names one listing of the folder, a share's, found free.
     pub(crate) free_names: Option<&'a FreeNames>,
+}
+
+/// Where one item goes, once its conflict policy was applied.
+pub(crate) enum Place {
+    /// It goes in as this item.
+    At(Box<dyn Node>),
+    /// It is a move into the folder it is already in: nothing to do.
+    Itself,
+    /// Its name is taken and the policy is Skip: it stays where it is.
+    NameTaken,
 }
 
 impl Placement<'_> {
@@ -50,8 +64,9 @@ impl Placement<'_> {
     }
 
     /// The destination `source` (of `kind`) gets in the destination folder
-    /// when it arrives as `name` (or the name the user typed), or `None` when it is skipped: a move into
-    /// the folder it is already in, or a taken name with Skip.
+    /// when it arrives as `name`, or why it is
+    /// skipped: a move into the folder it is already in, or a taken name
+    /// with Skip.
     ///
     /// `free` skips the question whether the name is taken
     /// ([`Self::takes_as_free`]).
@@ -71,21 +86,21 @@ impl Placement<'_> {
         kind: NodeKind,
         free: bool,
         cancel: &Cancellation,
-    ) -> Result<Option<Box<dyn Node>>, TransferError> {
-        let destination = child_node(self.destination_folder, self.name.unwrap_or(name))?;
+    ) -> Result<Place, TransferError> {
+        let destination = child_node(self.destination_folder, name)?;
         // XFER-012: moving an item into its own folder would change nothing,
         // and with Keep both it would even rename the user's item, so it is
         // skipped.
-        let itself = self.is_itself(source, destination.as_ref(), self.name.unwrap_or(name))?;
+        let itself = self.is_itself(source, destination.as_ref(), name)?;
         if self.mode == TransferMode::Move && itself {
-            return Ok(None);
+            return Ok(Place::Itself);
         }
         if free || !destination.exists(Some(cancel)) {
-            return Ok(Some(destination));
+            return Ok(Place::At(destination));
         }
         // The user chose this name because the item's own was taken; it
         // was free then, so a clash now is reported, never resolved.
-        if self.name.is_some() {
+        if self.needs_free_name {
             return Err(TransferError::failed(crate::i18n::gettext(
                 "The new name is taken too. Choose another name.",
             )));
@@ -98,9 +113,9 @@ impl Placement<'_> {
         }
         match self.policy {
             // XFER-006: Skip never touches the existing item.
-            ConflictPolicy::Skip => Ok(None),
-            ConflictPolicy::KeepBoth => self.free_copy_name(name, kind, cancel).map(Some),
-            ConflictPolicy::Replace => Ok(Some(destination)),
+            ConflictPolicy::Skip => Ok(Place::NameTaken),
+            ConflictPolicy::KeepBoth => self.free_copy_name(name, kind, cancel).map(Place::At),
+            ConflictPolicy::Replace => Ok(Place::At(destination)),
         }
     }
 

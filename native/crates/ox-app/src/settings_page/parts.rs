@@ -16,7 +16,7 @@ use crate::window::{children, ButtonStyle};
 /// The glyph before a note.
 const NOTE_GLYPH: i32 = 16;
 /// The chevron of a row that opens a page.
-const CHEVRON_GLYPH: i32 = 12;
+pub(super) const CHEVRON_GLYPH: i32 = 12;
 /// The glyph inside a button, before its label.
 const BUTTON_GLYPH: i32 = 16;
 

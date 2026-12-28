@@ -45,7 +45,8 @@ pub const HOME_URI: &str = "ox:home";
 pub const GALLERY_URI: &str = "ox:gallery";
 /// URI of This PC: drives, connected devices and network locations.
 pub const PC_URI: &str = "ox:pc";
-/// URI of the full-page Settings.
+/// URI of Settings; its pages are below it, as `ox:settings/appearance`
+/// ([`settings_page_keys`]).
 pub const SETTINGS_URI: &str = "ox:settings";
 /// GIO's list of servers discovered on the local network.
 pub const NETWORK_URI: &str = "network:///";
@@ -144,7 +145,8 @@ impl VirtualPlace {
         }
     }
 
-    /// The place `uri` is the root of, including the web UI's spellings
+    /// The place `uri` is the root of, or for Settings one of its pages
+    /// too ([`settings_page_keys`]), including the web UI's spellings
     /// (`home:`, `pc:`, `network:`, `settings:`) and root variants such as
     /// `trash:`. Schemes are case-insensitive, as in every URI. `None` for
     /// items inside a virtual folder.
@@ -182,10 +184,10 @@ impl VirtualPlace {
         match uri.to_ascii_lowercase().as_str() {
             HOME_URI | "home:" => Some(VirtualPlace::Home),
             PC_URI | "pc:" => Some(VirtualPlace::ThisPc),
-            SETTINGS_URI | "settings:" => Some(VirtualPlace::Settings),
             RECENT_LOCATIONS_URI => Some(VirtualPlace::RecentLocations),
             GALLERY_URI => Some(VirtualPlace::Gallery),
-            _ => None,
+            // Settings itself and its pages (`ox:settings/appearance`).
+            _ => settings_page_keys(uri).map(|_| VirtualPlace::Settings),
         }
     }
 
@@ -195,6 +197,40 @@ impl VirtualPlace {
         Self::ALL
             .into_iter()
             .find(|place| place.gio_scheme() == Some(scheme))
+    }
+}
+
+/// The pages of Settings `uri` leads through, outermost first: none for
+/// Settings itself (`ox:settings`, or the web UI's `settings:`), one for a
+/// category (`ox:settings/appearance`), two for a page one of its rows
+/// opens (`ox:settings/search/indexed-folders`). `None` for any other
+/// location. Each key is lower-case letters, digits and hyphens; the app
+/// knows which keys name a page.
+pub fn settings_page_keys(uri: &str) -> Option<Vec<String>> {
+    let lower = uri.to_ascii_lowercase();
+    if lower == SETTINGS_URI || lower == "settings:" {
+        return Some(Vec::new());
+    }
+    let path = lower.strip_prefix(SETTINGS_URI)?.strip_prefix('/')?;
+    let keys: Vec<String> = path
+        .split('/')
+        .filter(|key| !key.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let is_key = |key: &String| {
+        key.chars()
+            .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-')
+    };
+    keys.iter().all(is_key).then_some(keys)
+}
+
+/// The location of the Settings page reached through `keys`, as
+/// [`settings_page_keys`] reads it back.
+pub fn settings_page_uri(keys: &[String]) -> String {
+    if keys.is_empty() {
+        SETTINGS_URI.to_owned()
+    } else {
+        format!("{SETTINGS_URI}/{}", keys.join("/"))
     }
 }
 
@@ -225,6 +261,9 @@ pub(crate) fn is_in_virtual_folder(uri: &str) -> bool {
 /// does not decode or decodes to a control character.
 pub fn normalise_navigation(address: &str, base: Option<&str>, home: &Path) -> Result<String, LocationError> {
     let trimmed = python_strip(address);
+    if let Some(keys) = settings_page_keys(trimmed) {
+        return Ok(settings_page_uri(&keys));
+    }
     if let Some(place) = VirtualPlace::from_uri(trimmed) {
         return Ok(place.uri().to_string());
     }
@@ -364,6 +403,31 @@ mod tests {
         assert_eq!(navigate(" recent:// ").as_deref(), Ok(RECENT_URI));
         assert_eq!(navigate("OX:Home").as_deref(), Ok(HOME_URI));
         assert_eq!(navigate("PC:").as_deref(), Ok(PC_URI));
+    }
+
+    /// A page of Settings keeps its place under `ox:settings`, in lower
+    /// case and without empty components; anything else there is no
+    /// location.
+    #[test]
+    fn the_pages_of_settings_keep_their_keys() {
+        assert_eq!(settings_page_keys(SETTINGS_URI), Some(Vec::new()));
+        assert_eq!(settings_page_keys("settings:"), Some(Vec::new()));
+        assert_eq!(
+            settings_page_keys("ox:settings/search/indexed-folders"),
+            Some(vec!["search".to_owned(), "indexed-folders".to_owned()])
+        );
+        assert_eq!(
+            navigate("OX:Settings/Appearance/").as_deref(),
+            Ok("ox:settings/appearance")
+        );
+        assert_eq!(
+            VirtualPlace::from_uri("ox:settings/appearance"),
+            Some(VirtualPlace::Settings)
+        );
+        assert!(is_virtual_location("ox:settings/appearance"));
+        assert_eq!(settings_page_keys("ox:settings/a b"), None);
+        assert_eq!(settings_page_keys("ox:settingsappearance"), None);
+        assert_eq!(settings_page_keys("file:///settings"), None);
     }
 
     #[test]

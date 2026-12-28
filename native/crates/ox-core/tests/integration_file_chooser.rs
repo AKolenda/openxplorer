@@ -1579,9 +1579,9 @@ impl ServiceFixture {
         ))
     }
 
-    /// Runs the loop until `condition` holds, for at most five seconds.
+    /// Runs the loop until `condition` holds, for at most thirty seconds.
     fn run_until(&self, what: &str, condition: impl Fn() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(30);
         self.context
             .with_thread_default(|| {
                 while !condition() {

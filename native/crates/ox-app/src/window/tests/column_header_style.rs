@@ -263,8 +263,9 @@ fn the_apps_own_style_comes_back_with_its_accent() {
 /// With Windows' style the chevron stands at the title's top edge, well
 /// clear of the text under it (3 pixels above its capitals, as in Windows
 /// 11), in a column as wide as a new window's, in one narrower than its
-/// title, where the text runs under the middle, and in a wide one, in
-/// normal and in Compact view, whose titles are six pixels shorter.
+/// title, where the text runs under the middle (up and down chevrons), and
+/// in a wide one, in normal and in Compact view, whose titles are six
+/// pixels shorter.
 ///
 /// parity: VIEW-014, VIEW-067
 #[gtk::test]
@@ -305,7 +306,13 @@ fn windows_style_keeps_the_chevron_clear_of_the_text_in_any_column_width() {
             });
         }
         wait_for_frames(&test.window, 3);
-        for direction in ["ascending", "descending"] {
+        // Both chevrons where the text runs under them; one does elsewhere.
+        let directions: &[&str] = if width == 70 {
+            &["ascending", "descending"]
+        } else {
+            &["ascending"]
+        };
+        for &direction in directions {
             sort_by(&test, "modified", direction);
             let title = title_of(&test, SortColumn::Modified);
             let rows = drawn(&title);

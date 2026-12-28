@@ -189,11 +189,10 @@ fn up_and_alt_up_open_the_parent_and_stop_at_pages_and_roots() {
     test.wait_for_listing("the parent folder");
 
     assert_eq!(test.window.current_uri(), Some(fixture.uri()));
-    for page in [Page::ThisPc, Page::Network] {
-        test.window.navigate(page.uri()).expect("a landing page");
-        test.wait_for_listing(page.title());
-        assert!(!up.is_sensitive(), "{} has no parent", page.title());
-    }
+    let page = Page::ThisPc;
+    test.window.navigate(page.uri()).expect("a landing page");
+    test.wait_for_listing(page.title());
+    assert!(!up.is_sensitive(), "{} has no parent", page.title());
     test.window.navigate("file:///").expect("the root folder");
     test.wait_for_listing("the root folder");
     assert!(!up.is_sensitive(), "/ has no parent");

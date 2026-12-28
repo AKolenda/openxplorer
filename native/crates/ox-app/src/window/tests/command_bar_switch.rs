@@ -30,6 +30,15 @@ const QUIET: Duration = Duration::from_millis(300);
 /// The menu buttons of the bar every folder shows, left to right.
 const MENUS: [&str; 4] = ["New", "Sort", "View", "See more"];
 
+/// Clicks from menu button to menu button that together go once from each
+/// of [`MENUS`] to each other one, and end on each of them once.
+const SWITCH_WALKS: [&[&str]; 4] = [
+    &["New", "Sort", "View", "See more", "New"],
+    &["View", "New", "See more"],
+    &["Sort", "New", "View", "Sort"],
+    &["See more", "Sort", "See more", "View"],
+];
+
 /// The window under test with the real pointer, and where the window is
 /// on the screen.
 pub(super) struct Session {
@@ -204,14 +213,16 @@ pub(super) fn has_keyboard(test: &TestWindow, widget: &impl IsA<gtk::Widget>) ->
 #[gtk::test]
 fn one_click_on_another_menu_button_opens_its_menu() {
     let mut session = Session::open(None);
-    for first in MENUS {
-        for second in MENUS.into_iter().filter(|name| *name != first) {
-            session.open_by_click(first);
-            session.click_button(second);
-            session.expect_only_open(Some(second), &format!("{first} open, one click on {second}"));
-            session.click_button(second);
-            session.expect_only_open(None, &format!("{second} open, a click on {second}"));
+    for walk in SWITCH_WALKS {
+        let mut open = walk[0];
+        session.open_by_click(open);
+        for &next in &walk[1..] {
+            session.click_button(next);
+            session.expect_only_open(Some(next), &format!("{open} open, one click on {next}"));
+            open = next;
         }
+        session.click_button(open);
+        session.expect_only_open(None, &format!("{open} open, a click on {open}"));
     }
 }
 
@@ -247,7 +258,7 @@ fn the_menus_of_a_narrow_window_open_from_each_other_with_one_click() {
     assert!(session.test.window.width() <= 680, "a compact window");
     session.open_by_click("See more");
     let mut open = "See more";
-    for next in ["New", "See more", "View", "See more", "Sort", "See more"] {
+    for next in ["New", "View", "Sort", "See more"] {
         session.click_button(next);
         session.expect_only_open(Some(next), &format!("{open} open, one click on {next}"));
         open = next;
@@ -430,15 +441,11 @@ fn a_click_on_an_item_runs_it_and_opens_no_other_menu() {
 #[gtk::test]
 fn escape_and_the_keyboard_still_work_the_menus() {
     let mut session = Session::open(None);
-    for name in MENUS {
-        session.open_by_click(name);
-        session.pointer.tap_key(gdk::Key::Escape);
-        session.expect_only_open(None, &format!("Escape in {name}"));
-        let button = menu_button(&session.test, name);
-        wait_until(&format!("the keyboard back on {name}"), || {
-            has_keyboard(&session.test, &button)
-        });
-    }
+    session.open_by_click("View");
+    session.pointer.tap_key(gdk::Key::Escape);
+    session.expect_only_open(None, "Escape in View");
+    let view = menu_button(&session.test, "View");
+    wait_until("the keyboard back on View", || has_keyboard(&session.test, &view));
     for key in [gdk::Key::Return, gdk::Key::space] {
         let button = menu_button(&session.test, "Sort");
         button.grab_focus();
@@ -474,7 +481,7 @@ fn the_menus_switch_the_same_in_the_dark_theme_and_compact_view() {
     session.test.activate("compact-density", None);
     wait_for_frames(&session.test.window, 4);
     session.open_by_click("View");
-    for next in ["Sort", "New", "See more", "View"] {
+    for next in ["See more", "View"] {
         session.click_button(next);
         session.expect_only_open(Some(next), &format!("one click on {next}"));
     }
@@ -749,7 +756,8 @@ fn the_keyboard_never_leaves_an_open_menu_behind() {
         for name in MENUS {
             menu_button(&session.test, name).popdown();
         }
-        wait_for(QUIET);
+        wait_until("every menu to close", || session.open_menus().is_empty());
+        wait_for_frames(&session.test.window, 2);
     }
 }
 

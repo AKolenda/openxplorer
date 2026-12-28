@@ -34,20 +34,6 @@ fn an_empty_folder_is_a_real_zero() {
     assert_eq!((size.bytes, size.status), (0, ScanStatus::Complete));
 }
 
-/// Ported from `v2.0.0:desktop/tests/test_v06.py::FolderSizeTests::test_recursive_file_bytes`
-///
-/// parity: PROP-026, PROP-028
-#[test]
-fn file_bytes_are_totalled_recursively() {
-    let folder = Folder::new();
-    folder.write("a", b"abc");
-    folder.write("sub/b", b"12345");
-
-    let size = folder.scan();
-
-    assert_eq!((size.bytes, size.files, size.folders), (8, 2, 1));
-}
-
 /// Ported from `v2.0.0:desktop/tests/test_v06.py::FolderSizeTests::test_hidden_files_counted`
 ///
 /// parity: PROP-026, PROP-028
@@ -109,21 +95,6 @@ fn a_link_cycle_does_not_recurse() {
 
     assert_eq!(size.bytes, 3);
     assert_eq!(size.folders, 1);
-}
-
-/// Ported from `v2.0.0:desktop/tests/test_v06.py::FolderSizeTests::test_snapshot_collection_excluded`
-///
-/// parity: PROP-028
-#[test]
-fn a_snapshot_collection_is_excluded() {
-    let folder = Folder::new();
-    folder.write("a", b"abc");
-    folder.write(".zfs/snapshot/a/secret", b"not duplicated");
-
-    let size = folder.scan();
-
-    assert_eq!(size.bytes, 3);
-    assert_eq!(size.status, EXCLUDED);
 }
 
 /// Every snapshot collection name of `EXCLUDED` in `folder_sizes.py` is

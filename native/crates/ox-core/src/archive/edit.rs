@@ -54,7 +54,7 @@ use super::tar::{TarCompression, TarOwner};
 use super::worker::on_worker;
 use super::zip::{CompressionMethod, Encryption, MemberFileType, SevenZipCoding, ZipMember};
 use super::ArchiveError;
-use crate::location::{file_uri, normalise, validate_name};
+use crate::location::{file_uri, normalise_item, validate_name};
 use crate::private_storage::KernelOpenFlags;
 use crate::random::{random_hex, NAME_BYTES};
 use crate::transfer::{Cancellation, Progress, ProgressScope, TransferError, WriteGuard};
@@ -229,7 +229,7 @@ impl ArchiveEditor {
         edit: &ArchiveEdit,
         cancel: &Cancellation,
     ) -> Result<EditedArchive, ArchiveError> {
-        let uri = normalise(archive_uri)?;
+        let uri = normalise_item(archive_uri)?;
         let path = local_path(&uri)
             .filter(|path| has_editable_name(path))
             .ok_or(ArchiveError::EditNotSupported)?;
@@ -328,7 +328,11 @@ impl ArchiveEditor {
         output: &gio::FileOutputStream,
         (name, cancel): (&str, &Cancellation),
     ) -> Result<(), ArchiveError> {
-        let mut sink = Sink::new(format, output, cancel)?;
+        let comment = match &*archive {
+            OpenedArchive::Zip(zip) => zip.comment().to_vec(),
+            _ => Vec::new(),
+        };
+        let mut sink = Sink::new(format, comment, output, cancel)?;
         let members = archive.members().to_vec();
         let mut job = JobProgress {
             bytes_total: plan.total_bytes(&members, format),
@@ -851,8 +855,11 @@ enum Sink {
 type StagedOutput = BufWriter<gio::OutputStreamWrite<gio::OutputStream>>;
 
 impl Sink {
+    /// The writer of a `format` archive into `output`. A ZIP ends with
+    /// `comment`, the edited archive's own; the other formats have none.
     fn new(
         format: Format,
+        comment: Vec<u8>,
         output: &gio::FileOutputStream,
         cancel: &Cancellation,
     ) -> Result<Self, ArchiveError> {
@@ -863,7 +870,7 @@ impl Sink {
             )
         };
         Ok(match format {
-            Format::Zip => Self::Zip(ZipWriter::new(buffered())),
+            Format::Zip => Self::Zip(ZipWriter::new(buffered()).with_comment(comment)),
             Format::Tar(TarCompression::Gzip) => Self::Tar(Box::new(TarWriter::gzip(buffered(), None))),
             Format::Tar(TarCompression::Bzip2) => Self::Tar(Box::new(TarWriter::bzip2(buffered(), None))),
             Format::Tar(TarCompression::Xz) => Self::Tar(Box::new(TarWriter::xz(buffered(), None)?)),

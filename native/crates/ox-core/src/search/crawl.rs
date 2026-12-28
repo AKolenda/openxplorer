@@ -305,7 +305,7 @@ impl Crawl<'_> {
     /// frequent use added has the lower limit of [`EntryLimit::of`].
     fn store_batch(&mut self, batch: Vec<ListedItem>, child_depth: usize) -> Result<(), SearchError> {
         check_cancelled(&self.job.cancellable)?;
-        let mut admitted = self.scope.admit(batch)?;
+        let mut admitted = self.scope.admit(batch);
         self.queue_folders(&admitted, child_depth);
         let room = self.limit.entries.saturating_sub(self.stored);
         let is_over_limit = admitted.len() > room;

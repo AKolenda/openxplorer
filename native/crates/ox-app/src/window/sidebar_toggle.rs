@@ -59,6 +59,8 @@ impl BrowserWindow {
     pub(super) fn show_sidebar(&self, shown: bool) {
         self.sidebar().set_visible(shown);
         self.sidebar_resizer().set_visible(shown);
+        // On Settings the pane's slot holds the Settings column, or nothing.
+        self.fit_side_slot();
         let offered = self.context().settings_data().preferences.show_places_button;
         if let Some(button) = self.imp().places_button.get() {
             button.set_visible(!shown && offered);
@@ -67,7 +69,7 @@ impl BrowserWindow {
 
     /// Shows or hides the Places button as Settings now says.
     pub(super) fn follow_places_button_preference(&self) {
-        self.show_sidebar(self.sidebar().is_visible());
+        self.show_sidebar(self.sidebar().get_visible());
     }
 
     /// The Places button shown while the navigation pane is hidden.

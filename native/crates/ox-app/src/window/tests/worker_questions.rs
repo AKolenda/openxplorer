@@ -107,6 +107,8 @@ fn move_by_copying_asks_in_front_of_the_progress_window() {
     dialog.press("Copy, then remove originals");
     wait_until("the worker to get its answer", || worker.is_finished());
     assert!(worker.join().expect("the worker finishes"), "the user agreed");
+    // A window still writing files is waited for when it closes.
+    test.window.end_operation();
 }
 
 /// Asks `item` on a worker thread, as the engine does, in the action of
@@ -325,6 +327,7 @@ fn a_failure_without_an_administrator_path_offers_try_again_not_continue() {
     assert_eq!(panel.failure_button_labels(), ["Try Again", "Skip", "Cancel"]);
     panel.press_failure("Skip");
     assert_eq!(answer_of(worker, &panel), FailureAnswer::Skip);
+    test.window.end_operation();
     drop(locked);
 }
 

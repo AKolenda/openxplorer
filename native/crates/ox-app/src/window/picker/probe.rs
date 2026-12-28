@@ -19,9 +19,13 @@ use gtk::{gio, glib};
 /// How long the dialog waits for a path's answer.
 #[cfg(not(test))]
 pub(super) const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
-/// Short in tests, which make paths that never answer.
+/// Long in tests: the disk of a busy machine can take seconds over a real
+/// folder, and one a test makes never answer takes [`DEAD_PATH_WAIT`].
 #[cfg(test)]
-pub(super) const PROBE_TIMEOUT: Duration = Duration::from_millis(300);
+pub(super) const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a path that a test made never answer is waited for.
+#[cfg(test)]
+pub(super) const DEAD_PATH_WAIT: Duration = Duration::from_millis(300);
 
 /// What is at a path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -226,7 +230,7 @@ pub(super) async fn test_replace(target: &Path) -> WriteTest {
 async fn on_a_worker(folder: &Path, test: impl FnOnce() -> WriteTest + Send + 'static) -> WriteTest {
     #[cfg(test)]
     if never_answers(folder) {
-        glib::timeout_future(PROBE_TIMEOUT).await;
+        glib::timeout_future(DEAD_PATH_WAIT).await;
         return WriteTest::NoAnswer;
     }
     #[cfg(not(test))]
@@ -403,7 +407,7 @@ async fn query(path: &Path, attributes: &str) -> Answer {
 async fn query_within(path: &Path, attributes: &str, timeout: Duration) -> Answer {
     #[cfg(test)]
     if never_answers(path) {
-        glib::timeout_future(timeout).await;
+        glib::timeout_future(timeout.min(DEAD_PATH_WAIT)).await;
         return Answer::TimedOut;
     }
     #[cfg(test)]

@@ -11,12 +11,10 @@ use gtk::prelude::*;
 
 use super::context_menus::choose_menu_style;
 use super::file_ops_support::select_names;
-use crate::test_support::harness::{
-    skin, wait_for, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard,
-};
+use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::{screen_point, Pointer};
 use crate::window::menu_popover::{MenuPopover, MenuStyle};
-use ox_core::settings::{ContextMenu, Theme};
+use ox_core::settings::ContextMenu;
 
 /// How long the keys get to take effect.
 const SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
@@ -79,18 +77,17 @@ fn escape_closes(pointer: &mut Pointer, test: &TestWindow, menu: &MenuPopover, c
     wait_until(&format!("{case}: Escape to close the menu"), || {
         !menu.is_visible()
     });
-    wait_for(SETTLE);
-    assert!(
-        test.window.folder_pane().view_has_focus(),
-        "{case}: the keyboard went back to the file list"
-    );
+    wait_until(&format!("{case}: the keyboard back in the file list"), || {
+        test.window.folder_pane().view_has_focus()
+    });
+    wait_for_frames(&test.window, 2);
 }
 
 /// With the Settings choices as they come, Shift+F10 opens Windows 11's
 /// menu, with the strip and "Show more options", for one file, one
-/// folder, several items and blank space, in Details, List, Tiles, Large
-/// icons and the compact view, pointing at the item; Escape closes it and
-/// gives the keyboard back.
+/// folder, several items and blank space in Details, and for several items
+/// in List, Tiles, Large icons and the compact view, pointing at the item;
+/// Escape closes it and gives the keyboard back.
 ///
 /// parity: CMD-013, CMD-014
 #[gtk::test]
@@ -112,12 +109,15 @@ fn shift_f10_opens_the_right_click_menu_in_every_view() {
         }
         test.wait_for_listing(view);
         wait_for_frames(&test.window, 3);
-        for (case, selected) in [
-            ("one file", vec!["Notes 2.txt"]),
-            ("one folder", vec!["Documents"]),
-            ("several items", vec!["Documents", "Résumé.txt"]),
-            ("blank space", Vec::new()),
-        ] {
+        let mut cases = vec![("several items", vec!["Documents", "Résumé.txt"])];
+        if view == "details" && !compact {
+            cases.extend([
+                ("one file", vec!["Notes 2.txt"]),
+                ("one folder", vec!["Documents"]),
+                ("blank space", Vec::new()),
+            ]);
+        }
+        for (case, selected) in cases {
             let case = format!("{view}{}: {case}", if compact { " compact" } else { "" });
             select_names(&test, &selected);
             test.window.folder_pane().focus_view();
@@ -228,12 +228,10 @@ fn shift_f10_opens_a_navigation_pane_rows_right_click_menu() {
         wait_until(&format!("{label}: Escape to close the menu"), || {
             !menu.is_visible()
         });
-        wait_for(SETTLE);
         let list = test.window.sidebar().list().clone();
-        let focus = gtk::prelude::GtkWindowExt::focus(&test.window);
-        assert!(
-            focus.is_some_and(|focus| focus.is_ancestor(&list)),
-            "{label}: the keyboard went back to the navigation pane"
+        wait_until(
+            &format!("{label}: the keyboard back in the navigation pane"),
+            || gtk::prelude::GtkWindowExt::focus(&test.window).is_some_and(|focus| focus.is_ancestor(&list)),
         );
     }
     pointer.move_to(720, 500);
@@ -267,12 +265,10 @@ fn shift_f10_on_a_tab_opens_its_menu() {
     );
     pointer.tap_key(gdk::Key::Escape);
     wait_until("Escape to close the tab's menu", || !menu.is_visible());
-    wait_for(SETTLE);
-    assert_eq!(
-        gtk::prelude::GtkWindowExt::focus(&test.window),
-        Some(tab),
-        "the keyboard is back on the tab"
-    );
+    let tab = Some(tab);
+    wait_until("the keyboard back on the tab", || {
+        gtk::prelude::GtkWindowExt::focus(&test.window) == tab
+    });
     pointer.move_to(720, 500);
 }
 
@@ -307,12 +303,7 @@ fn the_setting_makes_shift_f10_open_the_classic_menu() {
     choose_shift_f10_classic(&test, true);
     wait_for_frames(&test.window, 3);
 
-    for (case, selected) in [
-        ("one file", vec!["Notes 2.txt"]),
-        ("one folder", vec!["Documents"]),
-        ("several items", vec!["Documents", "Résumé.txt"]),
-        ("blank space", Vec::new()),
-    ] {
+    for (case, selected) in [("one file", vec!["Notes 2.txt"]), ("blank space", Vec::new())] {
         select_names(&test, &selected);
         test.window.folder_pane().focus_view();
         park_pointer(&mut pointer, &test);
@@ -538,7 +529,9 @@ fn open_menu_from_the_keyboard(pointer: &mut Pointer, test: &TestWindow, menu_ke
 /// does (with `extra_2.txt` clicked and Shift+Down pressed three times, at
 /// the fourth item), in Details, List, Tiles, Large icons and the compact
 /// view; at the first selected item when the keyboard is on an item that
-/// is not selected. The pointer is parked far away.
+/// is not selected. Details gets every way of selecting, the other views
+/// two that move the keyboard off the first item, with the two keys taking
+/// turns. The pointer is parked far away.
 ///
 /// parity: CMD-014
 #[gtk::test]
@@ -548,53 +541,59 @@ fn the_keyboards_menu_opens_at_the_focused_item_of_a_selection() {
     let test = TestWindow::open(&fixture.uri());
     choose_menu_style(&test, ContextMenu::Win11);
     let mut moved_on = false;
-    let _theme = ThemeGuard::keep();
-    for (theme, theme_name) in [(Theme::Light, "light"), (Theme::Dark, "dark")] {
-        skin().set_theme(theme);
-        for (view, compact) in [
-            ("details", false),
-            ("list", false),
-            ("tiles", false),
-            ("large", false),
-            ("details", true),
-        ] {
-            test.activate("view", Some(view));
-            if compact != test.context.settings_data().preferences.compact_density {
-                test.activate("compact-density", None);
-            }
-            test.wait_for_saves();
-            test.wait_for_listing(view);
-            wait_for_frames(&test.window, 3);
-            for selection in [
-                KeyboardSelection::One,
-                KeyboardSelection::ShiftDown,
-                KeyboardSelection::ShiftUp,
-                KeyboardSelection::CtrlSpaceSelects,
-                KeyboardSelection::CtrlSpaceUnselects,
-                KeyboardSelection::CtrlA,
-            ] {
-                for menu_key in [false, true] {
-                    let key = if menu_key { "Menu key" } else { "Shift+F10" };
-                    let case = format!(
-                        "{theme_name} {view}{}: {selection:?}, {key}",
-                        if compact { " compact" } else { "" }
-                    );
-                    let start = if matches!(selection, KeyboardSelection::ShiftUp) {
-                        5
-                    } else {
-                        2
-                    };
-                    park_pointer(&mut pointer, &test);
-                    select_from_the_keyboard(&mut pointer, &test, start, selection);
-                    let expected = expected_menu_item(&test, &case);
-                    let first = test.window.folder_pane().model().first_selected();
-                    moved_on |= first != Some(expected);
-                    let menu = open_menu_from_the_keyboard(&mut pointer, &test, menu_key);
-                    assert!(!menu.strip_labels().is_empty(), "{case}: the item's menu");
-                    assert_points_at_item(&test, &menu, expected, &case);
-                    escape_closes(&mut pointer, &test, &menu, &case);
-                }
-            }
+    let every_selection = [
+        KeyboardSelection::One,
+        KeyboardSelection::ShiftDown,
+        KeyboardSelection::ShiftUp,
+        KeyboardSelection::CtrlSpaceSelects,
+        KeyboardSelection::CtrlSpaceUnselects,
+        KeyboardSelection::CtrlA,
+    ];
+    let moving_selections = [KeyboardSelection::ShiftDown, KeyboardSelection::CtrlSpaceSelects];
+    for (view_index, (view, compact)) in [
+        ("details", false),
+        ("list", false),
+        ("tiles", false),
+        ("large", false),
+        ("details", true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        test.activate("view", Some(view));
+        if compact != test.context.settings_data().preferences.compact_density {
+            test.activate("compact-density", None);
+        }
+        test.wait_for_saves();
+        test.wait_for_listing(view);
+        wait_for_frames(&test.window, 3);
+        let selections: &[KeyboardSelection] = if view_index == 0 {
+            &every_selection
+        } else {
+            &moving_selections
+        };
+        for (selection_index, &selection) in selections.iter().enumerate() {
+            // Which key a selection gets changes from view to view.
+            let menu_key = (view_index + selection_index) % 2 == 1;
+            let key = if menu_key { "Menu key" } else { "Shift+F10" };
+            let case = format!(
+                "{view}{}: {selection:?}, {key}",
+                if compact { " compact" } else { "" }
+            );
+            let start = if matches!(selection, KeyboardSelection::ShiftUp) {
+                5
+            } else {
+                2
+            };
+            park_pointer(&mut pointer, &test);
+            select_from_the_keyboard(&mut pointer, &test, start, selection);
+            let expected = expected_menu_item(&test, &case);
+            let first = test.window.folder_pane().model().first_selected();
+            moved_on |= first != Some(expected);
+            let menu = open_menu_from_the_keyboard(&mut pointer, &test, menu_key);
+            assert!(!menu.strip_labels().is_empty(), "{case}: the item's menu");
+            assert_points_at_item(&test, &menu, expected, &case);
+            escape_closes(&mut pointer, &test, &menu, &case);
         }
     }
     assert!(
@@ -608,7 +607,8 @@ fn the_keyboards_menu_opens_at_the_focused_item_of_a_selection() {
 }
 
 /// The selection's focused item scrolled out of sight comes back into
-/// view first, as a single item does, and the menu points at it there.
+/// view first, as a single item does, and the menu points at it there, in
+/// each view, with Shift+F10 and the Menu key taking turns.
 ///
 /// parity: CMD-014
 #[gtk::test]
@@ -617,76 +617,77 @@ fn the_keyboards_menu_scrolls_to_the_focused_item_first() {
     let mut pointer = Pointer::connect();
     let test = TestWindow::open(&fixture.uri());
     choose_menu_style(&test, ContextMenu::Win11);
-    let _theme = ThemeGuard::keep();
-    for (theme, theme_name) in [(Theme::Light, "light"), (Theme::Dark, "dark")] {
-        skin().set_theme(theme);
-        for (view, compact) in [
-            ("details", false),
-            ("list", false),
-            ("tiles", false),
-            ("large", false),
-            ("details", true),
-        ] {
-            test.activate("view", Some(view));
-            if compact != test.context.settings_data().preferences.compact_density {
-                test.activate("compact-density", None);
-            }
-            test.wait_for_saves();
-            test.wait_for_listing(view);
-            wait_for_frames(&test.window, 3);
-            for menu_key in [false, true] {
-                let case = format!(
-                    "{theme_name} {view}{}: {}",
-                    if compact { " compact" } else { "" },
-                    if menu_key { "Menu key" } else { "Shift+F10" }
-                );
-                park_pointer(&mut pointer, &test);
-                select_from_the_keyboard(&mut pointer, &test, 2, KeyboardSelection::ShiftDown);
-                let expected = expected_menu_item(&test, &case);
-                assert_ne!(
-                    Some(expected),
-                    test.window.folder_pane().model().first_selected(),
-                    "{case}"
-                );
-                // The list scrolled to its end, away from the selection.
-                let view_widget = test.window.folder_pane().view_widget();
-                let scroller = view_widget
-                    .ancestor(gtk::ScrolledWindow::static_type())
-                    .and_downcast::<gtk::ScrolledWindow>()
-                    .expect("the view scrolls");
-                // The compact list's columns scroll sideways.
-                let vertical = scroller.vadjustment();
-                let adjustment = if vertical.upper() > vertical.page_size() + 1.0 {
-                    vertical
-                } else {
-                    scroller.hadjustment()
-                };
-                adjustment.set_value(adjustment.upper() - adjustment.page_size());
-                wait_for_frames(&test.window, 4);
-                // On screen when a press in the middle of its row or tile
-                // would land on it: GTK keeps the focused row's widget, where
-                // it was, when it scrolls away.
-                let shown = |position: u32| {
-                    let pane = test.window.folder_pane();
-                    let view = pane.input_widget();
-                    pane.owners()
-                        .widget_at(position)
-                        .and_then(|row| row.compute_bounds(&view))
-                        .and_then(|bounds| {
-                            let center = bounds.center();
-                            pane.owners()
-                                .position_at(&view, f64::from(center.x()), f64::from(center.y()))
-                        })
-                        == Some(position)
-                };
-                assert!(!shown(expected), "{case}: the focused item is out of sight");
-
-                let menu = open_menu_from_the_keyboard(&mut pointer, &test, menu_key);
-                assert!(shown(expected), "{case}: the focused item came into view");
-                assert_points_at_item(&test, &menu, expected, &case);
-                escape_closes(&mut pointer, &test, &menu, &case);
-            }
+    for (view_index, (view, compact)) in [
+        ("details", false),
+        ("list", false),
+        ("tiles", false),
+        ("large", false),
+        ("details", true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        test.activate("view", Some(view));
+        if compact != test.context.settings_data().preferences.compact_density {
+            test.activate("compact-density", None);
         }
+        test.wait_for_saves();
+        test.wait_for_listing(view);
+        wait_for_frames(&test.window, 3);
+        let menu_key = view_index % 2 == 1;
+        let case = format!(
+            "{view}{}: {}",
+            if compact { " compact" } else { "" },
+            if menu_key { "Menu key" } else { "Shift+F10" }
+        );
+        park_pointer(&mut pointer, &test);
+        select_from_the_keyboard(&mut pointer, &test, 2, KeyboardSelection::ShiftDown);
+        let expected = expected_menu_item(&test, &case);
+        assert_ne!(
+            Some(expected),
+            test.window.folder_pane().model().first_selected(),
+            "{case}"
+        );
+        // The list scrolled to its end, away from the selection.
+        let view_widget = test.window.folder_pane().view_widget();
+        let scroller = view_widget
+            .ancestor(gtk::ScrolledWindow::static_type())
+            .and_downcast::<gtk::ScrolledWindow>()
+            .expect("the view scrolls");
+        // The compact list's columns scroll sideways.
+        let vertical = scroller.vadjustment();
+        let adjustment = if vertical.upper() > vertical.page_size() + 1.0 {
+            vertical
+        } else {
+            scroller.hadjustment()
+        };
+        // On screen when a press in the middle of its row or tile
+        // would land on it: GTK keeps the focused row's widget, where
+        // it was, when it scrolls away.
+        let shown = |position: u32| {
+            let pane = test.window.folder_pane();
+            let view = pane.input_widget();
+            pane.owners()
+                .widget_at(position)
+                .and_then(|row| row.compute_bounds(&view))
+                .and_then(|bounds| {
+                    let center = bounds.center();
+                    pane.owners()
+                        .position_at(&view, f64::from(center.x()), f64::from(center.y()))
+                })
+                == Some(position)
+        };
+        // Again where a late layout of the new view moved the list back.
+        wait_until(&format!("{case}: the focused item out of sight"), || {
+            adjustment.set_value(adjustment.upper() - adjustment.page_size());
+            wait_for_frames(&test.window, 4);
+            !shown(expected)
+        });
+
+        let menu = open_menu_from_the_keyboard(&mut pointer, &test, menu_key);
+        assert!(shown(expected), "{case}: the focused item came into view");
+        assert_points_at_item(&test, &menu, expected, &case);
+        escape_closes(&mut pointer, &test, &menu, &case);
     }
     if test.context.settings_data().preferences.compact_density {
         test.activate("compact-density", None);

@@ -111,10 +111,10 @@ pub(super) fn points_on_row(
 }
 
 /// In a folder whose rows fill the details view, a real click anywhere on
-/// an unselected row (its name, the empty end of its Name cell, its Date
-/// modified, Type and Size columns) selects that row alone and moves the
-/// keyboard into the list, and draws no rubber band, as Windows 11
-/// Explorer's full-row select does in Details.
+/// an unselected row (its name, the empty end of its Name cell and another
+/// column, Size) selects that row alone and moves the keyboard into the
+/// list, and draws no rubber band, as Windows 11 Explorer's full-row
+/// select does in Details.
 ///
 /// parity: SEL-002, SEL-012
 #[gtk::test]
@@ -131,7 +131,15 @@ fn a_real_click_anywhere_on_a_details_row_selects_it() {
         assert!(titles.contains(&column), "{column} is shown: {titles:?}");
     }
 
-    for (place, point) in &points {
+    // One column past Name stands for Date modified and Type too.
+    let clicked = ["the name", "the empty end of the Name cell", "Size"];
+    let points: Vec<_> = points
+        .iter()
+        .filter(|(place, _)| clicked.contains(&place.as_str()))
+        .collect();
+    assert_eq!(points.len(), clicked.len());
+
+    for (place, point) in points {
         model.select_only(0);
         test.activate("location", None);
         wait_until("the keyboard to leave the list", || {

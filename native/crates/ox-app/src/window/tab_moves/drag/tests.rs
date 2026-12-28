@@ -7,8 +7,7 @@ use gtk::{gdk, glib};
 
 use super::*;
 use crate::test_support::harness::{
-    capture, settle, wait_for, wait_for_frames, wait_until, windows_besides, Fixture, OpenedWindows,
-    TestWindow, ThemeGuard,
+    settle, wait_for, wait_for_frames, wait_until, windows_besides, Fixture, OpenedWindows, TestWindow,
 };
 use crate::window::tab_moves::TabMoveRefusal;
 
@@ -276,7 +275,24 @@ struct UnclaimedEnd {
 /// parity: TAB-034, TAB-035, TAB-036
 #[gtk::test]
 fn a_tab_released_outside_every_window_tears_out_and_a_cancelled_one_stays() {
+    // The ends that keep the tab come first, on the same two tabs, and the
+    // one that says why last, so no earlier message is taken for its own.
     let cases = [
+        UnclaimedEnd {
+            cancel: Some(gdk::DragCancelReason::Error),
+            over: Some(true),
+            tears_out: false,
+        },
+        UnclaimedEnd {
+            cancel: Some(gdk::DragCancelReason::UserCancelled),
+            over: None,
+            tears_out: false,
+        },
+        UnclaimedEnd {
+            cancel: Some(gdk::DragCancelReason::NoTarget),
+            over: Some(false),
+            tears_out: false,
+        },
         UnclaimedEnd {
             cancel: None,
             over: None,
@@ -292,29 +308,17 @@ fn a_tab_released_outside_every_window_tears_out_and_a_cancelled_one_stays() {
             over: None,
             tears_out: true,
         },
-        UnclaimedEnd {
-            cancel: Some(gdk::DragCancelReason::NoTarget),
-            over: Some(false),
-            tears_out: false,
-        },
-        UnclaimedEnd {
-            cancel: Some(gdk::DragCancelReason::Error),
-            over: Some(true),
-            tears_out: false,
-        },
-        UnclaimedEnd {
-            cancel: Some(gdk::DragCancelReason::UserCancelled),
-            over: None,
-            tears_out: false,
-        },
     ];
     let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
     for case in cases {
-        let test = TestWindow::open(&fixture.uri());
-        test.window
-            .add_tab(&fixture.uri_of("Documents"))
-            .expect("a folder");
-        test.wait_for_listing("the second tab");
+        // The first case, and each after a tear-out, needs its second tab.
+        if test.window.tab_count() == 1 {
+            test.window
+                .add_tab(&fixture.uri_of("Documents"))
+                .expect("a folder");
+            test.wait_for_listing("the second tab");
+        }
         let dragged = start_dragging(&test.window, 1);
 
         test.window.note_tab_hover(case.over);
@@ -455,7 +459,11 @@ fn a_tab_over_another_windows_strip_takes_its_place_there_and_nothing_is_written
         Some(TabDropSpot::Strip { before: None }),
         x - 20.0,
     );
-    wait_for(std::time::Duration::from_millis(300));
+    // The tabs slide aside; wait for them to arrive.
+    let made_room = second_left + width + 2.0;
+    wait_until("the tabs to make room", || {
+        (left_in_row(&other.window, &second) - made_room).abs() < 1.0
+    });
     let opened_left = left_in_row(&other.window, &second);
     let stand_ins = crate::window::widget_tree::children(&other.window.tab_strip().tab_list()).count();
     let in_front_over = shown_in_front(&other.window);
@@ -463,7 +471,9 @@ fn a_tab_over_another_windows_strip_takes_its_place_there_and_nothing_is_written
         .window
         .show_tab_drop_spot(&test.window, dragged, Some(TabDropSpot::TearOut), 300.0);
     let hint_away = other.window.folder_pane().drag_hint();
-    wait_for(std::time::Duration::from_millis(300));
+    wait_until("the tabs to close up", || {
+        (left_in_row(&other.window, &second) - second_left).abs() < 1.0
+    });
     let closed_left = left_in_row(&other.window, &second);
     let after_leaving = crate::window::widget_tree::children(&other.window.tab_strip().tab_list()).count();
     let in_front_after = shown_in_front(&other.window);
@@ -498,36 +508,6 @@ fn left_in_row(window: &BrowserWindow, tab: &gtk::Widget) -> f64 {
         .compute_bounds(&window.tab_strip().tab_list())
         .expect("a shown tab");
     f64::from(bounds.x())
-}
-
-/// With `OX_NATIVE_CAPTURE_DIR` set, saves a strip that took in a tab
-/// dragged from another window, in both themes.
-#[gtk::test]
-fn a_tab_from_another_window_is_captured_light_and_dark() {
-    let _theme = ThemeGuard::keep();
-    let fixture = Fixture::standard();
-    let test = three_tabs(&fixture);
-    let other = test.open_beside(&fixture.uri());
-    let dragged = start_dragging(&test.window, 0);
-    for theme in ["light", "dark"] {
-        test.activate("theme", Some(theme));
-        // A new theme draws the tabs anew.
-        wait_for_frames(&other.window, 3);
-        other.window.show_tab_drop_spot(
-            &test.window,
-            dragged,
-            Some(TabDropSpot::Strip { before: None }),
-            10.0,
-        );
-        wait_for(std::time::Duration::from_millis(300));
-        capture(&other.window, &format!("native-tab-drag-guest-{theme}.png"));
-        other
-            .window
-            .show_tab_drop_spot(&test.window, dragged, Some(TabDropSpot::TearOut), 10.0);
-        wait_for(std::time::Duration::from_millis(300));
-    }
-    test.window.cancel_tab_drag(gdk::DragCancelReason::UserCancelled);
-    test.window.end_tab_drag();
 }
 
 /// A split tab carried out of its strip, its active pane in icons, while

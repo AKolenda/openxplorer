@@ -50,7 +50,7 @@ use super::root::HiddenItems;
 use crate::archive::ArchiveBrowser;
 use crate::entry::Entry;
 use crate::integration::ChooserListing;
-use crate::location::{normalise, normalise_item};
+use crate::location::normalise_item;
 
 /// Deepest level walked below the searched folder (`MAX_DEPTH` of a scan).
 const MAX_DEPTH: usize = 128;
@@ -161,7 +161,7 @@ fn walk_with_mounts(
     cancellable: &gio::Cancellable,
     found: &mut dyn FnMut(Vec<Entry>),
 ) -> Result<LiveSearchEnd, SearchError> {
-    let folder = normalise(&search.folder)?;
+    let folder = normalise_item(&search.folder)?;
     let reader = FolderSearch {
         search,
         tree: SearchTree::of(&folder, Some(mounts)),

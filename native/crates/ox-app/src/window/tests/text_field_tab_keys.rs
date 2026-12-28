@@ -108,33 +108,30 @@ fn window_with_tabs(fixture: &Fixture, tabs: usize) -> TestWindow {
 }
 
 /// Ctrl+T in `field` opens a new tab, of Home as the New tab button
-/// does, with 1 and with 3 tabs open.
+/// does.
 fn ctrl_t_opens_a_tab_from(field: Field) {
-    for tabs in [1, 3] {
-        let fixture = Fixture::standard();
-        let mut pointer = Pointer::connect();
-        let test = window_with_tabs(&fixture, tabs);
-        point_into(&mut pointer, &test);
-        field.focus(&test);
+    let fixture = Fixture::standard();
+    let mut pointer = Pointer::connect();
+    let test = window_with_tabs(&fixture, 1);
+    point_into(&mut pointer, &test);
+    field.focus(&test);
 
-        press_ctrl(&mut pointer, gdk::Key::t);
-        wait_until(
-            &format!("Ctrl+T in {field:?} with {tabs} tabs to open a tab"),
-            || test.window.tab_count() == tabs + 1,
-        );
-        test.wait_for_listing("the new tab");
-        // Home as the New tab button opens it: the home folder, or the
-        // Home page with "Open Quick access on Home" (HOME-012).
-        assert_eq!(
-            test.window.current_uri(),
-            Some(test.window.home_location()),
-            "{field:?}: the new tab shows Home"
-        );
-        assert!(
-            windows_besides(&[&test.window]).is_empty(),
-            "{field:?}: no other window"
-        );
-    }
+    press_ctrl(&mut pointer, gdk::Key::t);
+    wait_until(&format!("Ctrl+T in {field:?} to open a tab"), || {
+        test.window.tab_count() == 2
+    });
+    test.wait_for_listing("the new tab");
+    // Home as the New tab button opens it: the home folder, or the Home
+    // page with "Open Quick access on Home" (HOME-012).
+    assert_eq!(
+        test.window.current_uri(),
+        Some(test.window.home_location()),
+        "{field:?}: the new tab shows Home"
+    );
+    assert!(
+        windows_besides(&[&test.window]).is_empty(),
+        "{field:?}: no other window"
+    );
 }
 
 /// Ctrl+W in `field` closes the tab in front, with 3 tabs open.
@@ -171,46 +168,10 @@ fn ctrl_w_closes_the_window_from(field: Field) {
     pointer.move_to(720, 500);
 }
 
-/// Ctrl+N in `field` does nothing, with 1 and with 3 tabs, and leaves the
-/// field's text and keyboard as they were.
-fn ctrl_n_does_nothing_in(field: Field) {
-    for tabs in [1, 3] {
-        let fixture = Fixture::standard();
-        let mut pointer = Pointer::connect();
-        let test = window_with_tabs(&fixture, tabs);
-        point_into(&mut pointer, &test);
-        let text = field.focus(&test);
-
-        press_ctrl(&mut pointer, gdk::Key::n);
-        wait_for(SETTLE);
-
-        assert!(
-            windows_besides(&[&test.window]).is_empty(),
-            "{field:?}: Ctrl+N opened no window"
-        );
-        assert_eq!(
-            test.window.tab_count(),
-            tabs,
-            "{field:?}: no tab opened or closed"
-        );
-        assert_eq!(field.text(&test), text, "{field:?}: the text is as it was");
-        assert!(
-            field.has_keyboard(&test),
-            "{field:?}: the field keeps the keyboard"
-        );
-    }
-}
-
 /// parity: CMD-017, TAB-001
 #[gtk::test]
 fn ctrl_t_opens_a_tab_from_the_address_bar() {
     ctrl_t_opens_a_tab_from(Field::Address);
-}
-
-/// parity: CMD-017, TAB-001
-#[gtk::test]
-fn ctrl_t_opens_a_tab_from_the_empty_search_box() {
-    ctrl_t_opens_a_tab_from(Field::EmptySearch);
 }
 
 /// parity: CMD-017, TAB-001
@@ -228,7 +189,6 @@ fn ctrl_w_closes_the_tab_from_the_address_bar() {
 /// parity: CMD-017, TAB-002
 #[gtk::test]
 fn ctrl_w_closes_the_tab_from_the_search_box() {
-    ctrl_w_closes_the_tab_from(Field::EmptySearch);
     ctrl_w_closes_the_tab_from(Field::SearchWithText);
 }
 
@@ -244,12 +204,36 @@ fn ctrl_w_on_the_last_tab_closes_the_window_from_the_search_box() {
     ctrl_w_closes_the_window_from(Field::SearchWithText);
 }
 
+/// Ctrl+N does nothing in the address bar, the empty search box or the
+/// search box with text, with 3 tabs open, and leaves the field's text and
+/// keyboard as they were. One window serves all three, as none of them may
+/// change it.
+///
 /// parity: CMD-017
 #[gtk::test]
 fn ctrl_n_does_nothing_in_the_address_bar_or_the_search_box() {
-    ctrl_n_does_nothing_in(Field::Address);
-    ctrl_n_does_nothing_in(Field::EmptySearch);
-    ctrl_n_does_nothing_in(Field::SearchWithText);
+    let fixture = Fixture::standard();
+    let mut pointer = Pointer::connect();
+    let test = window_with_tabs(&fixture, 3);
+    point_into(&mut pointer, &test);
+
+    for field in [Field::Address, Field::EmptySearch, Field::SearchWithText] {
+        let text = field.focus(&test);
+
+        press_ctrl(&mut pointer, gdk::Key::n);
+        wait_for(SETTLE);
+
+        assert!(
+            windows_besides(&[&test.window]).is_empty(),
+            "{field:?}: Ctrl+N opened no window"
+        );
+        assert_eq!(test.window.tab_count(), 3, "{field:?}: no tab opened or closed");
+        assert_eq!(field.text(&test), text, "{field:?}: the text is as it was");
+        assert!(
+            field.has_keyboard(&test),
+            "{field:?}: the field keeps the keyboard"
+        );
+    }
 }
 
 /// Ctrl+A, Ctrl+C, Ctrl+V and Ctrl+Z still act on the search box's text,

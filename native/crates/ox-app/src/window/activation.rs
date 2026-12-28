@@ -25,6 +25,7 @@ use crate::dialog::Dialog;
 use crate::folder_view::loader::Listing;
 use crate::locations::{self, Page};
 use crate::properties::PropertiesTab;
+use crate::settings_page::SettingsView;
 
 use super::desktop_link::{link_target_of_file, may_be_link, LinkTarget};
 use super::folder_preload::OpenedFolder;
@@ -625,6 +626,24 @@ impl BrowserWindow {
         self.open_address(text, AddressSource::Pasted);
     }
 
+    /// Whether `address` is what the address bar shows for `current`, the
+    /// location shown, for a place whose title leads to it. For a page of
+    /// Settings that is its whole address, "Settings/General" in any
+    /// letter case, with or without spaces around the slashes or a slash
+    /// at the end; "Settings" alone names Settings, or a folder. Any
+    /// other place is shown by its title, which is what led to it.
+    fn is_the_address_shown(&self, address: &str, current: Option<&str>) -> bool {
+        let Some(current) = current.filter(|uri| SettingsView::from_uri(uri).is_some()) else {
+            return true;
+        };
+        let names = |text: &str| -> Vec<String> {
+            let names = text.split('/').map(|name| name.trim().to_lowercase());
+            names.filter(|name| !name.is_empty()).collect()
+        };
+        let shown = self.imp().locations.borrow().display_location(current);
+        names(address) == names(&shown)
+    }
+
     /// Opens the address `text`, given as `source` says.
     fn open_address(&self, text: &str, source: AddressSource) {
         let typed = text.trim();
@@ -640,7 +659,12 @@ impl BrowserWindow {
         }
         let current = self.current_uri();
         let place = self.place_titled(address);
-        let unchanged_page = place.is_some() && place == current;
+        // Settings shows a page below it ("Settings/General"), so its
+        // name alone is not the address shown there: a folder called
+        // Settings comes first then, as from a folder and as the
+        // completions offer it.
+        let unchanged_page =
+            place.is_some() && place == current && self.is_the_address_shown(address, current.as_deref());
         // The Recycle Bin's, Recent's and Recent locations' own addresses
         // open them as the pages' do (SIDE-034).
         let is_page_uri = locations::is_home_alias(address)

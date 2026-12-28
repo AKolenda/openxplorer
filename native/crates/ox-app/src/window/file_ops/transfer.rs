@@ -32,8 +32,8 @@ use gtk::subclass::prelude::*;
 use ox_core::clipboard::{ClipboardFiles, ClipboardMode, TOO_LARGE_TO_PASTE};
 use ox_core::location::{parent_location, same_location};
 use ox_core::ops::{
-    run_answered_items, run_free_items, run_resolved_transfer, scan_name_conflicts, starting_label,
-    ConflictScan, Operation, OperationContext, OpsError, TransferOutcome, UndoRecord,
+    run_answered_items, run_free_items, scan_name_conflicts, starting_label, ConflictScan, Operation,
+    OperationContext, OpsError, TransferOutcome, UndoRecord,
 };
 use ox_core::transfer::{Cancellation, JournalRun, ResumePoint, TransferMode};
 
@@ -466,27 +466,30 @@ impl BrowserWindow {
 
     /// Runs `scan` as the job of `context`: the items without a conflict
     /// first, then, as Windows queues the conflicts to the end of the job,
-    /// the question in the job's action and the answered items. Cancel at
-    /// the question keeps what was already copied, and says nothing.
+    /// the question in the job's action and the answered items. An item
+    /// whose name was taken by the time its turn came is asked about with
+    /// them. Cancel at the question keeps what was already copied, and says
+    /// nothing.
     async fn run_and_ask(
         &self,
         scan: &ConflictScan,
         context: &OperationContext,
     ) -> Result<TransferOutcome, OpsError> {
         let progress = self.progress_reporter(&context.cancel);
-        if !scan.has_conflicts() {
-            return run_resolved_transfer(scan, &[], context, progress).await;
-        }
         let first = run_free_items(scan, context, progress).await?;
         if first.cancelled() {
-            return Ok(first.into_outcome(scan, context));
+            return Ok(first.into_outcome(context));
+        }
+        let plan = first.plan();
+        if !plan.has_conflicts() {
+            return run_answered_items(&[], first, context, |_| {}).await;
         }
         let panel = self.panel_for_operation(&context.cancel);
-        let Some(answers) = panel.ask_about_conflicts(scan).await else {
-            return Ok(first.into_outcome(scan, context));
+        let Some(answers) = panel.ask_about_conflicts(&plan).await else {
+            return Ok(first.into_outcome(context));
         };
         let progress = self.progress_reporter(&context.cancel);
-        run_answered_items(scan, &answers, first, context, progress).await
+        run_answered_items(&answers, first, context, progress).await
     }
 }
 

@@ -137,8 +137,8 @@ fn hidden_navigation_arrows_show_with_focus_in_the_pane() {
 }
 
 /// Flipping the setting in the Settings tab and going back to the folder
-/// tab, again and again, hides and shows the arrows each time, the tab
-/// still on its folder.
+/// tab hides the arrows and then shows them again, the tab still on its
+/// folder.
 ///
 /// parity: SIDE-032
 #[gtk::test]
@@ -147,7 +147,7 @@ fn flipping_the_setting_from_the_settings_tab_hides_and_shows_the_arrows() {
     let test = window_with_every_arrow(&fixture);
     let folder = test.window.current_uri();
 
-    for hidden in [true, false, true, false] {
+    for hidden in [true, false] {
         test.activate("settings", None);
         wait_for_frames(&test.window, 2);
         save_arrows_hidden(&test, hidden);

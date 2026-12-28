@@ -258,23 +258,25 @@ impl IndexScope {
     /// Safety rule "symlinks and virtual items are never followed or
     /// indexed" (`_run` in Python): they could lead outside the root.
     ///
-    /// # Errors
-    ///
-    /// [`SearchError::Location`] when an item's URI does not normalise, for
-    /// example because its name holds a control character; Python's
-    /// `put_batch` refuses the batch the same way.
-    pub(crate) fn admit(&self, batch: Vec<ListedItem>) -> Result<Vec<ListedItem>, SearchError> {
+    /// An item whose URI does not normalise, because its name holds a
+    /// control character or bytes that are not UTF-8, is left out by itself:
+    /// Python's `put_batch` refused the whole batch for it, so every other
+    /// file of the folder was missing from search too.
+    pub(crate) fn admit(&self, batch: Vec<ListedItem>) -> Vec<ListedItem> {
         let mut admitted = Vec::with_capacity(batch.len());
         for mut item in batch {
             if !item.is_indexable() {
                 continue;
             }
-            item.uri = normalise(&item.uri)?;
+            let Ok(uri) = normalise(&item.uri) else {
+                continue;
+            };
+            item.uri = uri;
             if self.admits_kind(&item.uri, item.is_dir) {
                 admitted.push(item);
             }
         }
-        Ok(admitted)
+        admitted
     }
 
     /// Whether a folder between the root and `uri` is snapshot history or
@@ -439,6 +441,33 @@ mod tests {
         }
         let root = file_uri(base.path());
         (base, root)
+    }
+
+    /// One item whose name is not UTF-8 or holds a line break is left out
+    /// by itself: the files listed with it still get into the index.
+    ///
+    /// parity: SRCH-031
+    #[test]
+    fn an_item_with_an_unreadable_name_leaves_out_only_itself() {
+        let root = "file:///home/test/Letters";
+        let names = [
+            "letter one.txt",
+            "bad-%E9.txt",
+            "two%0Alines.txt",
+            "letter two.txt",
+        ];
+        let batch = names.map(|name| crate::search::fixtures::listed_file(root, name));
+
+        let admitted = scope(root, &[]).admit(batch.to_vec());
+
+        let uris: Vec<&str> = admitted.iter().map(|item| item.uri.as_str()).collect();
+        assert_eq!(
+            uris,
+            [
+                "file:///home/test/Letters/letter%20one.txt",
+                "file:///home/test/Letters/letter%20two.txt"
+            ]
+        );
     }
 
     /// A dependency folder beside or holding the project file that made it

@@ -30,7 +30,7 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::archive::{suggested_folder_name, ArchiveError, ExtractionSummary, ZipExtractor};
 use ox_core::format;
-use ox_core::location::normalise_location;
+use ox_core::location::{field_text, normalise, normalise_shown};
 use ox_core::transfer::Cancellation;
 
 use super::ArchiveTarget;
@@ -103,7 +103,14 @@ pub(crate) fn extract_dialog(
     );
     let body = frame.body();
     let suggested = suggested_folder_name(&archive.name).unwrap_or_default();
-    let target = target_field(&body, &suggested_target(&setup.shown_destination, &suggested));
+    let folder = &setup.default_destination;
+    let suggested = if normalise(folder).is_ok() {
+        suggested_target(&setup.shown_destination, &suggested)
+    } else {
+        // Shown as an address, whose names are escaped.
+        field_text(&gio::File::for_uri(folder).child(&suggested).uri())
+    };
+    let target = target_field(&body, &suggested);
     let show = check_row(
         &ox_core::i18n::gettext("Show extracted files when complete"),
         true,
@@ -241,7 +248,7 @@ fn pick_folder_into(button: &gtk::Button, entry: &gtk::Entry) {
         .build();
     let typed = entry.text();
     let home = glib::home_dir();
-    let start = normalise_location(&typed, None, Path::new(&home))
+    let start = normalise_shown(&typed, None, Path::new(&home))
         .ok()
         // Only a local folder is checked here, on the main thread; a share
         // could take long to answer.
@@ -263,11 +270,7 @@ fn pick_folder_into(button: &gtk::Button, entry: &gtk::Entry) {
             entry,
             move |chosen| {
                 if let Ok(folder) = chosen {
-                    let text = folder.path().map_or_else(
-                        || folder.uri().to_string(),
-                        |path| path.to_string_lossy().into_owned(),
-                    );
-                    entry.set_text(&text);
+                    entry.set_text(&field_text(&folder.uri()));
                 }
             }
         ),
@@ -376,7 +379,7 @@ impl ExtractForm {
             return Err(ox_core::i18n::gettext_static(NO_FOLDER).to_owned());
         }
         let home = glib::home_dir();
-        let target = normalise_location(typed.trim(), Some(&self.default_destination), Path::new(&home))
+        let target = normalise_shown(typed.trim(), Some(&self.default_destination), Path::new(&home))
             .map_err(|error| error.to_string())?;
         if !(self.is_writable)(&target) {
             return Err(ox_core::i18n::gettext_static(NOT_WRITABLE).to_owned());

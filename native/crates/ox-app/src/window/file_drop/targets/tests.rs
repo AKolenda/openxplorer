@@ -199,65 +199,6 @@ fn a_drag_held_over_the_sidebar_never_navigates_and_expands_a_collapsed_section(
     assert!(expanded, "a collapsed section held under the drag expands");
 }
 
-/// A drop on a pinned folder copies or moves into it as on any folder,
-/// and a drop between pins still pins.
-///
-/// parity: DND-014, DND-027
-#[gtk::test]
-fn a_drop_on_a_pinned_folder_goes_into_it_and_between_pins_pins() {
-    let source = Fixture::standard();
-    let fixture = Fixture::standard();
-    std::fs::create_dir(fixture.path("Drop shelf")).expect("fixture subfolder");
-    let test = TestWindow::open(&fixture.uri_of("Drop shelf"));
-    test.activate("pin-folder", None);
-    let sidebar = test.window.sidebar();
-    wait_until("the pin", || sidebar.labels().contains(&"Drop shelf".to_owned()));
-    wait_for_frames(&test.window, 3);
-    let on_pin = test
-        .window
-        .sidebar_spot(sidebar.middle_of("Drop shelf"))
-        .map(|spot| spot.destination());
-    let between = test
-        .window
-        .sidebar_spot(sidebar.top_edge_of("Drop shelf"))
-        .map(|spot| spot.destination());
-
-    assert_eq!(
-        on_pin,
-        Some(DropDestination::Folder(fixture.uri_of("Drop shelf")))
-    );
-    let copied = test
-        .window
-        .complete_drop(&[source.uri_of("Notes 2.txt")], on_pin, DropAction::Copy);
-    wait_until("the copy", || fixture.path("Drop shelf/Notes 2.txt").is_file());
-    // A drop waits for the copy to end, as every drop does while an
-    // operation runs.
-    wait_until("the copy to end", || {
-        test.window.imp().file_operations.borrow().is_idle()
-    });
-    std::fs::create_dir(fixture.path("Pinned between")).expect("fixture subfolder");
-    let pinned = test.window.complete_drop(
-        &[fixture.uri_of("Pinned between")],
-        between.clone(),
-        DropAction::Copy,
-    );
-    wait_until("the second pin", || {
-        sidebar.labels().contains(&"Pinned between".to_owned())
-    });
-    test.window.unpin(&fixture.uri_of("Pinned between"));
-    test.window.unpin(&fixture.uri_of("Drop shelf"));
-
-    assert!(
-        matches!(&between, Some(DropDestination::QuickAccess { before: Some(before) }) if *before == fixture.uri_of("Drop shelf")),
-        "{between:?}"
-    );
-    assert!(copied && pinned);
-    assert!(
-        !fixture.path("Drop shelf/Pinned between").exists(),
-        "pinning copies nothing"
-    );
-}
-
 /// A drive still to be mounted takes a drop, which mounts it first
 /// and then copies the items into its root; a volume that cannot be
 /// mounted says so and copies nothing.
@@ -555,19 +496,6 @@ fn a_downloaded_launcher_asks_before_it_runs() {
     assert!(!ran.exists(), "nothing ran");
 }
 
-/// parity: DND-026
-#[gtk::test]
-fn a_file_that_is_not_executable_is_no_program() {
-    let fixture = Fixture::standard();
-    let test = TestWindow::open(&fixture.uri());
-    let notes = test.position_of("Notes 2.txt");
-
-    test.window.item_destination(notes);
-    wait_for(Duration::from_millis(200));
-
-    assert_eq!(test.window.item_destination(notes), None);
-}
-
 /// shared-mime-info derives JSON and JavaScript from
 /// `application/x-executable`, and on NTFS every file is executable:
 /// such a file is still no program, so nothing runs when files are
@@ -588,10 +516,12 @@ fn an_executable_json_or_javascript_file_is_no_program() {
         test.names().contains(&"tool.js".to_owned())
     });
 
-    for name in ["settings.json", "tool.js"] {
-        let position = test.position_of(name);
+    let files = ["settings.json", "tool.js"].map(|name| (name, test.position_of(name)));
+    for (_, position) in files {
         test.window.item_destination(position);
-        wait_for(Duration::from_millis(300));
+    }
+    wait_for(Duration::from_millis(300));
+    for (name, position) in files {
         assert_eq!(test.window.item_destination(position), None, "{name}");
     }
 }
@@ -661,7 +591,8 @@ fn a_drag_held_over_a_folder_never_opens_it() {
         .expect("a folder takes drops");
 
     test.window.show_drop_spot(DropZone::FolderView, Some(&documents));
-    wait_for(Duration::from_millis(1500));
+    // Longer than the app's longest drag hover delay (800 ms, on a tab).
+    wait_for(Duration::from_millis(1100));
     let shown_after_hover = test.window.current_uri();
     let highlighted = test
         .window

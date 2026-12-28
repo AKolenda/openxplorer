@@ -30,7 +30,9 @@
 //! [`PreviewPolicy`] says which items of a folder get previews, from the
 //! Settings the user chose (VIEW-058). Files on a server or a device are
 //! made on slots of their own ([`making`]), so a share that stops
-//! answering never holds up the thumbnails of this computer's files.
+//! answering never holds up the thumbnails of this computer's files. A
+//! picture inside an archive opened like a folder is unpacked into memory
+//! and kept there alone ([`archived_picture`]).
 
 pub(crate) mod folder_preview;
 mod memory;
@@ -42,6 +44,7 @@ mod thumbnailers;
 pub(crate) mod trace;
 mod writer;
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -52,7 +55,9 @@ use std::time::{Duration, Instant};
 use gtk::gdk_pixbuf::{Pixbuf, PixbufFormat};
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
+use ox_core::archive::reads_members_directly;
 use ox_core::entry::{cached_thumbnail_for, CachedThumbnail, Entry, ThumbnailFlavor, THUMBNAIL_ATTRIBUTES};
+use ox_core::location::ArchiveLocation;
 use ox_core::settings::{ViewOptions, PREVIEW_SIZE_LIMIT};
 use ox_core::thumbnail_cache::{self, Version};
 
@@ -63,7 +68,8 @@ pub(crate) use thumbnailers::documents;
 pub(crate) use thumbnailers::fuzz_thumbnailer;
 pub(crate) use thumbnailers::{decoder_sandbox, pdf_pages};
 
-use crate::picture_guard::{self, Limits};
+use crate::archive_view::decode_archive_picture;
+use crate::picture_guard::{self, Limits, Refusal};
 use memory::Memory;
 use reader::Cached;
 use thumbnailers::Catalogue;
@@ -195,10 +201,16 @@ fn is_remote_item(entry: &Entry) -> bool {
         .chain(entry.meta.recent_target.as_deref())
         .any(|uri| {
             matches!(
-                location_kind(uri),
+                location_kind(&stored_at(uri)),
                 LocationKind::Smb | LocationKind::Remote | LocationKind::Cloud | LocationKind::Device
             )
         })
+}
+
+/// The location whose file system holds the item at `uri`: the archive's
+/// for an item inside one, else its own.
+fn stored_at(uri: &str) -> Cow<'_, str> {
+    ArchiveLocation::from_uri(uri).map_or(Cow::Borrowed(uri), |inside| Cow::Owned(inside.archive_uri))
 }
 
 /// The file `entry` stands for, when it is another: a Recently used
@@ -954,7 +966,7 @@ async fn ask_file_systems(folders: Vec<PathBuf>) -> bool {
 fn local_folders(uri: &str, target: Option<&str>) -> Vec<PathBuf> {
     std::iter::once(uri)
         .chain(target)
-        .filter_map(|uri| gio::File::for_uri(uri).path())
+        .filter_map(|uri| gio::File::for_uri(&stored_at(uri)).path())
         .map(|path| path.parent().map_or_else(|| path.clone(), Path::to_path_buf))
         .collect()
 }
@@ -986,6 +998,9 @@ fn known_local(request: &PreviewRequest) -> bool {
 /// The thumbnail of `request`'s item: read from the shared cache, else
 /// made and written there.
 async fn look_up_or_make(request: &PreviewRequest) -> Option<gdk::Texture> {
+    if let Some(inside) = ArchiveLocation::from_uri(&request.uri) {
+        return archived_picture(request, inside).await;
+    }
     let cache_dir = glib::user_cache_dir();
     // The cache's own pictures keep their icons: a thumbnail of a
     // thumbnail would grow the cache from itself, so nothing is read, made
@@ -1042,6 +1057,43 @@ async fn look_up_or_make(request: &PreviewRequest) -> Option<gdk::Texture> {
             if missing == Missing::Broken {
                 record_failure(cache_dir, version);
             }
+            None
+        }
+    }
+}
+
+/// The thumbnail of the picture at `inside`, in an archive: unpacked into
+/// memory and decoded there, never written to the shared cache, whose other
+/// programs know no such file. Only an archive that gives one member without
+/// unpacking those before it has thumbnails
+/// ([`reads_members_directly`]); every other file in one keeps its icon.
+async fn archived_picture(request: &PreviewRequest, inside: ArchiveLocation) -> Option<gdk::Texture> {
+    let archive_name = inside.archive_uri.rsplit('/').next().unwrap_or_default();
+    if !request.content_type.starts_with("image/") || !reads_members_directly(archive_name) {
+        return None;
+    }
+    let failed_key = (request.uri.clone(), request.modified);
+    if FAILED.with_borrow(|failed| failed.contains(&failed_key)) {
+        return None;
+    }
+    let (local_only, fit) = (request.local_only, (request.pixels, request.pixels));
+    let decoded = making(request)
+        .blocking_in_turn(&|| request.on_screen.get(), move |cancel| {
+            let decode = || decode_archive_picture(&inside, local_only, fit, cancel);
+            // Tried once more in another decoder, as [`by_decoding`] does.
+            let decoded = decode().or_else(|refusal| match refusal {
+                Refusal::Damaged => decode(),
+                refusal => Err(refusal),
+            });
+            decoded.map(|decoded| gdk::Texture::for_pixbuf(&decoded.pixbuf))
+        })
+        .await?;
+    match decoded {
+        Ok(texture) => Some(texture),
+        // Asked again when it is shown again.
+        Err(Refusal::Cancelled | Refusal::TimedOut) => None,
+        Err(_) => {
+            FAILED.with_borrow_mut(|failed| failed.insert(failed_key));
             None
         }
     }
