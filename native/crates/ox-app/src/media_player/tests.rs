@@ -50,6 +50,83 @@ fn ready_player(folder: &std::path::Path, source: Option<&str>) -> super::Player
     stream
 }
 
+/// How often the threads of process `pid` have gone to sleep so far: once
+/// for every time each was woken.
+fn sleeps(pid: &str) -> u64 {
+    std::fs::read_dir(format!("/proc/{pid}/task"))
+        .expect("the player's threads")
+        .flatten()
+        .filter_map(|thread| std::fs::read_to_string(thread.path().join("status")).ok())
+        .filter_map(|status| {
+            status
+                .lines()
+                .find_map(|line| line.strip_prefix("voluntary_ctxt_switches:"))
+                .and_then(|count| count.trim().parse::<u64>().ok())
+        })
+        .sum()
+}
+
+/// Runs the main loop until `done`.
+fn run_until(what: &str, done: impl Fn() -> bool) {
+    let context = glib::MainContext::default();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !done() {
+        assert!(std::time::Instant::now() < deadline, "{what} in time");
+        context.iteration(false);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+/// Waits until the player `pid` sleeps through a whole second: one that
+/// looks at its commands or its bus by the clock never does.
+fn wait_until_asleep(pid: &str, when: &str) {
+    let asleep = (0..10).any(|_| {
+        let before = sleeps(pid);
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        // A thread may end or be started in between; a player that looks
+        // every 40 ms wakes 25 times.
+        sleeps(pid).abs_diff(before) <= 5
+    });
+    assert!(asleep, "the player sleeps {when}");
+}
+
+/// A player with nothing to play sleeps until it is told something,
+/// before its first Play, once paused and once at its end, and still
+/// answers each command.
+#[gtk::test]
+fn a_player_that_does_not_play_sleeps_until_it_is_told_something() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let stream = ready_player(folder.path(), None);
+    let pid = stream
+        .process()
+        .and_then(|process| process.identifier())
+        .expect("the player's process");
+    wait_until_asleep(&pid, "before it first plays");
+
+    stream.play();
+    run_until("the recording plays", || stream.timestamp() > 0);
+    stream.pause();
+    wait_until_asleep(&pid, "while it is paused");
+
+    let near_end = stream.duration() - 300_000;
+    stream.seek(near_end);
+    run_until("the recording seeks while paused", || !stream.is_seeking());
+    assert!(stream.error().is_none(), "the seek works: {:?}", stream.error());
+    stream.play();
+    run_until("the recording ends", || stream.is_ended());
+    wait_until_asleep(&pid, "once it has ended");
+
+    let process = stream.process().expect("the player still runs");
+    drop(stream.stop());
+    glib::MainContext::default()
+        .block_on(glib::future_with_timeout(
+            std::time::Duration::from_secs(20),
+            process.wait_future(),
+        ))
+        .expect("the sleeping player quits when told to")
+        .expect("its exit is seen");
+}
+
 /// A player that does not quit when asked, as a hung decoder, is killed,
 /// and is gone before a release of its file returns: nothing that comes
 /// after the release meets it still holding the file.

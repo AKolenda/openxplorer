@@ -24,7 +24,8 @@ use super::Kind;
 /// frame pools and `GStreamer`'s threads with room to spare, and a stop for
 /// a file that asks for more.
 const MEMORY_BYTES: u64 = 2 << 30;
-/// How often the player looks at its commands, its bus and its position.
+/// How often the player looks at its position while it plays, and at its
+/// length until it knows it. Otherwise it sleeps until an [`Input`].
 const TICK: Duration = Duration::from_millis(40);
 /// How many ticks after its preroll a recording whose length is unknown
 /// waits before it is ready all the same.
@@ -32,6 +33,13 @@ const READY_TICKS: u32 = 25;
 
 /// The events the player writes, shared by its threads.
 type Events = Arc<Mutex<File>>;
+
+/// What wakes the player.
+enum Input {
+    Command(Command),
+    /// An end, an error or a finished preroll or seek, from the bus.
+    Message(gst::Message),
+}
 
 /// Plays the recording at `uri` until told to quit; the exit status.
 pub(super) fn run(kind: Kind, max_width: u32, max_height: u32, uri: &str) -> glib::ExitCode {
@@ -68,8 +76,7 @@ pub(super) fn run(kind: Kind, max_width: u32, max_height: u32, uri: &str) -> gli
         let mailbox = Arc::clone(&mailbox);
         thread::spawn(move || write_frames(&events, &mailbox))
     };
-    let commands = read_commands();
-    let status = play(&playbin, kind, &commands, &events);
+    let status = play(&playbin, kind, &events);
     // Stopped as the pane stops a stream: paused, then to NULL, then let go.
     let _ = playbin.set_state(gst::State::Paused);
     let _ = playbin.set_state(gst::State::Null);
@@ -150,15 +157,13 @@ fn audio_sink() -> Option<gst::Element> {
 }
 
 /// Runs the player until the app says quit or goes away; the exit status.
-fn play(
-    playbin: &gst::Element,
-    kind: Kind,
-    commands: &mpsc::Receiver<Command>,
-    events: &Events,
-) -> glib::ExitCode {
+fn play(playbin: &gst::Element, kind: Kind, events: &Events) -> glib::ExitCode {
     let Some(bus) = playbin.bus() else {
         return glib::ExitCode::FAILURE;
     };
+    let (sender, inputs) = mpsc::channel();
+    forward_messages(&bus, sender.clone());
+    read_commands(sender);
     if playbin.set_state(gst::State::Paused).is_err() {
         send(
             events,
@@ -172,8 +177,14 @@ fn play(
     let mut seeking = false;
     let mut position = -1;
     loop {
-        match commands.recv_timeout(TICK) {
-            Ok(Command::Play) => {
+        let looks = if prepared { playing } else { prerolled.is_some() };
+        let input = if looks {
+            inputs.recv_timeout(TICK)
+        } else {
+            inputs.recv().map_err(Into::into)
+        };
+        match input {
+            Ok(Input::Command(Command::Play)) => {
                 #[cfg(test)]
                 if std::env::var_os(super::TEST_ABORT_VARIABLE).is_some() {
                     // As GStreamer's g_assert does.
@@ -181,11 +192,11 @@ fn play(
                 }
                 playing = playbin.set_state(gst::State::Playing).is_ok();
             }
-            Ok(Command::Pause) => {
+            Ok(Input::Command(Command::Pause)) => {
                 playing = false;
                 let _ = playbin.set_state(gst::State::Paused);
             }
-            Ok(Command::Seek(micros)) => {
+            Ok(Input::Command(Command::Seek(micros))) => {
                 let target = gst::ClockTime::from_useconds(micros.unsigned_abs());
                 seeking = playbin
                     .seek_simple(gst::SeekFlags::FLUSH | gst::SeekFlags::KEY_UNIT, target)
@@ -194,11 +205,11 @@ fn play(
                     return glib::ExitCode::SUCCESS;
                 }
             }
-            Ok(Command::Volume { volume, muted }) => {
+            Ok(Input::Command(Command::Volume { volume, muted })) => {
                 playbin.set_property("volume", volume);
                 playbin.set_property("mute", muted);
             }
-            Ok(Command::Quit) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+            Ok(Input::Command(Command::Quit)) | Err(mpsc::RecvTimeoutError::Disconnected) => {
                 #[cfg(test)]
                 if std::env::var_os(super::TEST_STUBBORN_VARIABLE).is_some() {
                     loop {
@@ -207,25 +218,25 @@ fn play(
                 }
                 return glib::ExitCode::SUCCESS;
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-        }
-        while let Some(message) = bus.pop() {
-            let event = match message.view() {
-                gst::MessageView::Eos(_) => {
-                    playing = false;
-                    Some(Event::Ended)
+            Ok(Input::Message(message)) => {
+                let event = match message.view() {
+                    gst::MessageView::Eos(_) => {
+                        playing = false;
+                        Some(Event::Ended)
+                    }
+                    gst::MessageView::Error(error) => Some(Event::Failed(error.error().to_string())),
+                    gst::MessageView::AsyncDone(_) if message.src() == Some(playbin.upcast_ref()) => {
+                        prerolled.get_or_insert(0);
+                        std::mem::take(&mut seeking).then_some(Event::Seeked)
+                    }
+                    _ => None,
+                };
+                let failed = matches!(event, Some(Event::Failed(_)));
+                if event.is_some_and(|event| !send(events, &event)) || failed {
+                    return glib::ExitCode::SUCCESS;
                 }
-                gst::MessageView::Error(error) => Some(Event::Failed(error.error().to_string())),
-                gst::MessageView::AsyncDone(_) if message.src() == Some(playbin.upcast_ref()) => {
-                    prerolled.get_or_insert(0);
-                    std::mem::take(&mut seeking).then_some(Event::Seeked)
-                }
-                _ => None,
-            };
-            let failed = matches!(event, Some(Event::Failed(_)));
-            if event.is_some_and(|event| !send(events, &event)) || failed {
-                return glib::ExitCode::SUCCESS;
             }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
         // Ready once the length is known, or a second after the preroll
         // without one: a stream, or a file whose end is never found.
@@ -242,20 +253,19 @@ fn play(
                 }
             }
         }
-        if playing && prepared {
-            let now = playbin
-                .query_position::<gst::ClockTime>()
-                .map_or(position, |time| {
-                    i64::try_from(time.useconds()).unwrap_or(i64::MAX)
-                });
-            if now != position {
-                position = now;
-                if !send(events, &Event::Position(now)) {
-                    return glib::ExitCode::SUCCESS;
-                }
-            }
+        if playing && prepared && !send_position(playbin, events, &mut position) {
+            return glib::ExitCode::SUCCESS;
         }
     }
+}
+
+/// Tells the app where playback is when that is no longer `last`; false
+/// once the app is gone.
+fn send_position(playbin: &gst::Element, events: &Events, last: &mut i64) -> bool {
+    let now = playbin
+        .query_position::<gst::ClockTime>()
+        .map_or(*last, |time| i64::try_from(time.useconds()).unwrap_or(i64::MAX));
+    now == std::mem::replace(last, now) || send(events, &Event::Position(now))
 }
 
 /// What the app needs to know once the recording is ready.
@@ -281,28 +291,43 @@ fn write_line(events: &Events, line: &str) -> bool {
     events.write_all(line.as_bytes()).is_ok()
 }
 
-/// The app's commands, read on a thread of their own; the channel closes
-/// with the app's end of the input.
-fn read_commands() -> mpsc::Receiver<Command> {
-    let (sender, receiver) = mpsc::channel();
+/// Hands `inputs` the messages the player acts on as `GStreamer`'s threads
+/// post them, and drops the rest, so none wait on the bus.
+fn forward_messages(bus: &gst::Bus, inputs: mpsc::Sender<Input>) {
+    bus.set_sync_handler(move |_, message| {
+        if matches!(
+            message.view(),
+            gst::MessageView::Eos(_) | gst::MessageView::Error(_) | gst::MessageView::AsyncDone(_)
+        ) {
+            let _ = inputs.send(Input::Message(message.clone()));
+        }
+        gst::BusSyncReply::Drop
+    });
+}
+
+/// Hands `inputs` the app's commands, read on a thread of their own, and
+/// [`Command::Quit`] when the app closes its end of the input.
+fn read_commands(inputs: mpsc::Sender<Input>) {
     thread::spawn(move || {
         let mut input = BufReader::new(std::io::stdin().lock());
         loop {
             let mut line = String::new();
             match (&mut input).take(MAX_LINE).read_line(&mut line) {
-                Ok(0) | Err(_) => return,
+                Ok(0) | Err(_) => {
+                    let _ = inputs.send(Input::Command(Command::Quit));
+                    return;
+                }
                 Ok(_) => {
                     let Some(command) = Command::parse(&line) else {
                         continue;
                     };
-                    if sender.send(command).is_err() || command == Command::Quit {
+                    if inputs.send(Input::Command(command)).is_err() || command == Command::Quit {
                         return;
                     }
                 }
             }
         }
     });
-    receiver
 }
 
 /// A decoded frame: RGBA rows of `stride` bytes.
