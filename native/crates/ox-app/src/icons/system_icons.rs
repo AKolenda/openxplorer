@@ -86,8 +86,9 @@ const fn file_type_name(file_type: FileType) -> &'static str {
         FileType::Audio => "audio-x-generic",
         FileType::Code | FileType::Script => "text-x-script",
         FileType::Pdf => "application-pdf",
-        FileType::Archive => "package-x-generic",
+        FileType::Archive | FileType::Package => "package-x-generic",
         FileType::Executable => "application-x-executable",
+        FileType::Disc => "media-optical",
         FileType::Shortcut => "emblem-symbolic-link",
     }
 }
@@ -203,6 +204,8 @@ mod tests {
         assert_eq!(art_name(Art::SystemDrive), "drive-harddisk");
         assert_eq!(art_name(Art::File(FileType::Pdf)), "application-pdf");
         assert_eq!(art_name(Art::File(FileType::Archive)), "package-x-generic");
+        assert_eq!(art_name(Art::File(FileType::Package)), "package-x-generic");
+        assert_eq!(art_name(Art::File(FileType::Disc)), "media-optical");
         assert_eq!(art_name(Art::Glyph(Icon::Settings)), "preferences-system");
         assert_eq!(art_name(Art::TintedGlyph(Icon::Home, Tint::Home)), "user-home");
         assert_eq!(art_name(Art::RemovableDrive(Medium::Disk)), "drive-removable-media-usb");

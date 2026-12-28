@@ -150,7 +150,12 @@ const fn file_role(file_type: FileType) -> IconRole {
         FileType::Script => IconRole::Script,
         FileType::Shortcut => IconRole::Shortcut,
         FileType::Archive => IconRole::ZipFolder,
-        FileType::Document | FileType::Pdf | FileType::Spreadsheet | FileType::Code => IconRole::GenericFile,
+        FileType::Document
+        | FileType::Pdf
+        | FileType::Spreadsheet
+        | FileType::Code
+        | FileType::Package
+        | FileType::Disc => IconRole::GenericFile,
     }
 }
 
