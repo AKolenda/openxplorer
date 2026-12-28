@@ -81,6 +81,7 @@ mod error;
 mod gone_drive;
 mod guard;
 mod item_failure;
+mod item_mark;
 mod journal;
 mod labels;
 pub(crate) use labels::item_label;
@@ -114,6 +115,8 @@ pub(crate) use guard::{
     check_write_tree, check_write_tree_reading, nesting_error, SourceChange, Unreadable, WritePreflight,
 };
 pub use item_failure::{FailedItem, FailureAnswer, FailureCause, FailureQuestion};
+pub(crate) use item_mark::keeps_inodes;
+pub use item_mark::{FileNumber, ItemMark};
 pub use journal::{
     JournalFolder, JournalRun, ResumePoint, TransferJournal, UnfinishedTransfer, CHECKPOINT_BYTES,
     MAX_ENTRIES, RESUMABLE_SIZE, SAVE_INTERVAL, TAIL_BLOCK,
@@ -135,7 +138,7 @@ pub(crate) use staging::{already_removed, clean_staging, STAGING_LEVELS};
 pub use stream_copy::{ReadStream, WriteStream, CHUNK_SIZE};
 pub(crate) use types::progress_fraction;
 pub use types::{
-    ByteProgress, ConflictPolicy, ItemCount, Landed, Operation, Progress, ProgressScope, TransferMode,
-    TransferResult,
+    ByteProgress, ConflictPolicy, ItemCount, Landed, NameTaken, Operation, Progress, ProgressScope,
+    TransferMode, TransferResult,
 };
 pub use unstorable::{UnstorableAnswer, UnstorableItem, UnstorableQuestion, UnstorableReason};

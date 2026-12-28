@@ -57,7 +57,7 @@ use super::recycle_bin::{
     forget_removed_items, move_out, path_name, recreate_original_folder, restore_item, top_level_item,
 };
 use super::resolved_transfer::{
-    check_answers, failed, replace_through_recycle_bin, Resolution, MAX_KEPT_NUMBER,
+    check_answers, failed, replace_through_recycle_bin, Replaced, Resolution, MAX_KEPT_NUMBER,
 };
 use super::results::{merge_results, AskedItem, ItemQuestions};
 use super::run_transfer::{unix_seconds_now, TransferOutcome};
@@ -139,6 +139,7 @@ pub fn restore_questions(scan: &ConflictScan) -> Vec<(ConflictScan, Vec<usize>)>
                 items: Vec::new(),
                 conflicts: Vec::new(),
                 merged_folders: Vec::new(),
+                renamed_folders: Vec::new(),
             };
             questions.push((question, Vec::new()));
             questions.len() - 1
@@ -148,6 +149,7 @@ pub fn restore_questions(scan: &ConflictScan) -> Vec<(ConflictScan, Vec<usize>)>
         question.items.push(PlannedItem {
             uri: item.uri.clone(),
             destination_folder: item.destination_folder.clone(),
+            name: None,
             kind: PlannedKind::Conflict(question.conflicts.len()),
         });
         question.conflicts.push(scan.conflicts[index].clone());
@@ -170,6 +172,7 @@ fn scan_blocking(
         items: Vec::new(),
         conflicts: Vec::new(),
         merged_folders: Vec::new(),
+        renamed_folders: Vec::new(),
     };
     let mut earlier: Vec<(PathBuf, String)> = Vec::new();
     for uri in uris {
@@ -193,6 +196,7 @@ fn scan_blocking(
         scan.items.push(PlannedItem {
             uri: uri.clone(),
             destination_folder,
+            name: None,
             kind,
         });
     }
@@ -718,16 +722,19 @@ fn replace(
         }
     };
     let arrived = |part: &TransferOutcome| part.result.done.contains(&item.uri);
-    match replace_through_recycle_bin(&existing, &path, context, place, arrived) {
+    match replace_through_recycle_bin(&existing, &path, None, context, place, arrived) {
         Ok((part, replaced)) => {
-            if replaced {
+            // Also when neither is there now: the earlier item is in the
+            // Recycle Bin again, and Undo must not take what is there for it.
+            if replaced != Replaced::Not {
                 match restored_there {
                     // Back in the Recycle Bin, it is no longer restored.
                     Some(at) => {
                         let (earlier, _) = so_far.placed.remove(at);
                         so_far.outcome.result.done.retain(|done| *done != earlier);
                     }
-                    None => so_far.replaced.push(path),
+                    None if replaced == Replaced::ByIncoming => so_far.replaced.push(path),
+                    None => {}
                 }
             }
             if arrived(&part) {

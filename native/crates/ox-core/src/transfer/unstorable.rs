@@ -130,7 +130,8 @@ impl Unstorable {
         std::mem::take(&mut self.skipped)
     }
 
-    /// The name `item` gets in the destination, or [`Fix::Skip`]. `kind` is
+    /// The name `item`, which is to be called `name`, gets in the
+    /// destination, or [`Fix::Skip`]. `kind` is
     /// the item's kind when known; a link's kind is queried when the
     /// destination cannot store links.
     ///
@@ -141,10 +142,10 @@ impl Unstorable {
     pub(crate) fn fix(
         &mut self,
         item: &dyn Node,
+        name: OsString,
         kind: Option<NodeKind>,
         cancel: &Cancellation,
     ) -> Result<Fix, TransferError> {
-        let name = item.name();
         if self.same_filesystem {
             return Ok(Fix::Name(name));
         }

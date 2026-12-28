@@ -17,6 +17,7 @@
 //! folder a file's, is a conflict, never a merge.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -91,8 +92,23 @@ pub struct PlannedItem {
     pub uri: String,
     /// The folder it goes into: the destination, or a merged folder in it.
     pub destination_folder: String,
+    /// The name it goes in under when that is not its own: the one made
+    /// storable on the destination's drive (XFER-028).
+    pub name: Option<OsString>,
     /// How it goes in.
     pub kind: PlannedKind,
+}
+
+/// An item and the folder it goes into, which tell planned items apart: a
+/// folder and a file in it may both be chosen, and the file then goes both
+/// into the folder's copy and beside it.
+pub(super) type PlannedPlace = (String, String);
+
+impl PlannedItem {
+    /// Which planned item this is.
+    pub(super) fn place(&self) -> PlannedPlace {
+        (self.uri.clone(), self.destination_folder.clone())
+    }
 }
 
 /// The plan of a copy or move and its conflicts.
@@ -112,12 +128,93 @@ pub struct ConflictScan {
     /// The incoming folders merged into a folder of their name, the
     /// deepest first. A move removes each once it is empty.
     pub merged_folders: Vec<String>,
+    /// The incoming folders of `merged_folders` that merged into a folder
+    /// of another name than their own ([`PlannedItem::name`]), each with
+    /// that folder.
+    pub renamed_folders: Vec<(String, String)>,
 }
 
 impl ConflictScan {
     /// The conflicts the user is asked about.
     pub fn has_conflicts(&self) -> bool {
         !self.conflicts.is_empty()
+    }
+
+    /// This plan once the names of the planned items `taken`, each the one
+    /// the destination gives the item, turned out to be taken, though the check found them free: each is checked again
+    /// and planned as [`scan_name_conflicts`] plans it, so a folder merges
+    /// and a file is asked about after the conflicts known before. With
+    /// `ask`, each of them is asked about whatever it is, for names that
+    /// keep changing hands.
+    ///
+    /// # Errors
+    ///
+    /// As [`scan_name_conflicts`].
+    pub(super) fn with_names_taken(
+        &self,
+        taken: &HashMap<PlannedPlace, OsString>,
+        ask: bool,
+        cancel: &Cancellation,
+    ) -> Result<Self, OpsError> {
+        let mut next = Self {
+            items: Vec::with_capacity(self.items.len()),
+            ..self.clone()
+        };
+        for item in &self.items {
+            let name = taken
+                .get(&item.place())
+                .filter(|_| item.kind == PlannedKind::Free);
+            let Some(name) = name else {
+                next.items.push(item.clone());
+                continue;
+            };
+            let items_before = next.items.len();
+            let merged_before = next.merged_folders.len();
+            let source = GioNode::new(&item.uri);
+            let folder = GioNode::new(&item.destination_folder);
+            let mut scanner = Scanner {
+                scan: &mut next,
+                cancel,
+                name: Some(name.clone()),
+            };
+            if ask {
+                let existing = folder.item(name);
+                scanner.conflict(
+                    item.uri.clone(),
+                    item.destination_folder.clone(),
+                    canonical_uri(&existing),
+                    facts(&source, cancel).unwrap_or_default(),
+                    facts(&existing, cancel).unwrap_or_default(),
+                );
+            } else {
+                scanner.place(
+                    &source,
+                    item.uri.clone(),
+                    &folder,
+                    item.destination_folder.clone(),
+                    &FreeNames::default(),
+                    0,
+                )?;
+                // A folder that merges now may be inside one that merged
+                // before, never around it: it was planned whole.
+                let merged_now = next.merged_folders.split_off(merged_before);
+                next.merged_folders.splice(0..0, merged_now);
+            }
+            if *name == source.name() {
+                continue;
+            }
+            // Not its own name: said to whatever goes on with it.
+            if next.merged_folders.contains(&item.uri) {
+                let folder = canonical_uri(&folder.item(name));
+                next.renamed_folders.push((item.uri.clone(), folder));
+            }
+            for planned in &mut next.items[items_before..] {
+                if planned.place() == item.place() {
+                    planned.name = Some(name.clone());
+                }
+            }
+        }
+        Ok(next)
     }
 }
 
@@ -257,6 +354,7 @@ fn scan_blocking(
         items: Vec::new(),
         conflicts: Vec::new(),
         merged_folders: Vec::new(),
+        renamed_folders: Vec::new(),
     };
     for (index, uri) in items.into_iter().enumerate() {
         let is_own = |parent: &str| {
@@ -275,6 +373,7 @@ fn scan_blocking(
                 scan.items.push(PlannedItem {
                     uri,
                     destination_folder: destination.clone(),
+                    name: None,
                     kind: PlannedKind::OwnFolderCopy,
                 });
             }
@@ -284,6 +383,7 @@ fn scan_blocking(
         Scanner {
             scan: &mut scan,
             cancel,
+            name: None,
         }
         .place(&source, uri, &folder, destination.clone(), &free_names, 0)?;
     }
@@ -330,6 +430,8 @@ fn canonical_uri(node: &GioNode) -> String {
 struct Scanner<'a> {
     scan: &'a mut ConflictScan,
     cancel: &'a Cancellation,
+    /// The name the next item placed gets instead of its own.
+    name: Option<OsString>,
 }
 
 impl Scanner<'_> {
@@ -345,7 +447,7 @@ impl Scanner<'_> {
         depth: usize,
     ) -> Result<(), OpsError> {
         let cancel = self.cancel;
-        let name = source.name();
+        let name = self.name.take().unwrap_or_else(|| source.name());
         // Listed as free a moment ago: nothing to ask.
         if free_names.is_free(&name) {
             unless_cancelled(cancel, || ())?;
@@ -432,6 +534,7 @@ impl Scanner<'_> {
         self.scan.items.push(PlannedItem {
             uri: source_uri,
             destination_folder: folder_uri,
+            name: None,
             kind: PlannedKind::Conflict(index),
         });
     }
@@ -441,6 +544,7 @@ impl Scanner<'_> {
         self.scan.items.push(PlannedItem {
             uri: source_uri,
             destination_folder: folder_uri,
+            name: None,
             kind: PlannedKind::Free,
         });
     }

@@ -455,6 +455,10 @@ impl Node for GioNode {
     }
 
     fn filesystem(&self, cancel: Option<&Cancellation>) -> Option<FilesystemInfo> {
+        #[cfg(test)]
+        if let Some(pretended) = pretended::filesystem_of(self.file.path()) {
+            return Some(pretended);
+        }
         let filesystem = self
             .file
             .query_filesystem_info("filesystem::type,filesystem::free", gio_cancellable(cancel))
@@ -614,5 +618,35 @@ mod flush_tests {
             flush_file_system(&copy, &published).is_err(),
             "a copy no longer in its folder is not taken as written out"
         );
+    }
+}
+/// Folders a test takes for another file system's.
+#[cfg(test)]
+pub(crate) mod pretended {
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, PoisonError};
+
+    use super::FilesystemInfo;
+
+    static NTFS_FOLDERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+    /// Takes `folder` and all in it for an NTFS drive's from now on.
+    pub(crate) fn ntfs(folder: &Path) {
+        let mut folders = NTFS_FOLDERS.lock().unwrap_or_else(PoisonError::into_inner);
+        folders.push(folder.to_owned());
+    }
+
+    /// The pretended file system that holds `path`.
+    pub(super) fn filesystem_of(path: Option<PathBuf>) -> Option<FilesystemInfo> {
+        let path = path?;
+        let folders = NTFS_FOLDERS.lock().unwrap_or_else(PoisonError::into_inner);
+        folders
+            .iter()
+            .any(|folder| path.starts_with(folder))
+            .then(|| FilesystemInfo {
+                kind: Some("ntfs".to_owned()),
+                free: None,
+                id: Some("a pretended NTFS drive".to_owned()),
+            })
     }
 }
