@@ -55,6 +55,12 @@ impl FileNumber {
             made: file.created().ok(),
         })
     }
+
+    /// Whether the drive says when the file was made, without which its
+    /// number may be another file's by now.
+    pub(crate) fn has_age(&self) -> bool {
+        self.made.is_some()
+    }
 }
 
 /// An item as it was when an operation had put it in its place.

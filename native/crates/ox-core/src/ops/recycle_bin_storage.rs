@@ -23,6 +23,9 @@
 //! - The item is removed with the permanent delete of the transfer engine
 //!   (XFER-015): through pinned folder descriptors, never following a
 //!   link, never leaving its drive.
+//! - An item is deleted only while it is the one that was listed
+//!   ([`StoredMark`]), compared right before: the Recycle Bin uses a name
+//!   again once its item is gone.
 //! - Restoring many items at once renames each back to where it was, never
 //!   over another item; one that a rename cannot move, as one on another
 //!   drive, goes through the backend.
@@ -32,10 +35,14 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::io::Read;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use gio::prelude::*;
+use rustix::fs::{Mode, OFlags};
+use rustix::io::Errno;
 
 use super::error::OpsError;
 use crate::gio_node::FolderDeletion;
@@ -52,14 +59,130 @@ const TRASHINFO: &str = ".trashinfo";
 /// of the Recycle Bin rather than asked of the backend one by one.
 pub(super) const LISTED_FROM: usize = 64;
 
-/// What tells a Recycle Bin item apart from another one under its name.
+/// What tells a Recycle Bin item apart from another one under its name: its
+/// description, which says where it came from and when, and the file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredMark {
-    /// When it was deleted, as its description says it: read as a time, it
-    /// would change with the computer's time zone.
-    deleted: String,
+    /// The description as it is written; `None` for an item without one.
+    description: Option<Vec<u8>>,
     /// The file, where its number stays.
     file: Option<FileNumber>,
+    /// Its size and date, only where nothing else tells it apart.
+    facts: Option<(u64, SystemTime)>,
+}
+
+impl StoredMark {
+    /// The mark of the item at `path`, on a drive that keeps the numbers of
+    /// its files or not; `None` when it is not there, or what it takes to
+    /// tell it apart cannot be read.
+    fn of(path: &Path, keeps_inodes: bool) -> Option<Self> {
+        let description = read_description(&description_of(path)?).ok()?;
+        let file = FileNumber::of(path)?;
+        let is_told_apart = description.is_some() || (keeps_inodes && file.has_age());
+        let facts = if is_told_apart {
+            None
+        } else {
+            let item = std::fs::symlink_metadata(path).ok()?;
+            Some((item.len(), item.modified().ok()?))
+        };
+        Some(Self {
+            description,
+            file: keeps_inodes.then_some(file),
+            facts,
+        })
+    }
+
+    /// Whether the item may be the one the Recycle Bin showed as deleted
+    /// from `original` on `date`: what was shown must be so. The date is
+    /// compared as it is written, which has no time zone: read as a time, it
+    /// would be another one once the computer's zone changes.
+    pub(super) fn fits(&self, original: Option<&Path>, date: Option<&str>) -> bool {
+        if original.is_none() && date.is_none() {
+            return true;
+        }
+        let Some(description) = self.description.as_deref().and_then(parsed) else {
+            return false;
+        };
+        original.is_none_or(|original| is_path_of(&description, original))
+            && date.is_none_or(|date| value_of(&description, "DeletionDate").as_deref() == Some(date))
+    }
+}
+
+/// The place of the description of the item kept at `path`,
+/// `$trash/files/NAME`.
+fn description_of(path: &Path) -> Option<PathBuf> {
+    let mut name = path.file_name()?.to_owned();
+    name.push(TRASHINFO);
+    Some(path.parent()?.parent()?.join(INFO).join(name))
+}
+
+/// The description at `path`; `None` when there is no regular file, also
+/// because an item's name leaves no room for `.trashinfo` after it. A link is
+/// not followed.
+fn read_description(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let mut file = match rustix::fs::open(path, flags, Mode::empty()) {
+        Ok(file) => std::fs::File::from(file),
+        Err(Errno::NOENT | Errno::LOOP | Errno::NAMETOOLONG) => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    if !file.metadata()?.is_file() {
+        return Ok(None);
+    }
+    let mut text = Vec::new();
+    file.read_to_end(&mut text)?;
+    Ok(Some(text))
+}
+
+/// The description `text`, when it is one. What is no text in it, as a
+/// path another program wrote unescaped, is read as a replacement sign.
+fn parsed(text: &[u8]) -> Option<glib::KeyFile> {
+    let description = glib::KeyFile::new();
+    // GLib's strings hold no NUL, and are UTF-8.
+    let text = String::from_utf8_lossy(text).replace('\0', "\u{fffd}");
+    description.load_from_data(&text, glib::KeyFileFlags::NONE).ok()?;
+    Some(description)
+}
+
+/// What `description` says for `key`; `None` when it says nothing.
+fn value_of(description: &glib::KeyFile, key: &str) -> Option<String> {
+    let value = description.value("Trash Info", key).ok()?;
+    (!value.is_empty()).then(|| value.to_string())
+}
+
+/// Whether `description` says that its item was deleted from `original`.
+fn is_path_of(description: &glib::KeyFile, original: &Path) -> bool {
+    let Some(path) = value_of(description, "Path") else {
+        return false;
+    };
+    let path = percent_encoding::percent_decode_str(&path).collect::<Vec<u8>>();
+    let path = PathBuf::from(OsString::from_vec(path));
+    if path.is_absolute() {
+        path == original
+    } else {
+        // A drive's own Trash records it below the drive's top folder.
+        original.ends_with(&path)
+    }
+}
+
+/// Reads the marks of items, asking each Trash folder once whether its
+/// drive keeps the numbers of its files.
+#[derive(Debug, Default)]
+pub(super) struct MarkReader {
+    keeps_inodes: HashMap<PathBuf, Option<bool>>,
+}
+
+impl MarkReader {
+    /// The mark of the item kept at `path` now, as [`StoredMark::of`].
+    pub(super) fn read(&mut self, path: &Path) -> Option<StoredMark> {
+        let folder = path.parent()?;
+        if !self.keeps_inodes.contains_key(folder) {
+            self.keeps_inodes
+                .insert(folder.to_path_buf(), keeps_inodes(folder));
+        }
+        let keeps = (*self.keeps_inodes.get(folder)?)?;
+        StoredMark::of(path, keeps)
+    }
 }
 
 /// A Recycle Bin item as the Trash folder holding it keeps it.
@@ -80,27 +203,15 @@ impl StoredItem {
     /// What the description of the item says for `key`; `None` when it says
     /// nothing.
     fn described(&self, key: &str) -> Option<String> {
-        let description = glib::KeyFile::new();
-        description
-            .load_from_file(&self.info, glib::KeyFileFlags::NONE)
-            .ok()?;
-        let value = description.value("Trash Info", key).ok()?;
-        (!value.is_empty()).then(|| value.to_string())
+        let description = read_description(&self.info).ok()??;
+        value_of(&parsed(&description)?, key)
     }
 
     /// Whether the item is described as deleted from `original`.
     pub(super) fn is_from(&self, original: &Path) -> bool {
-        let Some(path) = self.described("Path") else {
-            return false;
-        };
-        let path = percent_encoding::percent_decode_str(&path).collect::<Vec<u8>>();
-        let path = PathBuf::from(OsString::from_vec(path));
-        if path.is_absolute() {
-            path == original
-        } else {
-            // A drive's own Trash records it below the drive's top folder.
-            original.ends_with(&path)
-        }
+        let description = read_description(&self.info).ok().flatten();
+        let description = description.as_deref().and_then(parsed);
+        description.is_some_and(|description| is_path_of(&description, original))
     }
 
     /// Whether the item is described as deleted at `time`, in seconds since
@@ -116,12 +227,9 @@ impl StoredItem {
     /// What tells the item apart from one stored under its name later;
     /// `None` when any of it is missing.
     pub(super) fn mark(&self) -> Option<StoredMark> {
-        let file = FileNumber::of(&self.file)?;
-        let keeps_inodes = keeps_inodes(self.trash()?)?;
-        Some(StoredMark {
-            deleted: self.described("DeletionDate")?,
-            file: keeps_inodes.then_some(file),
-        })
+        let mark = StoredMark::of(&self.file, keeps_inodes(self.trash()?)?)?;
+        let description = parsed(mark.description.as_deref()?)?;
+        value_of(&description, "DeletionDate").map(|_| mark)
     }
 
     /// Moves the item to the free place `original`, then removes its
@@ -142,6 +250,11 @@ impl StoredItem {
 /// Where the Recycle Bin item `item` is kept, when the backend reports a
 /// place [`stored_at`] accepts; `None` sends the item through the backend.
 pub(super) fn stored_item(item: &gio::File, cancel: &Cancellation) -> Option<StoredItem> {
+    stored_target(&target_uri(item, cancel)?)
+}
+
+/// Where the backend says that the Recycle Bin item `item` is kept.
+pub(super) fn target_uri(item: &gio::File, cancel: &Cancellation) -> Option<String> {
     let info = item
         .query_info(
             "standard::target-uri",
@@ -149,14 +262,19 @@ pub(super) fn stored_item(item: &gio::File, cancel: &Cancellation) -> Option<Sto
             Some(cancel.cancellable()),
         )
         .ok()?;
-    stored_target(&info.attribute_string("standard::target-uri")?)
+    let target = info.attribute_string("standard::target-uri")?;
+    Some(target.to_string())
 }
 
 /// [`stored_at`] for the place `target_uri` the backend reported.
 pub(super) fn stored_target(target_uri: &str) -> Option<StoredItem> {
-    let path = gio::File::for_uri(target_uri).path()?;
+    stored_path(&gio::File::for_uri(target_uri).path()?)
+}
+
+/// [`stored_at`] for this user.
+fn stored_path(path: &Path) -> Option<StoredItem> {
     stored_at(
-        &path,
+        path,
         &crate::integration::host_data_home(),
         rustix::process::getuid().as_raw(),
     )
@@ -249,70 +367,70 @@ pub(super) fn listed_targets(cancel: &Cancellation) -> Result<HashMap<String, St
 /// each Trash folder's `files` and `info` once for all of its items.
 #[derive(Default)]
 pub(super) struct StoreDeleter {
-    /// Where each item is kept, by URI, when it was listed.
-    targets: HashMap<String, String>,
     /// The opened `files` and `info` of each Trash folder, `None` where
     /// one could not be opened.
     folders: HashMap<PathBuf, Option<(FolderDeletion, FolderDeletion)>>,
+    marks: MarkReader,
+}
+
+/// The order in which to delete the items kept at `places`, as positions in
+/// it: by the names their Trash folders keep them under, in byte order,
+/// those whose place is not known first in their own order. The Trash
+/// backend of `GVfs` keeps its record of a Trash folder sorted by name
+/// and looks each removed name up from the start of it; in any other
+/// order, a backend watching 50,000 removals spent minutes looking
+/// them up, listing items that were gone meanwhile.
+pub(super) fn deletion_order(places: &[Option<&Path>]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..places.len()).collect();
+    order.sort_by_key(|&index| places[index].and_then(Path::file_name));
+    order
 }
 
 impl StoreDeleter {
-    /// A deleter that knows where the listed items of `targets` are kept.
-    pub(super) fn with_targets(targets: HashMap<String, String>) -> Self {
-        Self {
-            targets,
-            folders: HashMap::new(),
-        }
-    }
-
-    /// The order in which to delete the items of `uris`, as positions in
-    /// it: listed items by the names their Trash folders keep them under,
-    /// in byte order, the others first in their own order. The Trash
-    /// backend of `GVfs` keeps its record of a Trash folder sorted by name
-    /// and looks each removed name up from the start of it; in any other
-    /// order, a backend watching 50,000 removals spent minutes looking
-    /// them up, listing items that were gone meanwhile.
-    pub(super) fn deletion_order(&self, uris: &[String]) -> Vec<usize> {
-        let mut order: Vec<usize> = (0..uris.len()).collect();
-        order.sort_by_cached_key(|&index| {
-            self.targets
-                .get(&uris[index])
-                .and_then(|target| gio::File::for_uri(target).basename())
-                .map(|name| name.into_os_string().into_encoded_bytes())
-        });
-        order
-    }
-
-    /// Deletes the Recycle Bin item `item`, at `uri`, for good from its
-    /// Trash folder: the item, with everything in it, through the
-    /// transfer engine's pinned permanent delete (XFER-015), then its
-    /// description. `None` when the item is not kept where [`stored_at`]
-    /// accepts, or its Trash folder cannot be opened: then the backend
-    /// deletes it.
+    /// Deletes the item kept at `path` for good from its Trash folder,
+    /// when it is still the one marked `mark`: the item, with everything in
+    /// it, through the transfer engine's pinned permanent delete
+    /// (XFER-015), then its description. The mark is compared right before
+    /// that. `Ok(false)` when the item is still that one but not kept where
+    /// [`stored_at`] accepts, or its Trash folder cannot be opened: then the
+    /// backend deletes it.
     ///
     /// # Errors
     ///
-    /// The item's failure, which leaves its description, so it stays
-    /// listed; a description that cannot be removed.
+    /// Another item at the place, or none. The item's failure, which leaves
+    /// its description, so it stays listed; a description that cannot be
+    /// removed.
     pub(super) fn delete(
         &mut self,
-        uri: &str,
-        item: &gio::File,
+        path: &Path,
+        mark: &StoredMark,
         cancel: &Cancellation,
-    ) -> Option<Result<(), OpsError>> {
-        let stored = match self.targets.get(uri) {
-            Some(target) => stored_target(target),
-            None => stored_item(item, cancel),
-        }?;
-        let trash = stored.trash()?.to_path_buf();
-        let opened = self.folders.entry(trash.clone()).or_insert_with(|| {
-            let files = FolderDeletion::open(&trash.join(FILES)).ok()?;
-            let info = FolderDeletion::open(&trash.join(INFO)).ok()?;
-            Some((files, info))
+    ) -> Result<bool, OpsError> {
+        let stored = stored_path(path);
+        let opened = stored.as_ref().and_then(|stored| {
+            let trash = stored.trash()?;
+            if !self.folders.contains_key(trash) {
+                let files = FolderDeletion::open(&trash.join(FILES)).ok();
+                let info = FolderDeletion::open(&trash.join(INFO)).ok();
+                self.folders.insert(trash.to_path_buf(), files.zip(info));
+            }
+            self.folders.get(trash)?.as_ref()
         });
-        let (files, info) = opened.as_ref()?;
-        Some(delete_stored(&stored, files, info, cancel))
+        // Last of all, so that the time in which another program could put
+        // another item there is as short as it can be.
+        if self.marks.read(path).as_ref() != Some(mark) {
+            return Err(gone_from_recycle_bin());
+        }
+        let Some((stored, (files, info))) = stored.as_ref().zip(opened) else {
+            return Ok(false);
+        };
+        delete_stored(stored, files, info, cancel).map(|()| true)
     }
+}
+
+/// The error for an item that is not in the Recycle Bin any more.
+pub(super) fn gone_from_recycle_bin() -> OpsError {
+    OpsError::NotFound(crate::i18n::gettext("It is no longer in the Recycle Bin."))
 }
 
 /// Deletes `stored` with the opened `files` and `info` of its Trash
@@ -439,41 +557,70 @@ mod tests {
 
     #[test]
     fn listed_items_are_deleted_in_the_byte_order_of_their_stored_names() {
-        let target = |name: &str| format!("file:///home/user/.local/share/Trash/files/{name}");
-        let targets = HashMap::from([
-            (String::from("trash:///b"), target("b.txt")),
-            (String::from("trash:///a"), target("a%20b.txt")),
-            (String::from("trash:///z"), target("Z.txt")),
-            (String::from("trash:///n"), target("%C3%A9t%C3%A9.txt")),
-        ]);
-        let store = StoreDeleter::with_targets(targets);
-        let uris: Vec<String> = [
-            "trash:///b",
-            "trash:///unlisted",
-            "trash:///n",
-            "trash:///a",
-            "trash:///z",
-        ]
-        .map(String::from)
-        .into();
-
-        let order: Vec<&str> = store
-            .deletion_order(&uris)
-            .into_iter()
-            .map(|index| uris[index].as_str())
-            .collect();
+        let names = ["b.txt", "été.txt", "a b.txt", "Z.txt"];
+        let places = names.map(|name| Path::new("/home/user/.local/share/Trash/files").join(name));
+        let mut listed: Vec<Option<&Path>> = places.iter().map(|place| Some(place.as_path())).collect();
+        listed.insert(1, None);
 
         // "Z" < "a b" < "b" < "été" in bytes; the unlisted item goes first.
-        assert_eq!(
-            order,
-            [
-                "trash:///unlisted",
-                "trash:///z",
-                "trash:///a",
-                "trash:///b",
-                "trash:///n"
-            ]
-        );
+        assert_eq!(deletion_order(&listed), [1, 4, 3, 0, 2]);
+    }
+
+    /// Every item has a mark, also one without a description or on a drive
+    /// that keeps no file numbers, and another item under its name has
+    /// another one.
+    #[test]
+    fn another_item_under_the_name_has_another_mark() {
+        let root = tempfile::tempdir().unwrap();
+        let trash = root.path().join("Trash");
+        for keeps_inodes in [true, false] {
+            for described in [true, false] {
+                let case = format!("numbers {keeps_inodes}, described {described}");
+                let file = trash_with(root.path(), &trash, "report.txt");
+                let info = description_of(&file).unwrap();
+                let describe = |from: &str| {
+                    let text = format!("[Trash Info]\nPath=/{from}/report.txt\n");
+                    std::fs::write(&info, text).unwrap();
+                };
+                if described {
+                    describe("a");
+                } else {
+                    std::fs::remove_file(&info).unwrap();
+                }
+                let mark = StoredMark::of(&file, keeps_inodes);
+                assert!(mark.is_some(), "{case}");
+                assert_eq!(StoredMark::of(&file, keeps_inodes), mark, "{case}");
+                std::fs::write(root.path().join("other"), b"another one").unwrap();
+                std::fs::rename(root.path().join("other"), &file).unwrap();
+                if described {
+                    describe("b");
+                }
+                assert_ne!(StoredMark::of(&file, keeps_inodes), mark, "{case}");
+                std::fs::remove_file(&file).unwrap();
+                assert_eq!(StoredMark::of(&file, keeps_inodes), None, "{case}");
+            }
+        }
+    }
+
+    /// An item is the one shown when its description says what was shown.
+    #[test]
+    fn an_item_fits_what_was_shown_of_it() {
+        let root = tempfile::tempdir().unwrap();
+        let file = trash_with(root.path(), &root.path().join("Trash"), "report.txt");
+        let text = "[Trash Info]\nPath=/srv/My%20notes/report.txt\nDeletionDate=2026-05-04T03:02:01\n";
+        std::fs::write(description_of(&file).unwrap(), text).unwrap();
+        let mark = StoredMark::of(&file, true).unwrap();
+        let shown = "2026-05-04T03:02:01";
+        let from = Path::new("/srv/My notes/report.txt");
+        assert!(mark.fits(Some(from), Some(shown)));
+        assert!(mark.fits(None, None) && mark.fits(Some(from), None));
+        assert!(!mark.fits(Some(from), Some("2026-05-04T03:02:02")));
+        assert!(!mark.fits(Some(Path::new("/srv/report.txt")), Some(shown)));
+        let bare = StoredMark {
+            description: None,
+            ..mark
+        };
+        assert!(!bare.fits(Some(from), None) && bare.fits(None, None));
     }
 
     #[test]
