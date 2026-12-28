@@ -407,6 +407,15 @@ impl CellOwners {
         rows
     }
 
+    /// The files the rows and tiles built in every view show now.
+    pub(crate) fn built_items(&self) -> Vec<FileItem> {
+        let owners = self.owners.borrow();
+        owners
+            .iter()
+            .filter_map(|owner| owner.shown().map(|(_, item)| item))
+            .collect()
+    }
+
     /// What the tooltips of the rows and tiles name now.
     pub(crate) fn row_tooltip(&self) -> RowTooltip {
         self.row_tooltip.get()

@@ -229,6 +229,13 @@ impl FolderTree {
         self.expanded_rows().iter().filter_map(row_uri).collect()
     }
 
+    /// The expanded folders, which collapse when their row goes, even if it
+    /// comes back at once.
+    pub(crate) fn expanded_items(&self) -> Vec<FileItem> {
+        let rows = self.expanded_rows();
+        rows.iter().filter_map(|row| row.item().and_downcast()).collect()
+    }
+
     /// Expands the folders at `uris` once they are listed, the ones inside
     /// others once those are expanded and listed.
     pub(crate) fn expand_when_listed(&self, uris: Vec<String>) {

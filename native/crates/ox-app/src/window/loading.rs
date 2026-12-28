@@ -59,6 +59,7 @@ use crate::folder_view::{loader, reconcile, watch};
 use crate::locations::Page;
 
 use super::file_ops::DriveMayHaveChanged;
+use super::folder_pane::FolderPane;
 use super::listing_state::{ListingEnd, ListingState, ReloadTiming};
 use super::session::TabId;
 use super::BrowserWindow;
@@ -827,7 +828,19 @@ impl BrowserWindow {
         if entries.iter().any(|entry| entry.is_hidden) {
             self.expect_hidden_items(&store);
         }
-        self.change_model(|| reconcile::update_in_place(&store, entries));
+        self.update_shown_rows(&store, entries);
+    }
+
+    /// Makes `store` hold `entries` in place, however many change, around
+    /// the rows the panes that show it hold.
+    pub(super) fn update_shown_rows(&self, store: &gio::ListStore, entries: Vec<Entry>) {
+        self.change_model(|| {
+            reconcile::update_shown(store, entries, || {
+                let panes = self.folder_panes().into_iter();
+                let panes = panes.filter(|pane| pane.model().shows_store(store));
+                panes.flat_map(FolderPane::held_items).collect()
+            });
+        });
     }
 
     /// Readies the folder panes that show `store` for hidden items, before

@@ -27,7 +27,6 @@ use ox_core::search::{
 use crate::folder_view::cells::RowTooltip;
 use crate::folder_view::details::DetailsListing;
 use crate::folder_view::item::FileItem;
-use crate::folder_view::reconcile;
 use crate::locations::Page;
 use crate::search::{
     merge_results, related_roots, CacheError, Listing, Rerun, SearchCount, SearchInfoStrip, SearchRun,
@@ -415,7 +414,7 @@ impl BrowserWindow {
     /// Merges the listing's matches with `found` and keeps them as the
     /// search's rows. A refresh updates the rows on screen in place, so
     /// unchanged results stay the same items, selected and scrolled to as
-    /// they were (as [`reconcile::update_in_place`] does for a reloaded
+    /// they were (as [`BrowserWindow::update_shown_rows`] does for a reloaded
     /// folder); returns whether it did.
     fn keep_search_results(&self, run: &SearchRun, mut found: SearchResults) -> bool {
         let active = self.imp().session.borrow().active_id();
@@ -446,7 +445,7 @@ impl BrowserWindow {
         let updated_in_place = shown.is_some();
         let rows = if let Some(rows) = shown {
             let entries = merged.items.iter().map(|item| item.entry().clone()).collect();
-            self.change_model(|| reconcile::update_in_place(&rows, entries));
+            self.update_shown_rows(&rows, entries);
             rows
         } else {
             let rows = gio::ListStore::new::<FileItem>();

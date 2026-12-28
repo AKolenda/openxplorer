@@ -182,6 +182,9 @@ mod imp {
         /// The group the item was last put in, with the grouping and the
         /// clocks it was put in under.
         pub(super) group: RefCell<Option<super::KeptGroup>>,
+        /// Whether a view holds on to the item's row while many items
+        /// change ([`super::FileItem::set_held`]).
+        pub(super) held: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -214,6 +217,18 @@ impl FileItem {
             .prepared
             .get()
             .expect("FileItem::new is the only constructor and sets the entry")
+    }
+
+    /// Says whether a view has a row for the item, or follows it, while
+    /// many items change at once: such a row is never inside a larger
+    /// change, so it stays where it is ([`super::reconcile`]).
+    pub(crate) fn set_held(&self, held: bool) {
+        self.imp().held.set(held);
+    }
+
+    /// Whether the item's row is held while many items change.
+    pub(crate) fn is_held(&self) -> bool {
+        self.imp().held.get()
     }
 
     /// The listed entry.
