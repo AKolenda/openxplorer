@@ -156,6 +156,7 @@ mod quick_preview;
 mod quiet_tooltips;
 mod recycle_bin_place;
 mod relocated_files;
+mod resting_pointer;
 mod result_location;
 mod root_places;
 mod rubber_band;

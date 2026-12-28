@@ -17,7 +17,9 @@
 use gtk::gio;
 use gtk::prelude::FileExt;
 use ox_core::format;
-use ox_core::location::{is_smb_location, parent_location, ArchiveLocation, LocationContext};
+use ox_core::location::{
+    is_archive_location, is_smb_location, parent_location, ArchiveLocation, LocationContext,
+};
 use ox_core::places::{NetworkLocation, Place};
 
 use crate::folder_view::item::FileItem;
@@ -72,7 +74,8 @@ impl Preview {
 /// (PROP-011).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::window) enum MediaPreview {
-    /// An image read from its original location, including an SMB share.
+    /// An image read from its original location, including an SMB share and
+    /// an archive opened like a folder.
     Image {
         file: super::preview_page::PreviewFile,
         size: u64,
@@ -133,7 +136,7 @@ impl MediaPreview {
             if (rules.remote || is_smb_location(uri)) && !rules.remote_previews {
                 return None;
             }
-            if !uri.starts_with("file:") && !is_smb_location(uri) {
+            if !uri.starts_with("file:") && !is_smb_location(uri) && !is_archive_location(uri) {
                 return None;
             }
             return Some(Self::Image {
