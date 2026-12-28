@@ -56,7 +56,9 @@ finish-args:
   - --talk-name=org.kde.kdeconnect
   - --talk-name=org.gnome.Shell.Extensions.GSConnect
   # "Check for updates" asks GitHub whether a newer release exists; Flatpak
-  # installs it. SMB and phone traffic goes through GVfs on the host.
+  # installs it. Previous Versions asks an SMB server for its snapshots over
+  # a connection of the app's own, since GVfs cannot. All other SMB and phone
+  # traffic goes through GVfs on the host.
   - --share=network
   # Not granted, because the desktop portals, which every Flatpak may use,
   # cover them: opening files with other applications (OpenURI), moving files

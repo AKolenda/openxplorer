@@ -27,7 +27,7 @@ import xml.etree.ElementTree as ElementTree
 from build_deb import (DEBIAN_DATA, GTK_PACKAGE, MAINTAINER_SCRIPTS_REFRESHING_CACHES,
                        STABLE_SCRIPT_PREFIXES, maintainer_script_text,
                        PackageIdentity, build_architecture, cargo_version, package_identity)
-from package_data import Channel, Layout
+from package_data import HOST_CHANNELS, Channel, Layout
 import updater_compatibility
 from verify_layout import InstalledTree, Report, VerificationError, verify_tree
 
@@ -210,7 +210,7 @@ def check_unpacked(report: Report, tree: InstalledTree, architecture: str) -> No
 
 def channel_of(fields: dict[str, str]) -> Channel:
     """Return the channel whose package name the control fields carry."""
-    for channel in Channel:
+    for channel in HOST_CHANNELS:
         if channel.package == fields.get('Package'):
             return channel
     raise VerificationError(f'Unknown package name {fields.get("Package")!r}')
