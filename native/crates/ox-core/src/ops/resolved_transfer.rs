@@ -331,10 +331,13 @@ struct Run<'a> {
     /// meet it, and how many of them are in it.
     places: Places<usize>,
     placed: usize,
+    /// Whether an item was to replace one this transfer put there, whatever
+    /// came of it: Undo then checks every item before it moves it.
+    met_own: bool,
     /// The items of `landed` a later one replaced.
     superseded: HashSet<usize>,
-    /// Those of them Undo leaves out: nothing can put them back, or, for
-    /// a copy, nothing needs to.
+    /// The items of `landed` Undo leaves out: nothing can put them back, for
+    /// a copy nothing needs to, or it is not certain what is there now.
     dropped: HashSet<usize>,
     /// Where the items were that this transfer moved and then overwrote.
     lost: Vec<String>,
@@ -394,6 +397,7 @@ impl<'a> Run<'a> {
             meets_own,
             places: Places::default(),
             placed: 0,
+            met_own: false,
             superseded: HashSet::new(),
             dropped: HashSet::new(),
             lost: Vec::new(),
@@ -716,22 +720,22 @@ impl<'a> Run<'a> {
         let own = self.own_landing(&conflict.existing_uri);
         let mode = self.scan.mode;
         let existing = GioNode::new(&conflict.existing_uri);
+        let before = own.as_ref().and_then(|_| ItemMark::of(&existing));
         let path = match self.replacement(item, conflict, &existing) {
             Replacement::Recycles(path) => path,
             Replacement::Overwrites => {
                 let policy = ConflictPolicy::Replace;
-                let part = run_item(&mut self.engine, mode, item, policy, self.context)?;
-                // Only what the engine really overwrote: a name found free by
-                // then was published as any copy and stays undoable.
-                match own {
-                    Some(own) if !part.result.overwritten.is_empty() => self.forget_replaced(own),
-                    Some(_) => {}
-                    None => self.overwritten.extend(part.result.overwritten.iter().cloned()),
+                let ran = run_item(&mut self.engine, mode, item, policy, self.context);
+                if let Ok(part) = &ran {
+                    self.note_overwritten(own.as_ref(), &part.result);
                 }
-                return Ok(part);
+                self.settle_own(own.as_ref(), before.as_ref(), &existing, &ran);
+                return ran;
             }
             Replacement::NeedsFreeName => {
-                return run_where_free(&mut self.engine, mode, item, &existing, self.context);
+                let ran = run_where_free(&mut self.engine, mode, item, &existing, self.context);
+                self.settle_own(own.as_ref(), before.as_ref(), &existing, &ran);
+                return ran;
             }
         };
         let recycled = self.recycled_from(&path);
@@ -744,7 +748,7 @@ impl<'a> Run<'a> {
             .is_some()
             .then(|| trashed_from(&path, started, recycled, &context.cancel).ok())
             .flatten();
-        let (part, replaced) = replace_through_recycle_bin(
+        let ran = replace_through_recycle_bin(
             &existing,
             &path,
             there.as_ref().map(|there| (there, started)),
@@ -753,12 +757,16 @@ impl<'a> Run<'a> {
             // Also a move whose original could not be removed: its copy has
             // the name.
             |part| part.result.landed.iter().any(|item| item.source == expected),
-        )?;
+        );
+        let (part, replaced) = match ran {
+            Ok((part, replaced)) => (Ok(part), replaced),
+            Err(error) => (Err(error), Replaced::Not),
+        };
         match (replaced, own) {
             // Also when neither item is at the place now: Undo brings this
             // transfer's own back from the Recycle Bin.
             (Replaced::ByIncoming | Replaced::ByNone, Some(own)) => {
-                self.keep_replaced(own, path, there.as_ref());
+                self.keep_replaced(&own, path, there.as_ref());
             }
             (Replaced::ByIncoming, None) => self.kept.push(Kept {
                 path,
@@ -766,9 +774,10 @@ impl<'a> Run<'a> {
                 landed_before: self.landed.len(),
             }),
             // The user was told where it is; there is nothing to undo.
-            (Replaced::ByNone, None) | (Replaced::Not, _) => {}
+            (Replaced::ByNone, None) => {}
+            (Replaced::Not, own) => self.settle_own(own.as_ref(), before.as_ref(), &existing, &part),
         }
-        Ok(part)
+        part
     }
 
     /// How `existing` makes room for `item`. With replaced files going to
@@ -818,6 +827,7 @@ impl<'a> Run<'a> {
         let is_there = |index: &usize| !self.superseded.contains(index);
         for place in std::iter::once(uri.as_str()).chain(folders_around(&uri)) {
             if let Some(&index) = self.places.find(place, is_there) {
+                self.met_own = true;
                 // Another program may have put its own item there since.
                 if self.landed[index]
                     .mark
@@ -837,15 +847,79 @@ impl<'a> Run<'a> {
         None
     }
 
+    /// Notes the file a Replace overwrote, given its `result`: this
+    /// transfer's `own`, or one that was there before.
+    fn note_overwritten(&mut self, own: Option<&OwnLanding>, result: &TransferResult) {
+        // Only what the engine really overwrote: a name found free by
+        // then was published as any copy and stays undoable.
+        if result.overwritten.is_empty() {
+            return;
+        }
+        // `own` may itself have overwritten a file that was there before: the
+        // place is marked for the last item too, which may spell it otherwise.
+        let is_marked = own
+            .is_none_or(|own| own.is_whole && self.overwritten.contains(&self.landed[own.index].destination));
+        if is_marked {
+            self.overwritten.extend(result.overwritten.iter().cloned());
+        }
+        if let Some(own) = own {
+            self.forget_replaced(own);
+        }
+    }
+
+    /// What Undo is to do with this transfer's `own` item at `existing`,
+    /// marked `before`, after a Replace of it that `ran` and did not send it
+    /// to the Recycle Bin. It goes back only while it is certainly still
+    /// there; less Undo is better than a wrong one.
+    fn settle_own(
+        &mut self,
+        own: Option<&OwnLanding>,
+        before: Option<&ItemMark>,
+        existing: &GioNode,
+        ran: &Result<TransferOutcome, OpsError>,
+    ) {
+        let Some(own) = own else {
+            return;
+        };
+        let result = ran.as_ref().ok().map(|part| &part.result);
+        let is_replaced = result.is_some_and(|result| !result.overwritten.is_empty());
+        // What is there, and under which name the replaced file is, is for
+        // the user to look at: the message says where.
+        if result.is_some_and(|result| !result.recovery.is_empty()) {
+            if !is_replaced {
+                self.forget_replaced(own);
+            }
+            self.leave_alone(&existing.uri());
+            return;
+        }
+        let has_landed = result.is_some_and(|result| !result.landed.is_empty());
+        let is_there = || before.is_some_and(|before| before.is_at(existing));
+        if !is_replaced && own.is_whole && (has_landed || !is_there()) {
+            self.superseded.insert(own.index);
+            self.dropped.insert(own.index);
+        }
+    }
+
+    /// Undo leaves what this transfer put at `uri`, and every folder of its
+    /// around it, where it is.
+    fn leave_alone(&mut self, uri: &str) {
+        let uri = canonical_item(uri);
+        for place in std::iter::once(uri.as_str()).chain(folders_around(&uri)) {
+            while let Some(&index) = self.places.find(place, |index| !self.dropped.contains(index)) {
+                self.dropped.insert(index);
+            }
+        }
+    }
+
     /// The transfer overwrote its own item `own`. A moved one is gone; a
     /// copied one still has its original.
-    fn forget_replaced(&mut self, own: OwnLanding) {
+    fn forget_replaced(&mut self, own: &OwnLanding) {
         if own.is_whole {
             self.superseded.insert(own.index);
             self.dropped.insert(own.index);
         }
         if self.scan.mode == TransferMode::Move {
-            self.lost.push(own.original_uri);
+            self.lost.push(own.original_uri.clone());
         }
     }
 
@@ -853,7 +927,7 @@ impl<'a> Run<'a> {
     /// where those of `there` had gone from the same place before.
     fn keep_replaced(
         &mut self,
-        own: OwnLanding,
+        own: &OwnLanding,
         path: PathBuf,
         there: Option<&HashMap<String, TrashedItem>>,
     ) {
@@ -1094,8 +1168,8 @@ impl<'a> Run<'a> {
             TransferMode::Move => self.move_steps(),
             TransferMode::Trash | TransferMode::Delete => Vec::new(),
         };
-        // Items of this run replaced or joined each other.
-        if !steps.is_empty() && (steps.len() > 1 || !self.superseded.is_empty()) {
+        // Items of this run replaced or joined each other, or were to.
+        if !steps.is_empty() && (steps.len() > 1 || self.met_own || !self.superseded.is_empty()) {
             let items = self.expected_items();
             steps.insert(0, UndoRecord::Expects { items });
         }
@@ -1587,7 +1661,7 @@ pub(super) fn failed(name: &str, error: &OpsError) -> TransferOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transfer::ByteProgress;
+    use crate::transfer::{ByteProgress, NodeInfo, TransferError};
 
     /// A transfer measured to write `items`, each (URI, bytes, files).
     fn measured(items: &[(&str, u64, u64)]) -> JobProgress {
@@ -1725,6 +1799,210 @@ mod tests {
         }));
         let asked = *asked.lock().unwrap();
         (outcome, context, asked)
+    }
+
+    /// The files of a phone: it replaces no file in one step, and does not
+    /// remove the old file it was renamed to.
+    struct PhoneNode(GioNode);
+
+    impl PhoneNode {
+        fn boxed(uri: &str) -> Box<dyn Node> {
+            Box::new(Self(GioNode::new(uri)))
+        }
+    }
+
+    impl Node for PhoneNode {
+        fn uri(&self) -> String {
+            Node::uri(&self.0)
+        }
+
+        fn name(&self) -> OsString {
+            self.0.name()
+        }
+
+        fn path(&self) -> Option<PathBuf> {
+            self.0.path()
+        }
+
+        fn child(&self, name: &OsStr) -> Box<dyn Node> {
+            Self::boxed(&self.0.child(name).uri())
+        }
+
+        fn parent(&self) -> Option<Box<dyn Node>> {
+            self.0.parent().map(|parent| Self::boxed(&parent.uri()))
+        }
+
+        fn exists(&self, cancel: Option<&Cancellation>) -> bool {
+            self.0.exists(cancel)
+        }
+
+        fn info(&self, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
+            self.0.info(cancel)
+        }
+
+        fn is_directory(&self, cancel: Option<&Cancellation>) -> Result<bool, TransferError> {
+            self.0.is_directory(cancel)
+        }
+
+        fn children(&self, cancel: Option<&Cancellation>) -> Result<Vec<Box<dyn Node>>, TransferError> {
+            let children = self.0.children(cancel)?;
+            Ok(children.iter().map(|child| Self::boxed(&child.uri())).collect())
+        }
+
+        fn create_directory(&self, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
+            self.0.create_directory(cancel)
+        }
+
+        fn copy_file(
+            &self,
+            target: &dyn Node,
+            cancel: &Cancellation,
+            progress: &mut dyn FnMut(u64, u64),
+        ) -> Result<(), TransferError> {
+            self.0.copy_file(target, cancel, progress)
+        }
+
+        fn move_native(&self, target: &dyn Node, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
+            self.0.move_native(target, cancel)
+        }
+
+        fn replace_native(&self, _: &dyn Node, _: Option<&Cancellation>) -> Result<(), TransferError> {
+            Err(TransferError::ReplaceUnsupported("not in one step".into()))
+        }
+
+        fn delete(&self) -> Result<(), TransferError> {
+            if crate::transfer::is_own_backup_name(&self.name().to_string_lossy()) {
+                return Err(TransferError::failed("The phone keeps it."));
+            }
+            self.0.delete()
+        }
+
+        fn trash(&self, cancel: &Cancellation) -> Result<(), TransferError> {
+            self.0.trash(cancel)
+        }
+
+        fn can_trash(&self, cancel: Option<&Cancellation>) -> Result<bool, TransferError> {
+            self.0.can_trash(cancel)
+        }
+
+        fn delete_tree(
+            &self,
+            cancel: &Cancellation,
+            guard: Option<&crate::transfer::WriteGuard>,
+        ) -> Result<(), TransferError> {
+            self.0.delete_tree(cancel, guard)
+        }
+    }
+
+    /// Two items of one name go to a phone, and the second replaces the
+    /// first, whose file the phone then keeps under another name: the user
+    /// is told that name, and Undo moves nothing, as what is at the place is
+    /// not what was put there for the first.
+    ///
+    /// parity: OPS-028, OPS-029, XFER-010
+    #[test]
+    fn an_undo_leaves_a_replace_alone_that_left_a_backup() {
+        for mode in [TransferMode::Move, TransferMode::Copy] {
+            for in_folder in [false, true] {
+                let case = format!("{mode:?}, in a folder {in_folder}");
+                let folder = tempfile::tempdir().unwrap();
+                let (src, dst) = (folder.path().join("src"), folder.path().join("dst"));
+                let name = if in_folder { "trip/plan.txt" } else { "plan.txt" };
+                for from in ["a", "b"] {
+                    let file = src.join(from).join(name);
+                    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                    std::fs::write(&file, format!("from {from}")).unwrap();
+                }
+                std::fs::create_dir(&dst).unwrap();
+                let top = if in_folder { "trip" } else { "plan.txt" };
+                let uris = ["a", "b"].map(|from| crate::location::file_uri(&src.join(from).join(top)));
+                let context = OperationContext {
+                    replaced_files: ReplacedFiles::Overwrite,
+                    ..OperationContext::default()
+                };
+                let main = gio::glib::MainContext::new();
+                let cancel = Cancellation::new();
+                let to = crate::location::file_uri(&dst);
+                let scan = main
+                    .block_on(super::super::scan_name_conflicts(mode, &uris, &to, &cancel))
+                    .unwrap();
+                let first = main.block_on(run_free_items(&scan, &context, |_| {})).unwrap();
+                let answers = vec![Resolution::Replace; first.plan().conflicts.len()];
+                assert_eq!(answers.len(), 1, "{case}");
+                let mut run = Run::new(first, &answers, &context, |_| {});
+                let phone: crate::transfer::NodeFactory = Arc::new(|uri: &str| Ok(PhoneNode::boxed(uri)));
+                run.engine = TransferEngine::new(phone);
+                let ran = run.answered_items();
+                let outcome = run.finish_after(ran).unwrap();
+
+                let after = (held(&src), held(&dst));
+                let (backup, _) = after
+                    .1
+                    .iter()
+                    .find(|(_, text)| *text == "from a")
+                    .expect("a's file");
+                let backup_name = backup.rsplit('/').next().unwrap();
+                let told = &outcome.result.recovery;
+                assert!(
+                    told.iter().any(|told| told.contains(backup_name)),
+                    "{case}: {told:?}"
+                );
+                assert_eq!(after.1.get(name).map(String::as_str), Some("from b"), "{case}");
+                if let Some(record) = &outcome.undo {
+                    main.block_on(super::super::reverse(record, &context, |_| {}))
+                        .unwrap();
+                }
+                assert_eq!((held(&src), held(&dst)), after, "{case}: {:?}", outcome.undo);
+            }
+        }
+    }
+
+    /// Two copies of one name in two spellings each replace the file there
+    /// on a drive that takes them for one: what is there last stays, and
+    /// Undo says that the old file cannot come back.
+    ///
+    /// parity: OPS-028, OPS-029
+    #[test]
+    fn what_overwrote_a_file_is_known_in_any_spelling() {
+        let context = OperationContext::default();
+        let main = gio::glib::MainContext::new();
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir(folder.path().join("dst")).unwrap();
+        std::fs::write(folder.path().join("Report.txt"), "fictional").unwrap();
+        let to = crate::location::file_uri(&folder.path().join("dst"));
+        let uris = [crate::location::file_uri(&folder.path().join("Report.txt"))];
+        let scan = super::super::scan_name_conflicts(TransferMode::Copy, &uris, &to, &context.cancel);
+        let scan = main.block_on(scan).unwrap();
+        let landed = |from: &str, name: &str| TransferOutcome {
+            result: TransferResult {
+                landed: vec![Landed {
+                    source: format!("file:///fictional/{from}/{name}"),
+                    destination: format!("{to}/{name}"),
+                    mark: None,
+                }],
+                overwritten: vec![format!("{to}/{name}")],
+                ..TransferResult::default()
+            },
+            ..TransferOutcome::default()
+        };
+        let mut first = FreeItemsDone::nothing(Arc::new(scan));
+        first.meets_own = true;
+        let mut run = Run::new(first, &[], &context, |_| {});
+        let one = landed("a", "Report.txt");
+        run.note_overwritten(None, &one.result);
+        run.add(one);
+        let own = OwnLanding {
+            index: 0,
+            is_whole: true,
+            original_uri: "file:///fictional/a/Report.txt".into(),
+        };
+        let two = landed("b", "report.txt");
+        run.note_overwritten(Some(&own), &two.result);
+        run.add(two);
+
+        let record = run.undo_record().expect("a record");
+        assert!(super::super::removed_by_undo(&record).is_empty(), "{record:?}");
+        assert_eq!(record.overwritten(), [format!("{to}/report.txt")]);
     }
 
     /// What each file below `folder` holds.

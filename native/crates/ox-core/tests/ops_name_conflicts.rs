@@ -1918,9 +1918,11 @@ fn an_undo_takes_an_edited_file_back_and_leaves_another_one_alone() {
         let undone = block_on(reverse(&record, &context, |_| {})).expect("an undo");
 
         if is_replaced {
-            let said = ox_core::system_error::FILE_NOT_FOUND.message();
+            let folder = dst.file_name().unwrap().to_string_lossy();
+            let said =
+                format!("Undo left “budget.txt” in “{folder}”, because it was changed or replaced since.");
             let errors = &undone.result.errors;
-            assert!(errors[0].contains(&said), "{errors:?}");
+            assert!(errors[0].ends_with(&said), "{errors:?}");
             assert_eq!(fs::read(&place).unwrap(), b"another file");
             assert!(contents(&src).is_empty(), "{:?}", contents(&src));
             assert_eq!(recycled_now(&place), 1, "a's is still in the Recycle Bin");

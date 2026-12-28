@@ -724,14 +724,17 @@ fn replace(
     let arrived = |part: &TransferOutcome| part.result.done.contains(&item.uri);
     match replace_through_recycle_bin(&existing, &path, None, context, place, arrived) {
         Ok((part, replaced)) => {
-            if replaced == Replaced::ByIncoming {
+            // Also when neither is there now: the earlier item is in the
+            // Recycle Bin again, and Undo must not take what is there for it.
+            if replaced != Replaced::Not {
                 match restored_there {
                     // Back in the Recycle Bin, it is no longer restored.
                     Some(at) => {
                         let (earlier, _) = so_far.placed.remove(at);
                         so_far.outcome.result.done.retain(|done| *done != earlier);
                     }
-                    None => so_far.replaced.push(path),
+                    None if replaced == Replaced::ByIncoming => so_far.replaced.push(path),
+                    None => {}
                 }
             }
             if arrived(&part) {

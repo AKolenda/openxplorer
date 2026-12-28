@@ -370,9 +370,8 @@ impl<'a> ExpectedItems<'a> {
     }
 
     /// `context` for `step`, in which each of its items is looked at right
-    /// before it is touched: one that is not there any more, though another
-    /// may be under its name, is said to be gone, and what is there now is
-    /// left alone.
+    /// before it is touched: another one there now, or one changed where that
+    /// cannot be told from another, is left alone, and the user is told.
     fn guarding(&self, step: &UndoRecord, context: &OperationContext) -> OperationContext {
         let item = |original: Option<&str>, uri: &str| {
             let mark = *self.items.get(&(original, uri))?;
@@ -404,9 +403,7 @@ impl<'a> ExpectedItems<'a> {
             match asked {
                 // Gone altogether: the engine says so itself.
                 Some((uri, mark)) if GioNode::new(uri).exists(None) && !mark.is_at(&GioNode::new(uri)) => {
-                    Err(TransferError::NotFound(
-                        crate::system_error::FILE_NOT_FOUND.message(),
-                    ))
+                    Err(changed_on_undo(uri))
                 }
                 _ => Ok(()),
             }
@@ -681,6 +678,20 @@ fn move_back_asking(
     if let Some(part) = questions.run(total, asked, attempt) {
         merge_results(total, part);
     }
+}
+
+/// Why Undo left the item at `uri` where it is: it is not, or not for
+/// certain, the one the operation put there.
+fn changed_on_undo(uri: &str) -> TransferError {
+    let node = GioNode::new(uri);
+    let folder = node.parent().map(|parent| parent.display_name());
+    TransferError::failed(crate::i18n::format_message(
+        "Undo left “{name}” in “{folder}”, because it was changed or replaced since.",
+        &[
+            ("name", &node.display_name()),
+            ("folder", &folder.unwrap_or_default()),
+        ],
+    ))
 }
 
 /// Why Undo left the moved item at `uri` where it is: `name` is taken
