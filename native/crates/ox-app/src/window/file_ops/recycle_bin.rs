@@ -19,12 +19,12 @@
 
 use ox_core::location::TRASH_URI;
 use ox_core::ops::{
-    delete_from_recycle_bin_reporting, empty_recycle_bin_reporting, everything_to_delete,
-    found_in_recycle_bin, list_recycle_bin, permanent_delete_confirmation, restore_answered_items,
+    delete_from_recycle_bin_reporting, empty_recycle_bin_reporting, end_restore, everything_to_delete,
+    found_in_recycle_bin, list_recycle_bin_names, permanent_delete_confirmation, restore_answered_items,
     restore_free_items, restore_questions, restores_into_one_folder, scan_drag_out_conflicts,
-    scan_restore_conflicts, selected_to_delete, starting_label, tell_taken_items, ConflictScan,
-    DeletableItem, DeleteItem, OperationContext, OpsError, RecycledItem, Resolution, RestoreSoFar,
-    TransferOutcome, TrashedItem,
+    scan_restore_conflicts, selected_to_delete, shown_in_recycle_bin, starting_label, tell_taken_items,
+    ConflictScan, DeletableItem, DeleteItem, OperationContext, OpsError, RecycledItem, Resolution,
+    RestorableItem, RestoreSoFar, TransferOutcome,
 };
 use ox_core::transfer::{Cancellation, TransferMode};
 
@@ -68,11 +68,12 @@ impl BrowserWindow {
         if !self.allows(FileCommand::Restore) {
             return;
         }
-        let uris = self.folder_pane().model().selected_uris();
+        let shown = self.selected_recycled_items();
+        let uris: Vec<String> = shown.iter().map(|item| item.uri.clone()).collect();
         let Some(context) = self.begin_operation(ox_core::i18n::gettext_static(RESTORING)) else {
             return;
         };
-        let outcome = match found_in_recycle_bin(&uris, &context.cancel).await {
+        let outcome = match shown_in_recycle_bin(shown, &context.cancel).await {
             Ok(found) => self.restore_asking(&uris, None, found, &context).await,
             Err(error) => Err(error),
         };
@@ -88,7 +89,7 @@ impl BrowserWindow {
         let Some(context) = self.begin_operation(ox_core::i18n::gettext_static(RESTORING)) else {
             return;
         };
-        let outcome = match list_recycle_bin(&context.cancel).await {
+        let outcome = match list_recycle_bin_names(&context.cancel).await {
             Ok(items) => {
                 let uris: Vec<String> = items.into_iter().map(|item| item.uri).collect();
                 match found_in_recycle_bin(&uris, &context.cancel).await {
@@ -130,7 +131,7 @@ impl BrowserWindow {
         &self,
         uris: &[String],
         into: Option<&str>,
-        found: Vec<TrashedItem>,
+        found: Vec<RestorableItem>,
         context: &OperationContext,
     ) -> Result<TransferOutcome, OpsError> {
         let mut scan = Self::restore_scan(uris, into, &context.cancel).await?;
@@ -148,11 +149,11 @@ impl BrowserWindow {
         let mut so_far = restore_free_items(&scan, RestoreSoFar::expecting(found), context).await?;
         for round in 1..=TAKEN_ROUNDS {
             if so_far.cancelled() {
-                return Ok(so_far.into_outcome());
+                return end_restore(so_far, true).await;
             }
             // Every plan's conflicts are asked about, the last one's too.
             let Some(answers) = self.ask_restore_conflicts(&scan, &action, context).await else {
-                return Ok(so_far.into_outcome());
+                return end_restore(so_far, true).await;
             };
             so_far = restore_answered_items(&scan, &answers, so_far, context).await?;
             if !so_far.has_taken() || so_far.cancelled() || round == TAKEN_ROUNDS {
@@ -163,7 +164,7 @@ impl BrowserWindow {
             // was restored, and Undo with it.
             scan = match Self::restore_scan(&taken, into, &context.cancel).await {
                 Ok(scan) => scan,
-                Err(error) if error.is_cancelled() => return Ok(so_far.into_outcome()),
+                Err(error) if error.is_cancelled() => return end_restore(so_far, true).await,
                 Err(error) => return Err(error),
             };
             players.push(crate::media_player::hold_players_within(&replaceable(&scan)).await);
@@ -174,7 +175,7 @@ impl BrowserWindow {
         if so_far.has_taken() && !so_far.cancelled() {
             so_far = tell_taken_items(so_far, context).await?;
         }
-        Ok(so_far.finish())
+        end_restore(so_far, false).await
     }
 
     /// Asks "Replace or Skip Files" about the conflicts of the restore
@@ -236,9 +237,10 @@ impl BrowserWindow {
         let Some(context) = self.begin_operation(ox_core::i18n::gettext_static(RESTORING)) else {
             return;
         };
-        let outcome = self
-            .restore_asking(&uris, Some(&folder), Vec::new(), &context)
-            .await;
+        let outcome = match found_in_recycle_bin(&uris, &context.cancel).await {
+            Ok(found) => self.restore_asking(&uris, Some(&folder), found, &context).await,
+            Err(error) => Err(error),
+        };
         self.end_restore(outcome).await;
     }
 

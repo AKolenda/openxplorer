@@ -223,6 +223,7 @@ impl BrowserWindow {
         // Each is restored only while its address still holds the item
         // found, as Undo of a delete onto a free name checks too.
         let uris: Vec<String> = items.iter().map(|item| item.uri.clone()).collect();
+        let items = items.into_iter().map(Into::into).collect();
         let restored = self.restore_asking(&uris, None, items, context).await?;
         let mut select = earlier.result.done.clone();
         select.extend(restored.created);

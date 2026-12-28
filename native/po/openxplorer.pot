@@ -13254,7 +13254,7 @@ msgstr ""
 msgid "An item named “{name}” already exists here. It was left in the Recycle Bin."
 msgstr ""
 
-#: crates/ox-core/src/ops/recycle_bin_storage.rs crates/ox-core/src/ops/restore_conflicts.rs
+#: crates/ox-core/src/ops/recycle_bin_storage.rs
 msgid "It is no longer in the Recycle Bin."
 msgstr ""
 

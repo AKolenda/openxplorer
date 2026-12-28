@@ -44,7 +44,7 @@ mod removal;
 mod share_copy;
 mod streams;
 
-pub(crate) use local::{confirm_written, rename as rename_local};
+pub(crate) use local::confirm_written;
 pub(crate) use local_delete::FolderDeletion;
 pub(crate) use local_tree::{check_tree, measure_tree};
 

@@ -81,6 +81,22 @@ pub struct RecycledItem {
     pub deletion_date: Option<String>,
 }
 
+impl RecycledItem {
+    /// Whether the backend still says the same of the item at its address.
+    pub(super) fn is_listed(&self, cancel: &Cancellation) -> bool {
+        let item = gio::File::for_uri(&self.uri);
+        let info = item.query_info(
+            ATTRIBUTES,
+            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+            Some(cancel.cancellable()),
+        );
+        info.is_ok_and(|info| {
+            let entry = entry_from_info(&item, &info);
+            entry.trash_orig_path == self.original_path && entry.meta.trash_date == self.deletion_date
+        })
+    }
+}
+
 /// One item in the Recycle Bin, told apart from any other that is there
 /// under the same address later: the Recycle Bin uses a name again once
 /// its item is gone.
@@ -576,6 +592,10 @@ pub(super) fn restore_item(uri: &str, context: &OperationContext) -> Result<Stri
     put_back(&item, &original_path, None, context)
 }
 
+/// Where a Trash folder keeps an item, and the mark of the very item that is
+/// to be moved out of it, when it was read.
+pub(super) type Stored<'a> = (&'a StoredItem, Option<&'a StoredMark>);
+
 /// Moves `item` out of the Recycle Bin to `original_path`, never
 /// overwriting, and returns the restored item's URI. An item whose place
 /// in a Trash folder is known (`stored`) is moved from there, as the
@@ -583,51 +603,55 @@ pub(super) fn restore_item(uri: &str, context: &OperationContext) -> Result<Stri
 fn put_back(
     item: &gio::File,
     original_path: &Path,
-    stored: Option<&StoredItem>,
+    stored: Option<Stored<'_>>,
     context: &OperationContext,
 ) -> Result<String, OpsError> {
     let target = gio::File::for_path(original_path);
     let taken = || name_taken_in_original_folder(original_path);
-    if let Some(stored) = stored {
-        let source = GioNode::new(&crate::location::file_uri(&stored.file));
-        let destination = GioNode::from_file(target.clone());
-        // The checks of `move_out`, asked about the item itself.
-        context
-            .protection
-            .check_tree(&source, &destination, &context.cancel, SourceChange::Kept)?;
-        if unless_cancelled(&context.cancel, || destination.exists(Some(&context.cancel)))? {
-            return Err(taken());
-        }
-        recreate_original_folder(&target, context)?;
-        if stored.put_back(original_path) {
-            return Ok(target.uri().to_string());
-        }
-    }
-    move_out(item, &target, context, taken, |target| {
+    move_out(item, stored, &target, context, taken, |target| {
         recreate_original_folder(target, context)
     })
 }
 
 /// Moves the Recycle Bin item `item` to `target`, never overwriting, and
-/// returns `target`'s URI. `taken` is the error when `target` exists;
-/// `prepare` runs once the checks passed, before the move.
+/// returns `target`'s URI: from its Trash folder where it is known to be
+/// `stored` and a rename does it, otherwise through the backend. With its
+/// mark, only the very item marked is moved, by either. `taken` is the error
+/// when `target` exists; `prepare` runs once the checks passed, right before
+/// the move.
 pub(super) fn move_out(
     item: &gio::File,
+    stored: Option<Stored<'_>>,
     target: &gio::File,
     context: &OperationContext,
     taken: impl Fn() -> OpsError,
     prepare: impl FnOnce(&gio::File) -> Result<(), OpsError>,
 ) -> Result<String, OpsError> {
     let destination = GioNode::from_file(target.clone());
+    // A drag may go to a share, where only the backend moves it.
+    let direct = stored.zip(destination.walks_by_path());
     // XFER-020: the target and every location the item's tree creates
     // below it. The Recycle Bin itself is no protected location.
-    let source = GioNode::from_file(item.clone());
+    let source = direct.as_ref().map_or_else(
+        || GioNode::from_file(item.clone()),
+        |((stored, _), _)| stored.node(),
+    );
     let protection = &context.protection;
     protection.check_tree(&source, &destination, &context.cancel, SourceChange::Kept)?;
     if unless_cancelled(&context.cancel, || destination.exists(Some(&context.cancel)))? {
         return Err(taken());
     }
     prepare(target)?;
+    if let Some(((stored, mark), path)) = direct {
+        if stored.put_back(&path, mark)? {
+            return Ok(target.uri().to_string());
+        }
+    } else if let Some((stored, Some(mark))) = stored {
+        // The backend moves whatever is at the address.
+        if !mark.is_at(&stored.file) {
+            return Err(gone_from_recycle_bin());
+        }
+    }
     // Never overwriting (no OVERWRITE flag) and never degrading to a copy
     // that could leave a partial item behind (XFER-011).
     let flags = gio::FileCopyFlags::NOFOLLOW_SYMLINKS | gio::FileCopyFlags::NO_FALLBACK_FOR_MOVE;
@@ -964,7 +988,8 @@ pub(crate) fn restore_found(
                     return Err(gone_from_recycle_bin());
                 }
                 let trashed = gio::File::for_uri(&item.uri);
-                put_back(&trashed, original_path, stored.as_ref(), context)
+                let stored = stored.as_ref().map(|stored| (stored, item.mark.as_ref()));
+                put_back(&trashed, original_path, stored, context)
             }
             None => Err(gone_from_recycle_bin()),
         };

@@ -96,7 +96,7 @@ fn move_item(uri: &str, folder: &gio::File, context: &OperationContext) -> Resul
             &[("name", &name)],
         ))
     };
-    move_out(&item, &target, context, taken, |_| Ok(()))
+    move_out(&item, None, &target, context, taken, |_| Ok(()))
 }
 
 #[cfg(test)]
