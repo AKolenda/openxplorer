@@ -52,11 +52,18 @@ fn settings_page_of(test: &TestWindow) -> SettingsPage {
 
 impl SettingsTest {
     fn open() -> Self {
+        let settings = Self::open_unbuilt();
+        settings.page.build_every_page();
+        settings
+    }
+
+    /// Like [`Self::open`], with each page built only when it is shown,
+    /// for tests that look only at the pages they show.
+    fn open_unbuilt() -> Self {
         let fixture = Fixture::standard();
         let test = TestWindow::open(&fixture.uri());
         test.activate("settings", None);
         let page = settings_page_of(&test);
-        page.build_every_page();
         Self { test, page, fixture }
     }
 
@@ -243,7 +250,7 @@ fn settings_opens_at_general_and_names_its_nine_categories() {
 /// parity: SET-019
 #[gtk::test]
 fn choosing_a_category_shows_only_that_category() {
-    let settings = SettingsTest::open();
+    let settings = SettingsTest::open_unbuilt();
     let pages = &settings.page.imp().pages;
     assert_eq!(pages.visible_child_name().as_deref(), Some("general"));
 
@@ -725,7 +732,7 @@ fn a_theme_card_applies_the_theme_and_saves_it_for_both_apps() {
 #[gtk::test]
 fn the_arrow_keys_move_between_the_theme_cards_and_choose_them() {
     let _theme = ThemeGuard::keep();
-    let settings = SettingsTest::open();
+    let settings = SettingsTest::open_unbuilt();
     settings
         .page
         .show_view(SettingsView::Category(Category::Appearance));

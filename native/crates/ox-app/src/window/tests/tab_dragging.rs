@@ -33,6 +33,11 @@ use crate::window::BrowserWindow;
 /// as GDK gives the pointer's position relative to the window.
 const PROBE: (i32, i32) = (8, 8);
 
+/// Where the pointer goes first to find the window
+/// [`open_another_window_lower`] dragged down: [`PROBE`] is above it, and
+/// the search across the screen that follows a miss is slow.
+const LOWER_PROBE: (i32, i32) = (8, 200);
+
 /// How long a held press waits before it moves: longer than the 100
 /// milliseconds `GtkDragSource` waits before it starts a drag.
 const HOLD: Duration = Duration::from_millis(200);
@@ -130,7 +135,7 @@ fn open_another_window_lower(
     let grab = middle_on_screen(pointer, &blank);
     drag(pointer, grab, (grab.0, grab.1 + 150), Pace::Held);
     wait_for(HOLD);
-    let after = origin(pointer, &other.window);
+    let after = window_origin(pointer, &other.window, LOWER_PROBE);
     (other, before, after)
 }
 
@@ -1518,10 +1523,11 @@ fn a_tab_dropped_on_another_windows_row_moves_there_where_it_was_dropped() {
         .map_or(0.0, |bounds| f64::from(bounds.width()));
     // Past the middle of the other window's tab, so the tab's left edge,
     // held where it was grabbed, comes before that middle.
-    let to = on_screen(
+    let to = screen_point(
         &mut pointer,
         &target,
         (f64::from(target.width()) * 0.7, f64::from(target.height()) / 2.0),
+        LOWER_PROBE,
     );
     let tab_corner = border_corner_on_screen(&mut pointer, &tab_widget(&test.window, 1));
     press_and_glide(&mut pointer, from, to, Pace::Brisk);
@@ -1566,7 +1572,7 @@ fn a_tab_dropped_on_another_windows_row_moves_there_where_it_was_dropped() {
         "the window stays where it was"
     );
     assert_eq!(
-        origin(&mut pointer, &other.window),
+        window_origin(&mut pointer, &other.window, LOWER_PROBE),
         other_after,
         "the window it went to stays too"
     );
@@ -1908,10 +1914,13 @@ fn a_tab_dragged_sideways_onto_a_window_beside_moves_there() {
     let other_first = tab_ids(&other.window)[0];
     let from = middle_on_screen(&mut pointer, &tab_widget(&test.window, 1));
     let target = tab_widget(&other.window, 0);
-    let to = on_screen(
+    // The first probe is over the window beside, so the pointer need not
+    // search the screen for it.
+    let to = screen_point(
         &mut pointer,
         &target,
         (f64::from(target.width()) * 0.3, f64::from(target.height()) / 2.0),
+        (right + 40, PROBE.1),
     );
     assert!(
         to.0 > right,

@@ -214,7 +214,10 @@ fn escape_during_a_drag_onto_another_window_moves_nothing() {
 
     let from = item_on_screen(&mut pointer, &test, "Notes 2.txt");
     let other_view = other.window.folder_pane().input_widget();
-    let onto = crate::test_support::pointer::screen_point(&mut pointer, &other_view, (80.0, 60.0), PROBE);
+    // Where the title bar was let go lies over the moved window; `PROBE`
+    // does not, and the search for the window from there is slow.
+    let on_other = (grab.0, grab.1 + 420);
+    let onto = crate::test_support::pointer::screen_point(&mut pointer, &other_view, (80.0, 60.0), on_other);
     assert!(onto.1 > from.1 + 100, "the other window lies below the item");
 
     drag_escape_and_release(&mut pointer, &test, from, onto, Some("Move to Documents"));

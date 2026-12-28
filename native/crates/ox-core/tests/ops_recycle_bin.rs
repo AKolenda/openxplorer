@@ -283,6 +283,11 @@ fn deleting_an_item_gone_from_the_recycle_bin_asks_about_it() {
         &OperationContext::default(),
     ))
     .unwrap();
+    // The Trash backend learns of it asynchronously.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while recycle_bin().iter().any(|item| item.uri == gone_item.uri) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let (context, asked) = asking_context(FailureAnswer::Skip);
 
     let uris = [gone_item.uri.clone(), chosen_item.uri.clone()];

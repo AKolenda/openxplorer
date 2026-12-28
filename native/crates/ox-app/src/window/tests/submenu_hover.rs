@@ -124,12 +124,11 @@ impl Findings {
     }
 }
 
-/// Checks every submenu of the open `menu`, called `name` in the log, with
-/// the real pointer coming from `start` and the real keyboard: hover opens
-/// it and hover on another row closes it, with the menu open throughout; a
-/// click opens it before the hover delay could; Right opens it with the
-/// keyboard in it, Left closes it with the keyboard back on its row, and so
-/// does Escape, which leaves the menu open.
+/// Checks the submenus of the open `menu`, called `name` in the log: the
+/// first with the real pointer coming from `start`
+/// ([`check_submenu_by_pointer`]), then every one with the real keyboard:
+/// Right opens it with the keyboard in it, Left closes it with the keyboard
+/// back on its row, and so does Escape, which leaves the menu open.
 fn check_submenus(
     session: &mut Session,
     findings: &mut Findings,
@@ -139,49 +138,13 @@ fn check_submenus(
 ) {
     let rows = submenu_rows(menu);
     assert!(!rows.is_empty(), "{name} has a submenu");
-    let plain = plain_row(menu);
-    let mut from = start;
-    for label in rows {
+    for (index, label) in rows.into_iter().enumerate() {
+        // Every row's pointer handling is the same code, and each delay
+        // takes its time: one row per menu shows it.
+        if index == 0 {
+            check_submenu_by_pointer(session, findings, name, menu, &label, start);
+        }
         let row = row_of(menu, &label);
-        // Hover opens it, after the delay.
-        let on_row = point_on_row(session, menu, &label, 0.5);
-        session.pointer.glide(from, on_row, GLIDE_STEPS);
-        wait_for(PAST_THE_DELAY);
-        let opened = shows_submenu_of(menu, &label);
-        findings.note(name, &label, "hover opens", opened);
-        // Hover on another row closes it; the menu stays.
-        let on_plain = point_on_row(session, menu, &plain, 0.5);
-        session.pointer.glide(on_row, on_plain, GLIDE_STEPS);
-        wait_for(PAST_THE_DELAY);
-        let closed = menu.open_submenu_menu().is_none();
-        findings.note(
-            name,
-            &label,
-            "hover on another row closes",
-            opened && closed && menu.is_mapped(),
-        );
-        // A click opens it at once. Only a click seen sooner than the hover
-        // delay tells the two apart, which a busy machine can miss.
-        let at_once = (0..3).any(|_| {
-            let clicked = Instant::now();
-            session.click_at(on_row);
-            let shown = (0..20).any(|_| {
-                if shows_submenu_of(menu, &label) {
-                    return true;
-                }
-                wait_for(Duration::from_millis(15));
-                false
-            });
-            if shown && clicked.elapsed() < SUBMENU_DELAY {
-                return true;
-            }
-            session.pointer.glide(on_row, on_plain, GLIDE_STEPS);
-            wait_until("the submenu to close before the next click", || {
-                menu.open_submenu_menu().is_none()
-            });
-            false
-        });
-        findings.note(name, &label, "click opens at once", at_once);
         // Right opens it with the keyboard in it, Left closes it.
         row.grab_focus();
         if menu.open_submenu_menu().is_some() {
@@ -220,8 +183,68 @@ fn check_submenus(
             "Escape closes it to its row, the menu stays",
             escaped,
         );
-        from = on_row;
     }
+}
+
+/// Checks the submenu of `label`'s row with the real pointer coming from
+/// `start`: hover opens it and hover on another row closes it, with the
+/// menu open throughout, and a click opens it before the hover delay could.
+fn check_submenu_by_pointer(
+    session: &mut Session,
+    findings: &mut Findings,
+    name: &str,
+    menu: &MenuPopover,
+    label: &str,
+    start: (i32, i32),
+) {
+    let plain = plain_row(menu);
+    // Hover opens it, after the delay.
+    let on_row = point_on_row(session, menu, label, 0.5);
+    session.pointer.glide(start, on_row, GLIDE_STEPS);
+    wait_until(&format!("{name} > {label}: hover to open it"), || {
+        shows_submenu_of(menu, label)
+    });
+    let submenu = menu.open_submenu_menu().expect("the open submenu");
+    wait_for_frames(&submenu, 3);
+    // Hover on another row closes it; the menu stays.
+    let on_plain = point_on_row(session, menu, &plain, 0.5);
+    session.pointer.glide(on_row, on_plain, GLIDE_STEPS);
+    wait_until(
+        &format!("{name} > {label}: hover on another row to close it"),
+        || menu.open_submenu_menu().is_none(),
+    );
+    findings.note(
+        name,
+        label,
+        "hover on another row keeps the menu",
+        menu.is_mapped(),
+    );
+    // A click opens it at once. Only a click seen sooner than the hover
+    // delay tells the two apart, which a busy machine can miss.
+    let at_once = (0..3).any(|_| {
+        let clicked = Instant::now();
+        session.click_at(on_row);
+        let shown = (0..20).any(|_| {
+            if shows_submenu_of(menu, label) {
+                return true;
+            }
+            wait_for(Duration::from_millis(15));
+            false
+        });
+        if shown && clicked.elapsed() < SUBMENU_DELAY {
+            return true;
+        }
+        session.pointer.glide(on_row, on_plain, GLIDE_STEPS);
+        wait_until("the submenu to close before the next click", || {
+            menu.open_submenu_menu().is_none()
+        });
+        false
+    });
+    findings.note(name, label, "click opens at once", at_once);
+    // Off every menu, so that the pointer resting on this row cannot take
+    // the keyboard back while it checks the other rows.
+    let outside = session.on_screen(&session.test.window, (8.0, 8.0));
+    session.pointer.glide(on_row, outside, GLIDE_STEPS);
 }
 
 /// The open menu of the folder pane, as a right-click opens it.

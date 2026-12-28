@@ -966,7 +966,16 @@ fn a_failed_save_of_the_open_tabs_is_tried_again() {
         .add_tab(&fixture.uri_of("Documents"))
         .expect("a folder");
     test.wait_for_listing("the new tab");
-    wait_for(std::time::Duration::from_secs(4));
+    // Saved at once rather than at the next tick, to see the save fail: a
+    // failed one is forgotten, so that a later tick writes it again.
+    test.window.save_session_in_background();
+    assert!(
+        test.window.imp().saved_session_text.borrow().is_some(),
+        "a save is under way"
+    );
+    wait_until("the save to fail", || {
+        test.window.imp().saved_session_text.borrow().is_none()
+    });
     let while_failing = SavedSession::load(&directory);
     std::fs::remove_dir_all(&blocker).expect("the way cleared");
 

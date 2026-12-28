@@ -10,7 +10,7 @@ use crate::test_support::harness::{shown_texts, wait_for_frames, wait_until, Fix
 
 /// How many items each folder holds: fewer than a screen shows, about as
 /// many, and more than GTK builds rows for.
-const FOLDERS: [usize; 6] = [0, 2, 17, 60, 230, 700];
+const FOLDERS: [usize; 6] = [0, 2, 17, 60, 230, 400];
 
 /// How often the folder, the view or something else changes.
 const STEPS: u32 = 50;

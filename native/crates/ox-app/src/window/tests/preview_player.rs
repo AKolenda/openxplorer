@@ -343,12 +343,13 @@ fn walk_until_each_plays(test: &TestWindow, names: &[String]) {
     }
 }
 
-/// Arrowing through 200 recordings with the Details pane, then with the
-/// Preview pane, quickly and then through some slowly enough for each
-/// player to start, leaves the app with the open files and threads it had: no player, nor
-/// anything `GStreamer` leaks, stays behind in the app. GTK 4.14's own
-/// player leaked about ten files and eight threads for each recording
-/// shown, until the app ran out of files and `GLib` aborted it.
+/// Arrowing through 200 recordings with the Details pane, then through 40
+/// of them with the Preview pane, quickly and then through some slowly
+/// enough for each player to start, leaves the app with the open files and
+/// threads it had: no player, nor anything `GStreamer` leaks, stays behind
+/// in the app. GTK 4.14's own player leaked about ten files and eight
+/// threads for each recording shown, until the app ran out of files and
+/// `GLib` aborted it.
 ///
 /// parity: PROP-011
 #[gtk::test]
@@ -378,12 +379,14 @@ fn arrowing_through_200_recordings_leaves_nothing_behind() {
     wait_for(Duration::from_secs(1));
     let (files, threads) = open_files_and_threads();
 
-    for preview_pane in [false, true] {
+    // The Preview pane shows the same player, so fewer recordings do there:
+    // still ten times what the counts below allow to stay open.
+    for (preview_pane, walked) in [(false, &names[..]), (true, &names[..40])] {
         if preview_pane {
             test.activate("preview-pane", None);
             wait_until("the Preview pane", || pane.is_visible());
         }
-        walk_quickly(&test, &names);
+        walk_quickly(&test, walked);
         walk_until_each_plays(&test, &names[..6]);
         select_names(&test, &["Notes 2.txt"]);
         wait_until("the open files and threads to come back", || {
