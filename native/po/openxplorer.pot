@@ -7278,6 +7278,10 @@ msgstr ""
 msgid "Smaller"
 msgstr ""
 
+#: crates/ox-app/src/window/compress_dialog.rs crates/ox-core/src/location/normalise.rs
+msgid "This name contains characters that can't be read. Rename it, then try again."
+msgstr ""
+
 #: crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/mounting.rs
 msgid "Continue"
 msgstr ""

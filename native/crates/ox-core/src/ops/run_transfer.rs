@@ -19,7 +19,7 @@ use super::error::OpsError;
 use super::progress::throttled;
 use super::undo::{MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
-use crate::location::{is_smb_server, normalise, require_item_uri};
+use crate::location::{is_smb_server, normalise_item, require_item_uri};
 use crate::transfer::{
     ConflictPolicy, Landed, Node, NodeFactory, Operation, Progress, TransferEngine, TransferMode,
     TransferResult,
@@ -177,7 +177,7 @@ fn checked_destination(
     let Some(folder) = named_folder else {
         return Ok(None);
     };
-    let folder = normalise(folder)?;
+    let folder = normalise_item(folder)?;
     protection.check(&folder)?;
     // OPS-036: a server listing holds shares, which are not folders to
     // paste into.

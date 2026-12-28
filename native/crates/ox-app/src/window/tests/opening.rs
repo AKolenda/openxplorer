@@ -715,3 +715,78 @@ fn show_target_selects_a_links_target_and_explains_a_missing_one() {
         test.selected_names() == ["plan.txt"]
     });
 }
+
+/// A folder and a file whose names are not UTF-8 or hold a line break, as
+/// an old ZIP or disk brings them, open from the list like any other, and
+/// the folder is still the tab's once the window is read back.
+///
+/// parity: OPS-035, NAV-037
+#[gtk::test]
+fn a_folder_and_files_with_unreadable_names_open() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let fixture = Fixture::standard();
+    let folder = fixture.path("x").with_file_name(OsStr::from_bytes(b"Fold\xe9r"));
+    fs::create_dir(&folder).expect("fixture subfolder");
+    let files = [&b"l\xe9tter.txt"[..], b"two\nlines.txt"].map(|name| folder.join(OsStr::from_bytes(name)));
+    for file in &files {
+        fs::write(file, b"text").expect("a file");
+    }
+    let test = TestWindow::open(&fixture.uri());
+    let uri = ox_core::location::file_uri(&folder);
+    let position = (0..test.window.folder_model().n_items())
+        .find(|position| {
+            let name = test.window.folder_model().name_at(*position);
+            name.is_some_and(|name| name.starts_with("Fold") && name != "Folder")
+        })
+        .expect("the folder is listed");
+
+    test.window.activate_item(position);
+    wait_until("the folder to open", || {
+        test.window.current_uri().as_ref() == Some(&uri) && !test.window.is_loading()
+    });
+    assert_eq!(test.window.load_error(), None);
+    assert_eq!(test.names().len(), 2);
+    for position in 0..2 {
+        test.window.activate_item(position);
+        wait_until("the file to open", || {
+            test.context.recorded_launches().len() == position as usize + 1
+        });
+    }
+    let mut opened = test.context.recorded_launches();
+    opened.sort();
+    let mut expected = files.map(|file| ox_core::location::file_uri(&file));
+    expected.sort();
+    assert_eq!(opened, expected);
+
+    // The address as the address bar gives it for editing leads back here,
+    // also with a line break in the name.
+    let lines = fixture.path("two\nlines");
+    fs::create_dir(&lines).expect("a folder");
+    for uri in [&uri, &ox_core::location::file_uri(&lines)] {
+        test.window.navigate_or_report(uri);
+        wait_until("the folder", || test.window.current_uri().as_ref() == Some(uri));
+        test.activate("location", None);
+        let entry = crate::test_support::harness::descendants::<gtk::Text>(test.window.address_bar())
+            .into_iter()
+            .find(gtk::prelude::WidgetExt::is_mapped)
+            .expect("the address to edit");
+        let shown = entry.text();
+        assert_eq!(test.window.resolve_address(&shown).as_ref(), Ok(uri), "{shown}");
+        test.window.finish_address();
+    }
+    test.window.navigate_or_report(&uri);
+    wait_until("the first folder again", || {
+        test.window.current_uri().as_ref() == Some(&uri) && !test.window.is_loading()
+    });
+    // A name typed in the address bar is one in this folder.
+    let child = folder.join("child");
+    fs::create_dir(&child).expect("a folder in it");
+    let typed = test.window.resolve_relative("child");
+    assert_eq!(typed, Ok(ox_core::location::file_uri(&child)));
+
+    let kept =
+        ox_core::session::TabSnapshot::from_json(&serde_json::json!({ "uri": uri, "selection": expected }));
+    assert_eq!(kept.map(|tab| tab.uri), Ok(uri));
+}

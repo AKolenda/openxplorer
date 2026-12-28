@@ -159,7 +159,7 @@ mod tests {
             let root = normalise(address).unwrap();
             let spelling = FolderSpelling::new(&root, &mount);
             let item = listed_item(&spelling, &child, &info);
-            let accepted = IndexScope::for_walk(&root, &[]).admit(vec![item]).unwrap();
+            let accepted = IndexScope::for_walk(&root, &[]).admit(vec![item]);
             assert_eq!(accepted.len(), 1, "{root}");
             assert_eq!(accepted[0].uri, format!("{root}/Plans%20%28new%29"));
         }

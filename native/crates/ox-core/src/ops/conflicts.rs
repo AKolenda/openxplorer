@@ -25,7 +25,7 @@ use super::context::{on_worker, unless_cancelled};
 use super::error::OpsError;
 use crate::clipboard::{ClipboardFiles, ClipboardMode};
 use crate::gio_node::GioNode;
-use crate::location::{normalise, normalise_item, parent_location, require_item_uri, same_location};
+use crate::location::{normalise_item, parent_location, require_item_uri, same_location};
 use crate::transfer::{
     Cancellation, FreeNames, Node, NodeInfo, NodeKind, TransferMode, MAX_DEPTH, MAX_ITEMS,
 };
@@ -326,7 +326,7 @@ fn scan_blocking(
     destination_folder: &str,
     cancel: &Cancellation,
 ) -> Result<ConflictScan, OpsError> {
-    let destination = normalise(destination_folder)?;
+    let destination = normalise_item(destination_folder)?;
     let folder = GioNode::new(&destination);
     let kind = unless_cancelled(cancel, || folder.info(Some(cancel)))??.kind;
     // Follows a link: a folder opened through a symbolic link is the

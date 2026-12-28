@@ -116,3 +116,16 @@ fn a_file_in_the_users_fuse_export_is_shown_at_its_share() {
     let request = FileManagerRequest::new(FileManagerMethod::ShowItems, &[unknown.as_str()]).expect("valid");
     assert_eq!(request.uris(), [unknown]);
 }
+
+/// An item whose name is not UTF-8 or holds a line break is shown like any
+/// other: `--select` and "Show in folder" name items that exist.
+///
+/// parity: INT-007, INT-013
+#[test]
+fn an_item_with_an_unreadable_name_can_be_shown() {
+    let items = ["file:///tmp/l%E9.txt", "file:///tmp/two%0Alines.txt"];
+    let request = FileManagerRequest::new(FileManagerMethod::ShowItems, &items).expect("valid");
+    assert_eq!(request.uris(), items);
+    let hidden_slash = FileManagerRequest::new(FileManagerMethod::ShowItems, &["file:///tmp/a%2F..%2Fb%0A"]);
+    assert!(hidden_slash.is_err(), "no name holds a slash");
+}

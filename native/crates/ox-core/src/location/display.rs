@@ -20,7 +20,10 @@ use super::cloud_names::cloud_name;
 use super::device_uri::DeviceUriMatch;
 use super::normalise::{file_uri, without_user};
 use super::parts::{split_location, split_scheme, LocationKind, LocationParts};
-use super::text::{decode_uri_component, strip_one_trailing_slash};
+use super::text::{
+    decode_uri_component, has_control_character, has_only_complete_escapes, quote_component,
+    strip_one_trailing_slash, unquote_lossy,
+};
 use super::virtual_place::{VirtualFolder, VirtualPlace};
 use super::{location_kind, ArchiveLocation, Crumb};
 
@@ -109,7 +112,7 @@ impl LocationContext {
             return name;
         }
         let last_component = parts.path.split('/').rfind(|component| !component.is_empty());
-        let Some(name) = decode_uri_component(last_component.unwrap_or_default()) else {
+        let Some(name) = shown_name(last_component.unwrap_or_default()) else {
             return uri.to_string();
         };
         if name.is_empty() {
@@ -150,7 +153,8 @@ impl LocationContext {
     /// local folders, `\\server\share\...` for SMB, `Device / path` for
     /// devices, `Recycle Bin / path` inside virtual folders, the URL with
     /// its path readable for SFTP, FTP, WebDAV, NFS, Google Drive and
-    /// `OneDrive`, else the URI.
+    /// `OneDrive`, else the URI. A path that is not UTF-8 or holds a
+    /// line break stays the URI too, which opens the location again when it is typed or pasted.
     pub fn display_location(&self, uri: &str) -> String {
         if let Some(place) = VirtualPlace::from_uri(uri) {
             return place.title().to_string();
@@ -163,10 +167,16 @@ impl LocationContext {
             } else {
                 "/"
             };
+            // An address is only read back with all of it escaped.
+            let is_address = archive == inside.archive_uri;
             let mut text = archive;
             for segment in inside.segments() {
-                text.push_str(separator);
-                text.push_str(segment);
+                text.push_str(if is_address { "/" } else { separator });
+                if is_address {
+                    text.push_str(&quote_component(segment));
+                } else {
+                    text.push_str(segment);
+                }
             }
             return text;
         }
@@ -176,7 +186,8 @@ impl LocationContext {
         let Some(parts) = location_parts(uri) else {
             return uri.to_string();
         };
-        let Some(path) = decode_uri_component(&parts.path) else {
+        let readable = decode_uri_component(&parts.path).filter(|path| !has_control_character(path));
+        let Some(path) = readable else {
             return uri.to_string();
         };
         match parts.kind() {
@@ -283,7 +294,7 @@ impl LocationContext {
             crumb_uri = format!("{crumb_uri}/{component}");
             let label = match cloud_name(&crumb_uri) {
                 Some(name) => name,
-                None => decode_uri_component(component)?,
+                None => shown_name(component)?,
             };
             crumbs.push(Crumb::new(label, crumb_uri.clone()));
         }
@@ -308,6 +319,14 @@ impl LocationContext {
             LocationKind::Other => None,
         }
     }
+}
+
+/// The name `component`, one escaped component of a URI, is shown with on
+/// tabs and crumbs: bytes that are not UTF-8 show as the replacement
+/// character, as the file list shows them. `None` when an escape is not
+/// complete, which no item's URI has.
+fn shown_name(component: &str) -> Option<String> {
+    has_only_complete_escapes(component).then(|| unquote_lossy(component))
 }
 
 /// The separator the address bar draws before crumb `index` of
@@ -458,6 +477,28 @@ mod tests {
         assert_eq!(context.title_for("file:///"), "Local Disk");
         assert_eq!(context.title_for(PHONE_ROOT), "Pixel 7");
         assert_eq!(context.title_for("file:///tmp/a%20b"), "a b");
+    }
+
+    /// A folder whose name is not UTF-8 is titled as the file list shows it,
+    /// and every crumb still opens its folder; the address itself stays the
+    /// URI, which opens the folder again.
+    ///
+    /// parity: OPS-035
+    #[test]
+    fn a_folder_with_an_unreadable_name_is_shown_by_its_name() {
+        let uri = "file:///tmp/Fold%E9r";
+        let context = context();
+        assert_eq!(context.title_for(uri), "Fold\u{fffd}r");
+        assert_eq!(
+            context.breadcrumbs(&format!("{uri}/a")),
+            [
+                Crumb::new("/", "file:///"),
+                Crumb::new("tmp", "file:///tmp"),
+                Crumb::new("Fold\u{fffd}r", uri),
+                Crumb::new("a", format!("{uri}/a")),
+            ]
+        );
+        assert_eq!(context.display_location(uri), uri);
     }
 
     /// A remote folder's address shows its path decoded, as Dolphin shows

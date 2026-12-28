@@ -129,14 +129,17 @@ impl IndexService {
     /// The changed items themselves may be passed too, as Python did: a
     /// location that is gone or not a folder re-reads its parent instead
     /// (see `update.rs`). Python read it as a folder, which failed and
-    /// reported the root as offline.
+    /// reported the root as offline. A folder whose address does not
+    /// normalise, as one whose name is not UTF-8, is not indexed, so
+    /// nothing is read again for it.
     ///
     /// # Errors
     ///
-    /// [`SearchError::Location`] for an invalid address, and database
-    /// errors.
+    /// Database errors.
     pub fn folder_changed(&self, folder: &str) -> Result<(), SearchError> {
-        let folder = normalise(folder)?;
+        let Ok(folder) = normalise(folder) else {
+            return Ok(());
+        };
         let roots = self.index().roots()?;
         let holding_roots = roots
             .iter()

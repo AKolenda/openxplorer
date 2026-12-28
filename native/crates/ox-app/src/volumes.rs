@@ -302,7 +302,7 @@ fn mounted_row(mount: &MountFacts) -> Option<VolumeRow> {
     // Data safety (SAFE-010): normalisation is the scheme allowlist and
     // refuses user names, so a root it rejects is hidden instead of shown
     // or opened.
-    let uri = location::normalise(&mount.root_uri).ok()?;
+    let uri = location::normalise_item(&mount.root_uri).ok()?;
     Some(VolumeRow {
         label: mount.name.clone(),
         kind: VolumeKind::of_root(&uri),
@@ -325,7 +325,7 @@ fn mountable_row(volume: &VolumeFacts) -> Option<VolumeRow> {
             // Like the Python module, a volume whose activation root
             // normalisation refuses is skipped: once mounted, its root
             // would be hidden anyway.
-            let root = location::normalise(activation_uri).ok()?;
+            let root = location::normalise_item(activation_uri).ok()?;
             VolumeKind::of_root(&root)
         }
     };

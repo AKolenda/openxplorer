@@ -54,7 +54,7 @@ use super::tar::{TarCompression, TarOwner};
 use super::worker::on_worker;
 use super::zip::{CompressionMethod, Encryption, MemberFileType, SevenZipCoding, ZipMember};
 use super::ArchiveError;
-use crate::location::{file_uri, normalise, validate_name};
+use crate::location::{file_uri, normalise_item, validate_name};
 use crate::private_storage::KernelOpenFlags;
 use crate::random::{random_hex, NAME_BYTES};
 use crate::transfer::{Cancellation, Progress, ProgressScope, TransferError, WriteGuard};
@@ -229,7 +229,7 @@ impl ArchiveEditor {
         edit: &ArchiveEdit,
         cancel: &Cancellation,
     ) -> Result<EditedArchive, ArchiveError> {
-        let uri = normalise(archive_uri)?;
+        let uri = normalise_item(archive_uri)?;
         let path = local_path(&uri)
             .filter(|path| has_editable_name(path))
             .ok_or(ArchiveError::EditNotSupported)?;

@@ -18,12 +18,10 @@
 //! the archive's root is the empty path. Member paths obey the archive
 //! reader's safe-name rule (no `..`, no absolute or empty components), so
 //! a location can never name anything outside its archive. The archive
-//! itself must be a canonical location, as [`normalise_location`] gives.
-
-use std::path::Path;
+//! itself must be a canonical location, as [`normalise_item`] gives.
 
 use super::text::{quote_component, unquote_without_controls};
-use super::{normalise_location, LocationError};
+use super::{normalise_item, LocationError};
 
 /// The scheme of a location inside a ZIP.
 pub const ARCHIVE_SCHEME: &str = "ox-zip:";
@@ -45,7 +43,7 @@ impl ArchiveLocation {
     /// form escapes (`Download (1).zip`). An address that is not a
     /// location is kept as it is, and [`Self::parse`] refuses it later.
     pub fn root(archive_uri: &str) -> Self {
-        let canonical = super::normalise(archive_uri).unwrap_or_else(|_| archive_uri.to_owned());
+        let canonical = normalise_item(archive_uri).unwrap_or_else(|_| archive_uri.to_owned());
         Self {
             archive_uri: canonical,
             member: String::new(),
@@ -81,7 +79,8 @@ impl ArchiveLocation {
         // Only a canonical location: a relative path would depend on the
         // folder the address was typed in. A canonical location is
         // absolute, so no home folder is needed: `~` never stays as typed.
-        let archive_uri = normalise_location(&archive, None, Path::new("/"))?;
+        // One whose name, or whose folder's, is not UTF-8 is as it is listed.
+        let archive_uri = normalise_item(&archive)?;
         if archive_uri != archive {
             return Err(invalid());
         }
@@ -163,6 +162,8 @@ pub fn is_archive_location(uri: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
 
     const ZIP: &str = "file:///home/ana/Downloads/tide%20water.zip";

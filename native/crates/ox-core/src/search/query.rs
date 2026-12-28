@@ -20,7 +20,7 @@ use super::root::{HiddenItems, RootStatus, SearchEngine};
 use super::text::{display_path, fold, folder_prefix, is_at_or_below, whole_seconds};
 use crate::entry::EntryKind;
 use crate::integration::ChooserListing;
-use crate::location::normalise;
+use crate::location::normalise_item;
 use crate::tags::ColourTags;
 
 /// Longest search text, in characters.
@@ -159,7 +159,7 @@ impl SearchIndex {
         if query.text.chars().count() > MAX_QUERY_CHARS {
             return Err(SearchError::QueryTooLong);
         }
-        let scope = query.scope.as_deref().map(normalise).transpose()?;
+        let scope = query.scope.as_deref().map(normalise_item).transpose()?;
         let limit = if query.limit == UNLIMITED_RESULTS {
             UNLIMITED_RESULTS
         } else {

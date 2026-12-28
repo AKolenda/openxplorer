@@ -103,7 +103,7 @@ pub async fn scan_drag_out_conflicts(
     folder_uri: &str,
     cancel: &Cancellation,
 ) -> Result<ConflictScan, OpsError> {
-    let folder = crate::location::normalise(folder_uri)?;
+    let folder = crate::location::normalise_item(folder_uri)?;
     let uris = uris.to_vec();
     let cancel = cancel.clone();
     on_worker(move || scan_blocking(&uris, Some(&folder), &cancel)).await

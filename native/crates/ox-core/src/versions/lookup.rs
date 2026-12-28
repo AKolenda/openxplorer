@@ -16,7 +16,7 @@ use super::provider::{CollectionListing, GioSnapshotProvider, SnapshotProvider};
 use super::shadow_copies::{is_shadow_copy_token, ShadowCopyError, ShadowCopyLister};
 use super::{PreviousVersions, SnapshotDate, SnapshotLayout, SnapshotSource, VersionsError};
 use crate::entry::{Entry, EntryError};
-use crate::location::{normalise, split_location, ItemKind, LocationError, LocationKind};
+use crate::location::{normalise_item, split_location, ItemKind, LocationError, LocationKind};
 use crate::transfer::Cancellation;
 
 /// The most versions one lookup returns.
@@ -142,7 +142,7 @@ impl PreviousVersions {
         kind: ItemKind,
         cancel: &Cancellation,
     ) -> Result<VersionList, VersionsError> {
-        let uri = normalise(uri)?;
+        let uri = normalise_item(uri)?;
         let configured = self.sources();
         let covering: Vec<SnapshotSource> = configured
             .iter()

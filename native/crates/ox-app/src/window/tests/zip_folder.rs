@@ -398,6 +398,48 @@ fn a_zip_named_with_brackets_opens_like_a_folder() {
     assert_eq!(test.names(), ["Docs", "readme.txt"]);
 }
 
+/// A ZIP in a folder whose name is not UTF-8 opens like any other, and a
+/// folder in it; Up leads back to that very folder.
+///
+/// parity: ARC-026
+#[gtk::test]
+fn a_zip_in_a_folder_with_an_unreadable_name_opens_like_a_folder() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let fixture = fixture_with_zip();
+    let folder = fixture
+        .path("x")
+        .with_file_name(std::ffi::OsStr::from_bytes(b"Fold\xe9r"));
+    fs::create_dir(&folder).expect("a folder");
+    fs::rename(fixture.path("Bundle.zip"), folder.join("Bundle.zip")).expect("moved");
+    let test = opening_zips_as_folders(&fixture);
+    let folder_uri = ox_core::location::file_uri(&folder);
+    test.window.navigate_or_report(&folder_uri);
+    wait_until("the folder", || {
+        test.window.current_uri().as_ref() == Some(&folder_uri) && !test.window.is_loading()
+    });
+    test.select_named("Bundle.zip");
+    test.activate("open", None);
+    wait_until("the ZIP in the tab", || {
+        let shown = test.window.current_uri();
+        shown.is_some_and(|uri| ox_core::location::is_archive_location(&uri))
+    });
+    test.wait_for_listing("the ZIP's listing");
+    assert_eq!(test.names(), ["Docs", "readme.txt"]);
+    test.select_named("Docs");
+    test.activate("open", None);
+    test.wait_for_listing("the folder in the ZIP");
+    let inside = test.window.current_uri().expect("a location");
+    let shown = ox_core::location::LocationContext::default().display_location(&inside);
+    assert_eq!(test.window.resolve_address(&shown), Ok(inside), "{shown}");
+    test.activate("up", None);
+    test.wait_for_listing("the ZIP again");
+    test.activate("up", None);
+    wait_until("the folder again", || {
+        test.window.current_uri().as_ref() == Some(&folder_uri) && !test.window.is_loading()
+    });
+}
+
 /// A ZIP whose names separate folders with backslashes, as some Windows
 /// tools write them, shows those folders in the tab.
 ///

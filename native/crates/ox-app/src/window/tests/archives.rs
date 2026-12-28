@@ -204,6 +204,55 @@ fn closing_the_extract_dialog_drops_its_check() {
     );
 }
 
+/// Extract all and Create archive, with their fields unchanged, in a folder
+/// whose name is not UTF-8, beside one really named with the replacement
+/// character that name shows, and in one with a line break in its name: all
+/// goes into that very folder.
+///
+/// parity: ARC-009, ARC-023
+#[gtk::test]
+fn archives_in_a_folder_with_an_unreadable_name_stay_in_it() {
+    use std::os::unix::ffi::OsStrExt;
+
+    for name in [&b"Fold\xe9r"[..], b"two\nlines"] {
+        let fixture = fixture_with_zip();
+        let folder = fixture
+            .path("x")
+            .with_file_name(std::ffi::OsStr::from_bytes(name));
+        fs::create_dir(&folder).expect("a folder");
+        let look_alike = fixture.path("Fold\u{fffd}r");
+        fs::create_dir(&look_alike).expect("its look-alike");
+        fs::rename(fixture.path("Bundle.zip"), folder.join("Bundle #1.zip")).expect("moved");
+        fs::write(folder.join("Plan #1.txt"), b"plan").expect("a file");
+        let test = TestWindow::open(&ox_core::location::file_uri(&folder));
+        test.select_named("Bundle #1.zip");
+        test.activate("extract-all", None);
+        let frame = test.wait_for_dialog("the Extract dialog");
+        wait_until("the check", || {
+            texts(&frame).iter().any(|text| text.ends_with("unpacked"))
+        });
+        press(&frame, "Extract");
+        wait_until("the files in the real folder", || {
+            folder.join("Bundle #1/readme.txt").exists() && test.shown_dialog().is_none()
+        });
+        // Extract all opens what it extracted; going back any sooner would
+        // be undone by it.
+        let extracted = ox_core::location::file_uri(&folder.join("Bundle #1"));
+        wait_until("the extracted folder", || {
+            test.window.current_uri().as_deref() == Some(extracted.as_str()) && !test.window.is_loading()
+        });
+
+        test.window
+            .navigate_or_report(&ox_core::location::file_uri(&folder));
+        let (frame, ..) = create_archive_dialog(&test, "Plan #1.txt");
+        press(&frame, "Create");
+        wait_until("the archive in the real folder", || {
+            folder.join("Plan #1.zip").exists()
+        });
+        assert_eq!(fs::read_dir(&look_alike).expect("the look-alike").count(), 0);
+    }
+}
+
 /// parity: ARC-009, ARC-011, ARC-012
 #[gtk::test]
 fn extract_all_unpacks_into_a_new_folder_and_shows_it() {

@@ -17,6 +17,7 @@
 //! | `terminal` | Questions, answers and a password typed without echo |
 //! | `setup` | Setting up, removing and printing a managed mount |
 
+use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
@@ -324,8 +325,8 @@ pub(crate) fn credential_file_text(typed_username: &str, password: &str) -> Resu
 /// Runs `openxplorer-mount-share` with the command-line `arguments`
 /// (without the program name) on this computer and returns its exit
 /// status: 0 when done, 1 when cancelled or refused, 2 for a usage error.
-pub fn mount_share_command(arguments: impl IntoIterator<Item = String>) -> u8 {
-    let request = match arguments::parse(arguments) {
+pub fn mount_share_command(arguments: impl IntoIterator<Item = OsString>) -> u8 {
+    let request = match arguments::parse_raw(arguments) {
         Ok(request) => request,
         Err(error) => {
             eprintln!("{USAGE}\nopenxplorer-mount-share: error: {error}");

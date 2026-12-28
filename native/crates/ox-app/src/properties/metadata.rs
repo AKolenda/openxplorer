@@ -11,7 +11,7 @@ use gio::prelude::*;
 use gtk::gio;
 use ox_core::entry::{entry_from_info, Entry, EntryError, ATTRIBUTES};
 use ox_core::location::is_network_filesystem;
-use ox_core::location::{normalise, parent_location};
+use ox_core::location::{normalise_item, parent_location};
 use ox_core::network::{read_mount_table, MountEntry};
 use ox_core::ops::is_recycle_bin_item;
 use ox_core::permissions::Account;
@@ -165,7 +165,7 @@ fn read_properties_blocking(uri: &str) -> Result<ItemProperties, EntryError> {
     let address = if is_recycle_bin_item(uri) {
         uri.to_owned()
     } else {
-        normalise(uri)?
+        normalise_item(uri)?
     };
     let file = gio::File::for_uri(&address);
     let attributes = format!("{ATTRIBUTES},{PROPERTY_ATTRIBUTES}");

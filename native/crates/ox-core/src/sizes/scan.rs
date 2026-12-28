@@ -16,7 +16,7 @@ use super::{
     FileIdentity, FolderSize, PartialReason, ScanStatus, SizeEntry, SizeEntryKind, SizeError, SizeProvider,
 };
 use crate::entry::EntryError;
-use crate::location::{is_smb_server, normalise};
+use crate::location::{is_smb_server, normalise_item};
 use crate::transfer::Cancellation;
 
 /// The most items one scan looks at (`MAX_ENTRIES` in Python).
@@ -119,7 +119,7 @@ impl<'a> FolderSizeScan<'a> {
         cancel: &Cancellation,
         mut progress: impl FnMut(&FolderSize),
     ) -> Result<FolderSize, SizeError> {
-        let uri = normalise(uri)?;
+        let uri = normalise_item(uri)?;
         if is_smb_server(&uri) {
             return Err(SizeError::ServerRoot);
         }
