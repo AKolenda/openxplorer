@@ -77,6 +77,8 @@ pub struct RecycledItem {
     pub original_path: Option<PathBuf>,
     /// When it was deleted, in seconds since the Unix epoch.
     pub deleted_at: Option<u64>,
+    /// The same as its description says it, without a time zone.
+    pub deletion_date: Option<String>,
 }
 
 /// One item in the Recycle Bin, told apart from any other that is there
@@ -275,8 +277,9 @@ fn selected_to_delete_blocking(
             .or_else(|| target_uri(&gio::File::for_uri(&item.uri), cancel));
         let path = place.and_then(|place| gio::File::for_uri(&place).path());
         let kept = path.and_then(|path| marks.read(&path).map(|mark| (path, mark)));
-        let is_shown =
-            |(_, mark): &(PathBuf, StoredMark)| mark.fits(item.original_path.as_deref(), item.deleted_at);
+        let is_shown = |(_, mark): &(PathBuf, StoredMark)| {
+            mark.fits(item.original_path.as_deref(), item.deletion_date.as_deref())
+        };
         items.push(DeletableItem {
             kept: kept.filter(is_shown),
             uri: item.uri,
@@ -339,6 +342,7 @@ pub async fn delete_from_recycle_bin(
         name: GioNode::new(uri).display_name(),
         original_path: None,
         deleted_at: None,
+        deletion_date: None,
     };
     let items = selected_to_delete(uris.iter().map(now).collect(), &context.cancel).await?;
     delete_from_recycle_bin_reporting(items, context, |_| {}).await
@@ -401,6 +405,7 @@ fn list_recycle_bin_blocking(cancel: &Cancellation) -> Result<Vec<RecycledItem>,
             deleted_at: entry
                 .trash_deletion_date
                 .and_then(|seconds| u64::try_from(seconds).ok()),
+            deletion_date: entry.meta.trash_date,
         }
     })
 }
@@ -1007,6 +1012,7 @@ mod tests {
             name: String::from("a.txt"),
             original_path: Some(PathBuf::from(original)),
             deleted_at: Some(deleted_at),
+            deletion_date: None,
         }
     }
 

@@ -686,6 +686,7 @@ mod tests {
             .expect("valid ISO 8601 date")
             .to_unix();
         assert_eq!(item.trash_deletion_date, Some(expected));
+        assert_eq!(item.meta.trash_date.as_deref(), Some("2026-09-26T10:11:12"));
     }
 
     /// A recycled item keeps the file that holds it in the trash, which

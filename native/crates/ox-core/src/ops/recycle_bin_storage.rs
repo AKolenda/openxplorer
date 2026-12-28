@@ -93,21 +93,18 @@ impl StoredMark {
     }
 
     /// Whether the item may be the one the Recycle Bin showed as deleted
-    /// from `original` at `deleted_at`: what was shown must be so.
-    pub(super) fn fits(&self, original: Option<&Path>, deleted_at: Option<u64>) -> bool {
-        if original.is_none() && deleted_at.is_none() {
+    /// from `original` on `date`: what was shown must be so. The date is
+    /// compared as it is written, which has no time zone: read as a time, it
+    /// would be another one once the computer's zone changes.
+    pub(super) fn fits(&self, original: Option<&Path>, date: Option<&str>) -> bool {
+        if original.is_none() && date.is_none() {
             return true;
         }
         let Some(description) = self.description.as_deref().and_then(parsed) else {
             return false;
         };
-        let is_same_time = |shown: u64| {
-            let date = value_of(&description, "DeletionDate")?;
-            let date = glib::DateTime::from_iso8601(&date, Some(&glib::TimeZone::local())).ok()?;
-            Some(u64::try_from(date.to_unix()).ok()? == shown)
-        };
         original.is_none_or(|original| is_path_of(&description, original))
-            && deleted_at.is_none_or(|shown| is_same_time(shown).unwrap_or(false))
+            && date.is_none_or(|date| value_of(&description, "DeletionDate").as_deref() == Some(date))
     }
 }
 
@@ -119,13 +116,14 @@ fn description_of(path: &Path) -> Option<PathBuf> {
     Some(path.parent()?.parent()?.join(INFO).join(name))
 }
 
-/// The description at `path`; `None` when there is no regular file. A link
-/// is not followed.
+/// The description at `path`; `None` when there is no regular file, also
+/// because an item's name leaves no room for `.trashinfo` after it. A link is
+/// not followed.
 fn read_description(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
     let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
     let mut file = match rustix::fs::open(path, flags, Mode::empty()) {
         Ok(file) => std::fs::File::from(file),
-        Err(Errno::NOENT | Errno::LOOP) => return Ok(None),
+        Err(Errno::NOENT | Errno::LOOP | Errno::NAMETOOLONG) => return Ok(None),
         Err(error) => return Err(error.into()),
     };
     if !file.metadata()?.is_file() {
@@ -612,14 +610,11 @@ mod tests {
         let text = "[Trash Info]\nPath=/srv/My%20notes/report.txt\nDeletionDate=2026-05-04T03:02:01\n";
         std::fs::write(description_of(&file).unwrap(), text).unwrap();
         let mark = StoredMark::of(&file, true).unwrap();
-        let shown = glib::DateTime::from_local(2026, 5, 4, 3, 2, 1.0)
-            .unwrap()
-            .to_unix();
-        let shown = u64::try_from(shown).unwrap();
+        let shown = "2026-05-04T03:02:01";
         let from = Path::new("/srv/My notes/report.txt");
         assert!(mark.fits(Some(from), Some(shown)));
         assert!(mark.fits(None, None) && mark.fits(Some(from), None));
-        assert!(!mark.fits(Some(from), Some(shown + 1)));
+        assert!(!mark.fits(Some(from), Some("2026-05-04T03:02:02")));
         assert!(!mark.fits(Some(Path::new("/srv/report.txt")), Some(shown)));
         let bare = StoredMark {
             description: None,

@@ -387,7 +387,7 @@ fn a_selected_item_that_is_another_one_by_the_question_stays() {
         ..now.clone()
     };
     let before = RecycledItem {
-        deleted_at: now.deleted_at.map(|at| at - 60),
+        deletion_date: Some("2026-05-04T03:02:01".to_owned()),
         ..now.clone()
     };
     for shown in [earlier, before] {
@@ -401,6 +401,96 @@ fn a_selected_item_that_is_another_one_by_the_question_stays() {
     let context = OperationContext::default();
     let result = block_on(delete_from_recycle_bin_reporting(items, &context, |_| {})).unwrap();
     assert_eq!(result.done, [now.uri]);
+}
+
+/// Puts an item called `name` straight into the private home Trash, with
+/// `description` when there is one, and waits until it is listed.
+fn put_in_home_trash(name: &str, description: Option<&str>) -> RecycledItem {
+    let bin = glib::user_data_dir().join("Trash");
+    fs::create_dir_all(bin.join("files")).unwrap();
+    fs::create_dir_all(bin.join("info")).unwrap();
+    if let Some(description) = description {
+        fs::write(bin.join("info").join(format!("{name}.trashinfo")), description).unwrap();
+    }
+    fs::write(bin.join("files").join(name), b"old").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Some(item) = recycle_bin().into_iter().find(|item| item.name == name) {
+            return item;
+        }
+        assert!(Instant::now() < deadline, "{name} is not listed");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// An item shown before the computer's time zone changed is still the same
+/// one, whose date the Recycle Bin keeps without a zone: also with a date in
+/// the hour that daylight saving repeats or leaves out (here in Berlin), or
+/// one that another program wrote in its own way. One of another date is not.
+///
+/// parity: OPS-043
+#[test]
+fn an_item_shown_in_another_time_zone_can_be_deleted() {
+    let _recycle_bin = use_recycle_bin();
+    let dates = [
+        "2026-05-04T03:02:01",
+        "2026-10-25T02:30:00",
+        "2026-03-29T02:30:00",
+        "2026-05-04T03:02:01Z",
+        "2026-05-04T03:02:01.5",
+    ];
+    for (number, date) in dates.into_iter().enumerate() {
+        let name = format!("zone {number}.txt");
+        let describe = |date: &str| format!("[Trash Info]\nPath=/srv/{name}\nDeletionDate={date}\n");
+        let shown = put_in_home_trash(&name, Some(&describe(date)));
+        // As the window read it while the computer was in a zone two hours
+        // ahead.
+        let shown = RecycledItem {
+            deleted_at: shown.deleted_at.map(|at| at - 7_200),
+            ..shown
+        };
+        let bin = glib::user_data_dir().join("Trash");
+        let info = bin.join("info").join(format!("{name}.trashinfo"));
+        let context = OperationContext::default();
+        let delete = || {
+            let items = block_on(selected_to_delete(vec![shown.clone()], &Cancellation::new())).unwrap();
+            block_on(delete_from_recycle_bin_reporting(items, &context, |_| {})).unwrap()
+        };
+        fs::write(&info, describe("2026-05-04T05:02:01")).unwrap();
+        assert!(delete().done.is_empty(), "{date}: another date is another item");
+        assert!(bin.join("files").join(&name).exists(), "{date}");
+        fs::write(&info, describe(date)).unwrap();
+        let result = delete();
+        assert!(
+            result.errors.is_empty() && result.done.contains(&shown.uri),
+            "{date}: {result:?}"
+        );
+    }
+}
+
+/// An item whose name leaves no room for the ending of a description's name
+/// has no description, and can still be deleted, selected or with everything.
+///
+/// parity: OPS-042, OPS-043
+#[test]
+fn an_item_with_a_name_too_long_for_a_description_can_be_deleted() {
+    let _recycle_bin = use_recycle_bin();
+    for length in [246, 255] {
+        for selects in [true, false] {
+            let shown = put_in_home_trash(&"n".repeat(length), None);
+            let uri = shown.uri.clone();
+            let cancel = Cancellation::new();
+            let items = if selects {
+                block_on(selected_to_delete(vec![shown], &cancel)).unwrap()
+            } else {
+                block_on(everything_to_delete(&cancel)).unwrap()
+            };
+            let context = OperationContext::default();
+            let result = block_on(delete_from_recycle_bin_reporting(items, &context, |_| {})).unwrap();
+            let case = format!("{length} {selects}: {:?}", result.errors);
+            assert!(result.errors.is_empty() && result.done.contains(&uri), "{case}");
+        }
+    }
 }
 
 /// An item without a description, or with a broken one, can still be
@@ -428,7 +518,7 @@ fn an_item_without_a_readable_description_can_be_deleted() {
                 let shown = recycle_bin().into_iter().find(|item| item.uri == uri);
                 let shown = RecycledItem {
                     original_path: None,
-                    deleted_at: None,
+                    deletion_date: None,
                     ..shown.expect("still listed")
                 };
                 block_on(selected_to_delete(vec![shown], &cancel)).unwrap()

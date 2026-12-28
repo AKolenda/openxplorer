@@ -238,6 +238,7 @@ impl BrowserWindow {
             name: entry.name.clone(),
             original_path: entry.trash_orig_path.clone(),
             deleted_at: entry.trash_deletion_date.and_then(|at| u64::try_from(at).ok()),
+            deletion_date: entry.meta.trash_date.clone(),
         };
         items.iter().map(|item| shown(item.entry())).collect()
     }
