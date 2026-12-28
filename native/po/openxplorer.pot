@@ -14967,6 +14967,10 @@ msgid "Two folders side by side in split panes"
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Undo is safer: after a move or copy in which files replaced each other, it puts each file back where it came from, or says why it can't. If a name is taken while a copy or move runs, OpenXplorer now asks about it instead of skipping the item. Dragging a file right after a tooltip showed no longer crashes the app, and files whose names contain unreadable characters now open. Pictures inside a ZIP file show as thumbnails and previews. Settings now opens in the browsing window, with Back, Forward, the address bar and the search box."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "When you copy a folder with many small files to or from an SMB share, OpenXplorer now adjusts how many files it copies at once. Ctrl+C also prepares the selected paths in the background so Paste can get started sooner."
 msgstr ""
 
