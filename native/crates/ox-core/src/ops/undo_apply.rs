@@ -138,9 +138,15 @@ pub async fn reverse_deleting(
         })
         .await;
     }
-    let result = undo(record, context, progress).await?;
-    let inverse = record.inverse(&result, reversed_since);
-    Ok(Reversal { result, inverse })
+    let record = record.clone();
+    let context = context.clone();
+    on_worker(move || {
+        let result = undo_blocking(&record, &context, progress)?;
+        // Worked out here as well: it goes through every item.
+        let inverse = record.inverse(&result, reversed_since);
+        Ok(Reversal { result, inverse })
+    })
+    .await
 }
 
 /// Moves the items an Undo of `record` removes ([`removed_by_undo`]) to
