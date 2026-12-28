@@ -10,8 +10,10 @@ use std::fs;
 
 use gtk::prelude::*;
 use gtk::{gdk, gio};
+use ox_core::archive::{CompressionRequest, ZipCompressor};
 use ox_core::location::ArchiveLocation;
 use ox_core::settings::{PreferencesUpdate, ZipOpening};
+use ox_core::transfer::Cancellation;
 
 use super::archives::{fixture_with_zip, mark_encrypted, opening_zips_in_the_window};
 use super::file_ops_support::is_enabled;
@@ -944,4 +946,66 @@ fn tar_archives_open_in_the_tab_like_a_folder() {
         });
         test.wait_for_listing("the folder");
     }
+}
+
+/// Writes a picture of 400 × 200 pixels to `path`.
+fn write_picture(path: &std::path::Path) {
+    let picture = gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, false, 8, 400, 200)
+        .expect("a picture");
+    picture.fill(0x3366_99ff);
+    picture.savev(path, "png", &[]).expect("the picture is written");
+}
+
+/// A picture inside a ZIP shows its contents as one in a folder does: its
+/// thumbnail, the Details pane's preview with its dimensions, and the
+/// quick preview.
+///
+/// parity: ARC-026, VIEW-057, PROP-011
+#[gtk::test]
+fn a_picture_inside_a_zip_has_a_thumbnail_and_previews() {
+    let fixture = Fixture::standard();
+    write_picture(&fixture.path("Harbour.png"));
+    let request = CompressionRequest {
+        uris: vec![fixture.uri_of("Harbour.png")],
+        destination_uri: fixture.uri(),
+        archive_name: "Bundle.zip".to_owned(),
+    };
+    ZipCompressor::new()
+        .compress(&request, &Cancellation::new())
+        .expect("the fixture ZIP is written");
+    let test = opening_zips_as_folders(&fixture);
+    let root = open_bundle(&test, &fixture);
+    let uri = root.member("Harbour.png").uri();
+
+    let entry = test
+        .window
+        .folder_model()
+        .item(test.position_of("Harbour.png"))
+        .expect("the picture's row")
+        .entry()
+        .clone();
+    assert_eq!(entry.uri, uri);
+    let request = crate::thumbnails::PreviewRequest::for_entry(&entry, 96).expect("a type");
+    let thumbnail = gtk::glib::MainContext::default()
+        .block_on(crate::thumbnails::preview(request))
+        .expect("a thumbnail");
+    assert_eq!((thumbnail.width(), thumbnail.height()), (96, 48));
+
+    let pane = test.window.details_pane();
+    if !pane.is_visible() {
+        test.activate("details-pane", None);
+    }
+    test.select_named("Harbour.png");
+    wait_until("the picture in the Details pane", || {
+        pane.shows_media_of(&uri) && pane.shown_picture_size().is_some()
+    });
+    assert!(pane
+        .shown_properties()
+        .iter()
+        .any(|row| row.name == "Dimensions" && row.value == "400 × 200 pixels"));
+
+    assert!(test.window.open_quick_preview(test.position_of("Harbour.png")));
+    wait_until("the picture in the quick preview", || {
+        test.window.quick_preview_shows() == Some(crate::window::quick_preview::Shows::Picture)
+    });
 }

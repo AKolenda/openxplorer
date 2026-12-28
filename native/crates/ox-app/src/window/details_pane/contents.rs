@@ -807,13 +807,18 @@ fn page_read_size(page: &PreviewPage, width: i32, height: i32) -> i32 {
 }
 
 /// Both panes stream SMB pictures through GIO, without requiring a
-/// FUSE export. Local paths keep the plain-file and network checks.
+/// FUSE export, and read one inside an archive through the archive
+/// reader. Local paths keep the plain-file and network checks.
 pub(super) fn decode_picture(
     file: &super::preview_page::PreviewFile,
     width: i32,
     height: i32,
     cancellation: &gio::Cancellable,
 ) -> Result<Decoded, Refusal> {
+    if let Some(inside) = ox_core::location::ArchiveLocation::from_uri(&file.uri) {
+        let fit = (width, height);
+        return crate::archive_view::decode_archive_picture(&inside, file.local_only, fit, cancellation);
+    }
     if !file.local_only && ox_core::location::is_smb_location(&file.uri) {
         let source = gio::File::for_uri(&file.uri);
         return picture_guard::decode_to_fit(&source, width, height, Limits::DISPLAY, Some(cancellation));

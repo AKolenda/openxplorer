@@ -13,7 +13,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
 use ox_core::i18n::gettext;
-use ox_core::location::{location_kind, LocationKind};
+use ox_core::location::{location_kind, ArchiveLocation, LocationKind};
 
 use super::actions::{plain_action, text_action};
 use super::folder_pane::{FolderPane, FolderView, PanePage};
@@ -348,8 +348,11 @@ impl BrowserWindow {
     }
 
     /// Whether `uri` is reached over a network or a device link: a
-    /// server, a share mounted by the kernel, a phone or camera.
+    /// server, a share mounted by the kernel, a phone or camera. A folder
+    /// inside an archive is where its archive is.
     pub(super) fn is_remote_folder(&self, uri: &str) -> bool {
+        let inside = ArchiveLocation::from_uri(uri);
+        let uri = inside.as_ref().map_or(uri, |inside| inside.archive_uri.as_str());
         match location_kind(uri) {
             LocationKind::Local => self.imp().locations.borrow().is_network_location(uri),
             LocationKind::Smb | LocationKind::Remote | LocationKind::Cloud | LocationKind::Device => true,

@@ -15,7 +15,8 @@
 //! - ARC-005: a central directory over 32 MiB or more than 100,000 members
 //!   is left to an archive manager.
 //! - ARC-006: only the one chosen document, image or media member is ever
-//!   decompressed for viewing, into a private read-only copy.
+//!   decompressed for viewing, into a private read-only copy, or for a
+//!   picture the app shows itself, into memory.
 //! - ARC-007: archives on shares are read in place through seekable GIO
 //!   streams.
 //! - ARC-012 to ARC-020: an extraction creates a new folder, checks every
@@ -97,7 +98,10 @@ pub use extract::{
     ExtractionOutput, ExtractionRequest, ExtractionSummary, GioExtractionOutput, OutputFile, ZipExtractor,
 };
 pub use gio_reader::GioArchiveReader;
-pub use member_names::{is_safe_member as is_safe_member_name, is_supported_archive, suggested_folder_name};
+pub use member_names::{
+    is_safe_member as is_safe_member_name, is_supported_archive, reads_members_directly,
+    suggested_folder_name,
+};
 pub use password::ArchivePassword;
 pub use preview::{remove_old_previews, remove_preview_copy, PreviewCopy, PREVIEW_LIFETIME, PREVIEW_NOTICE};
 pub use source::{ArchiveOpener, ArchiveStream, GioArchiveOpener};
