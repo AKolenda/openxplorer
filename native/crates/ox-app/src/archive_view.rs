@@ -19,12 +19,14 @@
 //! | `browser` | The "Compressed folder" dialog: [`ArchiveBrowserView`] |
 //! | `extract_dialog` | The "Extract compressed folder" dialog |
 //! | `extraction` | Running an extraction and the texts that report it |
+//! | `picture` | The pictures inside an archive, for thumbnails and previews |
 //! | `compress` | The name of a new ZIP and the texts that report compressing |
 
 mod browser;
 mod compress;
 mod extract_dialog;
 mod extraction;
+mod picture;
 
 use std::sync::Arc;
 
@@ -47,6 +49,7 @@ pub(crate) use extract_dialog::{extract_dialog, ExtractDialogSetup, ExtractionCh
 pub(crate) use extraction::{
     extraction_failure_text, extraction_success_text, unique_folder_names, EXTRACTION_STOPPED,
 };
+pub(crate) use picture::decode_archive_picture;
 
 /// A ZIP archive the user acted on.
 #[derive(Debug, Clone, PartialEq, Eq)]

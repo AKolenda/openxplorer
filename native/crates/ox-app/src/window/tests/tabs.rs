@@ -656,6 +656,7 @@ fn tab_parts(tab: &gtk::Widget) -> (gtk::Widget, gtk::Label, gtk::Button) {
 #[gtk::test]
 fn a_tab_at_its_narrowest_gives_its_title_all_the_room_after_its_icon() {
     let fixture = Fixture::standard();
+    crate::test_support::pointer::Pointer::park();
     let test = TestWindow::open(&fixture.uri_of("Documents"));
     super::narrow_windows::resize(&test, 1366);
     have_tabs(&test, &fixture, 5);
