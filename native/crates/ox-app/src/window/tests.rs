@@ -116,6 +116,7 @@ mod renaming_by_pointer;
 mod renaming_folder_merge;
 mod renaming_several;
 mod resize_edges;
+mod resting_pointer;
 mod restore_conflicts;
 mod right_drag;
 mod row_reuse;

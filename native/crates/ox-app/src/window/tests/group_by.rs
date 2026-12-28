@@ -580,6 +580,7 @@ fn the_sort_menu_has_more_and_group_by_submenus() {
 #[gtk::test]
 fn a_submenu_opens_when_the_pointer_rests_on_its_row() {
     let fixture = Fixture::standard();
+    crate::test_support::pointer::Pointer::park();
     let test = TestWindow::open(&fixture.uri());
     let sort = sort_button(&test);
     let menu = sort

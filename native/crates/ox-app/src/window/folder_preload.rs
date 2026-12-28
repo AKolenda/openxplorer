@@ -267,6 +267,18 @@ impl BrowserWindow {
         }
     }
 
+    /// Stops the preload of the folder whose row the pointer was over,
+    /// unless `under_pointer`, the item there now, is that folder.
+    pub(super) fn keep_hovered_folder(&self, under_pointer: Option<&Entry>) {
+        let slot = &self.imp().folder_hover;
+        let is_elsewhere = slot.borrow().as_ref().is_some_and(|hover| {
+            matches!(hover.named, Named::Row) && under_pointer.is_none_or(|entry| entry.uri != hover.uri)
+        });
+        if is_elsewhere {
+            drop(slot.take());
+        }
+    }
+
     /// Lists `uri` once it was the folder `named` for a moment.
     fn preload_when_settled(&self, uri: &str, named: Named) {
         let slot = &self.imp().folder_hover;
