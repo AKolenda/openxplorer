@@ -181,6 +181,7 @@ mod imp {
                 app.set_register_session(true);
                 app.connect_query_end(|app| {
                     crate::window::save_front_session(app.upcast_ref());
+                    crate::app_context::recent_list::flush();
                     crate::crash_guard::end_run();
                 });
                 // A run that lasts a minute has not crashed while it
@@ -246,6 +247,7 @@ mod imp {
                 crate::crash_guard::end_run();
             }
             self.parent_shutdown();
+            crate::app_context::recent_list::flush_after_gtk();
         }
 
         /// A launch's command line, this process's own or a later one's.

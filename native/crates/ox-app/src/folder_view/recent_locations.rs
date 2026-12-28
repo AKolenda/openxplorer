@@ -5,50 +5,55 @@
 //! Dolphin lists them from the desktop's activity history
 //! (`recentlyused:/locations`). The native app reads the desktop's
 //! recently used list, `recently-used.xbel`, where every folder it lists
-//! after a navigation is recorded (OPEN-025), through `GtkRecentManager`.
-//! That honours the desktop's privacy settings: with "remember recent
-//! files" off the list is empty, and entries older than the desktop's
-//! maximum age are left out. "Clear recent locations" removes the folders
+//! after a navigation is recorded (OPEN-025), off the main thread
+//! ([`recent_list`]). It honours the desktop's privacy settings: with
+//! "remember recent files" off the list is empty, and entries older than
+//! the desktop's maximum age are left out. "Clear recent locations" removes the folders
 //! from that list and leaves the recent files alone.
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::entry::{self, Entry, EntryError};
-use ox_core::integration::FOLDER_CONTENT_TYPE;
+use ox_core::recently_used::Change;
+
+use crate::app_context::recent_list;
 
 /// The most folders the list shows.
 const MAX_RECENT_LOCATIONS: usize = 50;
+/// Seconds in a day.
+const SECONDS_IN_A_DAY: i64 = 24 * 60 * 60;
 
 /// The folders of the desktop's recently used list, newest visit first,
 /// within the desktop's privacy settings.
-pub(crate) fn recent_folder_uris() -> Vec<String> {
+pub(crate) async fn recent_folder_uris() -> Vec<String> {
     recent_folders_with_time()
+        .await
         .into_iter()
         .map(|(uri, _)| uri)
         .collect()
 }
 
 /// 返回桌面最近使用列表中的文件夹及其访问时间（Unix 秒），按最近访问倒序排列并遵守隐私策略。
-fn recent_folders_with_time() -> Vec<(String, i64)> {
+async fn recent_folders_with_time() -> Vec<(String, i64)> {
+    if !crate::app_context::desktop_recent_policy().remember {
+        return Vec::new();
+    }
+    let mut folders = recent_list::folders().await;
+    // The desktop's settings may have changed while the list was read.
     let policy = crate::app_context::desktop_recent_policy();
     if !policy.remember {
         return Vec::new();
     }
-    let mut folders: Vec<gtk::RecentInfo> = gtk::RecentManager::default()
-        .items()
-        .into_iter()
-        .filter(|info| info.mime_type() == FOLDER_CONTENT_TYPE)
-        .filter(|info| {
-            policy
-                .max_age_days
-                .is_none_or(|days| u64::try_from(info.age()).is_ok_and(|age| age <= days))
-        })
-        .collect();
-    folders.sort_by_key(|info| std::cmp::Reverse(info.visited().to_unix()));
+    let now = glib::real_time() / 1_000_000;
+    folders.retain(|folder| {
+        let age = u64::try_from((now - folder.modified) / SECONDS_IN_A_DAY);
+        policy
+            .max_age_days
+            .is_none_or(|days| age.is_ok_and(|age| age <= days))
+    });
+    folders.sort_by_key(|folder| std::cmp::Reverse(folder.visited));
     newest_of_each_with(
-        folders
-            .iter()
-            .map(|info| (info.uri().to_string(), info.visited().to_unix())),
+        folders.into_iter().map(|folder| (folder.uri, folder.visited)),
         |(uri, _)| uri.as_str(),
     )
     .take(MAX_RECENT_LOCATIONS)
@@ -113,7 +118,7 @@ async fn folder_entry(uri: &str, visited: i64) -> Option<Entry> {
 /// Lists the recent folders that still exist, in one batch.
 pub(crate) async fn list_recent_locations(on_batch: impl Fn(Vec<Entry>)) -> Result<(), EntryError> {
     let mut entries = Vec::new();
-    for (uri, visited) in recent_folders_with_time() {
+    for (uri, visited) in recent_folders_with_time().await {
         // A folder that was removed, or a share that is not connected now,
         // is left out rather than listed broken.
         entries.extend(folder_entry(&uri, visited).await);
@@ -127,19 +132,15 @@ pub(crate) async fn list_recent_locations(on_batch: impl Fn(Vec<Entry>)) -> Resu
 }
 
 /// Removes every folder from the desktop's recently used list; its files
-/// stay. Tests clear only a private data folder (native/tools/check.py).
+/// stay.
 pub(crate) fn clear_recent_locations() {
-    #[cfg(test)]
-    if !gtk::glib::user_data_dir().starts_with(std::env::temp_dir()) {
-        return;
-    }
-    let manager = gtk::RecentManager::default();
-    for info in manager.items() {
-        if info.mime_type() == FOLDER_CONTENT_TYPE {
-            // An item another program removed meanwhile is already gone.
-            let _ = manager.remove_item(&info.uri());
-        }
-    }
+    recent_list::change(Change::ClearFolders);
+}
+
+/// [`recent_folder_uris`], waited for.
+#[cfg(test)]
+pub(crate) fn recent_folder_uris_now() -> Vec<String> {
+    glib::MainContext::default().block_on(recent_folder_uris())
 }
 
 #[cfg(test)]

@@ -1079,7 +1079,7 @@ fn recent_files_opens_and_open_file_location_selects_the_file_in_its_folder() {
 #[gtk::test]
 fn recent_locations_lists_visited_folders_and_clear_forgets_them() {
     use crate::app_context::add_to_desktop_history;
-    use crate::folder_view::recent_locations::recent_folder_uris;
+    use crate::folder_view::recent_locations::recent_folder_uris_now;
     use ox_core::integration::FOLDER_CONTENT_TYPE;
     use ox_core::location::RECENT_LOCATIONS_URI;
 
@@ -1110,7 +1110,7 @@ fn recent_locations_lists_visited_folders_and_clear_forgets_them() {
     );
     let settings = gtk::Settings::default().expect("the display's settings");
     settings.set_gtk_recent_files_enabled(false);
-    let while_private = recent_folder_uris();
+    let while_private = recent_folder_uris_now();
     settings.set_gtk_recent_files_enabled(true);
     test.activate("clear-recent-locations", None);
 
@@ -1118,7 +1118,7 @@ fn recent_locations_lists_visited_folders_and_clear_forgets_them() {
         while_private.is_empty(),
         "the desktop's privacy setting is honoured"
     );
-    assert!(recent_folder_uris().is_empty());
+    assert!(recent_folder_uris_now().is_empty());
     wait_until("the cleared list", || test.names().is_empty());
 }
 

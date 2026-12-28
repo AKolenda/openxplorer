@@ -137,7 +137,7 @@ fn remove_from_recent_drops_the_row_and_keeps_the_file() {
     });
     assert!(recent_names(&test).contains(&"budget".to_owned()));
     assert!(fixture.path("Documents/plan.txt").is_file(), "the file stays");
-    assert!(!gtk::RecentManager::default().has_item(&plan));
+    assert!(!crate::app_context::recent_list::contains(&plan));
 }
 
 /// Delete, Shift+Delete, F2 and Ctrl+X do nothing on a Recent row, as
