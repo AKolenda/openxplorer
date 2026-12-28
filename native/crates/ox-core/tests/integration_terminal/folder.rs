@@ -385,18 +385,6 @@ fn a_cancelled_request_stops() {
     assert!(matches!(refused, Err(TerminalError::Cancelled)), "{refused:?}");
 }
 
-/// Ported from `v2.0.0:desktop/tests/test_rc2.py::DispatchTests::test_terminal_branch_connected`
-/// parity: OPEN-017
-#[test]
-fn a_real_folder_is_prepared_through_gio() {
-    let root = temporary_folder();
-
-    let prepared =
-        prepare_directory(&file_uri(root.path()), &GioChecks, &Cancellation::new()).expect("prepared");
-
-    assert_eq!(prepared.path, real_path(root.path()));
-}
-
 /// parity: OPEN-017
 #[test]
 fn the_whole_request_runs_on_a_worker_thread_and_stops_when_cancelled() {

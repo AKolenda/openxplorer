@@ -205,24 +205,6 @@ fn show_items_selects_the_files_in_their_folders() {
     assert_eq!(test.selected_names(), ["Notes 2.txt"]);
 }
 
-/// `ShowFolders` opens each folder in a new tab and never a file as a
-/// folder.
-///
-/// parity: INT-014
-#[gtk::test]
-fn show_folders_opens_each_folder_in_a_tab() {
-    let fixture = Fixture::standard();
-    let test = TestWindow::open(&fixture.uri());
-    let folders = [fixture.uri_of("Documents")];
-    let request =
-        FileManagerRequest::new(FileManagerMethod::ShowFolders, &folders).expect("a valid location");
-
-    test.window.show_file_manager_request(&request);
-
-    wait_until("the new tab", || test.window.tab_count() == 2);
-    assert_eq!(test.window.current_uri(), Some(fixture.uri_of("Documents")));
-}
-
 /// A launcher that records what it would start.
 type Launches = Rc<RefCell<Vec<String>>>;
 

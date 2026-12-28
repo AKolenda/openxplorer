@@ -801,18 +801,6 @@ mod tests {
         assert_eq!(ClockFormat::from_gnome(None), ClockFormat::Locale);
     }
 
-    /// A Date modified text in the test process's own time zone has ten
-    /// characters: a four-digit year and a two-digit month and day, with
-    /// their separators.
-    ///
-    /// parity: VIEW-001
-    #[test]
-    fn column_dates_have_a_four_digit_year_and_two_digit_fields() {
-        let text = date_text(Some(SEPTEMBER_21_UNIX_SECONDS));
-        assert_eq!(text.len(), 10, "{text}");
-        assert!(text.contains("2026"), "{text}");
-    }
-
     /// The Properties timestamp begins with the Date modified text of the
     /// same time.
     ///

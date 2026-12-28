@@ -23,6 +23,10 @@ use super::file_ops_support::{
 };
 use crate::test_support::harness::{settle, wait_for, wait_until, Fixture, TestWindow};
 
+/// Longer than the one second a slow create runs before its panel shows
+/// (`QUICK_WRITE_PANEL_DELAY`).
+const PAST_THE_PANEL_MOMENT: Duration = Duration::from_millis(1200);
+
 /// Presses `key` in the in-place name field `editor`, as far as its own
 /// key handler goes.
 fn press_in(editor: &gtk::Entry, key: gdk::Key) {
@@ -520,7 +524,7 @@ fn a_quick_create_never_shows_the_panel() {
 
     drop(release);
     let field = name_editor(&test);
-    wait_for(Duration::from_millis(1500));
+    wait_for(PAST_THE_PANEL_MOMENT);
 
     assert!(!test.window.transfer_panel().is_visible());
     assert_eq!(field.text(), "New Text Document.txt");
@@ -554,7 +558,9 @@ fn going_back_to_the_tab_shows_a_file_created_while_away() {
     let in_front = test.names();
     test.activate_tab(first);
     test.wait_for_listing("the first tab");
-    wait_for(Duration::from_millis(500));
+    wait_until("the new file in its tab", || {
+        test.names().contains(&"New Text Document.txt".to_owned())
+    });
 
     assert!(in_front.is_empty(), "the tab in front still shows its own folder");
     assert!(
@@ -709,7 +715,7 @@ fn new_text_document_waits_while_an_archive_runs() {
     let archive = start_archive_on_panel(&test);
 
     test.activate("new-text-document", None);
-    wait_for(Duration::from_millis(1500));
+    wait_for(PAST_THE_PANEL_MOMENT);
     let panel = test.window.transfer_panel();
     let status = panel.status_text();
     let still_writing = test.window.is_writing_files();
@@ -737,7 +743,7 @@ fn a_slow_create_never_takes_or_ends_another_writes_panel() {
     let release = start_held_text_document(&test);
     let archive = start_archive_on_panel(&test);
 
-    wait_for(Duration::from_millis(1500));
+    wait_for(PAST_THE_PANEL_MOMENT);
     let status_after_the_moment = panel.status_text();
     drop(release);
     // The other write still runs, so only the create's own state ends.
@@ -844,7 +850,7 @@ fn a_slow_create_shows_its_panel_once_another_write_lets_it_go() {
     let panel = test.window.transfer_panel();
     let release = start_held_text_document(&test);
     let _archive = start_archive_on_panel(&test);
-    wait_for(Duration::from_millis(1500));
+    wait_for(PAST_THE_PANEL_MOMENT);
 
     test.window.finish_archive_operation();
     wait_until("the create's panel", || {

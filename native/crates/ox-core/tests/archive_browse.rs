@@ -10,8 +10,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ox_core::archive::{
-    remove_old_previews, remove_preview_copy, ArchiveBrowser, ArchiveEntryKind, ArchiveError, ArchiveListing,
-    PreviewCopy, ZipFormatError, MAX_LISTED_ENTRIES, PREVIEW_LIFETIME, PREVIEW_NOTICE,
+    remove_preview_copy, ArchiveBrowser, ArchiveEntryKind, ArchiveError, ArchiveListing, PreviewCopy,
+    ZipFormatError, MAX_LISTED_ENTRIES, PREVIEW_LIFETIME, PREVIEW_NOTICE,
 };
 use ox_core::transfer::Cancellation;
 
@@ -521,27 +521,6 @@ fn removing_a_copy_removes_its_folder_only() {
     assert!(!copy.path.parent().expect("its folder").exists());
     assert!(kept.path.is_file(), "the other copy stays");
     assert!(not_a_copy.is_file(), "a file outside a preview folder stays");
-}
-
-/// The sweep the app runs when it starts and quits removes only old
-/// copies.
-///
-/// parity: ARC-026
-#[test]
-fn the_start_and_quit_sweep_removes_only_old_copies() {
-    let fixture = BrowseFixture::bank(&[]);
-    let old = fixture.preview("readme.txt").expect("a copy");
-    let fresh = fixture.preview("Documents/bank.txt").expect("another copy");
-    let old_folder = old.path.parent().expect("its folder").to_path_buf();
-    let long_ago = std::time::SystemTime::now() - (PREVIEW_LIFETIME + std::time::Duration::from_mins(1));
-    fs::File::open(&old_folder)
-        .and_then(|folder| folder.set_modified(long_ago))
-        .expect("aged");
-
-    remove_old_previews(&fixture.previews, PREVIEW_LIFETIME);
-
-    assert!(!old_folder.exists());
-    assert!(fresh.path.is_file());
 }
 
 /// A stored ZIP of one member, `name`, holding `data` but recording

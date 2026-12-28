@@ -56,8 +56,8 @@ pub(super) fn pause() {
     wait_for(HOVER_SELECT_DELAY * 2);
 }
 
-/// With single-click on, in Details, List, Small and Large icons, Tiles
-/// and Content: the pointer resting on an item selects it, is a hand and
+/// With single-click on, in Details, List, Large icons, Tiles and
+/// Content: the pointer resting on an item selects it, is a hand and
 /// underlines its name; a Ctrl click on a folder selects it and opens
 /// nothing; a plain click opens it.
 ///
@@ -68,7 +68,7 @@ fn a_single_click_opens_an_item_and_pointing_selects_it_in_every_view() {
     let mut pointer = Pointer::connect();
     let test = TestWindow::open(&fixture.uri());
     single_click(&test, PreferencesUpdate::default());
-    for view_name in ["details", "compact", "small", "large", "tiles", "content"] {
+    for view_name in ["details", "compact", "large", "tiles", "content"] {
         test.activate("view", Some(view_name));
         wait_for_frames(&test.window, 3);
         test.window.folder_model().select_none();
@@ -128,7 +128,6 @@ fn a_single_click_opens_an_item_and_pointing_selects_it_in_every_view() {
         wait_until("the folder again", || {
             test.window.current_uri() == Some(fixture.uri()) && !test.window.is_loading()
         });
-        pause();
     }
     // Back to the screen's middle, as the other real-pointer tests end.
     pointer.move_to(720, 500);

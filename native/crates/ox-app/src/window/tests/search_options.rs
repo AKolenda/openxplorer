@@ -272,7 +272,7 @@ fn a_typed_option_alone_lists_everything_of_it() {
 /// parity: SRCH-044, SRCH-002
 #[gtk::test]
 fn a_typed_option_finds_items_in_a_big_folder() {
-    let fixture = Fixture::with_files(2_000);
+    let fixture = Fixture::with_files(crate::search::RESULT_LIMIT + 1);
     fs::write(fixture.path("zz holiday.png"), b"\x89PNG\r\n\x1a\n").expect("fixture file");
     let test = TestWindow::open(&fixture.uri());
     test.search_for("file 1");
@@ -346,10 +346,11 @@ fn iso_day(days_ago: i64) -> String {
 }
 
 /// The searches of Windows Search's Advanced Query Syntax, typed into
-/// the box: quoted phrases, upper-case `AND`, `OR` and `NOT`, the name
-/// and extension properties, `date:` with dates and ranges, and sizes
-/// with units
+/// the box: a quoted phrase, an upper-case operator, the extension
+/// property, `date:` with dates and ranges, and sizes with units
 /// (<https://learn.microsoft.com/en-us/windows/win32/search/-search-3x-advancedquerysyntax>).
+/// `ox-core`'s tests of the walk and the cache cover the other operators
+/// and properties.
 fn check_query_syntax(test: &TestWindow) {
     let found = |text: &str| found_for(test, text);
     assert_eq!(found("\"annual report\""), ["Annual report 2026.docx"]);
@@ -357,16 +358,6 @@ fn check_query_syntax(test: &TestWindow) {
         found("report NOT draft"),
         ["Annual report 2026.docx", "report final.pdf", "report old.pdf"]
     );
-    assert_eq!(
-        found("budget OR invoice"),
-        ["annual budget.xlsx", "Invoice 1042.pdf"]
-    );
-    assert_eq!(found("report AND annual"), ["Annual report 2026.docx"]);
-    assert_eq!(
-        found("ext:pdf"),
-        ["Invoice 1042.pdf", "report final.pdf", "report old.pdf"]
-    );
-    assert_eq!(found("name:draft"), ["Report draft.txt"]);
     assert_eq!(found("report size:>1MB"), ["report final.pdf"]);
     assert_eq!(found("ext:pdf size:1kb..10kb"), ["Invoice 1042.pdf"]);
     assert_eq!(

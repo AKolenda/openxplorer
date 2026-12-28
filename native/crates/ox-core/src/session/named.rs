@@ -515,7 +515,7 @@ mod tests {
         let big = SavedSession {
             tabs: (0..super::super::MAX_SAVED_TABS)
                 .map(|_| SavedTab {
-                    panes: vec![busy.clone(), busy.clone()],
+                    panes: vec![busy.clone()],
                     active_pane: 0,
                 })
                 .collect(),

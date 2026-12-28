@@ -28,7 +28,8 @@ use crate::locations::Page;
 use crate::network::Discoverer;
 use crate::test_support::file_entry;
 use crate::test_support::harness::{
-    capture, capture_dialog, descendants, wait_for, wait_until, Fixture, TestWindow, ThemeGuard,
+    capture, capture_dialog, descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow,
+    ThemeGuard,
 };
 use crate::window::activation::{activation_for, Activation};
 use crate::window::folder_pane::PanePage;
@@ -141,7 +142,7 @@ fn connect_as_guest_is_a_link_set_apart_from_the_note() {
     wait_until("the sign-in dialog", || sign_in.shown_dialog().is_some());
     let dialog = sign_in.shown_dialog().expect("the sign-in dialog");
     wait_until("the dialog drawn", || dialog.is_mapped() && dialog.width() > 0);
-    wait_for(Duration::from_millis(200));
+    wait_for_frames(&dialog, 2);
 
     let guest = descendants::<gtk::Button>(&dialog)
         .into_iter()

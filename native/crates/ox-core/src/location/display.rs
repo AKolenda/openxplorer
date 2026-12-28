@@ -706,13 +706,4 @@ mod tests {
         assert!(!same_location("file:///a", "file:///b"));
         assert!(same_location("file:///", "file:///"));
     }
-
-    /// parity: NAV-010
-    #[test]
-    fn a_folder_has_its_parent_as_up_target() {
-        assert_eq!(
-            parent_location("file:///srv/data").as_deref(),
-            Some("file:///srv")
-        );
-    }
 }

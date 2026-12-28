@@ -96,21 +96,20 @@ fn environment_variables_in_a_typed_address_are_expanded() {
     let test = TestWindow::open(&fixture.uri_of("Documents"));
     test.wait_for_listing("Documents");
     let team_files = fixture.uri_of("Team files");
+    let documents = fixture.uri_of("Documents");
 
+    // Each address leads away from the folder the one before it opened.
     go_to(&test, "%OX_TEST_TYPED_ROOT%/Team files", &team_files);
-    go_to(&test, "~", &ox_core::location::file_uri(&glib::home_dir()));
-    go_to(&test, "$OX_TEST_TYPED_ROOT/Team files", &team_files);
-    go_to(&test, "~", &ox_core::location::file_uri(&glib::home_dir()));
+    go_to(&test, "$OX_TEST_TYPED_ROOT/Documents", &documents);
     go_to(&test, "\"${OX_TEST_TYPED_ROOT}/Team files\"", &team_files);
     // A %NAME% finds a variable named in another case, as in Windows.
     std::env::set_var("Ox_Test_Typed_Mixed", fixture.root());
-    go_to(&test, "~", &ox_core::location::file_uri(&glib::home_dir()));
-    go_to(&test, "%OX_TEST_TYPED_MIXED%/Team files", &team_files);
+    go_to(&test, "%OX_TEST_TYPED_MIXED%/Documents", &documents);
 
     test.activate("location", None);
     test.window.submit_address("%OX_TEST_NOT_SET%/Team files");
     wait_until("the not-found box", || test.window.has_open_dialog());
-    assert_eq!(test.window.current_uri(), Some(team_files));
+    assert_eq!(test.window.current_uri(), Some(documents));
 }
 
 /// Only a typed address that opens a folder marks the tab for its first

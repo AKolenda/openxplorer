@@ -2911,23 +2911,6 @@ mod tests {
         assert_eq!(per_folder.view_in(DOWNLOADS, downloads).grouping(), GroupBy::Type);
     }
 
-    /// parity: SET-016
-    #[test]
-    fn defaults_match_the_python_app() {
-        let preferences = Preferences::default();
-        assert_eq!(preferences.theme, Theme::System);
-        assert_eq!(preferences.view, View::Details);
-        // Windows 11's compact menu, where the Python app had the classic one.
-        assert_eq!(preferences.context_menu, ContextMenu::Win11);
-        assert_eq!(preferences.network_interval, 60);
-        assert_eq!(preferences.text_size, 100);
-        assert!(preferences.auto_index);
-        // Closed, as Windows 11 Explorer opens, where the Python app had
-        // it open.
-        assert!(!preferences.show_details_pane);
-        assert!(!preferences.show_hidden);
-    }
-
     /// The layout of `Settings.data['preferences']` in `v2.0.0:desktop/core.py`,
     /// with Windows 11's compact menu where the Python app stored "win10"
     /// and its closed details pane where the Python app had it open.

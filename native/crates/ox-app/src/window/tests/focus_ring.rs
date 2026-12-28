@@ -9,7 +9,7 @@
 use gtk::gdk;
 use gtk::prelude::*;
 
-use crate::test_support::harness::{descendants, wait_for, wait_for_frames, Fixture, TestWindow};
+use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 
 /// How long GTK gets to handle a key or a click from the X server.
@@ -18,6 +18,13 @@ const SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
 /// Lets the window handle what the X server sent.
 fn settle(test: &TestWindow) {
     wait_for(SETTLE);
+    wait_for_frames(&test.window, 2);
+}
+
+/// Waits for the key the X server sent to show the focus ring.
+fn wait_for_the_ring(test: &TestWindow) {
+    let window = test.window.upcast_ref::<gtk::Window>();
+    wait_until("the focus ring", || window.gets_focus_visible());
     wait_for_frames(&test.window, 2);
 }
 
@@ -68,16 +75,16 @@ fn the_focus_ring_shows_only_after_keyboard_navigation() {
     tap_with_control(&test, &mut pointer, gdk::Key::c);
     seen.push(("Ctrl+C", window.gets_focus_visible()));
     pointer.tap_key(gdk::Key::Tab);
-    settle(&test);
+    wait_for_the_ring(&test);
     seen.push(("Tab", window.gets_focus_visible()));
     click(&test, &mut pointer, &home_row(&test));
     seen.push(("a click after Tab", window.gets_focus_visible()));
     pointer.tap_key(gdk::Key::F6);
-    settle(&test);
+    wait_for_the_ring(&test);
     seen.push(("F6", window.gets_focus_visible()));
     click(&test, &mut pointer, &home_row(&test));
     pointer.tap_key(gdk::Key::Down);
-    settle(&test);
+    wait_for_the_ring(&test);
     seen.push(("Down", window.gets_focus_visible()));
     click(&test, &mut pointer, &home_row(&test));
     seen.push(("a click after Down", window.gets_focus_visible()));
@@ -117,7 +124,7 @@ fn a_folder_opened_from_outside_or_typed_rings_its_first_item_and_down_selects_t
 
     // Another application asks for the folder (xdg-open, the command line).
     test.window.open_locations_as_tabs(vec![fixture.uri()]);
-    crate::test_support::harness::wait_until("the requested folder", || {
+    wait_until("the requested folder", || {
         test.window.current_uri() == Some(fixture.uri())
     });
     test.wait_for_listing("the requested folder");
@@ -129,7 +136,9 @@ fn a_folder_opened_from_outside_or_typed_rings_its_first_item_and_down_selects_t
         window.gets_focus_visible(),
     );
     pointer.tap_key(gdk::Key::Down);
-    settle(&test);
+    wait_until("Down to select the second item", || {
+        test.selected_names() == [names[1].clone()]
+    });
     let after_down_from_outside = test.selected_names();
 
     // A folder typed into the address bar, opened with Enter.
@@ -138,7 +147,7 @@ fn a_folder_opened_from_outside_or_typed_rings_its_first_item_and_down_selects_t
     let entry = test.window.address_bar().entry();
     entry.set_text(&fixture.root().display().to_string());
     pointer.tap_key(gdk::Key::Return);
-    crate::test_support::harness::wait_until("the typed folder", || {
+    wait_until("the typed folder", || {
         test.window.current_uri() == Some(fixture.uri())
     });
     test.wait_for_listing("the typed folder");
@@ -148,7 +157,9 @@ fn a_folder_opened_from_outside_or_typed_rings_its_first_item_and_down_selects_t
         test.selected_names(),
     );
     pointer.tap_key(gdk::Key::Down);
-    settle(&test);
+    wait_until("Down to select the second item", || {
+        test.selected_names() == [names[1].clone()]
+    });
     let after_down_typed = test.selected_names();
     pointer.move_to(720, 500);
 

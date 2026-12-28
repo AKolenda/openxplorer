@@ -750,7 +750,9 @@ fn ctrl_f_moves_focus_to_the_box_and_selects_its_text() {
 /// parity: SRCH-002, SEL-015
 #[gtk::test]
 fn typing_clears_the_selection_and_scrolls_to_the_top() {
-    let fixture = Fixture::with_files(300);
+    // Enough to scroll in all three: down in Details and Large icons,
+    // sideways in List.
+    let fixture = Fixture::with_files(150);
     for view in ["details", "compact", "large"] {
         let test = TestWindow::open(&fixture.uri());
         test.activate("view", Some(view));

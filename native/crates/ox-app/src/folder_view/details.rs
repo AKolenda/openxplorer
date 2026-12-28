@@ -1530,7 +1530,7 @@ mod tests {
             ..ColumnWidths::default()
         };
         view.apply_column_widths(Some(&saved));
-        wait_for(RESIZE_SETTLE * 2);
+        wait_for(RESIZE_SETTLE * 3 / 2);
         assert_eq!(*reported.borrow(), None, "nothing was resized");
     }
 }

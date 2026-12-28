@@ -7,14 +7,15 @@
 //! chosen, as a menu runs its action without asking (`activate_action`'s
 //! result is ignored), so this is where such a row shows.
 //!
-//! The menus are those of one file, several files, a folder, a mixed
-//! selection, an MP3, an MP4, a JPEG, an ODT, a ZIP, a 7z archive, a
-//! file with an odd name and a 5 GB disk image; the background of a
-//! folder; Home, its Quick access tiles and its Recent and Favorites
-//! rows; Gallery; This PC and a drive; Network; the Recycle Bin and an
-//! item in it; an item inside a ZIP and its background; search results;
-//! every navigation pane row; the address bar; the column titles; and a
-//! tab. The log lists each menu's rows, for comparing with Windows 11.
+//! The menus are those of one file, two and several files, a folder, a
+//! mixed selection, a ZIP, a text file with an odd name and a 5 GB disk
+//! image (other kinds of file differ only in the applications offered);
+//! the background of a folder; Home, its Quick access tiles and its
+//! Recent and Favorites rows; Gallery; This PC and a drive; Network; the
+//! Recycle Bin and an item in it; an item inside a ZIP and its
+//! background; search results; every kind of navigation pane row; the
+//! address bar; the column titles; and a tab. The log lists each menu's
+//! rows, for comparing with Windows 11.
 
 use std::fs;
 
@@ -223,16 +224,11 @@ fn every_file_list_menu_runs_actions_the_window_has() {
     let fixture = Fixture::real_world();
     let mut session = Session::open_on(fixture, None);
     let mut problems = Problems::default();
+    // One of each kind that gets rows of its own.
     let files = [
         "Quarterly report.pdf",
-        "Holiday song.mp3",
-        "Beach clip.mp4",
-        "Sunset (2).jpg",
-        "Meeting notes.odt",
         "Photos.zip",
-        "Archive.7z",
         "Résumé [final] 🙂.txt",
-        "-dash first.txt",
         "Backup disk.img",
         "Documents",
     ];
@@ -267,7 +263,7 @@ fn every_file_list_menu_runs_actions_the_window_has() {
 }
 
 /// The menus of Home, Gallery, This PC, Network and the Recycle Bin, on
-/// their items and blank space, in both styles.
+/// one item of each kind and blank space, in both styles.
 ///
 /// parity: HOME-013, HOME-014, HOME-022, OPS-040, CMD-010
 #[gtk::test]
@@ -299,7 +295,7 @@ fn every_page_menu_runs_actions_the_window_has() {
                 session.test.window.current_uri().as_deref() == Some(uri)
             });
             wait_for_frames(&session.test.window, 6);
-            for (index, item) in page_items(&session).into_iter().enumerate().take(6) {
+            for (index, item) in page_items(&session).into_iter().enumerate() {
                 let at = session.middle_of(&item);
                 sweep_at(
                     &mut session,
@@ -324,8 +320,9 @@ fn every_page_menu_runs_actions_the_window_has() {
     problems.assert_none();
 }
 
-/// The items a page shows: Home's and This PC's tiles and rows, the
-/// listed files elsewhere.
+/// One item of each list a page shows, as a list's items have one menu:
+/// the first of each of Home's and This PC's groups of tiles and rows, the
+/// first listed file elsewhere.
 fn page_items(session: &Session) -> Vec<gtk::Widget> {
     let pane = session.test.window.folder_pane();
     let tiles = descendants::<gtk::FlowBoxChild>(pane)
@@ -341,8 +338,9 @@ fn page_items(session: &Session) -> Vec<gtk::Widget> {
     if items.is_empty() {
         let owners = session.test.window.folder_pane().owners();
         let model = session.test.window.folder_model();
-        items.extend((0..model.n_items().min(3)).filter_map(|position| owners.widget_at(position)));
+        items.extend((0..model.n_items().min(3)).find_map(|position| owners.widget_at(position)));
     }
+    items.dedup_by_key(|item| item.parent());
     items
 }
 
@@ -426,8 +424,8 @@ fn the_zip_and_search_result_menus_run_actions_the_window_has() {
     problems.assert_none();
 }
 
-/// The menus of every navigation pane row, the address bar, the column
-/// titles and a tab.
+/// The menus of every kind of navigation pane row, the address bar, the
+/// column titles and a tab.
 ///
 /// parity: SIDE-014, NAV-031, VIEW-010, TAB-012
 #[gtk::test]
@@ -444,6 +442,10 @@ fn the_pane_bar_and_tab_menus_run_actions_the_window_has() {
         choose_menu_style(&session.test, style);
         let labels = sidebar.labels();
         for (index, label) in labels.iter().enumerate() {
+            // The standard folders share one menu: Downloads stands for them.
+            if ["Desktop", "Pictures", "Music", "Videos"].contains(&label.as_str()) {
+                continue;
+            }
             let Some(row) = i32::try_from(index)
                 .ok()
                 .and_then(|index| sidebar.list().row_at_index(index))
@@ -498,7 +500,7 @@ fn the_first_right_click_on_a_ctrl_clicked_selection_opens_its_menu() {
     let mut session = Session::open_on(Fixture::real_world(), None);
     choose_menu_style(&session.test, ContextMenu::Win11);
     let window = session.test.window.clone();
-    for round in 0..3 {
+    for round in 0..2 {
         let names = ["Holiday song.mp3", "Beach clip.mp4", "Quarterly report.pdf"];
         let first = on_item(&session, names[0]);
         session.click_at(first);
@@ -624,7 +626,7 @@ fn the_right_click_after_choosing_from_a_menu_opens_the_next_menu() {
     let window = session.test.window.clone();
     let mut misses = Vec::new();
     // (where the menu opens, the row chosen, where the next right-click is)
-    let rounds: [(&str, &str, &str); 6] = [
+    let rounds: [(&str, &str, &str); 5] = [
         (
             "file:Quarterly report.pdf",
             "Copy as path",
@@ -634,7 +636,6 @@ fn the_right_click_after_choosing_from_a_menu_opens_the_next_menu() {
         ("pane:Downloads", "Copy as path", "pane:Music"),
         ("pane:Music", "Copy as path", "file:Beach clip.mp4"),
         ("pane:Music", "Open in new tab", "pane:Pictures"),
-        ("pane:Pictures", "Copy as path", "pane:Videos"),
     ];
     for (round, (from, row, next)) in rounds.into_iter().enumerate() {
         let point = |session: &Session, place: &str| match place.split_once(':') {

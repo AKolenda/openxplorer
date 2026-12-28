@@ -72,7 +72,7 @@ pub(super) fn path_at_once(uri: &str) -> Known {
 pub(super) async fn ask_for_path(uri: &str) -> Known {
     #[cfg(test)]
     if uri.starts_with(NEVER_ANSWERS) {
-        glib::timeout_future(PROBE_TIMEOUT).await;
+        glib::timeout_future(DEAD_LOOKUP_WAIT).await;
         return Known::Unknown;
     }
     let uri = uri.to_owned();
@@ -87,6 +87,10 @@ pub(super) async fn ask_for_path(uri: &str) -> Known {
 /// stopped answering.
 #[cfg(test)]
 pub(super) const NEVER_ANSWERS: &str = "sftp://never-answers.invalid/";
+/// How long one is waited for: longer than a dialog's start timeout, so
+/// tests tell the two apart.
+#[cfg(test)]
+pub(super) const DEAD_LOOKUP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// `uri` as GIO writes it, so a share root with or without its final
 /// slash is one location.

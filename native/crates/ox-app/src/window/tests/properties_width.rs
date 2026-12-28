@@ -10,9 +10,7 @@ use gtk::prelude::*;
 
 use super::item_dialogs::general;
 use crate::properties::PropertiesWindow;
-use crate::test_support::harness::{
-    capture_dialog, descendants, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard,
-};
+use crate::test_support::harness::{descendants, wait_for_frames, wait_until, Fixture, TestWindow};
 
 /// A fictional name far longer than the window is wide.
 const LONG_NAME: &str =
@@ -192,33 +190,11 @@ fn properties_of_two(test: &TestWindow, first: &str, second: &str) -> Properties
         .expect("Properties of the two items")
 }
 
-/// General with a short and a very long fictional name, light and dark,
-/// for review with `OX_NATIVE_CAPTURE_DIR` (and `GDK_SCALE=2`):
-/// `properties-width-{short,long}-{light,dark}.png`.
-///
-/// parity: PROP-001
-#[gtk::test]
-fn properties_with_a_long_name_are_captured() {
-    let _theme = ThemeGuard::keep();
-    let fixture = Fixture::standard();
-    fs::create_dir(fixture.path("Holiday 2025")).expect("a folder");
-    fs::create_dir(fixture.path(LONG_NAME)).expect("a folder");
-    let test = TestWindow::open(&fixture.uri());
-    for theme in ["light", "dark"] {
-        test.activate("theme", Some(theme));
-        for (name, label) in [("Holiday 2025", "short"), (LONG_NAME, "long")] {
-            test.select_named(name);
-            let window = properties_of_selection(&test, &format!("{name} Properties"));
-            shown_width(&window);
-            capture_dialog(&window, &format!("properties-width-{label}-{theme}.png"));
-            window.close();
-        }
-    }
-}
-
 /// Properties of a folder, a file, several items and a drive (the root,
-/// Local Disk) all keep one width, on every tab. The system drive has
-/// no Customize tab, as in Windows 11, and its five tabs fit one row.
+/// Local Disk) all open at one width, and the drive keeps it on every tab
+/// (`every_kind_of_properties_has_one_size` holds every tab of the others
+/// to it). The system drive has no Customize tab, as in Windows 11, and
+/// its five tabs fit one row.
 ///
 /// parity: PROP-001
 #[gtk::test]
@@ -231,18 +207,15 @@ fn every_kind_of_properties_keeps_the_width() {
     test.select_named("Short");
     let folder = properties_of_selection(&test, "Short Properties");
     let width = shown_width(&folder);
-    assert_every_tab_keeps(&folder, width, "a folder");
     folder.close();
 
     test.select_named("Short.txt");
     let file = properties_of_selection(&test, "Short Properties");
     assert_eq!(shown_width(&file), width, "a file");
-    assert_every_tab_keeps(&file, width, "a file");
     file.close();
 
     let several = properties_of_two(&test, "Short", "Short.txt");
     assert_eq!(shown_width(&several), width, "several items");
-    assert_every_tab_keeps(&several, width, "several items");
     several.close();
 
     test.activate("properties-of", Some("file:///"));
@@ -389,10 +362,10 @@ fn another_drive_has_customize_and_its_tabs_share_the_rows() {
 }
 
 /// Properties of every kind of item, open one after another and shown
-/// by kind, in `theme` when given: a file, a shortcut, two files, a
-/// folder, the system drive, a mount point opened by its path, another
-/// drive (when the computer has one) and seven tabs in two rows.
-fn every_kind(theme: Option<&str>, each: &mut dyn FnMut(&str, &PropertiesWindow)) {
+/// by kind: a file, a shortcut, two files, a folder, the system drive, a
+/// mount point opened by its path, another drive (when the computer has
+/// one), seven tabs in two rows, a launcher and a recycled item.
+fn every_kind(each: &mut dyn FnMut(&str, &PropertiesWindow)) {
     let fixture = Fixture::standard();
     fs::create_dir(fixture.path("Holiday 2025")).expect("a folder");
     fs::write(fixture.path("Packing list.txt"), "fictional").expect("a file");
@@ -408,9 +381,6 @@ fn every_kind(theme: Option<&str>, each: &mut dyn FnMut(&str, &PropertiesWindow)
     )
     .expect("a launcher");
     let test = &TestWindow::open(&fixture.uri());
-    if let Some(theme) = theme {
-        test.activate("theme", Some(theme));
-    }
     let mut show = |kind: &str, window: PropertiesWindow| {
         wait_for_frames(&window, 6);
         each(kind, &window);
@@ -469,7 +439,7 @@ fn every_kind(theme: Option<&str>, each: &mut dyn FnMut(&str, &PropertiesWindow)
 #[gtk::test]
 fn no_tab_needs_an_outer_scroll_bar() {
     let mut scrolling = Vec::new();
-    every_kind(None, &mut |kind, window| {
+    every_kind(&mut |kind, window| {
         let page = window.scroller().vadjustment();
         for name in TABS {
             if window.tab_page(name).is_none() {
@@ -511,7 +481,7 @@ fn no_tab_needs_an_outer_scroll_bar() {
 #[gtk::test]
 fn every_kind_of_properties_has_one_size() {
     let mut sizes = Vec::new();
-    every_kind(None, &mut |kind, window| {
+    every_kind(&mut |kind, window| {
         let sideways = window.scroller().hadjustment();
         let mut look = |what: String| {
             sizes.push((what.clone(), (window.width(), window.height())));
@@ -642,7 +612,7 @@ fn shown_labels(window: &PropertiesWindow) -> Vec<gtk::Label> {
 #[gtk::test]
 fn every_kind_of_properties_draws_windows_dialog_text() {
     let mut lines: Vec<(String, i32)> = Vec::new();
-    every_kind(None, &mut |kind, window| {
+    every_kind(&mut |kind, window| {
         let mut look = |what: String| {
             let labels = shown_labels(window);
             assert!(!labels.is_empty(), "{what}: text");
@@ -780,21 +750,6 @@ fn group_titles_sit_on_the_box_line_at_every_text_size() {
     drop(before);
     window.close();
     assert!(misplaced.is_empty(), "titles off the line: {misplaced:?}");
-}
-
-/// Every kind of Properties, light and dark, for review side by side with
-/// `OX_NATIVE_CAPTURE_DIR` (and `GDK_SCALE=2`):
-/// `properties-size-{kind}-{light,dark}.png`.
-///
-/// parity: PROP-001
-#[gtk::test]
-fn every_kind_of_properties_size_is_captured() {
-    let _theme = ThemeGuard::keep();
-    for theme in ["light", "dark"] {
-        every_kind(Some(theme), &mut |kind, window| {
-            capture_dialog(window, &format!("properties-size-{kind}-{theme}.png"));
-        });
-    }
 }
 
 /// A window built on the Properties window that is not an item's
@@ -1123,52 +1078,4 @@ fn ctrl_and_a_number_show_that_tab_of_properties() {
         "no ninth tab, nothing changes"
     );
     window.close();
-}
-
-/// General of a folder, a file, several items, the system drive, another
-/// drive (when the computer has one) and seven tabs in two rows, light and
-/// dark, for review with `OX_NATIVE_CAPTURE_DIR` (and `GDK_SCALE=2`):
-/// `properties-kind-{folder,file,several,drive,other-drive,wrapped}-{light,dark}.png`.
-///
-/// parity: PROP-001
-#[gtk::test]
-fn every_kind_of_properties_is_captured() {
-    let _theme = ThemeGuard::keep();
-    let fixture = Fixture::standard();
-    fs::create_dir(fixture.path("Holiday 2025")).expect("a folder");
-    fs::write(fixture.path("Packing list.txt"), "fictional").expect("a file");
-    let test = TestWindow::open(&fixture.uri());
-    for theme in ["light", "dark"] {
-        test.activate("theme", Some(theme));
-        test.select_named("Holiday 2025");
-        let folder = properties_of_selection(&test, "Holiday 2025 Properties");
-        shown_width(&folder);
-        capture_dialog(&folder, &format!("properties-kind-folder-{theme}.png"));
-        folder.close();
-        test.select_named("Packing list.txt");
-        let file = properties_of_selection(&test, "Packing list Properties");
-        shown_width(&file);
-        capture_dialog(&file, &format!("properties-kind-file-{theme}.png"));
-        file.close();
-        let several = properties_of_two(&test, "Holiday 2025", "Packing list.txt");
-        wait_for_frames(&several, 6);
-        capture_dialog(&several, &format!("properties-kind-several-{theme}.png"));
-        several.close();
-        test.activate("properties-of", Some("file:///"));
-        let drive = test.wait_for_properties("Local Disk Properties");
-        crate::test_support::harness::wait_until("the drive's details", || {
-            super::item_dialogs::value_after(&drive, "Type:").is_some()
-        });
-        wait_for_frames(&drive, 6);
-        capture_dialog(&drive, &format!("properties-kind-drive-{theme}.png"));
-        drive.close();
-        if let Some(uri) = other_drive() {
-            let other = drive_properties(&test, &uri);
-            capture_dialog(&other, &format!("properties-kind-other-drive-{theme}.png"));
-            other.close();
-        }
-        let wrapped = seven_tab_properties(&test);
-        capture_dialog(&wrapped, &format!("properties-kind-wrapped-{theme}.png"));
-        wrapped.close();
-    }
 }

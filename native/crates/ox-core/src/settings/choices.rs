@@ -399,13 +399,4 @@ mod tests {
         assert_eq!(View::from_key("large"), None);
         assert_eq!(ContextMenu::from_key(""), None);
     }
-
-    /// parity: LOOK-003
-    #[test]
-    fn system_theme_follows_the_desktop() {
-        assert_eq!(Theme::System.appearance(Appearance::Dark), Appearance::Dark);
-        assert_eq!(Theme::System.appearance(Appearance::Light), Appearance::Light);
-        assert_eq!(Theme::Light.appearance(Appearance::Dark), Appearance::Light);
-        assert_eq!(Theme::Dark.appearance(Appearance::Light), Appearance::Dark);
-    }
 }

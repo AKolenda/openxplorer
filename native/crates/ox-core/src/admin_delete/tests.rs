@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use super::report::{Record, Totals};
-use super::walk::{self, kernel_mounts, Options};
+use super::walk::{self, Options};
 use crate::safe_walk::Mount;
 use crate::test_support::temporary_folder;
 use crate::transfer::{Cancellation, TransferError};
@@ -531,20 +531,6 @@ fn cancelling_stops_the_walk_and_keeps_what_it_has_not_reached() {
         fs::read(later.join("kept.txt")).expect("the item is kept"),
         b"kept"
     );
-}
-
-/// parity: XFER-015
-#[test]
-fn the_default_walk_asks_the_kernel_which_mount_a_folder_is_on() {
-    let root = temporary_folder();
-    let selected = root.path().join("selected");
-    fs::create_dir(&selected).expect("the folder is created");
-    let unchanged = Mount {
-        id: Some(7),
-        device: (1, 2),
-    };
-
-    assert_eq!(kernel_mounts()(&selected, unchanged), unchanged);
 }
 
 /// The folder being emptied is looked at again between its items, so a

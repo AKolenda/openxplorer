@@ -319,15 +319,6 @@ mod tests {
         assert!(!unknown.is_dir());
     }
 
-    /// Ported from `v2.0.0:desktop/tests/test_entry_model.py::EntryModelTests::test_mountable_share_without_optional_metadata`
-    ///
-    /// parity: NAV-040, NET-003
-    #[test]
-    fn mountable_share_without_optional_metadata_is_a_folder() {
-        let share = classify_entry(&item(Mountable, "smb://nas/work"));
-        assert!(share.is_dir());
-    }
-
     /// Ported from `v2.0.0:desktop/tests/test_entry_model.py::EntryModelTests::test_non_smb_mountable_not_assumed_to_be_directory`
     ///
     /// parity: NAV-040

@@ -408,8 +408,6 @@ mod tests {
     use std::rc::Rc;
     use std::time::Duration;
 
-    use gtk::glib;
-
     use super::*;
     use crate::test_support::harness::{descendants, settle, wait_for};
 
@@ -762,11 +760,12 @@ mod tests {
         let started = Rc::new(Cell::new(false));
         let answered = Rc::new(Cell::new(false));
         let (begun, heard) = (Rc::clone(&started), Rc::clone(&answered));
+        let (server, connection) = async_channel::bounded(1);
         let dialog = map_network_dialog(&parent, &[], move |dialog, _| {
             begun.set(true);
-            let heard = Rc::clone(&heard);
+            let (heard, connection) = (Rc::clone(&heard), connection.clone());
             dialog.run("Connecting…", async move {
-                glib::timeout_future(Duration::from_millis(100)).await;
+                let _ = connection.recv().await;
                 heard.set(true);
             });
         });
@@ -778,7 +777,9 @@ mod tests {
         settle();
         assert!(started.get(), "Connect started the connection");
         dialog.press("Cancel");
-        wait_for(Duration::from_millis(300));
+        // Refused where nobody waits for the answer any more.
+        let _ = server.try_send(());
+        wait_for(Duration::from_millis(100));
 
         assert!(!answered.get(), "the late connection was dropped");
         parent.close();

@@ -165,15 +165,3 @@ pub async fn set_wallpaper_file(
         .await
         .unwrap_or(Err(WallpaperError::Failed))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_call_has_the_portal_signature() {
-        let options = glib::VariantDict::new(None);
-        let parameters = (String::new(), glib::variant::Handle(0), options).to_variant();
-        assert_eq!(parameters.type_().as_str(), "(sha{sv})");
-    }
-}

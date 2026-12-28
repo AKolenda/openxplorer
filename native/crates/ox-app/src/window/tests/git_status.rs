@@ -6,9 +6,10 @@
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use crate::folder_view::sorting::SortColumn;
-use crate::test_support::harness::{settle, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{settle, wait_for, wait_until, Fixture, TestWindow};
 
 /// Runs `git` with `arguments` in `folder`, as a fixture's author would.
 fn git(folder: &Path, arguments: &[&str]) {
@@ -87,6 +88,12 @@ fn git_never_runs_while_settings_has_git_status_off() {
     });
     assert!(!details.shows_git_status_column());
     assert_eq!(test.window.status_bar().git_branch_text(), None);
+    // A read that had already begun may still start git.
+    wait_until("the reads under way to end", || {
+        let before = ox_core::git::runs();
+        wait_for(Duration::from_millis(300));
+        ox_core::git::runs() == before
+    });
     let runs = ox_core::git::runs();
     test.activate("refresh", None);
     test.wait_for_listing("the folder listed again");

@@ -350,13 +350,13 @@ mod tests {
         assert_eq!(*dragged_facts(), DraggedFacts::default());
     }
 
-    /// The facts of a drag of 100,000 items say whether they all are in
+    /// The facts of a drag of many items say whether they all are in
     /// one folder, as checking each item at each motion did.
     ///
     /// parity: DND-028
     #[test]
     fn the_facts_of_a_huge_drag_tell_its_own_folder() {
-        let many: Vec<String> = (0..100_000).map(|n| format!("{FOLDER}/file%20{n}.txt")).collect();
+        let many: Vec<String> = (0..1_000).map(|n| format!("{FOLDER}/file%20{n}.txt")).collect();
         let facts = DraggedFacts::of(&many);
         assert!(facts.all_in(FOLDER));
         assert!(

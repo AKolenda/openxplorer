@@ -156,18 +156,14 @@ fn the_preview_pane_shows_text_and_says_when_it_cannot() {
     let fixture = Fixture::standard();
     std::fs::write(fixture.path("main.rs"), "fn main() {\n    println!(\"hi\");\n}\n").expect("source");
     let line = "2026-09-14 09:30:00 INFO request served\n";
-    let log = line.repeat(3 * 1024 * 1024 / line.len());
+    let log = line.repeat(900 * 1024 / line.len());
     std::fs::write(fixture.path("server.log"), &log).expect("log");
     let mut binary = b"MZ\x90\0\x03\0\0\0".to_vec();
     binary.extend((0..4096_u32).map(|n| (n * 7 % 251) as u8));
     std::fs::write(fixture.path("setup.exe"), &binary).expect("binary");
     std::fs::write(fixture.path("Bundle.zip"), b"PK\x03\x04\x14\0\0\0\0\0").expect("zip");
     let wide = "x".repeat(199) + "\n";
-    std::fs::write(
-        fixture.path("wide.log"),
-        wide.repeat(2 * 1024 * 1024 / wide.len()),
-    )
-    .expect("log");
+    std::fs::write(fixture.path("wide.log"), wide.repeat(1100 * 1024 / wide.len())).expect("log");
     std::os::unix::fs::symlink(fixture.path("Notes 2.txt"), fixture.path("Link.txt")).expect("link");
     let test = preview_window(&fixture);
     let pane = test.window.imp().details_pane.get();

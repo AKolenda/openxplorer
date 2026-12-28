@@ -571,7 +571,7 @@ mod tests {
     #[gtk::test]
     fn a_tab_moved_to_a_new_window_keeps_its_folder_history_selection_and_scroll() {
         let first = Fixture::standard();
-        let many = Fixture::with_files(200);
+        let many = Fixture::with_files(80);
         let test = window_with_a_travelled_tab(&first, &many);
         let moved = active_tab(&test.window);
 
@@ -709,7 +709,7 @@ mod tests {
     #[gtk::test]
     fn a_tab_moved_on_before_its_window_listed_it_keeps_its_selection_and_scroll() {
         let first = Fixture::standard();
-        let many = Fixture::with_files(200);
+        let many = Fixture::with_files(80);
         let test = window_with_a_travelled_tab(&first, &many);
         let moved = active_tab(&test.window);
         let other = test.open_beside(&first.uri());

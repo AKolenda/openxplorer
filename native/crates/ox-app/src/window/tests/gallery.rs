@@ -327,7 +327,7 @@ fn a_large_library_arrives_in_batches_and_leaving_stops_it() {
     let home = PicturesHome::new();
     let bytes = jpeg_bytes(0x0066_9933, Some("2025:01:01 12:00:00"));
     for folder in 0..20 {
-        for photo in 0..100 {
+        for photo in 0..10 {
             write_file(
                 &home.pictures().join(format!("Roll {folder}/frame {photo}.jpg")),
                 &bytes,
@@ -335,13 +335,18 @@ fn a_large_library_arrives_in_batches_and_leaving_stops_it() {
         }
     }
     let test = TestWindow::open_with_standard_folders(&file_uri(&home.home), home.locations(), |_| {});
+    // The walk waits after its first batch, so the first photos show while
+    // the rest are still to come.
+    let rest = crate::test_support::held::hold(crate::folder_view::gallery::AFTER_FIRST_BATCH);
     let started = SystemTime::now();
     test.window.navigate(GALLERY).expect("Gallery opens");
     wait_until("the first photos", || !test.names().is_empty());
     let first = started.elapsed().unwrap_or_default();
     assert!(first < Duration::from_secs(5), "the first photos took {first:?}");
+    assert!(test.names().len() < 200, "not every photo yet");
+    drop(rest);
     test.wait_for_listing("every photo");
-    assert_eq!(test.names().len(), 2000);
+    assert_eq!(test.names().len(), 200);
 
     test.window.navigate(GALLERY).expect("Gallery again");
     test.window.navigate(&file_uri(&home.home)).expect("home");

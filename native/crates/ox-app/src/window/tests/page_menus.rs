@@ -50,7 +50,8 @@ fn home_in_the_navigation_pane_pins_the_current_folder() {
     let documents = fixture.uri_of("Documents");
     let mut session = Session::open_on(fixture, None);
     show(&session, &documents);
-    for style in [ContextMenu::Win11, ContextMenu::Win10] {
+    // Windows 11's style last: its menu stays open for the click.
+    for style in [ContextMenu::Win10, ContextMenu::Win11] {
         choose_menu_style(&session.test, style);
         let at = super::menu_sweep::on_sidebar_row(&session, "Home");
         let menu = right_click_at(&mut session, at, "Home's row");
@@ -63,13 +64,13 @@ fn home_in_the_navigation_pane_pins_the_current_folder() {
             tab.is_some() && pin == tab.map(|tab| tab + 2),
             "{style:?}: {rows:?}"
         );
-        close(&mut session, &menu);
+        if style == ContextMenu::Win10 {
+            close(&mut session, &menu);
+        } else {
+            let row = session.middle_of(&menu.row("Pin current folder to Quick access"));
+            session.click_at(row);
+        }
     }
-    choose_menu_style(&session.test, ContextMenu::Win11);
-    let at = super::menu_sweep::on_sidebar_row(&session, "Home");
-    let menu = right_click_at(&mut session, at, "Home's row");
-    let row = session.middle_of(&menu.row("Pin current folder to Quick access"));
-    session.click_at(row);
     let sidebar = session.test.window.sidebar().clone();
     wait_until("Documents pinned", || session.test.window.is_pinned(&documents));
     assert!(

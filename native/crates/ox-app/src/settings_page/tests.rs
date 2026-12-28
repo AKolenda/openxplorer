@@ -52,11 +52,18 @@ fn settings_page_of(test: &TestWindow) -> SettingsPage {
 
 impl SettingsTest {
     fn open() -> Self {
+        let settings = Self::open_unbuilt();
+        settings.page.build_every_page();
+        settings
+    }
+
+    /// Like [`Self::open`], with each page built only when it is shown,
+    /// for tests that look only at the pages they show.
+    fn open_unbuilt() -> Self {
         let fixture = Fixture::standard();
         let test = TestWindow::open(&fixture.uri());
         test.activate("settings", None);
         let page = settings_page_of(&test);
-        page.build_every_page();
         Self { test, page, fixture }
     }
 
@@ -243,7 +250,7 @@ fn settings_opens_at_general_and_names_its_nine_categories() {
 /// parity: SET-019
 #[gtk::test]
 fn choosing_a_category_shows_only_that_category() {
-    let settings = SettingsTest::open();
+    let settings = SettingsTest::open_unbuilt();
     let pages = &settings.page.imp().pages;
     assert_eq!(pages.visible_child_name().as_deref(), Some("general"));
 
@@ -725,7 +732,7 @@ fn a_theme_card_applies_the_theme_and_saves_it_for_both_apps() {
 #[gtk::test]
 fn the_arrow_keys_move_between_the_theme_cards_and_choose_them() {
     let _theme = ThemeGuard::keep();
-    let settings = SettingsTest::open();
+    let settings = SettingsTest::open_unbuilt();
     settings
         .page
         .show_view(SettingsView::Category(Category::Appearance));
@@ -1555,19 +1562,19 @@ fn every_preference_switch_saves_persists_and_turns_back_exactly() {
     assert!(checked.len() >= 30, "{checked:?}");
 }
 
-/// Every category's page, light and dark, at a narrow window's width,
-/// for the pictures `$OX_NATIVE_CAPTURE_DIR` collects (nothing is saved
-/// without it); each page shows its rows.
+/// Every category's page at a narrow window's width shows its rows; while
+/// pictures are collected in `$OX_NATIVE_CAPTURE_DIR`, each is saved light
+/// and dark.
 ///
 /// parity: SET-019
 #[gtk::test]
 fn every_settings_page_is_captured_light_and_dark() {
-    use crate::test_support::harness::capture;
+    use crate::test_support::harness::{capture, captured_themes};
 
     let _theme = ThemeGuard::keep();
     let settings = SettingsTest::open();
     settings.test.window.set_default_size(760, 540);
-    for theme in ["light", "dark"] {
+    for &theme in captured_themes() {
         settings.test.activate("theme", Some(theme));
         for category in Category::ALL {
             settings.page.show_view(SettingsView::Category(category));
