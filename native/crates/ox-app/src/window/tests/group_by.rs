@@ -29,7 +29,7 @@ use super::view_styles::{
 
 /// The headings the details view draws, top to bottom, each with its
 /// group's count.
-fn headings(test: &TestWindow) -> Vec<String> {
+pub(super) fn headings(test: &TestWindow) -> Vec<String> {
     wait_for_frames(&test.window, 3);
     let column_view = test.window.folder_pane().details().column_view().clone();
     let mut labels: Vec<(f64, String)> = descendants::<gtk::Label>(&column_view)

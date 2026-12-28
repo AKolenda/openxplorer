@@ -28,6 +28,7 @@ use gtk::{gio, glib};
 use ox_core::git::{FolderStatus, GitCancel};
 use ox_core::location::{is_archive_location, location_kind, LocationKind};
 
+use super::folder_pane::FolderPane;
 use super::session::TabId;
 use super::BrowserWindow;
 use crate::folder_view::item::FileItem;
@@ -162,9 +163,13 @@ impl BrowserWindow {
     /// Gives each item of tab `id` the status its folder's Git status
     /// says, or none, and has the views draw and sort the items that
     /// changed again.
-    /// A row GTK already drew keeps its cells through `items_changed` of
-    /// the same item, so the pane showing the tab draws the column again,
-    /// as a measured Size is.
+    ///
+    /// The views are told that items changed only while they sort or group
+    /// by Git status, and once for all of them: each time costs a pass over
+    /// every item, and telling them of each of 20,000 new files by itself
+    /// held the window for eight seconds. A row GTK already drew keeps its
+    /// cells through `items_changed` of the same item, so the panes holding
+    /// the tab's items draw the column again, as a measured Size is.
     fn apply_git_status(&self, id: TabId) {
         let (store, status, shown_on) = {
             let mut session = self.imp().session.borrow_mut();
@@ -183,7 +188,8 @@ impl BrowserWindow {
                 is_shown.then_some(tab.side),
             )
         };
-        let mut changed = false;
+        // The first and last position whose item's status changed.
+        let mut changed: Option<(u32, u32)> = None;
         for position in 0..store.n_items() {
             let Some(item) = store.item(position).and_downcast::<FileItem>() else {
                 continue;
@@ -192,12 +198,26 @@ impl BrowserWindow {
                 .as_ref()
                 .and_then(|status| status.status_of(&file_name(&item)?));
             if item.set_git_status(shown) {
-                store.items_changed(position, 1, 1);
-                changed = true;
+                changed = Some((changed.map_or(position, |(first, _)| first), position));
             }
         }
-        if let Some(side) = shown_on.filter(|_| changed) {
-            self.pane_on(side).details().redraw_column(SortColumn::GitStatus);
+        let Some((first, last)) = changed else { return };
+        // The pane of a tab out of sight keeps its rows too.
+        let panes = self.folder_panes();
+        let holds_items = |pane: &FolderPane| pane.model().shows_store(&store);
+        if panes
+            .iter()
+            .any(|pane| holds_items(pane) && pane.model().is_arranged_by(SortColumn::GitStatus))
+        {
+            let count = last + 1 - first;
+            store.items_changed(first, count, count);
+        }
+        // Rows of a search in the shown folder may be the folder's items.
+        let shown = shown_on.map(|side| self.pane_on(side));
+        for pane in panes {
+            if holds_items(pane) || shown == Some(pane) {
+                pane.details().redraw_column(SortColumn::GitStatus);
+            }
         }
     }
 
