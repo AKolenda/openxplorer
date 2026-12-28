@@ -11,6 +11,9 @@
 //! mistake would put one file in the place of another; any other Undo takes
 //! what is at the place, as before.
 //!
+//! What cannot be read, when the mark is made or when it is checked, is
+//! never taken for a match.
+//!
 //! [`UndoRecord::Expects`]: crate::ops::UndoRecord::Expects
 
 use std::os::unix::fs::MetadataExt;
@@ -28,9 +31,11 @@ const CHANGING_INODES: [rustix::fs::FsWord; 5] = [0x4d44, 0x2011_bab0, 0x6573_55
 /// keeps every other second.
 const DATE_STEP: u64 = 2;
 
-/// Whether the files at `path` keep their inode numbers.
-pub(crate) fn keeps_inodes(path: &Path) -> bool {
-    rustix::fs::statfs(path).is_ok_and(|kind| !CHANGING_INODES.contains(&kind.f_type))
+/// Whether the files at `path` keep their inode numbers; `None` when that
+/// cannot be told.
+pub(crate) fn keeps_inodes(path: &Path) -> Option<bool> {
+    let kind = rustix::fs::statfs(path).ok()?;
+    Some(!CHANGING_INODES.contains(&kind.f_type))
 }
 
 /// Which file is at a place: its inode, and when that was made, where the
@@ -87,18 +92,39 @@ impl ItemMark {
     /// drive that keeps no inodes is any folder: its date changes with what
     /// goes in and out of it.
     pub(crate) fn is_at(&self, node: &dyn Node) -> bool {
-        let Some(now) = Self::of(node).filter(|now| now.kind == self.kind) else {
+        let Some(now) = Self::of(node) else {
             return false;
         };
-        let keeps = || local_path(&node.uri()).is_some_and(|path| keeps_inodes(&path));
-        if let Some((was, is)) = self.file.zip(now.file).filter(|_| keeps()) {
-            return was == is;
+        match local_path(&node.uri()) {
+            Some(path) => keeps_inodes(&path).is_some_and(|keeps| self.is_same(&now, keeps)),
+            None => self.is_same(&now, false),
         }
-        let is_same_date = match (self.modified, now.modified) {
-            (Some(was), Some(is)) => was.abs_diff(is) <= DATE_STEP,
-            (was, is) => was == is,
+    }
+
+    /// Whether `now` is the item marked, on a drive that keeps inodes or
+    /// not. A fact missing on either side is no match.
+    fn is_same(&self, now: &Self, keeps_inodes: bool) -> bool {
+        if self.kind != now.kind {
+            return false;
+        }
+        let has_same_facts = || {
+            self.size == now.size
+                && self
+                    .modified
+                    .zip(now.modified)
+                    .is_some_and(|(was, is)| was.abs_diff(is) <= DATE_STEP)
         };
-        self.kind == NodeKind::Directory || (self.size == now.size && is_same_date)
+        if keeps_inodes {
+            return self.file.zip(now.file).is_some_and(|(was, is)| {
+                let is_as_old = match (was.made, is.made) {
+                    (Some(was), Some(is)) => was == is,
+                    // The number alone may be another file's by now.
+                    _ => self.kind == NodeKind::Directory || has_same_facts(),
+                };
+                was.inode == is.inode && is_as_old
+            });
+        }
+        self.kind == NodeKind::Directory || has_same_facts()
     }
 }
 
@@ -144,12 +170,42 @@ mod tests {
         let path = temp.path().join("minutes.txt");
         let node = GioNode::new(&file_uri(&path));
         std::fs::write(&path, b"one").unwrap();
-        let mark = ItemMark {
-            file: None,
-            ..ItemMark::of(&node).unwrap()
-        };
-        assert!(mark.is_at(&node));
+        let mark = ItemMark::of(&node).unwrap();
+        assert!(mark.is_same(&ItemMark::of(&node).unwrap(), false));
         std::fs::write(&path, b"longer").unwrap();
-        assert!(!mark.is_at(&node));
+        assert!(!mark.is_same(&ItemMark::of(&node).unwrap(), false));
+    }
+
+    /// A number or date that is missing, before, now or both times, never
+    /// makes a match.
+    #[test]
+    fn a_missing_fact_is_no_match() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("minutes.txt");
+        std::fs::write(&path, b"one").unwrap();
+        let mark = ItemMark::of(&GioNode::new(&file_uri(&path))).unwrap();
+        assert!(mark.is_same(&mark, true) && mark.is_same(&mark, false));
+        let no_number = ItemMark {
+            file: None,
+            ..mark.clone()
+        };
+        let no_date = ItemMark {
+            modified: None,
+            ..mark.clone()
+        };
+        for (was, now) in [(&no_number, &mark), (&mark, &no_number), (&no_number, &no_number)] {
+            assert!(!was.is_same(now, true));
+        }
+        for (was, now) in [(&no_date, &mark), (&mark, &no_date), (&no_date, &no_date)] {
+            assert!(!was.is_same(now, false));
+        }
+        // The number is there, but not when the file was made.
+        let unaged = |modified| ItemMark {
+            file: mark.file.map(|file| FileNumber { made: None, ..file }),
+            modified,
+            ..mark.clone()
+        };
+        assert!(unaged(mark.modified).is_same(&unaged(mark.modified), true));
+        assert!(!unaged(None).is_same(&unaged(None), true));
     }
 }

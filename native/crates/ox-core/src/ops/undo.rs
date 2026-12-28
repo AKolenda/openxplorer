@@ -167,8 +167,10 @@ pub struct ExpectedItem {
     pub original_uri: Option<String>,
     /// Where it was put.
     pub uri: String,
-    /// What tells it apart from another item there.
-    pub mark: ItemMark,
+    /// What tells it apart from another item there. `None` when that could
+    /// not be read: nothing can be known to be this item, so whatever is
+    /// there is left alone.
+    pub mark: Option<ItemMark>,
 }
 
 /// One item of a batch rename: its URI before and after.

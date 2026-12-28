@@ -35,9 +35,10 @@ use super::folder_groups::{FolderGroup, FolderGroups};
 use super::place::{folders_around, is_same_spelling, place_key, Places};
 use super::recycle_bin::{find_trashed_since, restore_found, restore_trashed_since};
 use super::rename::rename_back;
+use super::resolved_transfer::canonical_item;
 use super::results::{merge_results, AskedItem, ItemQuestions};
 use super::run_transfer::{gio_transfer_engine, recycling_order, unix_seconds_now};
-use super::undo::{MovedItem, RenamedPair, UndoRecord};
+use super::undo::{ExpectedItem, MovedItem, RenamedPair, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::transfer::{
     ConflictPolicy, ItemMark, Node, Operation, Progress, TransferEngine, TransferError, TransferMode,
@@ -350,45 +351,53 @@ impl HeldPlaces {
 /// What an operation put where its Undo takes items from
 /// ([`UndoRecord::Expects`]), by where each was before and where it was put.
 struct ExpectedItems<'a> {
-    items: HashMap<(Option<&'a str>, &'a str), &'a ItemMark>,
+    /// `None` for an operation whose items did not meet: nothing is checked.
+    items: Option<ByPlaces<'a>>,
 }
 
+/// The mark of each item, `None` for one that could not be read, by where it
+/// was before a move and where it was put.
+type ByPlaces<'a> = HashMap<(Option<&'a str>, &'a str), Option<&'a ItemMark>>;
+
 impl<'a> ExpectedItems<'a> {
-    /// What `steps` expect; nothing for most operations.
+    /// What `steps` expect.
     fn of(steps: &'a [UndoRecord]) -> Self {
-        let items = steps
-            .iter()
-            .filter_map(|step| match step {
-                UndoRecord::Expects { items } => Some(items),
-                _ => None,
-            })
-            .flatten()
-            .map(|item| ((item.original_uri.as_deref(), item.uri.as_str()), &item.mark));
+        let expected = steps.iter().find_map(|step| match step {
+            UndoRecord::Expects { items } => Some(items),
+            _ => None,
+        });
+        let by_places = |items: &'a Vec<ExpectedItem>| {
+            let place = |item: &'a ExpectedItem| (item.original_uri.as_deref(), item.uri.as_str());
+            items
+                .iter()
+                .map(|item| (place(item), item.mark.as_ref()))
+                .collect()
+        };
         Self {
-            items: items.collect(),
+            items: expected.map(by_places),
         }
     }
 
     /// `context` for `step`, in which each of its items is looked at right
-    /// before it is touched: another one there now, or one changed where that
-    /// cannot be told from another, is left alone, and the user is told.
+    /// before it is touched: another one there now, or one that is not for
+    /// certain the item expected, is left alone, and the user is told.
     fn guarding(&self, step: &UndoRecord, context: &OperationContext) -> OperationContext {
-        let item = |original: Option<&str>, uri: &str| {
-            let mark = *self.items.get(&(original, uri))?;
-            Some((uri.to_owned(), mark.clone()))
+        let Some(expected) = &self.items else {
+            return context.clone();
         };
-        let marks: HashMap<String, ItemMark> = match step {
-            _ if self.items.is_empty() => HashMap::new(),
+        // An item nothing is known of is one that cannot be verified.
+        let item = |original: Option<&str>, uri: &str| {
+            let mark = expected.get(&(original, uri)).copied().flatten();
+            (canonical_item(uri), mark.cloned())
+        };
+        let marks: HashMap<String, Option<ItemMark>> = match step {
             UndoRecord::Move { items } => items
                 .iter()
-                .filter_map(|moved| item(Some(&moved.original_uri), &moved.moved_uri))
+                .map(|moved| item(Some(&moved.original_uri), &moved.moved_uri))
                 .collect(),
-            UndoRecord::Copy { copies } => copies.iter().filter_map(|copy| item(None, copy)).collect(),
-            _ => HashMap::new(),
+            UndoRecord::Copy { copies } => copies.iter().map(|copy| item(None, copy)).collect(),
+            _ => return context.clone(),
         };
-        if marks.is_empty() {
-            return context.clone();
-        }
         let protection = context.protection.clone();
         // The item asked about last: the engine asks about its other places
         // before it moves it.
@@ -396,17 +405,20 @@ impl<'a> ExpectedItems<'a> {
         let guard = move |uri: &str| {
             protection.check_item(uri)?;
             let mut current = current.lock().unwrap_or_else(PoisonError::into_inner);
-            if marks.contains_key(uri) {
-                *current = Some(uri.to_owned());
+            let asked = canonical_item(uri);
+            if marks.contains_key(&asked) {
+                *current = Some(asked);
             }
-            let asked = current.as_ref().and_then(|uri| Some((uri, marks.get(uri)?)));
-            match asked {
-                // Gone altogether: the engine says so itself.
-                Some((uri, mark)) if GioNode::new(uri).exists(None) && !mark.is_at(&GioNode::new(uri)) => {
-                    Err(changed_on_undo(uri))
-                }
-                _ => Ok(()),
+            let Some((uri, mark)) = current.as_ref().and_then(|uri| marks.get_key_value(uri)) else {
+                return Ok(());
+            };
+            let node = GioNode::new(uri);
+            // Gone altogether, for certain: the engine says so itself.
+            let is_gone = || node.info(None).is_err_and(|error| error.is_not_found());
+            if mark.as_ref().is_some_and(|mark| mark.is_at(&node)) || is_gone() {
+                return Ok(());
             }
+            Err(changed_on_undo(uri))
         };
         OperationContext {
             protection: WriteProtection::new(guard),

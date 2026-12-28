@@ -77,14 +77,15 @@ impl StoredItem {
         self.file.parent()?.parent()
     }
 
-    /// What the description of the item says for `key`.
+    /// What the description of the item says for `key`; `None` when it says
+    /// nothing.
     fn described(&self, key: &str) -> Option<String> {
         let description = glib::KeyFile::new();
         description
             .load_from_file(&self.info, glib::KeyFileFlags::NONE)
             .ok()?;
         let value = description.value("Trash Info", key).ok()?;
-        Some(value.to_string())
+        (!value.is_empty()).then(|| value.to_string())
     }
 
     /// Whether the item is described as deleted from `original`.
@@ -112,10 +113,11 @@ impl StoredItem {
         time.is_some() && self.described("DeletionDate").as_deref() == time.as_deref()
     }
 
-    /// What tells the item apart from one stored under its name later.
+    /// What tells the item apart from one stored under its name later;
+    /// `None` when any of it is missing.
     pub(super) fn mark(&self) -> Option<StoredMark> {
         let file = FileNumber::of(&self.file)?;
-        let keeps_inodes = self.trash().is_some_and(keeps_inodes);
+        let keeps_inodes = keeps_inodes(self.trash()?)?;
         Some(StoredMark {
             deleted: self.described("DeletionDate")?,
             file: keeps_inodes.then_some(file),
@@ -522,5 +524,30 @@ mod tests {
         assert!(result.is_err());
         assert!(deepest.join("deep.txt").exists());
         assert!(stored.info.exists(), "the item stays listed");
+    }
+
+    /// An item whose description lacks the path or the date, or that is not
+    /// there itself, is never taken for the one it was.
+    #[test]
+    fn an_item_with_a_missing_fact_is_no_match() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let file = trash_with(root.path(), &data.join("Trash"), "report.txt");
+        let stored = stored_at(&file, &data, UID).expect("a Trash item");
+        let original = root.path().join("report.txt");
+        let describe = |text: String| std::fs::write(&stored.info, format!("[Trash Info]\n{text}")).unwrap();
+        let path = format!("Path={}\n", original.display());
+        describe(format!("{path}DeletionDate=2026-05-04T03:02:01\n"));
+        assert!(stored.is_from(&original) && stored.mark().is_some());
+        describe(path.clone());
+        assert!(stored.mark().is_none() && !stored.was_deleted_at(0));
+        describe(format!("{path}DeletionDate=\n"));
+        assert!(stored.mark().is_none());
+        describe("Path=\nDeletionDate=2026-05-04T03:02:01\n".to_owned());
+        assert!(!stored.is_from(&original));
+        describe("DeletionDate=2026-05-04T03:02:01\n".to_owned());
+        assert!(!stored.is_from(&original));
+        std::fs::remove_file(&file).unwrap();
+        assert!(stored.mark().is_none());
     }
 }

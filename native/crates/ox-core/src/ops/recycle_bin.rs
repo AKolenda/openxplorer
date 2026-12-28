@@ -86,8 +86,8 @@ pub struct TrashedItem {
     pub original_path: PathBuf,
     /// When it was deleted, in seconds since the Unix epoch.
     pub deleted_at: u64,
-    /// What the Trash folder itself says of it, once it is to be kept for
-    /// long.
+    /// What the Trash folder itself says of it, for one kept for long;
+    /// `None` only for one found a moment ago.
     pub mark: Option<StoredMark>,
 }
 
@@ -103,11 +103,11 @@ impl TrashedItem {
     }
 
     /// The item with its mark, to be told apart for as long as an Undo is
-    /// kept.
-    pub(super) fn kept(mut self) -> Self {
-        self.mark = stored_item(&gio::File::for_uri(&self.uri), &Cancellation::new())
-            .and_then(|stored| stored.mark());
-        self
+    /// kept; `None` when what it takes for that cannot be read.
+    pub(super) fn kept(mut self) -> Option<Self> {
+        let stored = stored_item(&gio::File::for_uri(&self.uri), &Cancellation::new())?;
+        self.mark = Some(stored.mark()?);
+        Some(self)
     }
 
     /// Whether the item at its address is still this one. Asks the Trash
@@ -124,6 +124,10 @@ impl TrashedItem {
                 Some(mark) => stored.is_from(&self.original_path) && stored.mark().as_ref() == Some(mark),
                 None => stored.is_from(&self.original_path) && stored.was_deleted_at(self.deleted_at),
             };
+        }
+        if self.mark.is_some() {
+            // It was in a Trash folder, and cannot be compared now.
+            return false;
         }
         let info = item.query_info(
             ATTRIBUTES,

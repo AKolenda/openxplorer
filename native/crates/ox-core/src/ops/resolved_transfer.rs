@@ -548,8 +548,10 @@ impl<'a> Run<'a> {
         job.follow(&next);
         drop(job);
         self.scan = Arc::new(next);
-        self.meets_own = true;
-        self.landed.iter_mut().for_each(note_mark);
+        // Once only: a mark missing by now is one that could not be read.
+        if !std::mem::replace(&mut self.meets_own, true) {
+            self.landed.iter_mut().for_each(note_mark);
+        }
         Ok(pending)
     }
 
@@ -828,11 +830,12 @@ impl<'a> Run<'a> {
         for place in std::iter::once(uri.as_str()).chain(folders_around(&uri)) {
             if let Some(&index) = self.places.find(place, is_there) {
                 self.met_own = true;
-                // Another program may have put its own item there since.
+                // Another program may have put its own item there since, or
+                // it is not certain that none did.
                 if self.landed[index]
                     .mark
                     .as_ref()
-                    .is_some_and(|mark| !mark.is_at(&GioNode::new(place)))
+                    .is_none_or(|mark| !mark.is_at(&GioNode::new(place)))
                 {
                     return None;
                 }
@@ -934,7 +937,7 @@ impl<'a> Run<'a> {
         self.tell_kept_apart(&path, there);
         let trashed = there
             .and_then(|there| just_trashed_from(&path, self.started, there))
-            .map(TrashedItem::kept);
+            .and_then(TrashedItem::kept);
         // The copy of a file that is still in its place is not needed.
         if self.scan.mode == TransferMode::Copy || trashed.is_none() {
             self.forget_replaced(own);
@@ -969,7 +972,7 @@ impl<'a> Run<'a> {
             .flat_map(HashMap::values)
             .filter(|item| !known.contains(&item.uri));
         let only = others.next().filter(|_| others.next().is_none());
-        let only = only.cloned().map(TrashedItem::kept);
+        let only = only.cloned().and_then(TrashedItem::kept);
         let is_untold = |kept: &Kept| kept.trashed.is_none() && kept.path == path;
         let Some(index) = self.kept.iter().position(is_untold) else {
             return;
@@ -1056,12 +1059,10 @@ impl<'a> Run<'a> {
         let is_move = self.scan.mode == TransferMode::Move;
         self.landed
             .iter()
-            .filter_map(|landed| {
-                Some(ExpectedItem {
-                    original_uri: is_move.then(|| landed.source.clone()),
-                    uri: landed.destination.clone(),
-                    mark: landed.mark.clone()?,
-                })
+            .map(|landed| ExpectedItem {
+                original_uri: is_move.then(|| landed.source.clone()),
+                uri: landed.destination.clone(),
+                mark: landed.mark.clone(),
             })
             .collect()
     }
@@ -1476,7 +1477,7 @@ impl JobProgress {
 
 /// Match the URI spelling the engine records, including when a caller
 /// supplied an address straight from GIO.
-fn canonical_item(uri: &str) -> String {
+pub(super) fn canonical_item(uri: &str) -> String {
     require_item_uri(uri).unwrap_or_else(|_| uri.to_owned())
 }
 
@@ -1557,9 +1558,10 @@ fn run_where_free(
     Ok(part)
 }
 
-/// Reads the mark of an item whose landing gave it none.
+/// Reads the mark of an item that is not local, whose landing gave it none.
+/// A local one had it read then; what is there now may be another item.
 fn note_mark(landed: &mut Landed) {
-    if landed.mark.is_none() {
+    if landed.mark.is_none() && !landed.destination.starts_with("file:") {
         landed.mark = ItemMark::of(&GioNode::new(&landed.destination));
     }
 }
@@ -1953,6 +1955,61 @@ mod tests {
                         .unwrap();
                 }
                 assert_eq!((held(&src), held(&dst)), after, "{case}: {:?}", outcome.undo);
+            }
+        }
+    }
+
+    /// Two items of one name go to one place, and the last one's facts could
+    /// not be read once it was there, as on a share that did not answer: it
+    /// is not certain what is there later, so Undo leaves it alone and says
+    /// so, whether it is the item or another program's.
+    ///
+    /// parity: OPS-028, OPS-029
+    #[test]
+    fn an_undo_leaves_an_item_alone_whose_mark_is_missing() {
+        for mode in [TransferMode::Move, TransferMode::Copy] {
+            for is_replaced in [true, false] {
+                let case = format!("{mode:?}, replaced {is_replaced}");
+                let folder = tempfile::tempdir().unwrap();
+                let (src, dst) = (folder.path().join("src"), folder.path().join("dst"));
+                for from in ["a", "b"] {
+                    std::fs::create_dir_all(src.join(from)).unwrap();
+                    std::fs::write(src.join(from).join("plan.txt"), format!("from {from}")).unwrap();
+                }
+                std::fs::create_dir(&dst).unwrap();
+                let uris = ["a", "b"].map(|from| crate::location::file_uri(&src.join(from).join("plan.txt")));
+                let context = OperationContext {
+                    replaced_files: ReplacedFiles::Overwrite,
+                    ..OperationContext::default()
+                };
+                let main = gio::glib::MainContext::new();
+                let to = crate::location::file_uri(&dst);
+                let scan = super::super::scan_name_conflicts(mode, &uris, &to, &context.cancel);
+                let scan = main.block_on(scan).unwrap();
+                let first = main.block_on(run_free_items(&scan, &context, |_| {})).unwrap();
+                let answers = [Resolution::Replace];
+                let mut run = Run::new(first, &answers, &context, |_| {});
+                let ran = run.answered_items();
+                run.landed.last_mut().expect("b's landing").mark = None;
+                let outcome = run.finish_after(ran).unwrap();
+                if is_replaced {
+                    std::fs::write(folder.path().join("other"), "another program's").unwrap();
+                    std::fs::rename(folder.path().join("other"), dst.join("plan.txt")).unwrap();
+                }
+                let before = (held(&src), held(&dst));
+
+                let record = outcome.undo.expect("a record");
+                let undone = main
+                    .block_on(super::super::reverse(&record, &context, |_| {}))
+                    .unwrap();
+
+                assert_eq!((held(&src), held(&dst)), before, "{case}: {record:?}");
+                let errors = &undone.result.errors;
+                let said = "Undo left “plan.txt” in “dst”, because it was changed or replaced since.";
+                assert!(
+                    errors.iter().any(|error| error.ends_with(said)),
+                    "{case}: {errors:?}"
+                );
             }
         }
     }

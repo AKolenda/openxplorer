@@ -280,7 +280,8 @@ pub struct Landed {
     /// The item's URI now.
     pub destination: String,
     /// What tells it apart from another item there later, read as soon as it
-    /// was there; `None` for one that is not local.
+    /// was there; `None` for one that is not local, or
+    /// that could not be read.
     pub mark: Option<ItemMark>,
 }
 
