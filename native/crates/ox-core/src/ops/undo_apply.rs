@@ -34,7 +34,7 @@ use super::error::OpsError;
 use super::folder_groups::{FolderGroup, FolderGroups};
 use super::place::{folders_around, is_same_spelling, place_key, Places};
 use super::recycle_bin::{find_trashed_since, restore_found, restore_trashed_since};
-use super::rename::rename_back;
+use super::rename::{rename_back, ListedNames};
 use super::resolved_transfer::canonical_item;
 use super::results::{merge_results, AskedItem, ItemQuestions};
 use super::run_transfer::{gio_transfer_engine, recycling_order, unix_seconds_now};
@@ -510,6 +510,7 @@ fn undo_rename(original_uri: &str, renamed_uri: &str, context: &OperationContext
 pub(super) fn undo_batch_rename(items: &[RenamedPair], context: &OperationContext) -> TransferResult {
     let mut total = TransferResult::default();
     let mut questions = ItemQuestions::new(context, TransferMode::Move).renaming();
+    let mut listed = ListedNames::default();
     for (index, item) in items.iter().rev().enumerate() {
         if context.cancel.is_cancelled() {
             total.cancelled = true;
@@ -522,7 +523,7 @@ pub(super) fn undo_batch_rename(items: &[RenamedPair], context: &OperationContex
             more_items: index + 1 < items.len(),
         };
         let renamed = questions.run(&mut total, asked, || {
-            rename_back(&item.original_uri, &item.renamed_uri, context)
+            rename_back(&item.original_uri, &item.renamed_uri, context, &mut listed)
         });
         if renamed.is_some() {
             total.done.push(item.original_uri.clone());

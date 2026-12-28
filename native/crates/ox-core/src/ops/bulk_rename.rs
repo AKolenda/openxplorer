@@ -38,7 +38,7 @@ use regex::{NoExpand, Regex, RegexBuilder};
 use super::batch_rename::extension_in;
 use super::context::{on_worker, OperationContext};
 use super::error::OpsError;
-use super::rename::rename_item_blocking;
+use super::rename::{rename_item_blocking, rename_item_of_batch, ListedNames};
 use super::results::{AskedItem, ItemQuestions};
 use super::run_transfer::TransferOutcome;
 use super::undo::{RenamedPair, UndoRecord};
@@ -706,6 +706,7 @@ fn rename_bulk_blocking(
         .collect();
     let count = pending.len();
     let mut outcome = TransferOutcome::default();
+    let mut listed = ListedNames::default();
     let mut steps: Vec<RenamedPair> = Vec::new();
     let mut questions = ItemQuestions::new(context, TransferMode::Move);
     // The names the waiting items hold now, by folder.
@@ -730,7 +731,7 @@ fn rename_bulk_blocking(
             let item = pending.remove(position);
             held.remove(&(item.folder.clone(), item.name.clone()));
             let asked = asked_item(&item, count);
-            let attempt = || rename_item_blocking(&item.uri, &item.target, context);
+            let attempt = || rename_item_of_batch(&item.uri, &item.target, context, &mut listed);
             if let Some(done) = questions.run(&mut outcome.result, asked, attempt) {
                 outcome.result.done.push(item.original_uri.clone());
                 outcome.created.push(done.uri.clone());

@@ -38,6 +38,36 @@ fn rename_onto_a_taken_name_changes_nothing() {
     assert_eq!(fs::read(&competing).unwrap(), b"competing");
 }
 
+/// Only the case of a name changes, in a folder that keeps case: the item
+/// takes any spelling that is free, and never the place of an item that has
+/// exactly the new one.
+///
+/// parity: OPS-008
+#[test]
+fn a_case_only_rename_keeps_the_items_spelled_otherwise() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = |name: &str| temp.path().join(name);
+    for name in ["photo.txt", "PHOTO.TXT"] {
+        fs::write(path(name), name).unwrap();
+    }
+    let rename = |name: &str, new_name: &str| {
+        block_on(rename_item(
+            &file_uri(&path(name)),
+            new_name,
+            &OperationContext::default(),
+        ))
+    };
+
+    let taken = rename("photo.txt", "PHOTO.TXT");
+    let free = rename("photo.txt", "Photo.txt");
+
+    assert!(matches!(taken, Err(OpsError::Exists(_))), "{taken:?}");
+    assert_eq!(free.unwrap().name, "Photo.txt");
+    assert_eq!(fs::read(path("Photo.txt")).unwrap(), b"photo.txt");
+    assert_eq!(fs::read(path("PHOTO.TXT")).unwrap(), b"PHOTO.TXT");
+    assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 2);
+}
+
 /// Ported from `v2.0.0:desktop/tests/gio_integration.py::GioLocalIntegration::test_rename_parent_of_backup_is_rejected`.
 ///
 /// parity: OPS-008, XFER-020

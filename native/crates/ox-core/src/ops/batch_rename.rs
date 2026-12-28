@@ -15,7 +15,7 @@
 
 use super::context::{on_worker, OperationContext};
 use super::error::OpsError;
-use super::rename::rename_item_blocking;
+use super::rename::{rename_item_of_batch, ListedNames};
 use super::results::{AskedItem, ItemQuestions};
 use super::run_transfer::TransferOutcome;
 use super::undo::{RenamedPair, UndoRecord};
@@ -158,6 +158,7 @@ fn rename_batch_blocking(
     let names = batch.new_names()?;
     let mut outcome = TransferOutcome::default();
     let mut renamed = Vec::new();
+    let mut listed = ListedNames::default();
     let mut questions = ItemQuestions::new(context, TransferMode::Move);
     let count = batch.items.len();
     for (index, (item, name)) in batch.items.iter().zip(&names).enumerate() {
@@ -171,7 +172,7 @@ fn rename_batch_blocking(
             more_items: index + 1 < count,
         };
         // A failure is asked about in the progress window (OPS-047).
-        let attempt = || rename_item_blocking(&item.uri, name, context);
+        let attempt = || rename_item_of_batch(&item.uri, name, context, &mut listed);
         match questions.run(&mut outcome.result, asked, attempt) {
             Some(done) => {
                 outcome.result.done.push(item.uri.clone());
