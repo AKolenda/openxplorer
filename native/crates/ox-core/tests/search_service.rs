@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use ox_core::search::{Caching, HiddenItems, IndexService, IndexSettings, RootStatus, UpdateMode};
 use search_support::{
-    find_root, found_names, root_state, tick_for, tick_until, wait_for_status, MemoryShare, TemporaryCache,
+    found_names, root_state, tick_for, tick_until, wait_for_status, MemoryShare, TemporaryCache,
 };
 
 /// Ticks with a short network check interval, so a test sees a check.

@@ -4,9 +4,6 @@
 //! to its widest content and title (VIEW-072). Ctrl+plus on the main
 //! keyboard keeps changing the text size.
 
-use std::cell::Cell;
-use std::rc::Rc;
-
 use gtk::gdk;
 use gtk::prelude::*;
 

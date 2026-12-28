@@ -389,10 +389,3 @@ impl BrowserWindow {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use ox_core::settings::{BookmarkRequest, Settings};
-
-    use crate::test_support::harness::{wait_until, Fixture, TestWindow};
-}

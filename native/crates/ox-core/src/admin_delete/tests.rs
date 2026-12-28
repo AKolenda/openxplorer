@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use super::report::{Record, Totals};
-use super::walk::{self, kernel_mounts, Options};
+use super::walk::{self, Options};
 use crate::safe_walk::Mount;
 use crate::test_support::temporary_folder;
 use crate::transfer::{Cancellation, TransferError};

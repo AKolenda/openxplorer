@@ -25,7 +25,6 @@ use super::file_ops_support::{
 use crate::dialog::Dialog;
 use crate::locations::Page;
 use crate::test_support::harness::{application, descendants, settle, wait_until, Fixture, TestWindow};
-use crate::window::file_drop::DropAction;
 use crate::window::session::PaneSide;
 use crate::window::transfer_panel::TransferKind;
 

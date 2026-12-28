@@ -452,17 +452,16 @@ fn replace_restores_the_second_of_two_twins_over_the_first() {
         assert!(first_back == first || first_back == second);
         let other = if first_back == first { second } else { first };
         let kept_both = fixture.path("Twin (2).txt");
-        match answer {
-            "Replace" => button(&window, "Replace the file in the destination").emit_clicked(),
-            _ => {
-                button(&window, "Compare info for both files").emit_clicked();
-                let conflicts = super::name_conflicts::conflict_window(&window);
-                let (incoming, existing) = conflicts.row_checks(0);
-                incoming.set_active(true);
-                existing.set_active(true);
-                button(&conflicts, "Continue").emit_clicked();
-                wait_until("both versions", || kept_both.is_file());
-            }
+        if answer == "Replace" {
+            button(&window, "Replace the file in the destination").emit_clicked();
+        } else {
+            button(&window, "Compare info for both files").emit_clicked();
+            let conflicts = super::name_conflicts::conflict_window(&window);
+            let (incoming, existing) = conflicts.row_checks(0);
+            incoming.set_active(true);
+            existing.set_active(true);
+            button(&conflicts, "Continue").emit_clicked();
+            wait_until("both versions", || kept_both.is_file());
         }
         ends_without_a_report(&test);
 
@@ -477,17 +476,14 @@ fn replace_restores_the_second_of_two_twins_over_the_first() {
                 .count()
                 == count
         };
-        match answer {
-            "Replace" => {
-                assert_eq!(restored, other, "the second replaced the first");
-                assert!(!kept_both.exists());
-                wait_until("the first twin to be in the Recycle Bin", || in_bin(1));
-            }
-            _ => {
-                assert_eq!(restored, first_back);
-                assert_eq!(fs::read(&kept_both).unwrap(), other, "the second is numbered");
-                wait_until("the Recycle Bin to hold neither twin", || in_bin(0));
-            }
+        if answer == "Replace" {
+            assert_eq!(restored, other, "the second replaced the first");
+            assert!(!kept_both.exists());
+            wait_until("the first twin to be in the Recycle Bin", || in_bin(1));
+        } else {
+            assert_eq!(restored, first_back);
+            assert_eq!(fs::read(&kept_both).unwrap(), other, "the second is numbered");
+            wait_until("the Recycle Bin to hold neither twin", || in_bin(0));
         }
         drop(test);
         forget_trashed_items_of(&fixture);

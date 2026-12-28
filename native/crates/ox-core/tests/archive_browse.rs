@@ -10,8 +10,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ox_core::archive::{
-    remove_old_previews, remove_preview_copy, ArchiveBrowser, ArchiveEntryKind, ArchiveError, ArchiveListing,
-    PreviewCopy, ZipFormatError, MAX_LISTED_ENTRIES, PREVIEW_LIFETIME, PREVIEW_NOTICE,
+    remove_preview_copy, ArchiveBrowser, ArchiveEntryKind, ArchiveError, ArchiveListing, PreviewCopy,
+    ZipFormatError, MAX_LISTED_ENTRIES, PREVIEW_LIFETIME, PREVIEW_NOTICE,
 };
 use ox_core::transfer::Cancellation;
 

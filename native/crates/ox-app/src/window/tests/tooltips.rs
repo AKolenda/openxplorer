@@ -7,7 +7,6 @@
 use std::fs;
 
 use gtk::prelude::*;
-use gtk::subclass::prelude::*;
 
 use crate::test_support::harness::{descendants, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::window::sidebar::row::shown_tooltip;

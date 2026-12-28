@@ -165,8 +165,3 @@ pub async fn set_wallpaper_file(
         .await
         .unwrap_or(Err(WallpaperError::Failed))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-}

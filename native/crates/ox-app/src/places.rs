@@ -229,7 +229,7 @@ pub(crate) fn network_row<'a>(network: &'a [NetworkLocation], uri: &str) -> Opti
 
 #[cfg(test)]
 mod tests {
-    use ox_core::network::{session_network_root, VisitedNetwork};
+    use ox_core::network::VisitedNetwork;
     use ox_core::places::NetworkKind;
 
     use super::*;

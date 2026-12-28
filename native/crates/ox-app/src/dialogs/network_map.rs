@@ -408,8 +408,6 @@ mod tests {
     use std::rc::Rc;
     use std::time::Duration;
 
-    use gtk::glib;
-
     use super::*;
     use crate::test_support::harness::{descendants, settle, wait_for};
 
