@@ -28,6 +28,6 @@
     "cf:deploy": "wrangler deploy --profile openxplorer"
   },
   "devDependencies": {
-    "wrangler": "4.174.0"
+    "wrangler": "4.177.0"
   }
 }
