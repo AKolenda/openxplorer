@@ -56,7 +56,8 @@ struct SharingState {
     is_available: Cell<bool>,
     state: gtk::Label,
     path: gtk::Label,
-    buttons: [gtk::Button; 2],
+    /// Share... and Advanced Sharing..., weakly: their handlers hold this.
+    buttons: [glib::WeakRef<gtk::Button>; 2],
 }
 
 /// The Sharing tab of the local folder `folder`, using `usershares`, and
@@ -135,7 +136,7 @@ pub(super) fn sharing_panel(folder: PathBuf, usershares: Usershares) -> (gtk::Bo
         is_available: Cell::new(false),
         state,
         path,
-        buttons: [share.clone(), advanced.clone()],
+        buttons: [share.downgrade(), advanced.downgrade()],
     });
     sharing.set_sensitive(false);
     for button in [&share, &advanced] {
@@ -215,7 +216,7 @@ impl SharingState {
     }
 
     fn set_sensitive(&self, is_sensitive: bool) {
-        for button in &self.buttons {
+        for button in self.buttons.iter().filter_map(glib::WeakRef::upgrade) {
             button.set_sensitive(is_sensitive);
         }
     }

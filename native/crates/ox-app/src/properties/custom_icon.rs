@@ -49,7 +49,8 @@ struct IconChoice {
     /// The icon the user chose: a picture, or `None` for the default.
     chosen: RefCell<Option<String>>,
     preview: gtk::Box,
-    restore: gtk::Button,
+    /// Restore Default, weakly: its handler holds this choice.
+    restore: glib::WeakRef<gtk::Button>,
 }
 
 impl IconChoice {
@@ -64,7 +65,9 @@ impl IconChoice {
             }
             None => self.preview.append(&ArtImage::new(Art::Folder, PREVIEW_SIZE)),
         }
-        self.restore.set_visible(icon.is_some());
+        if let Some(restore) = self.restore.upgrade() {
+            restore.set_visible(icon.is_some());
+        }
         if let Some(window) = self.window.upgrade() {
             window.changed();
         }
@@ -143,7 +146,7 @@ pub(super) fn customize_tab(
         current: RefCell::new(current.map(str::to_owned)),
         chosen: RefCell::new(current.map(str::to_owned)),
         preview,
-        restore: restore.clone(),
+        restore: restore.downgrade(),
     });
     choice.show(current);
     if current.is_none() && directory_icon::enabled() {

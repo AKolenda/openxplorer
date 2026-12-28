@@ -140,8 +140,9 @@ pub(super) fn build(page: &SettingsPage) -> SettingsSection {
             });
         }
     ));
+    // Weak: what is shown holds the search box. The page holds it below.
     search.connect_search_changed(glib::clone!(
-        #[strong]
+        #[weak]
         shown,
         move |_| filter(&shown)
     ));

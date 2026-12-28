@@ -2068,6 +2068,7 @@ mod tests {
     };
     use crate::test_support::pointer::{screen_point, Button, Pointer};
     use crate::window::tests::file_ops_support::{is_triggered_by, window_shortcuts};
+    use crate::window::tests::memory::LetGo;
 
     /// A `dbus-daemon` of the test's own, stopped when dropped.
     struct PrivateBus {
@@ -2481,6 +2482,25 @@ mod tests {
         );
         window.cancel_picking();
         assert_eq!(Portal::finish(&answer).0, RESPONSE_CANCELLED);
+    }
+
+    /// A dialog that was answered keeps nothing of the folder it showed,
+    /// though the app runs on for the next one.
+    #[gtk::test]
+    fn a_closed_dialog_lets_go_of_its_folder() {
+        let fixture = Fixture::standard();
+        let portal = Portal::new();
+        let folder = path_variant(&fixture.root().display().to_string());
+        let answer = portal.call("OpenFile", &[("current_folder", folder)]);
+        let window = &portal.test.window;
+        let mut let_go = LetGo::default();
+        let_go.watch_folder(window.folder_model());
+
+        window.cancel_picking();
+        assert_eq!(Portal::finish(&answer).0, RESPONSE_CANCELLED);
+        drop(portal);
+
+        let_go.assert_gone("the closed dialog");
     }
 
     /// Another app's Open or Save dialog never shows the GitHub star

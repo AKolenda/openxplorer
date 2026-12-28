@@ -201,7 +201,7 @@ fn refusal_over(window: &PropertiesWindow) -> Dialog {
 
 /// The Properties dialog (Edit..., Advanced, Advanced Sharing) over
 /// `window`, titled `title`.
-fn sub_dialog(window: &PropertiesWindow, title: &str) -> PropertiesWindow {
+pub(super) fn sub_dialog(window: &PropertiesWindow, title: &str) -> PropertiesWindow {
     let find = || {
         gtk::Window::list_toplevels()
             .into_iter()

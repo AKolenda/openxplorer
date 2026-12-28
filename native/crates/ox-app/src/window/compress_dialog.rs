@@ -13,6 +13,7 @@
 //! replaced, and Undo takes the new archive away again.
 
 use std::path::Path;
+use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
@@ -177,15 +178,17 @@ impl BrowserWindow {
         let body = frame.body();
         let path = path_field(&body, &location_text(folder, &suggested));
         let asks_password = self.context().settings_data().preferences.ask_archive_password;
-        let controls = archive_fields(&frame, &path, asks_password);
+        // Create and the frame hold the controls, whose own handlers hold
+        // them weakly.
+        let controls = Rc::new(archive_fields(&frame, &path, asks_password));
         controls.offer_methods();
         controls.format.connect_selected_notify(glib::clone!(
-            #[strong]
+            #[weak]
             controls,
             move |_| controls.offer_methods()
         ));
         controls.method.connect_selected_notify(glib::clone!(
-            #[strong]
+            #[weak]
             controls,
             move |_| controls.follow_method()
         ));
