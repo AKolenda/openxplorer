@@ -108,21 +108,19 @@ fn folder_tree_rows_carry_no_fixed_tooltip() {
     assert!(with_tooltips.is_empty(), "{with_tooltips:?}");
 }
 
-/// The search box and the Settings page's Back button carry none of the
-/// app's own explanations as tooltips: Windows' search box has none.
+/// The search box carries none of the app's own explanations as a
+/// tooltip, in a folder or on Settings, where it searches the settings:
+/// Windows' search box has none.
 ///
 /// parity: SRCH-035, SET-001
 #[gtk::test]
-fn the_search_box_and_settings_back_button_have_no_tooltip() {
+fn the_search_box_has_no_tooltip() {
     let test = TestWindow::open(&Fixture::standard().uri());
+    assert_eq!(test.window.search_box().entry().tooltip_text(), None);
+
     test.activate("settings", None);
-    let back = descendants::<gtk::Button>(&test.window)
-        .into_iter()
-        .find(|button| button.has_css_class("settings-back"))
-        .expect("the Settings page's Back button");
 
     assert_eq!(test.window.search_box().entry().tooltip_text(), None);
-    assert_eq!(back.tooltip_text(), None);
 }
 
 /// A window closed, or hidden, while the real pointer rests on a row of

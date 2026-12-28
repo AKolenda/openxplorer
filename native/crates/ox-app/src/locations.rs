@@ -28,8 +28,8 @@ use crate::volumes::{VolumeKind, VolumeRow};
 /// "Open Quick access on Home" is on (HOME-012); otherwise, as in the
 /// Python app, `home:` opens the home folder (NAV-038,
 /// [`is_home_alias`]). This PC is a landing page in the folder pane;
-/// Settings takes the place of the whole browsing area, as
-/// `.settings-open` does in `v2.0.0:desktop/ui/style.css`. Network lists the computers found on the
+/// Settings is shown where the folder's files are, each of its views a
+/// location below it (`crate::settings_page::SettingsView`). Network lists the computers found on the
 /// network like a folder, as Windows 11 does ([`Page::draws_itself`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Page {
@@ -88,8 +88,9 @@ impl Page {
 
     /// The page whose title was typed into the address bar ("this pc").
     ///
-    /// Settings is never typed by title: the address bar is hidden on it,
-    /// and a folder called Settings must still open when its name is typed.
+    /// Settings is not found here: the window finds it and its pages by
+    /// what the address bar shows for them
+    /// (`BrowserWindow::settings_location_titled`).
     pub(crate) fn from_title(text: &str) -> Option<Page> {
         // Nor is Home: "home" names the home folder unless the window
         // says otherwise (`resolve_address`).
@@ -100,16 +101,6 @@ impl Page {
     /// Heading, tab title and breadcrumb label.
     pub(crate) fn title(self) -> &'static str {
         self.place().title()
-    }
-
-    /// The line under the heading (`renderLanding`); This PC, laid out as
-    /// Windows 11 lays it out, and Network, listed like a folder, have no
-    /// heading.
-    pub(crate) fn subtitle(self) -> &'static str {
-        match self {
-            Page::Home | Page::ThisPc | Page::Network => "",
-            Page::Settings => ox_core::i18n::gettext_static("Your explorer, your way."),
-        }
     }
 
     /// Glyph for the sidebar, the address bar and the tab: a laptop for
@@ -136,6 +127,7 @@ pub(crate) fn location_context(home: PathBuf, volumes: &[VolumeRow]) -> Location
     LocationContext {
         home: Some(home),
         devices: volumes.iter().filter_map(device_label).collect(),
+        settings_pages: crate::settings_page::SettingsView::page_titles(),
         ..LocationContext::default()
     }
 }

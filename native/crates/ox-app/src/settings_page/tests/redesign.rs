@@ -460,7 +460,7 @@ fn the_info_bubble_opens_on_hover_and_from_the_keyboard_on_its_own_surface() {
     settings.test.window.set_focus_visible(false);
     assert!(info.widget().grab_focus());
     assert!(!info.is_open(), "only the keyboard opens it");
-    settings.page.focus_search();
+    settings.page.imp().search_entry().grab_focus();
     // Tab: the keyboard brings the focus here.
     settings.test.window.set_focus_visible(true);
     assert!(info.widget().grab_focus());
@@ -480,7 +480,7 @@ fn the_info_bubble_opens_on_hover_and_from_the_keyboard_on_its_own_surface() {
     wait_until("Escape to close the bubble", || !info.is_open());
 
     // The pointer, with the keyboard elsewhere.
-    settings.page.focus_search();
+    settings.page.imp().search_entry().grab_focus();
     info.widget().emit_clicked();
     assert!(!info.is_open(), "a click does not open the bubble");
     assert!(
@@ -535,8 +535,8 @@ fn rarely_changed_settings_are_folded_until_opened_or_found() {
 
 /// A search shows the matches of every page on one page of results, each
 /// under its page's name, so nobody has to go through the pages to find
-/// them. The list of pages stays, with no page chosen; ending the search
-/// chooses the page shown before and puts every page back.
+/// them. Ending the search shows the page shown before and puts every
+/// page back.
 ///
 /// parity: SET-019, SET-004
 #[gtk::test]
@@ -551,9 +551,6 @@ fn the_search_shows_results_from_every_page() {
     settings.page.search("breadcrumbs");
 
     assert_eq!(pages.visible_child_name().as_deref(), Some("search-results"));
-    assert!(imp.category_list.is_visible(), "the pages stay listed");
-    assert_eq!(settings.listed_categories(), Category::ALL);
-    assert_eq!(settings.chosen_category(), None, "no page is chosen");
     assert_eq!(settings.result_categories(), [Category::General]);
     settings.page.search("show");
     let found = settings.result_categories();
@@ -574,18 +571,9 @@ fn the_search_shows_results_from_every_page() {
         imp.match_count().is_ancestor(&*imp.pages),
         "the count heads the results, not the left side"
     );
-    for row in settings.page.category_rows() {
-        let shown: Vec<String> = descendants::<gtk::Label>(&row)
-            .into_iter()
-            .filter(WidgetExt::is_visible)
-            .map(|label| label.text().to_string())
-            .collect();
-        assert_eq!(shown, [row.category().title()], "no count beside a page's name");
-    }
 
     settings.page.search("");
 
-    assert_eq!(settings.chosen_category(), Some(Category::Appearance));
     assert_eq!(pages.visible_child_name().as_deref(), Some("appearance"));
     for category in Category::ALL {
         let section = settings.page.category_section(category);
@@ -623,41 +611,6 @@ fn a_row_is_one_line_high_whatever_its_title() {
     }
 }
 
-/// Choosing a page in the list during a search ends the search and opens
-/// that page, so nobody has to empty the search box first.
-///
-/// parity: SET-019
-#[gtk::test]
-fn choosing_a_page_during_a_search_ends_it_and_opens_the_page() {
-    let settings = SettingsTest::open();
-    let imp = settings.page.imp();
-    settings
-        .page
-        .show_view(SettingsView::Category(Category::Appearance));
-    settings.page.search("zoom");
-    assert_eq!(settings.chosen_category(), None);
-
-    let row = settings
-        .page
-        .category_list_row(Category::Confirmations)
-        .expect("Confirmations is listed");
-    imp.category_list.select_row(Some(&row));
-
-    assert_eq!(imp.search_entry.text(), "", "the search is emptied");
-    assert!(!imp.match_count().is_visible());
-    assert_eq!(
-        settings.page.view(),
-        SettingsView::Category(Category::Confirmations)
-    );
-    assert_eq!(settings.chosen_category(), Some(Category::Confirmations));
-    assert_eq!(
-        imp.pages.visible_child_name().as_deref(),
-        Some(Category::Confirmations.as_str())
-    );
-    let results = imp.results.get().expect("a results page");
-    assert!(results.first_child().is_none(), "every page is back on its own");
-}
-
 /// A bubble open when its page is left, the pointer still on its ⓘ, is
 /// closed then, so it does not come back on its own when the page shows
 /// again, with no pointer on it to close it.
@@ -692,64 +645,6 @@ fn a_bubble_closes_when_its_page_is_left() {
         !info.is_open(),
         "the bubble stays closed when General shows again"
     );
-}
-
-/// A page chosen with a click in the list opens no ⓘ bubble. A click used
-/// to activate the row too, which moved the keyboard onto the page's
-/// first ⓘ (Appearance's Text size) and opened a bubble that stayed until
-/// the window lost focus. Now a click only chooses the page, and even
-/// Enter, which does move the keyboard into the page, opens a bubble only
-/// when the keyboard is in use.
-///
-/// parity: SET-019
-#[gtk::test]
-fn choosing_a_page_with_a_click_opens_no_bubble() {
-    let settings = SettingsTest::open();
-    settings.page.show_view(SettingsView::Category(Category::General));
-    let imp = settings.page.imp();
-    assert!(
-        !imp.category_list.activates_on_single_click(),
-        "a click only chooses a page"
-    );
-    let open_bubbles = |category: Category| -> Vec<String> {
-        settings
-            .page
-            .category_section(category)
-            .rows()
-            .iter()
-            .filter(|row| {
-                row.info()
-                    .is_some_and(super::super::info_bubble::InfoBubble::is_open)
-            })
-            .map(|row| row.text().title.to_owned())
-            .collect()
-    };
-    for category in [Category::Appearance, Category::FilesAndFolders, Category::General] {
-        let row = settings.page.category_list_row(category).expect("listed");
-        settings.test.window.set_focus_visible(false);
-        // What a click does now: choose the row.
-        row.grab_focus();
-        imp.category_list.select_row(Some(&row));
-        crate::test_support::harness::wait_for_frames(&settings.test.window, 4);
-        assert_eq!(settings.page.view(), SettingsView::Category(category));
-        let focus = GtkWindowExt::focus(&settings.test.window).expect("something has focus");
-        assert!(
-            focus.is_ancestor(&*imp.category_list) || focus == row.clone().upcast::<gtk::Widget>(),
-            "{}: the keyboard stays in the list",
-            category.title()
-        );
-        assert!(open_bubbles(category).is_empty(), "{}", category.title());
-
-        // A double click, or focus moved in without the keyboard.
-        row.emit_activate();
-        crate::test_support::harness::wait_for_frames(&settings.test.window, 4);
-        assert!(
-            open_bubbles(category).is_empty(),
-            "{}: {:?}",
-            category.title(),
-            open_bubbles(category)
-        );
-    }
 }
 
 /// The search finds settings by the words people use for them, not only

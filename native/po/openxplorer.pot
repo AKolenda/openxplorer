@@ -214,10 +214,6 @@ msgstr ""
 msgid "Running actions"
 msgstr ""
 
-#: crates/ox-app/resources/ui/search-box.ui
-msgid "Search filenames and paths"
-msgstr ""
-
 #: crates/ox-app/resources/ui/search-info-strip.ui
 msgid "Cache this folder"
 msgstr ""
@@ -236,18 +232,6 @@ msgstr ""
 
 #: crates/ox-app/resources/ui/search-info-strip.ui
 msgid "Search information"
-msgstr ""
-
-#: crates/ox-app/resources/ui/settings-page.ui
-msgid "Back to files"
-msgstr ""
-
-#: crates/ox-app/resources/ui/settings-page.ui
-msgid "Search settings"
-msgstr ""
-
-#: crates/ox-app/resources/ui/settings-page.ui
-msgid "Settings categories"
 msgstr ""
 
 #: crates/ox-app/resources/ui/status-bar.ui
@@ -354,7 +338,7 @@ msgstr ""
 msgid "Browse without extracting the entire archive."
 msgstr ""
 
-#: crates/ox-app/resources/ui/update-dialog.ui crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialog/frame.rs crates/ox-app/src/dialog/window.rs crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/properties/window.rs crates/ox-app/src/window/caption_buttons.rs crates/ox-app/src/window/help.rs crates/ox-app/src/window/network_info_bar.rs crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/tab_sessions.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-app/src/window/type_applications.rs
+#: crates/ox-app/resources/ui/update-dialog.ui crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialog/frame.rs crates/ox-app/src/dialog/window.rs crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/properties/window.rs crates/ox-app/src/window/caption_buttons.rs crates/ox-app/src/window/help.rs crates/ox-app/src/window/network_info_bar.rs crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/settings_column.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/tab_sessions.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-app/src/window/type_applications.rs
 msgid "Close"
 msgstr ""
 
@@ -1750,10 +1734,6 @@ msgstr ""
 
 #: crates/ox-app/src/integration/type_associations.rs
 msgid "That application is not installed."
-msgstr ""
-
-#: crates/ox-app/src/locations.rs
-msgid "Your explorer, your way."
 msgstr ""
 
 #: crates/ox-app/src/network/discovery.rs
@@ -3383,7 +3363,7 @@ msgstr ""
 msgid "Install updates without asking for a password could not be changed."
 msgstr ""
 
-#: crates/ox-app/src/settings_page/about.rs crates/ox-app/src/settings_page/keyboard_shortcuts.rs crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/window/shortcuts_window.rs
+#: crates/ox-app/src/settings_page/about.rs crates/ox-app/src/settings_page/keyboard_shortcuts.rs crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/settings_page/pages.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Keyboard shortcuts"
 msgstr ""
 
@@ -4851,7 +4831,7 @@ msgstr ""
 msgid "Folder Options"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/files_folders.rs
+#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/settings_page/pages.rs
 msgid "Folder sizes"
 msgstr ""
 
@@ -5531,7 +5511,7 @@ msgstr ""
 msgid "Folder to cache"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/indexed_folders.rs crates/ox-app/src/settings_page/indexing.rs
+#: crates/ox-app/src/settings_page/indexed_folders.rs crates/ox-app/src/settings_page/indexing.rs crates/ox-app/src/settings_page/pages.rs
 msgid "Indexed folders"
 msgstr ""
 
@@ -9800,6 +9780,10 @@ msgstr ""
 msgid "Search saved to the navigation pane"
 msgstr ""
 
+#: crates/ox-app/resources/ui/search-box.ui crates/ox-app/src/window/search_box.rs
+msgid "Search filenames and paths"
+msgstr ""
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/search_box.rs
 msgid "Search {title}"
@@ -9892,6 +9876,14 @@ msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs
 msgid "This service action changed or no longer matches the selection. Configure it again."
+msgstr ""
+
+#: crates/ox-app/src/window/settings_column.rs
+msgid "Search has moved here."
+msgstr ""
+
+#: crates/ox-app/src/window/settings_column.rs
+msgid "Settings categories"
 msgstr ""
 
 #: crates/ox-app/src/window/share.rs

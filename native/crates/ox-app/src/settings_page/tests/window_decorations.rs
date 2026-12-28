@@ -8,7 +8,7 @@ fn system_window_decorations_are_searchable_and_apply_to_open_and_new_windows() 
     let settings = SettingsTest::open();
     settings
         .page
-        .open(Some(SettingsView::Category(Category::Appearance)));
+        .show_view(SettingsView::Category(Category::Appearance));
     assert!(settings.shown_rows().contains(&"Use system window decorations"));
     settings.page.search("KWin");
     assert!(settings.shown_rows().contains(&"Use system window decorations"));

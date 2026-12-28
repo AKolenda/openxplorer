@@ -27,6 +27,9 @@
 .sidebar list.places > row:hover { background-color: @ox_item_hover; }
 .sidebar list.places > row:active { background-color: @ox_item_selected; }
 .sidebar list.places > row:selected { background-color: @ox_item_selected; color: @ox_text; }
+/* The category shown, in the column beside a Settings category. */
+.settings-column list.places > row.current { background-color: @ox_item_selected; }
+.settings-column list.places > row.current .name { font-weight: 600; }
 .sidebar list.places > row:focus-visible {
   outline: 2px solid @ox_item_focus_outer;
   outline-offset: -2px;

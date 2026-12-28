@@ -60,10 +60,11 @@ pub const SIZE_LIMIT: u64 = 4 * 1024 * 1024;
 /// `settings.json`: the size windows and dialogs open at, the daily update
 /// check, which is an opt-in of each computer, with when it last ran and
 /// the release whose notice was dismissed, the GitHub star prompt's count,
+/// whether the hint that the settings search moved was seen,
 /// until when "Remind me later" holds off the prompt to make the app the
 /// default file explorer, and the installed service actions turned on, which are keyed by the
 /// files of this computer and stay opt-in on each one.
-pub const COMPUTER_PREFERENCES: [&str; 9] = [
+pub const COMPUTER_PREFERENCES: [&str; 10] = [
     "windowSize",
     "dialogSize",
     "updateChecks",
@@ -71,6 +72,7 @@ pub const COMPUTER_PREFERENCES: [&str; 9] = [
     "updateNoticeDismissed",
     "starPromptLaunches",
     "starPromptDismissed",
+    "settingsSearchHintSeen",
     "defaultPromptSnoozeUntil",
     "enabledServiceActions",
 ];
@@ -490,7 +492,7 @@ mod tests {
                              "foldersFirst": true}],
             "downloadsGroupBy": "type", "updateChecks": false, "showUpdateButton": false,
             "updateCheckedAt": 1700000000, "updateNoticeDismissed": "2.0.1",
-            "starPromptLaunches": 3, "starPromptDismissed": true,
+            "starPromptLaunches": 3, "starPromptDismissed": true, "settingsSearchHintSeen": true,
             "defaultPromptSnoozeUntil": 1700000000
         }"#,
         )
@@ -578,6 +580,7 @@ mod tests {
         expected.update_notice_dismissed = changed.preferences.update_notice_dismissed.clone();
         expected.star_prompt_launches = changed.preferences.star_prompt_launches;
         expected.star_prompt_dismissed = changed.preferences.star_prompt_dismissed;
+        expected.settings_search_hint_seen = changed.preferences.settings_search_hint_seen;
         expected.default_prompt_snooze_until = changed.preferences.default_prompt_snooze_until;
         expected.enabled_service_actions = changed.preferences.enabled_service_actions.clone();
         assert_eq!(after.preferences, expected);

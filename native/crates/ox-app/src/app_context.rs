@@ -33,6 +33,7 @@ mod previous_versions;
 mod recent_privacy;
 mod saved_searches;
 mod search_cache;
+mod search_hint;
 mod star_prompt;
 mod tab_sessions;
 mod write_holds;
@@ -158,6 +159,9 @@ mod imp {
         /// The GitHub star prompt is due this session and no window has
         /// shown it yet.
         pub(super) star_prompt_due: Cell<bool>,
+        /// The hint that the settings search moved was put away, or is not
+        /// for this profile, whatever the settings file read last says.
+        pub(super) search_hint_seen: Cell<bool>,
         /// The prompt to make the app the default file explorer may be
         /// shown this session and no window has taken it yet.
         pub(super) default_prompt_due: Cell<bool>,

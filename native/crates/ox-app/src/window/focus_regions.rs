@@ -299,7 +299,11 @@ impl BrowserWindow {
             Region::Address => self.address_bar().clone().upcast(),
             Region::Search => self.search_box().clone().upcast(),
             Region::Commands => self.command_bar().clone().upcast(),
+            // Beside a Settings category its column is in the pane's place.
+            Region::Sidebar if self.shows_settings_column() => self.settings_column_widget(),
             Region::Sidebar => self.sidebar().clone().upcast(),
+            // Settings is shown where the files are, and is their region.
+            Region::Files if self.shows_settings() => self.settings_page().clone().upcast(),
             Region::Files => self.pane_on(PaneSide::Start).clone().upcast(),
             Region::EndPane => self.pane_on(PaneSide::End).clone().upcast(),
             Region::Details => self.details_pane().clone().upcast(),
@@ -317,6 +321,15 @@ impl BrowserWindow {
     /// false when it has nothing to focus.
     fn focus_region(&self, region: Region) -> bool {
         match region {
+            Region::Files if self.shows_settings() => {
+                // The page takes the keyboard itself when no control of
+                // it has it, and a widget is not its own ancestor.
+                let page = self.settings_page();
+                page.take_focus();
+                let page: &gtk::Widget = page.upcast_ref();
+                gtk::prelude::GtkWindowExt::focus(self)
+                    .is_some_and(|focus| focus == *page || focus.is_ancestor(page))
+            }
             Region::Files | Region::EndPane => {
                 let side = if region == Region::Files {
                     PaneSide::Start
@@ -334,6 +347,7 @@ impl BrowserWindow {
                 let strip = self.tab_strip();
                 strip.focus_front_tab() || strip.child_focus(gtk::DirectionType::TabForward)
             }
+            Region::Sidebar if self.shows_settings_column() => self.focus_settings_column(),
             Region::Sidebar => {
                 let list = self.sidebar().list();
                 match list.selected_row() {
