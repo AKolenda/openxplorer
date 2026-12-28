@@ -1406,7 +1406,10 @@ impl MenuPopover {
     /// unrealized popup when a pointer event reached the hidden popup in
     /// between: the window's next layout then asked that gone surface for
     /// the pointer (`gdk_surface_request_motion` on NULL, a crash). A kept
-    /// menu's popup lives as long as its owner.
+    /// menu's popup lives as long as its owner, and no longer: GTK leaves
+    /// it to the owner to let go of a popover, and one left behind stayed
+    /// the target of GTK's tooltip timer once its window was gone
+    /// (`tooltip_guard.rs`).
     pub(in crate::window) fn kept_by(owner: &impl IsA<gtk::Widget>, name: &str) -> MenuPopover {
         let owner = owner.upcast_ref::<gtk::Widget>();
         let kept = super::widget_tree::children(owner)
@@ -1418,6 +1421,15 @@ impl MenuPopover {
         let menu = MenuPopover::new(Vec::new());
         menu.set_widget_name(name);
         menu.set_parent(owner);
+        owner.connect_destroy(glib::clone!(
+            #[weak]
+            menu,
+            move |_| {
+                if menu.parent().is_some() {
+                    menu.unparent();
+                }
+            }
+        ));
         menu.connect_closed(|menu| {
             if let Some(after) = menu.imp().after_close.take().0 {
                 after(menu);
