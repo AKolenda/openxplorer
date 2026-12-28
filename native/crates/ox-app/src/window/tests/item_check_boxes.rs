@@ -6,14 +6,20 @@
 //! View > Item check boxes turns them all on or off, saved for every
 //! window. They are off by default, so the tests below turn them on.
 
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
 use gtk::glib;
 use gtk::prelude::*;
 use ox_core::settings::{PreferencesUpdate, Settings};
 
 use super::geometry::laid_out;
 use super::icons::pixel_rows;
+use super::right_drag::PROBE;
 use crate::folder_view::cells::FileCell;
-use crate::test_support::harness::{wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::pointer::{screen_point, Pointer};
 
 /// `test` with item check boxes turned on through View > Item check
 /// boxes, once the window has laid them out.
@@ -26,6 +32,16 @@ fn with_check_boxes(test: TestWindow) -> TestWindow {
         test.context.settings_data().preferences.selection_marker
     });
     wait_for_frames(&test.window, 3);
+    test
+}
+
+/// `test` with item check boxes turned off again.
+fn without_check_boxes(test: TestWindow) -> TestWindow {
+    test.activate("item-check-boxes", None);
+    assert_eq!(toggle_is_on(&test), Some(false));
+    wait_until("the choice to be saved", || {
+        !test.context.settings_data().preferences.selection_marker
+    });
     test
 }
 
@@ -332,6 +348,129 @@ fn a_hovered_item_check_box_waits_for_ctrl() {
     wait_until("the window to follow", || press_hits_check(&cell));
     assert!(check_ink(&cell) > 0, "shown on hover alone with the setting off");
     row.unset_state_flags(gtk::StateFlags::PRELIGHT);
+}
+
+/// Counts how often `widget`'s CSS classes change from now on.
+fn class_changes(widget: &impl IsA<gtk::Widget>) -> Rc<Cell<u32>> {
+    let changes = Rc::new(Cell::new(0));
+    let count = Rc::clone(&changes);
+    widget.connect_css_classes_notify(move |_| count.set(count.get() + 1));
+    changes
+}
+
+/// Ctrl, pressed for every Ctrl shortcut, never changes the window's
+/// classes, which would style every row of every tab again. With check
+/// boxes off it changes nothing at all, and with them on only the boxes,
+/// once for each press and release, however many keys come in between.
+///
+/// parity: SEL-014
+#[gtk::test]
+fn ctrl_changes_no_class_of_the_window() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let window = class_changes(&test.window);
+    let check = class_changes(&cell_at(&test, 2).item_check());
+    for held in [true, false] {
+        test.window.hold_ctrl(held);
+    }
+    assert_eq!((window.get(), check.get()), (0, 0), "with check boxes off");
+
+    let test = with_check_boxes(test);
+    window.set(0);
+    check.set(0);
+    for held in [true, true, true, false, false] {
+        test.window.hold_ctrl(held);
+    }
+    assert_eq!((window.get(), check.get()), (0, 2), "with check boxes on");
+}
+
+/// The boxes know whether Ctrl is held however they came to be: turned on
+/// while it is down, turned on after it went up unseen, in a tab or a
+/// right pane opened while it is down, and in a tab out of sight as it
+/// goes up.
+///
+/// parity: SEL-014
+#[gtk::test]
+fn item_check_boxes_made_or_turned_on_later_know_about_ctrl() {
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    let shows_on_hover = |test: &TestWindow| {
+        let cell = cell_at(test, 2);
+        let row = row_of(&cell);
+        row.set_state_flags(gtk::StateFlags::PRELIGHT, false);
+        let shows = check_ink(&cell) > 0;
+        assert_eq!(
+            press_hits_check(&cell),
+            shows,
+            "only a box that shows takes a press"
+        );
+        row.unset_state_flags(gtk::StateFlags::PRELIGHT);
+        shows
+    };
+    test.window.hold_ctrl(true);
+    let test = with_check_boxes(test);
+    assert!(shows_on_hover(&test), "turned on while Ctrl is held");
+
+    let test = without_check_boxes(test);
+    test.window.hold_ctrl(false);
+    let test = with_check_boxes(test);
+    assert!(!shows_on_hover(&test), "turned on after Ctrl was let go");
+
+    test.window.hold_ctrl(true);
+    test.activate("open-tab", Some(&fixture.uri()));
+    test.wait_for_listing("the folder in the new tab");
+    wait_for_frames(&test.window, 3);
+    assert!(shows_on_hover(&test), "a tab opened while Ctrl is held");
+    test.activate("split-view", None);
+    test.wait_for_listing("the folder in the right pane");
+    wait_for_frames(&test.window, 3);
+    assert!(shows_on_hover(&test), "a right pane opened while Ctrl is held");
+
+    test.window.hold_ctrl(false);
+    assert!(!shows_on_hover(&test), "the right pane, once Ctrl is let go");
+    test.activate("previous-tab", None);
+    wait_for_frames(&test.window, 3);
+    assert!(!shows_on_hover(&test), "the tab that was out of sight");
+}
+
+/// The real Ctrl keys show the box of the item under the real pointer,
+/// either one, until both are up, or until the window loses the keyboard,
+/// as it does not hear the release then.
+///
+/// parity: SEL-014
+#[gtk::test]
+fn either_real_ctrl_key_shows_the_box_under_the_pointer() {
+    let fixture = Fixture::standard();
+    let mut pointer = Pointer::connect();
+    let test = with_check_boxes(laid_out(&fixture.uri()));
+    test.window.folder_pane().focus_view();
+    let cell = cell_at(&test, 2);
+    let middle = (f64::from(cell.width()) / 2.0, f64::from(cell.height()) / 2.0);
+    let (x, y) = screen_point(&mut pointer, &cell, middle, PROBE);
+    pointer.move_to(x, y);
+    let shows = || check_ink(&cell) > 0;
+    let (left, right) = (gtk::gdk::Key::Control_L, gtk::gdk::Key::Control_R);
+
+    let hovered = || row_of(&cell).state_flags().contains(gtk::StateFlags::PRELIGHT);
+    wait_until("the pointer to reach the row", hovered);
+    assert!(!shows(), "hidden while hovered without Ctrl");
+    pointer.hold_key(left);
+    wait_until("the left key to show it", shows);
+    pointer.hold_key(right);
+    pointer.let_go_key(left);
+    wait_for(Duration::from_millis(200));
+    assert!(shows(), "the right key still holds it");
+    pointer.let_go_key(right);
+    wait_until("the box to go with the last key", || !shows());
+
+    pointer.hold_key(left);
+    wait_until("the box to show again", shows);
+    let other = gtk::Window::new();
+    other.present();
+    wait_until("the window to lose the keyboard", || !test.window.is_active());
+    assert!(!shows(), "a window without the keyboard forgets Ctrl");
+    pointer.let_go_key(left);
+    other.destroy();
 }
 
 /// Item check boxes turned off in Settings, or by another window, reach

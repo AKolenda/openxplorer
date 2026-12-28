@@ -11,15 +11,18 @@
 //!
 //! "Show check boxes only while Ctrl is held" (`itemChecksOnCtrl`, on by
 //! default) keeps a hovered item's box transparent, and lets clicks
-//! through to its row, until Ctrl is held: the window carries
-//! `checks-on-ctrl` while that is so (folder-views.css). A checked box
-//! still shows; the Details header's select-all box is not affected.
+//! through to its row, until Ctrl is held: each box says so itself
+//! (`folder_view/cells/item_check.rs`), and only while the boxes are on. A
+//! class on the window would make GTK style everything in it again, every
+//! tab's rows too, at each press and release of Ctrl. A checked box still
+//! shows; the Details header's select-all box is not affected.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use gtk::glib;
 use gtk::prelude::*;
+use gtk::subclass::prelude::*;
 
 use super::actions::toggle_action;
 use super::folder_pane::FolderPane;
@@ -139,38 +142,32 @@ impl BrowserWindow {
     }
 
     /// Notes whether Ctrl is `held` and shows or hides the hovered item's
-    /// check box to match.
+    /// check box to match. Every key pressed asks, so a Ctrl that stays as
+    /// it was costs nothing.
     pub(super) fn hold_ctrl(&self, held: bool) {
-        if held {
-            self.add_css_class("ctrl-held");
-        } else {
-            self.remove_css_class("ctrl-held");
+        if self.imp().ctrl_held.replace(held) != held {
+            self.update_item_checks_waiting();
         }
-        self.update_item_checks_waiting();
     }
 
     /// Makes item check boxes wait for Ctrl, or show on hover as before.
     pub(super) fn wait_for_ctrl_with_item_checks(&self, wait: bool) {
-        if wait {
-            self.add_css_class("item-checks-wait");
-        } else {
-            self.remove_css_class("item-checks-wait");
-        }
+        self.imp().item_checks_wait.set(wait);
         self.update_item_checks_waiting();
     }
 
     /// Hides the hovered item's check box, and lets clicks through it,
     /// while the boxes wait for a Ctrl that is not held.
     fn update_item_checks_waiting(&self) {
-        let waiting = self.has_css_class("item-checks-wait") && !self.has_css_class("ctrl-held");
-        if waiting {
-            self.add_css_class("checks-on-ctrl");
-        } else {
-            self.remove_css_class("checks-on-ctrl");
-        }
+        let waiting = self.item_checks_are_waiting();
         for pane in self.folder_panes() {
             pane.owners().set_item_checks_take_clicks(!waiting);
         }
+    }
+
+    /// Whether item check boxes wait for a Ctrl that is not held.
+    fn item_checks_are_waiting(&self) -> bool {
+        self.imp().item_checks_wait.get() && !self.imp().ctrl_held.get()
     }
 
     /// Gives every item of both panes a check box, and the Details header
@@ -187,7 +184,7 @@ impl BrowserWindow {
         let shown = self.context().settings_data().preferences.selection_marker;
         show_item_checks_in(pane, shown);
         pane.owners()
-            .set_item_checks_take_clicks(!self.has_css_class("checks-on-ctrl"));
+            .set_item_checks_take_clicks(!self.item_checks_are_waiting());
     }
 
     /// Whether the toggle is on, `None` before the action is installed.
