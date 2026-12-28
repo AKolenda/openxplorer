@@ -19,11 +19,11 @@
 
 use ox_core::location::TRASH_URI;
 use ox_core::ops::{
-    delete_from_recycle_bin_reporting, empty_recycle_bin_reporting, list_recycle_bin, list_recycle_bin_names,
+    delete_from_recycle_bin_reporting, empty_recycle_bin_reporting, everything_to_delete, list_recycle_bin,
     permanent_delete_confirmation, restore_answered_items, restore_free_items, restore_questions,
-    restores_into_one_folder, scan_drag_out_conflicts, scan_restore_conflicts, starting_label,
-    tell_taken_items, ConflictScan, DeleteItem, OperationContext, OpsError, Resolution, RestoreSoFar,
-    TransferOutcome,
+    restores_into_one_folder, scan_drag_out_conflicts, scan_restore_conflicts, selected_to_delete,
+    starting_label, tell_taken_items, ConflictScan, DeletableItem, DeleteItem, OperationContext, OpsError,
+    RecycledItem, Resolution, RestoreSoFar, TransferOutcome,
 };
 use ox_core::transfer::{Cancellation, TransferMode};
 
@@ -47,6 +47,16 @@ fn replaceable(scan: &ConflictScan) -> Vec<String> {
         .iter()
         .map(|conflict| conflict.existing_uri.clone())
         .collect()
+}
+
+/// `items` as the question about them names them.
+fn asked_about(items: &[DeletableItem]) -> Vec<DeleteItem> {
+    let asked = |item: &DeletableItem| DeleteItem {
+        uri: item.uri.clone(),
+        name: item.name.clone(),
+        can_trash: None,
+    };
+    items.iter().map(asked).collect()
 }
 
 impl BrowserWindow {
@@ -220,21 +230,38 @@ impl BrowserWindow {
         self.end_restore(outcome).await;
     }
 
+    /// The selected items of the Recycle Bin, as it shows them.
+    fn selected_recycled_items(&self) -> Vec<RecycledItem> {
+        let items = self.folder_pane().model().selected_items();
+        let shown = |entry: &ox_core::entry::Entry| RecycledItem {
+            uri: entry.uri.clone(),
+            name: entry.name.clone(),
+            original_path: entry.trash_orig_path.clone(),
+            deleted_at: entry.trash_deletion_date.and_then(|at| u64::try_from(at).ok()),
+        };
+        items.iter().map(|item| shown(item.entry())).collect()
+    }
+
     /// Delete in the Recycle Bin: asks, then deletes the selected items for
     /// good (OPS-043).
     pub(super) async fn delete_from_recycle_bin(&self) {
-        let items = self.items_to_delete();
-        if !self.confirms_permanent_delete(&items).await {
+        let shown = self.selected_recycled_items();
+        // Told apart before the question, so that Yes is about these very
+        // items. Only a cancellation fails it, and nothing cancels it here.
+        let Ok(deletable) = selected_to_delete(shown, &Cancellation::new()).await else {
+            return;
+        };
+        if !self.confirms_permanent_delete(&asked_about(&deletable)).await {
             return;
         }
-        let uris: Vec<String> = items.into_iter().map(|item| item.uri).collect();
+        let uris: Vec<String> = deletable.iter().map(|item| item.uri.clone()).collect();
         let Some(context) = self.begin_operation(starting_label(TransferMode::Delete)) else {
             return;
         };
         // "Deleting 2 items from Recycle Bin", as Windows reads it.
         self.describe_operation(&context.cancel, Action::of(Verb::Deleting, &uris, None));
         let progress = self.progress_reporter(&context.cancel);
-        let outcome = delete_from_recycle_bin_reporting(&uris, &context, progress).await;
+        let outcome = delete_from_recycle_bin_reporting(deletable, &context, progress).await;
         self.end_operation();
         let finished = outcome.map(|_| FinishedOperation {
             undo: None,
@@ -259,7 +286,7 @@ impl BrowserWindow {
         let asks = self.context().settings_data().preferences.confirm_empty_trash;
         let confirmed = if asks {
             match self.confirm_emptying().await {
-                Ok(Some(uris)) => Some(uris),
+                Ok(Some(items)) => Some(items),
                 Ok(None) => return,
                 Err(error) => {
                     self.conclude_operation(Err(error)).await;
@@ -275,9 +302,10 @@ impl BrowserWindow {
         // The progress window counts the items as Windows' does.
         let progress = self.progress_reporter(&context.cancel);
         let outcome = match confirmed {
-            Some(uris) => {
+            Some(items) => {
+                let uris: Vec<String> = items.iter().map(|item| item.uri.clone()).collect();
                 self.describe_operation(&context.cancel, Action::of(Verb::Deleting, &uris, None));
-                delete_from_recycle_bin_reporting(&uris, &context, progress).await
+                delete_from_recycle_bin_reporting(items, &context, progress).await
             }
             None => empty_recycle_bin_reporting(&context, progress).await,
         };
@@ -292,28 +320,22 @@ impl BrowserWindow {
     /// Asks about the items in the Recycle Bin as Windows Explorer does
     /// when it empties it: "Delete Multiple Items", "Are you sure you want
     /// to permanently delete these N items?" (one item is asked about as a
-    /// file or a folder, with its details), Yes and No. The URIs of the
-    /// items asked about for Yes, so that an item deleted while the
-    /// question shows is kept; `None` for No, and when there is nothing to
+    /// file or a folder, with its details), Yes and No. The items asked
+    /// about for Yes, so that an item deleted while the question shows is
+    /// kept, also under a name that became free; `None` for No, and when there is nothing to
     /// empty.
     ///
     /// # Errors
     ///
     /// The Recycle Bin could not be listed, so nothing was asked.
-    async fn confirm_emptying(&self) -> Result<Option<Vec<String>>, OpsError> {
-        let items = list_recycle_bin_names(&Cancellation::new()).await?;
+    async fn confirm_emptying(&self) -> Result<Option<Vec<DeletableItem>>, OpsError> {
+        let items = everything_to_delete(&Cancellation::new()).await?;
         if items.is_empty() {
             return Ok(None);
         }
-        let items: Vec<DeleteItem> = items
-            .into_iter()
-            .map(|item| DeleteItem {
-                uri: item.uri,
-                name: item.name,
-                can_trash: None,
-            })
-            .collect();
-        let confirmed = self.confirm_deletion(&items, permanent_delete_confirmation).await;
-        Ok(confirmed.then(|| items.into_iter().map(|item| item.uri).collect()))
+        let confirmed = self
+            .confirm_deletion(&asked_about(&items), permanent_delete_confirmation)
+            .await;
+        Ok(confirmed.then_some(items))
     }
 }

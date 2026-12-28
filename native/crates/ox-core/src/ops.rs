@@ -148,8 +148,9 @@ pub use pasted_file::create_pasted_file;
 pub use progress::{starting_label, PROGRESS_INTERVAL};
 pub use recycle_bin::{
     delete_from_recycle_bin, delete_from_recycle_bin_reporting, empty_recycle_bin,
-    empty_recycle_bin_reporting, list_recycle_bin, list_recycle_bin_names, recycle_bin_item_count,
-    restore_from_recycle_bin, RecycledItem, RecycledName, TrashedItem,
+    empty_recycle_bin_reporting, everything_to_delete, list_recycle_bin, list_recycle_bin_names,
+    recycle_bin_item_count, restore_from_recycle_bin, selected_to_delete, DeletableItem, RecycledItem,
+    RecycledName, TrashedItem,
 };
 pub use recycle_bin_drag::{is_recycle_bin_item, move_out_of_recycle_bin};
 pub use recycle_bin_storage::StoredMark;
