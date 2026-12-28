@@ -2835,11 +2835,14 @@ fn a_folders_directory_file_icon_shows_only_while_kept_in_the_folder() {
 
 /// The group box of the Customize tab titled `title`.
 fn group_box(page: &gtk::Widget, title: &str) -> gtk::Widget {
-    descendants::<gtk::Frame>(page)
-        .into_iter()
-        .find(|frame| frame.label().as_deref() == Some(title))
-        .unwrap_or_else(|| panic!("a {title} group"))
-        .upcast()
+    let find = || {
+        descendants::<gtk::Frame>(page)
+            .into_iter()
+            .find(|frame| frame.label().as_deref() == Some(title))
+    };
+    // The page fills once the item's properties are read.
+    wait_until(&format!("the {title} group"), || find().is_some());
+    find().expect("the group shows").upcast()
 }
 
 /// Stores `picture` as the folder picture of `folder`, as OK does.

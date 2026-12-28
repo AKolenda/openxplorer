@@ -292,10 +292,10 @@ fn unavailable(path: &Path) -> String {
 /// folder is on a share that stopped answering opens at once elsewhere.
 #[cfg(not(test))]
 const START_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
-/// Shorter than [`probe::PROBE_TIMEOUT`] in tests too, so they tell the
+/// Shorter than [`local_paths::DEAD_LOOKUP_WAIT`] in tests, so they tell the
 /// two apart.
 #[cfg(test)]
-const START_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(100);
+const START_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// The location to open for `folder` when it is a folder that answers in
 /// time; `None` otherwise. A network location is used only while `GVfs`
@@ -2945,7 +2945,7 @@ mod tests {
         assert_eq!(Portal::finish(&answer).0, ox_core::integration::RESPONSE_OTHER);
         wait_for(
             "the write check to end",
-            glib::timeout_future(super::probe::PROBE_TIMEOUT * 3),
+            glib::timeout_future(super::probe::DEAD_PATH_WAIT * 3),
         );
 
         let memory = test
@@ -3133,8 +3133,8 @@ mod tests {
         assert_eq!(found, None);
         let waited = started.elapsed();
         assert!(
-            waited < super::START_TIMEOUT + std::time::Duration::from_millis(150),
-            "waited {waited:?}, more than the start timeout {:?}",
+            waited < super::local_paths::DEAD_LOOKUP_WAIT,
+            "waited {waited:?}, not only the start timeout {:?}",
             super::START_TIMEOUT
         );
     }
@@ -6642,7 +6642,10 @@ mod tests {
 
         let started = std::time::Instant::now();
         assert_eq!(window.local_path(&share), None, "not known yet");
-        assert!(started.elapsed() < super::probe::PROBE_TIMEOUT, "nothing waited");
+        assert!(
+            started.elapsed() < super::local_paths::DEAD_LOOKUP_WAIT,
+            "nothing waited"
+        );
         let picker = window.picker().expect("a picker");
         assert!(
             !picker.local_paths.start_asking(&share),

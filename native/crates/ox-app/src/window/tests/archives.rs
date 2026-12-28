@@ -1161,7 +1161,11 @@ fn a_new_archive_is_renamed_in_place_and_undo_takes_it_away() {
 
         test.activate("undo", None);
 
-        wait_until("the archive to go", || !fixture.path(archive).exists());
+        // From the list too: listing the folder again for it would end the
+        // next archive's rename.
+        wait_until("the archive to go", || {
+            !fixture.path(archive).exists() && !test.names().iter().any(|name| name == archive)
+        });
     }
     assert_eq!(fs::read(fixture.path("Notes 2.tar")).expect("kept"), b"taken");
 }

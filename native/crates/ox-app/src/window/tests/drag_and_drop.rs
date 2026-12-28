@@ -105,18 +105,24 @@ fn a_dropped_drive_becomes_a_shortcut_and_the_other_items_are_copied() {
         std::fs::read_link(&link).expect("a shortcut"),
         std::path::PathBuf::from("/")
     );
-    let mut names: Vec<String> = std::fs::read_dir(fixture.path("Documents"))
-        .expect("the folder lists")
-        .map(|entry| {
-            entry
-                .expect("an entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    names.sort();
-    assert_eq!(names, ["Local Disk - Shortcut", "Notes 2.txt"]);
+    let names = || {
+        let mut names: Vec<String> = std::fs::read_dir(fixture.path("Documents"))
+            .expect("the folder lists")
+            .map(|entry| {
+                entry
+                    .expect("an entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        names.sort();
+        names
+    };
+    // The copy's staging file goes last.
+    wait_until("nothing but the shortcut and the copy", || {
+        names() == ["Local Disk - Shortcut", "Notes 2.txt"]
+    });
 }
 
 /// parity: DND-009, DND-011, OPS-026

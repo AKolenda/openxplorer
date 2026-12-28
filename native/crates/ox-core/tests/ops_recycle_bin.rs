@@ -731,7 +731,8 @@ fn items_with_names_that_are_not_utf8_or_long_are_deleted_exactly() {
 
     // Among many, which read where they are kept from one listing.
     let originals = fill_home_trash(temp.path(), "Among many", 80);
-    let listed = wait_for_listed(81);
+    // The 80, the long name and the neighbour.
+    let listed = wait_for_listed(82);
     let mut uris: Vec<String> = listed
         .iter()
         .filter(|item| {
