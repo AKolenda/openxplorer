@@ -132,6 +132,15 @@ and does not "improve" them away.
      still types into an active type-to-select prefix and Ctrl+Space still
      toggles the selection, so nothing Windows does with Space is lost; the
      row turns it off.
+   - Pictures inside an archive opened like a folder show their thumbnails
+     and their previews in the Details pane, the Preview pane and the quick
+     preview, in Pure Windows mode as well: Windows shows only type icons
+     there, but the owner expects a picture to look the same inside a ZIP
+     (the owner's request, 2026-12-28, quality of life). Settings' preview
+     options apply as in any folder. A picture is unpacked into memory only,
+     never into the shared thumbnail cache; an encrypted one keeps its icon,
+     and so do the views' icons in a 7z, a RAR or a compressed TAR, which may
+     have to be unpacked from its start for each picture.
    - The divider under the details pane's preview (`detailsPreviewHeight`,
      §4.8) stays in Pure Windows mode: Windows' pane has none, but the owner
      treats a preview the user can make taller or shorter as common-sense

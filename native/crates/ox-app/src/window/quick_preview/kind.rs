@@ -6,7 +6,7 @@
 use gtk::gio;
 use gtk::prelude::*;
 use ox_core::entry::Entry;
-use ox_core::location::is_smb_location;
+use ox_core::location::{is_archive_location, is_smb_location};
 
 /// The extensions read as source code, coloured by `syntect` ([`super::code`]).
 /// Markdown and plain text are not code: the Preview pane's own text page
@@ -112,14 +112,18 @@ pub(in crate::window) fn kind_of(entry: &Entry, withheld: bool) -> Kind {
     }
     // A file of this computer is read through its path; one on an SMB
     // share through the path of a kernel mount or GVfs's FUSE export. An
-    // archive's member or a phone's file has none.
+    // archive's member or a phone's file has none, but a picture in an
+    // archive is unpacked into memory.
+    let content_type = entry.content_type.as_deref().unwrap_or_default();
+    let family = content_type.split('/').next().unwrap_or_default();
+    if family == "image" && is_archive_location(uri) {
+        return Kind::Picture;
+    }
     if gio::File::for_uri(uri).path().is_none() && !is_smb_location(uri) {
         return Kind::Other;
     }
     let name = entry.name.as_str();
     let extension = extension_of(name);
-    let content_type = entry.content_type.as_deref().unwrap_or_default();
-    let family = content_type.split('/').next().unwrap_or_default();
     if let Some((_, delimiter)) = TABLE_EXTENSIONS.iter().find(|(known, _)| *known == extension) {
         return Kind::Table(*delimiter);
     }
@@ -231,5 +235,12 @@ mod tests {
         phone.uri = "mtp://Phone/DCIM/Holiday.jpg".to_owned();
         phone.content_type = Some("image/jpeg".to_owned());
         assert_eq!(kind_of(&phone, false), Kind::Other);
+
+        let photos = ox_core::location::ArchiveLocation::root("file:///srv/fixture/Photos.zip");
+        let mut zipped = phone;
+        zipped.uri = photos.member("Holiday.jpg").uri();
+        assert_eq!(kind_of(&zipped, false), Kind::Picture, "a picture in an archive");
+        zipped.content_type = Some("text/plain".to_owned());
+        assert_eq!(kind_of(&zipped, false), Kind::Other);
     }
 }

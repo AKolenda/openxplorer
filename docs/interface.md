@@ -132,7 +132,7 @@ Size counts logical file bytes; Size on disk counts the blocks the files take, w
 
 ## Browse a ZIP, without extracting everything
 
-ZIP browsing is read-only. Listing reads archive metadata; opening a selected member decompresses that member into a private temporary copy. A file in a password-protected ZIP or 7z asks for the password first, as in Windows; ZIPs encrypted with ZipCrypto or WinZip AES are both read. Archive modifications, 7z archives whose file names are encrypted too, and unsupported formats require an external application.
+ZIP browsing is read-only. Listing reads archive metadata; opening a selected member decompresses that member into a private temporary copy. Pictures show thumbnails and previews as in any folder, unpacked into memory only; in 7z, RAR and compressed TAR archives they show in the Details pane, the Preview pane and the Space preview, not as thumbnails, and encrypted pictures keep their icon. A file in a password-protected ZIP or 7z asks for the password first, as in Windows; ZIPs encrypted with ZipCrypto or WinZip AES are both read. Archive modifications, 7z archives whose file names are encrypted too, and unsupported formats require an external application.
 
 ## Extract ZIP files
 
