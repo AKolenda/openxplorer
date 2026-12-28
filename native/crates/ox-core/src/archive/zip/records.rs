@@ -59,6 +59,7 @@ pub(super) struct EndOfDirectory {
     pub(super) signature: u32,
     pub(super) size: u32,
     pub(super) offset: u32,
+    pub(super) comment_length: u16,
 }
 
 impl EndOfDirectory {
@@ -83,6 +84,7 @@ impl EndOfDirectory {
             signature,
             size: fields.u32()?,
             offset: fields.u32()?,
+            comment_length: fields.u16()?,
         })
     }
 }

@@ -202,6 +202,56 @@ fn members_a_zip_keeps_are_copied_byte_for_byte() {
     assert_eq!(after.1, CompressionMethod::Deflated);
 }
 
+/// The comment a ZIP itself has (`zip -z`) stays, byte for byte, whatever
+/// is changed in the ZIP, also one that is not UTF-8 or as long as the
+/// field allows.
+///
+/// parity: ARC-030
+#[test]
+fn a_zips_own_comment_is_kept_by_every_edit() {
+    let longest = vec![b'x'; 65_535];
+    let comments: [&[u8]; 4] = [b"", b"Scanned in 2019", b"Caf\xe9\r\nline two\0", &longest];
+    for comment in comments {
+        let root = tempfile::tempdir().unwrap();
+        let path = archive(root.path(), "Bundle.zip");
+        let mut bytes = fs::read(&path).unwrap();
+        let length = u16::try_from(comment.len()).unwrap();
+        let length_at = bytes.len() - 2;
+        bytes[length_at..].copy_from_slice(&length.to_le_bytes());
+        bytes.extend_from_slice(comment);
+        fs::write(&path, &bytes).unwrap();
+        let added = root.path().join("added.txt");
+        fs::write(&added, b"added").unwrap();
+        let edits = [
+            ArchiveEdit::AddItems {
+                uris: vec![file_uri(&added)],
+                folder: String::new(),
+            },
+            ArchiveEdit::CreateFolder {
+                folder: String::new(),
+                name: "New folder".to_owned(),
+            },
+            ArchiveEdit::RenameMember {
+                member: "notes.txt".to_owned(),
+                new_name: "renamed.txt".to_owned(),
+            },
+            ArchiveEdit::DeleteMembers {
+                members: vec!["renamed.txt".to_owned()],
+            },
+        ];
+        for change in edits {
+            edit(&path, &change).unwrap();
+            let bytes = fs::read(&path).unwrap();
+            let (rest, kept) = bytes.split_at(bytes.len() - comment.len());
+            assert_eq!(kept, comment, "{change:?}");
+            assert!(rest.ends_with(&length.to_le_bytes()), "{change:?}");
+        }
+        let names: Vec<String> = contents(&path).into_keys().collect();
+        assert!(names.contains(&"added.txt".to_owned()), "{names:?}");
+        assert!(!names.contains(&"renamed.txt".to_owned()), "{names:?}");
+    }
+}
+
 /// parity: ARC-030
 #[test]
 fn an_archive_another_program_changes_meanwhile_is_never_overwritten() {
