@@ -130,6 +130,11 @@ impl BrowserWindow {
     /// tab comes back to the front keeps what the tab had selected
     /// ([`Self::restore_results_view`]).
     fn search_edited(&self, text: &str) {
+        // On Settings the box searches the settings, which the page
+        // hears itself (`SettingsPage::search_with`).
+        if self.shows_settings() {
+            return;
+        }
         let was_searching = self.is_searching();
         if !was_searching && !text.trim().is_empty() {
             self.remember_view_before_search();
@@ -155,6 +160,14 @@ impl BrowserWindow {
     /// Dolphin's filter bar does (SRCH-006): to the selected item, or the
     /// first one, which a moving key also selects.
     fn focus_results(&self, key: ViewKey) {
+        // On Settings, Enter and Escape are the page's; the arrow keys
+        // move into the page shown.
+        if self.shows_settings() {
+            if key == ViewKey::Move {
+                self.settings_page().child_focus(gtk::DirectionType::TabForward);
+            }
+            return;
+        }
         let pane = self.folder_pane();
         let model = pane.model();
         pane.focus_view();

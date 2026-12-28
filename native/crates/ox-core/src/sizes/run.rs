@@ -9,7 +9,7 @@
 //! cancellation the window controls.
 
 use super::{FolderSize, FolderSizeScan, GioSizeProvider, LocalSizeProvider, SizeError};
-use crate::location::{normalise, split_location, LocationKind};
+use crate::location::{normalise_item, split_location, LocationKind};
 use crate::transfer::Cancellation;
 
 /// Totals the folder at `uri` with the default limits: local folders
@@ -27,7 +27,7 @@ pub fn scan_folder_size(
     cancel: &Cancellation,
     progress: impl FnMut(&FolderSize),
 ) -> Result<FolderSize, SizeError> {
-    let uri = normalise(uri)?;
+    let uri = normalise_item(uri)?;
     let location_kind = split_location(&uri)?.kind();
     if location_kind == LocationKind::Local {
         let provider = LocalSizeProvider::new()?;

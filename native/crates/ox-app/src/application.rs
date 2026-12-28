@@ -474,7 +474,7 @@ fn check_command_line(arguments: &[String]) -> Result<(), CommandLineError> {
         .locations
         .iter()
         .map(gio::File::for_commandline_arg)
-        .map(|file| ox_core::location::normalise(&file.uri()))
+        .map(|file| ox_core::network::normalise_opened(&file.uri()))
         .collect::<Result<Vec<_>, _>>()?;
     CommandRequest::from_options(has_option, resolved).map(drop)
 }
@@ -541,7 +541,7 @@ fn software_rendering_notice(asks: bool, is_remote: bool, renderer: Option<&str>
 /// (see `picture_guard/vector.rs`).
 pub fn run() -> glib::ExitCode {
     raise_open_file_limit();
-    let arguments: Vec<String> = std::env::args().collect();
+    let arguments = crate::arguments::of_this_process();
     if let Some(status) = crate::media_details::run_as_reader(&arguments) {
         return status;
     }

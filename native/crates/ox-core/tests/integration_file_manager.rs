@@ -154,9 +154,9 @@ impl Fixture {
     }
 
     /// Runs the fixture's main context until `condition` holds, failing
-    /// the test after five seconds.
+    /// the test after thirty seconds.
     fn run_until(&self, condition: impl Fn(&Self) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(30);
         while !condition(self) {
             assert!(Instant::now() < deadline, "timed out waiting on the bus");
             self.context.iteration(false);

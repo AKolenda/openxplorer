@@ -44,7 +44,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
 use ox_core::i18n::gettext;
-use ox_core::location::is_smb_location;
+use ox_core::location::{is_smb_location, ArchiveLocation};
 
 use crate::folder_view::item::FileItem;
 use crate::icons::{self, Art, ArtImage, Icon};
@@ -822,6 +822,11 @@ impl BrowserWindow {
                 read_quick_archive(weak, generation, uri, art, local_only).await;
                 return;
             }
+            if let Some(inside) = ArchiveLocation::from_uri(&uri).filter(|_| kind == Kind::Picture) {
+                let source = PictureSource::Archived(inside, local_only);
+                read_archived_picture(weak, generation, source, &entry, art, cancellable).await;
+                return;
+            }
             let Some(path) = readable_path(uri.clone(), local_only).await else {
                 if let Some(window) = still(&weak) {
                     if let Some(preview) = window.quick_preview() {
@@ -841,7 +846,8 @@ impl BrowserWindow {
             match kind {
                 Kind::Picture => {
                     let edge = width.max(height) * scale;
-                    read_quick_picture(weak, generation, path, &entry, art, edge, cancellable).await;
+                    let source = PictureSource::File(path);
+                    read_quick_picture(weak, generation, source, &entry, art, edge, cancellable).await;
                 }
                 Kind::Video | Kind::Audio => {
                     window.show_quick_player(
@@ -1211,7 +1217,51 @@ async fn read_quick_archive(
     }
 }
 
-/// Decodes the picture at `path`, `entry`'s, to fit `edge` device pixels,
+/// Where the quick preview reads a picture from.
+enum PictureSource {
+    /// The file at a path.
+    File(PathBuf),
+    /// Inside an archive; with `true` (network previews off), only one on no
+    /// network file system.
+    Archived(ArchiveLocation, bool),
+}
+
+impl PictureSource {
+    /// The picture decoded to fit `edge` pixels square. Blocks.
+    fn decode(&self, edge: i32, cancellable: &gio::Cancellable) -> Option<picture_guard::Decoded> {
+        match self {
+            Self::File(path) => {
+                let file = open_plain_file(path)?;
+                picture_guard::decode_file_to_fit(file, edge, edge, Limits::DISPLAY, Some(cancellable)).ok()
+            }
+            Self::Archived(inside, local_only) => {
+                crate::archive_view::decode_archive_picture(inside, *local_only, (edge, edge), cancellable)
+                    .ok()
+            }
+        }
+    }
+}
+
+/// Shows the picture of `source`, `entry`'s, inside an archive, as large as
+/// the quick preview's room, if it still shows the item of `generation`.
+async fn read_archived_picture(
+    weak: glib::WeakRef<BrowserWindow>,
+    generation: u64,
+    source: PictureSource,
+    entry: &ox_core::entry::Entry,
+    art: Art,
+    cancellable: gio::Cancellable,
+) {
+    let edge = still_showing(&weak, generation).and_then(|window| {
+        let (width, height) = window.quick_preview()?.room_size();
+        Some(width.max(height) * window.scale_factor().max(1))
+    });
+    if let Some(edge) = edge {
+        read_quick_picture(weak, generation, source, entry, art, edge, cancellable).await;
+    }
+}
+
+/// Decodes the picture of `source`, `entry`'s, to fit `edge` device pixels,
 /// within the app's limits for pictures, and shows it if the quick preview
 /// still shows the item of `generation`. A type gdk-pixbuf cannot read here
 /// (HEIC, AVIF, a camera's raw file) is asked of the desktop's thumbnailer,
@@ -1219,7 +1269,7 @@ async fn read_quick_archive(
 async fn read_quick_picture(
     weak: glib::WeakRef<BrowserWindow>,
     generation: u64,
-    path: PathBuf,
+    source: PictureSource,
     entry: &ox_core::entry::Entry,
     art: Art,
     edge: i32,
@@ -1227,9 +1277,7 @@ async fn read_quick_picture(
 ) {
     let reading = cancellable.clone();
     let decoded = gio::spawn_blocking(move || {
-        let file = open_plain_file(&path)?;
-        let decoded =
-            picture_guard::decode_file_to_fit(file, edge, edge, Limits::DISPLAY, Some(&reading)).ok()?;
+        let decoded = source.decode(edge, &reading)?;
         Some((
             gdk::Texture::for_pixbuf(&decoded.pixbuf),
             decoded.width,

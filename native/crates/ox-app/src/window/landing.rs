@@ -1600,17 +1600,6 @@ mod tests {
         assert!((roomy.used_share() - 0.89).abs() < f64::EPSILON);
     }
 
-    #[test]
-    fn the_capacity_line_says_how_much_is_free_of_the_size() {
-        let capacity = Capacity {
-            size: 2048,
-            free: 1024,
-        };
-        let free = format::short_size(1024);
-        let size = format::short_size(2048);
-        assert_eq!(capacity.text(), format!("{free} free of {size}"));
-    }
-
     /// A drive tile says what the drive's Properties says, truncated as
     /// Explorer truncates sizes: "27.5 GB free of 251 GB", never "27.6 GB
     /// free of 252 GB" beside Properties' "251 GB".

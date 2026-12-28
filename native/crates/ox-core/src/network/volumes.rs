@@ -12,8 +12,9 @@
 use gio::prelude::*;
 
 use super::error::NetworkError;
+use super::kde_phone::{is_phone, release_phone, Release};
 use super::mounting::WriteActivity;
-use crate::location::normalise;
+use crate::location::{is_cloud_location, is_device_location, normalise_item};
 
 /// The identifier of `volume` for a single mount request; see
 /// [`volume_id_from`].
@@ -56,15 +57,18 @@ pub fn volume_id_from<'a>(
 /// volume monitor's) and returns its root as GIO spells it. An already
 /// mounted volume just returns its root.
 ///
-/// A Google Drive or `OneDrive` account (DEV-013) returns the root its
-/// volume names when its mount is not shown on the volume yet: GIO shows the account's mount on the volume only once the volume
-/// monitor reports it, after mounting finished.
+/// A Google Drive or `OneDrive` account (DEV-013) or a phone or camera
+/// returns the root its volume names when its mount is not shown on the
+/// volume yet: GIO shows it there only once the volume monitor reports it,
+/// after mounting finished.
 ///
 /// # Errors
 ///
 /// [`NetworkError::VolumeUnavailable`] when the volume is gone,
 /// [`NetworkError::NoMountReturned`] when mounting left no mount (and,
-/// for an online account, its volume names no root), or GIO's error.
+/// for an online account or a phone, its volume names no root),
+/// [`NetworkError::PhoneNotOpened`] or [`NetworkError::PhoneCopying`] for a
+/// phone another program has or that is locked, or GIO's error.
 pub async fn mount_volume(
     volumes: &[gio::Volume],
     id: &str,
@@ -77,13 +81,48 @@ pub async fn mount_volume(
     if let Some(mount) = volume.get_mount() {
         return Ok(mount.root().uri().into());
     }
-    volume.mount_future(gio::MountMountFlags::NONE, operation).await?;
+    mount_or_take_from_kde(volume, operation).await?;
     if let Some(mount) = volume.get_mount() {
         return Ok(mount.root().uri().into());
     }
     let root = volume.activation_root().map(|root| root.uri().to_string());
-    root.filter(|root| crate::location::is_cloud_location(root))
+    root.filter(|root| is_cloud_location(root) || is_device_location(root))
         .ok_or(NetworkError::NoMountReturned)
+}
+
+/// Mounts `volume`. A phone that KDE has open is taken from it and mounted
+/// again ([`release_phone`]). `GVfs` says only "Unable to open MTP device"
+/// for a phone it does not get, which would show as "Unspecified error".
+async fn mount_or_take_from_kde(
+    volume: &gio::Volume,
+    operation: Option<&gio::MountOperation>,
+) -> Result<(), NetworkError> {
+    let mount = || volume.mount_future(gio::MountMountFlags::NONE, operation);
+    let Err(error) = mount().await else {
+        return Ok(());
+    };
+    if !is_phone(volume) {
+        return Err(error.into());
+    }
+    if error.matches(gio::IOErrorEnum::AlreadyMounted) {
+        // Mounted, but the volume monitor has not said so yet.
+        return Ok(());
+    }
+    if !error.matches(gio::IOErrorEnum::Failed) {
+        return Err(error.into());
+    }
+    match release_phone(volume).await {
+        Release::Released => {}
+        Release::NotReleased => return Err(NetworkError::PhoneNotOpened),
+        Release::Copying => return Err(NetworkError::PhoneCopying),
+    }
+    mount().await.map_err(|error| {
+        if error.matches(gio::IOErrorEnum::Failed) {
+            NetworkError::PhoneNotOpened
+        } else {
+            error.into()
+        }
+    })
 }
 
 /// Disconnect: unmounts the user mount among `mounts` (the volume
@@ -178,7 +217,7 @@ pub fn mount_to_remove<'a>(
     if activity == WriteActivity::Writing {
         return Err(NetworkError::WriteInProgress);
     }
-    let file = gio::File::for_uri(&normalise(uri)?);
+    let file = gio::File::for_uri(&normalise_item(uri)?);
     let holding = mounts.iter().find(|mount| {
         let root = mount.root();
         file.equal(&root) || file.has_prefix(&root)

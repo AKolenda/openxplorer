@@ -33,7 +33,9 @@
 .address { padding: 0 8px 0 11px; min-width: 140px; }
 /* A 2px accent line under the focused field, drawn without changing its
    height (`border-bottom:2px solid var(--accent)` in style.css). */
-.address:focus-within, .search-wrap:focus-within {
+/* .hinted: the search box while the hint that the settings search moved
+   points at it, drawn as with the keyboard in it. */
+.address:focus-within, .search-wrap:focus-within, .search-wrap.hinted {
   border-bottom-color: @ox_accent;
   box-shadow: inset 0 -1px @ox_accent;
 }
@@ -107,7 +109,10 @@
 /* The chevron after the last crumb ("Downloads >") is just its 16px glyph
    wide, so a click 20px past the crumb is blank space that edits the
    address. */
-.address .crumb-divider.crumb-divider-end { min-width: 16px; }
+.address .crumb-divider.crumb-divider-end { min-width: 16px; background-position: 4px center; }
+/* Its glyph stays where a 20px divider centres it, 4px in: the chevron
+   after a crumb does not move when another crumb follows it. */
+.address .crumb-divider.crumb-divider-end:dir(rtl) { background-position: calc(100% - 4px) center; }
 /* A divider opens the subfolder menu of the crumb before it (NAV-020). */
 .address .crumb-divider:hover { background-color: @ox_hover; }
 /* As in Windows 11 Explorer, a chevron follows the location icon and

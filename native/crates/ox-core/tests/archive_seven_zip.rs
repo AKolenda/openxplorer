@@ -620,13 +620,14 @@ fn a_bzip2_7z_extracts_and_a_deflate_one_is_refused_plainly() {
 /// parity: ARC-006, ARC-017
 #[test]
 fn a_late_file_behind_a_huge_compressed_stream_is_refused_without_decoding_it() {
-    let filler = vec![0u8; 64 * 1024 * 1024];
+    let filler = vec![0u8; 8 * 1024 * 1024];
     let entries = [
         SevenEntry::file("filler.bin", &filler),
         SevenEntry::file("notes.txt", b"small notes"),
     ];
     let bytes = seven_zip_bytes(&entries, true);
-    assert!(bytes.len() < 1024 * 1024, "the filler packs tightly");
+    // Past the decompression ratio limit of 1000 to 1.
+    assert!(bytes.len() < filler.len() / 1000, "the filler packs tightly");
     let root = tempfile::tempdir().expect("a folder");
     let browser = browser_of(bytes.clone(), root.path());
 

@@ -385,18 +385,6 @@ fn a_cancelled_request_stops() {
     assert!(matches!(refused, Err(TerminalError::Cancelled)), "{refused:?}");
 }
 
-/// Ported from `v2.0.0:desktop/tests/test_rc2.py::DispatchTests::test_terminal_branch_connected`
-/// parity: OPEN-017
-#[test]
-fn a_real_folder_is_prepared_through_gio() {
-    let root = temporary_folder();
-
-    let prepared =
-        prepare_directory(&file_uri(root.path()), &GioChecks, &Cancellation::new()).expect("prepared");
-
-    assert_eq!(prepared.path, real_path(root.path()));
-}
-
 /// parity: OPEN-017
 #[test]
 fn the_whole_request_runs_on_a_worker_thread_and_stops_when_cancelled() {
@@ -408,4 +396,25 @@ fn the_whole_request_runs_on_a_worker_thread_and_stops_when_cancelled() {
     let refused = glib::MainContext::new().block_on(request);
 
     assert!(matches!(refused, Err(TerminalError::Cancelled)), "{refused:?}");
+}
+
+/// A folder whose name is not UTF-8, as the list has it, and the folder of
+/// a file in it are prepared like any other.
+///
+/// parity: OPEN-017
+#[test]
+fn a_folder_with_an_unreadable_name_is_prepared() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let root = temporary_folder();
+    let folder = root.path().join(std::ffi::OsStr::from_bytes(b"Fold\xe9r"));
+    std::fs::create_dir(&folder).expect("a folder");
+    let file = folder.join("plan.txt");
+    std::fs::write(&file, b"text").expect("a file");
+    for item in [&folder, &file] {
+        let prepared =
+            prepare_directory(&file_uri(item), &GioChecks, &Cancellation::new()).expect("prepared");
+        assert_eq!(prepared.path, real_path(&folder));
+        assert_eq!(prepared.uri, file_uri(&folder));
+    }
 }

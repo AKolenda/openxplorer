@@ -18,9 +18,13 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use ox_core::entry::{inspect, verify_pin};
+use ox_core::location::ItemKind;
 use ox_core::ops::{
-    rename_item, run_resolved_transfer, run_transfer, scan_name_conflicts, OperationContext, TransferRequest,
+    create_item, rename_item, run_resolved_transfer, run_transfer, scan_name_conflicts, OperationContext,
+    TransferRequest,
 };
+use ox_core::search::SavedSearch;
 use ox_core::transfer::{Cancellation, ConflictPolicy, TransferMode};
 
 use ops_support::{block_on, file_uri};
@@ -160,5 +164,45 @@ fn an_item_with_an_odd_name_goes_to_the_recycle_bin() {
 
     for path in &paths {
         assert!(!path.exists(), "{path:?} is still there");
+    }
+}
+
+/// A folder with an odd name works as any other: it is inspected to be
+/// opened, a file in it too, and new items and copies go into it. Only a
+/// pin, which settings keep, is refused, in words about the name.
+///
+/// parity: OPS-035
+#[test]
+fn a_folder_with_an_odd_name_is_opened_and_filled() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = tempfile::tempdir().unwrap();
+    let copied = source.path().join("copied.txt");
+    fs::write(&copied, b"copied").unwrap();
+    for name in odd_names() {
+        let folder = temp.path().join(name);
+        fs::create_dir(&folder).unwrap();
+        let inside = odd_file(&folder, name);
+
+        let entry = inspect(&file_uri(&folder), None).unwrap_or_else(|error| panic!("{name:?}: {error}"));
+        assert!(entry.is_dir);
+        let entry = inspect(&file_uri(&inside), None).unwrap_or_else(|error| panic!("{name:?}: {error}"));
+        assert_eq!(entry.size, Some(name.len() as u64));
+        let context = OperationContext::default();
+        block_on(create_item(
+            &file_uri(&folder),
+            "Plans",
+            ItemKind::Folder,
+            &context,
+        ))
+        .unwrap_or_else(|error| panic!("{name:?}: {error}"));
+        assert!(folder.join("Plans").is_dir());
+        transfer(TransferMode::Copy, &[&copied], Some(&folder));
+        assert_eq!(fs::read(folder.join("copied.txt")).unwrap(), b"copied");
+        let unreadable = "This name contains characters that can't be read. Rename it, then try again.";
+        let refused = verify_pin(&file_uri(&folder), None, None).expect_err("settings keep no such address");
+        assert_eq!(refused.to_string(), unreadable);
+        let refused =
+            SavedSearch::new(&file_uri(&folder), "plans", "Folder").expect_err("nor a saved search");
+        assert_eq!(refused.to_string(), unreadable);
     }
 }

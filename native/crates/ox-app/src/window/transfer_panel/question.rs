@@ -389,6 +389,7 @@ mod tests {
                 })
                 .collect(),
             merged_folders: Vec::new(),
+            renamed_folders: Vec::new(),
         }
     }
 

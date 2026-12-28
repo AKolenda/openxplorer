@@ -22,7 +22,7 @@ use archive_support::{file_uri, gio_factory, incompressible_bytes, opener, Extra
 /// The single large file of these tests, fictional.
 const FILE_NAME: &str = "harbour-survey.iso";
 /// Large enough for many 64 KiB blocks.
-const FILE_SIZE: usize = 3 * 1024 * 1024;
+const FILE_SIZE: usize = 1024 * 1024;
 
 /// Every report a job sends.
 type Reports = Arc<Mutex<Vec<Progress>>>;

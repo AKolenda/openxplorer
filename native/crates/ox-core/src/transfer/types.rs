@@ -7,6 +7,7 @@
 use std::str::FromStr;
 
 use super::error::TransferError;
+use super::item_mark::ItemMark;
 
 /// The kind of [`Operation`] a run performs, by its protocol name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,6 +230,10 @@ pub struct TransferResult {
     pub done: Vec<String>,
     /// Source URIs left alone (name taken with Skip, or a move onto itself).
     pub skipped: Vec<String>,
+    /// The items of `skipped` left alone because Skip found their name
+    /// taken, for a caller that found it free before the run and asks
+    /// about it now (OPS-027).
+    pub name_taken: Vec<NameTaken>,
     /// User-facing messages, `name: reason`, plus any staging left behind.
     pub errors: Vec<String>,
     /// The user cancelled; later items were not started.
@@ -245,7 +250,8 @@ pub struct TransferResult {
     /// still reported.
     pub presented: Vec<String>,
     /// Where each copied or moved item of `done` is now, in the same
-    /// order, under the name the engine gave it (a Keep both `- Copy`
+    /// order, and each moved item whose copy arrived whole while its
+    /// original could not be removed, under the name the engine gave it (a Keep both `- Copy`
     /// name or a name with unstorable characters replaced). Undo and the
     /// selection after a paste use it (OPS-029, SEL-016).
     pub landed: Vec<Landed>,
@@ -256,6 +262,16 @@ pub struct TransferResult {
     pub overwritten: Vec<String>,
 }
 
+/// An item left alone because its name is taken where it was to go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NameTaken {
+    /// The item's URI.
+    pub source: String,
+    /// The name it was to have there: its own, or the one made storable on
+    /// that drive (XFER-028).
+    pub name: std::ffi::OsString,
+}
+
 /// One copied or moved item and where it is now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Landed {
@@ -263,6 +279,10 @@ pub struct Landed {
     pub source: String,
     /// The item's URI now.
     pub destination: String,
+    /// What tells it apart from another item there later, read as soon as it
+    /// was there; `None` for one that is not local, or
+    /// that could not be read.
+    pub mark: Option<ItemMark>,
 }
 
 #[cfg(test)]

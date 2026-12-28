@@ -177,9 +177,12 @@ mod tests {
         let folder = folder();
         let (source, target) = (folder.path().join("big.bin"), folder.path().join("copy.bin"));
         let size = STEP * 2 + 12_345;
-        let bytes: Vec<u8> = (0..size)
-            .map(|index| u8::try_from(index % 251).unwrap())
-            .collect();
+        // A pattern that does not repeat at a step's length, repeated whole:
+        // making it byte by byte is slow unoptimised.
+        let length = usize::try_from(size).unwrap();
+        let pattern: Vec<u8> = (0..251).collect();
+        let mut bytes = pattern.repeat(length.div_ceil(pattern.len()));
+        bytes.truncate(length);
         fs::write(&source, &bytes).unwrap();
         let mut reports = Vec::new();
 

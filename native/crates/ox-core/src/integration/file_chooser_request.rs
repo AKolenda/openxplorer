@@ -86,6 +86,10 @@ pub enum ChooserMode {
     },
 }
 
+/// The pattern that names every file in Windows, which Chromium sends
+/// for "All Files" ([`FileFilter::matches`]).
+const EVERY_FILE: &str = "*.*";
+
 /// One pattern of a filter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FilterPattern {
@@ -109,9 +113,16 @@ pub struct FileFilter {
 impl FileFilter {
     /// Whether a file called `name` with `content_type` passes. Folders are
     /// the caller's business: the window always lists them.
+    ///
+    /// The pattern `*.*` lets every file through, also one without a dot
+    /// in its name: it is how Chromium writes its "All Files" type, taken
+    /// from Windows, where `*.*` names every file. Read as a shell glob it
+    /// would hide scripts and other files named without an extension. It
+    /// does so beside other patterns of the same type as well; any other
+    /// pattern with a dot, such as `*.tar.*`, stays the glob it is.
     pub fn matches(&self, name: &str, content_type: Option<&str>) -> bool {
         self.patterns.iter().any(|pattern| match pattern {
-            FilterPattern::Glob(glob) => glob_matches(glob, name),
+            FilterPattern::Glob(glob) => glob == EVERY_FILE || glob_matches(glob, name),
             FilterPattern::MimeType(mime_type) => {
                 content_type.is_some_and(|content_type| gio::content_type_is_a(content_type, mime_type))
             }
@@ -123,7 +134,7 @@ impl FileFilter {
     pub fn is_all_files(&self) -> bool {
         self.patterns
             .iter()
-            .all(|pattern| matches!(pattern, FilterPattern::Glob(glob) if glob == "*" || glob == "*.*"))
+            .all(|pattern| matches!(pattern, FilterPattern::Glob(glob) if glob == "*" || glob == EVERY_FILE))
     }
 
     /// The filter as the portal writes it, `(sa(us))`.

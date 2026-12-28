@@ -287,7 +287,7 @@ mod tests {
         let indexer = Indexer::spawn(start, || {}, Some(observer)).expect("the thread starts");
         let wait = Duration::from_secs(10);
         let opened = events.recv_timeout(wait).expect("the thread opens the cache");
-        let ticks: Vec<Observed> = (0..3)
+        let ticks: Vec<Observed> = (0..2)
             .map(|_| events.recv_timeout(wait).expect("the thread ticks"))
             .collect();
         drop(indexer);

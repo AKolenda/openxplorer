@@ -177,6 +177,28 @@ mod tests {
         assert!(filter.passes_chooser(&entry("Pictures", true, None)));
     }
 
+    /// Under Chromium's All Files (`*.*`) a file without a dot in its
+    /// name is listed, in the folder as among search results, which ask
+    /// the same question.
+    ///
+    /// parity: INT-032
+    #[test]
+    fn all_files_lists_a_file_without_a_dot() {
+        let all_files = ChooserListing {
+            folders_only: false,
+            filter: Some(FileFilter {
+                name: "All Files".to_owned(),
+                patterns: vec![FilterPattern::Glob("*.*".to_owned())],
+            }),
+        };
+        for name in ["start-server", "notes", "report.txt"] {
+            assert!(all_files.passes(&entry(name, false, None)), "{name}");
+            let typed = entry(name, false, Some("application/x-shellscript"));
+            assert!(all_files.passes(&typed), "{name}");
+        }
+        assert!(all_files.passes(&entry("Plans", true, None)));
+    }
+
     /// A mounted share can report STEP data as plain text, while a
     /// metadata-only walk or an index has just the name.
     ///

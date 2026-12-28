@@ -132,6 +132,15 @@ and does not "improve" them away.
      still types into an active type-to-select prefix and Ctrl+Space still
      toggles the selection, so nothing Windows does with Space is lost; the
      row turns it off.
+   - Pictures inside an archive opened like a folder show their thumbnails
+     and their previews in the Details pane, the Preview pane and the quick
+     preview, in Pure Windows mode as well: Windows shows only type icons
+     there, but the owner expects a picture to look the same inside a ZIP
+     (the owner's request, 2026-12-28, quality of life). Settings' preview
+     options apply as in any folder. A picture is unpacked into memory only,
+     never into the shared thumbnail cache; an encrypted one keeps its icon,
+     and so do the views' icons in a 7z, a RAR or a compressed TAR, which may
+     have to be unpacked from its start for each picture.
    - The divider under the details pane's preview (`detailsPreviewHeight`,
      §4.8) stays in Pure Windows mode: Windows' pane has none, but the owner
      treats a preview the user can make taller or shorter as common-sense
@@ -885,7 +894,8 @@ dialog over the browsing window asks in Windows 11's words. Source:
 | Busy (EBUSY, ETXTBSY) | File In Use (Folder In Use) | The action can't be completed because the file is open in another program; Close the file and try again. | Try Again, Skip, Cancel |
 | Gone | Item Not Found | Could not find this item; This is no longer located in <folder>. Verify the item's location and try again. | Try Again, Skip, Cancel |
 | A folder pasted into a folder inside it | Interrupted Action | The destination folder is a subfolder of the source folder. (copy and move alike) | Skip, Cancel |
-| Anything else | Interrupted Action | An unexpected error is keeping you from copying the file. …; the system's error | Try Again, Skip, Cancel |
+| Another error of the system | Interrupted Action | An unexpected error is keeping you from copying the file. …; the system's error with its code | Try Again, Skip, Cancel |
+| A failure the app itself explains, which has no code | Interrupted Action | The file could not be copied.; what happened | Try Again, Skip, Cancel |
 
 The caption is the dialog's heading (the app's dialogs draw no title bar),
 and the text under it starts with Windows' main instruction. Under the

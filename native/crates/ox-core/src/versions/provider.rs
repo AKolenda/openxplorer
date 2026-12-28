@@ -8,7 +8,7 @@
 use gio::prelude::*;
 
 use crate::entry::{entry_from_info, Entry, EntryError, ATTRIBUTES};
-use crate::location::normalise;
+use crate::location::normalise_item;
 use crate::transfer::Cancellation;
 
 /// The first entries of a snapshot collection folder.
@@ -59,7 +59,7 @@ impl SnapshotProvider for GioSnapshotProvider {
         limit: usize,
         cancel: &Cancellation,
     ) -> Result<CollectionListing, EntryError> {
-        let folder = gio::File::for_uri(&normalise(uri)?);
+        let folder = gio::File::for_uri(&normalise_item(uri)?);
         let enumerator = folder.enumerate_children(
             ATTRIBUTES,
             gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
@@ -73,7 +73,7 @@ impl SnapshotProvider for GioSnapshotProvider {
     }
 
     fn inspect(&self, uri: &str, cancel: &Cancellation) -> Result<Entry, EntryError> {
-        let file = gio::File::for_uri(&normalise(uri)?);
+        let file = gio::File::for_uri(&normalise_item(uri)?);
         let info = file.query_info(
             ATTRIBUTES,
             gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,

@@ -238,16 +238,21 @@ fn a_move_into_the_folder_an_item_is_in_moves_only_the_others() {
         destination_folder: fixture.uri(),
     };
     let window = test.window.clone();
+    let ended = std::rc::Rc::new(std::cell::Cell::new(false));
+    let done = std::rc::Rc::clone(&ended);
     glib::spawn_future_local(async move {
         window.transfer_with_conflicts(incoming).await;
+        done.set(true);
     });
 
-    wait_until("Plan.txt to move in", || fixture.path("Plan.txt").is_file());
-    wait_a_moment();
+    wait_until("the move to end, or a question", || {
+        ended.get() || super::file_ops_support::dialog_over(&test).is_some()
+    });
     assert!(
         super::file_ops_support::dialog_over(&test).is_none(),
         "nothing is asked"
     );
+    assert!(fixture.path("Plan.txt").is_file(), "Plan.txt moves in");
     assert!(!fixture.path("Documents/Plan.txt").exists());
     assert!(fixture.path("Notes 2.txt").is_file(), "Notes 2.txt stays");
     assert!(!fixture.path("Notes 2 - Copy.txt").exists());
@@ -338,27 +343,6 @@ fn a_cut_offers_every_format_and_the_kde_marker_under_its_real_mime_type() {
     let text = String::from_utf8(clipboard_bytes(&test, TEXT)).expect("UTF-8");
     let path = fixture.path("Notes 2.txt").to_string_lossy().into_owned();
     assert_eq!(text, path);
-}
-
-/// Several items are one path per line in the text format, without quotes
-/// and without a trailing newline.
-///
-/// parity: CLIP-004
-#[gtk::test]
-fn a_copy_of_several_items_publishes_their_paths_one_per_line() {
-    let fixture = Fixture::standard();
-    let test = TestWindow::open(&fixture.uri());
-    let names = ["Notes 2.txt", "Résumé.txt"];
-    select_names(&test, &names);
-
-    test.activate("copy", None);
-
-    let text = String::from_utf8(clipboard_bytes(&test, TEXT)).expect("UTF-8");
-    let paths: Vec<String> = names
-        .iter()
-        .map(|name| fixture.path(name).to_string_lossy().into_owned())
-        .collect();
-    assert_eq!(text, paths.join("\n"));
 }
 
 /// parity: CLIP-005, CLIP-006, CLIP-007

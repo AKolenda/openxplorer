@@ -10,8 +10,10 @@ use std::fs;
 
 use gtk::prelude::*;
 use gtk::{gdk, gio};
+use ox_core::archive::{CompressionRequest, ZipCompressor};
 use ox_core::location::ArchiveLocation;
 use ox_core::settings::{PreferencesUpdate, ZipOpening};
+use ox_core::transfer::Cancellation;
 
 use super::archives::{fixture_with_zip, mark_encrypted, opening_zips_in_the_window};
 use super::file_ops_support::is_enabled;
@@ -94,6 +96,65 @@ fn a_zip_opens_in_the_tab_like_a_folder() {
     test.wait_for_listing("the folder");
     test.select_named("Notes 2.txt");
     assert!(!extract_button(&test).is_visible(), "no ZIP selected or open");
+}
+
+/// Delete and Shift+Delete on items inside a ZIP that can be changed ask
+/// the app's question before a permanent delete, with its caption, for a
+/// file, a folder and several items; No keeps them and Yes deletes them
+/// from the ZIP.
+///
+/// parity: ARC-030, OPS-016
+#[gtk::test]
+fn deleting_inside_a_zip_asks_the_permanent_delete_question() {
+    use super::file_ops_support::{open_dialog, select_names, wait_for_no_dialog};
+
+    let fixture = fixture_with_zip();
+    let writable = std::os::unix::fs::PermissionsExt::from_mode(0o644);
+    fs::set_permissions(fixture.path("Bundle.zip"), writable).expect("a ZIP that can be changed");
+    let test = opening_zips_as_folders(&fixture);
+    open_bundle(&test, &fixture);
+
+    let asked = |names: &[&str], action: &str| {
+        select_names(&test, names);
+        test.activate(action, None);
+        let dialog = open_dialog(&test);
+        super::file_ops_support::assert_windows_message_box(dialog.upcast_ref(), "Yes");
+        let asked = (dialog.title_text(), dialog.message_text(), dialog.button_labels());
+        dialog.press("No");
+        wait_for_no_dialog(&test);
+        asked
+    };
+    let buttons = vec!["Yes".to_owned(), "No".to_owned()];
+    assert_eq!(
+        asked(&["readme.txt"], "trash"),
+        (
+            "Delete File".to_owned(),
+            "Are you sure you want to permanently delete this file?".to_owned(),
+            buttons.clone()
+        )
+    );
+    assert_eq!(
+        asked(&["Docs"], "delete-permanently"),
+        (
+            "Delete Folder".to_owned(),
+            "Are you sure you want to permanently delete this folder?".to_owned(),
+            buttons.clone()
+        )
+    );
+    assert_eq!(
+        asked(&["Docs", "readme.txt"], "trash"),
+        (
+            "Delete Multiple Items".to_owned(),
+            "Are you sure you want to permanently delete these 2 items?".to_owned(),
+            buttons
+        )
+    );
+    assert_eq!(test.names(), ["Docs", "readme.txt"], "No keeps the items");
+
+    select_names(&test, &["readme.txt"]);
+    test.activate("trash", None);
+    open_dialog(&test).press("Yes");
+    wait_until("the file to leave the ZIP", || test.names() == ["Docs"]);
 }
 
 /// Selecting a ZIP shows Extract all in the bar, as Explorer does, with
@@ -396,6 +457,48 @@ fn a_zip_named_with_brackets_opens_like_a_folder() {
     });
     test.wait_for_listing("the ZIP's listing");
     assert_eq!(test.names(), ["Docs", "readme.txt"]);
+}
+
+/// A ZIP in a folder whose name is not UTF-8 opens like any other, and a
+/// folder in it; Up leads back to that very folder.
+///
+/// parity: ARC-026
+#[gtk::test]
+fn a_zip_in_a_folder_with_an_unreadable_name_opens_like_a_folder() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let fixture = fixture_with_zip();
+    let folder = fixture
+        .path("x")
+        .with_file_name(std::ffi::OsStr::from_bytes(b"Fold\xe9r"));
+    fs::create_dir(&folder).expect("a folder");
+    fs::rename(fixture.path("Bundle.zip"), folder.join("Bundle.zip")).expect("moved");
+    let test = opening_zips_as_folders(&fixture);
+    let folder_uri = ox_core::location::file_uri(&folder);
+    test.window.navigate_or_report(&folder_uri);
+    wait_until("the folder", || {
+        test.window.current_uri().as_ref() == Some(&folder_uri) && !test.window.is_loading()
+    });
+    test.select_named("Bundle.zip");
+    test.activate("open", None);
+    wait_until("the ZIP in the tab", || {
+        let shown = test.window.current_uri();
+        shown.is_some_and(|uri| ox_core::location::is_archive_location(&uri))
+    });
+    test.wait_for_listing("the ZIP's listing");
+    assert_eq!(test.names(), ["Docs", "readme.txt"]);
+    test.select_named("Docs");
+    test.activate("open", None);
+    test.wait_for_listing("the folder in the ZIP");
+    let inside = test.window.current_uri().expect("a location");
+    let shown = ox_core::location::LocationContext::default().display_location(&inside);
+    assert_eq!(test.window.resolve_address(&shown), Ok(inside), "{shown}");
+    test.activate("up", None);
+    test.wait_for_listing("the ZIP again");
+    test.activate("up", None);
+    wait_until("the folder again", || {
+        test.window.current_uri().as_ref() == Some(&folder_uri) && !test.window.is_loading()
+    });
 }
 
 /// A ZIP whose names separate folders with backslashes, as some Windows
@@ -857,7 +960,8 @@ fn an_opened_archive_is_named_the_same_in_the_tab_and_the_address_bar() {
 
 /// Every kind of TAR the app reads opens in the tab like a ZIP, as
 /// Windows 11 reads .tar, .tar.gz, .tgz, .tar.bz2, .tar.xz and .tar.zst
-/// itself: no pop-up window, folders open in the tab, and Up leaves it.
+/// itself: no pop-up window, and Up leaves it. Folders inside open in the
+/// tab too, checked in the plain TAR.
 ///
 /// parity: ARC-022, ARC-026
 #[gtk::test]
@@ -886,20 +990,85 @@ fn tar_archives_open_in_the_tab_like_a_folder() {
         assert_eq!(test.names(), ["Docs", "readme.txt"], "{name}");
         assert!(extract_button(&test).is_visible(), "{name}");
 
-        test.select_named("Docs");
-        test.activate("open", None);
-        let docs = root.member("Docs/");
-        wait_until("the folder inside", || {
-            test.window.current_uri() == Some(docs.uri())
-        });
-        test.wait_for_listing("the folder's listing");
-        assert_eq!(test.names(), ["a.txt"], "{name}");
-        test.activate("up", None);
-        wait_until("the root", || test.window.current_uri() == Some(root.uri()));
+        // Past the listing, every compression is browsed the same way.
+        if name == "Bundle.tar" {
+            test.select_named("Docs");
+            test.activate("open", None);
+            let docs = root.member("Docs/");
+            wait_until("the folder inside", || {
+                test.window.current_uri() == Some(docs.uri())
+            });
+            test.wait_for_listing("the folder's listing");
+            assert_eq!(test.names(), ["a.txt"], "{name}");
+            test.activate("up", None);
+            wait_until("the root", || test.window.current_uri() == Some(root.uri()));
+        }
         test.activate("up", None);
         wait_until("out of the archive", || {
             test.window.current_uri() == Some(fixture.uri())
         });
         test.wait_for_listing("the folder");
     }
+}
+
+/// Writes a picture of 400 × 200 pixels to `path`.
+fn write_picture(path: &std::path::Path) {
+    let picture = gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, false, 8, 400, 200)
+        .expect("a picture");
+    picture.fill(0x3366_99ff);
+    picture.savev(path, "png", &[]).expect("the picture is written");
+}
+
+/// A picture inside a ZIP shows its contents as one in a folder does: its
+/// thumbnail, the Details pane's preview with its dimensions, and the
+/// quick preview.
+///
+/// parity: ARC-026, VIEW-057, PROP-011
+#[gtk::test]
+fn a_picture_inside_a_zip_has_a_thumbnail_and_previews() {
+    let fixture = Fixture::standard();
+    write_picture(&fixture.path("Harbour.png"));
+    let request = CompressionRequest {
+        uris: vec![fixture.uri_of("Harbour.png")],
+        destination_uri: fixture.uri(),
+        archive_name: "Bundle.zip".to_owned(),
+    };
+    ZipCompressor::new()
+        .compress(&request, &Cancellation::new())
+        .expect("the fixture ZIP is written");
+    let test = opening_zips_as_folders(&fixture);
+    let root = open_bundle(&test, &fixture);
+    let uri = root.member("Harbour.png").uri();
+
+    let entry = test
+        .window
+        .folder_model()
+        .item(test.position_of("Harbour.png"))
+        .expect("the picture's row")
+        .entry()
+        .clone();
+    assert_eq!(entry.uri, uri);
+    let request = crate::thumbnails::PreviewRequest::for_entry(&entry, 96).expect("a type");
+    let thumbnail = gtk::glib::MainContext::default()
+        .block_on(crate::thumbnails::preview(request))
+        .expect("a thumbnail");
+    assert_eq!((thumbnail.width(), thumbnail.height()), (96, 48));
+
+    let pane = test.window.details_pane();
+    if !pane.is_visible() {
+        test.activate("details-pane", None);
+    }
+    test.select_named("Harbour.png");
+    wait_until("the picture in the Details pane", || {
+        pane.shows_media_of(&uri) && pane.shown_picture_size().is_some()
+    });
+    assert!(pane
+        .shown_properties()
+        .iter()
+        .any(|row| row.name == "Dimensions" && row.value == "400 × 200 pixels"));
+
+    assert!(test.window.open_quick_preview(test.position_of("Harbour.png")));
+    wait_until("the picture in the quick preview", || {
+        test.window.quick_preview_shows() == Some(crate::window::quick_preview::Shows::Picture)
+    });
 }

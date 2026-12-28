@@ -12499,6 +12499,10 @@ msgstr "请使用不带服务器名称的 {location}。"
 msgid "Finds servers advertising on this network. Firewalls, VLANs, disabled discovery or missing GVfs services can hide devices. Enter a server address manually when needed."
 msgstr "查找在此网络上广播的服务器。防火墙、VLAN、已禁用的网络发现或缺失的 GVfs 服务可能会隐藏设备。必要时请手动输入服务器地址。"
 
+#: crates/ox-core/src/network/error.rs
+msgid "Another program is copying files to or from this phone. Wait until it has finished, and then try again."
+msgstr "另一个程序正在向此手机或从此手机复制文件。请等待其完成，然后重试。"
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/network/error.rs
 msgid "Disconnected, but saved credentials could not be removed. {advice}"
@@ -12531,6 +12535,14 @@ msgstr "此服务器正在退出登录。"
 #: crates/ox-core/src/network/error.rs
 msgid "Sign-out is in progress. Reconnect after it finishes."
 msgstr "正在退出登录。请在完成后重新连接。"
+
+#: crates/ox-core/src/network/error.rs
+msgid "The phone could not be opened. Unlock it, choose file transfer in its USB settings, close other programs that use it, and then try again."
+msgstr "无法打开手机。请解锁手机，在其 USB 设置中选择文件传输，关闭正在使用手机的其他程序，然后重试。"
+
+#: crates/ox-core/src/network/error.rs
+msgid "The phone was not found. Check that it is connected and unlocked, and that phone support for GVfs is installed (the package gvfs-mtp or gvfs-backends)."
+msgstr "找不到手机。请检查手机是否已连接并解锁，以及是否已安装 GVfs 的手机支持（gvfs-mtp 或 gvfs-backends 软件包）。"
 
 #: crates/ox-core/src/network/error.rs
 msgid "The system cannot disconnect one of this server’s mounts. Close other applications using it and try again."

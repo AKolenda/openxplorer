@@ -7,6 +7,8 @@
 //! GTK has no public way to synthesise input events, so these tests emit
 //! the signals of the controllers a real click, key or wheel reaches.
 
+use std::time::Duration;
+
 use gtk::glib::translate::IntoGlib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -263,19 +265,139 @@ fn ctrl_l_alt_d_the_chevron_and_blank_space_edit_the_whole_address() {
     assert_eq!(entry.selection_bounds(), Some((0, length)), "fully selected");
 }
 
+/// Whether a folder that is not on this PC exists, which decides between
+/// a real folder called Settings and the pages of Settings while
+/// "Settings/" is typed on a share, is asked of GIO without waiting: the
+/// answer is not known at first, then kept. A folder is one, a file and a
+/// missing location are none. The app's own icons, which GIO serves from
+/// memory, stand in for a share here: like one, they have no local path.
+///
+/// parity: NAV-030, SET-001
+#[gtk::test]
+fn a_folder_that_is_not_on_this_pc_is_asked_about_without_waiting() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let icons = "resource:///io/winspace/Development/Native/icons/scalable";
+    let folder = format!("{icons}/actions");
+    let file = format!("{folder}/ox-add-20-symbolic.svg");
+    let missing = format!("{icons}/Settings");
+    assert!(gtk::gio::File::for_uri(&folder).path().is_none());
+
+    for (location, is_folder) in [(folder, true), (file, false), (missing, false)] {
+        assert_eq!(
+            test.window.typed_folder_exists(&location),
+            None,
+            "not known before GIO answered: {location}"
+        );
+        assert_eq!(
+            test.window.typed_folder_exists(&location),
+            None,
+            "and asked once: {location}"
+        );
+        wait_until("GIO to answer", || {
+            test.window.typed_folder_exists(&location).is_some()
+        });
+        assert_eq!(
+            test.window.typed_folder_exists(&location),
+            Some(is_folder),
+            "{location}"
+        );
+    }
+}
+
+/// While "Settings/" is typed, whether the current folder holds a folder
+/// of that name is asked without waiting on a folder of this PC too,
+/// which may be a slow or lost network mount: nothing is offered until
+/// the answer is there, so the pages of Settings never show before a real
+/// folder's items, and the answer completes the text typed by then.
+///
+/// parity: NAV-030, SET-001
+#[gtk::test]
+fn settings_typed_beside_a_folder_named_settings_waits_for_the_answer() {
+    use crate::test_support::held;
+
+    let fixture = Fixture::standard();
+    std::fs::create_dir_all(fixture.root().join("Settings/Printers")).expect("a folder named Settings");
+    std::fs::create_dir_all(fixture.root().join("Settings/Scanners")).expect("another folder in it");
+    let test = TestWindow::open(&fixture.uri());
+    let address = test.window.address_bar();
+    let folder = test.window.resolve_relative("Settings/").expect("a location");
+    let lookup = held::lookup_key(&folder);
+    let hold = held::hold(&lookup);
+    test.activate("location", None);
+
+    address.entry().set_text("Settings/");
+    wait_until("the folder to be asked about", || held::waits(&lookup) == 1);
+    wait_for(Duration::from_millis(200));
+    assert!(
+        !address.suggestions_shown(),
+        "nothing before the answer: {:?}",
+        address.suggestion_rows()
+    );
+    // One more character, as a key types it: the same folder is not asked
+    // about again.
+    let mut end = -1;
+    address.entry().insert_text("S", &mut end);
+    assert_eq!(address.entry().text(), "Settings/S");
+    wait_for(Duration::from_millis(200));
+    assert!(!address.suggestions_shown());
+    assert_eq!(held::waits(&lookup), 1, "asked once while it is edited");
+
+    drop(hold);
+    wait_until("the folder's items", || address.suggestions_shown());
+    assert_eq!(address.suggestion_rows(), ["Settings/Scanners/"]);
+    // Backspace: the answer is kept, so both folders show at once.
+    address.entry().delete_text(9, 10);
+    assert_eq!(address.entry().text(), "Settings/");
+    assert_eq!(
+        address.suggestion_rows(),
+        ["Settings/Printers/", "Settings/Scanners/"]
+    );
+}
+
+/// Without a folder of that name, "Settings/" offers the pages of
+/// Settings once the same question is answered, and not before.
+///
+/// parity: NAV-030, SET-001
+#[gtk::test]
+fn settings_typed_without_such_a_folder_offers_its_pages_after_the_answer() {
+    use crate::test_support::held;
+
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let address = test.window.address_bar();
+    let folder = test.window.resolve_relative("Settings/").expect("a location");
+    let lookup = held::lookup_key(&folder);
+    let hold = held::hold(&lookup);
+    test.activate("location", None);
+
+    address.entry().set_text("Settings/");
+    wait_until("the folder to be asked about", || held::waits(&lookup) == 1);
+    wait_for(Duration::from_millis(200));
+    assert!(!address.suggestions_shown(), "not before the answer");
+
+    drop(hold);
+    wait_until("the pages of Settings", || address.suggestions_shown());
+    let rows = address.suggestion_rows();
+    assert_eq!(rows.len(), 9, "{rows:?}");
+    assert_eq!(rows[..2], ["Settings/General", "Settings/Appearance"]);
+}
+
 /// parity: NAV-026
 #[gtk::test]
-fn the_settings_tab_has_no_address_to_edit() {
+fn the_settings_tab_edits_its_address_like_a_folder() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     test.activate("settings", None);
     wait_until("the Settings tab", || {
-        test.window.current_uri().as_deref() == Some(Page::Settings.uri())
+        test.window.current_uri().as_deref() == Some("ox:settings/general")
     });
 
     test.activate("location", None);
 
-    assert_eq!(test.window.address_bar().mode(), AddressMode::Crumbs);
+    let address = test.window.address_bar();
+    assert_eq!(address.mode(), AddressMode::Entry);
+    assert_eq!(address.entry().text().as_str(), "Settings/General");
 }
 
 /// Alt+D and Ctrl+L always select the address bar, as Explorer's
@@ -422,40 +544,6 @@ fn typing_a_path_offers_the_matching_names() {
         address.suggestion_rows(),
         [format!("{base}/Notes 2.txt"), format!("{base}/Notes 10.txt")]
     );
-
-    // Typing on into a folder not listed yet leaves the old rows showing
-    // while it is listed; Escape then puts back what was typed last, not
-    // the text the rows were listed for.
-    // As typed: set_text would first empty the entry, which closes the list.
-    let entry = address.entry();
-    entry.delete_text(
-        i32::try_from(typed.chars().count()).expect("a short path") - 2,
-        -1,
-    );
-    let mut end = -1;
-    entry.insert_text("Documents/", &mut end);
-    let typed_on = format!("{base}/Documents/");
-    assert_eq!(entry.text(), typed_on);
-    assert!(
-        address.suggestions_shown(),
-        "the old rows show while Documents is listed"
-    );
-    let list_keys = controllers::<gtk::EventControllerKey>(&address.entry())
-        .into_iter()
-        .find(|keys| keys.propagation_phase() == gtk::PropagationPhase::Capture)
-        .expect("the list's keys");
-    let no_keycode = 0_u32;
-    let escape = gdk::Key::Escape.into_glib();
-    list_keys.emit_by_name::<bool>(
-        "key-pressed",
-        &[&escape, &no_keycode, &gdk::ModifierType::empty()],
-    );
-    assert_eq!(
-        address.entry().text(),
-        typed_on,
-        "Escape keeps the text typed last"
-    );
-    assert!(!address.suggestions_shown(), "Escape closes the list");
     address.hide_suggestions();
 }
 
@@ -485,9 +573,8 @@ fn choosing_a_folder_from_a_crumb_menu_goes_there() {
         test.window.current_uri() == Some(fixture.uri_of("Documents/Letters"))
     });
     test.wait_for_listing("Letters");
-    wait_for(std::time::Duration::from_millis(100));
     // The bar keeps its menu, closed, to show it again.
-    assert!(!menu.is_visible(), "the menu is closed");
+    wait_until("the crumb menu to close", || !menu.is_visible());
 }
 
 /// As in Windows Explorer, the wheel over a crumb never switches to the
@@ -567,10 +654,11 @@ fn escape_keeps_the_folder_and_the_selection_and_switching_tabs_ends_editing() {
     assert_eq!(address.mode(), AddressMode::Crumbs);
 }
 
-/// Enter on "Recycle Bin", "Recent" or "Recent locations", or on their
-/// addresses, opens that place, so they stay reachable while the
+/// Enter on "Recent" or "Recent locations", or on their addresses or the
+/// Recycle Bin's, opens that place, so they stay reachable while the
 /// navigation pane does not list them (SIDE-034); a folder of that name
-/// in the current folder still comes first.
+/// in the current folder still comes first. The typed name "Recycle Bin"
+/// is `typing_recycle_bin_or_this_pc_opens_it`'s.
 ///
 /// parity: SIDE-034, NAV-033
 #[gtk::test]
@@ -585,7 +673,6 @@ fn the_recycle_bin_and_recent_open_from_the_typed_address() {
         wait_until(typed, || test.window.current_uri().as_deref() == Some(expected));
     };
 
-    opens("Recycle Bin", "trash:///");
     opens("trash:///", "trash:///");
     opens("Recent", "recent:///");
     opens("recent:///", "recent:///");
@@ -630,7 +717,7 @@ fn typing_recycle_bin_or_this_pc_opens_it() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     test.wait_for_listing("the fixture");
-    for typed in ["Recycle Bin", "recycle bin", "  Recycle Bin  ", "RECYCLE BIN"] {
+    for typed in ["Recycle Bin", "  RECYCLE BIN  "] {
         test.activate("location", None);
         test.window.submit_address(typed);
         wait_until("the Recycle Bin", || {

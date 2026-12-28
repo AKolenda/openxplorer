@@ -15,7 +15,7 @@ use super::paths::{is_conventional_snapshot, is_within, may_be_conventional_snap
 use super::shadow_copies::ShadowCopyLister;
 use super::source_file::{SourceFile, MAX_SOURCES};
 use super::{SnapshotLayout, SnapshotSource, VersionsError};
-use crate::location::normalise;
+use crate::location::{normalise, normalise_item};
 use crate::transfer::TransferError;
 
 /// How long the write guard of a running operation goes by the sources it
@@ -168,7 +168,7 @@ impl PreviousVersions {
     pub fn check_writable(&self, uri: &str) -> Result<(), VersionsError> {
         // An item's URI, also one whose name another program gave a line
         // break or bytes that are not UTF-8 (OPS-035).
-        let uri = crate::location::normalise_item(uri)?;
+        let uri = normalise_item(uri)?;
         // Safety rule PROP-024: snapshots and backups are never changed in
         // place; the user restores a copy elsewhere instead.
         if self.protected_locations().is_protected(&uri) {
@@ -188,7 +188,7 @@ impl PreviousVersions {
     /// snapshot or backup folder, and [`VersionsError::Location`] for an
     /// address the location rules refuse.
     pub fn restore_destination(&self, destination: &str) -> Result<String, VersionsError> {
-        let destination = normalise(destination)?;
+        let destination = normalise_item(destination)?;
         // Safety rule PROP-025 (`restoreVersion` in v2.0.0:desktop/ui/app.js): a
         // restored copy goes to a live folder, never into a snapshot.
         if self.protected_locations().is_protected(&destination) {
@@ -224,7 +224,7 @@ impl PreviousVersions {
         uri: &str,
         read: &Mutex<Option<ReadSources>>,
     ) -> Result<(), VersionsError> {
-        let uri = crate::location::normalise_item(uri)?;
+        let uri = normalise_item(uri)?;
         let is_protected = (may_be_conventional_snapshot(&uri) && is_conventional_snapshot(&uri))
             || self.discovered().iter().any(|root| is_within(&uri, root))
             || {

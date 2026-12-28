@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Opening one archive member as a private, read-only copy. Ports
-//! `Archives.preview_member` in `v2.0.0:desktop/archives.py`.
+//! `Archives.preview_member` in `v2.0.0:desktop/archives.py`. A picture
+//! shown inside the app is read into memory instead, under the same rules
+//! ([`ArchiveBrowser::read_member`]), and leaves nothing on the disk.
 //!
 //! Safety and privacy rules (ARC-006):
 //! - Only the one member the user chose is decompressed; nothing else of
@@ -118,6 +120,38 @@ impl ArchiveBrowser {
         }
     }
 
+    /// The data of the member `member` of the archive at `uri`, in memory:
+    /// for a picture the app shows itself, which needs no copy on the disk.
+    /// The caller asks for pictures only and decodes them out of the app, so
+    /// any type is read. Blocking.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::preview_member`], and
+    /// [`ArchiveError::PreviewLimitReached`] for a member over `limit` bytes.
+    pub fn read_member(
+        &self,
+        uri: &str,
+        member: &str,
+        limit: u64,
+        cancel: &Cancellation,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        if !is_safe_member(member) || member.ends_with('/') {
+            return Err(ArchiveError::NotARegularMember);
+        }
+        let mut archive = open_archive(&self.opener, uri, cancel)?;
+        let index = unique_member(archive.members(), member)?;
+        check_previewable(&archive.members()[index])?;
+        let declared_size = archive.members()[index].size;
+        if declared_size > limit {
+            return Err(ArchiveError::PreviewLimitReached);
+        }
+        let mut source = archive.open_member(index, self.password.as_ref())?;
+        let mut data = Vec::new();
+        copy_member(&mut source, &mut data, declared_size, limit, cancel)?;
+        Ok(data)
+    }
+
     /// [`Self::preview_member`] on a GIO worker thread, for the main loop
     /// to await.
     ///
@@ -193,6 +227,20 @@ fn write_copy(
     cancel: &Cancellation,
 ) -> Result<(), ArchiveError> {
     let mut copy = create_copy_file(copy_path)?;
+    copy_member(member, &mut copy, declared_size, MAX_PREVIEW_BYTES, cancel)?;
+    copy.set_permissions(Permissions::from_mode(READ_ONLY_COPY_MODE))?;
+    Ok(())
+}
+
+/// Decompresses `member` into `copy`, at most `limit` bytes whatever it
+/// declares.
+fn copy_member(
+    member: &mut MemberData<'_>,
+    copy: &mut impl Write,
+    declared_size: u64,
+    limit: u64,
+    cancel: &Cancellation,
+) -> Result<(), ArchiveError> {
     let mut buffer = vec![0u8; CHUNK_BYTES];
     let mut total = 0u64;
     loop {
@@ -202,7 +250,7 @@ fn write_copy(
             break;
         }
         total += count as u64;
-        if total > MAX_PREVIEW_BYTES {
+        if total > limit {
             return Err(ArchiveError::PreviewLimitReached);
         }
         copy.write_all(&buffer[..count])?;
@@ -212,7 +260,6 @@ fn write_copy(
     if total != declared_size {
         return Err(ArchiveError::TruncatedMember);
     }
-    copy.set_permissions(Permissions::from_mode(READ_ONLY_COPY_MODE))?;
     Ok(())
 }
 

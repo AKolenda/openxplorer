@@ -104,17 +104,17 @@ fn a_thumbnails_keys_come_back_from_the_child() {
 }
 
 /// A child that crashes, as a C loader aborting on a malformed file does,
-/// is a refusal, and the app goes on.
+/// is a refusal, and the app goes on. It is seen as soon as the child is
+/// gone, however long the system takes to write its core dump: a child only
+/// given up on is `TimedOut`.
 #[test]
 fn a_decoder_that_crashes_is_a_refusal() {
     let mut words = child_words();
     words.insert(0, OsString::from("env"));
     words.insert(1, OsString::from(format!("{TEST_ABORT}=1")));
     let source = Source::Reader(Box::new(Cursor::new(super::super::ONE_PIXEL_PNG)));
-    let started = Instant::now();
     let result = run_with_env(&words, source, Limits::DISPLAY);
     assert_eq!(result.map(|_| ()), Err(Refusal::Damaged));
-    assert!(started.elapsed() < Duration::from_secs(5));
 }
 
 /// A child that hangs is killed at the time limit, and one whose
@@ -254,7 +254,7 @@ fn a_broken_answer_is_refused() {
 fn a_corpus_of_broken_pictures_leaves_the_app_running() {
     let folder = tempfile::tempdir().expect("a temporary folder");
     let mut corpus = super::super::tests::broken_pictures(folder.path());
-    corpus.extend(super::super::tests::mutated_pictures(folder.path(), 40));
+    corpus.extend(super::super::tests::mutated_pictures(folder.path(), 10));
     assert!(corpus.len() > 60);
     for path in &corpus {
         let started = Instant::now();

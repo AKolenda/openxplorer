@@ -105,18 +105,24 @@ fn a_dropped_drive_becomes_a_shortcut_and_the_other_items_are_copied() {
         std::fs::read_link(&link).expect("a shortcut"),
         std::path::PathBuf::from("/")
     );
-    let mut names: Vec<String> = std::fs::read_dir(fixture.path("Documents"))
-        .expect("the folder lists")
-        .map(|entry| {
-            entry
-                .expect("an entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    names.sort();
-    assert_eq!(names, ["Local Disk - Shortcut", "Notes 2.txt"]);
+    let names = || {
+        let mut names: Vec<String> = std::fs::read_dir(fixture.path("Documents"))
+            .expect("the folder lists")
+            .map(|entry| {
+                entry
+                    .expect("an entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        names.sort();
+        names
+    };
+    // The copy's staging file goes last.
+    wait_until("nothing but the shortcut and the copy", || {
+        names() == ["Local Disk - Shortcut", "Notes 2.txt"]
+    });
 }
 
 /// parity: DND-009, DND-011, OPS-026
@@ -593,33 +599,6 @@ fn the_right_drag_menu_is_text_only_and_hides_tooltips_while_open() {
         "tooltips are back once it closes"
     );
     assert!(!tooltip_while_open, "no tooltip while the menu is open");
-}
-
-/// The window shows no tooltip while its items are dragged, once the drag
-/// has started, and its tooltips come back once the drag ends.
-///
-/// parity: DND-027
-#[gtk::test]
-fn tooltips_are_off_while_items_are_dragged() {
-    let fixture = Fixture::standard();
-    let test = TestWindow::open(&fixture.uri());
-    let row = test
-        .window
-        .sidebar()
-        .list()
-        .row_at_index(1)
-        .expect("the sidebar has rows");
-    let before = row.has_tooltip();
-
-    test.window
-        .drag_content_for(test.position_of("Notes 2.txt"))
-        .expect("the item can be dragged");
-    test.window.show_file_drag_feedback();
-    wait_until("the tooltips to go off", || !row.has_tooltip());
-    test.window.end_file_drag();
-
-    assert!(before, "the row has a tooltip");
-    assert!(row.has_tooltip(), "it is back once the drag ends");
 }
 
 /// Every window of the app turns its tooltips off while items are

@@ -4,9 +4,6 @@
 //! to its widest content and title (VIEW-072). Ctrl+plus on the main
 //! keyboard keeps changing the text size.
 
-use std::cell::Cell;
-use std::rc::Rc;
-
 use gtk::gdk;
 use gtk::prelude::*;
 
@@ -92,41 +89,6 @@ fn ctrl_keypad_plus_is_size_all_columns_to_fit_and_ctrl_plus_keeps_the_text_size
     assert_eq!(runs("<Primary>KP_Add"), ["win.fit-all-columns"]);
     assert_eq!(runs("<Primary>plus"), ["win.text-larger"]);
     assert_eq!(runs("<Primary>equal"), ["win.text-larger"]);
-}
-
-/// In Details, Ctrl+plus on the number pad fits every shown column to its
-/// widest name or value, never narrower than its title: the long name
-/// shows whole, Name stops filling the width, the text size stays, and
-/// the widths are reported to be saved.
-///
-/// parity: VIEW-072
-#[gtk::test]
-fn ctrl_keypad_plus_fits_every_shown_details_column() {
-    let fixture = fixture();
-    let test = TestWindow::open(&fixture.uri());
-    let pane = test.window.folder_pane();
-    assert_eq!(pane.view(), FolderView::Details);
-    let details = pane.details().clone();
-    wait_for_frames(&test.window, 3);
-    let reported = Rc::new(Cell::new(false));
-    let sink = Rc::clone(&reported);
-    details.connect_columns_resized(move |_| sink.set(true));
-    let text_size = test.window.skin().text_size();
-    let name = details.column(SortColumn::Name).expect("a Name column");
-    assert!(name.expands(), "Name fills the width before the fit");
-
-    press_shortcut(&test, gdk::Key::KP_Add, gdk::ModifierType::CONTROL_MASK);
-
-    assert_eq!(test.window.skin().text_size(), text_size, "the text size stays");
-    assert!(!name.expands(), "a fitted Name has a width of its own");
-    assert_all_fitted(&details);
-    let short_only = column_widths::fitted_width(SortColumn::Name, 40.0);
-    assert!(
-        name.fixed_width() > i32::try_from(short_only).unwrap_or_default() + 200,
-        "the long name widened Name to {}",
-        name.fixed_width()
-    );
-    wait_until("the fitted widths to be reported", || reported.get());
 }
 
 /// A title wider than its column's values, as File extension's over

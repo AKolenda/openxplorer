@@ -32,6 +32,15 @@ impl Cancellation {
         Self::default()
     }
 
+    /// The token of work whose GIO calls `cancellable` already cancels:
+    /// cancelling either cancels both.
+    pub fn of(cancellable: &gio::Cancellable) -> Self {
+        Self {
+            cancellable: cancellable.clone(),
+            paused: Arc::default(),
+        }
+    }
+
     /// Requests cancellation. In-flight GIO calls using this token abort.
     pub fn cancel(&self) {
         self.cancellable.cancel();

@@ -122,6 +122,16 @@ pub fn is_supported_archive(name: &str, content_type: Option<&str>) -> bool {
     by_type || archive_extension(name).is_some()
 }
 
+/// Whether one member of the archive named `name` is read without reading
+/// those before it, judged by its ending: a ZIP's, a plain TAR's or a disc
+/// image's. A compressed TAR, a 7z and a RAR may have to be unpacked from
+/// their start for each one, too much work for a folder of thumbnails.
+pub fn reads_members_directly(name: &str) -> bool {
+    [".zip", ".tar", ISO_EXTENSION]
+        .iter()
+        .any(|ending| has_ending(name, ending))
+}
+
 /// Whether `name` ends as a TAR does, plain or compressed.
 pub(crate) fn has_tar_name(name: &str) -> bool {
     archive_extension(name).is_some_and(|start| {

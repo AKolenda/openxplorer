@@ -119,11 +119,9 @@ fn select_all_selects_every_item_in_folders_and_search_results() {
         wait_for(APART);
         pointer.move_to(blank.0, blank.1);
         pointer.tap(Button::Primary);
-        settle();
-        assert!(
-            test.selected_names().is_empty(),
-            "{view}: a single click on empty space still clears the selection"
-        );
+        wait_until("a single click on empty space to clear the selection", || {
+            test.selected_names().is_empty()
+        });
     }
 
     test.search_for("notes");

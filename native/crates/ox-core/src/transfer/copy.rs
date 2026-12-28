@@ -342,7 +342,7 @@ impl<'a> Copier<'a> {
     ) -> Result<(), TransferError> {
         // XFER-028: on a drive that renames names it cannot store, or
         // folds case, two entries can take one name; one at a time, the
-        // second finds it taken and stops the item.
+        // second finds it taken and is asked about.
         if self.workers.maximum() > 1 && self.unstorable.rules == StorageRules::default() {
             return self.copy_children_in_parallel(source.planning_children(self.cancel)?, target, depth);
         }
@@ -658,7 +658,11 @@ impl<'a> Copier<'a> {
             EntryDecision::Fail => return Err(error),
             EntryDecision::Cancel => return Err(TransferError::Cancelled),
             EntryDecision::Retry | EntryDecision::Skip => {
-                if let Some(name) = made {
+                // A name found taken is an earlier entry's, which only the
+                // destination knew: creating never opens an item that is
+                // there, so nothing under it is this entry's to remove.
+                let taken = matches!(error, TransferError::Exists(_));
+                if let Some(name) = made.filter(|_| !taken) {
                     self.discard_partial(target, name)?;
                 }
             }
@@ -704,14 +708,18 @@ impl<'a> Copier<'a> {
         made: &mut Option<OsString>,
     ) -> Result<Option<Box<dyn Node>>, TransferError> {
         // XFER-028: a name or link the destination cannot store.
-        let Fix::Name(name) = self.unstorable.fix(child, Some(kind), self.cancel)? else {
+        let Fix::Name(name) = self
+            .unstorable
+            .fix(child, child.name(), Some(kind), self.cancel)?
+        else {
             return Ok(None);
         };
         let child_target = child_node(target, &name)?;
         self.check_guard(child_target.as_ref())?;
         // XFER-028: a name made storable, or one the drive folds to another's
-        // case, may be an earlier entry's. It stops the item, as a copy onto
-        // it would, and is never taken for this entry's to remove.
+        // case, may be an earlier entry's. The entry is asked about, as when
+        // the copy itself finds the name taken, and what is there is never
+        // taken for this entry's to remove.
         if self.unstorable.rules != StorageRules::default() && child_target.exists(Some(self.cancel)) {
             return Err(TransferError::Exists(crate::i18n::format_message(
                 "An item named “{name}” already exists. Nothing was overwritten.",

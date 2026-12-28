@@ -214,7 +214,10 @@ impl TabSnapshot {
 /// pages included.
 fn navigation_location(value: &Value) -> Result<String, WindowStateError> {
     let text = value.as_str().ok_or(WindowStateError::LocationNotText)?;
-    let uri = location::normalise_navigation(text, None, &glib::home_dir())?;
+    // A folder the tab showed keeps an odd name: refusing it would drop
+    // the whole window's saved tabs.
+    let uri = location::normalise_navigation(text, None, &glib::home_dir())
+        .or_else(|refusal| location::normalise_item(text).map_err(|_| refusal))?;
     Ok(uri)
 }
 
@@ -234,7 +237,9 @@ fn item_location(value: &Value) -> Result<String, WindowStateError> {
     if let Some(inside) = location::ArchiveLocation::parse(text)? {
         return Ok(inside.uri());
     }
-    Ok(location::normalise_location(text, None, &glib::home_dir())?)
+    let uri = location::normalise_location(text, None, &glib::home_dir())
+        .or_else(|refusal| location::normalise_item(text).map_err(|_| refusal))?;
+    Ok(uri)
 }
 
 /// The history: 1 to [`MAX_HISTORY_ENTRIES`] navigable locations.

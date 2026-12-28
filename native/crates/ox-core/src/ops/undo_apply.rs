@@ -23,23 +23,26 @@
 //!   that folder, as a merging move does once it emptied it: the folder
 //!   is made again first.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use gio::prelude::*;
 
-use super::context::{on_worker, OperationContext};
+use super::context::{on_worker, OperationContext, WriteProtection};
 use super::error::OpsError;
 use super::folder_groups::{FolderGroup, FolderGroups};
+use super::place::{folders_around, is_same_spelling, place_key, Places};
 use super::recycle_bin::{find_trashed_since, restore_found, restore_trashed_since};
 use super::rename::rename_back;
+use super::resolved_transfer::canonical_item;
 use super::results::{merge_results, AskedItem, ItemQuestions};
 use super::run_transfer::{gio_transfer_engine, recycling_order, unix_seconds_now};
-use super::undo::{MovedItem, RenamedPair, UndoRecord};
+use super::undo::{ExpectedItem, MovedItem, RenamedPair, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::transfer::{
-    ConflictPolicy, Node, Operation, Progress, TransferEngine, TransferMode, TransferResult,
+    ConflictPolicy, ItemMark, Node, Operation, Progress, TransferEngine, TransferError, TransferMode,
+    TransferResult,
 };
 
 /// What reversing a journal step did, and how to take that back.
@@ -203,7 +206,13 @@ fn undo_replace(
     };
     let progress = Arc::new(Mutex::new(progress));
     let mut done = Vec::new();
+    let mut held = HeldPlaces::of(steps);
+    let expected = ExpectedItems::of(steps);
     for step in steps {
+        let planned = step;
+        let (step, told) = held.without_held(step, context);
+        let step = &step;
+        let context = &expected.guarding(step, context);
         let sink = Arc::clone(&progress);
         let report = move |report| {
             if let Ok(mut progress) = sink.lock() {
@@ -220,6 +229,9 @@ fn undo_replace(
         } else {
             undo_blocking(step, context, report)?
         };
+        held.note(planned, &result);
+        let mut result = result;
+        merge_results(&mut result, told);
         let cancelled = result.cancelled;
         done.push((step.clone(), result));
         if cancelled {
@@ -232,6 +244,187 @@ fn undo_replace(
         restore_found(replaced, &found, context)
     };
     Ok((done, restored))
+}
+
+/// The places an Undo of several steps could not clear, or could not bring
+/// the item back to: a later step must not take what is there now for the
+/// item it expects, and put it where that one was.
+struct HeldPlaces {
+    /// The places, and every folder around one.
+    places: Places<Held>,
+    /// Whether any step goes on from an earlier one.
+    watches: bool,
+}
+
+/// What a held address is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Held {
+    /// The place itself.
+    Place,
+    /// A folder around one.
+    Around,
+}
+
+impl HeldPlaces {
+    /// None yet, of an Undo of `steps`.
+    fn of(steps: &[UndoRecord]) -> Self {
+        let moves = |step: &&UndoRecord| matches!(step, UndoRecord::Move { .. });
+        Self {
+            places: Places::default(),
+            watches: steps
+                .iter()
+                .any(|step| matches!(step, UndoRecord::Expects { .. }))
+                || steps.iter().filter(moves).count() > 1
+                || steps
+                    .iter()
+                    .any(|step| matches!(step, UndoRecord::Recycled { .. })),
+        }
+    }
+
+    /// Notes each item `step` left where it was, given its `result`.
+    fn note(&mut self, step: &UndoRecord, result: &TransferResult) {
+        if !self.watches {
+            return;
+        }
+        let expected: Vec<String> = match step {
+            UndoRecord::Move { items } => items.iter().map(|item| item.moved_uri.clone()).collect(),
+            UndoRecord::Recycled { .. } => step.locations(),
+            _ => return,
+        };
+        let mut done: HashMap<String, Vec<&String>> = HashMap::new();
+        for uri in &result.done {
+            done.entry(place_key(uri)).or_default().push(uri);
+        }
+        for uri in expected {
+            let candidates = done.get(&place_key(&uri));
+            if candidates.is_some_and(|done| done.iter().any(|done| is_same_spelling(done, &uri))) {
+                continue;
+            }
+            for folder in folders_around(&uri) {
+                self.places.add(folder, Held::Around);
+            }
+            self.places.add(&uri, Held::Place);
+        }
+    }
+
+    /// `step` without the items at a held place, which are not there, or
+    /// around one, which hold an item that is not theirs; the user is told
+    /// about the latter, as the former was asked about already.
+    fn without_held(&self, step: &UndoRecord, context: &OperationContext) -> (UndoRecord, TransferResult) {
+        let mut told = TransferResult::default();
+        let (UndoRecord::Move { items }, false) = (step, self.places.is_empty()) else {
+            return (step.clone(), told);
+        };
+        let mut questions = ItemQuestions::new(context, TransferMode::Move);
+        let mut goes = |item: &&MovedItem| {
+            let is = |held: Held| {
+                self.places
+                    .find(&item.moved_uri, |found| *found == held)
+                    .is_some()
+            };
+            if is(Held::Place) {
+                return false;
+            }
+            if !is(Held::Around) {
+                return true;
+            }
+            let node = GioNode::new(&item.moved_uri);
+            let name = node.display_name();
+            let folder = node.parent().map(|parent| parent.display_name());
+            let asked = AskedItem {
+                name: &name,
+                uri: &item.moved_uri,
+                more_items: false,
+            };
+            let left = OpsError::failed(crate::i18n::format_message(
+                "Undo left “{name}” in “{folder}”, because an item in it could not go back first.",
+                &[("name", &name), ("folder", &folder.unwrap_or_default())],
+            ));
+            questions.tell(&mut told, asked, &left);
+            false
+        };
+        let items = items.iter().filter(&mut goes).cloned().collect();
+        (UndoRecord::Move { items }, told)
+    }
+}
+
+/// What an operation put where its Undo takes items from
+/// ([`UndoRecord::Expects`]), by where each was before and where it was put.
+struct ExpectedItems<'a> {
+    /// `None` for an operation whose items did not meet: nothing is checked.
+    items: Option<ByPlaces<'a>>,
+}
+
+/// The mark of each item, `None` for one that could not be read, by where it
+/// was before a move and where it was put.
+type ByPlaces<'a> = HashMap<(Option<&'a str>, &'a str), Option<&'a ItemMark>>;
+
+impl<'a> ExpectedItems<'a> {
+    /// What `steps` expect.
+    fn of(steps: &'a [UndoRecord]) -> Self {
+        let expected = steps.iter().find_map(|step| match step {
+            UndoRecord::Expects { items } => Some(items),
+            _ => None,
+        });
+        let by_places = |items: &'a Vec<ExpectedItem>| {
+            let place = |item: &'a ExpectedItem| (item.original_uri.as_deref(), item.uri.as_str());
+            items
+                .iter()
+                .map(|item| (place(item), item.mark.as_ref()))
+                .collect()
+        };
+        Self {
+            items: expected.map(by_places),
+        }
+    }
+
+    /// `context` for `step`, in which each of its items is looked at right
+    /// before it is touched: another one there now, or one that is not for
+    /// certain the item expected, is left alone, and the user is told.
+    fn guarding(&self, step: &UndoRecord, context: &OperationContext) -> OperationContext {
+        let Some(expected) = &self.items else {
+            return context.clone();
+        };
+        // An item nothing is known of is one that cannot be verified.
+        let item = |original: Option<&str>, uri: &str| {
+            let mark = expected.get(&(original, uri)).copied().flatten();
+            (canonical_item(uri), mark.cloned())
+        };
+        let marks: HashMap<String, Option<ItemMark>> = match step {
+            UndoRecord::Move { items } => items
+                .iter()
+                .map(|moved| item(Some(&moved.original_uri), &moved.moved_uri))
+                .collect(),
+            UndoRecord::Copy { copies } => copies.iter().map(|copy| item(None, copy)).collect(),
+            _ => return context.clone(),
+        };
+        let protection = context.protection.clone();
+        // The item asked about last: the engine asks about its other places
+        // before it moves it.
+        let current: Mutex<Option<String>> = Mutex::new(None);
+        let guard = move |uri: &str| {
+            protection.check_item(uri)?;
+            let mut current = current.lock().unwrap_or_else(PoisonError::into_inner);
+            let asked = canonical_item(uri);
+            if marks.contains_key(&asked) {
+                *current = Some(asked);
+            }
+            let Some((uri, mark)) = current.as_ref().and_then(|uri| marks.get_key_value(uri)) else {
+                return Ok(());
+            };
+            let node = GioNode::new(uri);
+            // Gone altogether, for certain: the engine says so itself.
+            let is_gone = || node.info(None).is_err_and(|error| error.is_not_found());
+            if mark.as_ref().is_some_and(|mark| mark.is_at(&node)) || is_gone() {
+                return Ok(());
+            }
+            Err(changed_on_undo(uri))
+        };
+        OperationContext {
+            protection: WriteProtection::new(guard),
+            ..context.clone()
+        }
+    }
 }
 
 /// Reverses the operation `record` describes, sending throttled progress
@@ -276,6 +469,15 @@ fn undo_blocking(
             original_paths,
             trashed_since,
         } => restore_trashed_since(original_paths, *trashed_since, context)?,
+        UndoRecord::Recycled { items } => {
+            let (paths, found): (Vec<_>, Vec<_>) = items
+                .iter()
+                .map(|item| (item.original_path.clone(), Some(item.clone())))
+                .unzip();
+            restore_found(&paths, &found, context)
+        }
+        // Read by the steps after it (`undo_replace`).
+        UndoRecord::Expects { .. } => TransferResult::default(),
         UndoRecord::EmptiedFolders { folders } => make_folders_again(folders, context),
         UndoRecord::RemadeFolders { folders } => remove_empty_folders(folders, context),
         UndoRecord::Replace { .. } => {
@@ -307,7 +509,7 @@ fn undo_rename(original_uri: &str, renamed_uri: &str, context: &OperationContext
 /// failure is asked about in the progress window.
 pub(super) fn undo_batch_rename(items: &[RenamedPair], context: &OperationContext) -> TransferResult {
     let mut total = TransferResult::default();
-    let mut questions = ItemQuestions::new(context, TransferMode::Move);
+    let mut questions = ItemQuestions::new(context, TransferMode::Move).renaming();
     for (index, item) in items.iter().rev().enumerate() {
         if context.cancel.is_cancelled() {
             total.cancelled = true;
@@ -488,6 +690,20 @@ fn move_back_asking(
     if let Some(part) = questions.run(total, asked, attempt) {
         merge_results(total, part);
     }
+}
+
+/// Why Undo left the item at `uri` where it is: it is not, or not for
+/// certain, the one the operation put there.
+fn changed_on_undo(uri: &str) -> TransferError {
+    let node = GioNode::new(uri);
+    let folder = node.parent().map(|parent| parent.display_name());
+    TransferError::failed(crate::i18n::format_message(
+        "Undo left “{name}” in “{folder}”, because it was changed or replaced since.",
+        &[
+            ("name", &node.display_name()),
+            ("folder", &folder.unwrap_or_default()),
+        ],
+    ))
 }
 
 /// Why Undo left the moved item at `uri` where it is: `name` is taken

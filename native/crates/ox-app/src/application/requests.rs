@@ -10,6 +10,7 @@
 use gtk::glib;
 use gtk::prelude::*;
 use ox_core::integration::{FileManagerMethod, FileManagerRequest};
+use ox_core::network::KdePhoneAddress;
 
 use super::command_line::CommandRequest;
 use super::state::{active_window, browser_windows_of, open_first_tab, open_window, AppState};
@@ -85,6 +86,14 @@ impl AppState {
     fn new_window_at(&self, app: &gtk::Application, locations: Vec<String>) {
         if let Some(refusal) = self.context().updates().new_window_refusal() {
             report_in_active_window(app, &refusal);
+            return;
+        }
+        // A phone in KDE's words has to be found and mounted first.
+        if locations
+            .first()
+            .is_some_and(|first| KdePhoneAddress::parse(first).is_some())
+        {
+            open_window(app, self.context(), None).open_locations(locations);
             return;
         }
         let mut locations = locations.into_iter();

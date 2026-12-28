@@ -95,6 +95,7 @@ pub mod organizer;
 #[cfg(test)]
 pub(crate) use opendocument::stored_zip;
 mod pasted_file;
+mod place;
 mod progress;
 mod recycle_bin;
 mod recycle_bin_drag;
@@ -147,19 +148,23 @@ pub use pasted_file::create_pasted_file;
 pub use progress::{starting_label, PROGRESS_INTERVAL};
 pub use recycle_bin::{
     delete_from_recycle_bin, delete_from_recycle_bin_reporting, empty_recycle_bin,
-    empty_recycle_bin_reporting, list_recycle_bin, list_recycle_bin_names, recycle_bin_item_count,
-    restore_from_recycle_bin, RecycledItem, RecycledName,
+    empty_recycle_bin_reporting, everything_to_delete, list_recycle_bin, list_recycle_bin_names,
+    recycle_bin_item_count, restore_from_recycle_bin, selected_to_delete, trashed_items_for_taken_names,
+    DeletableItem, RecycledItem, RecycledName, TrashedItem, TrashedItems,
 };
 pub use recycle_bin_drag::{is_recycle_bin_item, move_out_of_recycle_bin};
+pub use recycle_bin_storage::StoredMark;
 pub use rename::{rename_item, RenamedItem};
 pub use report::STOPPED_TITLE;
 pub use resolved_transfer::{
     run_answered_items, run_free_items, run_resolved_transfer, FreeItemsDone, Resolution,
 };
 pub use restore_conflicts::{
-    restore_answered_items, restore_free_items, restore_questions, restores_into_one_folder,
-    scan_drag_out_conflicts, scan_restore_conflicts, tell_taken_items, RestoreSoFar,
+    found_in_recycle_bin, restore_answered_items, restore_free_items, restore_questions,
+    restores_into_one_folder, scan_drag_out_conflicts, scan_restore_conflicts, tell_taken_items,
+    RestoreSoFar,
 };
+pub use results::merge_results;
 pub use run_transfer::{run_transfer, TransferOutcome, TransferRequest};
 pub use shortcut_destination::{destination_of, resolve_shortcut, ShortcutDestination};
 pub use shortcuts::{
@@ -174,7 +179,7 @@ pub use templates::{
     list_templates, BuiltinTemplate, NewDocument, Template, TemplateId, TemplateList, MAX_TEMPLATE_BYTES,
     MAX_USER_TEMPLATES,
 };
-pub use undo::{MovedItem, Operation, RenamedPair, UndoRecord};
+pub use undo::{ExpectedItem, MovedItem, Operation, RenamedPair, UndoRecord};
 pub use undo_apply::{removed_by_undo, reverse, reverse_deleting, undo, Reversal};
 pub use unfinished::{
     clean_up_resumed, collect_unfinished_transfers, discard_unfinished, forget_unfinished, items_to_resume,

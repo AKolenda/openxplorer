@@ -22,7 +22,7 @@ use ox_core::integration::{
     glob_matches, options_from_entries, path_variant, preferred_value, with_preference, without_preference,
     ChooserAnswer, ChooserCall, ChooserMode, ChooserNotShown, ChooserRequest, ChooserRequestError,
     DisabledFileDialogs, FileChooserBus, FileDialogError, FileDialogPaths, FileDialogRegistration,
-    FilterPattern, PortalDir, Sandbox, SystemdSession, FILE_CHOOSER_INTERFACE, FILE_CHOOSER_KEY,
+    FileFilter, FilterPattern, PortalDir, Sandbox, SystemdSession, FILE_CHOOSER_INTERFACE, FILE_CHOOSER_KEY,
     GTK_PORTAL_VARIABLE, KDE_PORTAL_VARIABLE, MAX_LIST_ITEMS, PORTAL_BACKEND_PATH, RESPONSE_CANCELLED,
     RESPONSE_OTHER, RESPONSE_SUCCESS,
 };
@@ -394,6 +394,56 @@ fn globs_match_like_a_shell_without_case() {
         FilterPattern::Glob("*.a".to_owned()),
         FilterPattern::Glob(_)
     ));
+}
+
+/// Chromium sends its All Files type as the pattern `*.*`, which names
+/// every file, also one without a dot, as it does in Windows. Beside
+/// other patterns in one type it still lets every file through. A real
+/// pattern with a dot keeps asking for it.
+///
+/// parity: INT-032
+#[test]
+fn all_files_written_with_a_dot_lets_files_without_a_dot_through() {
+    let filter = |globs: &[&str]| FileFilter {
+        name: "A type".to_owned(),
+        patterns: globs
+            .iter()
+            .map(|glob| FilterPattern::Glob((*glob).to_owned()))
+            .collect(),
+    };
+    let names = [
+        "start-server",
+        "notes",
+        "Makefile",
+        "report.txt",
+        ".hidden",
+        "a.b.c",
+    ];
+    for all_files in [filter(&["*.*"]), filter(&["*"]), filter(&["*.png", "*.*"])] {
+        for name in names {
+            assert!(
+                all_files.matches(name, None),
+                "{name} under {:?}",
+                all_files.patterns
+            );
+        }
+    }
+    assert!(filter(&["*.*"]).is_all_files());
+    assert!(!filter(&["*.png", "*.*"]).is_all_files(), "it names a type too");
+
+    let archives = filter(&["*.tar.*"]);
+    assert!(archives.matches("backup.tar.gz", None));
+    assert!(!archives.matches("notes", None));
+    assert!(!archives.matches("report.txt", None));
+    let pictures = filter(&["*.png"]);
+    assert!(pictures.matches("Shot.PNG", None));
+    assert!(!pictures.matches("notes", None));
+    assert!(
+        !filter(&["*.?*"]).matches("notes", None),
+        "only *.* itself means every file"
+    );
+    // The glob by itself stays a glob: only a type's pattern is read so.
+    assert!(!glob_matches("*.*", "notes"));
 }
 
 // ------------------------------------------------------------- the opt-in
@@ -1529,9 +1579,9 @@ impl ServiceFixture {
         ))
     }
 
-    /// Runs the loop until `condition` holds, for at most five seconds.
+    /// Runs the loop until `condition` holds, for at most thirty seconds.
     fn run_until(&self, what: &str, condition: impl Fn() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(30);
         self.context
             .with_thread_default(|| {
                 while !condition() {

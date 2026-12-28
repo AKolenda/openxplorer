@@ -143,6 +143,11 @@ mod tests {
         assert!(!watch.take_changes());
         fs::write(deep.join("dune.jpg"), "x").expect("a file");
         assert!(wait_for_changes(&watch));
+        // Writing a file is more than one event: the last may come later.
+        while {
+            std::thread::sleep(Duration::from_millis(200));
+            watch.take_changes()
+        } {}
         fs::write(outside.path().join("other.jpg"), "x").expect("a file");
         std::thread::sleep(Duration::from_millis(300));
         assert!(!watch.take_changes(), "the linked folder is not watched");

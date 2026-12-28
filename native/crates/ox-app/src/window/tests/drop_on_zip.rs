@@ -56,7 +56,9 @@ fn a_drag_onto_an_open_zip_says_it_is_read_only() {
     pointer.press(Button::Primary);
     pointer.glide(from, (from.0 + 12, from.1 + 12), 4);
     pointer.glide((from.0 + 12, from.1 + 12), onto, 12);
-    wait_for(HOLD);
+    wait_until("the window to say why while the drag hovers", || {
+        other.window.shown_message() == READ_ONLY
+    });
     let said_while_hovering = other.window.shown_message();
     pointer.release(Button::Primary);
     wait_for(HOLD);

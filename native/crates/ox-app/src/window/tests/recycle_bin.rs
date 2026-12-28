@@ -340,9 +340,17 @@ fn empty_recycle_bin_asks_then_deletes_everything_in_it() {
     fixture.write("Old notes.txt");
     trash(&fixture.path("Old draft.txt"));
     trash(&fixture.path("Old notes.txt"));
-    let count = require_only_test_items_in_the_recycle_bin();
     let test = TestWindow::open(TRASH_URI);
-    wait_until("the trashed files to be listed", || test.names().len() == count);
+    // The Trash backend may list a new item late, so they are counted only
+    // once both show.
+    wait_until("the trashed files to be listed", || {
+        let names = test.names();
+        ["Old draft.txt", "Old notes.txt"]
+            .iter()
+            .all(|name| names.iter().any(|shown| shown == name))
+    });
+    let count = require_only_test_items_in_the_recycle_bin();
+    wait_until("every item in the Recycle Bin", || test.names().len() == count);
 
     // The classic menu; the compact one is checked in page_menus.rs.
     super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win10);
@@ -418,6 +426,80 @@ fn empty_recycle_bin_keeps_an_item_deleted_while_it_asks() {
         .expect("a readable Recycle Bin");
     let left: Vec<_> = left.into_iter().map(|item| item.name).collect();
     assert_eq!(left, ["Arrived later.txt"]);
+}
+
+/// Another program empties the Recycle Bin, and `other`, of the same name
+/// as the item that was there, goes to it and is kept under the name that
+/// became free.
+fn reuse_the_name_for(fixture: &Fixture, other: &str) {
+    let bin = glib::user_data_dir().join("Trash");
+    for folder in ["files", "info"] {
+        for item in std::fs::read_dir(bin.join(folder)).expect("the private Trash") {
+            std::fs::remove_file(item.expect("an item").path()).expect("the item goes");
+        }
+    }
+    trash(&fixture.path(other));
+    let name = Path::new(other).file_name().expect("a name");
+    let kept = std::fs::read(bin.join("files").join(name)).expect("the name is used again");
+    assert_eq!(kept, b"not asked about");
+}
+
+/// Yes never deletes an item the question was not about: another one that
+/// took the name of the one asked about, in the Recycle Bin, while the
+/// question showed is left alone, and the one asked about is said to be
+/// gone. So with Delete and Shift+Delete of a selected item, and with Empty
+/// Recycle Bin from the Recycle Bin and from the sidebar.
+///
+/// parity: OPS-042, OPS-043
+#[gtk::test]
+fn yes_leaves_another_item_alone_that_took_the_name_of_the_one_asked_about() {
+    require_private_trash();
+    for route in ["trash", "delete-permanently", "empty-recycle-bin", "sidebar"] {
+        let fixture = Fixture::standard();
+        let name = format!("Minutes {route}.txt");
+        let other = format!("Later/{name}");
+        fixture.write(&name);
+        std::fs::create_dir(fixture.path("Later")).expect("a folder");
+        std::fs::write(fixture.path(&other), b"not asked about").expect("another file");
+        trash(&fixture.path(&name));
+        require_only_test_items_in_the_recycle_bin();
+        let test = TestWindow::open(TRASH_URI);
+        wait_until("the trashed file to be listed", || test.names() == [name.clone()]);
+        if route == "sidebar" {
+            let window = test.window.clone();
+            glib::spawn_future_local(async move { window.empty_trash().await });
+        } else {
+            select_names(&test, &[&name]);
+            test.activate(route, None);
+        }
+        let dialog = open_dialog(&test);
+
+        reuse_the_name_for(&fixture, &other);
+        dialog.press("Yes");
+        drop(dialog);
+        let kept = glib::user_data_dir().join("Trash/files").join(&name);
+        let progress = crate::window::progress_window::ProgressWindow::of(&test.context);
+        let asks = || {
+            let mut actions = progress.actions().into_iter();
+            actions.any(|action| action.asks_about_failure())
+        };
+        wait_until("the delete to come to the item", || asks() || !kept.exists());
+        assert!(
+            kept.exists(),
+            "{route}: deleted, though nobody was asked about it"
+        );
+        let failed = failure_question(&test);
+
+        assert_eq!(failed.caption_shown(), "Item Not Found", "{route}");
+        failed.press_failure("Skip");
+        wait_until("the delete to end", || !test.window.is_writing_files());
+        let kept = std::fs::read(kept).unwrap_or_default();
+        assert_eq!(kept, b"not asked about", "{route}: left in the Recycle Bin");
+        drop(test);
+        // The next route starts with an empty Recycle Bin.
+        let uri = gio::File::for_uri(&format!("{TRASH_URI}{}", name.replace(' ', "%20")));
+        uri.delete(None::<&gio::Cancellable>).expect("the item goes");
+    }
 }
 
 /// With "Ask before emptying the Recycle Bin" off, Empty Recycle Bin

@@ -51,6 +51,9 @@ pub enum FailureCause {
     InsideSource,
     /// Anything else; the question shows the system's error.
     Other,
+    /// As [`Self::Other`], when the item was being renamed, as Undo of a
+    /// rename does: the question says so, not that it was moved.
+    Renaming,
     /// The destination folder's drive is gone and the user skipped the
     /// item it failed: Windows' "Location is not available", whose OK
     /// ends the run.
@@ -273,7 +276,9 @@ impl ItemFailures {
     /// What to do about `entry`, the path of an entry below the running
     /// item, whose source is at `source_uri`, that failed with `error`.
     /// The user is asked as about an item; without a question, or after
-    /// "Skip all", it is left out.
+    /// "Skip all", it is left out. So is one whose name an earlier entry of
+    /// its folder took, as `readme.txt` beside `README.txt` on a drive that
+    /// does not tell them apart: the rest of the folder is copied.
     pub(crate) fn entry_failed(
         &mut self,
         entry: &str,
@@ -283,7 +288,6 @@ impl ItemFailures {
         let per_entry = !matches!(
             error,
             TransferError::Cancelled
-                | TransferError::Exists(_)
                 | TransferError::RecoveryRequired(_)
                 | TransferError::NotSupported(_)
                 | TransferError::ReplaceUnsupported(_)

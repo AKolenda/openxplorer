@@ -183,8 +183,13 @@ fn current() -> RuntimeIdentity {
 
 /// A guard that waits at most a second for an instance to quit.
 fn guard(bus: SessionBus) -> InstanceGuard<SessionBus> {
+    guard_waiting(bus, Duration::from_secs(1))
+}
+
+/// A guard that waits at most `timeout` for an instance to quit.
+fn guard_waiting(bus: SessionBus, timeout: Duration) -> InstanceGuard<SessionBus> {
     let timing = StopTiming {
-        timeout: Duration::from_secs(1),
+        timeout,
         poll_interval: Duration::from_millis(20),
         ..StopTiming::default()
     };
@@ -262,7 +267,8 @@ fn an_explicit_restart_waits_for_the_exact_owner_to_exit() {
 #[test]
 fn a_busy_instance_refuses_restart_and_is_not_killed() {
     let stand_in = StandIn::start(Reports::Identity(current()), OnQuit::RefusesWhileWriting);
-    let guard = guard(stand_in.bus());
+    // This instance never quits, so the whole timeout passes.
+    let guard = guard_waiting(stand_in.bus(), Duration::from_millis(200));
 
     let error = guard
         .require_current(&current(), LaunchMode::Restart, None)

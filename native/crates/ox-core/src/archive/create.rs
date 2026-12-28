@@ -63,7 +63,7 @@ use super::tar::TarCompression;
 use super::worker::on_worker;
 use super::{ArchiveError, ArchivePassword};
 use crate::gio_node::GioNode;
-use crate::location::{is_smb_server, normalise, validate_name};
+use crate::location::{is_smb_server, normalise_item, validate_name};
 use crate::private_storage::KernelOpenFlags;
 use crate::random::{random_hex, NAME_BYTES};
 use crate::transfer::{
@@ -284,7 +284,7 @@ impl ZipCompressor {
         request: &CompressionRequest,
         cancel: &Cancellation,
     ) -> Result<CreatedArchive, ArchiveError> {
-        let destination_uri = normalise(&request.destination_uri)?;
+        let destination_uri = normalise_item(&request.destination_uri)?;
         let name = validate_name(&request.archive_name)?.to_owned();
         if self.password.is_some() && ArchiveFormat::for_name(&name).is_tar() {
             return Err(ArchiveError::PasswordNotSupported);
@@ -574,7 +574,7 @@ pub(super) fn plan(uris: &[String], cancel: &Cancellation) -> Result<Compression
     let mut plan = CompressionPlan::default();
     let mut top_names: Vec<String> = Vec::new();
     for uri in uris {
-        let file = gio::File::for_uri(&normalise(uri)?);
+        let file = gio::File::for_uri(&normalise_item(uri)?);
         let Some(name) = file.basename().and_then(|name| name.to_str().map(str::to_owned)) else {
             let shown = file.basename().map(|name| name.to_string_lossy().into_owned());
             plan.leave_out(shown.unwrap_or_default(), LeftOutReason::UnreadableName);

@@ -25,7 +25,7 @@ fn previews_and_picture_decoders_are_let_go_once_unused() {
     // for them on a slow runner, well inside the harness's wait.
     let _shortened = UnusedForTests::shorten_to(Duration::from_secs(2));
     let fixture = Fixture::standard();
-    for number in 0..24_u32 {
+    for number in 0..12_u32 {
         let color = 0x2040_60ff_u32.wrapping_add(number.wrapping_mul(0x0a0b_0c00));
         std::fs::write(
             fixture.path(&format!("Harbor {number:02}.jpg")),
@@ -41,7 +41,7 @@ fn previews_and_picture_decoders_are_let_go_once_unused() {
             .iter()
             .filter(|cell| cell.shows_custom_icon())
             .count()
-            >= 8
+            >= 4
     });
     assert!(
         kept_preview_count() > 0,

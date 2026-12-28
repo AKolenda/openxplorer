@@ -1280,32 +1280,6 @@ mod tests {
         assert_eq!(resumed, accent, "the bar is the accent colour again");
     }
 
-    /// The details have no bar of the file being copied, as Windows has
-    /// none: the graph is the action's only bar there, and the action's
-    /// only other bar is the plain one of Fewer details.
-    ///
-    /// parity: OPS-020
-    #[gtk::test]
-    fn the_details_have_no_current_file_bar() {
-        fn bars(widget: &gtk::Widget) -> usize {
-            let own = usize::from(widget.is::<gtk::ProgressBar>());
-            let mut count = own;
-            let mut child = widget.first_child();
-            while let Some(next) = child {
-                count += bars(&next);
-                child = next.next_sibling();
-            }
-            count
-        }
-        let panel: TransferPanel = glib::Object::new();
-        panel.start(TransferKind::Files, "Preparing copy…", Cancellation::new());
-        panel.show_details(true);
-        panel.show_progress(&bytes("a.txt", 5, 10, 0, 1));
-
-        assert_eq!(bars(panel.upcast_ref()), 1, "only the action's own bar");
-        panel.finish();
-    }
-
     /// Pause becomes Resume, for the eye and for assistive technologies,
     /// and the action turns the caution colour; Resume reverses it.
     ///

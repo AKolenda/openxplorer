@@ -201,9 +201,24 @@ impl Subpage {
             Subpage::KeyboardShortcuts => Category::MenusAndShortcuts,
         }
     }
+
+    /// The page's title, which its tab and its crumb in the address bar
+    /// show.
+    pub(crate) const fn title(self) -> &'static str {
+        match self {
+            Subpage::IndexedFolders => crate::i18n::message_id("Indexed folders"),
+            Subpage::FolderSizes => crate::i18n::message_id("Folder sizes"),
+            Subpage::Troubleshooting => super::troubleshooting::GUIDE_TITLE,
+            Subpage::KeyboardShortcuts => crate::i18n::message_id("Keyboard shortcuts"),
+        }
+    }
 }
 
-/// What the right side of Settings shows.
+/// What Settings shows: each is a location of its own, below Settings in
+/// the address bar ("Settings › Search › Indexed folders"), which Back,
+/// Forward and Up move between as between folders. Settings has no page
+/// of its own above the categories: Settings itself (`ox:settings`) is
+/// General, its first category.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum SettingsView {
     /// A category's settings.
@@ -228,6 +243,76 @@ impl SettingsView {
         }
     }
 
+    /// Every view: the categories, then their sub-pages.
+    pub(crate) fn all() -> impl Iterator<Item = SettingsView> {
+        let categories = Category::ALL.into_iter().map(SettingsView::Category);
+        let subpages = Subpage::ALL.into_iter().map(SettingsView::Subpage);
+        categories.chain(subpages)
+    }
+
+    /// The view's location: a category below Settings
+    /// (`ox:settings/appearance`) and a sub-page below its category
+    /// (`ox:settings/search/indexed-folders`).
+    pub(crate) fn uri(self) -> String {
+        let keys: Vec<String> = match self {
+            SettingsView::Category(category) => vec![category.as_str().to_owned()],
+            SettingsView::Subpage(subpage) => {
+                vec![
+                    subpage.category().as_str().to_owned(),
+                    subpage.as_str().to_owned(),
+                ]
+            }
+        };
+        ox_core::location::settings_page_uri(&keys)
+    }
+
+    /// The view at the Settings location `uri`: the page its last key
+    /// names. Settings itself, which had a front page of its own for a
+    /// while, and a key that names no page are General, so no stored
+    /// location leads nowhere. `None` for a location that is not in
+    /// Settings.
+    pub(crate) fn from_uri(uri: &str) -> Option<Self> {
+        let keys = ox_core::location::settings_page_keys(uri)?;
+        let named = keys.last().and_then(|key| Self::from_key(key));
+        Some(named.unwrap_or_default())
+    }
+
+    /// The view one step up, where Up goes: a sub-page's category. A
+    /// category has none: above it is only Settings, which is General.
+    pub(crate) const fn parent(self) -> Option<SettingsView> {
+        match self {
+            SettingsView::Category(_) => None,
+            SettingsView::Subpage(subpage) => Some(SettingsView::Category(subpage.category())),
+        }
+    }
+
+    /// The view's name, untranslated: the category's or the sub-page's
+    /// title.
+    pub(crate) const fn title(self) -> &'static str {
+        match self {
+            SettingsView::Category(category) => category.title(),
+            SettingsView::Subpage(subpage) => subpage.title(),
+        }
+    }
+
+    /// The glyph before the view's name in the address bar's menus and
+    /// the column of categories: the category's own, and for a sub-page
+    /// its category's.
+    pub(crate) const fn icon(self) -> Icon {
+        match self {
+            SettingsView::Category(category) => category.icon(),
+            SettingsView::Subpage(subpage) => subpage.category().icon(),
+        }
+    }
+
+    /// The key and title of every category and sub-page, for the titles
+    /// and crumbs of their locations.
+    pub(crate) fn page_titles() -> Vec<(String, String)> {
+        Self::all()
+            .map(|view| (view.as_str().to_owned(), ox_core::i18n::gettext(view.title())))
+            .collect()
+    }
+
     /// The view whose page is called `key`, or `None` for another name.
     /// The names of the categories before the settings were rearranged
     /// still lead to where their settings are now.
@@ -240,12 +325,10 @@ impl SettingsView {
         if let Some(category) = moved {
             return Some(SettingsView::Category(category));
         }
-        let categories = Category::ALL.into_iter().map(SettingsView::Category);
-        let subpages = Subpage::ALL.into_iter().map(SettingsView::Subpage);
-        categories.chain(subpages).find(|view| view.as_str() == key)
+        Self::all().find(|view| view.as_str() == key)
     }
 
-    /// The category the list highlights for this view.
+    /// The category this view belongs to.
     pub(crate) const fn category(self) -> Category {
         match self {
             SettingsView::Category(category) => category,
@@ -262,9 +345,7 @@ mod tests {
 
     #[test]
     fn every_view_is_found_by_its_page_name() {
-        let categories = Category::ALL.map(SettingsView::Category);
-        let subpages = Subpage::ALL.map(SettingsView::Subpage);
-        for view in categories.into_iter().chain(subpages) {
+        for view in SettingsView::all() {
             assert_eq!(SettingsView::from_key(view.as_str()), Some(view));
         }
         assert_eq!(SettingsView::from_key("windows-and-more"), None);
@@ -293,5 +374,39 @@ mod tests {
         assert_eq!(folder_sizes.category(), Category::FilesAndFolders);
         let troubleshooting = SettingsView::Subpage(Subpage::Troubleshooting);
         assert_eq!(troubleshooting.category(), Category::DefaultApps);
+    }
+
+    /// Each view is a location below Settings, which leads back to it.
+    /// Settings itself, and a location Settings has no page for, are
+    /// General: no stored location leads to the front page Settings had
+    /// for a while.
+    #[test]
+    fn every_view_has_a_location_of_its_own() {
+        for view in SettingsView::all() {
+            assert_eq!(SettingsView::from_uri(&view.uri()), Some(view));
+        }
+        assert_eq!(
+            SettingsView::Category(Category::Appearance).uri(),
+            "ox:settings/appearance"
+        );
+        assert_eq!(
+            SettingsView::Subpage(Subpage::IndexedFolders).uri(),
+            "ox:settings/search/indexed-folders"
+        );
+        let general = SettingsView::Category(Category::General);
+        assert_eq!(SettingsView::default(), general);
+        assert_eq!(general.uri(), "ox:settings/general");
+        for stored in [
+            "settings:",
+            "ox:settings",
+            "ox:settings/overview",
+            "ox:settings/no-such-page",
+        ] {
+            assert_eq!(SettingsView::from_uri(stored), Some(general), "{stored}");
+        }
+        assert_eq!(SettingsView::from_uri("file:///home/demo"), None);
+        let titles = SettingsView::page_titles();
+        assert_eq!(titles.len(), Category::ALL.len() + Subpage::ALL.len());
+        assert!(titles.contains(&("menus-shortcuts".to_owned(), "Menus & shortcuts".to_owned())));
     }
 }

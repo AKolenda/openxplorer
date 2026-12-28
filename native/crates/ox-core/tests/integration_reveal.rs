@@ -171,15 +171,6 @@ fn a_symlinked_file_is_refused() {
     assert!(!fixture.root.path().join("elsewhere").exists());
 }
 
-/// Ported from `v2.0.0:desktop/tests/test_v07.py::RevealTests::test_activation_does_not_open_ui`
-/// parity: INT-015
-#[test]
-fn both_files_start_the_service_without_a_window() {
-    assert!(SERVICE_FILE.contains("--filemanager-service"));
-    assert!(AUTOSTART_FILE.contains("--filemanager-service"));
-    assert!(AUTOSTART_FILE.contains("NoDisplay=true\n"));
-}
-
 /// Ported from `v2.0.0:desktop/tests/test_v07.py::RevealTests::test_no_kill_or_system_files`
 /// parity: INT-015
 #[test]

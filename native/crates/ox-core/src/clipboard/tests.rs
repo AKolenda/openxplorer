@@ -532,7 +532,9 @@ fn a_label_holding_a_line_break_or_a_unicode_separator_publishes_no_text() {
 /// parity: CLIP-004
 #[test]
 fn text_a_label_makes_too_large_is_left_out_of_a_republished_cut() {
-    let label = "P".repeat(400);
+    // Few items with a long label: together over MAX_BYTES as text only.
+    let items = 1_000;
+    let label = "P".repeat(MAX_BYTES / items + 32);
     let locations = LocationContext {
         devices: vec![DeviceLabel {
             uri: "mtp://[usb:001,010]/".to_owned(),
@@ -541,7 +543,7 @@ fn text_a_label_makes_too_large_is_left_out_of_a_republished_cut() {
         ..LocationContext::default()
     };
     let mut incoming = String::new();
-    for number in 0..MAX_ITEMS {
+    for number in 0..items {
         write!(incoming, "mtp://[usb:001,010]/DCIM{number}\r\n").expect("a string takes the write");
     }
     let incoming = decode(uri_list(None), incoming.as_bytes()).expect("an external cut");
@@ -570,16 +572,17 @@ fn selections_outside_one_to_a_hundred_thousand_items_are_refused_as_a_transfer_
     }
 }
 
-/// 100,000 items with long names can be over [`MAX_BYTES`], which a
+/// Items with long names can be over [`MAX_BYTES`], which a
 /// paste would refuse to read: Copy and Cut refuse them instead of
 /// publishing a clipboard that pastes nothing.
 ///
 /// parity: CLIP-004
 #[test]
 fn a_selection_too_large_to_paste_back_is_refused() {
-    // 40 CJK characters, nine encoded bytes each, make a 360-byte name.
-    let name = "%E6%96%87".repeat(40);
-    let uris: Vec<String> = (0..MAX_ITEMS)
+    // Encoded spaces, three bytes each, take the addresses over the limit
+    // while the paths in the text stay far below it.
+    let name = "%20".repeat(12_000);
+    let uris: Vec<String> = (0..1_000)
         .map(|number| format!("file:///home/demo/{name}{number}"))
         .collect();
 
@@ -600,16 +603,17 @@ fn a_selection_too_large_to_paste_back_is_refused() {
 #[test]
 fn a_selection_whose_text_is_over_the_size_limit_is_refused() {
     // Every item's line is the device label and its path, so a label of over
-    // MAX_BYTES / MAX_ITEMS bytes takes the text over the limit while the
+    // MAX_BYTES / items bytes takes the text over the limit while the
     // addresses stay far below it.
+    let items = 1_000;
     let locations = LocationContext {
         devices: vec![DeviceLabel {
             uri: "mtp://[usb:001,010]/".to_owned(),
-            label: "x".repeat(MAX_BYTES / MAX_ITEMS + 32),
+            label: "x".repeat(MAX_BYTES / items + 32),
         }],
         ..LocationContext::default()
     };
-    let uris: Vec<String> = (0..MAX_ITEMS)
+    let uris: Vec<String> = (0..items)
         .map(|number| format!("mtp://[usb:001,010]/item{number}"))
         .collect();
 
@@ -636,9 +640,9 @@ fn share_roots_cannot_be_copied_and_keep_the_location_message() {
 /// Items other programs named with bytes that are not UTF-8, or with a
 /// line break or a tab, go on the clipboard as a drag carries them: every
 /// file-list format holds their names escaped (`%0A`), so no line of a
-/// list is added, and the selection publishes no text, whose lines must
-/// be its items. A list another application published with such a name
-/// pastes too, as Nautilus copies them.
+/// list is added, and so does the text, whose lines must be its items. A
+/// list another application published with such a name pastes too, as
+/// Nautilus copies them.
 ///
 /// parity: CLIP-004, CLIP-005, OPS-035
 #[test]
@@ -663,7 +667,10 @@ fn names_with_a_line_break_or_latin1_bytes_go_on_the_clipboard_escaped() {
             .iter()
             .map(|payload| payload.mime_type)
             .collect();
-        assert_eq!(formats, [CUSTOM, GNOME, URI_LIST, KDE_CUT], "no text: {uri}");
+        assert_eq!(formats, [CUSTOM, GNOME, URI_LIST, TEXT, KDE_CUT], "{uri}");
+        let text = String::from_utf8(published(&files, TEXT)).expect("UTF-8 text");
+        assert_eq!(text.lines().next(), Some(uri), "its escaped address");
+        assert_eq!(text.lines().count(), 2, "one line per item: {uri}");
         assert_eq!(
             published(&files, URI_LIST),
             format!("{uri}\r\n{README_URI}\r\n").into_bytes(),

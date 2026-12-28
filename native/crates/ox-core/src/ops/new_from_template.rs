@@ -43,7 +43,7 @@ use super::templates::{
     list_templates_blocking, NewDocument, TemplateId, MAX_TEMPLATE_BYTES, TEMPLATE_PATH_SEPARATOR,
 };
 use crate::gio_node::GioNode;
-use crate::location::{is_smb_server, normalise, validate_name, ItemKind};
+use crate::location::{is_smb_server, normalise_item, validate_name, ItemKind};
 use crate::random::{random_hex, NAME_BYTES};
 use crate::transfer::{already_removed, Cancellation, Node, StagedName};
 
@@ -215,7 +215,7 @@ pub(super) fn create_file_blocking(
     context: &OperationContext,
 ) -> Result<CreatedItem, OpsError> {
     validate_name(name)?;
-    let folder_uri = normalise(folder_uri)?;
+    let folder_uri = normalise_item(folder_uri)?;
     if is_smb_server(&folder_uri) {
         return Err(OpsError::failed(crate::i18n::gettext(
             "Open a share before creating a file.",

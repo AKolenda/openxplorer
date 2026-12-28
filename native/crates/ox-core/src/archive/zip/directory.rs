@@ -36,10 +36,12 @@ pub(super) struct CentralDirectory {
     /// were put in front of it, negative for a corrupt recorded offset.
     /// Recorded offsets plus this value are file positions.
     pub(super) shift: i128,
+    /// The archive's own comment, as stored; empty when it has none.
+    pub(super) comment: Vec<u8>,
 }
 
 /// Where the central directory is, from the end records.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct DirectoryLocation {
     /// The directory's size in bytes.
     size: u64,
@@ -48,6 +50,8 @@ struct DirectoryLocation {
     /// The file position right after the directory: where the (ZIP64) end
     /// record starts.
     end: u64,
+    /// The comment after the end record.
+    comment: Vec<u8>,
 }
 
 /// Reads the central directory of the archive in `source`.
@@ -74,24 +78,27 @@ pub(super) fn read_directory(source: &mut (impl Read + Seek)) -> Result<CentralD
     Ok(CentralDirectory {
         members,
         shift: i128::from(start) - i128::from(location.recorded_offset),
+        comment: location.comment,
     })
 }
 
 /// Finds the end records and returns where the directory is.
 fn locate_directory(source: &mut (impl Read + Seek)) -> Result<DirectoryLocation, ArchiveError> {
-    let (end_record, position) = find_end_record(source)?.ok_or(ZipFormatError::NotAZip)?;
+    let (end_record, position, comment) = find_end_record(source)?.ok_or(ZipFormatError::NotAZip)?;
     let location = DirectoryLocation {
         size: u64::from(end_record.size),
         recorded_offset: u64::from(end_record.offset),
         end: position,
+        comment,
     };
     apply_zip64_record(source, location)
 }
 
-/// The end of central directory record and its position. It is either the
+/// The end of central directory record, its position and the archive's
+/// comment, as far as the file holds it. The record is either the
 /// last 22 bytes, or followed by a comment of at most 64 KiB, in which case
 /// the last signature in that range counts (`_EndRecData`).
-fn find_end_record(source: &mut (impl Read + Seek)) -> io::Result<Option<(EndOfDirectory, u64)>> {
+fn find_end_record(source: &mut (impl Read + Seek)) -> io::Result<Option<(EndOfDirectory, u64, Vec<u8>)>> {
     let file_size = source.seek(SeekFrom::End(0))?;
     let record_size = EndOfDirectory::SIZE as u64;
     let Some(last_record_position) = file_size.checked_sub(record_size) else {
@@ -103,13 +110,17 @@ fn find_end_record(source: &mut (impl Read + Seek)) -> io::Result<Option<(EndOfD
     let has_no_comment = last_record.ends_with(&[0, 0]);
     let record = EndOfDirectory::parse(&last_record);
     if record.signature == EndOfDirectory::SIGNATURE && has_no_comment {
-        return Ok(Some((record, last_record_position)));
+        return Ok(Some((record, last_record_position, Vec::new())));
     }
     let search_start = file_size.saturating_sub(MAX_COMMENT_BYTES + record_size);
     source.seek(SeekFrom::Start(search_start))?;
     let mut tail = Vec::new();
     source.read_to_end(&mut tail)?;
-    Ok(last_end_record_in(&tail).map(|(record, index)| (record, search_start + index as u64)))
+    Ok(last_end_record_in(&tail).map(|(record, index)| {
+        let after = tail.get(index + EndOfDirectory::SIZE..).unwrap_or_default();
+        let (comment, _) = split_up_to(after, record.comment_length);
+        (record, search_start + index as u64, comment.to_vec())
+    }))
 }
 
 /// The last complete end record in `tail` and its index there.
@@ -160,6 +171,7 @@ fn apply_zip64_record(
         size: record.directory_size,
         recorded_offset: record.directory_offset,
         end: position,
+        comment: location.comment,
     })
 }
 

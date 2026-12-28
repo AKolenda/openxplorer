@@ -22,8 +22,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ox_core::ops::{
-    delete_from_recycle_bin, empty_recycle_bin, empty_recycle_bin_reporting, list_recycle_bin,
-    recycle_bin_item_count, restore_from_recycle_bin, run_transfer, undo, FailureAsker, OperationContext,
+    delete_from_recycle_bin, delete_from_recycle_bin_reporting, empty_recycle_bin,
+    empty_recycle_bin_reporting, everything_to_delete, list_recycle_bin, recycle_bin_item_count,
+    restore_from_recycle_bin, run_transfer, selected_to_delete, undo, FailureAsker, OperationContext,
     RecycledItem, TransferRequest, UndoRecord, WriteProtection,
 };
 use ox_core::transfer::{
@@ -81,9 +82,9 @@ fn recycle_bin() -> Vec<RecycledItem> {
 ///
 /// `GVfs`'s Trash backend learns of a new item from a file monitor, so a
 /// listing right after a trash or a delete can still miss it; this waits
-/// up to five seconds for it.
+/// up to thirty seconds for it.
 fn recycled_from(path: &Path) -> RecycledItem {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let items = recycle_bin();
         let found = items
@@ -283,6 +284,11 @@ fn deleting_an_item_gone_from_the_recycle_bin_asks_about_it() {
         &OperationContext::default(),
     ))
     .unwrap();
+    // The Trash backend learns of it asynchronously.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while recycle_bin().iter().any(|item| item.uri == gone_item.uri) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let (context, asked) = asking_context(FailureAnswer::Skip);
 
     let uris = [gone_item.uri.clone(), chosen_item.uri.clone()];
@@ -298,6 +304,252 @@ fn deleting_an_item_gone_from_the_recycle_bin_asks_about_it() {
     assert_eq!(result.errors.len(), 1, "{result:?}");
     assert_eq!(result.presented, result.errors, "the user answered it");
     assert!(!result.cancelled);
+}
+
+/// Another program empties the Recycle Bin after items were listed for a
+/// question, and other items go to it, one under a name that became free:
+/// after Yes they stay, whichever way the items were listed, and the ones
+/// asked about are said to be gone. An item that is still there goes.
+///
+/// parity: OPS-042, OPS-043
+#[test]
+fn only_the_very_items_listed_are_deleted_after_a_question() {
+    let _recycle_bin = use_recycle_bin();
+    let bin = glib::user_data_dir().join("Trash");
+    for selects in [true, false] {
+        let temp = tempfile::tempdir().unwrap();
+        for folder in ["a", "b"] {
+            fs::create_dir(temp.path().join(folder)).unwrap();
+        }
+        let name = format!("plan {selects}.txt");
+        let (asked, other) = (
+            temp.path().join("a").join(&name),
+            temp.path().join("b").join(&name),
+        );
+        let (stays, later) = (temp.path().join("stays.txt"), temp.path().join("later.txt"));
+        fs::write(&asked, b"asked about").unwrap();
+        fs::write(&other, b"not asked about").unwrap();
+        fs::write(&stays, b"asked about too").unwrap();
+        fs::write(&later, b"not asked about either").unwrap();
+        trash(&[&asked, &stays]);
+        let shown = vec![recycled_from(&asked), recycled_from(&stays)];
+        let (gone_uri, stays_uri) = (shown[0].uri.clone(), shown[1].uri.clone());
+        let cancel = Cancellation::new();
+        let items = if selects {
+            block_on(selected_to_delete(shown, &cancel)).unwrap()
+        } else {
+            block_on(everything_to_delete(&cancel)).unwrap()
+        };
+        assert_eq!(items.len(), 2);
+
+        // The question shows; another program deletes one for good.
+        fs::remove_file(bin.join("files").join(&name)).unwrap();
+        fs::remove_file(bin.join("info").join(format!("{name}.trashinfo"))).unwrap();
+        trash(&[&other, &later]);
+        let kept = bin.join("files").join(&name);
+        assert_eq!(
+            fs::read(&kept).unwrap(),
+            b"not asked about",
+            "the name is used again"
+        );
+        let (context, questions) = asking_context(FailureAnswer::Skip);
+        let result = block_on(delete_from_recycle_bin_reporting(items, &context, |_| {})).unwrap();
+
+        assert_eq!(result.done, [stays_uri]);
+        let questions = questions.lock().expect("question log");
+        assert_eq!(questions.len(), 1, "{questions:?}");
+        assert_eq!(questions[0].uri, gone_uri);
+        assert_eq!(questions[0].cause, FailureCause::NotFound);
+        assert_eq!(fs::read(&kept).unwrap(), b"not asked about", "left alone");
+        let left: HashSet<_> = recycle_bin().into_iter().map(|item| item.original_path).collect();
+        assert!(
+            left.contains(&Some(other)) && left.contains(&Some(later)),
+            "{left:?}"
+        );
+        block_on(empty_recycle_bin(&OperationContext::default())).unwrap();
+    }
+}
+
+/// An item that changed between being shown and the question is another
+/// one: Yes deletes nothing for it.
+///
+/// parity: OPS-043
+#[test]
+fn a_selected_item_that_is_another_one_by_the_question_stays() {
+    let _recycle_bin = use_recycle_bin();
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("shown.txt");
+    fs::write(&file, b"there now").unwrap();
+    trash(&[&file]);
+    let now = recycled_from(&file);
+    let earlier = RecycledItem {
+        original_path: Some(temp.path().join("elsewhere/shown.txt")),
+        ..now.clone()
+    };
+    let before = RecycledItem {
+        deletion_date: Some("2026-05-04T03:02:01".to_owned()),
+        ..now.clone()
+    };
+    for shown in [earlier, before] {
+        let items = block_on(selected_to_delete(vec![shown], &Cancellation::new())).unwrap();
+        let context = OperationContext::default();
+        let result = block_on(delete_from_recycle_bin_reporting(items, &context, |_| {})).unwrap();
+        assert!(result.done.is_empty());
+        assert_eq!(result.errors, ["shown.txt: It is no longer in the Recycle Bin."]);
+    }
+    let items = block_on(selected_to_delete(vec![now.clone()], &Cancellation::new())).unwrap();
+    let context = OperationContext::default();
+    let result = block_on(delete_from_recycle_bin_reporting(items, &context, |_| {})).unwrap();
+    assert_eq!(result.done, [now.uri]);
+}
+
+/// Puts an item called `name` straight into the private home Trash, with
+/// `description` when there is one, and waits until it is listed.
+fn put_in_home_trash(name: &str, description: Option<&str>) -> RecycledItem {
+    let bin = glib::user_data_dir().join("Trash");
+    fs::create_dir_all(bin.join("files")).unwrap();
+    fs::create_dir_all(bin.join("info")).unwrap();
+    if let Some(description) = description {
+        fs::write(bin.join("info").join(format!("{name}.trashinfo")), description).unwrap();
+    }
+    fs::write(bin.join("files").join(name), b"old").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Some(item) = recycle_bin().into_iter().find(|item| item.name == name) {
+            return item;
+        }
+        assert!(Instant::now() < deadline, "{name} is not listed");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// An item shown before the computer's time zone changed is still the same
+/// one, whose date the Recycle Bin keeps without a zone: also with a date in
+/// the hour that daylight saving repeats or leaves out (here in Berlin), or
+/// one that another program wrote in its own way. One of another date is not.
+///
+/// parity: OPS-043
+#[test]
+fn an_item_shown_in_another_time_zone_can_be_deleted() {
+    let _recycle_bin = use_recycle_bin();
+    let dates = [
+        "2026-05-04T03:02:01",
+        "2026-10-25T02:30:00",
+        "2026-03-29T02:30:00",
+        "2026-05-04T03:02:01Z",
+        "2026-05-04T03:02:01.5",
+    ];
+    for (number, date) in dates.into_iter().enumerate() {
+        let name = format!("zone {number}.txt");
+        let describe = |date: &str| format!("[Trash Info]\nPath=/srv/{name}\nDeletionDate={date}\n");
+        let shown = put_in_home_trash(&name, Some(&describe(date)));
+        // As the window read it while the computer was in a zone two hours
+        // ahead.
+        let shown = RecycledItem {
+            deleted_at: shown.deleted_at.map(|at| at - 7_200),
+            ..shown
+        };
+        let bin = glib::user_data_dir().join("Trash");
+        let info = bin.join("info").join(format!("{name}.trashinfo"));
+        let context = OperationContext::default();
+        let delete = || {
+            let items = block_on(selected_to_delete(vec![shown.clone()], &Cancellation::new())).unwrap();
+            block_on(delete_from_recycle_bin_reporting(items, &context, |_| {})).unwrap()
+        };
+        fs::write(&info, describe("2026-05-04T05:02:01")).unwrap();
+        assert!(delete().done.is_empty(), "{date}: another date is another item");
+        assert!(bin.join("files").join(&name).exists(), "{date}");
+        fs::write(&info, describe(date)).unwrap();
+        let result = delete();
+        assert!(
+            result.errors.is_empty() && result.done.contains(&shown.uri),
+            "{date}: {result:?}"
+        );
+    }
+}
+
+/// An item whose name leaves no room for the ending of a description's name
+/// has no description, and can still be deleted, selected or with everything.
+///
+/// parity: OPS-042, OPS-043
+#[test]
+fn an_item_with_a_name_too_long_for_a_description_can_be_deleted() {
+    let _recycle_bin = use_recycle_bin();
+    for length in [246, 255] {
+        for selects in [true, false] {
+            let shown = put_in_home_trash(&"n".repeat(length), None);
+            let uri = shown.uri.clone();
+            let cancel = Cancellation::new();
+            let items = if selects {
+                block_on(selected_to_delete(vec![shown], &cancel)).unwrap()
+            } else {
+                block_on(everything_to_delete(&cancel)).unwrap()
+            };
+            let context = OperationContext::default();
+            let result = block_on(delete_from_recycle_bin_reporting(items, &context, |_| {})).unwrap();
+            let case = format!("{length} {selects}: {:?}", result.errors);
+            assert!(result.errors.is_empty() && result.done.contains(&uri), "{case}");
+        }
+    }
+}
+
+/// An item without a description, or with a broken one, can still be
+/// deleted, alone and with everything else.
+///
+/// parity: OPS-042, OPS-043
+#[test]
+fn an_item_without_a_readable_description_can_be_deleted() {
+    let _recycle_bin = use_recycle_bin();
+    let bin = glib::user_data_dir().join("Trash");
+    for selects in [true, false] {
+        for description in [None, Some("nonsense"), Some("[Trash Info]\nPath=\n")] {
+            let temp = tempfile::tempdir().unwrap();
+            let name = "orphan.txt";
+            fs::write(temp.path().join(name), b"old").unwrap();
+            trash(&[&temp.path().join(name)]);
+            let uri = recycled_from(&temp.path().join(name)).uri;
+            let info = bin.join("info").join("orphan.txt.trashinfo");
+            match description {
+                Some(text) => fs::write(&info, text).unwrap(),
+                None => fs::remove_file(&info).unwrap(),
+            }
+            let cancel = Cancellation::new();
+            let items = if selects {
+                let shown = recycle_bin().into_iter().find(|item| item.uri == uri);
+                let shown = RecycledItem {
+                    original_path: None,
+                    deletion_date: None,
+                    ..shown.expect("still listed")
+                };
+                block_on(selected_to_delete(vec![shown], &cancel)).unwrap()
+            } else {
+                block_on(everything_to_delete(&cancel)).unwrap()
+            };
+            let context = OperationContext::default();
+            let result = block_on(delete_from_recycle_bin_reporting(items, &context, |_| {})).unwrap();
+            let case = format!("{selects} {description:?}: {result:?}");
+            assert!(result.errors.is_empty() && result.done.contains(&uri), "{case}");
+            assert!(!bin.join("files").join(name).exists() && !info.exists());
+        }
+    }
+    // One that another program wrote with a path that is no UTF-8.
+    let name = "no utf-8.txt";
+    let text = b"[Trash Info]\nPath=/srv/\xe9t\xe9.txt\nDeletionDate=2026-05-04T03:02:01\n";
+    fs::write(bin.join("info/no utf-8.txt.trashinfo"), text).unwrap();
+    fs::write(bin.join("files").join(name), b"old").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let shown = loop {
+        if let Some(item) = recycle_bin().into_iter().find(|item| item.name == name) {
+            break item;
+        }
+        assert!(Instant::now() < deadline, "{name} is not listed");
+        thread::sleep(Duration::from_millis(50));
+    };
+    let case = format!("{shown:?}");
+    let items = block_on(selected_to_delete(vec![shown], &Cancellation::new())).unwrap();
+    let context = OperationContext::default();
+    let result = block_on(delete_from_recycle_bin_reporting(items, &context, |_| {})).unwrap();
+    assert_eq!(result.done.len(), 1, "{case}: {:?}", result.errors);
 }
 
 #[test]
@@ -381,14 +633,19 @@ fn emptying_the_recycle_bin_deletes_everything_in_it_folders_included() {
     );
 
     let result = block_on(empty_recycle_bin(&OperationContext::default())).unwrap();
-    let count = block_on(recycle_bin_item_count(&Cancellation::new())).unwrap();
 
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     assert_eq!(result.done.len(), before.len());
     let listed: HashSet<&String> = before.iter().map(|item| &item.uri).collect();
     let emptied: HashSet<&String> = result.done.iter().collect();
     assert_eq!(emptied, listed, "emptying deleted only what was checked");
-    assert_eq!(count, 0);
+    // It learns of the deletions asynchronously too.
+    let count = || block_on(recycle_bin_item_count(&Cancellation::new())).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while count() > 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(count(), 0);
     assert!(recycle_bin().is_empty());
 }
 
@@ -726,7 +983,8 @@ fn items_with_names_that_are_not_utf8_or_long_are_deleted_exactly() {
 
     // Among many, which read where they are kept from one listing.
     let originals = fill_home_trash(temp.path(), "Among many", 80);
-    let listed = wait_for_listed(81);
+    // The 80, the long name and the neighbour.
+    let listed = wait_for_listed(82);
     let mut uris: Vec<String> = listed
         .iter()
         .filter(|item| {

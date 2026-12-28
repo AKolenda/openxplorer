@@ -214,10 +214,6 @@ msgstr ""
 msgid "Running actions"
 msgstr ""
 
-#: crates/ox-app/resources/ui/search-box.ui
-msgid "Search filenames and paths"
-msgstr ""
-
 #: crates/ox-app/resources/ui/search-info-strip.ui
 msgid "Cache this folder"
 msgstr ""
@@ -236,18 +232,6 @@ msgstr ""
 
 #: crates/ox-app/resources/ui/search-info-strip.ui
 msgid "Search information"
-msgstr ""
-
-#: crates/ox-app/resources/ui/settings-page.ui
-msgid "Back to files"
-msgstr ""
-
-#: crates/ox-app/resources/ui/settings-page.ui
-msgid "Search settings"
-msgstr ""
-
-#: crates/ox-app/resources/ui/settings-page.ui
-msgid "Settings categories"
 msgstr ""
 
 #: crates/ox-app/resources/ui/status-bar.ui
@@ -354,7 +338,7 @@ msgstr ""
 msgid "Browse without extracting the entire archive."
 msgstr ""
 
-#: crates/ox-app/resources/ui/update-dialog.ui crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialog/frame.rs crates/ox-app/src/dialog/window.rs crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/properties/window.rs crates/ox-app/src/window/caption_buttons.rs crates/ox-app/src/window/help.rs crates/ox-app/src/window/network_info_bar.rs crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/tab_sessions.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-app/src/window/type_applications.rs
+#: crates/ox-app/resources/ui/update-dialog.ui crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialog/frame.rs crates/ox-app/src/dialog/window.rs crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/properties/window.rs crates/ox-app/src/window/caption_buttons.rs crates/ox-app/src/window/help.rs crates/ox-app/src/window/network_info_bar.rs crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/settings_column.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/tab_sessions.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-app/src/window/type_applications.rs
 msgid "Close"
 msgstr ""
 
@@ -1750,10 +1734,6 @@ msgstr ""
 
 #: crates/ox-app/src/integration/type_associations.rs
 msgid "That application is not installed."
-msgstr ""
-
-#: crates/ox-app/src/locations.rs
-msgid "Your explorer, your way."
 msgstr ""
 
 #: crates/ox-app/src/network/discovery.rs
@@ -3383,7 +3363,7 @@ msgstr ""
 msgid "Install updates without asking for a password could not be changed."
 msgstr ""
 
-#: crates/ox-app/src/settings_page/about.rs crates/ox-app/src/settings_page/keyboard_shortcuts.rs crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/window/shortcuts_window.rs
+#: crates/ox-app/src/settings_page/about.rs crates/ox-app/src/settings_page/keyboard_shortcuts.rs crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/settings_page/pages.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Keyboard shortcuts"
 msgstr ""
 
@@ -4256,6 +4236,10 @@ msgid "Apply now"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
+msgid "Block the app while its Open/Save dialog is open (like Windows)"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/default_apps.rs
 msgid "Brave's and other apps' Show in folder opens OpenXplorer. Per-user, starts at login."
 msgstr ""
 
@@ -4308,10 +4292,6 @@ msgid "Gives other apps' Open and Save dialogs back to the desktop."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
-msgid "Keep Open/Save dialogs modal on GNOME (like Windows)"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/default_apps.rs
 msgid "Keyboard shortcut"
 msgstr ""
 
@@ -4325,10 +4305,6 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
 msgid "Network (SMB) links"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/default_apps.rs
-msgid "On GNOME, another app's Open or Save dialog stays modal, so that app waits until the dialog closes, as in Windows. GNOME then moves the dialog with that app's window. Off, the dialog moves on its own and the app stays usable."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
@@ -4409,6 +4385,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
 msgid "Test"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/default_apps.rs
+msgid "The app that opened the dialog waits until you close it, as in Windows, and the dialog moves with that app's window. Off, the dialog is a separate window and the app stays usable. This works only on GNOME."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
@@ -4875,7 +4855,7 @@ msgstr ""
 msgid "Folder Options"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/files_folders.rs
+#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/settings_page/pages.rs
 msgid "Folder sizes"
 msgstr ""
 
@@ -5555,7 +5535,7 @@ msgstr ""
 msgid "Folder to cache"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/indexed_folders.rs crates/ox-app/src/settings_page/indexing.rs
+#: crates/ox-app/src/settings_page/indexed_folders.rs crates/ox-app/src/settings_page/indexing.rs crates/ox-app/src/settings_page/pages.rs
 msgid "Indexed folders"
 msgstr ""
 
@@ -6724,22 +6704,9 @@ msgstr ""
 msgid "A whole drive cannot be added to an archive. Open the drive and choose its items."
 msgstr ""
 
-#: crates/ox-app/src/window/archive_edit.rs
-msgid "Delete Item"
-msgid_plural "Delete Multiple Items"
-msgstr[0] ""
-msgstr[1] ""
-
 #: crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/file_ops/new_items.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "New folder"
 msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/archive_edit.rs
-msgid "Remove {count} item from {archive}? This cannot be undone."
-msgid_plural "Remove {count} items from {archive}? This cannot be undone."
-msgstr[0] ""
-msgstr[1] ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/archive_edit.rs
@@ -7300,6 +7267,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/compress_dialog.rs
 msgid "Smaller"
+msgstr ""
+
+#: crates/ox-app/src/window/compress_dialog.rs crates/ox-core/src/location/normalise.rs
+msgid "This name contains characters that can't be read. Rename it, then try again."
 msgstr ""
 
 #: crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/mounting.rs
@@ -8341,6 +8312,38 @@ msgstr ""
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
 msgid "The disk is write-protected."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The file could not be copied."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The file could not be deleted."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The file could not be moved."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The file could not be renamed."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The folder could not be copied."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The folder could not be deleted."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The folder could not be moved."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The folder could not be renamed."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -9820,6 +9823,10 @@ msgstr ""
 msgid "Search saved to the navigation pane"
 msgstr ""
 
+#: crates/ox-app/resources/ui/search-box.ui crates/ox-app/src/window/search_box.rs
+msgid "Search filenames and paths"
+msgstr ""
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/search_box.rs
 msgid "Search {title}"
@@ -9912,6 +9919,14 @@ msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs
 msgid "This service action changed or no longer matches the selection. Configure it again."
+msgstr ""
+
+#: crates/ox-app/src/window/settings_column.rs
+msgid "Search has moved here."
+msgstr ""
+
+#: crates/ox-app/src/window/settings_column.rs
+msgid "Settings categories"
 msgstr ""
 
 #: crates/ox-app/src/window/share.rs
@@ -12109,7 +12124,7 @@ msgid "A native move is not supported here. Cross-filesystem/cross-share moves a
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/gio_node/move_item.rs crates/ox-core/src/ops/create.rs crates/ox-core/src/transfer/copy.rs
+#: crates/ox-core/src/gio_node/move_item.rs crates/ox-core/src/ops/create.rs crates/ox-core/src/ops/resolved_transfer.rs crates/ox-core/src/transfer/copy.rs
 msgid "An item named “{name}” already exists. Nothing was overwritten."
 msgstr ""
 
@@ -12736,6 +12751,10 @@ msgstr ""
 msgid "Finds servers advertising on this network. Firewalls, VLANs, disabled discovery or missing GVfs services can hide devices. Enter a server address manually when needed."
 msgstr ""
 
+#: crates/ox-core/src/network/error.rs
+msgid "Another program is copying files to or from this phone. Wait until it has finished, and then try again."
+msgstr ""
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/network/error.rs
 msgid "Disconnected, but saved credentials could not be removed. {advice}"
@@ -12767,6 +12786,14 @@ msgstr ""
 
 #: crates/ox-core/src/network/error.rs
 msgid "Sign-out is in progress. Reconnect after it finishes."
+msgstr ""
+
+#: crates/ox-core/src/network/error.rs
+msgid "The phone could not be opened. Unlock it, choose file transfer in its USB settings, close other programs that use it, and then try again."
+msgstr ""
+
+#: crates/ox-core/src/network/error.rs
+msgid "The phone was not found. Check that it is connected and unlocked, and that phone support for GVfs is installed (the package gvfs-mtp or gvfs-backends)."
 msgstr ""
 
 #: crates/ox-core/src/network/error.rs
@@ -13238,10 +13265,6 @@ msgid "An item named “{name}” already exists in its original folder. It was 
 msgstr ""
 
 #: crates/ox-core/src/ops/recycle_bin.rs
-msgid "It is no longer in the Recycle Bin."
-msgstr ""
-
-#: crates/ox-core/src/ops/recycle_bin.rs
 msgid "Only whole items in the Recycle Bin can be restored or deleted there."
 msgstr ""
 
@@ -13253,6 +13276,10 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/ops/recycle_bin_drag.rs crates/ox-core/src/ops/restore_conflicts.rs
 msgid "An item named “{name}” already exists here. It was left in the Recycle Bin."
+msgstr ""
+
+#: crates/ox-core/src/ops/recycle_bin_storage.rs crates/ox-core/src/ops/restore_conflicts.rs
+msgid "It is no longer in the Recycle Bin."
 msgstr ""
 
 #: crates/ox-core/src/ops/rename.rs
@@ -13464,6 +13491,16 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/ops/undo_apply.rs
 msgid "An item named “{name}” is already in “{folder}”, so Undo left it in “{left_in}”."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/undo_apply.rs
+msgid "Undo left “{name}” in “{folder}”, because an item in it could not go back first."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/undo_apply.rs
+msgid "Undo left “{name}” in “{folder}”, because it was changed or replaced since."
 msgstr ""
 
 #: crates/ox-core/src/ops/unfinished.rs
@@ -14982,6 +15019,10 @@ msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Two folders side by side in split panes"
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Undo is safer: after a move or copy in which files replaced each other, it puts each file back where it came from, or says why it can't. If a name is taken while a copy or move runs, OpenXplorer now asks about it instead of skipping the item. Dragging a file right after a tooltip showed no longer crashes the app, and files whose names contain unreadable characters now open. Pictures inside a ZIP file show as thumbnails and previews. Settings now opens in the browsing window, with Back, Forward, the address bar and the search box."
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml

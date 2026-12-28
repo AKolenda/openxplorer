@@ -7,62 +7,22 @@
 
 .settings { background-color: @ox_bg; }
 
-/* ---- The category list (nav, 264px wide with its padding) ---- */
-.settings-navigation {
-  min-width: 228px;
-  padding: 34px 18px 18px 18px;
-  background-color: @ox_sidebar;
-  border-right: 1px solid @ox_border;
-}
-.settings-heading { font-weight: 600; letter-spacing: -.4px; margin: 0 0 2px 6px; }
-.settings-subtitle { color: @ox_muted; margin: 0 0 20px 6px; }
-window.ox entry.settings-search {
-  min-height: 32px;
-  padding: 0 10px;
-  border: 1px solid @ox_border;
-  border-radius: 6px;
-  background-color: @ox_field_bg;
-  box-shadow: none;
-  outline: none;
-  color: @ox_text;
-}
-/* The accent line under a focused field, drawn inside so nothing moves. */
-window.ox entry.settings-search:focus-within { box-shadow: inset 0 -2px @ox_accent; }
-window.ox entry.settings-search > image { color: @ox_muted; }
 /* "N matching settings", at the top of the search results. */
 .settings-match-count { color: @ox_muted; margin-bottom: 20px; }
-list.settings-categories { background: none; margin-top: 16px; }
-list.settings-categories > row {
-  min-height: 40px;
-  padding: 0 12px 0 0;
-  margin-bottom: 2px;
-  border-radius: 6px;
-  background: none;
-  outline: none;
-  color: @ox_text;
-  transition: background-color 83ms linear;
-}
-list.settings-categories > row:hover { background-color: @ox_hover; }
-list.settings-categories > row:selected { background-color: @ox_selected; }
-list.settings-categories > row:selected label { font-weight: 600; }
-list.settings-categories > row:focus-visible { box-shadow: inset 0 0 0 1px @ox_focus_outer; }
-/* The accent bar of the chosen category, 3 x 18 as the sidebar's. */
-.settings-categories .pill { min-width: 3px; min-height: 18px; border-radius: 2px; }
-list.settings-categories > row:selected .pill { background-color: @ox_accent; }
-/* Each category's glyph in the mockup's colour. */
-.settings-categories image.category-general { color: @ox_category_general; }
-.settings-categories image.category-appearance { color: @ox_category_appearance; }
-.settings-categories image.category-menus-shortcuts { color: @ox_category_menus_shortcuts; }
-.settings-categories image.category-files { color: @ox_category_files; }
-.settings-categories image.category-archives { color: @ox_category_archives; }
-.settings-categories image.category-confirmations { color: @ox_category_confirmations; }
-.settings-categories image.category-search { color: @ox_category_search; }
-.settings-categories image.category-default-apps { color: @ox_category_default_apps; }
-.settings-categories image.category-about { color: @ox_category_about; }
-window.ox button.settings-back { padding: 8px 12px; color: @ox_muted; }
-window.ox button.settings-back:hover { color: @ox_text; }
+/* Each category's glyph in the mockup's colour, in the column of
+   categories beside the page (src/window/settings_column.rs). */
+.settings-column image.category-general { color: @ox_category_general; }
+.settings-column image.category-appearance { color: @ox_category_appearance; }
+.settings-column image.category-menus-shortcuts { color: @ox_category_menus_shortcuts; }
+.settings-column image.category-files { color: @ox_category_files; }
+.settings-column image.category-archives { color: @ox_category_archives; }
+.settings-column image.category-confirmations { color: @ox_category_confirmations; }
+.settings-column image.category-search { color: @ox_category_search; }
+.settings-column image.category-default-apps { color: @ox_category_default_apps; }
+.settings-column image.category-about { color: @ox_category_about; }
 
-/* ---- A page (.page: 36px from the top, 64px from the list) ---- */
+
+/* ---- A page (.page: 36px from the top, 64px from the navigation pane) ---- */
 .settings-content { padding: 36px 40px 40px 64px; }
 .settings .page-title { font-weight: 600; letter-spacing: -.3px; }
 .settings .page-lead { color: @ox_muted; margin: 4px 0 22px 0; }
@@ -348,8 +308,7 @@ checkbutton.theme-radio > radio:checked {
 }
 checkbutton.theme-radio:focus-visible > radio { box-shadow: 0 0 0 2px @ox_focus_outer; }
 
-/* ---- A narrow window: a narrower list and page padding ---- */
-.settings.narrow .settings-navigation { min-width: 168px; padding: 24px 10px 12px 10px; }
+/* ---- A narrow window: less page padding ---- */
 .settings.narrow .settings-content { padding: 24px 18px 24px 22px; }
 .settings.narrow .theme-preview { min-width: 132px; }
 .settings.narrow .theme-preview .preview-body { min-height: 68px; }

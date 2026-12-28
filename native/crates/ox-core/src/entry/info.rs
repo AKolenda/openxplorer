@@ -12,7 +12,9 @@ use super::attributes::{optional_boolean, path_attribute, signed_time_attribute,
 use super::classify::{classify_entry, Classification, FolderType, ItemMetadata};
 use super::type_label::{shortcut_label, type_label};
 use super::{Entry, EntryKind, EntryMeta};
-use crate::location::{has_control_character, is_virtual_location, normalise, remember_cloud_name, scheme};
+use crate::location::{
+    has_control_character, is_virtual_location, normalise_item, remember_cloud_name, scheme,
+};
 
 #[cfg(test)]
 thread_local! {
@@ -158,7 +160,7 @@ fn recent_target(uri: &str, info: &gio::FileInfo) -> Option<String> {
     if scheme(&target).as_deref() == Some("file") {
         return is_local_file_uri(&target).then_some(target);
     }
-    let target = normalise(&target).ok()?;
+    let target = normalise_item(&target).ok()?;
     (!is_virtual_location(&target)).then_some(target)
 }
 
@@ -684,6 +686,7 @@ mod tests {
             .expect("valid ISO 8601 date")
             .to_unix();
         assert_eq!(item.trash_deletion_date, Some(expected));
+        assert_eq!(item.meta.trash_date.as_deref(), Some("2026-09-26T10:11:12"));
     }
 
     /// A recycled item keeps the file that holds it in the trash, which

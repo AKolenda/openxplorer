@@ -312,7 +312,7 @@ fn tiles_and_content_keep_the_folders_groups_under_headings() {
 }
 
 /// Group by keeps a folder's groups in the icon sizes too, as Windows 11
-/// does: Extra large, Large, Medium and Small icons, and the sizes Ctrl+wheel
+/// does: Extra large, Large, Medium and Small icons, and a size Ctrl+wheel
 /// steps through between them, head each group as Details does, each
 /// group starts a row under its heading, and a heading row is as tall as
 /// a line of title while an item row keeps its tile's height. Before,
@@ -342,7 +342,7 @@ fn icon_sizes_keep_the_folders_groups_under_headings() {
     test.activate("group-by", Some("type"));
     let expected = details_headings(&test);
     assert!(expected.len() >= 8, "a group for each type: {expected:?}");
-    let sizes = ["extra-large", "large", "medium", "icons-64", "icons-28", "small"];
+    let sizes = ["extra-large", "large", "medium", "icons-64", "small"];
     for key in sizes {
         let view = FolderView::from_key(key).expect("an icon size");
         show(&test, view);

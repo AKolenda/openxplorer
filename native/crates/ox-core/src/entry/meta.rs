@@ -35,6 +35,10 @@ pub struct EntryMeta {
     /// holds it in the trash folder, as `GVfs` names it in
     /// `standard::target-uri`; `None` for any other item.
     pub trash_file: Option<String>,
+    /// For an item in the Recycle Bin, when it was deleted, as its
+    /// description says it: without a time zone, so it stays the same when
+    /// the computer's changes. `None` for any other item.
+    pub trash_date: Option<String>,
     /// For a Google Docs, Sheets or Slides file on Google Drive, which has
     /// no file to download, the `https:` page `GVfs` names in
     /// `standard::target-uri`, where the browser opens it (DEV-013).
@@ -65,6 +69,7 @@ impl EntryMeta {
             owner: string_attribute(info, "owner::user"),
             group: string_attribute(info, "owner::group"),
             permissions,
+            trash_date: string_attribute(info, "trash::deletion-date"),
             // A byte string, so not one of the text attributes.
             link_target: info
                 .has_attribute("standard::symlink-target")

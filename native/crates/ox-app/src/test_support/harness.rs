@@ -25,8 +25,10 @@ use crate::application::AppAction;
 use crate::theme::Skin;
 use crate::window::BrowserWindow;
 
-/// How long a test waits for the window to settle before it fails.
-pub(crate) const WAIT_LIMIT: Duration = Duration::from_secs(8);
+/// How long a test waits for the window to settle before it fails. Only a
+/// failing test waits this long; a copy or a save flushed to the disk of a
+/// busy machine can take longer than ten seconds.
+pub(crate) const WAIT_LIMIT: Duration = Duration::from_secs(30);
 
 /// How often a waiting test checks its condition again.
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
@@ -682,6 +684,17 @@ fn capture_directory() -> Option<PathBuf> {
     let directory = PathBuf::from(std::env::var_os("OX_NATIVE_CAPTURE_DIR")?);
     fs::create_dir_all(&directory).expect("capture directory");
     Some(directory)
+}
+
+/// The themes a test draws only for its pictures: both while pictures are
+/// taken, and otherwise only the light one, as the second would repeat the
+/// test without checking anything more.
+pub(crate) fn captured_themes() -> &'static [&'static str] {
+    if std::env::var_os("OX_NATIVE_CAPTURE_DIR").is_some() {
+        &["light", "dark"]
+    } else {
+        &["light"]
+    }
 }
 
 /// Saves a PNG of `window` into `$OX_NATIVE_CAPTURE_DIR`, when set, for

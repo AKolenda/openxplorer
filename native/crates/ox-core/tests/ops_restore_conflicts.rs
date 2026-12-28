@@ -11,17 +11,20 @@ mod private_trash;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use ox_core::ops::{
-    list_recycle_bin, restore_answered_items, restore_free_items, restore_questions,
-    restores_into_one_folder, reverse, run_transfer, scan_restore_conflicts, ConflictScan, OperationContext,
-    PlannedKind, RecycledItem, ReplacedFiles, Resolution, RestoreSoFar, TransferOutcome, TransferRequest,
-    UndoRecord,
+    delete_from_recycle_bin, found_in_recycle_bin, list_recycle_bin, restore_answered_items,
+    restore_free_items, restore_questions, restores_into_one_folder, reverse, run_transfer,
+    scan_restore_conflicts, ConflictScan, FailureAsker, OperationContext, PlannedKind, RecycledItem,
+    ReplacedFiles, Resolution, RestoreSoFar, TransferOutcome, TransferRequest, UndoRecord,
 };
-use ox_core::transfer::{Cancellation, ConflictPolicy, TransferMode};
+use ox_core::transfer::{
+    Cancellation, ConflictPolicy, FailedItem, FailureAnswer, TransferError, TransferMode,
+};
 
 use ops_support::{block_on, file_uri};
 use private_trash::require_private_trash;
@@ -47,11 +50,11 @@ fn trash(items: &[&Path]) {
     assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result.errors);
 }
 
-/// Every Recycle Bin item that came from `path`, waiting up to five
+/// Every Recycle Bin item that came from `path`, waiting up to thirty
 /// seconds for `count` of them: the backend may list an item late, and a
 /// Recycle Bin daemon that is still starting may refuse the first reads.
 fn recycled_from(path: &Path, count: usize) -> Vec<RecycledItem> {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let listed = block_on(list_recycle_bin(&Cancellation::new()));
         if let Ok(listed) = &listed {
@@ -875,4 +878,100 @@ fn a_failed_overwriting_restore_keeps_the_item_in_the_recycle_bin_as_it_was() {
         .map(|entry| entry.unwrap().file_name())
         .collect();
     assert_eq!(names, ["notes.txt"], "no private name is left");
+}
+
+/// Replace that overwrites, refused once and answered Try Again, checks
+/// again that the Recycle Bin item is the one found: while the question
+/// showed, the item left the Recycle Bin and another file of its name,
+/// deleted from another folder, got its address. Try Again then says the
+/// item is gone, and the newer file is not overwritten.
+///
+/// parity: OPS-041, OPS-047
+#[test]
+fn try_again_never_overwrites_with_another_item_under_the_same_address() {
+    let _recycle_bin = use_recycle_bin();
+    let temp = tempfile::tempdir().unwrap();
+    let notes = temp.path().join("notes.txt");
+    let elsewhere = temp.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let other = elsewhere.join("notes.txt");
+    fs::write(&notes, b"trashed").unwrap();
+    trash(&[&notes]);
+    fs::write(&notes, b"newer").unwrap();
+    let uri = recycled_from(&notes, 1)[0].uri.clone();
+    let found = block_on(found_in_recycle_bin(
+        std::slice::from_ref(&uri),
+        &Cancellation::new(),
+    ))
+    .unwrap();
+    assert_eq!(found.len(), 1, "the item is found as it is");
+    let plan = scan(std::slice::from_ref(&uri));
+    let free = OperationContext::default();
+    let so_far =
+        block_on(restore_free_items(&plan, RestoreSoFar::expecting(found), &free)).expect("the free items");
+
+    // The newer file is refused once, so the overwrite asks.
+    let refusing = Arc::new(AtomicBool::new(true));
+    let newer = file_uri(&notes);
+    let refuses = Arc::clone(&refusing);
+    let asked: Arc<Mutex<Vec<FailedItem>>> = Arc::default();
+    let log = Arc::clone(&asked);
+    let (swapped_uri, swapped_from) = (uri.clone(), other.clone());
+    let context = OperationContext {
+        replaced_files: ReplacedFiles::Overwrite,
+        item_failure: Some(FailureAsker::new(move |item: &FailedItem| {
+            let mut log = log.lock().expect("question log");
+            log.push(item.clone());
+            if log.len() > 1 {
+                return FailureAnswer::Skip;
+            }
+            // While the question shows, the item leaves the Recycle Bin
+            // and another one gets its address.
+            block_on(delete_from_recycle_bin(
+                std::slice::from_ref(&swapped_uri),
+                &OperationContext::default(),
+            ))
+            .expect("the item leaves the Recycle Bin");
+            fs::write(&swapped_from, b"another file").unwrap();
+            trash(&[&swapped_from]);
+            assert_eq!(
+                recycled_from(&swapped_from, 1)[0].uri,
+                swapped_uri,
+                "the same address"
+            );
+            refuses.store(false, Ordering::SeqCst);
+            FailureAnswer::Retry
+        })),
+        ..OperationContext::new(ox_core::ops::WriteProtection::new(move |checked: &str| {
+            if checked == newer && refusing.load(Ordering::SeqCst) {
+                return Err(TransferError::PermissionDenied("Refused for the test.".into()));
+            }
+            Ok(())
+        }))
+    };
+    let outcome = block_on(restore_answered_items(
+        &plan,
+        &[Resolution::Replace],
+        so_far,
+        &context,
+    ))
+    .expect("an outcome")
+    .finish();
+
+    assert_eq!(
+        fs::read(&notes).unwrap(),
+        b"newer",
+        "the newer file is not overwritten"
+    );
+    let left = recycled_from(&other, 1);
+    assert_eq!(left[0].uri, uri, "the other item stays in the Recycle Bin");
+    assert!(!other.exists(), "and is not restored");
+    assert!(outcome.result.done.is_empty(), "{:?}", outcome.result);
+    let asked = asked.lock().expect("question log");
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert!(
+        asked[1].error.contains("It is no longer in the Recycle Bin."),
+        "{asked:?}"
+    );
+    block_on(delete_from_recycle_bin(&[uri], &OperationContext::default())).unwrap();
 }

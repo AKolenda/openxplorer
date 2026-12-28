@@ -231,6 +231,11 @@ fn a_cancelled_copy_or_a_failed_removal_keeps_the_source() {
     assert_eq!(list(&source), ["one.jpg", "two.jpg"]);
     assert!(failed.errors[0].contains(&file_uri(&copy)), "{failed:?}");
     assert!(failed.errors[0].contains("could not be removed"), "{failed:?}");
+    // The copy is known to Undo as an item that moved, not as done.
+    assert!(failed.done.is_empty());
+    assert_eq!(failed.landed.len(), 1);
+    assert_eq!(failed.landed[0].source, file_uri(&source));
+    assert_eq!(failed.landed[0].destination, file_uri(&copy));
     fixture.assert_no_staging();
 }
 

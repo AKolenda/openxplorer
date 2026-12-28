@@ -16,7 +16,9 @@
 use gtk::subclass::prelude::*;
 
 use ox_core::archive::{can_edit_archive, ArchiveEdit, ArchiveEditor, ArchiveError, EditedArchive};
+use ox_core::entry::EntryKind;
 use ox_core::location::ArchiveLocation;
+use ox_core::ops::{permanent_delete_confirmation, DeleteSubject};
 use ox_core::transfer::Cancellation;
 
 use super::transfer_panel::TransferKind;
@@ -135,47 +137,42 @@ impl BrowserWindow {
     /// Delete and Shift+Delete inside an archive: asks, always, then
     /// removes the selected members.
     pub(super) async fn delete_archive_members(&self, inside: ArchiveLocation) {
-        let members: Vec<String> = self
+        let selected: Vec<(String, bool)> = self
             .folder_pane()
             .model()
-            .selected_uris()
+            .selected_items()
             .iter()
-            .filter_map(|uri| ArchiveLocation::from_uri(uri))
-            .filter(|item| item.archive_uri == inside.archive_uri && !item.member.is_empty())
-            .map(|item| item.member)
+            .filter_map(|item| {
+                let entry = item.entry();
+                let member = ArchiveLocation::from_uri(&entry.uri)?;
+                let is_inside = member.archive_uri == inside.archive_uri && !member.member.is_empty();
+                is_inside.then(|| (member.member, entry.kind == EntryKind::Directory))
+            })
             .collect();
-        if members.is_empty() || !self.confirms_archive_removal(&inside, members.len()).await {
+        let Some((_, first_is_folder)) = selected.first() else {
+            return;
+        };
+        let subject = DeleteSubject::of(selected.len(), *first_is_folder);
+        if !self.confirms_archive_delete(subject).await {
             return;
         }
+        let members = selected.into_iter().map(|(member, _)| member).collect();
         let edit = ArchiveEdit::DeleteMembers { members };
         if let Some(edited) = self.run_archive_edit(&inside, edit).await {
             self.show_archive_changes(&inside, &edited);
         }
     }
 
-    /// Asks whether to remove `count` items from the archive, as Windows
-    /// asks before deleting for good: Yes has focus, No and Escape keep
-    /// them.
-    async fn confirms_archive_removal(&self, inside: &ArchiveLocation, count: usize) -> bool {
-        let archive = self.imp().locations.borrow().base_name(&inside.archive_uri);
-        let count_text = count.to_string();
-        let body = ox_core::i18n::format_message(
-            &ox_core::i18n::ngettext(
-                "Remove {count} item from {archive}? This cannot be undone.",
-                "Remove {count} items from {archive}? This cannot be undone.",
-                u64::try_from(count).unwrap_or(u64::MAX),
-            ),
-            &[("count", &count_text), ("archive", &archive)],
-        );
-        let title = ox_core::i18n::ngettext(
-            "Delete Item",
-            "Delete Multiple Items",
-            u64::try_from(count).unwrap_or(2),
-        );
+    /// Asks before items inside an archive are deleted, which is for
+    /// good: the app's question before a permanent delete, with its
+    /// caption ([`permanent_delete_confirmation`]). Yes has focus, No and
+    /// Escape keep the items.
+    async fn confirms_archive_delete(&self, subject: DeleteSubject) -> bool {
+        let confirmation = permanent_delete_confirmation(subject);
         let dialog = Dialog::message_box_showing(
             self,
-            &title,
-            &body,
+            confirmation.title,
+            &confirmation.body,
             ox_core::windows_icons::IconRole::DeleteConfirmation,
         );
         let yes = dialog.add_button(&ox_core::i18n::gettext("Yes"), ButtonStyle::Accent);

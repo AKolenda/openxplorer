@@ -12256,6 +12256,10 @@ msgstr "位址中的百分比編碼文字必須是有效的 UTF-8。"
 msgid "Use {location} without a server name."
 msgstr "請使用不含伺服器名稱的 {location}。"
 
+#: crates/ox-core/src/network/error.rs
+msgid "Another program is copying files to or from this phone. Wait until it has finished, and then try again."
+msgstr "另一個程式正在將檔案複製到此手機或從此手機複製檔案。請等候完成，然後再試一次。"
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/network/error.rs
 msgid "Disconnected, but saved credentials could not be removed. {advice}"
@@ -12288,6 +12292,14 @@ msgstr "此伺服器已在進行登出。"
 #: crates/ox-core/src/network/error.rs
 msgid "Sign-out is in progress. Reconnect after it finishes."
 msgstr "正在登出。請在完成後重新連線。"
+
+#: crates/ox-core/src/network/error.rs
+msgid "The phone could not be opened. Unlock it, choose file transfer in its USB settings, close other programs that use it, and then try again."
+msgstr "無法開啟手機。請解除鎖定手機，在其 USB 設定中選擇檔案傳輸，關閉正在使用手機的其他程式，然後再試一次。"
+
+#: crates/ox-core/src/network/error.rs
+msgid "The phone was not found. Check that it is connected and unlocked, and that phone support for GVfs is installed (the package gvfs-mtp or gvfs-backends)."
+msgstr "找不到手機。請確認手機已連接並解除鎖定，且已安裝 GVfs 的手機支援 (gvfs-mtp 或 gvfs-backends 套件)。"
 
 #: crates/ox-core/src/network/error.rs
 msgid "The system cannot disconnect one of this server’s mounts. Close other applications using it and try again."
