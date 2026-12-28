@@ -793,3 +793,58 @@ fn skip_leaves_another_item_under_the_same_address_alone() {
 fn replace_leaves_the_newer_file_when_the_item_left_the_recycle_bin() {
     undo_meets_a_changed_recycle_bin_item("Replace the file in the destination", false);
 }
+
+/// Rewrites the `DeletionDate` line of the Recycle Bin description of the
+/// item `name` with `rewrite`, as another program writing it otherwise
+/// would.
+fn rewrite_deletion_date(name: &str, rewrite: impl Fn(&str) -> String) {
+    let path = gtk::glib::user_data_dir()
+        .join("Trash")
+        .join("info")
+        .join(format!("{name}.trashinfo"));
+    let text = fs::read_to_string(&path).expect("the description is readable");
+    let text: Vec<String> = text
+        .lines()
+        .map(|line| match line.strip_prefix("DeletionDate=") {
+            Some(date) => format!("DeletionDate={}", rewrite(date)),
+            None => line.to_owned(),
+        })
+        .collect();
+    fs::write(&path, text.join("\n") + "\n").expect("the description is written");
+}
+
+/// Restore puts back an item whose description the app cannot compare
+/// with what the Recycle Bin shows, as Restore does without the check: a
+/// `DeletionDate` with fractional seconds, which `GVfs` still reads, and one
+/// that is no date at all.
+///
+/// parity: OPS-041
+#[gtk::test]
+fn restore_puts_back_items_whose_description_cannot_be_compared() {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    let names = ["Fraction date.txt", "No date.txt"];
+    for name in names {
+        fixture.write(name);
+        trash(&fixture.path(name));
+    }
+    rewrite_deletion_date(names[0], |date| format!("{date}.250"));
+    rewrite_deletion_date(names[1], |_| "someday".to_owned());
+    let test = TestWindow::open(TRASH_URI);
+    wait_until("the trashed files to be listed", || {
+        let shown = test.names();
+        names.iter().all(|name| shown.contains(&(*name).to_owned()))
+    });
+    select_names(&test, &names);
+
+    test.activate("restore", None);
+    ends_without_a_report(&test);
+    for name in names {
+        assert_eq!(holds(&fixture.path(name)), TRASHED, "{name} is restored");
+    }
+    assert_eq!(
+        recycled_from_fixture(&fixture),
+        0,
+        "nothing is left in the Recycle Bin"
+    );
+}

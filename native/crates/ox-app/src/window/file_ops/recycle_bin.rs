@@ -79,19 +79,11 @@ impl BrowserWindow {
         };
         let outcome = match list_recycle_bin(&context.cancel).await {
             Ok(items) => {
-                let found = items
-                    .iter()
-                    .filter_map(|item| {
-                        Some(TrashedItem {
-                            uri: item.uri.clone(),
-                            original_path: item.original_path.clone()?,
-                            deleted_at: item.deleted_at?,
-                            mark: None,
-                        })
-                    })
-                    .collect();
                 let uris: Vec<String> = items.into_iter().map(|item| item.uri).collect();
-                self.restore_asking(&uris, None, found, &context).await
+                match found_in_recycle_bin(&uris, &context.cancel).await {
+                    Ok(found) => self.restore_asking(&uris, None, found, &context).await,
+                    Err(error) => Err(error),
+                }
             }
             Err(error) => Err(error),
         };

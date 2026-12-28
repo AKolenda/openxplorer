@@ -588,7 +588,10 @@ fn still_found(found: &[TrashedItem], uri: &str, cancel: &Cancellation) -> Resul
 /// The Recycle Bin items `uris` as they are now, for a restore that checks
 /// each is still the same item right before it is restored
 /// ([`RestoreSoFar::expecting`]). One the Recycle Bin does not say where
-/// and when it was deleted from is left out, and restored as before.
+/// and when it was deleted from, or whose description cannot be compared
+/// with that even now (missing, damaged or written in another form), is
+/// left out, and restored as before: the check only ever stops an item
+/// that changed while the restore ran.
 ///
 /// # Errors
 ///
@@ -614,12 +617,15 @@ pub async fn found_in_recycle_bin(
             let entry = entry_from_info(&item, &info);
             let deleted_at = entry.trash_deletion_date.and_then(|at| u64::try_from(at).ok());
             if let (Some(original_path), Some(deleted_at)) = (entry.trash_orig_path, deleted_at) {
-                found.push(TrashedItem {
+                let item = TrashedItem {
                     uri,
                     original_path,
                     deleted_at,
                     mark: None,
-                });
+                };
+                if item.is_there(None, &cancel) {
+                    found.push(item);
+                }
             }
         }
         Ok(found)
