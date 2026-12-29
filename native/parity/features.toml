@@ -5408,7 +5408,7 @@ native_note = "native/crates/ox-app/src/typeahead.rs (prefix_resets_at_the_timeo
 id = "SEL-024"
 area = "SEL"
 title = "Type-ahead: repeating one letter cycles through its matches"
-behaviour = "Pressing the same single letter again within 1 s (case-insensitive: 's' then 'S') moves to the next item whose name starts with that letter instead of searching for 'ss', wrapping from the last match back to the first."
+behaviour = "Pressing the same single letter again within 1 s (case-insensitive: 's' then 'S') moves to the next item whose name starts with that letter instead of searching for 'ss', wrapping from the last match back to the first. A different character typed after the repeats counts them: 'a', 'a', 'r' selects 'Aaron'; only when no name starts with the repeated letters does it refine the single letter."
 origin = ["openxplorer"]
 priority = "must"
 openxplorer = "has"
@@ -5432,7 +5432,7 @@ python_tests = [
 ]
 bridge = []
 native = "done"
-native_note = "native/crates/ox-app/src/typeahead.rs (repeated_single_letters_cycle_and_wrap, repeated_letters_are_case_insensitive)."
+native_note = "native/crates/ox-app/src/typeahead.rs (repeated_single_letters_cycle_and_wrap, repeated_letters_are_case_insensitive, a_name_that_starts_with_a_doubled_letter_is_found, a_letter_after_repeats_refines_the_single_letter_when_no_name_doubles_it)."
 
 [[feature]]
 id = "SEL-025"
