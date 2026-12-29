@@ -25,7 +25,7 @@
 //!   deleted: the backend treats the insides of a trashed folder as part of
 //!   that item.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
@@ -1116,13 +1116,24 @@ fn listing_holding(
     files: &TrashedFiles,
     cancel: &Cancellation,
 ) -> Result<Vec<RecycledItem>, OpsError> {
+    let wanted: HashSet<&Path> = original_paths.iter().map(PathBuf::as_path).collect();
     let list = || -> Result<Vec<RecycledItem>, OpsError> {
         let mut items = list_with_places(cancel)?;
         items.retain(|(item, place)| {
-            let number = item.original_path.as_deref().and_then(|path| files.number(path));
-            !number
-                .zip(place.as_deref())
-                .is_some_and(|(number, place)| is_another_file(place, number))
+            let path = item.original_path.as_deref().filter(|path| wanted.contains(path));
+            let Some((path, place)) = path.zip(place.as_deref()) else {
+                return true;
+            };
+            let is_another = files
+                .number(path)
+                .is_some_and(|number| is_another_file(place, number));
+            // The backend lists an item for a moment after it is gone, also
+            // while its name holds another one already.
+            let is_gone = stored_target(place).is_some_and(|stored| {
+                let is_of_then = |at| stored.was_deleted_at(at);
+                !stored.is_from(path) || !item.deleted_at.is_none_or(is_of_then)
+            });
+            !is_another && !is_gone
         });
         Ok(items.into_iter().map(|(item, _)| item).collect())
     };
@@ -1249,7 +1260,9 @@ mod tests {
         LISTED_HERE.set(0);
         let undone = restore_trashed_since(&paths, 0, &files, &context).unwrap();
         assert_eq!((undone.done.len(), undone.errors), (70, Vec::new()));
-        assert_eq!(LISTED_HERE.get(), 0);
+        // An overlay, as in a container, does not tell files apart.
+        let is_told_apart = paths.iter().all(|path| files.number(path).is_some());
+        assert_eq!(LISTED_HERE.get() == 0, is_told_apart);
         for path in &paths {
             assert_eq!(std::fs::read(path).unwrap(), path.as_os_str().as_encoded_bytes());
         }
