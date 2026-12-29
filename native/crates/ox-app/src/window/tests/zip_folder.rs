@@ -98,6 +98,52 @@ fn a_zip_opens_in_the_tab_like_a_folder() {
     assert!(!extract_button(&test).is_visible(), "no ZIP selected or open");
 }
 
+/// With "Double-clicking a ZIP" set to "In split view", a ZIP opens like
+/// a folder in the other pane, which splits the tab, and the folder it is
+/// in stays beside it; a second ZIP opens in the same other pane. Without
+/// split view offered, it opens in the tab.
+///
+/// parity: ARC-026, VIEW-059
+#[gtk::test]
+fn a_zip_opens_beside_in_split_view_when_chosen() {
+    let fixture = fixture_with_zip();
+    let test = TestWindow::open(&fixture.uri());
+    let choose = PreferencesUpdate {
+        zip_opening: Some(ZipOpening::Split),
+        ..PreferencesUpdate::default()
+    };
+    test.context
+        .update_preferences(choose, |result| result.expect("saved"));
+    wait_until("the preference", || {
+        test.context.settings_data().preferences.zip_opening == ZipOpening::Split
+    });
+    let root = ArchiveLocation::root(&fixture.uri_of("Bundle.zip"));
+    test.select_named("Bundle.zip");
+    test.activate("open", None);
+    wait_until("the ZIP beside", || test.window.current_uri() == Some(root.uri()));
+    test.wait_for_listing("the ZIP's listing");
+
+    assert!(test.shown_dialog().is_none(), "no pop-up window");
+    assert_eq!(test.names(), ["Docs", "readme.txt"]);
+    assert_eq!(
+        test.window.beside_uri(),
+        Some(fixture.uri()),
+        "its folder stays beside"
+    );
+    assert_eq!(test.window.tab_count(), 1);
+
+    // From the folder's pane again, the ZIP opens in the same other pane.
+    test.window.activate_pane(test.window.active_side().other());
+    test.wait_for_listing("the folder");
+    test.select_named("Bundle.zip");
+    test.activate("open", None);
+    wait_until("the ZIP beside again", || {
+        test.window.current_uri() == Some(root.uri())
+    });
+    assert_eq!(test.window.beside_uri(), Some(fixture.uri()));
+    assert_eq!(test.window.tab_count(), 1, "no third pane or new tab");
+}
+
 /// Delete and Shift+Delete on items inside a ZIP that can be changed ask
 /// the app's question before a permanent delete, with its caption, for a
 /// file, a folder and several items; No keeps them and Yes deletes them

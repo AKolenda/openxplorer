@@ -27,8 +27,10 @@ const ZIP_OPENING: RowText = RowText {
     title: "Double-clicking a ZIP",
     description: "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with \
                   the address bar, Back and Up, copy or drag files out, and Extract all from the \
-                  bar. In a pop-up window shows it over the tab.",
-    keywords: "open zip files zip open folder window pop-up compressed explorer browse double click",
+                  bar. In a pop-up window shows it over the tab. In split view opens it like a \
+                  folder in the other pane, splitting the tab if it isn't, so you can drag files \
+                  across to the folder it is in.",
+    keywords: "open zip files zip open folder window pop-up compressed explorer browse double click split",
 };
 
 const ASK_ARCHIVE_PASSWORD: RowText = RowText {
@@ -50,7 +52,7 @@ const COMPRESS_TO_OPENS_DIALOG: RowText = RowText {
 };
 
 /// How a ZIP opens (ARC-026).
-const ZIP_OPENINGS: [Choice<ZipOpening>; 2] = [
+const ZIP_OPENINGS: [Choice<ZipOpening>; 3] = [
     Choice {
         value: ZipOpening::Folder,
         label: crate::i18n::message_id("Like a folder (default)"),
@@ -58,6 +60,10 @@ const ZIP_OPENINGS: [Choice<ZipOpening>; 2] = [
     Choice {
         value: ZipOpening::Window,
         label: crate::i18n::message_id("In a pop-up window"),
+    },
+    Choice {
+        value: ZipOpening::Split,
+        label: crate::i18n::message_id("In split view"),
     },
 ];
 

@@ -41,6 +41,9 @@ const ACTIVE_PANE: &str = "active-pane";
 /// The class of the other pane's column.
 const INACTIVE_PANE: &str = "inactive-pane";
 
+/// The close button's tooltip and accessible name.
+const CLOSE_PANE: &str = crate::i18n::message_id("Close this pane");
+
 /// What the pane beside the active one needs to be put on screen.
 struct BesideView {
     id: TabId,
@@ -85,6 +88,23 @@ impl BrowserWindow {
         }
     }
 
+    /// The bar above the folder pane on `side`: its caption and its close
+    /// button, shown while the tab is split.
+    fn pane_header(&self, side: PaneSide) -> &gtk::Box {
+        match side {
+            PaneSide::Start => &self.imp().start_pane_header,
+            PaneSide::End => &self.imp().end_pane_header,
+        }
+    }
+
+    /// The button that closes the pane on `side` of a split tab.
+    pub(super) fn pane_close_button(&self, side: PaneSide) -> &gtk::Button {
+        match side {
+            PaneSide::Start => &self.imp().start_pane_close,
+            PaneSide::End => &self.imp().end_pane_close,
+        }
+    }
+
     /// The side whose folder pane holds `widget`, if one does.
     pub(super) fn side_holding(&self, widget: &gtk::Widget) -> Option<PaneSide> {
         [PaneSide::Start, PaneSide::End]
@@ -110,7 +130,44 @@ impl BrowserWindow {
         })]);
         for side in [PaneSide::Start, PaneSide::End] {
             self.follow_pane_activation(side);
+            let close = self.pane_close_button(side);
+            close.set_tooltip_text(Some(ox_core::i18n::gettext_static(CLOSE_PANE)));
+            close.update_property(&[gtk::accessible::Property::Label(ox_core::i18n::gettext_static(
+                CLOSE_PANE,
+            ))]);
+            close.connect_clicked(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |_| window.close_pane(side)
+            ));
         }
+    }
+
+    /// The close button of a split tab's pane: closes the pane on `side`,
+    /// whichever is active; the other stays, on its own.
+    pub(super) fn close_pane(&self, side: PaneSide) {
+        let is_split = self.imp().session.borrow().active().is_some_and(Tab::is_split);
+        if !is_split || self.refuse_while_tabs_move() || !self.activate_pane(side) {
+            return;
+        }
+        self.close_active_pane();
+    }
+
+    /// Opens `uri` in the other pane of the tab, splitting it when it
+    /// isn't, and makes that pane active: the folder this one shows stays
+    /// beside it, to drag items across ("Double-clicking a ZIP" › "In split
+    /// view").
+    pub(super) fn open_in_other_pane(&self, uri: &str) {
+        let is_split = self.imp().session.borrow().active().is_some_and(Tab::is_split);
+        if !is_split {
+            if let Err(error) = self.split_tab(Some(uri)) {
+                self.show_message(&error.to_string());
+            }
+            return;
+        }
+        // While tabs move the panes stay as they are; it opens here.
+        self.activate_pane(self.active_side().other());
+        self.navigate_or_report(uri);
     }
 
     /// Makes the pane on `side` active when a press lands in it or keyboard
@@ -430,7 +487,7 @@ impl BrowserWindow {
                     INACTIVE_PANE
                 });
             }
-            self.pane_caption(side).set_visible(is_split);
+            self.pane_header(side).set_visible(is_split);
         }
         self.show_split_state();
     }

@@ -806,6 +806,15 @@ popover.name-balloon .name-balloon-characters { margin-left: 16px; }
 }
 .active-pane > .pane-caption { color: @ox_text; border-bottom-color: @ox_accent; }
 .inactive-pane > .pane-caption { border-bottom-color: @ox_border; }
+/* Each pane's caption ends with a small close button for that pane. */
+.pane-caption > button.pane-close {
+  min-width: 20px;
+  min-height: 20px;
+  padding: 0;
+  margin: -3px -8px -1px 6px;
+  color: @ox_muted;
+}
+.pane-caption > button.pane-close:hover { color: @ox_text; }
 .inactive-pane > stack > .folder-pane-host { opacity: 0.75; }
 .inactive-pane:hover > stack > .folder-pane-host { opacity: 0.9; }
 /* The divider between the panes: a 1px border line that turns into the

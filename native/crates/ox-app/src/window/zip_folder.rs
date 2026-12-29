@@ -64,10 +64,18 @@ impl BrowserWindow {
         self.browses_zips_as_folders() && is_zip(entry)
     }
 
-    /// Whether a browsed ZIP shows in the tab: "Open ZIP files" is "Like a
-    /// folder".
+    /// Whether a browsed ZIP shows like a folder: "Double-clicking a ZIP"
+    /// is "Like a folder" or "In split view".
     fn browses_zips_as_folders(&self) -> bool {
-        self.context().settings_data().preferences.zip_opening == ZipOpening::Folder
+        self.context().settings_data().preferences.zip_opening != ZipOpening::Window
+    }
+
+    /// Whether a ZIP opened from the file list shows in the other pane of
+    /// split view: "Double-clicking a ZIP" is "In split view", and split
+    /// view is offered.
+    pub(super) fn opens_zips_beside(&self) -> bool {
+        self.context().settings_data().preferences.zip_opening == ZipOpening::Split
+            && self.offers_split_view()
     }
 
     /// The location of the root of the ZIP `entry`, to navigate to.
