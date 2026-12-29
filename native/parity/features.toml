@@ -13900,7 +13900,7 @@ python_tests = [
 ]
 bridge = ["archiveExtract", "archiveInspect"]
 native = "done"
-native_note = "Core: native/crates/ox-core/tests/archive_extract_checks.rs and extract/plan.rs; the native Extract dialog and Extract here use the same extractor (native/crates/ox-app/src/window/tests/archives.rs). Earlier evidence: native/crates/ox-core/tests/archive_extract_checks.rs (duplicate_names_are_refused, names_differing_only_in_case_or_unicode_form_are_refused, a_path_used_as_file_and_folder_is_refused_in_either_order); native/crates/ox-core/src/archive/extract/plan.rs (a_member_repeated_in_another_case_is_a_duplicate_not_an_ambiguous_folder)."
+native_note = "Core: native/crates/ox-core/tests/archive_extract_checks.rs and extract/plan.rs; the native Extract dialog and Extract here use the same extractor (native/crates/ox-app/src/window/tests/archives.rs). Earlier evidence: native/crates/ox-core/tests/archive_extract_checks.rs (duplicate_names_are_refused, names_differing_only_in_case_or_unicode_form_need_a_folder_that_keeps_both, a_path_used_as_file_and_folder_is_refused_in_either_order); native/crates/ox-core/src/archive/extract/plan.rs (a_member_repeated_in_another_case_is_a_duplicate_not_an_ambiguous_folder). Changed on purpose from the Python app: names that differ only in case or Unicode form are extracted where the destination keeps both, which the extractor tries out in its private folder first (extract/staging.rs keeps_every_spelling); anywhere else, on a share and in a copy taken out of an archive they still stop it."
 
 [[feature]]
 id = "ARC-016"

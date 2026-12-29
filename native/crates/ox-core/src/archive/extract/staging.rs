@@ -24,6 +24,7 @@
 
 use std::ffi::OsStr;
 
+use super::output::ExtractionOutput;
 use crate::archive::ArchiveError;
 use crate::random::{random_hex, NAME_BYTES};
 use crate::transfer::{
@@ -33,6 +34,10 @@ use crate::transfer::{
 
 /// The mode `mkdir(2)` asks for a new folder, before the umask.
 const NEW_FOLDER_MODE: u32 = 0o777;
+
+/// Names a drive that ignores case, or the way an accent is composed,
+/// takes for one another: the first two, and the last two.
+const SPELLING_PROBES: [&str; 4] = ["spelling", "SPELLING", "\u{e9}", "e\u{301}"];
 
 /// Staging folders are `.openxplorer-extract-<32 hex digits>.part`.
 const STAGING_PREFIX: &str = ".openxplorer-extract-";
@@ -89,6 +94,29 @@ impl ExtractionStaging {
             name,
             created: None,
         })
+    }
+
+    /// ARC-015: whether this folder keeps names that differ only in case, or
+    /// only in Unicode normalisation, as different files. The drive's kind
+    /// does not say: a folder on ext4 can be set to ignore case, which the
+    /// folders made in it inherit, and a mounted share does as its server
+    /// does. So two empty files of each kind are created, each only if
+    /// nothing has its name, and removed again. Any failure counts as no.
+    pub(super) fn keeps_every_spelling(&self, output: &dyn ExtractionOutput, cancel: &Cancellation) -> bool {
+        let mut created = Vec::new();
+        let keeps_all = SPELLING_PROBES.iter().all(|name| {
+            let probe = self.folder.child(OsStr::new(name));
+            let is_new = output
+                .create(probe.as_ref(), cancel)
+                .is_ok_and(|file| file.close(None).is_ok());
+            if is_new {
+                created.push(probe);
+            }
+            is_new
+        });
+        created
+            .iter()
+            .fold(keeps_all, |keeps_all, probe| probe.delete().is_ok() && keeps_all)
     }
 
     /// The staging folder.

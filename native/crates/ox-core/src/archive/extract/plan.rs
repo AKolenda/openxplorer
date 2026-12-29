@@ -8,9 +8,9 @@
 //! - ARC-014: a member path is relative and every segment is a name that
 //!   local disks, SMB shares and Windows can all store.
 //! - ARC-015: no two members share a path, and no path is used as both a
-//!   file and a folder or spelled differently in case or Unicode
-//!   normalisation, so a case-insensitive share ends up with exactly the
-//!   archive's contents.
+//!   file and a folder. Paths spelled differently only in case or Unicode
+//!   normalisation ([`check_spelling`]) are refused where the destination
+//!   cannot keep both, so it ends up with exactly the archive's contents.
 //! - ARC-016: special files, encrypted members, exotic compression and
 //!   folders carrying data are refused, and so are links, except a TAR's
 //!   symbolic link whose target is relative and stays inside the
@@ -176,7 +176,8 @@ pub(super) fn plan_selected(
     if members.len() > limits.max_entries {
         return Err(ArchiveError::TooManyEntries);
     }
-    let mut paths = ArchivePaths::default();
+    // The copies may go on to a share or a drive not known here.
+    let mut paths = ArchivePaths::ignoring_case();
     let mut planned = Vec::new();
     let mut summary = ExtractionSummary::default();
     let items = item_paths(selected);
@@ -403,13 +404,32 @@ fn check_size(member: &ZipMember, limits: &ExtractionLimits) -> Result<(), Archi
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct PathId(usize);
 
+/// ARC-015: refuses paths that a destination ignoring case or Unicode
+/// normalisation would take for one another, as many shares and Windows
+/// drives do. Runs once `plan`'s own paths are freed, so that checking an
+/// archive takes no more memory (ARC-017).
+///
+/// # Errors
+///
+/// [`ArchiveError::DuplicateNames`] for two members with one path that way,
+/// [`ArchiveError::AmbiguousPaths`] for two spellings of a folder, or
+/// [`ArchiveError::Cancelled`].
+pub(super) fn check_spelling(plan: &ExtractionPlan, cancel: &Cancellation) -> Result<(), ArchiveError> {
+    let mut paths = ArchivePaths::ignoring_case();
+    for member in &plan.members {
+        cancel.check()?;
+        paths.add(&member.segments, member.kind)?;
+    }
+    Ok(())
+}
+
 /// How a path is found: the folder it is in, and its last segment keyed
-/// the way a case-insensitive share compares names.
+/// the way the destination compares names.
 #[derive(Debug, PartialEq, Eq, Hash)]
 struct PathKey {
     /// The folder the path is in; `None` at the top of the archive.
     folder: Option<PathId>,
-    /// The [`share_key`] of the path's last segment.
+    /// The path's last segment, or its [`share_key`].
     segment_key: String,
 }
 
@@ -421,8 +441,8 @@ struct KnownPath {
     segment: String,
 }
 
-/// ARC-015: every path an extraction would create, keyed the way a
-/// case-insensitive share compares names.
+/// ARC-015: every path an extraction would create, keyed by its exact
+/// spelling or the way a case-insensitive share compares names.
 ///
 /// ARC-017: a path is stored once, as its last segment and a link to its
 /// folder, so the memory this takes grows with the length of the member
@@ -433,6 +453,8 @@ struct KnownPath {
 /// be checked.
 #[derive(Debug, Default)]
 struct ArchivePaths {
+    /// Whether paths are compared by their [`share_key`]s.
+    ignores_case: bool,
     /// The member paths themselves: their segments' share keys, joined by
     /// `/`, which no segment contains.
     members: HashSet<String>,
@@ -443,6 +465,14 @@ struct ArchivePaths {
 }
 
 impl ArchivePaths {
+    /// Paths compared the way a case-insensitive share compares them.
+    fn ignoring_case() -> Self {
+        Self {
+            ignores_case: true,
+            ..Self::default()
+        }
+    }
+
     /// Adds the member of `kind` with path `segments`.
     ///
     /// # Errors
@@ -451,7 +481,14 @@ impl ArchivePaths {
     /// taken, and [`ArchiveError::AmbiguousPaths`] for a path that another
     /// member uses as the other kind or spells differently.
     fn add(&mut self, segments: &[String], kind: PathKind) -> Result<(), ArchiveError> {
-        let keys: Vec<String> = segments.iter().map(|segment| share_key(segment)).collect();
+        let key = |segment: &String| {
+            if self.ignores_case {
+                share_key(segment)
+            } else {
+                segment.clone()
+            }
+        };
+        let keys: Vec<String> = segments.iter().map(key).collect();
         // The whole path is compared first, as Python does: a member
         // repeated in another case is a duplicate, not an ambiguous path.
         if !self.members.insert(keys.join("/")) {
@@ -577,7 +614,7 @@ mod tests {
     /// parity: ARC-015
     #[test]
     fn a_member_repeated_in_another_case_is_a_duplicate_not_an_ambiguous_folder() {
-        let mut paths = ArchivePaths::default();
+        let mut paths = ArchivePaths::ignoring_case();
         paths
             .add(&owned(&["Docs", "a.txt"]), PathKind::File)
             .expect("a new file");

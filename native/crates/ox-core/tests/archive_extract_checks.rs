@@ -9,9 +9,12 @@
 
 mod archive_support;
 
-use ox_core::archive::{ArchiveError, ExtractionLimits};
+use std::sync::Arc;
 
-use archive_support::{file_type, Compression, ExtractionFixture, TestMember, ENCRYPTED_FLAG};
+use ox_core::archive::{ArchiveError, ExtractionLimits, ExtractionOutput, GioExtractionOutput, OutputFile};
+use ox_core::transfer::{Cancellation, Node, TransferError};
+
+use archive_support::{file_type, gio_factory, Compression, ExtractionFixture, TestMember, ENCRYPTED_FLAG};
 
 /// Member paths that all meet the same refusal.
 struct UnsafePaths {
@@ -140,7 +143,7 @@ struct AliasCase {
 ///
 /// parity: ARC-015
 #[test]
-fn names_differing_only_in_case_or_unicode_form_are_refused() {
+fn names_differing_only_in_case_or_unicode_form_need_a_folder_that_keeps_both() {
     let cases = [
         AliasCase {
             first: "Note.txt",
@@ -165,13 +168,52 @@ fn names_differing_only_in_case_or_unicode_form_are_refused() {
             TestMember::file(case.second, b"b"),
         ]);
 
+        // A folder that ignores case, as one on ext4 can: nothing is
+        // written, and nothing of the test for it stays.
+        let mut extractor = fixture.extractor_with(gio_factory(), Arc::new(IgnoringCase));
+        let refused = fixture.extract_with(&mut extractor, "Unpacked");
         assert_eq!(
-            refusal(&fixture),
+            refused.unwrap_err(),
             case.expected,
             "{} and {}",
             case.first,
             case.second
         );
+        fixture.assert_no_output();
+
+        // An ordinary folder on Linux keeps both.
+        fixture.extract("Unpacked").expect("extracts");
+        let unpacked = fixture.destination.join("Unpacked");
+        assert_eq!(std::fs::read(unpacked.join(case.first)).expect("the first"), b"a");
+        assert_eq!(
+            std::fs::read(unpacked.join(case.second)).expect("the second"),
+            b"b"
+        );
+        assert_eq!(std::fs::read_dir(&unpacked).expect("lists").count(), 2);
+        std::fs::remove_dir_all(unpacked).expect("cleaned up");
+    }
+}
+
+/// Creates files as a folder that ignores case and Unicode composition
+/// does: a name taken in another spelling is taken.
+struct IgnoringCase;
+
+impl ExtractionOutput for IgnoringCase {
+    fn create(&self, file: &dyn Node, cancel: &Cancellation) -> Result<Box<dyn OutputFile>, TransferError> {
+        let key = |name: &str| {
+            let composed = glib::normalize(name, glib::NormalizeMode::DefaultCompose);
+            glib::casefold(composed)
+        };
+        let path = file.path().expect("a local file");
+        let name = key(&path.file_name().expect("a name").to_string_lossy());
+        let siblings = std::fs::read_dir(path.parent().expect("a folder")).expect("lists");
+        if siblings
+            .flatten()
+            .any(|other| key(&other.file_name().to_string_lossy()) == name)
+        {
+            return Err(TransferError::Exists("taken".to_owned()));
+        }
+        GioExtractionOutput.create(file, cancel)
     }
 }
 
