@@ -502,3 +502,62 @@ fn mouse_back_over_a_folder_row_keeps_hover_working() {
         "a Back press that started while a dialog was open does not navigate on release"
     );
 }
+
+/// Right after Back or Up the folder's rows are there, but the item and
+/// the place it was left at come back only when the listing ends. A key
+/// pressed in between, which GTK starts from the first file, is let go, so
+/// what comes back is the item left, and Delete can take no other.
+///
+/// parity: NAV-008, NAV-011
+#[gtk::test]
+fn a_key_before_the_folder_is_back_does_not_select_its_first_file() {
+    let fixture = Fixture::with_files(3000);
+    let last = 2999;
+    std::fs::create_dir(fixture.path("zz last")).expect("a folder");
+    let selected = |test: &TestWindow| test.window.folder_model().selected_positions();
+    for (view, key) in [
+        ("details", gdk::Key::Down),
+        ("details", gdk::Key::Home),
+        ("extra-large", gdk::Key::Down),
+        ("small", gdk::Key::space),
+    ] {
+        for goes_up in [false, true] {
+            let test = TestWindow::open(&fixture.uri());
+            test.activate("view", Some(view));
+            // Its one folder comes first in the list, the files after it.
+            let left = if goes_up { 0 } else { last };
+            let pane = test.window.folder_pane();
+            wait_until("all rows", || test.window.folder_model().n_items() == 3001);
+            pane.select_and_reveal(left);
+            pane.focus_view();
+            let folder = fixture.uri_of("zz last");
+            test.window.navigate(&folder).expect("the folder inside");
+            test.wait_for_listing("the folder inside");
+            if goes_up {
+                test.window.go_up();
+            } else {
+                test.window.go_history(Direction::Backward);
+            }
+            // One event at a time: the listing ends soon after its rows come.
+            while test.window.folder_model().n_items() == 0 {
+                glib::MainContext::default().iteration(true);
+            }
+            let is_returning = test
+                .window
+                .imp()
+                .session
+                .borrow()
+                .active()
+                .is_some_and(crate::window::session::Tab::returns_to_a_place);
+            assert!(is_returning, "{view}: still listing");
+            for _ in 0..3 {
+                super::selection::press_key(&test, key, gdk::ModifierType::empty());
+            }
+            assert_eq!(selected(&test), Vec::<u32>::new(), "{view} {key:?}: let go");
+            test.wait_for_listing("the folder again");
+            assert_eq!(selected(&test), [left], "{view} {key:?}: the item left");
+            super::selection::press_key(&test, gdk::Key::Home, gdk::ModifierType::empty());
+            assert_eq!(selected(&test), [0], "{view}: keys work again");
+        }
+    }
+}

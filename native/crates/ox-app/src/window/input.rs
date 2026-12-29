@@ -20,7 +20,7 @@ use super::activation::{activation_for, Activation};
 use super::file_drop::DropZone;
 use super::folder_pane::{FolderPane, PanePage};
 use super::gestures;
-use super::session::Direction;
+use super::session::{Direction, Tab};
 use super::split_view::is_plain_tab;
 use super::type_to_select::monotonic_now;
 use super::window_action::WindowAction;
@@ -402,6 +402,48 @@ impl BrowserWindow {
         self.attach_file_drop_zone(view, DropZone::FolderView);
     }
 
+    /// Whether a `key` that starts from the current item comes too early:
+    /// Back, Forward or Up returned to a folder whose rows are listed, but
+    /// the item and the place it was left at come back only when the
+    /// listing ends. Until then GTK would start from the first file, which
+    /// is out of sight a moment later, so Delete could take the wrong one.
+    /// What the user selected with the pointer meanwhile is theirs.
+    fn comes_before_the_returned_item(&self, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
+        let starts_from_an_item = matches!(
+            key,
+            gdk::Key::Up
+                | gdk::Key::KP_Up
+                | gdk::Key::Down
+                | gdk::Key::KP_Down
+                | gdk::Key::Left
+                | gdk::Key::KP_Left
+                | gdk::Key::Right
+                | gdk::Key::KP_Right
+                | gdk::Key::Home
+                | gdk::Key::KP_Home
+                | gdk::Key::End
+                | gdk::Key::KP_End
+                | gdk::Key::Page_Up
+                | gdk::Key::KP_Page_Up
+                | gdk::Key::Page_Down
+                | gdk::Key::KP_Page_Down
+                | gdk::Key::space
+                | gdk::Key::KP_Space
+                | gdk::Key::Return
+                | gdk::Key::KP_Enter
+                | gdk::Key::ISO_Enter
+        );
+        starts_from_an_item
+            && !modifiers.intersects(gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK)
+            && self
+                .imp()
+                .session
+                .borrow()
+                .active()
+                .is_some_and(Tab::returns_to_a_place)
+            && self.folder_pane().model().first_selected().is_none()
+    }
+
     /// A plain Up or Down, the first key after a folder opened from
     /// outside or typed into the address bar rang its first item without
     /// selecting it: the Details list moves on from that item and selects
@@ -578,6 +620,9 @@ impl BrowserWindow {
             return glib::Propagation::Proceed;
         }
         self.imp().view_modifiers.set(Some(modifiers));
+        if self.comes_before_the_returned_item(key, modifiers) {
+            return glib::Propagation::Stop;
+        }
         if let Some(handled) = self.step_from_ringed_item(key, modifiers) {
             return handled;
         }

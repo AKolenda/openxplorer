@@ -252,6 +252,15 @@ impl Tab {
         self.opening.is_some() || self.listing_state.is_listing()
     }
 
+    /// Whether the end of the running listing selects an item or scrolls
+    /// the list to where it was: Back, Forward and Up return to a folder.
+    /// Until then its rows are there, at the top and with none selected.
+    pub(super) fn returns_to_a_place(&self) -> bool {
+        self.listing_state.is_listing()
+            && !self.reloading
+            && (!self.selected.is_empty() || self.scroll_after_listing.is_some_and(|scroll| scroll > 0.0))
+    }
+
     /// Whether the tab's location has taken longer than the delay to
     /// open and list (see [`BusyClock`]).
     pub(super) fn is_slow(&self) -> bool {
