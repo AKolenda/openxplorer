@@ -9569,6 +9569,10 @@ msgstr ""
 msgid "Save as _type:"
 msgstr ""
 
+#: crates/ox-app/src/window/picker.rs crates/ox-core/src/system_error.rs
+msgid "The filename or extension is too long."
+msgstr ""
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/picker.rs
 msgid "The folder “{folder}” does not exist."
@@ -14102,10 +14106,6 @@ msgstr ""
 
 #: crates/ox-core/src/system_error.rs
 msgid "The file size exceeds the limit allowed and cannot be saved."
-msgstr ""
-
-#: crates/ox-core/src/system_error.rs
-msgid "The filename or extension is too long."
 msgstr ""
 
 #: crates/ox-core/src/system_error.rs

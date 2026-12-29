@@ -417,6 +417,7 @@ fn write_refusal(test: WriteTest, folder: &Path, name: &str) -> Result<(), Strin
             "There is not enough space in “{folder}” to save the file.",
             &[("folder", &folder_text)],
         )),
+        WriteTest::NameTooLong => Err(ox_core::i18n::gettext("The filename or extension is too long.")),
         WriteTest::Unavailable => Err(ox_core::i18n::format_message(
             "“{folder}” is not available. If it is on a network, make sure the share is still connected.",
             &[("folder", &folder_text)],
@@ -4751,6 +4752,31 @@ mod tests {
             portal.test.context.recorded_launches().is_empty(),
             "nothing opened"
         );
+    }
+
+    /// A name longer than the folder takes is what the dialog names, not a
+    /// folder that is there and answers.
+    ///
+    /// parity: INT-032
+    #[gtk::test]
+    fn saving_under_a_name_that_is_too_long_says_so() {
+        let fixture = Fixture::empty();
+        let portal = Portal::new();
+        let answer = dialog_on(&portal, &fixture, "SaveFile", Vec::new());
+        let window = &portal.test.window;
+        let name = name_box(window);
+
+        name.set_text(&"n".repeat(300));
+        enter(&name);
+        wait_until("a message", || !window.shown_message().is_empty());
+        assert_eq!(window.shown_message(), "The filename or extension is too long.");
+        assert!(answer.borrow().is_none(), "nothing is answered");
+
+        name.set_text("short.txt");
+        enter(&name);
+        let (response, uris) = Portal::finish(&answer);
+        assert_eq!(response, RESPONSE_SUCCESS);
+        assert_eq!(uris, [fixture.uri_of("short.txt")]);
     }
 
     /// The Open dialog's File name box: a selected file fills it in, a

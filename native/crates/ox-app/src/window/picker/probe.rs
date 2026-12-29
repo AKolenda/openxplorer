@@ -104,6 +104,8 @@ pub(super) enum WriteTest {
     ReadOnlyFile,
     /// The drive or share is full.
     NoSpace,
+    /// The folder takes no name that long.
+    NameTooLong,
     /// The folder cannot be reached through its local path: a `GVfs`
     /// FUSE export that went away, or a share that disconnected.
     Unavailable,
@@ -142,6 +144,11 @@ pub(super) async fn test_write(folder: &Path, name: &std::ffi::OsStr, replacing:
             WriteTest::Writable => match std::fs::symlink_metadata(&target) {
                 Ok(_) => WriteTest::Appeared,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => WriteTest::Writable,
+                Err(error)
+                    if rustix::io::Errno::from_io_error(&error) == Some(rustix::io::Errno::NAMETOOLONG) =>
+                {
+                    WriteTest::NameTooLong
+                }
                 Err(_) => WriteTest::Unavailable,
             },
             test => test,
@@ -663,10 +670,10 @@ mod tests {
         assert!(answers_writable(&silent));
         silent.set_attribute_boolean(gio::FILE_ATTRIBUTE_ACCESS_CAN_WRITE, false);
         assert!(!answers_writable(&silent));
-        // A new file the system cannot answer about: here, a name too long.
+        // A name too long is not a folder that went away.
         assert_eq!(
             run(test_write(folder.path(), "n".repeat(300).as_ref(), false)),
-            WriteTest::Unavailable
+            WriteTest::NameTooLong
         );
     }
 
