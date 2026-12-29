@@ -184,8 +184,10 @@ impl Sidebar {
             // highlights where a drop goes.
             self.show_drop_spot(None);
         }
-        // A row taken out still says it has the keyboard, but no index.
-        if let Some(entry) = focused_entry.filter(|_| focused.is_some_and(|row| row.index() < 0)) {
+        // A row taken out still says it has the keyboard. It may not be
+        // asked for its index: GTK 4.14 reads that from freed memory.
+        let is_taken_out = focused.is_some_and(|row| row.parent().is_none());
+        if let Some(entry) = focused_entry.filter(|_| is_taken_out) {
             let index = same_place(&imp.entries.borrow(), &entry);
             let row = index
                 .and_then(|index| i32::try_from(index).ok())

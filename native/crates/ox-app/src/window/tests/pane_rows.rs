@@ -94,8 +94,10 @@ fn described(sidebar: &Sidebar) -> Vec<String> {
 }
 
 /// Checks that the pane shows what one made anew shows, once both know how
-/// full the drives are.
-fn check_against_a_new_pane(test: &TestWindow, after: &str) {
+/// full the drives are. GTK moves the keyboard to another row when its own
+/// went, and with `highlight_moved` the highlight with it, as an arrow key
+/// does; then the location's is highlighted again first.
+fn check_against_a_new_pane(test: &TestWindow, after: &str, highlight_moved: bool) {
     let sidebar = test.window.sidebar();
     let bars = |sidebar: &Sidebar| descendants::<gtk::ProgressBar>(sidebar.list()).len();
     let new = RefCell::new(sidebar.made_anew());
@@ -111,6 +113,9 @@ fn check_against_a_new_pane(test: &TestWindow, after: &str) {
             .more_navigation_pane_items;
         bars(sidebar) == bars(&new.borrow()) && (bars(sidebar) > 0 || !shows_bars)
     });
+    if let Some(uri) = test.window.current_uri().filter(|_| highlight_moved) {
+        sidebar.select(&uri);
+    }
     let (shown, wanted) = (described(sidebar), described(&new.borrow()));
     let differs = shown
         .iter()
@@ -190,6 +195,12 @@ fn after_any_changes_the_kept_rows_are_as_new_ones() {
             let index = usize::try_from(row.index()).expect("a row of the pane");
             test.window.sidebar().entries_for_tests().swap_remove(index)
         });
+        let lost_the_keyboard = || {
+            let row = focused
+                .as_ref()
+                .map(|entry| test.window.sidebar().row_in_place_of(entry));
+            !row.flatten().is_some_and(|row| row.is_mapped())
+        };
         let keeps_the_keyboard = |after: &str| {
             let row = focused
                 .as_ref()
@@ -241,12 +252,12 @@ fn after_any_changes_the_kept_rows_are_as_new_ones() {
         // At once, and after what the change started has arrived.
         let after = format!("step {step}, change {change}");
         keeps_the_keyboard(&after);
-        check_against_a_new_pane(&test, &after);
+        check_against_a_new_pane(&test, &after, lost_the_keyboard());
         if step % 2 == 0 {
             test.wait_for_saves();
             wait_until("the listings", || !test.window.lists_pane_folders());
             keeps_the_keyboard(&format!("{after}, settled"));
-            check_against_a_new_pane(&test, &format!("{after}, settled"));
+            check_against_a_new_pane(&test, &format!("{after}, settled"), lost_the_keyboard());
         }
     }
 }
