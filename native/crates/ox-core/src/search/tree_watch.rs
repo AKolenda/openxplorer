@@ -90,7 +90,8 @@ impl TreeWatch {
 
     /// How many folders are watched.
     pub fn count(&self) -> usize {
-        self.lock().count(ROOT)
+        // Every descriptor belongs to ROOT, even when watching several trees.
+        self.lock().descriptor_count()
     }
 
     /// Whether anything in a watched folder changed since the last call,
