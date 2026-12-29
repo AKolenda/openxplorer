@@ -21,7 +21,7 @@
 //! lights the pane handle), Network's info bar and the search strip where
 //! they show, the file list (one stop, on its current item scrolled into
 //! view, else the selected or the first item shown; each pane of a split
-//! tab), the Details pane, the toast and the update notice where they
+//! tab, preceded by its Close button), the Details pane, the toast and the update notice where they
 //! show, the status bar's buttons, the Open or Save bar, the tab in front
 //! and its Close button, New tab, and the Back, Forward, Up and Refresh
 //! buttons, which lead back into the address bar as they sit before it.
@@ -64,6 +64,7 @@ pub(super) enum Stop {
     OrganizerBar,
     NetworkInfoBar,
     SearchStrip,
+    ClosePane(PaneSide),
     Pane(PaneSide),
     Details,
     Toast,
@@ -78,7 +79,7 @@ pub(super) enum Stop {
 
 impl Stop {
     /// Every stop, in Tab's order.
-    pub(super) const ALL: [Stop; 20] = [
+    pub(super) const ALL: [Stop; 22] = [
         Stop::Address,
         Stop::Search,
         Stop::Commands,
@@ -88,7 +89,9 @@ impl Stop {
         Stop::OrganizerBar,
         Stop::NetworkInfoBar,
         Stop::SearchStrip,
+        Stop::ClosePane(PaneSide::Start),
         Stop::Pane(PaneSide::Start),
+        Stop::ClosePane(PaneSide::End),
         Stop::Pane(PaneSide::End),
         Stop::Details,
         Stop::Toast,
@@ -296,6 +299,7 @@ impl BrowserWindow {
             Stop::OrganizerBar => self.organizer_bar().bar.clone().upcast(),
             Stop::NetworkInfoBar => self.network_info_bar().bar.clone().upcast(),
             Stop::SearchStrip => self.search_strip().clone().upcast(),
+            Stop::ClosePane(side) => self.pane_close_button(side).clone().upcast(),
             Stop::Pane(side) => self.pane_on(side).clone().upcast(),
             Stop::Details => self.details_pane().clone().upcast(),
             Stop::Toast => imp.toast.get().upcast(),

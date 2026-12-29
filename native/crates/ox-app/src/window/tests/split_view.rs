@@ -130,6 +130,20 @@ fn each_pane_s_close_button_closes_that_pane() {
     assert!(test.window.pane_close_button(PaneSide::Start).is_visible());
     assert!(test.window.pane_close_button(PaneSide::End).is_visible());
 
+    // The buttons live outside the file lists. Shift+Tab reaches each
+    // from its own list and Tab leads back into that list.
+    crate::test_support::harness::wait_for_frames(&test.window, 3);
+    for side in [PaneSide::Start, PaneSide::End] {
+        test.window.activate_pane(side);
+        test.window.pane_on(side).focus_view();
+        let close = test.window.pane_close_button(side);
+        assert!(test.window.tab_to_next_stop(true));
+        assert!(close.has_focus(), "Shift+Tab reaches {side:?}");
+        assert!(test.window.tab_to_next_stop(false));
+        assert!(gtk::prelude::GtkWindowExt::focus(&test.window)
+            .is_some_and(|focus| focus.is_ancestor(test.window.pane_on(side))));
+    }
+
     // The inactive pane's button closes it, not the active one.
     test.window.pane_close_button(PaneSide::Start).emit_clicked();
     settle();
