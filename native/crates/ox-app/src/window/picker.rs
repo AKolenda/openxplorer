@@ -510,6 +510,17 @@ fn has_known_extension(name: &str) -> bool {
     !gio::content_type_is_unknown(&guessed)
 }
 
+/// `typed` without the spaces after a known extension, which would hide
+/// the extension and get it added again.
+fn without_spaces_after_extension(typed: &str) -> &str {
+    let name = typed.trim_end();
+    if has_known_extension(name) {
+        name
+    } else {
+        typed
+    }
+}
+
 /// The name File name takes when a Save dialog's type changes from
 /// `from` to `to`, as GTK's and Windows' dialogs do: a name that ends in
 /// one of the old type's extensions gets the new type's instead
@@ -1246,7 +1257,8 @@ impl BrowserWindow {
             return Ok(Vec::new());
         };
         // The name with the extension File name hides, while it hides one.
-        let typed = picker.named(&name_box.text());
+        let text = name_box.text();
+        let typed = picker.named(without_spaces_after_extension(&text));
         // Enter with no name does what the Save button, off then, does.
         if typed.trim().is_empty() {
             return Ok(Vec::new());
@@ -6294,6 +6306,35 @@ mod tests {
 
         window.cancel_picking();
         assert_eq!(Portal::finish(&answer).0, RESPONSE_CANCELLED);
+    }
+
+    /// Spaces typed after a name's extension are not part of the name, so
+    /// the extension is not added a second time. A name without an
+    /// extension keeps them.
+    ///
+    /// parity: INT-032
+    #[gtk::test]
+    fn saving_drops_the_spaces_typed_after_an_extension() {
+        for (typed, saved) in [("summary.txt ", "summary.txt"), ("summary ", "summary .txt")] {
+            for portal in [Portal::new(), Portal::hiding_extensions()] {
+                let fixture = Fixture::empty();
+                let answer = dialog_on(
+                    &portal,
+                    &fixture,
+                    "SaveFile",
+                    vec![
+                        ("current_name", "report.txt".to_variant()),
+                        ("filters", two_text_types()),
+                    ],
+                );
+                let name = name_box(&portal.test.window);
+                name.set_text(typed);
+                enter(&name);
+                let (response, uris) = Portal::finish(&answer);
+                assert_eq!(response, RESPONSE_SUCCESS);
+                assert_eq!(uris, [fixture.uri_of(saved)], "{typed:?}");
+            }
+        }
     }
 
     /// A caller's choice as the portal sends it: ID, label, options and
