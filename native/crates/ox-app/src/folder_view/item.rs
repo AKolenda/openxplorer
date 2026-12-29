@@ -333,11 +333,16 @@ impl FileItem {
         self.imp().folder_size.borrow().clone()
     }
 
-    /// Records what a folder-size scan found for this folder.
-    pub(crate) fn set_folder_size(&self, state: FolderSizeState) {
-        self.imp().folder_size.replace(Some(state));
-        // Its size group may have changed.
-        self.imp().group.replace(None);
+    /// Records what a folder-size scan found for this folder, `None` when
+    /// it was cancelled before it read anything; true when that changed it.
+    pub(crate) fn set_folder_size(&self, state: Option<FolderSizeState>) -> bool {
+        let changed = *self.imp().folder_size.borrow() != state;
+        if changed {
+            self.imp().folder_size.replace(state);
+            // Its size group may have changed.
+            self.imp().group.replace(None);
+        }
+        changed
     }
 
     /// The group of the item under `grouping` with `clocks`, worked out by

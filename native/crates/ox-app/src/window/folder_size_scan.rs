@@ -7,11 +7,16 @@
 //! folder it describes. A window runs one scan at a time and measures the
 //! folders of a run one after another; the bar at the bottom follows the
 //! scan, and Cancel scan stops the running folder and the ones after it.
-//! Results last for the window's session and show in the Size column, the
-//! details pane and Properties. Opening a folder never measures it.
+//! Results last for the window's session and show in the Size column.
+//! Opening a folder never measures it.
+//!
+//! Results are recorded at once and shown a few times a second
+//! ([`SHOW_EVERY`]): small folders are measured far faster than the rows of
+//! every tab can be gone through, sorted and drawn for each.
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::time::Duration;
+use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -36,6 +41,13 @@ use super::BrowserWindow;
 const NO_FOLDER: &str = crate::i18n::message_id("Select a folder or share to calculate its size.");
 /// Shown when a scan is asked for while one runs.
 const SCAN_RUNNING: &str = crate::i18n::message_id("Cancel or finish the current folder-size scan first.");
+
+/// The least time between two showings of what was measured.
+const SHOW_EVERY: Duration = Duration::from_millis(250);
+/// How many times as long as a showing took the next one waits, at least,
+/// so showing sizes takes a tenth of the window's time at most: with many
+/// large tabs on a slow computer one takes longer than usual.
+const SHOW_REST: u32 = 9;
 
 /// The run in progress.
 #[derive(Debug)]
@@ -63,6 +75,17 @@ struct FolderScanId {
     index: usize,
 }
 
+/// How far a run is, for the bar.
+#[derive(Debug)]
+struct RunProgress {
+    /// Which folder of how many this is about.
+    position: RunPosition,
+    /// The folder, as it was asked for.
+    uri: String,
+    /// Its totals so far.
+    size: FolderSize,
+}
+
 impl SizeRun {
     /// The folder `scan` names, while this run still measures it.
     fn measuring(&self, scan: FolderScanId) -> Option<&str> {
@@ -82,6 +105,16 @@ pub(super) struct SizeScans {
     run: RefCell<Option<SizeRun>>,
     /// The number of the latest run.
     runs: Cell<u64>,
+    /// The folders, by [`size_key`], whose rows do not show yet what
+    /// `measured` holds.
+    unshown: RefCell<HashSet<String>>,
+    /// The totals so far of the folder being measured, which the bar does
+    /// not say yet.
+    unshown_progress: RefCell<Option<RunProgress>>,
+    /// When the next showing may be; `None` before the first.
+    next_showing: Cell<Option<Instant>>,
+    /// A showing is scheduled.
+    showing_scheduled: Cell<bool>,
 }
 
 impl BrowserWindow {
@@ -220,6 +253,7 @@ impl BrowserWindow {
                 None => {}
             }
         }
+        self.show_measured_sizes();
         let is_cancelled = self.size_scans().run.take().is_some_and(|run| run.is_cancelled);
         let end = if is_cancelled {
             RunEnd::Cancelled
@@ -266,7 +300,7 @@ impl BrowserWindow {
             run.cancel.clone()
         };
         let scanning = FolderSizeState::Measured(zero_size(uri));
-        self.receive_folder_size(uri, &scanning);
+        self.receive_folder_size(uri, scanning);
         Some(cancel)
     }
 
@@ -274,8 +308,10 @@ impl BrowserWindow {
     /// total, `Some(false)` for a partial or failed one, `None` when the
     /// user cancelled before the folder was read.
     fn finish_folder(&self, uri: &str, result: Result<FolderSize, SizeError>) -> Option<bool> {
+        let mut is_first = false;
         if let Some(run) = self.size_scans().run.borrow_mut().as_mut() {
             run.measuring = None;
+            is_first = run.position.index == 0;
         }
         let state = match result {
             Ok(size) => FolderSizeState::Measured(size),
@@ -286,7 +322,11 @@ impl BrowserWindow {
             Err(error) => FolderSizeState::Unavailable(error.to_string()),
         };
         let is_complete = state.is_complete();
-        self.receive_folder_size(uri, &state);
+        self.receive_folder_size(uri, state);
+        if is_first {
+            // The first size shows at once, not with the next ones.
+            self.show_measured_sizes();
+        }
         Some(is_complete)
     }
 
@@ -308,7 +348,7 @@ impl BrowserWindow {
     /// Shows the totals of the folder `scan` names so far, unless its
     /// result, or another folder or run, came first.
     fn receive_progress(&self, scan: FolderScanId, size: &FolderSize) {
-        let (uri, text) = {
+        let (uri, position) = {
             let run = self.size_scans().run.borrow();
             let Some(run) = run.as_ref() else {
                 return;
@@ -316,16 +356,36 @@ impl BrowserWindow {
             let Some(uri) = run.measuring(scan) else {
                 return;
             };
-            let name = self.imp().locations.borrow().base_name(uri);
-            (
-                uri.to_owned(),
-                progress_text(run.position, &name, size, run.is_cancelled),
-            )
+            (uri.to_owned(), run.position)
         };
-        self.size_strip().show_progress(&text);
-        if size.status == ScanStatus::Scanning {
-            self.receive_folder_size(&uri, &FolderSizeState::Measured(size.clone()));
+        let progress = RunProgress {
+            position,
+            uri: uri.clone(),
+            size: size.clone(),
+        };
+        self.size_scans().unshown_progress.replace(Some(progress));
+        if position.index == 0 {
+            // The bar says at once what is being measured.
+            self.show_size_progress();
         }
+        if size.status == ScanStatus::Scanning {
+            self.receive_folder_size(&uri, FolderSizeState::Measured(size.clone()));
+        }
+    }
+
+    /// Has the bar say the latest totals of the folder being measured, if
+    /// it does not yet.
+    fn show_size_progress(&self) {
+        let Some(progress) = self.size_scans().unshown_progress.take() else {
+            return;
+        };
+        let is_cancelled = match self.size_scans().run.borrow().as_ref() {
+            Some(run) => run.is_cancelled,
+            None => return,
+        };
+        let name = self.imp().locations.borrow().base_name(&progress.uri);
+        let text = progress_text(progress.position, &name, &progress.size, is_cancelled);
+        self.size_strip().show_progress(&text);
     }
 
     /// Cancel scan: stops the run; Dismiss: hides the finished bar.
@@ -364,32 +424,116 @@ impl BrowserWindow {
         self.size_scans().measured.borrow().get(uri).cloned()
     }
 
-    /// Records `state` for the folder at `uri` and shows it wherever the
-    /// folder is: the rows of every tab and the details pane.
-    fn receive_folder_size(&self, uri: &str, state: &FolderSizeState) {
-        self.size_scans().measured.borrow_mut().set(uri, state.clone());
-        let stores: Vec<gtk::gio::ListStore> = {
-            let session = self.imp().session.borrow();
-            session.panes().map(|tab| tab.store.clone()).collect()
-        };
-        for store in stores {
-            update_rows_of(&store, uri, state);
-        }
-        // GTK keeps a row's cells bound when its item is reported changed
-        // but is the same object: the Size cells on screen are bound again,
-        // so a folder measured while its row shows says its size at once.
-        for pane in self.folder_panes() {
-            pane.details().redraw_column(SortColumn::Size);
-        }
-        self.update_details_pane();
-        self.update_status();
+    /// Records `state` for the folder at `uri` and has it shown wherever the
+    /// folder is.
+    fn receive_folder_size(&self, uri: &str, state: FolderSizeState) {
+        self.size_scans().measured.borrow_mut().set(uri, state);
+        self.show_size_soon(uri);
     }
 
     /// Forgets the folder at `uri` again, as if it had never been
     /// measured: its scan was cancelled before it read anything.
     fn forget_folder_size(&self, uri: &str) {
         self.size_scans().measured.borrow_mut().remove(uri);
-        self.update_details_pane();
+        self.show_size_soon(uri);
+    }
+
+    /// Shows what is known about the folder at `uri` now, or, when sizes
+    /// were shown just before, with all that is measured until the next
+    /// showing.
+    fn show_size_soon(&self, uri: &str) {
+        let scans = self.size_scans();
+        scans.unshown.borrow_mut().insert(size_key(uri).to_owned());
+        if scans.showing_scheduled.get() {
+            return;
+        }
+        let wait = scans.next_showing.get().map_or(Duration::ZERO, |next| {
+            next.saturating_duration_since(Instant::now())
+        });
+        if wait.is_zero() {
+            self.show_measured_sizes();
+            return;
+        }
+        scans.showing_scheduled.set(true);
+        glib::timeout_add_local_once(
+            wait,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move || {
+                    window.size_scans().showing_scheduled.set(false);
+                    window.show_measured_sizes();
+                }
+            ),
+        );
+    }
+
+    /// Shows how far the run is in the bar, and every size measured since
+    /// the last showing wherever its folder is: the rows of every tab, and
+    /// their order where sizes decide it. Nothing else in the window says a
+    /// measured size.
+    fn show_measured_sizes(&self) {
+        self.show_size_progress();
+        let scans = self.size_scans();
+        let unshown = scans.unshown.take();
+        if unshown.is_empty() {
+            return;
+        }
+        let started = Instant::now();
+        let stores: Vec<gtk::gio::ListStore> = {
+            let session = self.imp().session.borrow();
+            session.panes().map(|tab| tab.store.clone()).collect()
+        };
+        let mut changed = HashSet::new();
+        for store in stores {
+            let marked = self.mark_rows(&store, |item| {
+                unshown.contains(size_key(item.entry().navigation_uri()))
+            });
+            self.sort_marked_rows(&store, &marked);
+            changed.extend(marked.into_iter().map(|(_, item)| item));
+        }
+        // GTK keeps a row's cells bound when its item is reported changed
+        // but is the same object: the Size cells on screen are bound again,
+        // so a folder measured while its row shows says its size at once.
+        if !changed.is_empty() {
+            for pane in self.folder_panes() {
+                pane.details().redraw_cells_of(SortColumn::Size, &changed);
+            }
+        }
+        let now = Instant::now();
+        let rest = SHOW_EVERY.max((now - started) * SHOW_REST);
+        scans.next_showing.set(Some(now + rest));
+    }
+
+    /// Gives the folders of `store` that `wanted` holds of what is known
+    /// about their size. Those it changed, with their positions.
+    fn mark_rows(
+        &self,
+        store: &gtk::gio::ListStore,
+        wanted: impl Fn(&FileItem) -> bool,
+    ) -> Vec<(u32, FileItem)> {
+        let measured = self.size_scans().measured.borrow();
+        (0..store.n_items())
+            .filter_map(|position| Some((position, store.item(position).and_downcast::<FileItem>()?)))
+            .filter(|(_, item)| wanted(item))
+            .filter(|(_, item)| item.set_folder_size(measured.get(item.entry().navigation_uri()).cloned()))
+            .collect()
+    }
+
+    /// Has the views of `store` put the `marked` rows, just given other
+    /// sizes, where they belong now. Told in one change, and only where
+    /// sizes decide the order: a change of the items also ends a selection
+    /// being dragged and a rename about to start.
+    fn sort_marked_rows(&self, store: &gtk::gio::ListStore, marked: &[(u32, FileItem)]) {
+        let ([(first, _), ..], [.., (last, _)]) = (marked, marked) else {
+            return;
+        };
+        let decides_order =
+            |pane: &&super::FolderPane| pane.model().shows_store(store) && pane.model().orders_by_size();
+        if self.folder_panes().iter().any(decides_order) {
+            let count = last + 1 - first;
+            store.items_changed(*first, count, count);
+        }
     }
 
     /// Gives the rows of tab `id` the sizes measured this session, after
@@ -398,34 +542,11 @@ impl BrowserWindow {
         let Some(store) = self.tab_store(id) else {
             return;
         };
-        let measured = self.size_scans().measured.borrow();
-        if measured.is_empty() {
+        if self.size_scans().measured.borrow().is_empty() {
             return;
         }
-        for position in 0..store.n_items() {
-            let Some(item) = store.item(position).and_downcast::<FileItem>() else {
-                continue;
-            };
-            let is_unmarked = item.entry().is_dir && item.folder_size().is_none();
-            if let Some(state) = measured.get(&item.entry().uri).filter(|_| is_unmarked) {
-                item.set_folder_size(state.clone());
-            }
-        }
-    }
-}
-
-/// Gives the rows of `store` for the folder at `uri` the new `state`, and
-/// has the views draw and sort them again.
-fn update_rows_of(store: &gtk::gio::ListStore, uri: &str, state: &FolderSizeState) {
-    for position in 0..store.n_items() {
-        let Some(item) = store.item(position).and_downcast::<FileItem>() else {
-            continue;
-        };
-        if size_key(item.entry().navigation_uri()) != size_key(uri) {
-            continue;
-        }
-        item.set_folder_size(state.clone());
-        store.items_changed(position, 1, 1);
+        let marked = self.mark_rows(&store, |item| item.entry().is_dir && item.folder_size().is_none());
+        self.sort_marked_rows(&store, &marked);
     }
 }
 
@@ -433,12 +554,12 @@ fn update_rows_of(store: &gtk::gio::ListStore, uri: &str, state: &FolderSizeStat
 /// SMB shares, never a whole server (`scanFolderSizes`).
 fn measurable_folders(uris: Vec<String>) -> Vec<String> {
     let mut folders: Vec<String> = Vec::new();
+    let mut known: HashSet<String> = HashSet::new();
     for uri in uris {
         let kind = split_location(&uri).map(|parts| parts.kind());
         let is_measurable =
             matches!(kind, Ok(LocationKind::Local | LocationKind::Smb)) && !is_smb_server(&uri);
-        let is_new = !folders.iter().any(|known| size_key(known) == size_key(&uri));
-        if is_measurable && is_new {
+        if is_measurable && known.insert(size_key(&uri).to_owned()) {
             folders.push(uri);
         }
     }

@@ -13,6 +13,7 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
+use ox_core::grouping::GroupBy;
 use ox_core::search::SearchFacets;
 
 use crate::folder_view::details::GroupTitle;
@@ -20,7 +21,7 @@ use crate::folder_view::filter::{ChooserListing, FilterState, Visibility};
 use crate::folder_view::grid::CollapsedGroups;
 use crate::folder_view::groups::{self, GroupClocks, Grouping};
 use crate::folder_view::item::FileItem;
-use crate::folder_view::sort_roles::SortRole;
+use crate::folder_view::sort_roles::{SortBy, SortRole};
 use crate::folder_view::sorting::{SortColumn, SortDirection};
 use crate::folder_view::tree::FolderTree;
 
@@ -484,6 +485,18 @@ impl FolderModel {
     /// The titles of the groups collapsed under their headings.
     pub(crate) fn collapsed_groups(&self) -> &CollapsedGroups {
         &self.collapsed
+    }
+
+    /// Whether sizes decide where an item is: the items are grouped by
+    /// size, or a column they are sorted by, the first or one that breaks
+    /// its ties, is Size.
+    pub(crate) fn orders_by_size(&self) -> bool {
+        let size = SortBy::Column(SortColumn::Size);
+        let groups = self.grouping().is_some_and(|grouping| match grouping.by {
+            GroupBy::SortKey => grouping.sort.by == size,
+            by => by == GroupBy::Size,
+        });
+        groups || self.rules.keys().iter().any(|(by, _)| *by == size)
     }
 
     /// Applies `change` to the sort options and sorts again once when they

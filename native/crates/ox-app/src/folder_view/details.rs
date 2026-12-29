@@ -40,6 +40,7 @@ fn forget_heading_title(titles: &HeadingTitles, row: &gtk::ColumnViewRow) {
 }
 
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -908,6 +909,27 @@ impl DetailsView {
         if let Some(view_column) = self.column(column) {
             view_column.set_factory(Some(&self.cells().factory(column)));
             self.describe_bound_rows();
+        }
+    }
+
+    /// Fills the shown cells of `column` in again whose items are among
+    /// `items`, and describes their rows again: what [`Self::redraw_column`]
+    /// does, without making every cell of the column anew.
+    pub(crate) fn redraw_cells_of(&self, column: SortColumn, items: &HashSet<FileItem>) {
+        let Some(factory) = self.column(column).and_then(|column| column.factory()) else {
+            return;
+        };
+        for cell in self.cells().owners.cells_of(&factory, items) {
+            cell.bind();
+        }
+        let rows: Vec<gtk::ColumnViewRow> = {
+            let kept = self.imp().bound_rows.borrow();
+            kept.values().filter_map(glib::WeakRef::upgrade).collect()
+        };
+        for row in &rows {
+            if file_of(row.item()).is_some_and(|item| items.contains(&item)) {
+                self.describe_row(row);
+            }
         }
     }
 
