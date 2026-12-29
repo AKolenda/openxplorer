@@ -37,6 +37,7 @@
 //! describes as another record: Redo reverses an Undo with it, and Undo a
 //! Redo. The journal that keeps both directions is `journal`.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use super::journal::JournalDirection;
@@ -427,18 +428,18 @@ impl UndoRecord {
     /// place and only says the old one is gone, so Undo never deletes the
     /// one file left of the two. `None` when nothing is left to undo.
     pub fn as_extraction(self) -> Option<UndoRecord> {
-        self.extraction_keeping(&[])
+        self.extraction_keeping(&HashSet::new())
     }
 
     /// [`Self::as_extraction`], leaving out of the copies Undo takes away
     /// the files at `overwritten`, which the move overwrote.
-    fn extraction_keeping(self, overwritten: &[String]) -> Option<UndoRecord> {
+    fn extraction_keeping(self, overwritten: &HashSet<&str>) -> Option<UndoRecord> {
         match self {
             UndoRecord::Move { items } => {
                 let copies: Vec<String> = items
                     .into_iter()
                     .map(|item| item.moved_uri)
-                    .filter(|copy| !overwritten.contains(copy))
+                    .filter(|copy| !overwritten.contains(copy.as_str()))
                     .collect();
                 (!copies.is_empty()).then_some(UndoRecord::Copy { copies })
             }
@@ -449,9 +450,10 @@ impl UndoRecord {
                 overwritten,
                 ..
             } => {
+                let kept: HashSet<&str> = overwritten.iter().map(String::as_str).collect();
                 let steps: Vec<UndoRecord> = steps
                     .into_iter()
-                    .filter_map(|step| step.extraction_keeping(&overwritten))
+                    .filter_map(|step| step.extraction_keeping(&kept))
                     .collect();
                 if steps.is_empty() && replaced.is_empty() && overwritten.is_empty() {
                     return None;
@@ -604,10 +606,11 @@ fn trashed_again(trashed: &[String], since: u64) -> Option<UndoRecord> {
 /// from the last item to the first, so its own reversal runs the other
 /// way: the list is kept in reverse, as the reversal walks it backwards.
 fn renamed_forward_again(items: &[RenamedPair], renamed_back: &[String]) -> Vec<RenamedPair> {
+    let renamed_back: HashSet<&str> = renamed_back.iter().map(String::as_str).collect();
     items
         .iter()
         .rev()
-        .filter(|item| renamed_back.contains(&item.original_uri))
+        .filter(|item| renamed_back.contains(item.original_uri.as_str()))
         .map(RenamedPair::swapped)
         .collect()
 }
@@ -615,9 +618,10 @@ fn renamed_forward_again(items: &[RenamedPair], renamed_back: &[String]) -> Vec<
 /// The moves that take the `items` a reversal put back (their moved URIs
 /// are in `moved_back`) to where the operation had moved them.
 fn moved_forward_again(items: &[MovedItem], moved_back: &[String]) -> Vec<MovedItem> {
+    let moved_back: HashSet<&str> = moved_back.iter().map(String::as_str).collect();
     items
         .iter()
-        .filter(|item| moved_back.contains(&item.moved_uri))
+        .filter(|item| moved_back.contains(item.moved_uri.as_str()))
         .map(|item| MovedItem {
             original_uri: item.moved_uri.clone(),
             moved_uri: item.original_uri.clone(),
@@ -862,6 +866,10 @@ mod tests {
             original_uri: from.to_owned(),
             moved_uri: to.to_owned(),
         };
+        let renamed = |from: &str, to: &str| RenamedPair {
+            original_uri: from.to_owned(),
+            renamed_uri: to.to_owned(),
+        };
         let cases = [
             InverseCase {
                 record: rename(1),
@@ -891,6 +899,24 @@ mod tests {
                 reversal: finished(&["file:///b/2"]),
                 inverse: Some(UndoRecord::Move {
                     items: vec![moved("file:///b/2", "file:///a/2")],
+                }),
+            },
+            // Renamed forward again the other way round, without the one
+            // the reversal left alone.
+            InverseCase {
+                record: UndoRecord::BatchRename {
+                    items: vec![
+                        renamed("file:///a/2", "file:///a/3"),
+                        renamed("file:///a/1", "file:///a/2"),
+                        renamed("file:///a/0", "file:///a/1"),
+                    ],
+                },
+                reversal: finished(&["file:///a/0", "file:///a/2"]),
+                inverse: Some(UndoRecord::BatchRename {
+                    items: vec![
+                        renamed("file:///a/1", "file:///a/0"),
+                        renamed("file:///a/3", "file:///a/2"),
+                    ],
                 }),
             },
             InverseCase {
