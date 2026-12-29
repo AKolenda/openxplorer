@@ -250,7 +250,7 @@ pub(super) fn permissions_editor(
     if let Some(recursive) = &recursive {
         editor.append(recursive);
     }
-    let controls = Controls {
+    let controls = Rc::new(Controls {
         owner,
         group,
         others,
@@ -260,18 +260,21 @@ pub(super) fn permissions_editor(
         group_account,
         owner_account,
         advanced,
-    };
+    });
     // Opening the advanced controls starts them from what the simple
-    // ones say; while open, they replace them.
-    if let Some((advanced, mode)) = &controls.advanced {
-        let simple = controls.clone();
-        let (advanced, mode) = (advanced.clone(), *mode);
+    // ones say; while open, they replace them. The handler holds the
+    // controls weakly, as they hold the expander it is on.
+    if let Some((advanced, _)) = &controls.advanced {
+        let weak = Rc::downgrade(&controls);
         let only_folders = has_folders && !has_files;
-        advanced.clone().connect_expanded(move |expanded| {
-            if expanded {
-                advanced.show(simple.simple_change().apply_to(mode, only_folders));
+        advanced.connect_expanded(move |expanded| {
+            let Some(controls) = weak.upgrade() else {
+                return;
+            };
+            if let Some((advanced, mode)) = controls.advanced.as_ref().filter(|_| expanded) {
+                advanced.show(controls.simple_change().apply_to(*mode, only_folders));
             }
-            for control in simple.simple_controls() {
+            for control in controls.simple_controls() {
                 control.set_sensitive(!expanded);
             }
         });
@@ -285,7 +288,7 @@ pub(super) fn permissions_editor(
 /// Apply permissions, greyed until the user changes something, and the
 /// change it makes, which the window's OK and Apply make too.
 fn apply_button(
-    controls: &Controls,
+    controls: &Rc<Controls>,
     uris: Vec<String>,
     versions: Arc<PreviousVersions>,
 ) -> (gtk::Button, Rc<EditorChange>) {
@@ -296,15 +299,20 @@ fn apply_button(
     apply.set_halign(gtk::Align::Start);
     apply.set_sensitive(false);
     let change = Rc::new(EditorChange {
-        controls: controls.clone(),
+        controls: Rc::clone(controls),
         uris: RefCell::new(uris),
         applied: Cell::new(None),
         rereads: RefCell::new(Vec::new()),
         versions,
         button: apply.downgrade(),
     });
-    let watched = Rc::clone(&change);
-    controls.connect_changed(move || watched.changed());
+    // Weak: the change holds the controls. The button's handler holds it.
+    let watched = Rc::downgrade(&change);
+    controls.connect_changed(move || {
+        if let Some(change) = watched.upgrade() {
+            change.changed();
+        }
+    });
     let pressed = Rc::clone(&change);
     apply.connect_clicked(move |button| {
         let change = Rc::clone(&pressed);
@@ -324,7 +332,7 @@ type Reread = Box<dyn Fn() -> Pin<Box<dyn Future<Output = ()>>>>;
 /// The editor's change, which Apply permissions and the window's OK and
 /// Apply make (PROP-002).
 pub(super) struct EditorChange {
-    controls: Controls,
+    controls: Rc<Controls>,
     /// The items' locations, which Hidden on General changes.
     uris: RefCell<Vec<String>>,
     /// The request last made, which the window's next OK or Apply does not

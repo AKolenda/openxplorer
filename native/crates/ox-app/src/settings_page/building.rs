@@ -87,7 +87,7 @@ impl SettingsPage {
     /// Builds every page now, as the idle main loop does shortly after
     /// Settings opens, for tests that look through all of them.
     #[cfg(test)]
-    pub(super) fn build_every_page(&self) {
+    pub(crate) fn build_every_page(&self) {
         for view in every_view() {
             self.build_page(view);
         }

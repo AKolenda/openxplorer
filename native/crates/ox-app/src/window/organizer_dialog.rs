@@ -777,7 +777,7 @@ fn new_rule(folder: &str) -> OrganizerRule {
 struct RuleFields {
     name: gtk::Entry,
     match_all: gtk::DropDown,
-    rows: Rc<RefCell<Vec<ConditionRow>>>,
+    rows: Rc<RefCell<Vec<Rc<ConditionRow>>>>,
     action: gtk::DropDown,
     destination: gtk::Entry,
     conflict: gtk::DropDown,
@@ -877,7 +877,7 @@ impl RuleFields {
             .rows
             .borrow()
             .iter()
-            .map(ConditionRow::condition)
+            .map(|row| row.condition())
             .collect::<Result<Vec<_>, _>>()?;
         let folder = destination_uri(&self.destination.text())?;
         let action = match self.action.selected() {
@@ -905,7 +905,7 @@ impl RuleFields {
 /// empty Extension condition.
 fn add_condition_row(
     conditions: &gtk::Box,
-    rows: &Rc<RefCell<Vec<ConditionRow>>>,
+    rows: &Rc<RefCell<Vec<Rc<ConditionRow>>>>,
     condition: Option<&RuleCondition>,
 ) {
     let labels: Vec<String> = ConditionType::ALL.iter().map(|kind| kind.label()).collect();
@@ -932,19 +932,20 @@ fn add_condition_row(
     ] {
         row.append(widget);
     }
-    let condition_row = ConditionRow {
+    // The rows hold each row's widgets, whose handlers hold the rows weakly.
+    let condition_row = Rc::new(ConditionRow {
         row: row.clone(),
         kind: kind.clone(),
         value,
         unit,
         file_kind,
-    };
+    });
     if let Some(condition) = condition {
         condition_row.show(condition);
     }
     condition_row.follow_kind();
     kind.connect_selected_notify(glib::clone!(
-        #[strong]
+        #[weak]
         condition_row,
         move |_| condition_row.follow_kind()
     ));
@@ -953,7 +954,7 @@ fn add_condition_row(
         conditions,
         #[weak]
         row,
-        #[strong]
+        #[weak]
         rows,
         move |_| {
             rows.borrow_mut().retain(|kept| kept.row != row);

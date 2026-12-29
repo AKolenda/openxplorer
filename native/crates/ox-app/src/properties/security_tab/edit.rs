@@ -86,16 +86,13 @@ pub(super) fn open(
     });
     dialog.add_pending(Rc::clone(&edited) as Rc<dyn Pending>);
     let is_showing = Rc::new(Cell::new(false));
+    // The list's handler holds this and with it the check boxes, whose own
+    // handlers hold it and the list weakly, so none keeps itself alive.
     let show = {
-        let (names, grid, edited, is_showing) = (
-            names.clone(),
-            grid.clone(),
-            Rc::clone(&edited),
-            Rc::clone(&is_showing),
-        );
-        move || {
+        let (grid, edited, is_showing) = (grid.clone(), Rc::clone(&edited), Rc::clone(&is_showing));
+        move |list: &gtk::ListBox| {
             is_showing.set(true);
-            let class = names.selected();
+            let class = super::selected_class(list);
             let name = edited.facts.borrow().principal(class);
             grid.show(edited.mode.get(), class, &name);
             is_showing.set(false);
@@ -103,31 +100,35 @@ pub(super) fn open(
     };
     let show = Rc::new(show);
     for (level, check) in grid.checks() {
-        let (names, edited, is_showing, show) = (
-            names.clone(),
+        let (list, edited, is_showing, show) = (
+            names.list.downgrade(),
             Rc::clone(&edited),
             Rc::clone(&is_showing),
-            Rc::clone(&show),
+            Rc::downgrade(&show),
         );
         check.connect_toggled(move |check| {
             if is_showing.get() {
                 return;
             }
+            let (Some(list), Some(show)) = (list.upgrade(), show.upgrade()) else {
+                return;
+            };
             let is_folder = edited.facts.borrow().is_folder;
-            let mode = level.set(edited.mode.get(), names.selected(), is_folder, check.is_active());
+            let class = super::selected_class(&list);
+            let mode = level.set(edited.mode.get(), class, is_folder, check.is_active());
             edited.mode.set(mode);
             // Ticking one name can tick others, and clearing one clear
             // those that need it.
-            show();
+            show(&list);
             if let Some(window) = edited.window.upgrade() {
                 window.changed();
             }
         });
     }
     let reshow = Rc::clone(&show);
-    names.list.connect_selected_rows_changed(move |_| reshow());
+    names.list.connect_selected_rows_changed(move |list| reshow(list));
     names.select(selected);
-    show();
+    show(&names.list);
     dialog.present();
     dialog
 }

@@ -121,17 +121,17 @@ pub(super) fn fill_security(page: &gtk::Box, facts: &SecurityFacts, context: &Se
     let grid = PermissionGrid::new(facts.is_folder, false);
     page.append(grid.heading());
     page.append(grid.frame());
-    let shown = Rc::new((names.clone(), grid, facts.clone()));
+    // Given the list rather than holding it, as the list's handler holds
+    // this.
     let show = {
-        let shown = Rc::clone(&shown);
-        move || {
-            let (names, grid, facts) = &*shown;
-            let class = names.selected();
+        let facts = facts.clone();
+        move |list: &gtk::ListBox| {
+            let class = selected_class(list);
             grid.show(facts.mode.unwrap_or_default(), class, &facts.principal(class));
         }
     };
-    show();
-    names.list.connect_selected_rows_changed(move |_| show());
+    show(&names.list);
+    names.list.connect_selected_rows_changed(show);
 
     let advanced_row = gtk::Box::builder().css_classes(["properties-button-row"]).build();
     let advanced_text = super::window::paragraph(&ox_core::i18n::gettext(
@@ -169,6 +169,16 @@ fn caption(text: &str, labelled: &gtk::Widget) -> gtk::Label {
         .build();
     labelled.update_relation(&[gtk::accessible::Relation::LabelledBy(&[label.upcast_ref()])]);
     label
+}
+
+/// The class of the name selected in a [`NameList`]'s `list`.
+fn selected_class(list: &gtk::ListBox) -> PermissionClass {
+    let index = list.selected_row().map_or(0, |row| row.index());
+    let index = usize::try_from(index).unwrap_or_default();
+    PermissionClass::ALL
+        .get(index)
+        .copied()
+        .unwrap_or(PermissionClass::Owner)
 }
 
 /// The owner, the group and others, one selected.
@@ -209,12 +219,7 @@ impl NameList {
 
     /// The class of the name selected.
     pub(super) fn selected(&self) -> PermissionClass {
-        let index = self.list.selected_row().map_or(0, |row| row.index());
-        let index = usize::try_from(index).unwrap_or_default();
-        PermissionClass::ALL
-            .get(index)
-            .copied()
-            .unwrap_or(PermissionClass::Owner)
+        selected_class(&self.list)
     }
 
     /// Selects `class`.

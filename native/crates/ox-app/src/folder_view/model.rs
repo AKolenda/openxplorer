@@ -335,7 +335,10 @@ impl FolderModel {
         follow(column_sorter);
 
         let sorter = item_sorter(&self.rules.options, column_sorter.clone());
-        self.item_sorter.replace(Some(sorter.clone()));
+        // Weak in the handler below: the sorter holds the column sorter,
+        // which holds its handlers.
+        let own_sorter = sorter.downgrade();
+        self.item_sorter.replace(Some(sorter));
         self.sort_model.sort();
 
         let options = Rc::clone(&self.rules.options);
@@ -352,7 +355,9 @@ impl FolderModel {
                 if let Some(sort_model) = sort_model.upgrade() {
                     sort_model.sort();
                 }
-                sorter.changed(gtk::SorterChange::Different);
+                if let Some(sorter) = own_sorter.upgrade() {
+                    sorter.changed(gtk::SorterChange::Different);
+                }
             }
         });
     }
@@ -509,6 +514,26 @@ impl FolderModel {
         &self.sort_model
     }
 
+    /// The list models behind the views, from the store shown to the
+    /// selection, and the sorter of expanded folders' contents.
+    #[cfg(test)]
+    pub(crate) fn parts(&self) -> Vec<glib::Object> {
+        let store = self.store.borrow().as_ref().and_then(glib::WeakRef::upgrade);
+        let mut parts: Vec<glib::Object> = store.into_iter().map(Cast::upcast).collect();
+        parts.extend(
+            self.item_sorter
+                .borrow()
+                .iter()
+                .map(|sorter| sorter.clone().upcast()),
+        );
+        parts.extend([
+            self.filter_model.clone().upcast(),
+            self.sort_model.clone().upcast(),
+            self.selection.clone().upcast(),
+        ]);
+        parts
+    }
+
     /// The folders that expand in place in the details view.
     pub(crate) fn tree(&self) -> &FolderTree {
         &self.tree
@@ -573,9 +598,15 @@ impl FolderModel {
         self.filter_model.set_model(Some(store));
         let hidden = Rc::clone(&self.hidden);
         let state = Rc::clone(&self.filter_state);
-        let filter_model = self.filter_model.clone();
+        // Weak: the filter model holds the store, which holds this handler,
+        // so a strong one kept every item listed after the window closed.
+        // This model holds the filter model for as long as it shows items.
+        let filter_model = self.filter_model.downgrade();
         let filter = self.filter.clone();
         let handler = store.connect_items_changed(move |store, position, _, added| {
+            let Some(filter_model) = filter_model.upgrade() else {
+                return;
+            };
             if !hidden.get() && any_hidden(store, position, added) {
                 hidden.set(true);
                 if needs_filter(&state.borrow(), true) {

@@ -30,14 +30,17 @@ struct PictureChoice {
     /// The picture the user chose, or `None` for none.
     chosen: RefCell<Option<String>>,
     preview: FolderPicture,
-    restore: gtk::Button,
+    /// Restore Default, weakly: its handler holds this choice.
+    restore: glib::WeakRef<gtk::Button>,
 }
 
 impl PictureChoice {
     /// Shows `picture` on the preview; Restore Default is grayed out without
     /// one.
     fn show(self: &Rc<Self>, picture: Option<&str>) {
-        self.restore.set_sensitive(picture.is_some());
+        if let Some(restore) = self.restore.upgrade() {
+            restore.set_sensitive(picture.is_some());
+        }
         self.preview.show_texture(None);
         let Some(picture) = picture.map(str::to_owned) else {
             return;
@@ -138,7 +141,7 @@ pub(super) fn folder_picture_group(window: &PropertiesWindow, uri: &Rc<RefCell<S
         current: RefCell::new(None),
         chosen: RefCell::new(None),
         preview: picture,
-        restore: restore.clone(),
+        restore: restore.downgrade(),
     });
     choice.show(None);
     let chosen = Rc::clone(&choice);
