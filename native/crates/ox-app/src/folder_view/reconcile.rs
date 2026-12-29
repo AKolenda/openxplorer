@@ -9,6 +9,12 @@
 //! are appended (the views sort them), and only items whose details changed
 //! are replaced. Every other [`FileItem`] stays the same object. Dolphin's
 //! `KDirLister` reports added, deleted and refreshed items the same way.
+//!
+//! Every change of the store costs a view a pass over the rows it has built
+//! and the pieces earlier changes left, so thousands of changes made one by
+//! one held the window for seconds. [`update_shown`] makes many changes in
+//! one, and the sorted list tells the views of them in few
+//! ([`super::model`]), around the rows they hold on to.
 
 use std::collections::HashMap;
 
@@ -70,9 +76,140 @@ fn replace_run(store: &gio::ListStore, start: u32, replacements: &mut Vec<FileIt
         return;
     }
     replacements.reverse();
-    let count = u32::try_from(replacements.len()).expect("a run is part of a list model");
+    let count = as_position(replacements.len());
     store.splice(start, count, replacements);
     replacements.clear();
+}
+
+/// `index` as a position of a list model.
+fn as_position(index: usize) -> u32 {
+    u32::try_from(index).expect("a position of a list model")
+}
+
+/// What a new listing makes of an item of the store.
+enum Fate {
+    /// It says what it said before.
+    Stays,
+    /// It gives way to this one, which says what changed.
+    Changes(FileItem),
+    /// It is not listed any more.
+    Goes,
+}
+
+/// How many separate runs of neighboring items change or go, each of which
+/// takes a change of its own.
+fn runs_in(fates: &[Fate]) -> usize {
+    let mut before = std::mem::discriminant(&Fate::Stays);
+    let mut runs = 0;
+    for fate in fates {
+        let now = std::mem::discriminant(fate);
+        runs += usize::from(now != before && !matches!(fate, Fate::Stays));
+        before = now;
+    }
+    runs
+}
+
+/// What a new listing makes of a store's items.
+struct Merge {
+    items: Vec<FileItem>,
+    fates: Vec<Fate>,
+    /// The items to add.
+    new: Vec<FileItem>,
+}
+
+impl Merge {
+    /// Compares `entries` with what `store` holds.
+    fn new(store: &gio::ListStore, entries: Vec<Entry>) -> Self {
+        let items: Vec<FileItem> = store
+            .iter::<FileItem>()
+            .map(|item| item.expect("tab stores hold FileItems, and nothing changes this one now"))
+            .collect();
+        let mut listing = NewListing::new(entries, &items);
+        // Entries that say what their items already say.
+        let mut unchanged = Vec::new();
+        // From the end, so of an item listed twice the last one stays.
+        let mut fates: Vec<Fate> = items
+            .iter()
+            .enumerate()
+            .rev()
+            .map(|(index, item)| match listing.take(index) {
+                None => Fate::Goes,
+                Some(entry) if entry == *item.entry() => {
+                    unchanged.push(entry);
+                    Fate::Stays
+                }
+                Some(entry) => Fate::Changes(FileItem::new(entry)),
+            })
+            .collect();
+        fates.reverse();
+        if unchanged.len() > MANY_ENTRIES {
+            // Letting go of 100,000 entries takes tens of milliseconds, which
+            // no one waits for on another thread.
+            drop(gio::spawn_blocking(move || drop(unchanged)));
+        }
+        Self {
+            items,
+            fates,
+            new: listing.into_remaining(),
+        }
+    }
+
+    /// Changes `store` run by run, then adds the new items together.
+    fn apply_in_runs(self, store: &gio::ListStore) {
+        // Walk from the end so removals never shift a position still to
+        // visit. `gone_run` counts the gone items directly after
+        // `position`, and `changed_run` holds the replacements of the
+        // changed items directly after it, last first.
+        let mut gone_run = 0;
+        let mut changed_run = Vec::new();
+        for (index, fate) in self.fates.into_iter().enumerate().rev() {
+            let after = as_position(index) + 1;
+            if !matches!(fate, Fate::Changes(_)) {
+                replace_run(store, after, &mut changed_run);
+            }
+            if !matches!(fate, Fate::Goes) {
+                remove_run(store, after, gone_run);
+                gone_run = 0;
+            }
+            match fate {
+                Fate::Stays => {}
+                Fate::Changes(item) => changed_run.push(item),
+                Fate::Goes => gone_run += 1,
+            }
+        }
+        replace_run(store, 0, &mut changed_run);
+        remove_run(store, 0, gone_run);
+        if !self.new.is_empty() {
+            store.extend_from_slice(&self.new);
+        }
+    }
+
+    /// Changes `store` once, from the first item that changes or goes to
+    /// the last, or to the end when there are new items. The items between
+    /// that stay are put back as the same objects.
+    fn apply_at_once(self, store: &gio::ListStore) {
+        let differs = |fate: &Fate| !matches!(fate, Fate::Stays);
+        let count = self.items.len();
+        let first = self.fates.iter().position(differs).unwrap_or(count);
+        let end = if self.new.is_empty() {
+            self.fates
+                .iter()
+                .rposition(differs)
+                .map_or(first, |last| last + 1)
+        } else {
+            count
+        };
+        let kept = self.items.into_iter().zip(self.fates).take(end).skip(first);
+        let mut merged: Vec<FileItem> = kept
+            .filter_map(|(item, fate)| match fate {
+                Fate::Stays => Some(item),
+                Fate::Changes(changed) => Some(changed),
+                Fate::Goes => None,
+            })
+            .collect();
+        merged.extend(self.new);
+        store.splice(as_position(first), as_position(end - first), &merged);
+    }
 }
 
 /// Makes `store` hold exactly `entries`, keeping the item objects of
@@ -88,47 +225,42 @@ fn replace_run(store: &gio::ListStore, start: u32, replacements: &mut Vec<FileIt
 /// If `store` holds anything but [`FileItem`]s; tab stores are made with
 /// `gio::ListStore::new::<FileItem>()`.
 pub(crate) fn update_in_place(store: &gio::ListStore, entries: Vec<Entry>) {
-    let items: Vec<FileItem> = store
-        .iter::<FileItem>()
-        .map(|item| item.expect("tab stores hold FileItems, and nothing changes this one now"))
-        .collect();
-    let mut listing = NewListing::new(entries, &items);
-    // Entries that say what their items already say.
-    let mut unchanged = Vec::new();
-    // Walk from the end so removals never shift a position still to visit.
-    // `gone_run` counts the gone items directly after `position`, and
-    // `changed_run` holds the replacements of the changed items directly
-    // after it, last first.
-    let mut gone_run = 0;
-    let mut changed_run = Vec::new();
-    for (index, item) in items.iter().enumerate().rev() {
-        let position = u32::try_from(index).expect("a position of a list model");
-        let Some(entry) = listing.take(index) else {
-            replace_run(store, position + 1, &mut changed_run);
-            gone_run += 1;
-            continue;
-        };
-        remove_run(store, position + 1, gone_run);
-        gone_run = 0;
-        if entry == *item.entry() {
-            replace_run(store, position + 1, &mut changed_run);
-            unchanged.push(entry);
-        } else {
-            changed_run.push(FileItem::new(entry));
-        }
+    Merge::new(store, entries).apply_in_runs(store);
+}
+
+/// [`update_in_place`] for a store a pane may show. More than [`FEW_RUNS`]
+/// separate changes are made in one, around the rows of the items
+/// `held_rows` names: those the views have a row for or follow, which stay
+/// where they are, or give way by themselves, as when each change is made
+/// alone.
+///
+/// # Panics
+///
+/// As [`update_in_place`].
+pub(crate) fn update_shown(
+    store: &gio::ListStore,
+    entries: Vec<Entry>,
+    held_rows: impl FnOnce() -> Vec<FileItem>,
+) {
+    let merge = Merge::new(store, entries);
+    if runs_in(&merge.fates) <= FEW_RUNS {
+        merge.apply_in_runs(store);
+        return;
     }
-    replace_run(store, 0, &mut changed_run);
-    remove_run(store, 0, gone_run);
-    let new_items = listing.into_remaining();
-    if !new_items.is_empty() {
-        store.extend_from_slice(&new_items);
+    let held = held_rows();
+    for item in &held {
+        item.set_held(true);
     }
-    if unchanged.len() > MANY_ENTRIES {
-        // Letting go of 100,000 entries takes tens of milliseconds, which
-        // no one waits for on another thread.
-        drop(gio::spawn_blocking(move || drop(unchanged)));
+    merge.apply_at_once(store);
+    for item in &held {
+        item.set_held(false);
     }
 }
+
+/// The most separate changes that are made one by one. Making them at once
+/// costs the same however few they are, about as much as this many one by
+/// one: 110 in a folder of 1,000 files, some 300 in one of 10,000.
+const FEW_RUNS: usize = 128;
 
 /// More entries than this are let go of on another thread.
 const MANY_ENTRIES: usize = 4096;

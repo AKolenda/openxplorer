@@ -7,7 +7,8 @@
 //! grouped, and twice for a new sort column. [`SortedItems`] works out what
 //! each item sorts by once ([`super::sorters::sort`]) and sorts that. It
 //! tells the views the same changes GTK's model does: the smallest range
-//! holding everything that moved.
+//! holding everything that moved. Only a change that puts some of its items
+//! back, as many changes made at once do, is told in several ([`steps`]).
 
 use std::collections::{HashMap, HashSet};
 
@@ -17,6 +18,8 @@ use gtk::{gio, glib};
 
 use super::sorters::{self, SortRules};
 use crate::folder_view::item::FileItem;
+
+mod steps;
 
 /// How many times as many items the list holds as were added for each to
 /// be put in its place by itself; more are sorted with the rest.
@@ -146,6 +149,13 @@ impl SortedItems {
             .borrow_mut()
             .splice(start..start + as_index(removed), new.iter().cloned())
             .collect();
+        if imp.sorts.get() {
+            if let Some((really_gone, really_new)) = without_shared(&gone, &new) {
+                self.follow_steps(&really_gone, really_new);
+                let_go(gone);
+                return;
+            }
+        }
         let (first, old_count, new_count) = {
             let mut sorted = imp.sorted.borrow_mut();
             let taken = take_out(&mut sorted, &gone);
@@ -163,6 +173,38 @@ impl SortedItems {
         self.items_changed(as_position(first), as_position(old_count), as_position(new_count));
         // The removed items go only once the views let go of them.
         let_go(gone);
+    }
+
+    /// Takes in a change that took `gone` out and put `new` in, and put its
+    /// other items back: they stay as they are, and the views are told of
+    /// the change in steps around the rows they hold.
+    fn follow_steps(&self, gone: &[FileItem], new: Vec<FileItem>) {
+        let imp = self.imp();
+        let old = imp.sorted.borrow().clone();
+        let mut now = old.clone();
+        take_out(&mut now, gone);
+        let came: HashSet<_> = new.iter().map(address).collect();
+        self.put_in(&mut now, new);
+        let gone = gone.iter().map(address).collect();
+        let Some(steps) = steps::between(&old, &now, &gone, &came) else {
+            // The items that stay were out of order, and moved too.
+            let first = old.iter().zip(&now).take_while(|(old, now)| old == now).count();
+            let (left, left_now) = (&old[first..], &now[first..]);
+            let after = left.iter().rev().zip(left_now.iter().rev());
+            let after = after.take_while(|(old, now)| old == now).count();
+            let counts = (left.len() - after, left_now.len() - after);
+            imp.sorted.replace(now);
+            self.items_changed(as_position(first), as_position(counts.0), as_position(counts.1));
+            return;
+        };
+        for (at, removed, added) in steps {
+            let count = added.len();
+            imp.sorted
+                .borrow_mut()
+                .splice(at..at + removed, now[added].iter().cloned());
+            self.items_changed(as_position(at), as_position(removed), as_position(count));
+        }
+        debug_assert!(*imp.sorted.borrow() == now, "the steps lead to the new order");
     }
 
     /// Puts `new` into `sorted` where they sort; the first and last
@@ -226,6 +268,34 @@ fn let_go(mut items: Vec<FileItem>) {
 /// What tells an item from every other one while it lives.
 fn address(item: &FileItem) -> *const std::ffi::c_void {
     item.as_ptr().cast_const().cast()
+}
+
+/// `gone` and `new` without the items in both, which a change took out and
+/// put back; `None` when there are none, or nothing else changed.
+fn without_shared(gone: &[FileItem], new: &[FileItem]) -> Option<(Vec<FileItem>, Vec<FileItem>)> {
+    if gone.is_empty() || new.is_empty() {
+        return None;
+    }
+    let came: HashSet<_> = new.iter().map(address).collect();
+    let really_gone: Vec<FileItem> = gone
+        .iter()
+        .filter(|item| !came.contains(&address(item)))
+        .cloned()
+        .collect();
+    let shared = gone.len() - really_gone.len();
+    if shared == 0 {
+        return None;
+    }
+    let went: HashSet<_> = gone.iter().map(address).collect();
+    let really_new: Vec<FileItem> = new
+        .iter()
+        .filter(|item| !went.contains(&address(item)))
+        .cloned()
+        .collect();
+    let differs = !really_gone.is_empty() || !really_new.is_empty();
+    // An item listed twice is left to the plain way.
+    let is_plain = came.len() == new.len() && went.len() == gone.len();
+    (differs && is_plain).then_some((really_gone, really_new))
 }
 
 /// Takes `gone` out of `sorted`; the first and last positions they had.

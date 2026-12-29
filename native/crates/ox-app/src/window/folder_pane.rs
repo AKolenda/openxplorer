@@ -26,6 +26,7 @@ use ox_core::settings::IconSpacing;
 use crate::folder_view::cells::CellOwners;
 use crate::folder_view::details::DetailsView;
 use crate::folder_view::grid::{GroupedSelection, IconView};
+use crate::folder_view::item::FileItem;
 use crate::folder_view::model::FolderModel;
 use crate::text_size::TextSize;
 
@@ -386,6 +387,21 @@ impl FolderPane {
     pub(super) fn shows_empty_note(&self) -> bool {
         let note = &self.parts().empty_note;
         note.is_visible() && note.label() == ox_core::i18n::gettext_static(parts::EMPTY_NOTE)
+    }
+
+    /// The items whose rows stay where they are while many others change:
+    /// those the views have a row for, which GTK keeps the scroll position
+    /// and the keyboard by, and those a view follows by its position.
+    pub(super) fn held_items(&self) -> Vec<FileItem> {
+        let mut held = self.owners().built_items();
+        held.extend(self.gallery().canvas().followed_items());
+        held.extend(self.model().tree().expanded_items());
+        let anchor = self.grouped().and_then(|grouped| {
+            let anchor = grouped.anchor()?;
+            grouped.items().item(anchor).and_downcast()
+        });
+        held.extend(anchor);
+        held
     }
 
     /// What the note near the top of the list says while it shows, for

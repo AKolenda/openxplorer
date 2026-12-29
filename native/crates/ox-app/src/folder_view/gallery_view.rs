@@ -1244,6 +1244,14 @@ impl GalleryCanvas {
         self.imp().focus.get().filter(|focus| *focus < self.n_items())
     }
 
+    /// The photos the canvas follows by their positions: the one with the
+    /// keyboard and the one a selection extends from.
+    pub(crate) fn followed_items(&self) -> Vec<FileItem> {
+        let positions = [self.imp().focus.get(), self.imp().anchor.get()];
+        let positions = positions.into_iter().flatten();
+        positions.filter_map(|position| self.item(position)).collect()
+    }
+
     /// Gives `position` the keyboard, scrolling to it unless `stay`.
     pub(crate) fn set_focused(&self, position: u32, stay: bool) {
         self.imp().focus.set(Some(position));
