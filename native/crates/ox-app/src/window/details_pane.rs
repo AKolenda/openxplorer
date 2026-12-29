@@ -48,7 +48,7 @@ pub(super) use content::{describe_tiles, pane_content, PaneFacts};
 use content::{PaneContent, Preview};
 #[cfg(feature = "fuzzing")]
 pub(crate) use preview_page::fuzz_text;
-pub(super) use preview_page::PreviewRules;
+pub(super) use preview_page::{break_long_lines, PreviewRules};
 #[cfg(feature = "fuzzing")]
 pub(crate) use rich_text::fuzz_rtf;
 pub(super) use width_edge::{LEAST_WIDTH as LEAST_PANE_WIDTH, MOST_WIDTH as MOST_PANE_WIDTH};

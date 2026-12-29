@@ -221,7 +221,7 @@ pub(in crate::window) fn decode_text(bytes: &[u8], truncated: bool) -> Option<St
 /// `text` as the pane shows it: long lines broken and only the first
 /// [`LINE_COUNT_LIMIT`] lines.
 pub(in crate::window) fn shown_text(text: &str) -> String {
-    first_lines(&break_long_lines(text))
+    first_lines(&break_long_lines(text, LINE_LIMIT).0)
 }
 
 /// Reads `bytes` as the Preview pane reads a text file's start, cut short
@@ -279,27 +279,30 @@ fn is_binary_control(c: char) -> bool {
     c.is_control() && !matches!(c, '\t' | '\n' | '\r' | '\x0c' | '\x1b')
 }
 
-/// `text` with every line longer than [`LINE_LIMIT`] characters broken
-/// there.
-fn break_long_lines(text: &str) -> String {
-    if !text.lines().any(|line| line.len() > LINE_LIMIT) {
-        return text.to_owned();
+/// `text` with every line longer than `limit` characters broken there, and
+/// where the added line breaks stand in it, in characters. A line ends as a
+/// text view ends it: at a line feed or a carriage return.
+pub(in crate::window) fn break_long_lines(text: &str, limit: usize) -> (String, Vec<usize>) {
+    let mut breaks = Vec::new();
+    if !text.split(['\n', '\r']).any(|line| line.len() > limit) {
+        return (text.to_owned(), breaks);
     }
-    let mut broken = String::with_capacity(text.len() + text.len() / LINE_LIMIT);
+    let mut broken = String::with_capacity(text.len() + text.len() / limit);
     let mut run = 0_usize;
-    for c in text.chars() {
-        if c == '\n' {
+    for (at, c) in text.chars().enumerate() {
+        if matches!(c, '\n' | '\r') {
             run = 0;
-        } else if run == LINE_LIMIT {
-            broken.push('\n');
-            run = 0;
-        }
-        if c != '\n' {
+        } else {
+            if run == limit {
+                breaks.push(at + breaks.len());
+                broken.push('\n');
+                run = 0;
+            }
             run += 1;
         }
         broken.push(c);
     }
-    broken
+    (broken, breaks)
 }
 
 #[cfg(test)]
@@ -504,7 +507,10 @@ mod tests {
         let text = decode_text(long.as_bytes(), false).expect("text");
         let lines: Vec<usize> = text.lines().map(str::len).collect();
         assert_eq!(lines, [LINE_LIMIT, LINE_LIMIT, 5]);
-        assert_eq!(break_long_lines("short\nlines"), "short\nlines");
+        assert_eq!(
+            break_long_lines("short\nlines", LINE_LIMIT),
+            ("short\nlines".to_owned(), Vec::new())
+        );
     }
 
     /// A file of many short lines shows its first ones only.

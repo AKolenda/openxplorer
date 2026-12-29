@@ -38,7 +38,7 @@ mod table;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -76,6 +76,17 @@ const THUMBNAIL_EDGE: i32 = 1024;
 
 /// The room around the contents, in logical pixels.
 const MARGIN: i32 = 12;
+
+/// The lines of code whose colours are put on before it shows: more than
+/// fit on a screen.
+const FIRST_LINES: i32 = 100;
+
+/// How long code is coloured at a stretch, so the window keeps answering.
+const COLOUR_TURN: Duration = Duration::from_millis(4);
+
+/// When code is coloured: after a frame is drawn (`GDK_PRIORITY_REDRAW`,
+/// 120), before a text view lays out its text off screen (125).
+const COLOUR_PRIORITY: i32 = 122;
 
 /// The pages of the body.
 const PANE: &str = "pane";
@@ -865,9 +876,7 @@ impl BrowserWindow {
                         .await
                         .ok()
                         .flatten();
-                    if let Some(window) = still(&weak) {
-                        window.show_quick_code(read, art);
-                    }
+                    show_quick_code(&weak, generation, read, art).await;
                 }
                 Kind::Table(delimiter) => {
                     let reading = cancellable.clone();
@@ -997,49 +1006,13 @@ impl BrowserWindow {
         stream.play();
     }
 
-    /// Shows coloured code, or the icon when it was no text.
-    fn show_quick_code(&self, code: Option<code::Coloured>, art: Art) {
+    /// Shows the coloured code of `buffer`, of the grammar named `syntax`.
+    fn show_quick_code(&self, buffer: &gtk::TextBuffer, syntax: &str) {
         let Some(preview) = self.quick_preview() else {
             return;
         };
-        let Some(code) = code else {
-            preview.show_icon(art, Some("No preview available."));
-            return;
-        };
-        let buffer = gtk::TextBuffer::new(None);
-        buffer.set_text(&code.text);
-        let mut tags: Vec<(code::Run, gtk::TextTag)> = Vec::new();
-        for run in &code.runs {
-            let same_look = |known: &code::Run| {
-                known.colour == run.colour && known.bold == run.bold && known.italic == run.italic
-            };
-            let tag = if let Some((_, tag)) = tags.iter().find(|(known, _)| same_look(known)) {
-                tag.clone()
-            } else {
-                let tag = gtk::TextTag::builder()
-                    .foreground(format!(
-                        "#{:02x}{:02x}{:02x}",
-                        run.colour.0, run.colour.1, run.colour.2
-                    ))
-                    .build();
-                if run.bold {
-                    tag.set_weight(700);
-                }
-                if run.italic {
-                    tag.set_style(gtk::pango::Style::Italic);
-                }
-                buffer.tag_table().add(&tag);
-                tags.push((*run, tag.clone()));
-                tag
-            };
-            buffer.apply_tag(
-                &tag,
-                &buffer.iter_at_offset(run.start),
-                &buffer.iter_at_offset(run.end),
-            );
-        }
         let view = gtk::TextView::builder()
-            .buffer(&buffer)
+            .buffer(buffer)
             .editable(false)
             .cursor_visible(false)
             .monospace(true)
@@ -1057,7 +1030,7 @@ impl BrowserWindow {
             .vexpand(true)
             .build();
         preview.fill_room(&scroller, Shows::Code);
-        preview.add_detail(&code.syntax);
+        preview.add_detail(syntax);
     }
 
     /// Shows a table, or the icon when it could not be read.
@@ -1152,6 +1125,14 @@ impl BrowserWindow {
         self.quick_preview()?.state.borrow().shows
     }
 
+    /// The code the quick preview shows, for tests.
+    #[cfg(test)]
+    pub(super) fn quick_preview_code(&self) -> Option<gtk::TextBuffer> {
+        let room = self.quick_preview()?.room.first_child()?;
+        let scroller = room.downcast::<gtk::ScrolledWindow>().ok()?;
+        Some(scroller.child()?.downcast::<gtk::TextView>().ok()?.buffer())
+    }
+
     /// The quick preview's subtitle, for tests.
     #[cfg(test)]
     pub(super) fn quick_preview_subtitle(&self) -> String {
@@ -1187,6 +1168,69 @@ fn still_showing(window: &glib::WeakRef<BrowserWindow>, generation: u64) -> Opti
             .quick_preview()
             .is_some_and(|preview| preview.is_current(generation))
     })
+}
+
+/// Shows coloured `code` if the quick preview still shows the item of
+/// `generation`, or the icon when it was no text. The colours are put on in
+/// turns of [`COLOUR_TURN`], those of the first lines before the code shows.
+async fn show_quick_code(
+    weak: &glib::WeakRef<BrowserWindow>,
+    generation: u64,
+    code: Option<code::Coloured>,
+    art: Art,
+) {
+    let Some(code) = code else {
+        if let Some(preview) = still_showing(weak, generation)
+            .as_ref()
+            .and_then(BrowserWindow::quick_preview)
+        {
+            preview.show_icon(art, Some("No preview available."));
+        }
+        return;
+    };
+    if still_showing(weak, generation).is_none() {
+        return;
+    }
+    let mut painter = code::Painter::new(&code);
+    let first = painter.runs_in_lines(FIRST_LINES);
+    let mut shown = false;
+    loop {
+        let turn = Instant::now();
+        let end = if shown { code.runs.len() } else { first };
+        while painter.painted() < end && turn.elapsed() < COLOUR_TURN {
+            painter.paint_next();
+        }
+        if painter.painted() >= end && !shown {
+            let Some(window) = still_showing(weak, generation) else {
+                return;
+            };
+            window.show_quick_code(painter.buffer(), &code.syntax);
+            shown = true;
+        }
+        if painter.painted() >= code.runs.len() {
+            return;
+        }
+        next_turn().await;
+        if still_showing(weak, generation).is_none() {
+            return;
+        }
+    }
+}
+
+/// Lets the main loop take input and draw a frame first, and goes on before
+/// a text view lays out what is not on screen, so that is done once, with
+/// its colours.
+async fn next_turn() {
+    glib::SourceFuture::new(|done| {
+        let mut done = Some(done);
+        glib::idle_source_new(None, COLOUR_PRIORITY.into(), move || {
+            if let Some(done) = done.take() {
+                let _ = done.send(());
+            }
+            glib::ControlFlow::Break
+        })
+    })
+    .await;
 }
 
 /// Lists what the archive at `uri` holds and shows it if the quick

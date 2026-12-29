@@ -347,3 +347,33 @@ fn enter_on_a_focused_close_closes_without_opening() {
         "the folder was not opened"
     );
 }
+
+/// A minified script shows its coloured code in lines a text view draws
+/// quickly, and all of the colours arrive; stepping to the next file while
+/// they do shows that file.
+#[gtk::test]
+fn a_minified_script_shows_in_short_lines() {
+    let fixture = Fixture::standard();
+    let script = "function a(b){return b>1?\"x\"+b:null}".repeat(2000);
+    std::fs::write(fixture.path("1 bundle.js"), &script).unwrap();
+    std::fs::write(fixture.path("2 main.rs"), "fn main() {}\n").unwrap();
+    let test = TestWindow::open(&fixture.uri());
+    focus_item(&test, test.position_of("1 bundle.js"));
+
+    space(&test);
+    wait_until("the script", || test.window.quick_preview_code().is_some());
+    let buffer = test.window.quick_preview_code().expect("the script's text");
+    assert!(buffer.line_count() > 50, "the one line is broken");
+    let (start, end) = buffer.bounds();
+    assert_eq!(buffer.text(&start, &end, false), script, "nothing is lost");
+    wait_until("the last word's colour", || {
+        !buffer.iter_at_offset(buffer.char_count() - 2).tags().is_empty()
+    });
+
+    assert!(press_in_preview(&test, gdk::Key::Down));
+    wait_until("the next file", || {
+        test.window
+            .quick_preview_code()
+            .is_some_and(|buffer| buffer.line_count() == 2)
+    });
+}
