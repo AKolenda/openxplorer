@@ -50,6 +50,7 @@ use super::folder_pane::FolderPane;
 use super::{BrowserWindow, ButtonStyle, WindowAction};
 use crate::dialog::{DialogFrame, DialogWidth};
 use crate::folder_view::filter::ChooserListing;
+use crate::folder_view::item::FileItem;
 use local_paths::{ask_for_path, path_at_once, Known, LocalPaths};
 use probe::{all_writable, probe, test_folder, test_replace, test_write, Probe, WriteTest};
 
@@ -1474,7 +1475,25 @@ impl BrowserWindow {
             Probe::Unreachable => return Some(Err(unavailable(&path))),
             Probe::Missing => {}
         }
+        if let Some(uri) = self.file_shown_as(&typed) {
+            let path = self.local_path_now(&uri).await;
+            return Some(path.map(|path| vec![path]).ok_or_else(not_local));
+        }
         Some(Err(ox_core::i18n::format_message(NOT_FOUND, &[("name", &typed)])))
+    }
+
+    /// The listed file whose name shows as `typed` while its extension is
+    /// hidden; `None` when several files show that name.
+    fn file_shown_as(&self, typed: &str) -> Option<String> {
+        use crate::folder_view::shown_name::{shown_name, shows_whole};
+        let extensions = self.file_name_extensions();
+        self.folder_pane().model().with_shown_items(|items| {
+            let mut found = items.iter().map(FileItem::entry).filter(|entry| {
+                !entry.is_dir && shown_name(&entry.name, shows_whole(entry), extensions) == typed
+            });
+            let first = found.next()?.opened_uri().to_owned();
+            found.next().is_none().then_some(first)
+        })
     }
 
     /// In a dialog that chooses one item, a second item selected with
@@ -4773,6 +4792,36 @@ mod tests {
         let (response, uris) = Portal::finish(&answer);
         assert_eq!(response, RESPONSE_SUCCESS);
         assert_eq!(uris, [fixture.uri_of("letter.odt")]);
+    }
+
+    /// With extensions hidden, a file is found by the name the list shows
+    /// for it. A name two listed files show is not guessed at.
+    ///
+    /// parity: INT-032, VIEW-069
+    #[gtk::test]
+    fn with_extensions_hidden_the_open_dialog_takes_the_name_the_list_shows() {
+        let fixture = Fixture::empty();
+        for file in ["notes.txt", "plan.md", "plan.txt"] {
+            fixture.write(file);
+        }
+        let portal = Portal::hiding_extensions();
+        let answer = dialog_on(&portal, &fixture, "OpenFile", Vec::new());
+        let window = &portal.test.window;
+        wait_until("the folder's listing", || portal.test.names().len() == 3);
+        let name = name_box(window);
+
+        name.set_text("plan");
+        enter(&name);
+        wait_until("the dialog to say so", || {
+            window.shown_message().contains("was not found")
+        });
+        assert!(answer.borrow().is_none(), "neither plan is guessed");
+
+        name.set_text("notes");
+        enter(&name);
+        let (response, uris) = Portal::finish(&answer);
+        assert_eq!(response, RESPONSE_SUCCESS);
+        assert_eq!(uris, [fixture.uri_of("notes.txt")]);
     }
 
     /// Several files selected in an Open dialog for several files are all
