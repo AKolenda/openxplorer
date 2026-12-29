@@ -39,7 +39,7 @@ pub(crate) fn enabled() -> bool {
 /// Whether the sidebar keeps its bundled Fluent icons while system icons
 /// are on.
 pub(crate) fn sidebar_keeps_original() -> bool {
-    SIDEBAR_KEEPS_ORIGINAL.get()
+    enabled() && SIDEBAR_KEEPS_ORIGINAL.get()
 }
 
 /// Follows the "Use system icons" and "Keep original icons in the sidebar"
@@ -86,9 +86,8 @@ const fn file_type_name(file_type: FileType) -> &'static str {
         FileType::Audio => "audio-x-generic",
         FileType::Code | FileType::Script => "text-x-script",
         FileType::Pdf => "application-pdf",
-        FileType::Archive | FileType::Package => "package-x-generic",
+        FileType::Archive => "package-x-generic",
         FileType::Executable => "application-x-executable",
-        FileType::Disc => "media-optical",
         FileType::Shortcut => "emblem-symbolic-link",
     }
 }
@@ -142,7 +141,9 @@ pub(crate) const fn art_name(art: Art) -> &'static str {
             Icon::Settings => "preferences-system",
             _ => icon.system_name(),
         },
-        Art::TintedGlyph(_, Tint::KnownFolder(folder)) => known_folder_name(folder),
+        Art::TintedGlyph(_, Tint::KnownFolder(folder)) | Art::StandardFolder(folder) => {
+            known_folder_name(folder)
+        }
         Art::TintedGlyph(icon, tint) => {
             if matches!(icon, Icon::Delete) {
                 "user-trash-full"
@@ -151,14 +152,12 @@ pub(crate) const fn art_name(art: Art) -> &'static str {
             }
         }
         Art::Folder => "folder",
-        Art::StandardFolder(folder) => known_folder_name(folder),
         Art::RemovableDrive(Medium::Disk) => "drive-removable-media-usb",
         Art::RemovableDrive(Medium::Optical) => "media-optical",
         Art::SystemDrive => "drive-harddisk",
         Art::ZipFolder | Art::ZipDocument => "application-x-zip",
         Art::File(file_type) => file_type_name(file_type),
         Art::Network(network) => network_name(network),
-        Art::ThemedIcon(name) => name,
     }
 }
 
@@ -166,7 +165,13 @@ pub(crate) const fn art_name(art: Art) -> &'static str {
 /// picture, with no Fluent badge or network bar.
 pub(super) const fn compose(art: Art, size: i32) -> Composition {
     Composition {
-        picture: Picture::themed(art_name(art), size),
+        picture: Picture {
+            classes: match art {
+                Art::TintedGlyph(_, tint @ Tint::Tag(_)) => tint.css_classes(),
+                _ => &[],
+            },
+            ..Picture::themed(art_name(art), size)
+        },
         badge: None,
         network_bar: None,
     }
@@ -180,9 +185,7 @@ pub(crate) struct OffAtEnd;
 #[cfg(test)]
 impl Drop for OffAtEnd {
     fn drop(&mut self) {
-        let mut preferences = Preferences::default();
-        preferences.use_system_icons = false;
-        preferences.keep_sidebar_icons = false;
+        let preferences = Preferences::default();
         follow_preferences(&preferences);
     }
 }
@@ -200,16 +203,19 @@ mod tests {
     #[test]
     fn every_art_maps_to_a_theme_name() {
         assert_eq!(art_name(Art::Folder), "folder");
-        assert_eq!(art_name(Art::StandardFolder(KnownFolder::Downloads)), "folder-download");
+        assert_eq!(
+            art_name(Art::StandardFolder(KnownFolder::Downloads)),
+            "folder-download"
+        );
         assert_eq!(art_name(Art::SystemDrive), "drive-harddisk");
         assert_eq!(art_name(Art::File(FileType::Pdf)), "application-pdf");
         assert_eq!(art_name(Art::File(FileType::Archive)), "package-x-generic");
-        assert_eq!(art_name(Art::File(FileType::Package)), "package-x-generic");
-        assert_eq!(art_name(Art::File(FileType::Disc)), "media-optical");
         assert_eq!(art_name(Art::Glyph(Icon::Settings)), "preferences-system");
         assert_eq!(art_name(Art::TintedGlyph(Icon::Home, Tint::Home)), "user-home");
-        assert_eq!(art_name(Art::RemovableDrive(Medium::Disk)), "drive-removable-media-usb");
-        assert_eq!(art_name(Art::ThemedIcon("mega")), "mega");
+        assert_eq!(
+            art_name(Art::RemovableDrive(Medium::Disk)),
+            "drive-removable-media-usb"
+        );
         let share = NetworkArt {
             place: NetworkPlace::Share,
             connection: Connection::Connected,
@@ -226,6 +232,8 @@ mod tests {
     /// to the theme gives standard names.
     #[test]
     fn bundled_icons_map_to_standard_names() {
-        assert!(ALL_ICONS.iter().all(|icon| !icon.system_name().starts_with("ox-")));
+        assert!(ALL_ICONS
+            .iter()
+            .all(|icon| !icon.system_name().starts_with("ox-")));
     }
 }

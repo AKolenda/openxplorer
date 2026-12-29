@@ -132,7 +132,7 @@ pub(crate) fn role_of(art: Art) -> Option<IconRole> {
         Art::TintedGlyph(_, Tint::KnownFolder(folder)) => known_folder_role(folder)?,
         Art::Network(network) => network_role(network)?,
         // File icons' document with a zipper has no Windows picture.
-        Art::ZipDocument | Art::Glyph(_) | Art::TintedGlyph(..) | Art::ThemedIcon(_) => return None,
+        Art::ZipDocument | Art::Glyph(_) | Art::TintedGlyph(..) => return None,
     };
     Some(role)
 }
@@ -150,12 +150,7 @@ const fn file_role(file_type: FileType) -> IconRole {
         FileType::Script => IconRole::Script,
         FileType::Shortcut => IconRole::Shortcut,
         FileType::Archive => IconRole::ZipFolder,
-        FileType::Document
-        | FileType::Pdf
-        | FileType::Spreadsheet
-        | FileType::Code
-        | FileType::Package
-        | FileType::Disc => IconRole::GenericFile,
+        FileType::Document | FileType::Pdf | FileType::Spreadsheet | FileType::Code => IconRole::GenericFile,
     }
 }
 

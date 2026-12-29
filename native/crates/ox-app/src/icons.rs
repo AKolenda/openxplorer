@@ -110,6 +110,7 @@ pub(crate) fn image(icon: Icon, size: i32) -> gtk::Image {
     image
 }
 
+#[cfg(test)]
 /// A new image of the desktop icon-theme picture `name` at `size` logical
 /// pixels, centred in its allocation.
 pub(crate) fn themed_image(name: &'static str, size: i32) -> gtk::Image {
@@ -148,66 +149,6 @@ fn themed_paintable(image: &gtk::Image, name: &'static str, size: i32) -> gtk::I
     )
 }
 
-/// Shows `paintable` in `image` at `size` logical pixels, keeping the
-/// cached theme picture loaded and remembering the image to look its
-/// picture up again when the icon theme changes.
-fn show_themed_paintable(
-    image: &gtk::Image,
-    name: &'static str,
-    size: i32,
-    paintable: &gtk::IconPaintable,
-) {
-    image.set_paintable(Some(paintable));
-    image.set_pixel_size(size);
-    keep_loaded(image, name, themed_lookup_size(size));
-    THEMED_IMAGES.with_borrow_mut(|images| {
-        images.retain(|_, (kept, _, _)| kept.upgrade().is_some());
-        images.insert(
-            image.as_ptr() as usize,
-            (image.downgrade(), name, size),
-        );
-    });
-}
-
-thread_local! {
-    /// The images showing a desktop icon-theme picture, with its name and
-    /// the logical size it is drawn at, by the image's address.
-    static THEMED_IMAGES: RefCell<HashMap<usize, ThemedImage>> = RefCell::new(HashMap::new());
-}
-
-/// What a themed image shows: the image, its picture's name and its
-/// logical edge.
-type ThemedImage = (glib::WeakRef<gtk::Image>, &'static str, i32);
-
-/// Forgets `image` as a themed picture, when it was one.
-fn forget_themed_image(image: &gtk::Image) {
-    THEMED_IMAGES.with_borrow_mut(|images| {
-        let key = image.as_ptr() as usize;
-        if images
-            .get(&key)
-            .is_some_and(|(kept, _, _)| kept.upgrade().as_ref() == Some(image))
-        {
-            images.remove(&key);
-        }
-    });
-}
-
-/// Looks the picture of every image showing a desktop-theme picture up
-/// again, for a change of icon theme or of the display's scale.
-fn redraw_themed_images() {
-    let images: Vec<(gtk::Image, &'static str, i32)> = THEMED_IMAGES.with_borrow_mut(|images| {
-        images.retain(|_, (kept, _, _)| kept.upgrade().is_some());
-        images
-            .values()
-            .filter_map(|(kept, name, size)| Some((kept.upgrade()?, *name, *size)))
-            .collect()
-    });
-    for (image, name, size) in images {
-        let paintable = themed_paintable(&image, name, size);
-        show_themed_paintable(&image, name, size, &paintable);
-    }
-}
-
 /// Shows the desktop icon-theme picture `name` in `image` at `size`
 /// logical pixels.
 pub(crate) fn set_themed_icon(image: &gtk::Image, name: &'static str, size: i32) {
@@ -218,7 +159,9 @@ pub(crate) fn set_themed_icon(image: &gtk::Image, name: &'static str, size: i32)
     SCALED_IMAGES.with_borrow_mut(|images| images.forget(image));
     image.remove_css_class(EXPLORER_CLASS);
     let paintable = themed_paintable(image, name, size);
-    show_themed_paintable(image, name, size, &paintable);
+    image.set_paintable(Some(&paintable));
+    image.set_pixel_size(size);
+    keep_loaded(image, name, themed_lookup_size(size));
 }
 
 /// A new image of `icon` at `size` logical pixels, as [`image`] makes,
@@ -260,7 +203,6 @@ pub(crate) fn set_icon(image: &gtk::Image, icon: Icon, size: i32) {
 /// Fluent icons alone, even while system icons are on: a sidebar keeping
 /// its own icons uses this instead of [`set_icon`].
 pub(crate) fn set_bundled_icon(image: &gtk::Image, icon: Icon, size: i32) {
-    forget_themed_image(image);
     SCALED_IMAGES.with_borrow_mut(|images| images.forget(image));
     image.remove_css_class(EXPLORER_CLASS);
     let name = icon.name();
@@ -288,10 +230,13 @@ pub(crate) const EXPLORER_CLASS: &str = "explorer-icon";
 /// Explorer's own picture is shown instead when the chosen folder has it,
 /// its 16-pixel square at 16 pixels of the square (all of a smaller one).
 fn draw_icon(image: &gtk::Image, icon: Icon, size: i32, pixels: i32, spot: explorer_icons::Spot) {
-    forget_themed_image(image);
     if system_icons::enabled() {
         image.remove_css_class(EXPLORER_CLASS);
-        let name = icon.system_name();
+        let name = if gtk::IconTheme::for_display(&image.display()).has_icon(icon.system_name()) {
+            icon.system_name()
+        } else {
+            icon.name()
+        };
         image.set_icon_name(Some(name));
         image.set_pixel_size(pixels);
         keep_loaded(image, name, pixels);
@@ -656,22 +601,16 @@ fn refresh_kept(display: &gdk::Display) {
             icons.refresh(display);
         }
     });
-    redraw_themed_images();
+    if system_icons::enabled() {
+        redraw_scaled_images();
+        user_icons::redraw_art_images();
+    }
 }
 
 /// The icon name `image` shows, whether it holds an icon name or a
 /// desktop-theme picture looked up from one, for tests.
 #[cfg(test)]
 pub(crate) fn shown_icon_name(image: &gtk::Image) -> Option<String> {
-    let themed = THEMED_IMAGES.with_borrow(|images| {
-        images
-            .get(&(image.as_ptr() as usize))
-            .filter(|(kept, _, _)| kept.upgrade().as_ref() == Some(image))
-            .map(|(_, name, _)| (*name).to_owned())
-    });
-    if themed.is_some() {
-        return themed;
-    }
     image.icon_name().map(String::from).or_else(|| {
         image
             .paintable()?
@@ -900,14 +839,16 @@ mod tests {
             .paintable()
             .and_then(|paintable| paintable.downcast::<gtk::IconPaintable>().ok())
             .expect("a theme picture");
-        assert_eq!(paintable.icon_name().as_deref(), Some(std::path::Path::new("folder")));
+        assert_eq!(
+            paintable.icon_name().as_deref(),
+            Some(std::path::Path::new("folder"))
+        );
     }
 
     #[gtk::test]
     fn system_icons_redraw_glyphs_and_commands_as_theme_names() {
         let _off = system_icons::OffAtEnd;
         let mut preferences = ox_core::settings::Preferences::default();
-        preferences.use_system_icons = false;
         system_icons::follow_preferences(&preferences);
         let glyph = image(Icon::ArrowRight, 12);
         let command = command_image(Icon::Delete, 16);

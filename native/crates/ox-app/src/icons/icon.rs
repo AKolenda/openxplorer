@@ -603,8 +603,15 @@ impl Icon {
     pub(crate) const fn system_name(self) -> &'static str {
         match self {
             Icon::Add => "list-add-symbolic",
-            Icon::AddNetworkLocation24 | Icon::MapNetworkDrive24 => "network-workgroup-symbolic",
-            Icon::Apps | Icon::OpenWith | Icon::ContentView => "view-app-grid-symbolic",
+            Icon::AddNetworkLocation24 | Icon::MapNetworkDrive24 | Icon::GlobeDesktop => {
+                "network-workgroup-symbolic"
+            }
+            Icon::Apps
+            | Icon::OpenWith
+            | Icon::ContentView
+            | Icon::ViewMedium
+            | Icon::Desktop16
+            | Icon::RectangleLandscape => "view-app-grid-symbolic",
             Icon::AppsListDetail | Icon::TextBulletList | Icon::TextDescription | Icon::TextColumnTwo => {
                 "view-list-symbolic"
             }
@@ -617,14 +624,12 @@ impl Icon {
             Icon::CopyAsPath | Icon::Link => "insert-link-symbolic",
             Icon::OpenInNewWindow | Icon::WindowNew | Icon::WindowMultiple => "window-new-symbolic",
             Icon::OpenInNewTab => "tab-new-symbolic",
-            Icon::Pin | Icon::PinFilled | Icon::Unpin | Icon::PinOff => "view-pin-symbolic",
+            Icon::Pin | Icon::PinFilled => "view-pin-symbolic",
+            Icon::Unpin | Icon::PinOff => "view-unpin-symbolic",
             Icon::ShowMoreOptions | Icon::MoreHorizontal => "view-more-horizontal-symbolic",
             Icon::ExpandUpRight => "open-menu-symbolic",
-            Icon::ViewLarge
-            | Icon::ViewExtraLarge
-            | Icon::ViewMedium
-            | Icon::Desktop16
-            | Icon::RectangleLandscape => "view-app-grid-symbolic",
+            Icon::ViewExtraLarge => "zoom-in-symbolic",
+            Icon::ViewLarge => "zoom-original-symbolic",
             Icon::ViewSmall | Icon::Grid => "view-grid-symbolic",
             Icon::ExtractAll | Icon::FolderZip => "package-x-generic-symbolic",
             Icon::ArrowEject => "media-eject-symbolic",
@@ -667,22 +672,17 @@ impl Icon {
             | Icon::DocumentTextColor20
             | Icon::DocumentTextColor32
             | Icon::DocumentTextColor48 => "text-x-generic",
-            Icon::Eye => "view-conceal-symbolic",
+            Icon::Eye => "view-reveal-symbolic",
             Icon::FileFolder | Icon::Folder => "folder",
             Icon::FolderAdd => "folder-new-symbolic",
             Icon::Filter | Icon::Search => "edit-find-symbolic",
             Icon::HardDrive => "drive-harddisk",
-            Icon::HeadphonesColor20 | Icon::HeadphonesColor32 | Icon::HeadphonesColor48 => {
-                "audio-headphones"
-            }
+            Icon::HeadphonesColor20 | Icon::HeadphonesColor32 | Icon::HeadphonesColor48 => "audio-headphones",
             Icon::Home | Icon::HomeColor20 => "user-home",
-            Icon::Image | Icon::ImageColor20 | Icon::ImageColor32 | Icon::ImageColor48 => {
-                "image-x-generic"
-            }
+            Icon::Image | Icon::ImageColor20 | Icon::ImageColor32 | Icon::ImageColor48 => "image-x-generic",
             Icon::Info => "dialog-information",
             Icon::InvertSelection24 | Icon::SelectAllOff | Icon::SelectNone24 => "edit-select-none",
             Icon::Laptop | Icon::LaptopColor20 => "computer",
-            Icon::GlobeDesktop => "network-workgroup-symbolic",
             Icon::MailColor20 => "mail-message-new",
             Icon::Markdown => "text-markdown",
             Icon::Maximize => "window-maximize-symbolic",
@@ -712,9 +712,7 @@ impl Icon {
             Icon::Table | Icon::TableColor20 | Icon::TableColor32 | Icon::TableColor48 => {
                 "x-office-spreadsheet"
             }
-            Icon::Video | Icon::VideoColor20 | Icon::VideoColor32 | Icon::VideoColor48 => {
-                "video-x-generic"
-            }
+            Icon::Video | Icon::VideoColor20 | Icon::VideoColor32 | Icon::VideoColor48 => "video-x-generic",
             Icon::WarningColor32 => "dialog-warning",
             Icon::WeatherMoon => "weather-clear-night-symbolic",
             Icon::WeatherSunny => "weather-clear-symbolic",

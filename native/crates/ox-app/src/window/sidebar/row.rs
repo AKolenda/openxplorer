@@ -57,8 +57,7 @@ fn row_icon(icon: Art, chosen_size: u32) -> ArtImage {
         | Art::ZipFolder
         | Art::ZipDocument
         | Art::File(_)
-        | Art::Network(_)
-        | Art::ThemedIcon(_) => (ART_SIZE, "side-art"),
+        | Art::Network(_) => (ART_SIZE, "side-art"),
     };
     let size = i32::try_from(chosen_size)
         .ok()

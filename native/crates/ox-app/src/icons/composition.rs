@@ -198,11 +198,6 @@ pub(super) fn compose_bundled(art: Art, size: i32) -> Composition {
             ..plain(FileType::Document.icon(size), size)
         },
         Art::Network(network) => on_network_bar(network, size),
-        Art::ThemedIcon(name) => Composition {
-            picture: Picture::themed(name, size),
-            badge: None,
-            network_bar: None,
-        },
     }
 }
 

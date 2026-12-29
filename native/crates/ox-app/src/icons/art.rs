@@ -56,9 +56,6 @@ pub(crate) enum Art {
     File(FileType),
     /// A network location on the green network bar.
     Network(NetworkArt),
-    /// A picture named by the desktop's icon theme, such as the logo of a
-    /// mounted sync folder (MEGA, Dropbox).
-    ThemedIcon(&'static str),
 }
 
 /// A network location as its icon shows it.

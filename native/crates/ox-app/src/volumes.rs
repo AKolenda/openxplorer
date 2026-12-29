@@ -186,9 +186,6 @@ impl VolumeRow {
     /// Windows icon file draws as a removable or optical drive when the
     /// mount can be ejected or stopped (LOOK-030).
     pub(crate) fn art(&self) -> Art {
-        if let Some(name) = self.sync_folder_icon() {
-            return Art::ThemedIcon(name);
-        }
         if self.kind == VolumeKind::Device {
             return Art::Glyph(Icon::Phone);
         }
@@ -205,17 +202,6 @@ impl VolumeRow {
             // The root, Local Disk, is the system's own drive.
             VolumeState::Mounted { uri, .. } if location::same_location(uri, "file:///") => Art::SystemDrive,
             VolumeState::Mounted { .. } | VolumeState::Mountable { .. } => Art::Glyph(Icon::HardDrive),
-        }
-    }
-
-    /// The desktop icon-theme name of a mounted sync folder's app logo,
-    /// recognised by its folder name, or `None` for other volumes.
-    fn sync_folder_icon(&self) -> Option<&'static str> {
-        let uri = self.uri()?;
-        match uri.trim_end_matches('/').rsplit('/').next()? {
-            "MEGA" => Some("mega"),
-            "Dropbox" => Some("dropbox"),
-            _ => None,
         }
     }
 

@@ -250,7 +250,6 @@ fn drive_tile(row: &VolumeRow, shape: Shape, order: usize) -> Tile {
     // chose some (LOOK-030): a fixed, removable or optical drive.
     let pixels = shape.icon_pixels();
     let icon = match art {
-        Art::ThemedIcon(name) => icons::themed_image(name, pixels).upcast(),
         _ if icons::system_icons::enabled() => icons::ArtImage::new(art, pixels).upcast(),
         _ => match icons::user_icons::role_of(art) {
             Some(role) => icons::user_icons::role_image(role, glyph, pixels).upcast(),

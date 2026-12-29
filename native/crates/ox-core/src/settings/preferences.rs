@@ -3456,13 +3456,16 @@ mod tests {
     fn system_icons_are_opt_in_and_round_trip() {
         let mut preferences = Preferences::default();
         assert!(!preferences.use_system_icons);
-        assert!(!preferences.keep_sidebar_icons, "the sidebar keeps system icons by default");
+        assert!(
+            !preferences.keep_sidebar_icons,
+            "the sidebar keeps system icons by default"
+        );
         let stored = serde_json::to_value(&preferences).expect("serializable preferences");
         assert!(stored.get("useSystemIcons").is_none());
         assert!(stored.get("keepSidebarIcons").is_none());
         for on in [true, false] {
-            let update = PreferencesUpdate::from_json(&json!({ "useSystemIcons": on }))
-                .expect("a boolean preference");
+            let update =
+                PreferencesUpdate::from_json(&json!({ "useSystemIcons": on })).expect("a boolean preference");
             assert_eq!(update.use_system_icons, Some(on));
             preferences.apply(&update);
             let stored = serde_json::to_value(&preferences).expect("serializable preferences");

@@ -73,7 +73,7 @@ impl Category {
                 FileType::Image => Category::Image,
                 FileType::Video => Category::Video,
                 FileType::Audio => Category::Audio,
-                FileType::Archive | FileType::Package | FileType::Disc => Category::Archive,
+                FileType::Archive => Category::Archive,
                 FileType::Code | FileType::Script | FileType::Executable => Category::Code,
                 FileType::Document
                 | FileType::Text

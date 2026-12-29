@@ -129,8 +129,6 @@ pub(crate) fn kind_of(usual: Art) -> Option<&'static str> {
             | FileType::Pdf
             | FileType::Archive
             | FileType::Executable
-            | FileType::Package
-            | FileType::Disc
             | FileType::Shortcut,
         ) => "document",
         Art::File(FileType::Text) => "text",

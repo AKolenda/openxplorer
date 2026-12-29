@@ -335,7 +335,10 @@ impl ArtImage {
             self.show_network_bar(None, size);
             self.show_badge(None);
         } else {
-            let bundled = self.imp().sidebar.get() && super::system_icons::sidebar_keeps_original();
+            let bundled = super::system_icons::enabled()
+                && ((self.imp().sidebar.get() && super::system_icons::sidebar_keeps_original())
+                    || !gtk::IconTheme::for_display(&self.display())
+                        .has_icon(super::system_icons::art_name(art)));
             let composition = if bundled {
                 compose_bundled(art, size)
             } else {
@@ -520,7 +523,6 @@ mod tests {
 
         let _off = system_icons::OffAtEnd;
         let mut preferences = Preferences::default();
-        preferences.use_system_icons = false;
         system_icons::follow_preferences(&preferences);
         let archive = ArtImage::new(Art::ZipFolder, 21);
         let share = ArtImage::new(Art::SHARE, 16);
@@ -531,24 +533,32 @@ mod tests {
 
         preferences.use_system_icons = true;
         system_icons::follow_preferences(&preferences);
-        assert_eq!(
-            Shown::of(&archive),
-            Shown {
-                picture: Some("application-x-zip".to_owned()),
-                size: 21,
-                has_network_bar: false,
-                has_badge: false,
+        let theme = gtk::IconTheme::for_display(&archive.display());
+        for (image, name, size, fallback) in [
+            (&archive, "application-x-zip", 21, &fluent_archive),
+            (&share, "folder-remote", 16, &fluent_share),
+        ] {
+            if theme.has_icon(name) {
+                assert_eq!(
+                    Shown::of(image),
+                    Shown {
+                        picture: Some(name.to_owned()),
+                        size,
+                        has_network_bar: false,
+                        has_badge: false,
+                    }
+                );
+            } else {
+                assert_eq!(
+                    &Shown::of(image),
+                    fallback,
+                    "missing {name} keeps its bundled artwork"
+                );
             }
-        );
-        assert_eq!(
-            Shown::of(&share),
-            Shown {
-                picture: Some("folder-remote".to_owned()),
-                size: 16,
-                has_network_bar: false,
-                has_badge: false,
-            }
-        );
+        }
+        let tint = Tint::Tag(ox_core::tags::TagColour::Blue);
+        let tag = ArtImage::new(Art::TintedGlyph(Icon::Tag, tint), 16);
+        assert!(tag.imp().picture.has_css_class("tint-tag-blue"));
         let new_image = ArtImage::new(Art::Folder, 32);
         assert_eq!(Shown::of(&new_image).picture.as_deref(), Some("folder"));
 
@@ -573,9 +583,11 @@ mod tests {
         use crate::icons::system_icons;
 
         let _off = system_icons::OffAtEnd;
-        let mut preferences = Preferences::default();
-        preferences.use_system_icons = true;
-        preferences.keep_sidebar_icons = true;
+        let mut preferences = Preferences {
+            use_system_icons: true,
+            keep_sidebar_icons: true,
+            ..Preferences::default()
+        };
         system_icons::follow_preferences(&preferences);
         let sidebar = ArtImage::new_sidebar(Art::Glyph(Icon::HardDrive), 16);
         let rest = ArtImage::new(Art::Glyph(Icon::HardDrive), 16);

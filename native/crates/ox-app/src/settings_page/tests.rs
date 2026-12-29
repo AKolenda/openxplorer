@@ -1952,10 +1952,12 @@ fn system_icons_are_off_until_chosen_and_restore_fluent_icons() {
 
     let mut chosen = FileIcons::new();
     chosen.insert("folder".to_owned(), "zip-folder".to_owned());
-    settings.page.save_preferences(ox_core::settings::PreferencesUpdate {
-        file_icons: Some(chosen.clone()),
-        ..ox_core::settings::PreferencesUpdate::default()
-    });
+    settings
+        .page
+        .save_preferences(ox_core::settings::PreferencesUpdate {
+            file_icons: Some(chosen.clone()),
+            ..ox_core::settings::PreferencesUpdate::default()
+        });
     wait_until("the chosen folder icon to be saved", || {
         settings.saved_preferences().file_icons == chosen
     });
@@ -1985,8 +1987,7 @@ fn system_icons_are_off_until_chosen_and_restore_fluent_icons() {
         settings.saved_preferences().keep_sidebar_icons
     });
     wait_until("the sidebar to keep the Fluent icon", || {
-        crate::icons::shown_icon_name(&drive_picture()).as_deref()
-            == Some(Icon::HardDrive.name())
+        crate::icons::shown_icon_name(&drive_picture()).as_deref() == Some(Icon::HardDrive.name())
     });
     sidebar_switch.set_active(false);
     wait_until("the sidebar choice to be saved off", || {
@@ -2002,8 +2003,7 @@ fn system_icons_are_off_until_chosen_and_restore_fluent_icons() {
     });
     wait_until("the Fluent icon to return", || {
         !system_icons::enabled()
-            && crate::icons::shown_icon_name(&drive_picture()).as_deref()
-                == Some(Icon::HardDrive.name())
+            && crate::icons::shown_icon_name(&drive_picture()).as_deref() == Some(Icon::HardDrive.name())
     });
     wait_until("the chosen folder icon to apply again", || {
         file_icons::art_for("folder", Art::Folder) == Art::ZipFolder

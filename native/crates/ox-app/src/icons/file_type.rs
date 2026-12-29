@@ -34,12 +34,6 @@ pub(crate) enum FileType {
     Archive,
     /// Programs, drawn as the document.
     Executable,
-    /// Installer packages such as `.deb`, `.rpm`, `.msi`, `.apk`, `.flatpak`
-    /// and `.snap`, drawn as the document.
-    Package,
-    /// Disc and disk images such as `.iso` and `.img`, drawn as the
-    /// document.
-    Disc,
     /// Shell, batch and `PowerShell` scripts, drawn as code.
     Script,
     /// `.desktop` launchers and Windows shortcuts, drawn as the document.
@@ -111,11 +105,10 @@ impl FileType {
             "py" | "js" | "ts" | "rs" | "c" | "h" | "cpp" | "java" | "css" | "html" | "htm" | "json"
             | "xml" | "toml" | "yaml" | "yml" => FileType::Code,
             "pdf" => FileType::Pdf,
-            "7z" | "tar" | "gz" | "tgz" | "bz2" | "tbz2" | "xz" | "txz" | "zst" | "tzst" | "rar"
-            | "jar" | "whl" | "xpi" | "crx" | "vsix" => FileType::Archive,
-            "exe" | "com" | "appimage" | "run" => FileType::Executable,
-            "deb" | "rpm" | "msi" | "pkg" | "dmg" | "apk" | "flatpak" | "snap" => FileType::Package,
-            "iso" | "img" => FileType::Disc,
+            "7z" | "tar" | "gz" | "tgz" | "bz2" | "tbz2" | "xz" | "txz" | "zst" | "tzst" | "rar" => {
+                FileType::Archive
+            }
+            "exe" | "msi" | "com" | "appimage" | "run" => FileType::Executable,
             "sh" | "bash" | "bat" | "cmd" | "ps1" | "vbs" => FileType::Script,
             "desktop" | "lnk" => FileType::Shortcut,
             _ => return None,
@@ -143,28 +136,10 @@ impl FileType {
                 | "x-pie-executable"
                 | "x-ms-dos-executable"
                 | "x-msdownload"
+                | "x-msi"
                 | "vnd.microsoft.portable-executable"
                 | "x-appimage",
             ) => Some(FileType::Executable),
-            (
-                "application",
-                "vnd.debian.binary-package"
-                | "x-deb"
-                | "x-rpm"
-                | "x-redhat-package-manager"
-                | "x-msi"
-                | "vnd.android.package-archive"
-                | "vnd.flatpak"
-                | "x-snap"
-                | "x-apple-diskimage",
-            ) => Some(FileType::Package),
-            (
-                "application",
-                "x-iso9660-image"
-                | "x-cd-image"
-                | "x-raw-disk-image"
-                | "x-raw-disk-image-xz-compressed",
-            ) => Some(FileType::Disc),
             (
                 "application",
                 "x-7z-compressed"
@@ -220,8 +195,6 @@ impl FileType {
             | FileType::Pdf
             | FileType::Archive
             | FileType::Executable
-            | FileType::Package
-            | FileType::Disc
             | FileType::Shortcut => Look::Document,
             FileType::Text => Look::Text,
             FileType::Spreadsheet => Look::Spreadsheet,
@@ -324,30 +297,10 @@ mod tests {
             case("scan", Some("application/pdf"), FileType::Pdf),
             case("Backup.7z", None, FileType::Archive),
             case("Sources.tar.gz", None, FileType::Archive),
-            case("library.jar", None, FileType::Archive),
-            case("package.whl", None, FileType::Archive),
             case("logs", Some("application/x-compressed-tar"), FileType::Archive),
             case("Setup.EXE", None, FileType::Executable),
             case("Tool.AppImage", None, FileType::Executable),
             case("tool", Some("application/x-pie-executable"), FileType::Executable),
-            case("app_1.0_amd64.deb", None, FileType::Package),
-            case("app-1.0.x86_64.rpm", None, FileType::Package),
-            case("setup.msi", None, FileType::Package),
-            case("app.apk", None, FileType::Package),
-            case("app.flatpak", None, FileType::Package),
-            case("app.snap", None, FileType::Package),
-            case(
-                "installer",
-                Some("application/vnd.debian.binary-package"),
-                FileType::Package,
-            ),
-            case("zorin.iso", None, FileType::Disc),
-            case("disk.img", None, FileType::Disc),
-            case(
-                "installer",
-                Some("application/x-iso9660-image"),
-                FileType::Disc,
-            ),
             case("build.sh", None, FileType::Script),
             case("Start.bat", None, FileType::Script),
             case("deploy", Some("application/x-shellscript"), FileType::Script),

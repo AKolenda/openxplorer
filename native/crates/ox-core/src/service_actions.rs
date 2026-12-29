@@ -22,12 +22,6 @@ pub struct ServiceAction {
     pub id: String,
     /// Name in the item menu, including the installer's submenu prefix.
     pub name: String,
-    /// Leaf label shown inside the submenu tree.
-    pub label: String,
-    /// Submenu path segments, from the root to the action's group.
-    pub menu_path: Vec<String>,
-    /// Whether the root submenu is offered directly in the item menu.
-    pub top_level: bool,
     /// The installed definition the user can inspect before enabling.
     pub path: PathBuf,
     exec: Option<String>,
@@ -267,10 +261,7 @@ fn discover_in(data: &[PathBuf], scripts: &Path) -> Vec<ServiceAction> {
                 let name = path.strip_prefix(scripts).unwrap_or(&path).display().to_string();
                 actions.push(ServiceAction {
                     id,
-                    name: name.clone(),
-                    label: name,
-                    menu_path: Vec::new(),
-                    top_level: false,
+                    name,
                     path,
                     exec: None,
                     mime_types: Vec::new(),
@@ -282,6 +273,7 @@ fn discover_in(data: &[PathBuf], scripts: &Path) -> Vec<ServiceAction> {
         }
     }
     actions.truncate(MAX_FILES);
+    actions.sort_by(|a, b| a.name.cmp(&b.name));
     actions
 }
 
@@ -312,7 +304,6 @@ fn files(folder: &Path, depth: usize, remaining: &mut usize) -> Vec<PathBuf> {
             result.push(path);
         }
     }
-    result.sort();
     result
 }
 
@@ -412,15 +403,11 @@ fn desktop_actions(path: &Path) -> Vec<ServiceAction> {
     let prefix = key
         .locale_string(GROUP, "X-KDE-Submenu", None)
         .unwrap_or_default();
-    let root_path = split_menu_path(&prefix);
-    let top_level = key
-        .string(GROUP, "X-KDE-Priority")
-        .is_ok_and(|priority| priority == "TopLevel");
     list(&key, "Actions")
         .into_iter()
         .filter_map(|action| {
             let group = format!("Desktop Action {action}");
-            let label = key.locale_string(&group, "Name", None).ok()?.to_string();
+            let name = key.locale_string(&group, "Name", None).ok()?;
             let exec = key.string(&group, "Exec").ok()?.to_string();
             let words = command::validate(&exec).ok()?;
             let maximum = if words.iter().any(|word| word == "%f" || word == "%u") {
@@ -428,21 +415,13 @@ fn desktop_actions(path: &Path) -> Vec<ServiceAction> {
             } else {
                 maximum
             };
-            let mut menu_path = root_path.clone();
-            if let Ok(submenu) = key.locale_string(&group, "X-OpenXplorer-Submenu", None) {
-                menu_path.extend(split_menu_path(&submenu));
-            }
-            let name = if menu_path.is_empty() {
-                label.clone()
-            } else {
-                format!("{} / {label}", menu_path.join(" / "))
-            };
             Some(ServiceAction {
                 id: format!("{id}:{action}"),
-                name,
-                label,
-                menu_path,
-                top_level,
+                name: if prefix.is_empty() {
+                    name.into()
+                } else {
+                    format!("{prefix} / {name}")
+                },
                 path: path.into(),
                 exec: Some(exec),
                 mime_types: mime_types.clone(),
@@ -451,14 +430,6 @@ fn desktop_actions(path: &Path) -> Vec<ServiceAction> {
                 maximum,
             })
         })
-        .collect()
-}
-
-fn split_menu_path(path: &str) -> Vec<String> {
-    path.split('/')
-        .map(str::trim)
-        .filter(|segment| !segment.is_empty())
-        .map(str::to_owned)
         .collect()
 }
 
