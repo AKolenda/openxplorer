@@ -112,6 +112,41 @@ fn each_pane_keeps_its_folder_and_the_window_follows_the_active_one() {
     assert_eq!(split_state.and_then(|state| state.get::<bool>()), Some(false));
 }
 
+/// Each pane of a split tab has a close button in its caption, which
+/// closes that pane whether or not it is active; the other stays, on its
+/// own. Not split, the buttons are out of sight.
+///
+/// parity: VIEW-059
+#[gtk::test]
+fn each_pane_s_close_button_closes_that_pane() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    assert!(!test.window.imp().start_pane_header.is_visible(), "not split");
+
+    test.activate("split-view", None);
+    test.window.navigate_or_report(&fixture.uri_of("Documents"));
+    test.wait_for_listing("Documents in the right pane");
+    assert_eq!(test.window.active_side(), PaneSide::End);
+    assert!(test.window.pane_close_button(PaneSide::Start).is_visible());
+    assert!(test.window.pane_close_button(PaneSide::End).is_visible());
+
+    // The inactive pane's button closes it, not the active one.
+    test.window.pane_close_button(PaneSide::Start).emit_clicked();
+    settle();
+    assert!(!test.window.imp().end_pane_column.is_visible());
+    assert_eq!(test.window.current_uri(), Some(fixture.uri_of("Documents")));
+    assert_eq!(test.window.beside_uri(), None);
+
+    test.activate("split-view", None);
+    test.window.navigate_or_report(&fixture.uri());
+    test.wait_for_listing("the folder in the new pane");
+    test.window.pane_close_button(PaneSide::End).emit_clicked();
+    settle();
+    assert!(!test.window.imp().end_pane_column.is_visible());
+    assert_eq!(test.window.current_uri(), Some(fixture.uri_of("Documents")));
+    assert_eq!(test.window.tab_count(), 1);
+}
+
 /// A split tab moved to a new window, or into another window, takes both
 /// panes along, each with its folder and Back history, and the pane that
 /// was active stays active: moving a tab never loses one of its folders.

@@ -338,6 +338,8 @@ fn the_search_finds_settings_by_the_words_people_use() {
                 "Offer split view",
                 "Open new windows in split view",
                 "Tab key switches between split panes",
+                // A ZIP can open in split view.
+                "Double-clicking a ZIP",
             ],
         ),
         ("reopen", &["Reopen my tabs when OpenXplorer starts"]),

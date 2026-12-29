@@ -223,13 +223,28 @@
                                       <object class="GtkBox" id="start_pane_column">
                                         <property name="orientation">vertical</property>
                                         <child>
-                                          <object class="GtkLabel" id="start_pane_caption">
+                                          <object class="GtkBox" id="start_pane_header">
                                             <property name="visible">false</property>
-                                            <property name="xalign">0</property>
-                                            <property name="ellipsize">middle</property>
                                             <style>
                                               <class name="pane-caption"/>
                                             </style>
+                                            <child>
+                                              <object class="GtkLabel" id="start_pane_caption">
+                                                <property name="hexpand">true</property>
+                                                <property name="xalign">0</property>
+                                                <property name="ellipsize">middle</property>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkButton" id="start_pane_close">
+                                                <property name="icon-name">ox-dismiss-16-symbolic</property>
+                                                <property name="valign">center</property>
+                                                <style>
+                                                  <class name="flat"/>
+                                                  <class name="pane-close"/>
+                                                </style>
+                                              </object>
+                                            </child>
                                           </object>
                                         </child>
                                         <child>
@@ -253,12 +268,27 @@
                                         <property name="orientation">vertical</property>
                                         <property name="visible">false</property>
                                         <child>
-                                          <object class="GtkLabel" id="end_pane_caption">
-                                            <property name="xalign">0</property>
-                                            <property name="ellipsize">middle</property>
+                                          <object class="GtkBox" id="end_pane_header">
                                             <style>
                                               <class name="pane-caption"/>
                                             </style>
+                                            <child>
+                                              <object class="GtkLabel" id="end_pane_caption">
+                                                <property name="hexpand">true</property>
+                                                <property name="xalign">0</property>
+                                                <property name="ellipsize">middle</property>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="GtkButton" id="end_pane_close">
+                                                <property name="icon-name">ox-dismiss-16-symbolic</property>
+                                                <property name="valign">center</property>
+                                                <style>
+                                                  <class name="flat"/>
+                                                  <class name="pane-close"/>
+                                                </style>
+                                              </object>
+                                            </child>
                                           </object>
                                         </child>
                                         <child>

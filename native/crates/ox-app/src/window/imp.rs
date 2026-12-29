@@ -184,6 +184,19 @@ pub(crate) struct BrowserWindow {
     /// Where the right pane is.
     #[template_child]
     pub(super) end_pane_caption: TemplateChild<gtk::Label>,
+    /// The left pane's caption and close button, shown while the tab is
+    /// split.
+    #[template_child]
+    pub(super) start_pane_header: TemplateChild<gtk::Box>,
+    /// The right pane's caption and close button.
+    #[template_child]
+    pub(super) end_pane_header: TemplateChild<gtk::Box>,
+    /// Closes the left pane of a split tab.
+    #[template_child]
+    pub(super) start_pane_close: TemplateChild<gtk::Button>,
+    /// Closes the right pane of a split tab.
+    #[template_child]
+    pub(super) end_pane_close: TemplateChild<gtk::Button>,
     /// Which folder pane shows the active pane of the tab in front.
     pub(super) active_side: Cell<super::session::PaneSide>,
     /// The window opened as a browsing window of its own, so the last one

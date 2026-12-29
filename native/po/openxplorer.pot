@@ -3988,11 +3988,15 @@ msgid "In a pop-up window"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
+msgid "In split view"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/archives.rs
 msgid "Like a folder (default)"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab."
+msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. In split view opens it like a folder in the other pane, splitting the tab if it isn't, so you can drag files across to the folder it is in."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
@@ -4008,7 +4012,7 @@ msgid "compress to zip 7z tar archive dialog submenu menu create additional opti
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "open zip files zip open folder window pop-up compressed explorer browse double click"
+msgid "open zip files zip open folder window pop-up compressed explorer browse double click split"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
@@ -10352,6 +10356,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/sidebar_toggle.rs
 msgid "Places (F9 shows the navigation pane)"
+msgstr ""
+
+#: crates/ox-app/src/window/split_view.rs
+msgid "Close this pane"
 msgstr ""
 
 #: crates/ox-app/src/window/star_prompt.rs

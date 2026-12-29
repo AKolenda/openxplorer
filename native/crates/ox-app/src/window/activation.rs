@@ -551,7 +551,10 @@ impl BrowserWindow {
     /// as folders" off (ARC-022), in its default application other than
     /// this one.
     fn open_archive_or_file(&self, entry: &Entry) {
-        if self.opens_zip_as_folder(entry) {
+        if self.opens_zip_as_folder(entry) && self.opens_zips_beside() {
+            // Like a folder, beside the one it is in (VIEW-059).
+            self.open_in_other_pane(&Self::zip_root_of(entry));
+        } else if self.opens_zip_as_folder(entry) {
             // Like a folder, in the tab (ARC-026).
             self.navigate_or_report(&Self::zip_root_of(entry));
         } else if self.context().settings_data().preferences.browse_archives {

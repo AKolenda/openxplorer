@@ -232,17 +232,22 @@ pub enum ZipOpening {
     Folder,
     /// In the "Compressed folder" window over the tab.
     Window,
+    /// Like a folder, in the other pane of split view (VIEW-059), which
+    /// opens beside the folder the ZIP is in when the tab isn't split, so
+    /// its files can be dragged across.
+    Split,
 }
 
 impl ZipOpening {
     /// Every choice.
-    pub const ALL: [ZipOpening; 2] = [ZipOpening::Folder, ZipOpening::Window];
+    pub const ALL: [ZipOpening; 3] = [ZipOpening::Folder, ZipOpening::Window, ZipOpening::Split];
 
     /// The value stored in `settings.json`.
     pub const fn as_str(self) -> &'static str {
         match self {
             ZipOpening::Folder => "folder",
             ZipOpening::Window => "window",
+            ZipOpening::Split => "split",
         }
     }
 
