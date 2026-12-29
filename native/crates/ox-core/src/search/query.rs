@@ -17,7 +17,8 @@ use super::expression::Clauses;
 use super::index::SearchIndex;
 use super::pattern::NamePattern;
 use super::root::{HiddenItems, RootStatus, SearchEngine};
-use super::text::{display_path, fold, folder_prefix, is_at_or_below, whole_seconds};
+use super::scope::{Scope, ScopeRows};
+use super::text::{display_path, fold, is_at_or_below, whole_seconds};
 use crate::entry::EntryKind;
 use crate::integration::ChooserListing;
 use crate::location::normalise_item;
@@ -177,13 +178,21 @@ impl SearchIndex {
         }
         let mut connection = self.connect()?;
         let words = pattern.clone();
+        let trigrams = match self.engine() {
+            SearchEngine::Trigram => trigram_expression(&required_words(words.clauses())),
+            SearchEngine::SubstringFallback => None,
+        };
         add_match_function(&connection, pattern, query.chooser.clone())?;
         let mut hits = run_cancellable(&mut connection, cancellable, |connection| {
             // One snapshot, so no indexed folder comes between the reads.
             let snapshot = connection.transaction()?;
+            let scope = match scope.as_deref() {
+                Some(folder) => Some(Scope::choose(&snapshot, folder, trigrams.as_deref())?),
+                None => None,
+            };
             let plan = QueryPlan::new(
                 &words,
-                scope.as_deref(),
+                scope.as_ref(),
                 query.hidden_items,
                 self.engine(),
                 limit,
@@ -277,7 +286,7 @@ impl QueryPlan {
     /// folder's filter uses.
     fn new(
         pattern: &NamePattern,
-        scope: Option<&str>,
+        scope: Option<&Scope>,
         hidden_items: HiddenItems,
         engine: SearchEngine,
         limit: usize,
@@ -289,14 +298,21 @@ impl QueryPlan {
         };
         let required = required_words(pattern.clauses());
         let mut conditions = vec!["r.enabled=1".to_owned()];
-        if engine == SearchEngine::Trigram {
-            conditions.extend(plan.trigram_condition(&required));
+        match scope.map(|scope| &scope.rows) {
+            Some(ScopeRows::Inside(ids) | ScopeRows::Matching(ids)) => {
+                plan.values.push(Value::Text(ids.clone()));
+                conditions.push("e.id IN (SELECT value FROM json_each(?))".to_owned());
+            }
+            Some(ScopeRows::All) | None if engine == SearchEngine::Trigram => {
+                conditions.extend(plan.trigram_condition(&required));
+            }
+            Some(ScopeRows::All) | None => {}
         }
         for word in &required {
             conditions.push("instr(e.search_text, ?)>0".to_owned());
             plan.values.push(Value::Text(word.clone()));
         }
-        if let Some(scope) = scope {
+        if let Some(scope) = scope.filter(|scope| !matches!(scope.rows, ScopeRows::Inside(_))) {
             conditions.push(plan.scope_condition(scope));
         }
         if hidden_items == HiddenItems::Skip {
@@ -328,35 +344,35 @@ impl QueryPlan {
 
     /// The trigram prefilter for the words long enough to have trigrams;
     /// `None` when there are none.
-    ///
-    /// Safety rule "a filename is never query syntax" (SRCH-010): each word
-    /// is quoted as an FTS5 string, doubling its quotes, and the whole
-    /// expression is bound as a value.
     fn trigram_condition(&mut self, words: &[String]) -> Option<String> {
-        let quoted: Vec<String> = words
-            .iter()
-            .filter(|word| word.chars().count() >= MIN_TRIGRAM_WORD_CHARS)
-            .map(|word| format!("\"{}\"", word.replace('"', "\"\"")))
-            .collect();
-        if quoted.is_empty() {
-            return None;
-        }
-        self.values.push(Value::Text(quoted.join(" AND ")));
+        self.values.push(Value::Text(trigram_expression(words)?));
         Some("e.id IN (SELECT rowid FROM names_fts WHERE names_fts MATCH ?)".to_owned())
     }
 
     /// Limits results to `scope` and everything below it.
-    fn scope_condition(&mut self, scope: &str) -> String {
-        // '/' is followed by '0' in SQLite's binary text order, so this
-        // range holds exactly what starts with the folder and a slash.
-        let end = format!("{}0", scope.trim_end_matches('/'));
-        self.values.push(Value::Text(scope.to_owned()));
-        self.values.push(Value::Text(folder_prefix(scope)));
-        self.values.push(Value::Text(end));
-        // The `+` keeps this a test of each row: looking every row of a
-        // large folder up through the index takes longer than reading all.
+    fn scope_condition(&mut self, scope: &Scope) -> String {
+        for text in [&scope.folder, &scope.start, &scope.end] {
+            self.values.push(Value::Text(text.clone()));
+        }
+        // The `+` keeps this a test of each row: the rows to read are
+        // chosen already ([`ScopeRows`]).
         "(+e.uri=? OR (+e.uri>=? AND +e.uri<?))".to_owned()
     }
+}
+
+/// What the trigram index is asked for `words`: those long enough to have
+/// trigrams, all of which must occur; `None` when there are none.
+///
+/// Safety rule "a filename is never query syntax" (SRCH-010): each word
+/// is quoted as an FTS5 string, doubling its quotes, and the whole
+/// expression is bound as a value.
+fn trigram_expression(words: &[String]) -> Option<String> {
+    let quoted: Vec<String> = words
+        .iter()
+        .filter(|word| word.chars().count() >= MIN_TRIGRAM_WORD_CHARS)
+        .map(|word| format!("\"{}\"", word.replace('"', "\"\"")))
+        .collect();
+    (!quoted.is_empty()).then(|| quoted.join(" AND "))
 }
 
 /// The text every match holds in its name or folder: the one term of
@@ -487,9 +503,12 @@ fn sql_integer(count: usize) -> i64 {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
     use crate::search::fixtures::{found_names, listed_file, listed_folder, search, ScannedShare, SHARE};
-    use crate::search::scan::ListedItem;
+    use crate::search::root::Caching;
+    use crate::search::scan::{ListedItem, RunningScan};
 
     /// A search of every cached folder for `text`, returning at most
     /// `limit` hits.
@@ -761,6 +780,131 @@ mod tests {
 
         assert_eq!(names, ["one.txt", "two.txt"]);
         assert_eq!(share.found_names("txt").len(), 3);
+    }
+
+    /// The hits of a search of `scope` that reads `rows`, whichever
+    /// [`Scope::choose`] would.
+    fn read_rows(index: &SearchIndex, query: &SearchQuery, rows: ScopeRows) -> Vec<SearchHit> {
+        let folder = query.scope.as_deref().unwrap();
+        let scope = Scope::new(folder, rows);
+        let connection = index.connect().unwrap();
+        let pattern = query_pattern(&query.text);
+        let plan = QueryPlan::new(
+            &pattern,
+            Some(&scope),
+            query.hidden_items,
+            index.engine(),
+            query.limit,
+            root_nesting(&connection).unwrap(),
+        );
+        add_match_function(&connection, pattern, query.chooser.clone()).unwrap();
+        read_hits(&connection, &plan).unwrap()
+    }
+
+    /// Folders and files with names that sort or read as something else in
+    /// a URI, below `root`.
+    fn varied_tree(root: &str) -> Vec<ListedItem> {
+        let mut items = Vec::new();
+        for folder in ["a", "ab", "a b", "a0", "50% [in]", "Über"] {
+            let encoded = folder
+                .replace('%', "%25")
+                .replace(' ', "%20")
+                .replace('Ü', "%C3%9C");
+            let folder_uri = format!("{root}/{encoded}");
+            items.push(ListedItem {
+                uri: folder_uri.clone(),
+                ..listed_folder(root, folder)
+            });
+            items.push(listed_folder(&folder_uri, "deep"));
+            for name in ["Invoice.pdf", "invoice.txt", "IN", "über.pdf", ".in"] {
+                for parent in [folder_uri.clone(), format!("{folder_uri}/deep")] {
+                    let mut item = listed_file(&parent, name);
+                    item.uri = item.uri.replace('ü', "%C3%BC");
+                    item.is_hidden = name.starts_with('.');
+                    items.push(item);
+                }
+            }
+        }
+        items
+    }
+
+    /// Reading a folder's own rows, or the rows its words are found in,
+    /// finds the same as testing every row: the folder itself, what is
+    /// below it and nothing beside it, once each and with the same copy of
+    /// an item cached twice, in the same order and cut off at the same
+    /// place.
+    ///
+    /// parity: SRCH-007, SRCH-009
+    #[test]
+    fn every_way_to_read_a_folder_finds_the_same() {
+        let share = ScannedShare::new();
+        let tree = varied_tree(SHARE);
+        let inner = format!("{SHARE}/a");
+        let store = |root: &str, scan: &RunningScan, items: &[ListedItem]| {
+            share.index.store_scanned(root, scan, items).unwrap();
+        };
+        // Items of the inner root have two copies of different sizes: the
+        // outer root's is the older of one half and the newer of the other.
+        let (early, late): (Vec<_>, Vec<_>) =
+            tree.iter().cloned().enumerate().partition(|(at, _)| at % 2 == 0);
+        let items =
+            |part: Vec<(usize, ListedItem)>| part.into_iter().map(|(_, item)| item).collect::<Vec<_>>();
+        let copies: Vec<ListedItem> = tree
+            .iter()
+            .filter(|item| item.uri.starts_with(&format!("{inner}/")))
+            .map(|item| ListedItem {
+                size: item.size.map(|_| 99),
+                ..item.clone()
+            })
+            .collect();
+        store(SHARE, &share.generation, &items(early));
+        share
+            .index
+            .configure(&inner, Caching::Enabled, "", HiddenItems::Include)
+            .unwrap();
+        let scan = share.index.begin_scan(&inner).unwrap();
+        store(&inner, &scan, &copies);
+        store(SHARE, &share.generation, &items(late));
+
+        let mut scopes: Vec<String> = tree.iter().map(|item| item.uri.clone()).collect();
+        scopes.extend([SHARE, "smb://nas", "smb://nas/shar", "file:///"].map(str::to_owned));
+        let mut sizes = HashSet::new();
+        for text in [
+            "i",
+            "in",
+            "invoice",
+            "über",
+            "in*",
+            "*.pdf",
+            "deep",
+            "invoice NOT txt",
+            "a OR in",
+        ] {
+            let trigrams = trigram_expression(&required_words(query_pattern(text).clauses()));
+            for scope in &scopes {
+                for (hidden_items, limit) in [
+                    (HiddenItems::Skip, UNLIMITED_RESULTS),
+                    (HiddenItems::Include, UNLIMITED_RESULTS),
+                    (HiddenItems::Include, 3),
+                ] {
+                    let query = SearchQuery {
+                        limit,
+                        hidden_items,
+                        ..scoped(text, scope)
+                    };
+                    let tested = read_rows(&share.index, &query, ScopeRows::All);
+                    let connection = share.index.connect().unwrap();
+                    let inside = ScopeRows::all_inside(&connection, scope).unwrap();
+                    assert_eq!(read_rows(&share.index, &query, inside), tested, "{query:?}");
+                    if let Some(trigrams) = &trigrams {
+                        let matching = ScopeRows::all_matching(&connection, trigrams).unwrap();
+                        assert_eq!(read_rows(&share.index, &query, matching), tested, "{query:?}");
+                    }
+                    sizes.extend(tested.iter().filter_map(|hit| hit.size));
+                }
+            }
+        }
+        assert_eq!(sizes, HashSet::from([12, 99]), "both roots' copies are shown");
     }
 
     /// parity: SRCH-007
