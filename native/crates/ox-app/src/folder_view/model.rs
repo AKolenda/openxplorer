@@ -464,6 +464,12 @@ impl FolderModel {
         self.rules.options.get().grouping.map(|(grouping, _)| grouping)
     }
 
+    /// Whether what `column` says of the items decides their order or
+    /// their groups.
+    pub(crate) fn is_arranged_by(&self, column: SortColumn) -> bool {
+        self.rules.use_column(column)
+    }
+
     /// Names the group an item is in, while the items are grouped.
     pub(crate) fn group_titles(&self) -> GroupTitle {
         let options = Rc::clone(&self.rules.options);
