@@ -389,6 +389,14 @@ fn address_on_mount(location: &str, roots: &[String]) -> Option<String> {
     found.all(|other| other == first).then_some(first)
 }
 
+/// The dialog's message for a folder that is not there.
+fn no_such_folder(folder: &Path) -> String {
+    ox_core::i18n::format_message(
+        "The folder “{folder}” does not exist.",
+        &[("folder", &shown_path(folder))],
+    )
+}
+
 /// The dialog's message when the caller could not write `name` in
 /// `folder`, in Windows' words; `Ok` when it can.
 fn write_refusal(test: WriteTest, folder: &Path, name: &str) -> Result<(), String> {
@@ -1106,7 +1114,18 @@ impl BrowserWindow {
             ChooserMode::Open {
                 directory: true,
                 multiple,
-            } => self.chosen_folders(&selected, *multiple).await,
+            } => {
+                let folders = self.chosen_folders(&selected, *multiple).await?;
+                for folder in &folders {
+                    match probe(folder).await {
+                        Probe::Folder => {}
+                        Probe::NoAnswer => return Err(not_answering(folder)),
+                        Probe::Unreachable => return Err(unavailable(folder)),
+                        Probe::File | Probe::Missing => return Err(no_such_folder(folder)),
+                    }
+                }
+                Ok(folders)
+            }
             ChooserMode::Save { .. } => self.chosen_save(picker).await,
             ChooserMode::SaveFiles { names } => {
                 let folder = self.chosen_folder(&selected).await?;
@@ -1241,15 +1260,9 @@ impl BrowserWindow {
             self.navigate_or_report(&gio::File::for_path(&path).uri());
             return Ok(Vec::new());
         }
-        let missing = |folder: &Path| {
-            ox_core::i18n::format_message(
-                "The folder “{folder}” does not exist.",
-                &[("folder", &shown_path(folder))],
-            )
-        };
         // A path that ends in a slash names a folder, never a file.
         if typed.ends_with('/') {
-            return Err(missing(&path));
+            return Err(no_such_folder(&path));
         }
         let bad_name =
             || ox_core::i18n::format_message("“{name}” is not a valid file name.", &[("name", &typed)]);
@@ -1258,7 +1271,7 @@ impl BrowserWindow {
             Probe::Folder => {}
             Probe::NoAnswer => return Err(not_answering(&folder)),
             Probe::Unreachable => return Err(unavailable(&folder)),
-            Probe::File | Probe::Missing => return Err(missing(&folder)),
+            Probe::File | Probe::Missing => return Err(no_such_folder(&folder)),
         }
         let written = path
             .file_name()
@@ -4601,6 +4614,87 @@ mod tests {
         window.cancel_picking();
         let (response, _) = Portal::finish(&answer);
         assert_eq!(response, RESPONSE_CANCELLED);
+    }
+
+    /// A dialog whose folder is deleted stays there and says so, instead of
+    /// moving to a folder the user did not choose: nothing is answered
+    /// until the user opens another one.
+    ///
+    /// parity: INT-032, NAV-039
+    #[gtk::test]
+    fn a_dialog_whose_folder_is_gone_answers_no_other_folder() {
+        for (method, options, chosen) in [
+            (
+                "SaveFile",
+                vec![("current_name", "new.txt".to_variant())],
+                "Other/new.txt",
+            ),
+            ("OpenFile", vec![("directory", true.to_variant())], "Other"),
+            (
+                "SaveFiles",
+                vec![("files", vec![b"new.txt\0".to_vec()].to_variant())],
+                "Other/new.txt",
+            ),
+        ] {
+            let fixture = Fixture::empty();
+            let shown = fixture.path("Letters/2026");
+            fs::create_dir_all(&shown).expect("folders");
+            fs::create_dir(fixture.path("Other")).expect("a folder");
+            let portal = Portal::new();
+            let mut options = options;
+            options.push(("current_folder", path_variant(&shown.display().to_string())));
+            let answer = portal.call(method, &options);
+            let window = &portal.test.window;
+            wait_until("the folder's listing", || window.is_listed());
+            let address = window.current_uri();
+
+            fs::remove_dir_all(fixture.path("Letters")).expect("removable");
+            portal.test.activate("refresh", None);
+            wait_until("the dialog to say so", || window.load_error().is_some());
+            assert_eq!(window.current_uri(), address, "{method} stays where the user was");
+            let accept = window.picker().expect("a picker").accept.clone();
+            accept.emit_clicked();
+            wait_until("the refusal", || !window.shown_message().is_empty());
+            assert!(answer.borrow().is_none(), "{method} answers nothing");
+
+            window
+                .navigate(&fixture.uri_of("Other"))
+                .expect("the user opens another folder");
+            wait_until("the other folder", || window.is_listed());
+            accept.emit_clicked();
+            let (response, uris) = Portal::finish(&answer);
+            assert_eq!(response, RESPONSE_SUCCESS);
+            assert_eq!(uris, [fixture.uri_of(chosen)]);
+        }
+    }
+
+    /// A folder that vanished before the dialog noticed is not the answer.
+    ///
+    /// parity: INT-032
+    #[gtk::test]
+    fn a_folder_dialog_never_answers_a_folder_that_is_gone() {
+        let fixture = Fixture::empty();
+        let shown = fixture.path("Letters");
+        fs::create_dir(&shown).expect("a folder");
+        let portal = Portal::new();
+        let answer = portal.call(
+            "OpenFile",
+            &[
+                ("directory", true.to_variant()),
+                ("current_folder", path_variant(&shown.display().to_string())),
+            ],
+        );
+        let window = &portal.test.window;
+        wait_until("the folder's listing", || window.is_listed());
+        let picker = window.picker().expect("a picker");
+
+        fs::remove_dir(&shown).expect("removable");
+        picker.accept.emit_clicked();
+
+        wait_until("the refusal", || {
+            window.shown_message().contains("does not exist")
+        });
+        assert!(answer.borrow().is_none(), "nothing is answered");
     }
 
     /// Opens a dialog of `method` with `entries` on `fixture`'s folder.
