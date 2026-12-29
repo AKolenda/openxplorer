@@ -150,6 +150,7 @@ pub(super) fn plan(
         });
     }
     summary.folder_count = paths.folder_count();
+    check_ratios(members, &planned, &summary, limits)?;
     Ok(ExtractionPlan {
         members: planned,
         summary,
@@ -209,6 +210,7 @@ pub(super) fn plan_selected(
     }
     summary.entry_count = planned.len();
     summary.folder_count = paths.folder_count();
+    check_ratios(members, &planned, &summary, limits)?;
     Ok(ExtractionPlan {
         members: planned,
         summary,
@@ -388,13 +390,31 @@ fn check_type(member: &ZipMember) -> Result<(), ArchiveError> {
 }
 
 /// ARC-016 and ARC-017: a folder carries no data, and a file is within the
-/// per-member size and compression ratio limits.
+/// per-member size limit.
 fn check_size(member: &ZipMember, limits: &ExtractionLimits) -> Result<(), ArchiveError> {
     if member.is_directory() && member.size != 0 {
         return Err(ArchiveError::InconsistentSizes);
     }
-    let ratio_limit = member.compressed_size.max(1).saturating_mul(limits.max_ratio);
-    if member.size > limits.max_member_bytes || member.size > ratio_limit {
+    if member.size > limits.max_member_bytes {
+        return Err(ArchiveError::MemberTooLarge);
+    }
+    Ok(())
+}
+
+/// ARC-017: every planned member is within the compression ratio limit,
+/// asked only of an archive that unpacks to enough to do harm. The sizes
+/// are the declared ones, which nothing written may exceed.
+fn check_ratios(
+    members: &[ZipMember],
+    planned: &[PlannedMember],
+    summary: &ExtractionSummary,
+    limits: &ExtractionLimits,
+) -> Result<(), ArchiveError> {
+    let is_over_ratio = |planned: &PlannedMember| {
+        let member = &members[planned.index];
+        member.size > member.compressed_size.max(1).saturating_mul(limits.max_ratio)
+    };
+    if summary.unpacked_bytes > limits.ratio_free_bytes && planned.iter().any(is_over_ratio) {
         return Err(ArchiveError::MemberTooLarge);
     }
     Ok(())

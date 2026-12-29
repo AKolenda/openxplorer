@@ -147,6 +147,7 @@ fn fuzz_limits() -> ExtractionLimits {
         max_total_bytes: 16 * 1024 * 1024,
         max_member_bytes: 8 * 1024 * 1024,
         max_ratio: 1000,
+        ratio_free_bytes: 0,
     }
 }
 

@@ -11,10 +11,15 @@ mod archive_support;
 
 use std::sync::Arc;
 
-use ox_core::archive::{ArchiveError, ExtractionLimits, ExtractionOutput, GioExtractionOutput, OutputFile};
+use ox_core::archive::{
+    ArchiveError, CompressionRequest, ExtractionLimits, ExtractionOutput, GioExtractionOutput, OutputFile,
+    ZipCompressor,
+};
 use ox_core::transfer::{Cancellation, Node, TransferError};
 
-use archive_support::{file_type, gio_factory, Compression, ExtractionFixture, TestMember, ENCRYPTED_FLAG};
+use archive_support::{
+    file_type, file_uri, gio_factory, Compression, ExtractionFixture, TestMember, ENCRYPTED_FLAG,
+};
 
 /// Member paths that all meet the same refusal.
 struct UnsafePaths {
@@ -476,6 +481,7 @@ fn a_member_compressed_beyond_the_ratio_limit_is_refused() {
     fixture.write_zip(&[TestMember::file("large", &vec![b'0'; 50_000])]);
     let limits = ExtractionLimits {
         max_ratio: 3,
+        ratio_free_bytes: 49_999,
         ..ExtractionLimits::default()
     };
 
@@ -483,6 +489,56 @@ fn a_member_compressed_beyond_the_ratio_limit_is_refused() {
 
     assert_eq!(error, ArchiveError::MemberTooLarge);
     assert!(error.to_string().contains("decompression"));
+}
+
+/// A small archive may hold what compresses beyond the ratio limit, as an
+/// empty disk image does; the app makes such archives itself. The limits on
+/// a file's size and on all of them together hold for it as for any other.
+///
+/// parity: ARC-017
+#[test]
+fn a_very_compressible_file_extracts_from_a_small_archive() {
+    for name in ["image.7z", "image.tar.xz"] {
+        let fixture = ExtractionFixture::new();
+        let source = fixture.archive.with_file_name("disk.img");
+        std::fs::write(&source, vec![0_u8; 3_000_000]).expect("a source file");
+        let request = CompressionRequest {
+            uris: vec![file_uri(&source)],
+            destination_uri: file_uri(source.parent().expect("a folder")),
+            archive_name: name.to_owned(),
+        };
+        let archive = ZipCompressor::new()
+            .compress(&request, &fixture.cancel)
+            .expect("compresses");
+        let packed = std::fs::metadata(source.with_file_name(name))
+            .expect("written")
+            .len();
+        assert!(packed * 1000 < 3_000_000, "{name}: {packed} bytes");
+        std::fs::rename(source.with_file_name(name), &fixture.archive).expect("moved");
+        assert!(archive.uri.ends_with(name));
+
+        for limits in [
+            ExtractionLimits {
+                max_member_bytes: 2_999_999,
+                ..ExtractionLimits::default()
+            },
+            ExtractionLimits {
+                max_total_bytes: 2_999_999,
+                ..ExtractionLimits::default()
+            },
+            ExtractionLimits {
+                ratio_free_bytes: 2_999_999,
+                ..ExtractionLimits::default()
+            },
+        ] {
+            refusal_with(&fixture, limits);
+        }
+        fixture.extract("Unpacked").expect(name);
+
+        let image = std::fs::read(fixture.destination.join("Unpacked/disk.img")).expect("the file");
+        assert_eq!(image.len(), 3_000_000);
+        assert!(image.iter().all(|&byte| byte == 0));
+    }
 }
 
 /// A member whose data ends before its declared size, with a matching

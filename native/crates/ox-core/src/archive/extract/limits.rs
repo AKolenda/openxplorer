@@ -6,7 +6,8 @@
 use crate::archive::ArchiveError;
 
 /// ARC-017: how much an extraction accepts before it refuses the archive.
-/// [`Default`] gives the limits of the Python app; tests lower them.
+/// [`Default`] gives the limits of the Python app, which knew no
+/// `ratio_free_bytes`; tests lower them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExtractionLimits {
     /// The most members an archive may have.
@@ -19,8 +20,13 @@ pub struct ExtractionLimits {
     pub max_total_bytes: u64,
     /// The most uncompressed bytes of one member.
     pub max_member_bytes: u64,
-    /// The highest ratio of a member's uncompressed to compressed size.
+    /// The highest ratio of a member's uncompressed to compressed size, in
+    /// an archive that unpacks to more than `ratio_free_bytes`.
     pub max_ratio: u64,
+    /// An archive that unpacks to this many bytes or fewer may hold members
+    /// of any ratio, such as an empty disk image or a log of one line: it
+    /// cannot fill a drive.
+    pub ratio_free_bytes: u64,
 }
 
 impl Default for ExtractionLimits {
@@ -32,6 +38,7 @@ impl Default for ExtractionLimits {
             max_total_bytes: 20 * 1024 * 1024 * 1024,
             max_member_bytes: 8 * 1024 * 1024 * 1024,
             max_ratio: 1000,
+            ratio_free_bytes: 1024 * 1024 * 1024,
         }
     }
 }
