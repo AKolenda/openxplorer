@@ -27,6 +27,7 @@ use crate::folder_view::item::FileItem;
 use crate::folder_view::loader::{self, Listing};
 use crate::folder_view::model::ItemSorter;
 use crate::folder_view::reconcile;
+use crate::folder_view::watch::Work;
 
 /// The tree of expanded folders over the sorted items.
 #[derive(Debug, Clone)]
@@ -268,7 +269,9 @@ impl FolderTree {
 
     /// Refreshes the expanded contents too when F5 or a file operation
     /// reloads the containing folder, keeping unchanged item objects.
-    pub(crate) fn refresh_expanded(&self) {
+    /// `work` ends once all of them are listed.
+    pub(crate) fn refresh_expanded(&self, work: Option<Work>) {
+        let work = Rc::new(work);
         for row in self.expanded_rows() {
             let Some(uri) = row_uri(&row) else { continue };
             let Some(store) = row.children().as_ref().and_then(child_store) else {
@@ -278,10 +281,12 @@ impl FolderTree {
             let batch = Rc::clone(&entries);
             let weak_store = store.downgrade();
             let state = Rc::downgrade(&self.0);
+            let work = Rc::clone(&work);
             let listing = loader::list_folder(
                 &uri,
                 move |next| batch.borrow_mut().extend(next),
                 move |result| {
+                    let _work = work;
                     if result.is_ok() {
                         if let (Some(store), Some(state)) = (weak_store.upgrade(), state.upgrade()) {
                             let tree = FolderTree(state);
@@ -459,7 +464,7 @@ mod tests {
             .filter_map(|position| shown(&tree).item(position).and_downcast::<FileItem>())
             .any(|item| item.entry().name == "new.txt"));
         std::fs::remove_file(fixture.path("Documents").join("new.txt")).expect("remove a fixture file");
-        tree.refresh_expanded();
+        tree.refresh_expanded(None);
         wait_until("refresh removes stale expanded children", || {
             shown(&tree).n_items() == 2
         });

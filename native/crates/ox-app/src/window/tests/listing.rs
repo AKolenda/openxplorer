@@ -180,6 +180,58 @@ fn a_change_on_disk_is_listed_and_keeps_the_scroll_position() {
     assert_eq!(test.selected_names(), ["file 0299.txt"]);
 }
 
+/// A folder that never stops changing is listed while it changes. Its new
+/// files come above the row in view, which stays there, selected and with
+/// the keyboard.
+///
+/// parity: VIEW-055
+#[gtk::test]
+fn a_folder_that_keeps_changing_is_listed_and_keeps_the_view() {
+    let fixture = Fixture::with_files(LONG_FOLDER);
+    let test = TestWindow::open(&fixture.uri());
+    scroll_to_the_end(&test);
+    let folder = fixture.path("");
+    let written = Rc::new(Cell::new(0_u32));
+    let writes = Rc::clone(&written);
+    let writer = gtk::glib::timeout_add_local(Duration::from_millis(20), move || {
+        writes.set(writes.get() + 1);
+        fs::write(folder.join(format!("build {:05}.o", writes.get())), b"").expect("fixture file");
+        gtk::glib::ControlFlow::Continue
+    });
+    let listed = || {
+        test.names()
+            .iter()
+            .filter(|name| name.starts_with("build "))
+            .count()
+    };
+    wait_until("the first new files", || listed() > 0);
+    let first = listed();
+    wait_until("more of them", || listed() > first);
+    writer.remove();
+
+    let pane = test.window.folder_pane();
+    assert_eq!(test.selected_names(), ["file 0299.txt"]);
+    let selected = pane.model().first_selected().expect("the selected row");
+    assert!(pane.shows_whole_item(selected), "the row stays in view");
+    assert!(pane.view_has_focus(), "keyboard focus stays in the folder view");
+    let all = usize::try_from(written.get()).expect("a small count");
+    wait_until("the last of them once it settles", || listed() == all);
+}
+
+/// parity: VIEW-055, SEL-031
+#[gtk::test]
+fn a_name_being_typed_goes_on_when_the_folder_is_listed_again() {
+    let fixture = Fixture::with_files(LONG_FOLDER);
+    let test = TestWindow::open(&fixture.uri());
+    let id = test.active_tab().expect("one tab");
+    test.window.type_text("file 00");
+    fixture.write("new download.txt");
+    test.window.folder_changed(id);
+    assert!(test.window.is_loading(), "the folder is listed again");
+    test.window.type_text("42");
+    assert_eq!(test.selected_names(), ["file 0042.txt"]);
+}
+
 /// Navigating starts a folder at the top without a selection; Back and
 /// Forward return to where the view was, as in Dolphin.
 ///

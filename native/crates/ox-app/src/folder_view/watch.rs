@@ -24,6 +24,13 @@
 //! from the monitor's events: the monitor ends with that event. The watch
 //! reports it apart ([`Watch::when_gone`]), so the window can say the
 //! folder is no longer there instead of keeping the old rows.
+//!
+//! A folder that keeps changing (a build, a sync, a large paste) never
+//! settles. While its owner shows it ([`Watch::while_changing`]) it is
+//! reported all the same, a second after the first change that waits. What
+//! each report costs is measured ([`Watch::work`]), and the folder then
+//! rests several times as long, so a huge folder or a slow drive is listed
+//! less often, never without a pause.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -47,6 +54,14 @@ const FIRST_CHANGE_DEBOUNCE: Duration = Duration::from_millis(100);
 /// before it.
 const BURST_GAP: Duration = Duration::from_secs(2);
 
+/// The longest a change waits for others to settle, in a folder its owner
+/// follows while it changes.
+const LONGEST_WAIT: Duration = Duration::from_secs(1);
+
+/// How many times as long as the work of its reports takes the folder rests
+/// after each, while it keeps changing: a fifth of the time goes into work.
+const REST_PER_WORK: u32 = 4;
+
 /// Hands out watch ids; an id is never reused in one process.
 static NEXT_WATCH_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -65,12 +80,19 @@ impl WatchId {
 struct Subscriber {
     on_change: Rc<dyn Fn()>,
     /// Runs `on_change` once the changes have been quiet for
-    /// [`Subscriber::quiet_time`]; restarted by every change.
+    /// [`Subscriber::quiet_time`], or have waited long enough; restarted
+    /// by every change.
     debounce_timer: Option<glib::SourceId>,
     /// When `on_change` last ran, and whether the folder is on this
     /// computer, which is listed again quickly.
     refreshed: Option<Instant>,
     is_local: bool,
+    /// The first and the last change not reported yet.
+    waiting: Option<(Instant, Instant)>,
+    /// Whether the folder is reported while it keeps changing.
+    follows_changes: Option<Rc<dyn Fn() -> bool>>,
+    /// What the work of the reports takes.
+    pace: Pace,
     /// Set once the folder turned out not to be watchable.
     unwatched: Rc<Cell<bool>>,
     /// What to do then: how often to list the folder again, and whom to
@@ -95,6 +117,94 @@ impl Subscriber {
         } else {
             CHANGE_DEBOUNCE
         }
+    }
+}
+
+/// What a piece of [`Work`] does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Task {
+    /// Lists the watched folder.
+    Listing,
+    /// Reads more about it, such as its Git status.
+    Details,
+}
+
+/// How much work the reports of a folder cause, and how long it rests.
+#[derive(Debug, Default)]
+struct Pace {
+    /// How many pieces of work run, how many of them are listings, and
+    /// since when any work does.
+    running: u32,
+    listings: u32,
+    since: Option<Instant>,
+    /// How long all of the last work took.
+    took: Duration,
+    /// How long the last listing took, and when it ended.
+    listing: Duration,
+    listed: Option<Instant>,
+    /// The work that runs shows a report, not a folder just opened or F5.
+    follows_report: bool,
+    /// When the folder has rested from the work of the last report.
+    rested: Option<Instant>,
+}
+
+impl Pace {
+    fn begin(&mut self, task: Task, now: Instant) {
+        self.running += 1;
+        self.listings += u32::from(task == Task::Listing);
+        self.since.get_or_insert(now);
+    }
+
+    /// Ends one piece of work, which ran since `began`; the folder rests
+    /// once all of it ended. The shorter of the last two times decides for
+    /// how long, so that a moment in which the disk was busy counts once,
+    /// not several times over.
+    fn end(&mut self, task: Task, began: Instant, now: Instant) {
+        self.running = self.running.saturating_sub(1);
+        if task == Task::Listing {
+            self.listings = self.listings.saturating_sub(1);
+            self.listing = now.saturating_duration_since(began);
+            self.listed = Some(now);
+        }
+        if self.running > 0 {
+            return;
+        }
+        let since = self.since.take().unwrap_or(now);
+        let took = now.saturating_duration_since(since);
+        let before = std::mem::replace(&mut self.took, took);
+        if std::mem::take(&mut self.follows_report) {
+            self.rested = Some(now + took.max(took.min(before) * REST_PER_WORK));
+        }
+    }
+
+    /// Whether the folder was reported so lately that it still rests.
+    fn is_resting(&self, now: Instant) -> bool {
+        self.follows_report || self.rested.is_some_and(|rested| now < rested)
+    }
+
+    /// When changes that waited until `due`, and still go on, may be
+    /// reported; `None` while work runs.
+    fn rested_after(&self, due: Instant) -> Option<Instant> {
+        (self.running == 0).then(|| self.rested.map_or(due, |rested| rested.max(due)))
+    }
+
+    /// When changes of which the last came at `last` count as settled,
+    /// `quiet` later. A folder that rests must stay quiet for as long as
+    /// its listing took, up to [`BURST_GAP`], and is left alone that long
+    /// after it: a large one is never listed without a pause. `None` while
+    /// it is listed.
+    fn settled_after(&self, last: Instant, quiet: Duration, now: Instant) -> Option<Instant> {
+        if !self.is_resting(now) {
+            return Some(last + quiet);
+        }
+        if self.listings > 0 {
+            return None;
+        }
+        let settled = last + quiet.max(self.listing.min(BURST_GAP));
+        Some(
+            self.listed
+                .map_or(settled, |listed| settled.max(listed + self.listing)),
+        )
     }
 }
 
@@ -134,6 +244,7 @@ fn folder_gone(id: WatchId) {
         if let Some(timer) = subscriber.debounce_timer.take() {
             timer.remove();
         }
+        subscriber.waiting = None;
         subscriber.on_gone.clone()
     });
     if let Some(on_gone) = on_gone {
@@ -152,32 +263,122 @@ pub(crate) fn report_gone(id: WatchId) {
 /// timer, so a burst of changes refreshes once. A watch dropped after its
 /// monitor thread sent the change is no longer registered and is skipped.
 fn folder_changed(id: WatchId) {
-    let quiet_time = SUBSCRIBERS.with_borrow(|subscribers| subscribers.get(&id).map(Subscriber::quiet_time));
-    let Some(quiet_time) = quiet_time else {
-        return;
-    };
-    let timer = glib::timeout_add_local_once(quiet_time, move || debounce_elapsed(id));
+    let now = Instant::now();
+    SUBSCRIBERS.with_borrow_mut(|subscribers| {
+        if let Some(subscriber) = subscribers.get_mut(&id) {
+            let first = subscriber.waiting.map_or(now, |(first, _)| first);
+            subscriber.waiting = Some((first, now));
+        }
+    });
+    schedule_report(id, now);
+}
+
+/// When the changes of watch `id` that wait are to be reported; `None`
+/// when none wait, or when that is decided once the work running ends.
+fn report_due(id: WatchId, now: Instant) -> Option<Instant> {
+    let follows_changes =
+        SUBSCRIBERS.with_borrow(|subscribers| subscribers.get(&id)?.follows_changes.clone());
+    // The owner looks at its own state, so nothing is borrowed here.
+    let follows_changes = follows_changes.is_some_and(|follows| follows());
+    SUBSCRIBERS.with_borrow(|subscribers| {
+        let subscriber = subscribers.get(&id)?;
+        let (first, last) = subscriber.waiting?;
+        let settled = subscriber.pace.settled_after(last, subscriber.quiet_time(), now);
+        let at_latest = follows_changes
+            .then(|| subscriber.pace.rested_after(first + LONGEST_WAIT))
+            .flatten();
+        settled.into_iter().chain(at_latest).min()
+    })
+}
+
+/// Has the changes of watch `id` that wait reported when they are due.
+fn schedule_report(id: WatchId, now: Instant) {
+    let timer = report_due(id, now).map(|due| {
+        // Timers count whole milliseconds; a little late, not early.
+        let wait = due.saturating_duration_since(now) + Duration::from_micros(999);
+        glib::timeout_add_local_once(wait, move || debounce_elapsed(id))
+    });
     let previous_timer = SUBSCRIBERS.with_borrow_mut(|subscribers| {
         let subscriber = subscribers.get_mut(&id)?;
-        subscriber.debounce_timer.replace(timer)
+        std::mem::replace(&mut subscriber.debounce_timer, timer)
     });
     if let Some(previous_timer) = previous_timer {
         previous_timer.remove();
     }
 }
 
-/// On the main thread: the changes settled. The callback runs outside the
-/// registry borrow, because it may start or stop watches.
+/// On the main thread: the changes are due, unless the work that started
+/// or ended since says otherwise. The callback runs outside the registry
+/// borrow, because it may start or stop watches.
 fn debounce_elapsed(id: WatchId) {
+    let now = Instant::now();
+    SUBSCRIBERS.with_borrow_mut(|subscribers| {
+        if let Some(subscriber) = subscribers.get_mut(&id) {
+            // The timer has fired; removing it again would be a GLib error.
+            subscriber.debounce_timer = None;
+        }
+    });
+    if report_due(id, now).is_none_or(|due| due > now) {
+        schedule_report(id, now);
+        return;
+    }
     let on_change = SUBSCRIBERS.with_borrow_mut(|subscribers| {
         let subscriber = subscribers.get_mut(&id)?;
-        // The timer has fired; removing it again would be a GLib error.
-        subscriber.debounce_timer = None;
-        subscriber.refreshed = Some(Instant::now());
+        subscriber.waiting = None;
+        subscriber.refreshed = Some(now);
+        subscriber.pace.follows_report = true;
         Some(Rc::clone(&subscriber.on_change))
     });
+    // Counts until all the work the report starts has begun: some of it
+    // may end at once, and a tab may leave the change for later.
+    let _work = Work::begin(id, Task::Details);
     if let Some(on_change) = on_change {
         on_change();
+    }
+}
+
+/// Work that showing a watched folder's changes takes, such as listing it
+/// or asking Git about it: running until dropped, however it ends.
+#[derive(Debug)]
+pub(crate) struct Work {
+    id: WatchId,
+    task: Task,
+    began: Instant,
+    /// It counts on the main thread, as the [`Watch`] it is of.
+    _main_thread_only: PhantomData<Rc<()>>,
+}
+
+impl Work {
+    fn begin(id: WatchId, task: Task) -> Self {
+        let began = Instant::now();
+        SUBSCRIBERS.with_borrow_mut(|subscribers| {
+            if let Some(subscriber) = subscribers.get_mut(&id) {
+                subscriber.pace.begin(task, began);
+            }
+        });
+        Self {
+            id,
+            task,
+            began,
+            _main_thread_only: PhantomData,
+        }
+    }
+}
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        let now = Instant::now();
+        let waits = SUBSCRIBERS.with_borrow_mut(|subscribers| {
+            let subscriber = subscribers.get_mut(&self.id)?;
+            subscriber.pace.end(self.task, self.began, now);
+            subscriber.waiting
+        });
+        if waits.is_some() {
+            // A tab lets go of a listing in the middle of changing, when
+            // its watch cannot ask it anything.
+            let id = self.id;
+            glib::timeout_add_local_once(Duration::ZERO, move || schedule_report(id, Instant::now()));
+        }
     }
 }
 
@@ -259,6 +460,24 @@ impl Watch {
                 subscriber.on_gone = Some(Rc::new(on_gone));
             }
         });
+    }
+
+    /// Has the folder reported while it keeps changing too, as long as
+    /// `is_shown` says somebody sees it; else, as without this, only once
+    /// its changes settle.
+    pub(crate) fn while_changing(&self, is_shown: impl Fn() -> bool + 'static) {
+        SUBSCRIBERS.with_borrow_mut(|subscribers| {
+            if let Some(subscriber) = subscribers.get_mut(&self.id) {
+                subscriber.follows_changes = Some(Rc::new(is_shown));
+            }
+        });
+    }
+
+    /// Counts work that showing the folder's changes takes, until the
+    /// returned value is dropped: the longer it takes, the longer a folder
+    /// that keeps changing rests after it.
+    pub(crate) fn work(&self, task: Task) -> Work {
+        Work::begin(self.id, task)
     }
 
     /// Tells watches apart, for tests that a watch was kept.
@@ -347,6 +566,9 @@ pub(crate) fn watch_folder(uri: &str, on_change: impl Fn() + 'static) -> Watch {
         debounce_timer: None,
         refreshed: None,
         is_local: uri.starts_with("file:"),
+        waiting: None,
+        follows_changes: None,
+        pace: Pace::default(),
         unwatched: Rc::clone(&unwatched),
         fallback: None,
         fallback_timer: None,
@@ -468,6 +690,208 @@ mod tests {
         wait_until("the report", || reported.get());
         assert!(!watch.is_live());
         wait_until("a fallback listing", || changes.get() > 0);
+    }
+
+    /// A folder whose changes never settle is reported all the same, while
+    /// it is shown: the test writes until that happens.
+    ///
+    /// parity: VIEW-055
+    #[gtk::test]
+    fn a_folder_that_keeps_changing_is_reported_while_it_changes() {
+        let folder = tempfile::tempdir().expect("the test home has room for a folder");
+        let reports = Rc::new(Cell::new(0));
+        let counter = Rc::clone(&reports);
+        let watch = watch_folder(&file_uri(folder.path()), move || counter.set(counter.get() + 1));
+        watch.while_changing(|| true);
+        let written = Rc::new(Cell::new(0));
+        let writes = Rc::clone(&written);
+        let path = folder.path().to_owned();
+        let writer = glib::timeout_add_local(Duration::from_millis(20), move || {
+            writes.set(writes.get() + 1);
+            fs::write(path.join(format!("{}.o", writes.get())), b"").expect("fixture file");
+            glib::ControlFlow::Continue
+        });
+        wait_until("a report while the folder changes", || reports.get() > 0);
+        writer.remove();
+    }
+
+    /// Makes `watch` hold changes seen `first` and `last` after `start`,
+    /// and says how long after `start` they are reported.
+    fn due(watch: &Watch, start: Instant, first: u64, last: u64) -> Option<Duration> {
+        let at = |millis| start + Duration::from_millis(millis);
+        SUBSCRIBERS.with_borrow_mut(|subscribers| {
+            let subscriber = subscribers.get_mut(&watch.id()).expect("the watch");
+            subscriber.waiting = Some((at(first), at(last)));
+        });
+        report_due(watch.id(), at(last)).map(|due| due - start)
+    }
+
+    /// parity: VIEW-055
+    #[gtk::test]
+    fn only_a_folder_that_is_shown_is_reported_before_its_changes_settle() {
+        let folder = tempfile::tempdir().expect("the test home has room for a folder");
+        let watch = watch_folder(&file_uri(folder.path()), || {});
+        let is_shown = Rc::new(Cell::new(true));
+        let shown = Rc::clone(&is_shown);
+        let start = Instant::now();
+        let settled = Some(Duration::from_millis(980) + FIRST_CHANGE_DEBOUNCE);
+        assert_eq!(due(&watch, start, 0, 980), settled, "nobody follows the changes");
+
+        watch.while_changing(move || shown.get());
+        assert_eq!(due(&watch, start, 0, 980), Some(LONGEST_WAIT));
+        assert_eq!(
+            due(&watch, start, 0, 0),
+            Some(FIRST_CHANGE_DEBOUNCE),
+            "a single change waits no longer than without that"
+        );
+        is_shown.set(false);
+        assert_eq!(due(&watch, start, 0, 980), settled, "a tab in the background");
+    }
+
+    /// Work lets the reports wait while it runs, even when it is dropped
+    /// while the watch's owner cannot be asked, and changes that waited
+    /// for it are reported after it.
+    ///
+    /// parity: PERF-006
+    #[gtk::test]
+    fn changes_wait_for_the_work_of_the_last_report() {
+        let folder = tempfile::tempdir().expect("the test home has room for a folder");
+        let reports = Rc::new(Cell::new(0));
+        let counter = Rc::clone(&reports);
+        let watch = watch_folder(&file_uri(folder.path()), move || counter.set(counter.get() + 1));
+        let state = Rc::new(RefCell::new(()));
+        let asked = Rc::clone(&state);
+        watch.while_changing(move || {
+            drop(asked.borrow());
+            true
+        });
+        let start = Instant::now();
+        let listing = watch.work(Task::Listing);
+        let reading = watch.work(Task::Details);
+        let settled = Some(Duration::from_millis(980) + FIRST_CHANGE_DEBOUNCE);
+        assert_eq!(due(&watch, start, 0, 980), settled, "a folder being opened");
+        SUBSCRIBERS.with_borrow_mut(|subscribers| {
+            let subscriber = subscribers.get_mut(&watch.id()).expect("the watch");
+            subscriber.pace.follows_report = true;
+        });
+        assert_eq!(due(&watch, start, 0, 980), None, "the last report is listed");
+        drop(listing);
+        assert_eq!(
+            due(&watch, start, 0, 980),
+            settled,
+            "more is read, which a change that settles does not wait for"
+        );
+        let changing = state.borrow_mut();
+        drop(reading);
+        drop(changing);
+        wait_until("the report", || reports.get() == 1);
+    }
+
+    /// The folder rests after the work of a report also when some of that
+    /// work ends before the rest begins, as where no folder is expanded.
+    ///
+    /// parity: PERF-006
+    #[gtk::test]
+    fn all_work_a_report_starts_counts() {
+        let folder = tempfile::tempdir().expect("the test home has room for a folder");
+        let watch = Rc::new(RefCell::new(None::<Watch>));
+        let listing = Rc::new(RefCell::new(None));
+        let (own, started) = (Rc::clone(&watch), Rc::clone(&listing));
+        watch.replace(Some(watch_folder(&file_uri(folder.path()), move || {
+            let own = own.borrow();
+            let own = own.as_ref().expect("the watch");
+            drop(own.work(Task::Details));
+            started.replace(Some(own.work(Task::Listing)));
+        })));
+        let id = watch.borrow().as_ref().expect("the watch").id();
+        let rests = || {
+            let now = Instant::now();
+            SUBSCRIBERS.with_borrow(|subscribers| subscribers[&id].pace.is_resting(now))
+        };
+
+        folder_changed(id);
+        wait_until("the report", || listing.borrow().is_some());
+        assert!(rests(), "while it is listed");
+        wait_for(Duration::from_millis(100));
+        listing.take();
+        assert!(rests(), "and after that");
+        watch.take();
+    }
+
+    /// parity: PERF-006
+    #[test]
+    fn a_large_folder_that_keeps_changing_rests_between_listings() {
+        let start = Instant::now();
+        let at = |millis| start + Duration::from_millis(millis);
+        let quiet = CHANGE_DEBOUNCE;
+        let mut pace = Pace::default();
+        pace.begin(Task::Listing, at(0));
+        pace.end(Task::Listing, at(0), at(1_000));
+        assert_eq!(
+            (
+                pace.rested_after(at(1_100)),
+                pace.settled_after(at(1_100), quiet, at(1_100))
+            ),
+            (Some(at(1_100)), Some(at(1_450))),
+            "a folder just opened owes no rest"
+        );
+
+        pace.follows_report = true;
+        pace.begin(Task::Listing, at(2_000));
+        pace.begin(Task::Details, at(2_500));
+        assert_eq!(pace.settled_after(at(2_100), quiet, at(2_600)), None);
+        pace.end(Task::Listing, at(2_000), at(3_000));
+        assert_eq!(pace.rested_after(at(3_100)), None, "work runs still");
+        pace.end(Task::Details, at(2_500), at(4_000));
+        assert_eq!(pace.rested_after(at(4_100)), Some(at(4_000 + 4 * 1_000)));
+        assert_eq!(
+            pace.settled_after(at(2_100), quiet, at(4_100)),
+            Some(at(4_000)),
+            "not at once after the listing"
+        );
+        assert_eq!(
+            pace.settled_after(at(4_100), quiet, at(4_100)),
+            Some(at(5_100)),
+            "quiet for as long as the listing took"
+        );
+        assert_eq!(
+            pace.settled_after(at(12_000), quiet, at(12_000)),
+            Some(at(12_350))
+        );
+
+        // A share that hung for a while does not hold back what is new
+        // for as long again once it answers.
+        pace.follows_report = true;
+        pace.begin(Task::Listing, at(20_000));
+        pace.end(Task::Listing, at(20_000), at(30_000));
+        assert_eq!(
+            pace.settled_after(at(39_000), quiet, at(39_000)),
+            Some(at(41_000))
+        );
+        assert_eq!(pace.rested_after(at(30_000)), Some(at(40_000)));
+        pace.follows_report = true;
+        pace.begin(Task::Listing, at(40_000));
+        pace.end(Task::Listing, at(40_000), at(50_000));
+        assert_eq!(
+            pace.rested_after(at(50_000)),
+            Some(at(90_000)),
+            "a share that stays slow"
+        );
+    }
+
+    /// parity: PERF-006
+    #[test]
+    fn a_small_folder_is_listed_whenever_its_changes_settle() {
+        let start = Instant::now();
+        let at = |millis| start + Duration::from_millis(millis);
+        let mut pace = Pace::default();
+        for turn in [0, 400, 800, 1_200] {
+            let settled = pace.settled_after(at(turn), CHANGE_DEBOUNCE, at(turn));
+            assert_eq!(settled, Some(at(turn + 350)));
+            pace.follows_report = true;
+            pace.begin(Task::Listing, at(turn + 350));
+            pace.end(Task::Listing, at(turn + 350), at(turn + 390));
+        }
     }
 
     /// parity: VIEW-055, PERF-006

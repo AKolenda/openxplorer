@@ -132,6 +132,11 @@ impl Session {
     pub(in crate::window) fn beside_active(&self) -> Option<TabId> {
         self.active().and_then(Tab::beside).map(|beside| beside.id)
     }
+
+    /// Whether tab `id` is in front, or beside the one in front.
+    pub(in crate::window) fn is_on_screen(&self, id: TabId) -> bool {
+        self.is_active(id) || self.beside_active() == Some(id)
+    }
 }
 
 #[cfg(test)]

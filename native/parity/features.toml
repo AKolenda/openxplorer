@@ -4503,7 +4503,7 @@ bridge = ["list", "environment"]
 dolphin = "KDirWatch live updates; KDirWatch auto-refresh; KDirLister/KDirWatch; KDirWatch / KCoreDirLister auto-update"
 gnome = "GFileMonitor (g_file_monitor_directory); GFileMonitor / GVolumeMonitor; g_file_monitor_directory; Gio.File.monitor_directory; g_file_monitor_directory (inotify locally, GVfs monitors remotely)"
 native = "done"
-native_note = "native/crates/ox-app/src/folder_view/watch.rs (a_burst_of_changes_is_reported_once_it_settles, a_watch_monitors_on_a_thread_of_its_own_until_dropped); native/crates/ox-app/src/window/listing_state.rs; native/crates/ox-app/src/window/tests/listing.rs. The monitor (WATCH_MOVES) is created on a thread of its own, changes are debounced 350 ms (the first change of a folder on this computer in two seconds 100 ms), and the tab lists again and merges in place, keeping scroll, focus and selection. Native design: each tab owns one watch, dropped when it leaves the folder, so the number of monitors is bounded by open tabs rather than a cap of 8; the in-place merge makes the Python app's write suppression unnecessary. Servers being signed out are not listed; locations without monitoring refresh with F5."
+native_note = "native/crates/ox-app/src/folder_view/watch.rs (a_burst_of_changes_is_reported_once_it_settles, a_watch_monitors_on_a_thread_of_its_own_until_dropped); native/crates/ox-app/src/window/listing_state.rs; native/crates/ox-app/src/window/tests/listing.rs. The monitor (WATCH_MOVES) is created on a thread of its own, changes are debounced 350 ms (the first change of a folder on this computer in two seconds 100 ms), and the tab lists again and merges in place, keeping scroll, focus and selection. A folder that keeps changing is listed all the same while its tab is on screen, a second after the first change that waits, then rests about four times as long as that takes (a_folder_that_keeps_changing_is_listed_and_keeps_the_view). Native design: each tab owns one watch, dropped when it leaves the folder, so the number of monitors is bounded by open tabs rather than a cap of 8; the in-place merge makes the Python app's write suppression unnecessary. Servers being signed out are not listed; locations without monitoring refresh with F5."
 
 [[feature]]
 id = "VIEW-056"
@@ -5645,7 +5645,7 @@ python_tests = [
 ]
 bridge = []
 native = "done"
-native_note = "reset_typeahead runs on any press in a view, focus leaving the view, other keys, navigation, tab switches and view changes. native/crates/ox-app/src/window/tests/input.rs (leaving_the_view_starts_a_new_prefix, navigation_keys_start_a_new_prefix)."
+native_note = "reset_typeahead runs on any press in a view, focus leaving the view, other keys (F5 too), navigation, tab switches and view changes. A listing that only follows the folder's own changes keeps the prefix, as a folder that keeps changing is listed every second (a_name_being_typed_goes_on_when_the_folder_is_listed_again). native/crates/ox-app/src/window/tests/input.rs (leaving_the_view_starts_a_new_prefix, navigation_keys_start_a_new_prefix)."
 
 [[feature]]
 id = "SEL-032"

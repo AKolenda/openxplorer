@@ -32,6 +32,7 @@ use super::session::TabId;
 use super::BrowserWindow;
 use crate::folder_view::item::FileItem;
 use crate::folder_view::sorting::SortColumn;
+use crate::folder_view::watch::Task;
 
 /// What a tab knows of its folder's Git status.
 #[derive(Debug, Default)]
@@ -135,7 +136,9 @@ impl BrowserWindow {
         // Held weakly while Git reads, and taken only once it answers: a
         // window closed meanwhile goes, and its tab cancels the read.
         let window = self.downgrade();
+        let work = self.watch_work(id, Task::Details);
         glib::spawn_future_local(async move {
+            let _work = work;
             let read = gio::spawn_blocking(move || ox_core::git::folder_status(&folder, &cancel)).await;
             if let Some(window) = window.upgrade() {
                 window.receive_git_status(id, run, &uri, read.ok().flatten());
