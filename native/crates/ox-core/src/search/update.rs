@@ -78,6 +78,7 @@ pub(super) fn run_update(shared: &Shared, job: &UpdateJob) {
     let storage = RootStorage::current(root);
     let mut pending = vec![job.folder.clone()];
     match update_folders(shared, job, storage, &mut pending) {
+        Ok(UpdateEnd::Finished) if storage == RootStorage::Local && shared.leaves_status_to_others(root) => {}
         Ok(UpdateEnd::Finished) => shared.report_monitoring(root, storage),
         Ok(UpdateEnd::Abandoned) => {}
         Err(error) if error.is_cancelled() => {}
