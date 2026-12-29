@@ -55,6 +55,8 @@ class LegacyTest:
 
     def matches(self, name: str) -> bool:
         """Return whether a cited name denotes this test."""
+        if len(self.parts) == 1 and self.parts[0] is not None:
+            return self.parts[0] == name
         pattern = ''.join('.+' if part is None else re.escape(part)
                           for part in self.parts)
         return re.fullmatch(pattern, name, re.DOTALL) is not None
