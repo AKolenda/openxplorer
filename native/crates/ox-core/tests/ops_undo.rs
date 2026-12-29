@@ -423,6 +423,7 @@ fn undoing_move_to_trash_leaves_items_trashed_before_the_operation() {
     let later_operation = UndoRecord::Trash {
         original_paths,
         trashed_since: u64::MAX,
+        files: ox_core::transfer::TrashedFiles::default(),
     };
 
     let result = block_on(undo(&later_operation, &OperationContext::default(), |_| {})).unwrap();
@@ -430,6 +431,57 @@ fn undoing_move_to_trash_leaves_items_trashed_before_the_operation() {
     assert_eq!(result.errors, ["old.txt: It is no longer in the Recycle Bin."]);
     assert!(!item.exists());
     assert_in_recycle_bin(&item, true);
+}
+
+/// Undo of a delete, and Redo after an Undo, bring back the very file the
+/// operation deleted, not a newer one another program deleted from the same
+/// place; once that file is gone from the Recycle Bin, Undo says so and
+/// leaves the newer one there.
+///
+/// parity: OPS-029, OPS-041
+#[test]
+fn undo_brings_back_the_very_file_that_was_deleted() {
+    require_private_trash();
+    let bin = glib::user_data_dir().join("Trash");
+    for redoes in [false, true] {
+        for gone in [false, true] {
+            let case = format!("redoes {redoes}, gone {gone}");
+            let temp = tempfile::tempdir().unwrap();
+            let name = format!("Which {redoes} {gone}.txt");
+            let file = temp.path().join(&name);
+            fs::write(&file, b"deleted here").unwrap();
+            let record = if redoes {
+                // Undo of a restore, which moves the file to the Trash.
+                let restored = vec![file_uri(&file)];
+                let restore = UndoRecord::Restore { restored };
+                let undone = block_on(reverse(&restore, &OperationContext::default(), |_| {})).unwrap();
+                undone.inverse.expect("Redo restores it again")
+            } else {
+                undo_record_of(&request(TransferMode::Trash, &[&file], None))
+            };
+            // The date of a deletion has whole seconds.
+            thread::sleep(Duration::from_millis(1_100));
+            fs::write(&file, b"deleted later").unwrap();
+            undo_record_of(&request(TransferMode::Trash, &[&file], None));
+            if gone {
+                fs::remove_file(bin.join("files").join(&name)).unwrap();
+                fs::remove_file(bin.join("info").join(format!("{name}.trashinfo"))).unwrap();
+            }
+
+            let result = block_on(undo(&record, &OperationContext::default(), |_| {})).unwrap();
+
+            let newer = format!("Which {redoes} {gone}.2.txt");
+            assert_eq!(fs::read(bin.join("files").join(newer)).unwrap(), b"deleted later");
+            if gone {
+                let told = format!("{name}: It is no longer in the Recycle Bin.");
+                assert_eq!(result.errors, [told], "{case}");
+                assert!(!file.exists(), "{case}");
+            } else {
+                assert!(result.errors.is_empty(), "{case}: {:?}", result.errors);
+                assert_eq!(fs::read(&file).unwrap(), b"deleted here", "{case}");
+            }
+        }
+    }
 }
 
 #[test]

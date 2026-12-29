@@ -43,7 +43,7 @@ use std::path::PathBuf;
 use super::journal::JournalDirection;
 use super::recycle_bin::TrashedItem;
 use crate::location::ItemKind;
-use crate::transfer::{ItemMark, TransferResult};
+use crate::transfer::{ItemMark, TransferResult, TrashedFiles};
 
 /// One operation Undo can reverse, with exactly what it needs to do so.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,6 +99,9 @@ pub enum UndoRecord {
         /// Only Recycle Bin items deleted since then are restored, so an
         /// older item with the same original path stays where it is.
         trashed_since: u64,
+        /// Which file each item was, where that is known: only that file is
+        /// restored then, and found without listing the Recycle Bin.
+        files: TrashedFiles,
     },
     /// Items a copy or move replaced while they had been put there by the
     /// same operation, or whose place it took more than once: undone by
@@ -517,7 +520,7 @@ impl UndoRecord {
             | UndoRecord::Link { .. }
             | UndoRecord::Copy { .. }
             | UndoRecord::Duplicate { .. }
-            | UndoRecord::Restore { .. } => trashed_again(finished, reversed_since)?,
+            | UndoRecord::Restore { .. } => trashed_again(result, reversed_since)?,
             UndoRecord::Move { items } => UndoRecord::Move {
                 items: moved_forward_again(items, finished),
             },
@@ -584,11 +587,12 @@ impl UndoRecord {
     }
 }
 
-/// The record that restores `trashed` (the URIs a reversal moved to the
-/// Trash since `since`) from the Recycle Bin, by their local paths, which
+/// The record that restores what the reversal that ended with `result` moved
+/// to the Trash since `since` from the Recycle Bin, by their local paths, which
 /// the Recycle Bin records as their original locations.
-fn trashed_again(trashed: &[String], since: u64) -> Option<UndoRecord> {
-    let original_paths: Vec<PathBuf> = trashed
+fn trashed_again(result: &TransferResult, since: u64) -> Option<UndoRecord> {
+    let original_paths: Vec<PathBuf> = result
+        .done
         .iter()
         .filter_map(|uri| gio::prelude::FileExt::path(&gio::File::for_uri(uri)))
         .collect();
@@ -598,6 +602,7 @@ fn trashed_again(trashed: &[String], since: u64) -> Option<UndoRecord> {
     Some(UndoRecord::Trash {
         original_paths,
         trashed_since: since,
+        files: result.trashed.clone(),
     })
 }
 
@@ -704,6 +709,7 @@ mod tests {
         let trashed = UndoRecord::Trash {
             original_paths: vec![PathBuf::from("/work/Clip.ogv")],
             trashed_since: 0,
+            files: TrashedFiles::default(),
         };
         assert_eq!(trashed.locations(), ["file:///work/Clip.ogv"]);
         let copied = UndoRecord::Copy {
@@ -754,6 +760,7 @@ mod tests {
                 record: UndoRecord::Trash {
                     original_paths: Vec::new(),
                     trashed_since: 0,
+                    files: TrashedFiles::default(),
                 },
                 label: "Undo Delete",
             },
@@ -887,6 +894,7 @@ mod tests {
                 inverse: Some(UndoRecord::Trash {
                     original_paths: vec![PathBuf::from("/tmp/b")],
                     trashed_since: 7,
+                    files: TrashedFiles::default(),
                 }),
             },
             InverseCase {
@@ -923,6 +931,7 @@ mod tests {
                 record: UndoRecord::Trash {
                     original_paths: vec![PathBuf::from("/tmp/a")],
                     trashed_since: 1,
+                    files: TrashedFiles::default(),
                 },
                 reversal: finished(&["file:///tmp/a"]),
                 inverse: Some(UndoRecord::Restore {

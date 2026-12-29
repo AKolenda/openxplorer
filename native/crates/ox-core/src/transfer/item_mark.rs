@@ -16,8 +16,9 @@
 //!
 //! [`UndoRecord::Expects`]: crate::ops::UndoRecord::Expects
 
+use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::node::{Node, NodeKind};
@@ -26,6 +27,10 @@ use super::node::{Node, NodeKind};
 /// in use, by `statfs` type: FAT, exFAT, any through FUSE, and shares
 /// mounted by the system, whose server may give none.
 const CHANGING_INODES: [rustix::fs::FsWord; 5] = [0x4d44, 0x2011_bab0, 0x6573_5546, 0xff53_4d42, 0xfe53_4d42];
+
+/// The file system of a live session, by `statfs` type, whose files may get
+/// other numbers when they are renamed.
+const OVERLAY: rustix::fs::FsWord = 0x794c_7630;
 
 /// How far apart two readings of one file's date may be, in seconds: FAT
 /// keeps every other second.
@@ -65,6 +70,36 @@ impl FileNumber {
     /// number may be another file's by now.
     pub(crate) fn has_age(&self) -> bool {
         self.made.is_some()
+    }
+}
+
+/// Which file each item was that went to the Trash, by the path it had: a
+/// rename put it there, so the file has the same number in the Trash. Only
+/// items whose drive certainly tells its files apart are here.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TrashedFiles(HashMap<PathBuf, FileNumber>);
+
+impl TrashedFiles {
+    /// Notes which file is at `path`, right before it goes to the Trash.
+    pub(crate) fn note(&mut self, path: PathBuf) {
+        let kind = path.parent().and_then(|folder| rustix::fs::statfs(folder).ok());
+        let is_certain =
+            kind.is_some_and(|kind| kind.f_type != OVERLAY && !CHANGING_INODES.contains(&kind.f_type));
+        let number = FileNumber::of(&path).filter(|number| is_certain && number.has_age());
+        match number {
+            Some(number) => self.0.insert(path, number),
+            None => self.0.remove(&path),
+        };
+    }
+
+    /// The file that was at `path`, when it was noted.
+    pub(crate) fn number(&self, path: &Path) -> Option<FileNumber> {
+        self.0.get(path).copied()
+    }
+
+    /// Adds those of `other`.
+    pub(crate) fn extend(&mut self, other: Self) {
+        self.0.extend(other.0);
     }
 }
 

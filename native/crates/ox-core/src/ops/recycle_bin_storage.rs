@@ -306,6 +306,19 @@ impl StoredItem {
         Some(top.join(path))
     }
 
+    /// When the item is described as deleted, in seconds since the Unix epoch.
+    pub(super) fn deleted_at(&self) -> Option<u64> {
+        let date = self.described("DeletionDate")?;
+        let time = glib::DateTime::from_iso8601(&date, Some(&glib::TimeZone::local())).ok()?;
+        u64::try_from(time.to_unix()).ok()
+    }
+
+    /// Whether no other name leads to the item's file: then that file is this
+    /// item, and no other one in the Trash.
+    pub(super) fn has_one_name(&self) -> bool {
+        std::fs::symlink_metadata(&self.file).is_ok_and(|item| item.is_dir() || item.nlink() == 1)
+    }
+
     /// Whether the item is described as deleted at `time`, in seconds since
     /// the Unix epoch, as the backend read it a moment ago.
     pub(super) fn was_deleted_at(&self, time: u64) -> bool {
@@ -599,30 +612,59 @@ impl StoreFinder {
 }
 
 /// The item of the home Trash that is the file `number`, which was at
-/// `original` until a moment ago, with its mark.
+/// `original` until a moment ago, with its mark ([`all_in_home_trash`]).
+pub(super) fn stored_in_home_trash(number: FileNumber, original: &Path) -> Option<(StoredItem, StoredMark)> {
+    all_in_home_trash(&[(number, original)]).pop()?
+}
+
+/// The items of the home Trash that are the files of `wanted`, each with the
+/// path it was deleted from, with their marks: each looked for under its own
+/// name, then all the others in one pass over the names and numbers there.
 ///
 /// The backend is not asked: it hears of a change in the Trash folder a
 /// moment late, so it may know nothing yet of an item that just came, and
 /// still list one that is gone.
 ///
-/// `None` when it is not certainly there, as an item of another drive is not,
-/// or one whose drive does not tell its files apart.
-pub(super) fn stored_in_home_trash(number: FileNumber, original: &Path) -> Option<(StoredItem, StoredMark)> {
+/// `None` for one that is not certainly there, as an item of another drive is
+/// not, or one whose drive does not tell its files apart.
+pub(super) fn all_in_home_trash(wanted: &[(FileNumber, &Path)]) -> Vec<Option<(StoredItem, StoredMark)>> {
+    let mut found = vec![None; wanted.len()];
     let data_home = crate::integration::host_data_home();
     let uid = rustix::process::getuid().as_raw();
     let trash = data_home.join("Trash");
     let files = trash.join(FILES);
-    if !number.has_age() || !is_trusted(&trash, uid) || !keeps_inodes(&files)? {
-        return None;
+    if !is_trusted(&trash, uid) || keeps_inodes(&files) != Some(true) {
+        return found;
     }
-    let items = std::fs::read_dir(&files).ok()?.flatten();
-    items
-        .filter(|item| item.ino() == number.inode())
-        .find_map(|item| {
-            let stored = stored_at(&item.path(), &data_home, uid)?;
-            let mark = stored.mark()?;
-            (mark.file == Some(number) && stored.is_from(original)).then_some((stored, mark))
-        })
+    let item_at = |path: &Path, (number, original): (FileNumber, &Path)| {
+        let is_it = number.has_age() && FileNumber::of(path) == Some(number);
+        let stored = is_it.then(|| stored_at(path, &data_home, uid))??;
+        let mark = stored.mark()?;
+        (mark.file == Some(number) && stored.is_from(original)).then_some((stored, mark))
+    };
+    let mut elsewhere: HashMap<u64, Vec<usize>> = HashMap::new();
+    for (index, &(number, original)) in wanted.iter().enumerate() {
+        found[index] = original
+            .file_name()
+            .and_then(|name| item_at(&files.join(name), (number, original)));
+        if found[index].is_none() {
+            elsewhere.entry(number.inode()).or_default().push(index);
+        }
+    }
+    if elsewhere.is_empty() {
+        return found;
+    }
+    let Ok(items) = std::fs::read_dir(&files) else {
+        return found;
+    };
+    for item in items.flatten() {
+        for &index in elsewhere.get(&item.ino()).into_iter().flatten() {
+            if found[index].is_none() {
+                found[index] = item_at(&item.path(), wanted[index]);
+            }
+        }
+    }
+    found
 }
 
 /// The name of the file holding the Recycle Bin item `item` when it is in
@@ -758,6 +800,16 @@ impl StoreDeleter {
         };
         delete_stored(stored, files, info, cancel).map(|()| true)
     }
+}
+
+/// Whether the item kept at `target_uri`, as the backend said, is certainly
+/// another file than `number`.
+pub(super) fn is_another_file(target_uri: &str, number: FileNumber) -> bool {
+    let Some(path) = gio::File::for_uri(target_uri).path() else {
+        return false;
+    };
+    let now = FileNumber::of(&path).filter(|now| now.has_age() && keeps_inodes(&path) == Some(true));
+    now.is_some_and(|now| now != number)
 }
 
 /// The error for an item that is not in the Recycle Bin any more.

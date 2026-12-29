@@ -7,7 +7,7 @@
 use std::str::FromStr;
 
 use super::error::TransferError;
-use super::item_mark::ItemMark;
+use super::item_mark::{ItemMark, TrashedFiles};
 
 /// The kind of [`Operation`] a run performs, by its protocol name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -260,6 +260,9 @@ pub struct TransferResult {
     /// free by then, as when another program removed the item after the
     /// conflict was found, is not here.
     pub overwritten: Vec<String>,
+    /// Which file each item of `done` was that went to the Trash, where the
+    /// drive tells: how Undo finds it there.
+    pub trashed: TrashedFiles,
 }
 
 /// An item left alone because its name is taken where it was to go.

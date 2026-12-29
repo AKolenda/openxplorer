@@ -72,7 +72,7 @@ use crate::transfer::{
     NodeKind, Operation, Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals,
     MAX_ITEMS,
 };
-use crate::transfer::{FileNumber, ListedFiles, SourceChange, Unreadable};
+use crate::transfer::{FileNumber, ListedFiles, SourceChange, TrashedFiles, Unreadable};
 
 /// How often the items whose names were taken since the check are checked
 /// and tried again before the user is asked about each that is left.
@@ -1637,7 +1637,7 @@ pub(super) fn replace_through_recycle_bin(
         let restored = match there {
             Some((there, started)) => just_trashed_from(&path, started, there)
                 .map(|item| restore_found(paths, &[Some(item)], &rollback)),
-            None => restore_trashed_since(paths, since, &rollback).ok(),
+            None => restore_trashed_since(paths, since, &TrashedFiles::default(), &rollback).ok(),
         };
         restored.is_some_and(|result| result.errors.is_empty())
     };

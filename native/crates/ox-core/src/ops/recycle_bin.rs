@@ -38,8 +38,9 @@ use super::context::{on_worker, unless_cancelled, OperationContext};
 use super::error::OpsError;
 use super::progress::PROGRESS_INTERVAL;
 use super::recycle_bin_storage::{
-    deletion_order, gone_from_recycle_bin, home_name, listed_targets, stored_in_home_trash, stored_item,
-    stored_target, target_uri, MarkReader, StoreDeleter, StoredItem, StoredMark, LISTED_FROM,
+    all_in_home_trash, deletion_order, gone_from_recycle_bin, home_name, is_another_file, listed_targets,
+    stored_in_home_trash, stored_item, stored_target, target_uri, MarkReader, StoreDeleter, StoredItem,
+    StoredMark, LISTED_FROM,
 };
 use super::results::{AskedItem, ItemQuestions};
 use super::run_transfer::TransferOutcome;
@@ -50,7 +51,7 @@ use crate::location::TRASH_URI;
 use crate::transfer::item_label;
 use crate::transfer::{
     Cancellation, FileNumber, ItemCount, Node, Progress, ProgressScope, SourceChange, TransferMode,
-    TransferResult,
+    TransferResult, TrashedFiles,
 };
 
 /// How often Undo of Move to Trash lists the Recycle Bin again when an
@@ -112,6 +113,9 @@ pub struct TrashedItem {
     /// What the Trash folder itself says of it, for one kept for long;
     /// `None` only for one found a moment ago.
     pub mark: Option<StoredMark>,
+    /// Where it was found without asking the backend, which may not have
+    /// heard of it yet.
+    stored: Option<StoredItem>,
 }
 
 impl TrashedItem {
@@ -122,6 +126,7 @@ impl TrashedItem {
             original_path: item.original_path.clone()?,
             deleted_at: item.deleted_at?,
             mark: None,
+            stored: None,
         })
     }
 
@@ -413,9 +418,17 @@ pub async fn empty_recycle_bin_reporting(
 
 /// [`list_recycle_bin`] on the calling thread.
 fn list_recycle_bin_blocking(cancel: &Cancellation) -> Result<Vec<RecycledItem>, OpsError> {
+    let items = list_with_places(cancel)?;
+    Ok(items.into_iter().map(|(item, _)| item).collect())
+}
+
+/// [`list_recycle_bin_blocking`], each item with the address of the file
+/// holding it, when it is on this computer.
+fn list_with_places(cancel: &Cancellation) -> Result<Vec<(RecycledItem, Option<String>)>, OpsError> {
     listed_blocking(ATTRIBUTES, cancel, |listing, info| {
         let entry = entry_from_info(&listing.child(info), info);
-        RecycledItem {
+        let place = entry.meta.trash_file;
+        let item = RecycledItem {
             uri: entry.uri,
             name: entry.name,
             original_path: entry.trash_orig_path,
@@ -423,8 +436,15 @@ fn list_recycle_bin_blocking(cancel: &Cancellation) -> Result<Vec<RecycledItem>,
                 .trash_deletion_date
                 .and_then(|seconds| u64::try_from(seconds).ok()),
             deletion_date: entry.meta.trash_date,
-        }
+        };
+        (item, place)
     })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often this thread listed the Recycle Bin.
+    static LISTED_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Each item of the Recycle Bin, read with `attributes` and made by
@@ -434,6 +454,8 @@ fn listed_blocking<T>(
     cancel: &Cancellation,
     item: impl FnMut(&gio::FileEnumerator, &gio::FileInfo) -> T,
 ) -> Result<Vec<T>, OpsError> {
+    #[cfg(test)]
+    LISTED_HERE.with(|listed| listed.set(listed.get() + 1));
     cancel.check()?;
     // Without a watcher, GVfs skips rescanning when the Trash folder's
     // modification time is unchanged. A rapid delete and new Trash can
@@ -813,9 +835,14 @@ pub(super) fn top_level_item(uri: &str) -> Result<gio::File, OpsError> {
 }
 
 /// Undo of Move to Trash: restores, for each of `original_paths`, the
-/// newest Recycle Bin item deleted from there since `since` (seconds since
-/// the Unix epoch). An older item from the same place stays in the
+/// very file that `files` says went to the Recycle Bin from there. Where that
+/// does not say it, the newest item deleted from there since `since` (seconds
+/// since the Unix epoch). Any other item from the same place stays in the
 /// Recycle Bin.
+///
+/// The files are looked for in the home Trash itself. The Recycle Bin is
+/// listed only for those that are not certainly there: that takes longer the
+/// more it holds, and it may list an item late.
 ///
 /// # Errors
 ///
@@ -824,10 +851,52 @@ pub(super) fn top_level_item(uri: &str) -> Result<gio::File, OpsError> {
 pub(crate) fn restore_trashed_since(
     original_paths: &[PathBuf],
     since: u64,
+    files: &TrashedFiles,
     context: &OperationContext,
 ) -> Result<TransferResult, OpsError> {
-    let found = find_trashed_since(original_paths, since, &context.cancel)?;
+    let mut found = find_noted(original_paths, files);
+    context.cancel.check()?;
+    if found.iter().any(Option::is_none) {
+        let missing: Vec<PathBuf> = original_paths
+            .iter()
+            .zip(&found)
+            .filter(|(_, item)| item.is_none())
+            .map(|(path, _)| path.clone())
+            .collect();
+        let mut listed = find_trashed_since(&missing, since, files, &context.cancel)?.into_iter();
+        for item in found.iter_mut().filter(|item| item.is_none()) {
+            *item = listed.next().flatten();
+        }
+    }
     Ok(restore_found(original_paths, &found, context))
+}
+
+/// The item of the home Trash, for each of `original_paths`, that is the file
+/// `files` noted there, or `None` when that is not certain: the Recycle Bin
+/// must be listed for it.
+fn find_noted(original_paths: &[PathBuf], files: &TrashedFiles) -> Vec<Option<TrashedItem>> {
+    let mut found = vec![None; original_paths.len()];
+    let noted = original_paths.iter().enumerate();
+    let (indices, wanted): (Vec<usize>, Vec<_>) = noted
+        .filter_map(|(index, path)| Some((index, (files.number(path)?, path.as_path()))))
+        .unzip();
+    let bin = gio::File::for_uri(TRASH_URI);
+    let items = all_in_home_trash(&wanted);
+    for ((index, (_, path)), item) in indices.into_iter().zip(&wanted).zip(items) {
+        found[index] = item.and_then(|(stored, mark)| {
+            let item = bin.child(stored.file.file_name()?);
+            home_name(&item)?;
+            stored.has_one_name().then_some(())?;
+            Some(TrashedItem {
+                uri: item.uri().to_string(),
+                original_path: path.to_path_buf(),
+                deleted_at: stored.deleted_at()?,
+                mark: Some(mark),
+                stored: Some(stored),
+            })
+        });
+    }
+    found
 }
 
 /// Puts the file `number`, which went to the Recycle Bin from
@@ -877,6 +946,7 @@ pub async fn trashed_items_for_taken_names(
     let UndoRecord::Trash {
         original_paths,
         trashed_since,
+        files,
     } = record.clone()
     else {
         return Ok(None);
@@ -887,7 +957,7 @@ pub async fn trashed_items_for_taken_names(
         if !original_paths.iter().any(|path| path.symlink_metadata().is_ok()) {
             return Ok(None);
         }
-        let found = find_trashed_since(&original_paths, trashed_since, &cancel)?;
+        let found = find_trashed_since(&original_paths, trashed_since, &files, &cancel)?;
         let mut items = TrashedItems {
             items: Vec::new(),
             gone: None,
@@ -902,6 +972,7 @@ pub async fn trashed_items_for_taken_names(
         items.gone = (!gone.is_empty()).then_some(UndoRecord::Trash {
             original_paths: gone,
             trashed_since,
+            files,
         });
         Ok(Some(items))
     })
@@ -911,7 +982,8 @@ pub async fn trashed_items_for_taken_names(
 /// The Recycle Bin item, for each of `original_paths`, deleted from it
 /// most recently since `since`, or `None` when there is none. Undo of a
 /// Replace looks them up before it moves anything else to the Trash
-/// from the same paths, so it restores the replaced files, not those.
+/// from the same paths, so it restores the replaced files, not those. An item
+/// that is certainly another file than the one of `files` is none.
 ///
 /// # Errors
 ///
@@ -919,9 +991,10 @@ pub async fn trashed_items_for_taken_names(
 pub(crate) fn find_trashed_since(
     original_paths: &[PathBuf],
     since: u64,
+    files: &TrashedFiles,
     cancel: &Cancellation,
 ) -> Result<Vec<Option<TrashedItem>>, OpsError> {
-    let items = listing_holding(original_paths, since, cancel)?;
+    let items = listing_holding(original_paths, since, files, cancel)?;
     let newest = newest_trashed_by_path(&items, since);
     Ok(original_paths
         .iter()
@@ -989,7 +1062,8 @@ pub(crate) fn restore_found(
 ) -> TransferResult {
     let mut result = TransferResult::default();
     // Only a cancellation fails the listing.
-    let targets = if original_paths.len() >= LISTED_FROM {
+    let is_unknown = |item: &&Option<TrashedItem>| item.as_ref().is_some_and(|item| item.stored.is_none());
+    let targets = if found.iter().filter(is_unknown).count() >= LISTED_FROM {
         let Ok(targets) = listed_targets(&context.cancel) else {
             result.cancelled = true;
             return result;
@@ -1008,7 +1082,8 @@ pub(crate) fn restore_found(
         };
         let restore = || match item {
             Some(item) => {
-                let stored = targets.get(&item.uri).and_then(|target| stored_target(target));
+                let listed = || targets.get(&item.uri).and_then(|target| stored_target(target));
+                let stored = item.stored.clone().or_else(listed);
                 if !item.is_there(stored.as_ref(), &context.cancel) {
                     context.cancel.check()?;
                     return Err(gone_from_recycle_bin());
@@ -1038,9 +1113,20 @@ pub(crate) fn restore_found(
 fn listing_holding(
     original_paths: &[PathBuf],
     since: u64,
+    files: &TrashedFiles,
     cancel: &Cancellation,
 ) -> Result<Vec<RecycledItem>, OpsError> {
-    let mut items = list_recycle_bin_blocking(cancel)?;
+    let list = || -> Result<Vec<RecycledItem>, OpsError> {
+        let mut items = list_with_places(cancel)?;
+        items.retain(|(item, place)| {
+            let number = item.original_path.as_deref().and_then(|path| files.number(path));
+            !number
+                .zip(place.as_deref())
+                .is_some_and(|(number, place)| is_another_file(place, number))
+        });
+        Ok(items.into_iter().map(|(item, _)| item).collect())
+    };
+    let mut items = list()?;
     let mut relists = 0;
     while relists < RELISTS && {
         let newest = newest_trashed_by_path(&items, since);
@@ -1049,7 +1135,7 @@ fn listing_holding(
             .any(|path| !newest.contains_key(path.as_path()))
     } {
         thread::sleep(RELIST_WAIT);
-        items = list_recycle_bin_blocking(cancel)?;
+        items = list()?;
         relists += 1;
     }
     Ok(items)
@@ -1124,6 +1210,56 @@ mod tests {
             deleted_at: Some(deleted_at),
             deletion_date: None,
         }
+    }
+
+    /// Undo of a delete finds its files in the home Trash without listing the
+    /// Recycle Bin, however many they are and under whatever name they are
+    /// kept; one that is not certainly told apart, as a file with a second
+    /// name, is listed for.
+    ///
+    /// parity: OPS-029, OPS-041
+    #[test]
+    fn undo_of_a_delete_lists_no_recycle_bin() {
+        assert_eq!(std::env::var("OX_ISOLATED_SESSION").as_deref(), Ok("1"));
+        let data = glib::user_data_dir();
+        assert!(data.starts_with(std::env::temp_dir()), "a private Recycle Bin");
+        let folder = tempfile::tempdir().unwrap();
+        let paths: Vec<PathBuf> = (0..70)
+            .map(|number| {
+                folder
+                    .path()
+                    .join(format!("{}/Undone {}.txt", number % 2, number / 2))
+            })
+            .collect();
+        for path in &paths {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, path.as_os_str().as_encoded_bytes()).unwrap();
+        }
+        let delete = |paths: &[PathBuf]| {
+            let uris: Vec<String> = paths.iter().map(|path| crate::location::file_uri(path)).collect();
+            let context = OperationContext::default();
+            let mut engine = super::super::run_transfer::gio_transfer_engine(&context, |_| {});
+            let run = engine.run(crate::transfer::Operation::Trash, &uris, &context.cancel);
+            run.unwrap().trashed
+        };
+        let context = OperationContext::default();
+
+        let files = delete(&paths);
+        assert!(paths.iter().all(|path| !path.exists()));
+        LISTED_HERE.set(0);
+        let undone = restore_trashed_since(&paths, 0, &files, &context).unwrap();
+        assert_eq!((undone.done.len(), undone.errors), (70, Vec::new()));
+        assert_eq!(LISTED_HERE.get(), 0);
+        for path in &paths {
+            assert_eq!(std::fs::read(path).unwrap(), path.as_os_str().as_encoded_bytes());
+        }
+
+        let linked = &paths[..1];
+        std::fs::hard_link(&linked[0], folder.path().join("second name")).unwrap();
+        let files = delete(linked);
+        let undone = restore_trashed_since(linked, 0, &files, &context).unwrap();
+        assert_eq!((undone.done.len(), undone.errors), (1, Vec::new()));
+        assert!(LISTED_HERE.get() > 0);
     }
 
     #[test]
