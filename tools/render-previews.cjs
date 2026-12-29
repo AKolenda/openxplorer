@@ -31,12 +31,14 @@ function render(node){
  return'<'+type+attributes+'>'+(!voids.has(type)?content+'</'+type+'>':'');
 }
 const C=load(path.join(web,'components/site.tsx'));
-const css=fs.readFileSync(path.join(web,'public/assets/site.css'),'utf8'),js=fs.readFileSync(path.join(web,'public/assets/site.js'),'utf8');
+const asset=name=>fs.readFileSync(path.join(web,'public/assets',name),'utf8');
+const css=asset('site.css'),interactions=asset('interactions.js'),guideScript=asset('site.js');
 const docs=JSON.parse(fs.readFileSync(path.join(web,'lib/docs.json'),'utf8'));
 const routes={'/':'index.html','/source/':'source.html','/docs/':'docs-introduction.html'};
 for(const d of docs)routes['/docs/'+d.slug+'/']='docs-'+d.slug+'.html';
 function rewrite(html){return html.replace(/(href|src)="([^\"]+)"/g,(all,attr,url)=>{const [base,hash]=url.split('#');if(routes[base])return attr+'="'+routes[base]+(hash?'#'+hash:'')+'"';if(base.startsWith('/'))return attr+'="'+url.slice(1)+'"';return all;});}
 function page(name,component,title){
+ const js=component.type===C.DocPage?guideScript:interactions;
  let markup=rewrite(render(component));
  // Standalone HTML remains reviewable without a server: the tour iframe
  // loads designs/tour/ (prepare-web.cjs copies it); screenshots are the
