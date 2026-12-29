@@ -66,7 +66,10 @@ impl Sidebar {
                 };
                 match entry.level {
                     RowLevel::Place => {}
-                    RowLevel::Group => row::show_expanded(&row, section, !collapsed),
+                    RowLevel::Group => {
+                        let name = section.hiding().map_or("", |(_, name)| name);
+                        row::show_expanded(&row, name, !collapsed);
+                    }
                     RowLevel::Child | RowLevel::Grandchild | RowLevel::Nested(_) => {
                         row.set_visible(!collapsed);
                     }

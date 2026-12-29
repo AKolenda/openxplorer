@@ -25,6 +25,7 @@
 mod collapsing;
 mod drop_spots;
 pub(super) mod entries;
+mod keeping;
 pub(super) mod menu;
 pub(super) mod network_tree;
 pub(super) mod row;
@@ -112,6 +113,12 @@ mod imp {
         /// The collapsed section a drag is held over, and the wait before
         /// it expands (DND-027).
         pub(super) drag_expand: RefCell<Option<(Section, glib::SourceId)>>,
+        /// How the rows on screen are drawn; another look makes them all
+        /// again.
+        pub(super) drawn_look: Cell<Option<super::row::RowLook>>,
+        /// Counts the times the rows were drawn, so how full a drive was
+        /// at an earlier one is not shown.
+        pub(super) drawing: Cell<u64>,
         /// The location last given to `select`, whose closest place is
         /// highlighted.
         pub(super) location: RefCell<Option<String>>,
@@ -250,7 +257,9 @@ impl Sidebar {
                 let group = |row: &gtk::ListBoxRow| sidebar.section_of(row).map(Section::group);
                 let starts_group = before.is_some_and(|before| group(before) != group(row));
                 if starts_group {
-                    row.set_header(Some(&section_separator()));
+                    if row.header().is_none() {
+                        row.set_header(Some(&section_separator()));
+                    }
                 } else {
                     row.set_header(None::<&gtk::Widget>);
                 }
@@ -624,54 +633,17 @@ impl Sidebar {
         self.location_at(y)
     }
 
-    /// Replaces the rows.
+    /// Shows `entries`, for tests.
+    #[cfg(test)]
     pub(super) fn set_entries(&self, entries: Vec<SidebarEntry>) {
-        let list = self.list();
-        // The row with the keyboard keeps it when the rows are drawn
-        // again, as when a drive's folders arrive while it is expanded
-        // from the keyboard.
-        let focused = list
-            .focus_child()
-            .and_downcast::<gtk::ListBoxRow>()
-            .filter(WidgetExt::has_focus)
-            .and_then(|row| usize::try_from(row.index()).ok())
-            .and_then(|index| {
-                self.imp()
-                    .entries
-                    .borrow()
-                    .get(index)
-                    .map(|entry| entry.target.clone())
-            });
-        list.remove_all();
-        let rows: Vec<gtk::ListBoxRow> = entries
-            .iter()
-            .map(|entry| row::sidebar_row(entry, self.row_look(), self.is_collapsed(entry.section)))
-            .collect();
-        // The header function reads the entries as the rows are added.
-        self.imp().entries.replace(entries);
-        self.imp().hidden_rows.replace(Vec::new());
-        for row in &rows {
-            list.append(row);
-        }
-        if let Some(target) = focused {
-            let index = self
-                .imp()
-                .entries
-                .borrow()
-                .iter()
-                .position(|entry| entry.target == target);
-            if let Some(row) = index.and_then(|index| rows.get(index)) {
-                row.grab_focus();
-            }
-        }
+        self.show_entries(entries, Vec::new());
     }
 
-    /// Replaces the rows with `rows`, dimming the hidden ones shown, and
-    /// records whether `anything_hidden` (SIDE-010).
+    /// Shows `rows`, dimming the hidden ones shown, and records whether
+    /// `anything_hidden` (SIDE-010).
     pub(super) fn set_rows(&self, rows: Vec<(SidebarEntry, HiddenRow)>, anything_hidden: bool) {
         let (entries, hidden): (Vec<SidebarEntry>, Vec<HiddenRow>) = rows.into_iter().unzip();
-        self.set_entries(entries);
-        self.mark_hidden(hidden);
+        self.show_entries(entries, hidden);
         self.imp().anything_hidden.set(anything_hidden);
     }
 
@@ -717,19 +689,6 @@ impl Sidebar {
         true
     }
 
-    /// Dims the rows `hidden` marks and remembers them for the menus.
-    fn mark_hidden(&self, hidden: Vec<HiddenRow>) {
-        for (index, state) in hidden.iter().enumerate() {
-            let row = i32::try_from(index)
-                .ok()
-                .and_then(|index| self.list().row_at_index(index));
-            if let (Some(row), true) = (row, *state != HiddenRow::Shown) {
-                row.add_css_class(HIDDEN_ROW_CLASS);
-            }
-        }
-        self.imp().hidden_rows.replace(hidden);
-    }
-
     /// How the rows are drawn now: their icon size and whether drives show
     /// a capacity bar.
     fn row_look(&self) -> row::RowLook {
@@ -760,8 +719,7 @@ impl Sidebar {
         let entries = self.imp().entries.borrow().clone();
         let hidden = self.imp().hidden_rows.borrow().clone();
         let selected = self.list().selected_row().map(|row| row.index());
-        self.set_entries(entries);
-        self.mark_hidden(hidden);
+        self.show_entries(entries, hidden);
         let row = selected.and_then(|index| self.list().row_at_index(index));
         self.list().select_row(row.as_ref());
     }

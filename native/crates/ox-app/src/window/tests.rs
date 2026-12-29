@@ -103,6 +103,7 @@ mod new_text_document;
 mod opening;
 mod organizer;
 mod page_menus;
+mod pane_rows;
 mod panes_layout;
 mod pointer_feedback;
 mod preview_pane;

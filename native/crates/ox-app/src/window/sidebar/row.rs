@@ -109,31 +109,75 @@ pub(super) struct RowLook {
     pub capacity_bars: bool,
 }
 
-/// The name of `entry`, with a thin capacity bar under it for a mounted
-/// drive `with_capacity`, as Dolphin's Places panel shows (SIDE-018); the
-/// bar turns red when the drive is nearly full and its tooltip says how
-/// much is free.
-fn name_and_capacity(entry: &SidebarEntry, with_capacity: bool) -> gtk::Widget {
-    let name = name_label(&entry.label);
+/// The location whose capacity the row of `entry` shows, drawn as `look`
+/// says: a mounted drive's or share's.
+pub(super) fn measured_location(entry: &SidebarEntry, look: RowLook) -> Option<&str> {
+    if !look.capacity_bars {
+        return None;
+    }
     // 已连接的网络共享与 fstab 挂载在有容量信息时同样显示容量条，GIO 无法测出空间时会静默跳过。
-    let uri = match &entry.menu {
-        Some(PlaceMenu::Drive { uri, .. }) if with_capacity => uri,
+    match &entry.menu {
+        Some(PlaceMenu::Drive { uri, .. }) => Some(uri),
         Some(PlaceMenu::Network(location))
-            if with_capacity
-                && (location.is_connected || location.kind == ox_core::places::NetworkKind::Mount) =>
+            if location.is_connected || location.kind == ox_core::places::NetworkKind::Mount =>
         {
-            &location.uri
+            Some(&location.uri)
         }
-        _ => return name.upcast(),
-    };
+        _ => None,
+    }
+}
+
+/// The name of `entry`, with room for the bar of [`show_capacity`] when it
+/// is `measured`.
+fn name_and_capacity(entry: &SidebarEntry, measured: bool) -> gtk::Widget {
+    let name = name_label(&entry.label);
+    if !measured {
+        return name.upcast();
+    }
     let texts = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .valign(gtk::Align::Center)
         .hexpand(true)
         .build();
     texts.append(&name);
-    landing::show_capacity(&texts, uri, false);
     texts.upcast()
+}
+
+/// Shows how full the drive of `row` is as a thin bar under its name, as
+/// Dolphin's Places panel shows (SIDE-018), or no bar when its `capacity`
+/// is not known; the bar turns red when the drive is nearly full. Windows'
+/// navigation pane shows no tooltip; screen readers hear how full it is.
+pub(super) fn show_capacity(row: &gtk::ListBoxRow, capacity: Option<landing::Capacity>) {
+    let texts = descendants::<gtk::Label>(row)
+        .into_iter()
+        .find(|label| label.has_css_class("name"))
+        .and_then(|name| name.parent())
+        .and_downcast::<gtk::Box>();
+    let Some(texts) = texts else {
+        return;
+    };
+    let shown = texts.last_child().and_downcast::<gtk::ProgressBar>();
+    let Some(capacity) = capacity else {
+        if let Some(bar) = shown {
+            texts.remove(&bar);
+        }
+        return;
+    };
+    let new = landing::capacity_bar(capacity);
+    let bar = if let Some(bar) = shown {
+        bar.set_fraction(new.fraction());
+        bar.set_css_classes(
+            &new.css_classes()
+                .iter()
+                .map(gtk::glib::GString::as_str)
+                .collect::<Vec<_>>(),
+        );
+        bar
+    } else {
+        texts.append(&new);
+        new
+    };
+    bar.update_property(&[gtk::accessible::Property::Description(&capacity.text())]);
 }
 
 /// The chevron, icon, name and pin of `entry`, drawn as `look` says, and
@@ -164,7 +208,10 @@ fn row_content(entry: &SidebarEntry, look: RowLook, collapsed: bool) -> gtk::Box
         ))]);
     }
     content.append(&icon);
-    content.append(&name_and_capacity(entry, look.capacity_bars));
+    content.append(&name_and_capacity(
+        entry,
+        measured_location(entry, look).is_some(),
+    ));
     if entry.pinned {
         let pin = icons::image(Icon::PinFilled, PIN_SIZE);
         pin.add_css_class("pin");
@@ -202,7 +249,7 @@ fn eject_button(eject: &EjectButton) -> gtk::Button {
 /// the row collapse and expand the section from the keyboard
 /// (`collapsing.rs`).
 fn section_chevron(section: Section, expanded: bool) -> Option<gtk::Button> {
-    let (key, _) = section.hiding()?;
+    let (key, name) = section.hiding()?;
     let button = gtk::Button::builder()
         .css_classes([CHEVRON_CLASS])
         .valign(gtk::Align::Center)
@@ -210,7 +257,7 @@ fn section_chevron(section: Section, expanded: bool) -> Option<gtk::Button> {
         .can_focus(false)
         .build();
     WindowAction::ToggleSidebarSection.assign_with_target_to(&button, &key.to_variant());
-    draw_chevron(&button, section, expanded);
+    draw_chevron(&button, name, expanded);
     Some(button)
 }
 
@@ -230,27 +277,13 @@ fn row_chevron(expander: &RowExpander, name: &str) -> gtk::Button {
         ExpanderKind::Folder => WindowAction::ToggleFolder,
     };
     action.assign_with_target_to(&button, &expander.uri.to_variant());
-    let (glyph, label) = if expander.expanded {
-        (
-            Icon::ChevronDown16,
-            ox_core::i18n::format_message("Collapse {section}", &[("section", name)]),
-        )
-    } else {
-        (
-            Icon::ChevronRight16,
-            ox_core::i18n::format_message("Expand {section}", &[("section", name)]),
-        )
-    };
-    button.set_child(Some(&icons::image(glyph, EXPANDER_SIZE)));
-    // Windows' chevrons show no tooltip; screen readers hear the label.
-    button.update_property(&[gtk::accessible::Property::Label(&label)]);
+    draw_chevron(&button, name, expander.expanded);
     button
 }
 
-/// Points `chevron` down while `section` is expanded and right while it
-/// is collapsed, and names what a click on it does.
-fn draw_chevron(chevron: &gtk::Button, section: Section, expanded: bool) {
-    let name = section.hiding().map_or("", |(_, name)| name);
+/// Points `chevron` down while the row or section `name` is `expanded` and
+/// right while it is collapsed, and names what a click on it does.
+fn draw_chevron(chevron: &gtk::Button, name: &str, expanded: bool) {
     let (glyph, label) = if expanded {
         (
             Icon::ChevronDown16,
@@ -267,14 +300,15 @@ fn draw_chevron(chevron: &gtk::Button, section: Section, expanded: bool) {
     chevron.update_property(&[gtk::accessible::Property::Label(&label)]);
 }
 
-/// Shows the head `row` of `section` expanded or collapsed: its chevron,
-/// and the state screen readers announce.
-pub(super) fn show_expanded(row: &gtk::ListBoxRow, section: Section, expanded: bool) {
+/// Shows `row`, which expands `name`, a section or what the row stands
+/// for, expanded or collapsed: its chevron, and the state screen readers
+/// announce.
+pub(super) fn show_expanded(row: &gtk::ListBoxRow, name: &str, expanded: bool) {
     let chevron = descendants::<gtk::Button>(row)
         .into_iter()
         .find(|button| button.has_css_class(CHEVRON_CLASS));
     if let Some(chevron) = chevron {
-        draw_chevron(&chevron, section, expanded);
+        draw_chevron(&chevron, name, expanded);
     }
     row.update_state(&[gtk::accessible::State::Expanded(Some(expanded))]);
 }

@@ -19,6 +19,7 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -39,6 +40,12 @@ const MAX_FOLDERS: usize = 1000;
 /// The most entries read of one local folder to learn whether it holds a
 /// folder; past them it is taken to hold one.
 const MAX_PEEK: usize = 5000;
+
+/// How long an expanded folder of a drive waits for which of its folders
+/// hold folders, so that they are drawn once: short enough to feel
+/// immediate where the check is slow. A share's check takes far longer, so
+/// its folders are drawn at once.
+const CHECK_WAIT: Duration = Duration::from_millis(100);
 
 /// The window's state of the navigation pane's folder trees.
 #[derive(Debug, Default)]
@@ -190,6 +197,12 @@ impl BrowserWindow {
             .any(|known| known == uri)
     }
 
+    /// Whether folders are being read for the navigation pane, for tests.
+    #[cfg(test)]
+    pub(super) fn lists_pane_folders(&self) -> bool {
+        !self.pane_folders().listings.borrow().is_empty()
+    }
+
     /// Reads the folders of `uri` for the navigation pane, mounting its
     /// share first when it needs it, then whether each local one holds
     /// folders, and draws them.
@@ -199,26 +212,17 @@ impl BrowserWindow {
         let task_uri = uri.clone();
         let show_hidden = self.context().settings_data().preferences.show_hidden;
         let listing = loader::Listing::spawn(async move {
-            let found = read_folders(&window, &uri, show_hidden).await;
-            let checks = match found {
-                // The window closed, or the listing was dropped.
-                None => return,
-                Some(found) => window
-                    .upgrade()
-                    .and_then(|window| window.show_listed_folders(&uri, found)),
+            // Without an answer the window closed, or the listing was dropped.
+            let Some(found) = read_folders(&window, &uri, show_hidden).await else {
+                return;
             };
-            // Which local folders hold folders, on a worker thread.
-            if let Some(paths) = checks {
-                let checked = gio::spawn_blocking(move || {
-                    paths
-                        .iter()
-                        .map(|path| path.as_deref().and_then(|path| holds_folders(path, show_hidden)))
-                        .collect::<Vec<_>>()
-                })
-                .await;
-                if let (Ok(checked), Some(window)) = (checked, window.upgrade()) {
-                    window.mark_folders_with_subfolders(&uri, checked);
-                }
+            if let Some((nodes, more)) = found {
+                show_with_subfolders(&window, &uri, nodes, more, show_hidden).await;
+            } else if let Some(window) = window.upgrade() {
+                // An unreadable folder is collapsed again.
+                let expanded = &window.pane_folders().expanded;
+                expanded.borrow_mut().retain(|known| *known != uri);
+                window.render_places();
             }
             // Last: dropping its own listing ends this task.
             if let Some(window) = window.upgrade() {
@@ -238,28 +242,10 @@ impl BrowserWindow {
         listings.push((task_uri, listing));
     }
 
-    /// Shows the folders `found` under `uri`, or collapses it again when
-    /// it could not be read; the local paths whose subfolders are still
-    /// to be checked, if any.
-    fn show_listed_folders(
-        &self,
-        uri: &str,
-        found: Option<(Vec<FolderNode>, bool)>,
-    ) -> Option<Vec<Option<PathBuf>>> {
-        let folders = self.pane_folders();
-        let Some((mut nodes, more)) = found else {
-            // An unreadable folder is collapsed again.
-            folders.expanded.borrow_mut().retain(|known| known != uri);
-            self.render_places();
-            return None;
-        };
-        nodes.sort_by_cached_key(|node| node.name.to_lowercase());
-        let paths: Vec<Option<PathBuf>> = nodes
-            .iter()
-            .map(|node| gio::File::for_uri(&node.uri).path())
-            .collect();
+    /// Shows the folders `nodes` under `uri`, and that there are `more`.
+    fn show_listed_folders(&self, uri: &str, nodes: Vec<FolderNode>, more: bool) {
         {
-            let mut listed = folders.listed.borrow_mut();
+            let mut listed = self.pane_folders().listed.borrow_mut();
             listed.retain(|(known, _, _)| known != uri);
             listed.push((uri.to_owned(), nodes, more));
         }
@@ -267,7 +253,6 @@ impl BrowserWindow {
         // With "Expand to current folder" on, the next folder on the way
         // to the one shown opens now that it is listed.
         self.follow_current_folder();
-        (!paths.iter().all(Option::is_none)).then_some(paths)
     }
 
     /// Marks which folders listed under `uri` hold folders, as `checked`
@@ -278,9 +263,7 @@ impl BrowserWindow {
             let Some((_, nodes, _)) = listed.iter_mut().find(|(known, _, _)| known == uri) else {
                 return;
             };
-            for (node, holds) in nodes.iter_mut().zip(checked) {
-                node.has_subfolders = holds;
-            }
+            mark_subfolders(nodes, checked);
         }
         self.render_places();
     }
@@ -321,6 +304,52 @@ impl BrowserWindow {
         let waiting = !self.pane_folders().listings.borrow().is_empty();
         if !waiting {
             self.pane_folders().following.replace(None);
+        }
+    }
+}
+
+/// Says in `nodes` which hold folders, as `checked` does in their order.
+fn mark_subfolders(nodes: &mut [FolderNode], checked: Vec<Option<bool>>) {
+    for (node, holds) in nodes.iter_mut().zip(checked) {
+        node.has_subfolders = holds;
+    }
+}
+
+/// Shows the folders `nodes` listed under `uri`, and that there are
+/// `more`, once a worker thread has checked which local ones hold folders;
+/// on a share, or after [`CHECK_WAIT`], with a chevron on each, taken away
+/// again from those that turn out to hold none.
+async fn show_with_subfolders(
+    window: &glib::WeakRef<BrowserWindow>,
+    uri: &str,
+    mut nodes: Vec<FolderNode>,
+    more: bool,
+    show_hidden: bool,
+) {
+    let paths: Vec<Option<PathBuf>> = nodes
+        .iter()
+        .map(|node| gio::File::for_uri(&node.uri).path())
+        .collect();
+    let mut check = paths.iter().any(Option::is_some).then(|| {
+        gio::spawn_blocking(move || {
+            paths
+                .iter()
+                .map(|path| path.as_deref().and_then(|path| holds_folders(path, show_hidden)))
+                .collect::<Vec<_>>()
+        })
+    });
+    if let Some(running) = check.as_mut().filter(|_| uri.starts_with("file:")) {
+        if let Ok(checked) = glib::future_with_timeout(CHECK_WAIT, running).await {
+            mark_subfolders(&mut nodes, checked.unwrap_or_default());
+            check = None;
+        }
+    }
+    if let Some(window) = window.upgrade() {
+        window.show_listed_folders(uri, nodes, more);
+    }
+    if let Some(running) = check {
+        if let (Ok(checked), Some(window)) = (running.await, window.upgrade()) {
+            window.mark_folders_with_subfolders(uri, checked);
         }
     }
 }
