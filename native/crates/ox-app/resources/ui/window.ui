@@ -237,8 +237,13 @@
                                             </child>
                                             <child>
                                               <object class="GtkButton" id="start_pane_close">
-                                                <property name="icon-name">ox-dismiss-16-symbolic</property>
                                                 <property name="valign">center</property>
+                                                <property name="child">
+                                                  <object class="GtkImage">
+                                                    <property name="icon-name">ox-dismiss-16-symbolic</property>
+                                                    <property name="pixel-size">16</property>
+                                                  </object>
+                                                </property>
                                                 <style>
                                                   <class name="flat"/>
                                                   <class name="pane-close"/>
@@ -281,8 +286,13 @@
                                             </child>
                                             <child>
                                               <object class="GtkButton" id="end_pane_close">
-                                                <property name="icon-name">ox-dismiss-16-symbolic</property>
                                                 <property name="valign">center</property>
+                                                <property name="child">
+                                                  <object class="GtkImage">
+                                                    <property name="icon-name">ox-dismiss-16-symbolic</property>
+                                                    <property name="pixel-size">16</property>
+                                                  </object>
+                                                </property>
                                                 <style>
                                                   <class name="flat"/>
                                                   <class name="pane-close"/>
