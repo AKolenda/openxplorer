@@ -303,13 +303,13 @@ impl Shared {
             let last = changes.last().map_or(0, |queued| queued.number);
             let saved = self.save(&changes);
             let mut queue = self.lock();
+            #[cfg(test)]
+            if matches!(saved, Ok(true)) {
+                queue.saves += 1;
+            }
             match saved {
-                Ok(_changed) => {
+                Ok(_) => {
                     queue.pending.retain(|queued| queued.number > last);
-                    #[cfg(test)]
-                    if _changed {
-                        queue.saves += 1;
-                    }
                 }
                 Err(error) => {
                     glib::g_warning!(
