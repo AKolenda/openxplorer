@@ -23,6 +23,7 @@ use crate::transfer::{FailedItem, FailureAnswer, FailureCause, TransferMode, Tra
 pub(crate) struct ItemQuestions {
     asker: Option<FailureAsker>,
     mode: TransferMode,
+    renaming: bool,
     skip_all: bool,
 }
 
@@ -44,8 +45,15 @@ impl ItemQuestions {
         Self {
             asker: context.item_failure.clone(),
             mode,
+            renaming: false,
             skip_all: false,
         }
+    }
+
+    /// The questions of a run that renames its items.
+    pub(crate) fn renaming(mut self) -> Self {
+        self.renaming = true;
+        self
     }
 
     /// The questions, carrying on after an earlier step of the same
@@ -152,7 +160,10 @@ impl ItemQuestions {
             name: item.name.to_owned(),
             error: error.to_string(),
             more_items: item.more_items,
-            cause: cause_of(error),
+            cause: match cause_of(error) {
+                FailureCause::Other if self.renaming => FailureCause::Renaming,
+                cause => cause,
+            },
             uri: item.uri.to_owned(),
             destination_folder: None,
             needed: None,
@@ -218,7 +229,7 @@ pub(crate) fn record_failure(result: &mut TransferResult, name: &str, error: &Op
 }
 
 /// Adds the result of one run to the whole operation's.
-pub(crate) fn merge_results(total: &mut TransferResult, part: TransferResult) {
+pub fn merge_results(total: &mut TransferResult, part: TransferResult) {
     total.done.extend(part.done);
     total.skipped.extend(part.skipped);
     total.name_taken.extend(part.name_taken);

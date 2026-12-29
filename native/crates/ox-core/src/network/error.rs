@@ -34,6 +34,18 @@ pub enum NetworkError {
         crate::i18n::gettext("The system did not return a mount for this volume.")
     )]
     NoMountReturned,
+    /// `GVfs` could not open a phone: it is locked, only charges, or another
+    /// program has it.
+    #[error("{}", crate::i18n::gettext("The phone could not be opened. Unlock it, choose file transfer in its USB settings, close other programs that \
+         use it, and then try again."))]
+    PhoneNotOpened,
+    /// KDE copies files to or from the phone, which only one program can use.
+    #[error("{}", crate::i18n::gettext("Another program is copying files to or from this phone. Wait until it has finished, and then try again."))]
+    PhoneCopying,
+    /// The phone another program opens here is not among the volumes.
+    #[error("{}", crate::i18n::gettext("The phone was not found. Check that it is connected and unlocked, and that phone support for GVfs is \
+         installed (the package gvfs-mtp or gvfs-backends)."))]
+    PhoneNotFound,
     /// Disconnect was chosen while this window writes files.
     #[error("{}", crate::i18n::gettext("Finish the active file operation first."))]
     WriteInProgress,

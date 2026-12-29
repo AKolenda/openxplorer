@@ -178,7 +178,13 @@ never takes over the Python app's name. Every package build sets it.
   to open folders and ZIP files; it becomes a default only when the user asks
   in Settings. The preview's entry declares no MIME type. Neither sets
   `DBusActivatable`: the quick actions pass command-line options, which D-Bus
-  activation would replace with action calls under other names.
+  activation would replace with action calls under other names. The stable
+  entry adds `X-KDE-Protocols=mtp`, so KDE Plasma hands the app a phone's own
+  address (`mtp:udi=…`) when it is the default file manager; without it KDE's
+  `kioexec` tries to download the phone and fails. It is not
+  `x-scheme-handler/mtp`, which KDE would prefer over the default file manager:
+  making OpenXplorer the default in Settings sets that handler for the user,
+  and restoring the previous file manager gives it back.
 - **AppStream metainfo** ([`data/`](data/)). The stable metainfo keeps the
   Python app's ID, name, licences and release history, so GNOME Software shows
   one application across the switch; each release adds its `<release>` at the
@@ -410,6 +416,7 @@ flatpak run io.winspace.Development.Native
 | `--talk-name=org.freedesktop.Flatpak` | `flatpak-spawn --host`: Open in Terminal starts the host's terminal, and making OpenXplorer the default file manager (opt-in) runs the host's `xdg-mime`. |
 | `--system-talk-name=org.freedesktop.UDisks2` | Format… on a removable drive: the app's Format dialog asks the host's UDisks to unmount, format and mount the drive again. UDisks checks with polkit, which may ask for the user's password. |
 | `--talk-name=org.kde.kdeconnect`, `--talk-name=org.gnome.Shell.Extensions.GSConnect` | Send to ▸ a phone: while KDE Connect or GSConnect runs, the app asks it for the paired phones and hands it the files to send; it is never started by asking. |
+| `--talk-name=org.kde.kmtpd5` | Opening a phone on KDE Plasma: only one program can use a phone at a time, so when KDE's MTP service has it open the app asks that service to let go, and GVfs then reads the phone. |
 | `--share=network` | "Check for updates" asks GitHub whether a newer release exists. Previous Versions asks an SMB server for its snapshots over a connection of the app's own, since GVfs cannot. All other SMB and phone traffic goes through GVfs on the host. |
 
 The desktop portals, which every Flatpak may use, cover opening files with other
@@ -578,6 +585,10 @@ at `https://openxplorer.app/.well-known/org.flathub.VerifiedApps.txt`
   While KDE Connect or GSConnect runs, the app asks it for the paired,
   connected phones and hands it the files to send, which it sends and shows
   in its own notification; the app never starts either service.
+- `--talk-name=org.kde.kmtpd5`: opening a phone on KDE Plasma. Only one
+  program can use a phone at a time; when KDE's MTP service has it open, the
+  app asks that service to let go, unless it is copying files, and the host's
+  GVfs then reads the phone.
 - `--share=network`: "Check for updates" reads GitHub's public release list to
   say whether a newer version exists; Flatpak installs it. Previous Versions
   asks an SMB server for its snapshots over a connection of the app's own

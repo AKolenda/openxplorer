@@ -18,6 +18,9 @@
 //!   (OPS-041). Before anything changes, the write protection is asked
 //!   about the original location and every location the item's tree
 //!   recreates below it (XFER-020).
+//! - Deleting for good, one by one or all at once, deletes only the very
+//!   items that were listed when the question about them was made, never
+//!   another one that took a name since.
 //! - Only whole items, directly in the Recycle Bin, are restored or
 //!   deleted: the backend treats the insides of a trashed folder as part of
 //!   that item.
@@ -35,7 +38,8 @@ use super::context::{on_worker, unless_cancelled, OperationContext};
 use super::error::OpsError;
 use super::progress::PROGRESS_INTERVAL;
 use super::recycle_bin_storage::{
-    listed_targets, stored_item, stored_target, StoreDeleter, StoredItem, StoredMark, LISTED_FROM,
+    deletion_order, gone_from_recycle_bin, listed_targets, stored_item, stored_target, target_uri,
+    MarkReader, StoreDeleter, StoredItem, StoredMark, LISTED_FROM,
 };
 use super::results::{AskedItem, ItemQuestions};
 use super::run_transfer::TransferOutcome;
@@ -73,6 +77,8 @@ pub struct RecycledItem {
     pub original_path: Option<PathBuf>,
     /// When it was deleted, in seconds since the Unix epoch.
     pub deleted_at: Option<u64>,
+    /// The same as its description says it, without a time zone.
+    pub deletion_date: Option<String>,
 }
 
 /// One item in the Recycle Bin, told apart from any other that is there
@@ -113,7 +119,7 @@ impl TrashedItem {
     /// Whether the item at its address is still this one. Asks the Trash
     /// folder itself where the item is `stored`, as the backend may still
     /// answer for the item that was there before.
-    fn is_there(&self, stored: Option<&StoredItem>, cancel: &Cancellation) -> bool {
+    pub(super) fn is_there(&self, stored: Option<&StoredItem>, cancel: &Cancellation) -> bool {
         let item = gio::File::for_uri(&self.uri);
         let asked = match stored {
             Some(_) => None,
@@ -183,10 +189,109 @@ pub struct RecycledName {
     pub name: String,
 }
 
+/// One item in the Recycle Bin that is to be deleted for good, as it was
+/// when the question about it was made: only this very item is deleted,
+/// never another one that took its name meanwhile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeletableItem {
+    /// The item's `trash:///` URI.
+    pub uri: String,
+    /// The name it is shown with.
+    pub name: String,
+    /// Where its Trash folder keeps it, and what tells it apart from
+    /// another one there; `None` when it was gone by then, or that cannot
+    /// be read: nothing is deleted for it.
+    kept: Option<(PathBuf, StoredMark)>,
+}
+
+/// What a listing of items to delete reads of each: their names and places.
+const DELETABLE_ATTRIBUTES: &str = "standard::name,standard::display-name,standard::target-uri";
+
+/// Everything in the Recycle Bin, to ask about and then to delete with
+/// [`delete_from_recycle_bin_reporting`].
+///
+/// # Errors
+///
+/// Cancellation, or the backend's failure.
+pub async fn everything_to_delete(cancel: &Cancellation) -> Result<Vec<DeletableItem>, OpsError> {
+    let cancel = cancel.clone();
+    on_worker(move || everything_to_delete_blocking(&cancel)).await
+}
+
+/// [`everything_to_delete`] on the calling thread.
+fn everything_to_delete_blocking(cancel: &Cancellation) -> Result<Vec<DeletableItem>, OpsError> {
+    let listed = listed_blocking(DELETABLE_ATTRIBUTES, cancel, |listing, info| {
+        let place = info.attribute_string("standard::target-uri");
+        let item = DeletableItem {
+            uri: listing.child(info).uri().to_string(),
+            name: info.display_name().to_string(),
+            kept: None,
+        };
+        (item, place)
+    })?;
+    let mut marks = MarkReader::default();
+    let mut items = Vec::with_capacity(listed.len());
+    for (mut item, place) in listed {
+        cancel.check()?;
+        let path = place.and_then(|place| gio::File::for_uri(&place).path());
+        item.kept = path.and_then(|path| marks.read(&path).map(|mark| (path, mark)));
+        items.push(item);
+    }
+    Ok(items)
+}
+
+/// The `shown` items, selected in the Recycle Bin, to ask about and then to
+/// delete with [`delete_from_recycle_bin_reporting`]. One whose original
+/// location or deletion date is not what was shown is another item by now,
+/// and nothing is deleted for it.
+///
+/// # Errors
+///
+/// Only a cancellation.
+pub async fn selected_to_delete(
+    shown: Vec<RecycledItem>,
+    cancel: &Cancellation,
+) -> Result<Vec<DeletableItem>, OpsError> {
+    let cancel = cancel.clone();
+    on_worker(move || selected_to_delete_blocking(shown, &cancel)).await
+}
+
+/// [`selected_to_delete`] on the calling thread. From [`LISTED_FROM`] items
+/// on, where they are kept is read from one listing.
+fn selected_to_delete_blocking(
+    shown: Vec<RecycledItem>,
+    cancel: &Cancellation,
+) -> Result<Vec<DeletableItem>, OpsError> {
+    let places = if shown.len() >= LISTED_FROM {
+        listed_targets(cancel)?
+    } else {
+        HashMap::new()
+    };
+    let mut marks = MarkReader::default();
+    let mut items = Vec::with_capacity(shown.len());
+    for item in shown {
+        cancel.check()?;
+        let place = places
+            .get(&item.uri)
+            .cloned()
+            .or_else(|| target_uri(&gio::File::for_uri(&item.uri), cancel));
+        let path = place.and_then(|place| gio::File::for_uri(&place).path());
+        let kept = path.and_then(|path| marks.read(&path).map(|mark| (path, mark)));
+        let is_shown = |(_, mark): &(PathBuf, StoredMark)| {
+            mark.fits(item.original_path.as_deref(), item.deletion_date.as_deref())
+        };
+        items.push(DeletableItem {
+            kept: kept.filter(is_shown),
+            uri: item.uri,
+            name: item.name,
+        });
+    }
+    Ok(items)
+}
+
 /// Lists the items in the Recycle Bin by name only, which the backend
 /// answers many times faster than [`list_recycle_bin`], since it need not
-/// read each item's description: what counting and emptying the Recycle
-/// Bin need.
+/// read each item's description: what counting them needs.
 ///
 /// # Errors
 ///
@@ -219,38 +324,50 @@ pub async fn restore_from_recycle_bin(
     on_worker(move || Ok(restore_items_blocking(&uris, &context))).await
 }
 
-/// Deletes the Recycle Bin items `uris` permanently, leaving the others.
+/// Deletes the Recycle Bin items at `uris` now permanently, leaving the
+/// others. After a question, [`delete_from_recycle_bin_reporting`] deletes
+/// only what it was about.
 /// An item that fails is asked about as Windows asks, in the progress
 /// window, through `context`'s question.
 ///
 /// # Errors
 ///
-/// None for the whole request; each item's failure is in the result.
+/// Only a cancellation; each item's failure is in the result.
 pub async fn delete_from_recycle_bin(
     uris: &[String],
     context: &OperationContext,
 ) -> Result<TransferResult, OpsError> {
-    delete_from_recycle_bin_reporting(uris, context, |_| {}).await
+    let now = |uri: &String| RecycledItem {
+        uri: uri.clone(),
+        name: GioNode::new(uri).display_name(),
+        original_path: None,
+        deleted_at: None,
+        deletion_date: None,
+    };
+    let items = selected_to_delete(uris.iter().map(now).collect(), &context.cancel).await?;
+    delete_from_recycle_bin_reporting(items, context, |_| {}).await
 }
 
-/// [`delete_from_recycle_bin`], reporting to `progress` how many items are
-/// done, as Windows' progress window counts them while it deletes.
+/// Deletes the Recycle Bin `items` permanently, each only while it is still
+/// the item that was listed: another one that took its name since is left
+/// alone, and the one listed is said to be gone. An item that fails is asked
+/// about as [`delete_from_recycle_bin`] asks. Reports to `progress` how many
+/// items are done, as Windows' progress window counts them while it deletes.
 ///
 /// # Errors
 ///
 /// None for the whole request; each item's failure is in the result.
 pub async fn delete_from_recycle_bin_reporting(
-    uris: &[String],
+    items: Vec<DeletableItem>,
     context: &OperationContext,
     progress: impl FnMut(Progress) + Send + 'static,
 ) -> Result<TransferResult, OpsError> {
-    let uris = uris.to_vec();
     let context = context.clone();
-    on_worker(move || Ok(delete_items_blocking(&uris, &context, progress))).await
+    on_worker(move || Ok(delete_items_blocking(&items, &context, progress))).await
 }
 
-/// Deletes everything in the Recycle Bin permanently, after the user
-/// confirmed Empty Recycle Bin.
+/// Deletes everything in the Recycle Bin permanently, for Empty Recycle Bin
+/// without a question.
 ///
 /// # Errors
 ///
@@ -271,10 +388,8 @@ pub async fn empty_recycle_bin_reporting(
 ) -> Result<TransferResult, OpsError> {
     let context = context.clone();
     on_worker(move || {
-        let listing =
-            |listing: &gio::FileEnumerator, info: &gio::FileInfo| listing.child(info).uri().to_string();
-        let uris = listed_blocking(NAME_ATTRIBUTES, &context.cancel, listing)?;
-        Ok(delete_items_blocking(&uris, &context, progress))
+        let items = everything_to_delete_blocking(&context.cancel)?;
+        Ok(delete_items_blocking(&items, &context, progress))
     })
     .await
 }
@@ -290,6 +405,7 @@ fn list_recycle_bin_blocking(cancel: &Cancellation) -> Result<Vec<RecycledItem>,
             deleted_at: entry
                 .trash_deletion_date
                 .and_then(|seconds| u64::try_from(seconds).ok()),
+            deletion_date: entry.meta.trash_date,
         }
     })
 }
@@ -547,46 +663,39 @@ fn name_taken_in_original_folder(original_path: &Path) -> OpsError {
     ))
 }
 
-/// Deletes each item of `uris` permanently, asking about each failure as
+/// Deletes each of `items` permanently, asking about each failure as
 /// Windows does: an item that is gone asks "Item Not Found", one the user
 /// may not delete "File Access Denied", anything else "Interrupted
-/// Action". From [`LISTED_FROM`] items on, where they are kept is read
-/// from one listing first ([`recycle_bin_storage`](super::recycle_bin_storage)).
+/// Action".
 fn delete_items_blocking(
-    uris: &[String],
+    items: &[DeletableItem],
     context: &OperationContext,
     mut progress: impl FnMut(Progress),
 ) -> TransferResult {
     let mut result = TransferResult::default();
-    // Only a cancellation fails the listing.
-    let targets = if uris.len() >= LISTED_FROM {
-        let Ok(targets) = listed_targets(&context.cancel) else {
-            result.cancelled = true;
-            return result;
-        };
-        targets
-    } else {
-        HashMap::new()
-    };
-    let mut store = StoreDeleter::with_targets(targets);
+    let mut store = StoreDeleter::default();
     let mut questions = ItemQuestions::new(context, TransferMode::Delete);
-    let mut reports = ItemReports::new(uris.len());
-    for (position, index) in store.deletion_order(uris).into_iter().enumerate() {
-        let uri = &uris[index];
-        let name = GioNode::new(uri).display_name();
+    let mut reports = ItemReports::new(items.len());
+    let places: Vec<Option<&Path>> = items
+        .iter()
+        .map(|item| item.kept.as_ref().map(|(path, _)| path.as_path()))
+        .collect();
+    for (position, index) in deletion_order(&places).into_iter().enumerate() {
+        let item = &items[index];
+        let name = GioNode::new(&item.uri).display_name();
         reports.report(position, &name, &mut progress);
-        let item = AskedItem {
+        let asked = AskedItem {
             name: &name,
-            uri,
-            more_items: position + 1 < uris.len(),
+            uri: &item.uri,
+            more_items: position + 1 < items.len(),
         };
         if questions
-            .run(&mut result, item, || {
-                delete_item(uri, &mut store, &context.cancel)
+            .run(&mut result, asked, || {
+                delete_item(item, &mut store, &context.cancel)
             })
             .is_some()
         {
-            result.done.push(uri.clone());
+            result.done.push(item.uri.clone());
         }
         if result.cancelled {
             break;
@@ -639,18 +748,23 @@ impl ItemReports {
     }
 }
 
-/// Deletes the Recycle Bin item `uri` permanently, with everything in a
-/// trashed folder: from its Trash folder on disk where `store` finds it
-/// kept in one, which spares a large Recycle Bin the backend's work per
-/// item, otherwise through the backend.
-fn delete_item(uri: &str, store: &mut StoreDeleter, cancel: &Cancellation) -> Result<(), OpsError> {
+/// Deletes the Recycle Bin item `item` permanently, with everything in a
+/// trashed folder, when it is still the one listed: from its Trash folder on
+/// disk where `store` finds it kept in one, which spares a large Recycle Bin
+/// the backend's work per item, otherwise through the backend.
+fn delete_item(
+    item: &DeletableItem,
+    store: &mut StoreDeleter,
+    cancel: &Cancellation,
+) -> Result<(), OpsError> {
     cancel.check()?;
-    let item = top_level_item(uri)?;
-    if let Some(deleted) = store.delete(uri, &item, cancel) {
-        return deleted;
+    let file = top_level_item(&item.uri)?;
+    let Some((path, mark)) = &item.kept else {
+        return Err(gone_from_recycle_bin());
+    };
+    if !store.delete(path, mark, cancel)? {
+        file.delete(Some(cancel.cancellable()))?;
     }
-    cancel.check()?;
-    item.delete(Some(cancel.cancellable()))?;
     Ok(())
 }
 
@@ -683,6 +797,65 @@ pub(crate) fn restore_trashed_since(
 ) -> Result<TransferResult, OpsError> {
     let found = find_trashed_since(original_paths, since, &context.cancel)?;
     Ok(restore_found(original_paths, &found, context))
+}
+
+/// What an Undo of Move to Trash finds when a name it restores is taken
+/// again ([`trashed_items_for_taken_names`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrashedItems {
+    /// The Recycle Bin items to restore, each as it was found, so the
+    /// restore can tell whether its address still holds it.
+    pub items: Vec<TrashedItem>,
+    /// The step for the items that are no longer in the Recycle Bin, whose
+    /// Undo says so; `None` when every item is there.
+    pub gone: Option<UndoRecord>,
+}
+
+/// The items an Undo (or Redo) of `record` restores, when `record` is a
+/// Move to Trash and something else has one of their names now: the window
+/// then restores them as Restore does, which asks "Replace or Skip Files"
+/// about each taken name ([`super::scan_restore_conflicts`]). `None` for
+/// anything else, which [`super::reverse_deleting`] reverses.
+///
+/// # Errors
+///
+/// When the Recycle Bin cannot be listed, and cancellation.
+pub async fn trashed_items_for_taken_names(
+    record: &UndoRecord,
+    cancel: &Cancellation,
+) -> Result<Option<TrashedItems>, OpsError> {
+    let UndoRecord::Trash {
+        original_paths,
+        trashed_since,
+    } = record.clone()
+    else {
+        return Ok(None);
+    };
+    let cancel = cancel.clone();
+    on_worker(move || {
+        // A link counts, even one whose target is gone.
+        if !original_paths.iter().any(|path| path.symlink_metadata().is_ok()) {
+            return Ok(None);
+        }
+        let found = find_trashed_since(&original_paths, trashed_since, &cancel)?;
+        let mut items = TrashedItems {
+            items: Vec::new(),
+            gone: None,
+        };
+        let mut gone = Vec::new();
+        for (path, item) in original_paths.into_iter().zip(found) {
+            match item {
+                Some(item) => items.items.push(item),
+                None => gone.push(path),
+            }
+        }
+        items.gone = (!gone.is_empty()).then_some(UndoRecord::Trash {
+            original_paths: gone,
+            trashed_since,
+        });
+        Ok(Some(items))
+    })
+    .await
 }
 
 /// The Recycle Bin item, for each of `original_paths`, deleted from it
@@ -775,7 +948,6 @@ pub(crate) fn restore_found(
     } else {
         HashMap::new()
     };
-    let gone = || OpsError::NotFound(crate::i18n::gettext("It is no longer in the Recycle Bin."));
     let mut questions = ItemQuestions::new(context, TransferMode::Move);
     for (index, (original_path, item)) in original_paths.iter().zip(found).enumerate() {
         let name = path_name(original_path);
@@ -789,12 +961,12 @@ pub(crate) fn restore_found(
                 let stored = targets.get(&item.uri).and_then(|target| stored_target(target));
                 if !item.is_there(stored.as_ref(), &context.cancel) {
                     context.cancel.check()?;
-                    return Err(gone());
+                    return Err(gone_from_recycle_bin());
                 }
                 let trashed = gio::File::for_uri(&item.uri);
                 put_back(&trashed, original_path, stored.as_ref(), context)
             }
-            None => Err(gone()),
+            None => Err(gone_from_recycle_bin()),
         };
         if let Some(uri) = questions.run(&mut result, asked, restore) {
             result.done.push(uri);
@@ -899,6 +1071,7 @@ mod tests {
             name: String::from("a.txt"),
             original_path: Some(PathBuf::from(original)),
             deleted_at: Some(deleted_at),
+            deletion_date: None,
         }
     }
 
