@@ -50,6 +50,7 @@
 //! | `member_names` | Safe member names, previewable types, suggested folder names | `archives.py`, `zip_extraction.py` |
 //! | `source` | Opening archives: [`ArchiveOpener`] | `archives.py`, `native_opening.py` |
 //! | `gio_reader` | Reading archives on shares in place | `native_opening.py` |
+//! | `path_set` | Finding the members at or below many paths at once | new |
 //! | `password` | The password of a password-protected ZIP | new (Explorer) |
 //! | `zip` | The ZIP format, as Python's `zipfile` reads it | `zipfile` |
 //! | `seven_zip`, `tar` | The 7z and TAR formats, read into ZIP member records | new (Explorer) |
@@ -69,6 +70,7 @@ mod gio_reader;
 mod iso;
 mod member_names;
 mod password;
+mod path_set;
 mod pool;
 mod preview;
 mod progress;
