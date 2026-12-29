@@ -1918,8 +1918,12 @@ fn choice_controls(fields: &gtk::Grid, row: &mut i32, request: &ChooserRequest) 
             let ids: Vec<String> = choice.options.iter().map(|(id, _)| id.clone()).collect();
             let initial = ids.iter().position(|id| *id == choice.initial).unwrap_or(0);
             list.set_selected(u32::try_from(initial).unwrap_or(0));
-            // The caller's words as they are: an underscore is not a key.
-            let caption = format!("{}:", choice.label.replace('_', "__"));
+            // The caller's words as they are: an underscore is not a key,
+            // and a colon of its own is enough.
+            let mut caption = choice.label.replace('_', "__");
+            if !caption.trim_end().ends_with([':', '：']) {
+                caption.push(':');
+            }
             attach_field(fields, *row, &caption, &list);
             choices.push(ChoiceControl::List(choice.id.clone(), ids, list));
             *row += 1;
@@ -6420,6 +6424,40 @@ mod tests {
                 ("filter".to_owned(), "false".to_owned()),
                 ("version".to_owned(), "v13".to_owned()),
             ]
+        );
+    }
+
+    /// A list the caller labelled with a colon, as GNOME Text Editor labels
+    /// "Character Encoding:", gets no second one.
+    ///
+    /// parity: INT-032
+    #[gtk::test]
+    fn a_callers_list_has_one_colon() {
+        let fixture = Fixture::empty();
+        let portal = Portal::new();
+        let options = vec![("utf8".to_owned(), "UTF-8".to_owned())];
+        let choice = |id: &str, label: &str| -> ChoiceParts {
+            (
+                id.to_owned(),
+                label.to_owned(),
+                options.clone(),
+                "utf8".to_owned(),
+            )
+        };
+        let choices = vec![
+            choice("encoding", "Character Encoding:"),
+            choice("version", "Version"),
+        ];
+        let _answer = dialog_on(
+            &portal,
+            &fixture,
+            "SaveFile",
+            vec![("choices", choices.to_variant())],
+        );
+
+        assert_eq!(
+            bar_captions(&portal.test.window),
+            ["File name:", "Character Encoding:", "Version:"]
         );
     }
 
