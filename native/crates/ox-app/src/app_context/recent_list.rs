@@ -55,17 +55,10 @@ pub(crate) async fn folders() -> Vec<RecentFolder> {
     gio::spawn_blocking(|| list.folders()).await.unwrap_or_default()
 }
 
-/// Saves the queued changes before the session ends.
+/// Saves the queued changes when the session or application ends.
 pub(crate) fn flush() {
     if let Some(list) = list() {
         list.flush();
-    }
-}
-
-/// Saves the queued changes before the app ends, once GTK has shut down.
-pub(crate) fn flush_after_gtk() {
-    if let Some(list) = list() {
-        list.flush_after_gtk();
     }
 }
 

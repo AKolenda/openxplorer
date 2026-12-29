@@ -49,9 +49,6 @@ const ATTEMPTS: usize = 5;
 /// The most changes kept for a list that cannot be saved; the oldest
 /// recorded items go first.
 const MOST_PENDING: usize = MOST_ITEMS;
-/// How recent a save must be for GTK's shutdown to have undone it.
-const JUST_SAVED: Duration = Duration::from_secs(2);
-
 /// What GTK's settings let the list keep (`gtk-recent-files-enabled` and
 /// `gtk-recent-files-max-age`), which every save applies as GTK does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,9 +129,6 @@ struct Queue {
     is_saving: bool,
     /// Save now instead of gathering more.
     is_urgent: bool,
-    /// The last save that changed the file: what it saved, when, and the
-    /// file it left.
-    saved: Option<(Vec<Queued>, Instant, Version)>,
     /// How often the file was replaced, for tests.
     #[cfg(test)]
     saves: usize,
@@ -237,26 +231,6 @@ impl RecentlyUsed {
         }
     }
 
-    /// [`flush`](Self::flush) once GTK has shut down. A `GtkRecentManager`
-    /// that one of GTK's own file dialogs made then writes the list as it
-    /// last read it, which may be from before the latest save; that save is
-    /// made again when it did.
-    pub fn flush_after_gtk(&self) {
-        self.flush();
-        let mut queue = self.shared.lock();
-        let Some((changes, saved_at, version)) = queue.saved.take() else {
-            return;
-        };
-        if saved_at.elapsed() > JUST_SAVED || Version::at(&self.shared.path) == Some(version) {
-            return;
-        }
-        for queued in changes.into_iter().rev() {
-            queue.pending.push_front(queued);
-        }
-        drop(queue);
-        self.flush();
-    }
-
     /// The folders of the list, the last to join it first, with every
     /// change made so far, saved or not. Reads the file, so it belongs on a
     /// worker thread. A list that cannot be read counts as empty.
@@ -330,14 +304,11 @@ impl Shared {
             let saved = self.save(&changes);
             let mut queue = self.lock();
             match saved {
-                Ok(version) => {
+                Ok(_changed) => {
                     queue.pending.retain(|queued| queued.number > last);
-                    if let Some(version) = version {
-                        queue.saved = Some((changes, Instant::now(), version));
-                        #[cfg(test)]
-                        {
-                            queue.saves += 1;
-                        }
+                    #[cfg(test)]
+                    if _changed {
+                        queue.saves += 1;
                     }
                 }
                 Err(error) => {
@@ -348,7 +319,7 @@ impl Shared {
                     queue.drop_oldest();
                 }
             }
-            if queue.last_number == last {
+            if queue.pending.is_empty() || queue.last_number == last {
                 queue.is_saving = false;
                 queue.is_urgent = false;
                 self.changed.notify_all();
@@ -376,11 +347,10 @@ impl Shared {
         queue.pending.iter().cloned().collect()
     }
 
-    /// Applies `changes` to the file; returns the new file's version, or
-    /// `None` when they changed nothing.
-    fn save(&self, changes: &[Queued]) -> Result<Option<Version>, String> {
+    /// Applies `changes` to the file; returns whether it changed.
+    fn save(&self, changes: &[Queued]) -> Result<bool, String> {
         let Some(limits) = changes.last().map(|queued| queued.limits) else {
-            return Ok(None);
+            return Ok(false);
         };
         let applies_limits = changes.iter().any(|queued| queued.change == Change::ApplyLimits);
         for attempt in 1..=ATTEMPTS {
@@ -402,36 +372,29 @@ impl Shared {
                 is_changed |= trim(&mut list, limits);
             }
             if !is_changed {
-                return Ok(None);
+                return Ok(false);
             }
             let contents = list.to_data().map_err(|error| error.to_string())?;
             let may_replace = || attempt == ATTEMPTS || Version::at(&self.path) == version;
             let replaced = self.replace(&contents, may_replace);
-            if let Some(version) = replaced.map_err(|error| error.to_string())? {
-                return Ok(Some(version));
+            if replaced.map_err(|error| error.to_string())? {
+                return Ok(true);
             }
         }
         Err("it keeps changing".to_owned())
     }
 
     /// Replaces the file with `contents`, mode 0600, unless `may_replace`
-    /// says otherwise once they are on the disk; returns the new version if
-    /// it did.
-    fn replace(
-        &self,
-        contents: &[u8],
-        may_replace: impl FnOnce() -> bool,
-    ) -> Result<Option<Version>, StorageError> {
+    /// says otherwise once they are on the disk; returns whether it did.
+    fn replace(&self, contents: &[u8], may_replace: impl FnOnce() -> bool) -> Result<bool, StorageError> {
         create_folder_of(&self.path).with_path(&self.path)?;
         replace_file_with(&self.path, &format!("{FILE_NAME}."), contents, |written| {
             if !may_replace() {
                 fs::remove_file(written).with_path(written)?;
-                return Ok(None);
+                return Ok(false);
             }
-            // The rename keeps the inode and the time of the contents.
-            let version = Version::of(&fs::metadata(written).with_path(written)?);
             fs::rename(written, &self.path).with_path(&self.path)?;
-            Ok(Some(version))
+            Ok(true)
         })
     }
 }
@@ -813,21 +776,31 @@ mod tests {
         assert!(saved_uris(&path).is_empty());
     }
 
-    /// What GTK's own manager writes over the latest save while it shuts
-    /// down is put right.
+    /// A changed file could be another application clearing the list or
+    /// adding an item. Never replay a committed batch at shutdown.
     #[test]
-    fn a_save_gtk_undid_while_shutting_down_is_made_again() {
+    fn shutdown_leaves_later_edits_from_other_programs_alone() {
         let (_folder, path, list) = shared_list();
-        let before = fs::read(&path).unwrap();
         list.change(record("file:///home/ana/Plans"), KEEP_ALL);
         list.flush();
-        fs::write(&path, before).unwrap();
+        list.change(
+            Change::Rename {
+                from: "file:///home/ana/Absent".into(),
+                to: "file:///home/ana/Renamed".into(),
+            },
+            KEEP_ALL,
+        );
+        list.flush();
+        BookmarkFile::new().to_file(&path).unwrap();
+        list.flush();
+        assert!(saved_uris(&path).is_empty());
 
-        list.flush_after_gtk();
-
-        assert!(saved_uris(&path).contains(&"file:///home/ana/Plans".to_owned()));
+        add_as_another_program(&path, "file:///home/ana/Before.odt");
+        list.change(Change::Clear, KEEP_ALL);
+        list.flush();
+        add_as_another_program(&path, "file:///home/ana/After.odt");
+        list.flush();
+        assert_eq!(saved_uris(&path), ["file:///home/ana/After.odt"]);
         assert_eq!(list.shared.lock().saves, 2);
-        list.flush_after_gtk();
-        assert_eq!(list.shared.lock().saves, 2, "nothing left to put right");
     }
 }

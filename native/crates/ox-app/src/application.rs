@@ -247,7 +247,7 @@ mod imp {
                 crate::crash_guard::end_run();
             }
             self.parent_shutdown();
-            crate::app_context::recent_list::flush_after_gtk();
+            crate::app_context::recent_list::flush();
         }
 
         /// A launch's command line, this process's own or a later one's.
