@@ -235,7 +235,7 @@ python_tests = []
 bridge = ["list"]
 dolphin = "DolphinView::saveState/restoreState via KUrlNavigator location state"
 native = "done"
-native_note = "Each history step keeps the view it left (history.rs LeftView: scroll offset and selection); Back and Forward restore them after the listing (loading.rs restore_scroll_after_listing) and make the first selected item current while the list has focus. Expanded folders come with VIEW-035; the native Details view cannot expand folders yet. Tested in native/crates/ox-app/src/window/tests/listing.rs (navigating_starts_at_the_top_and_back_returns_to_where_the_view_was)."
+native_note = "Each history step keeps the view it left (history.rs LeftView: scroll offset and selection); Back and Forward restore them after the listing (loading.rs restore_scroll_after_listing) and make the first selected item current while the list has focus. Expanded folders come with VIEW-035; the native Details view cannot expand folders yet. Tested in native/crates/ox-app/src/window/tests/listing.rs (navigating_starts_at_the_top_and_back_returns_to_where_the_view_was). The files there are drawn, also when nothing was selected and the first file takes the keyboard (native/crates/ox-app/src/window/tests/listing.rs, back_draws_the_files_where_the_list_was_left); a view that took the keyboard before its first layout draws the files a jump of the scroll bar leads to (native/crates/ox-app/src/folder_view/first_layout.rs, needed for GTK before 4.24)."
 
 [[feature]]
 id = "NAV-009"

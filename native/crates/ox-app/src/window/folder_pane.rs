@@ -685,14 +685,42 @@ impl FolderPane {
         let is_latest = self.start_scrolling();
         // True while the position is set here, and while GTK lays out.
         let (setting, laying_out) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(false)));
+        let announces = Rc::new(Cell::new(false));
         let set = glib::clone!(
             #[strong]
             setting,
+            #[strong]
+            laying_out,
+            #[strong(rename_to = top_keeper)]
+            self.parts().top_keeper,
             move |adjustment: &gtk::Adjustment| {
-                if is_latest() {
-                    setting.set(true);
-                    adjustment.set_value(position);
-                    setting.set(false);
+                if !is_latest() {
+                    return;
+                }
+                // The rest of a folder's items, told while the list is still at
+                // its top, has the top kept again: the two would then undo
+                // each other's position without end.
+                if position > 0.0 {
+                    top_keeper.let_go();
+                }
+                setting.set(true);
+                adjustment.set_value(position);
+                setting.set(false);
+                // GTK does not listen while it lays the list out: it would
+                // keep the rows of the place it went to, out of sight, and
+                // the list would be blank. So it is told once it is done.
+                if laying_out.get() && !announces.replace(true) {
+                    let (announces, setting) = (Rc::clone(&announces), Rc::clone(&setting));
+                    let (adjustment, is_latest) = (adjustment.clone(), is_latest.clone());
+                    glib::idle_add_local_full(glib::Priority::HIGH, move || {
+                        announces.set(false);
+                        if is_latest() {
+                            setting.set(true);
+                            adjustment.emit_by_name::<()>("value-changed", &[]);
+                            setting.set(false);
+                        }
+                        glib::ControlFlow::Break
+                    });
                 }
             }
         );
@@ -726,9 +754,11 @@ impl FolderPane {
             #[weak(rename_to = pane)]
             self,
             move |adjustment| {
-                if laying_out.get() {
+                if setting.get() {
+                    // Set or announced here.
+                } else if laying_out.get() {
                     set(adjustment);
-                } else if sees_layouts && !setting.get() {
+                } else if sees_layouts {
                     // The user, or another part of the app, scrolls on.
                     let _ = pane.start_scrolling();
                 }
