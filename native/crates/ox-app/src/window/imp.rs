@@ -165,6 +165,11 @@ pub(crate) struct BrowserWindow {
     /// While a side shows another of its panes, whose keyboard moves
     /// along without making that pane active.
     pub(super) flipping_panes: Cell<bool>,
+    /// Whether Ctrl is held, as the window last heard
+    /// ([`super::item_check_boxes`]).
+    pub(super) ctrl_held: Cell<bool>,
+    /// Whether item check boxes show only while Ctrl is held.
+    pub(super) item_checks_wait: Cell<bool>,
     /// The row or tile of a folder view marked as having the keyboard
     /// ([`super::input::KEYBOARD_IN_CLASS`]).
     pub(super) keyboard_item: glib::WeakRef<gtk::Widget>,

@@ -15,9 +15,10 @@
 //! folder-views.css: on a hovered or selected row or tile, else
 //! transparent), so a Details row shows it when hovered in any column.
 //! With "Show check boxes only while Ctrl is held" on, the default, a
-//! hovered row's box stays transparent and lets clicks through to the row
-//! until Ctrl is held (`window/item_check_boxes.rs`); a checked box still
-//! shows, and a click on it still deselects its item alone.
+//! hovered row's box stays transparent (`.waits-for-ctrl`) and lets clicks
+//! through to the row until Ctrl is held (`window/item_check_boxes.rs`); a
+//! checked box still shows, and a click on it still deselects its item
+//! alone.
 //! It replaces Dolphin's plus/minus selection toggle, which showed only
 //! on the icon of the item under the pointer.
 
@@ -28,6 +29,12 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::{CellOwners, FileCell};
+use crate::window::widget_tree::toggle_class;
+
+/// The CSS class of a check box that waits for Ctrl: hovering its row does
+/// not show it. It is on the box and not on the window, whose classes style
+/// everything in it again when they change.
+const WAITS_CLASS: &str = "waits-for-ctrl";
 
 /// The check box's accessible name, as Explorer's.
 fn check_name() -> &'static str {
@@ -45,6 +52,7 @@ impl FileCell {
     /// them through to the row or tile unless it is checked and so shown.
     pub(crate) fn item_check_takes_clicks(&self, take: bool) {
         self.imp().check_takes_clicks.set(take);
+        toggle_class(&self.imp().check, WAITS_CLASS, !take);
         self.update_check_target();
     }
 
@@ -82,9 +90,7 @@ impl FileCell {
             gtk::accessible::Property::Description(check_name()),
         ]);
         check.set_visible(owners.shows_item_checks());
-        self.imp()
-            .check_takes_clicks
-            .set(owners.item_checks_take_clicks());
+        self.item_check_takes_clicks(owners.item_checks_take_clicks());
         own_clicks(check);
         let handler = check.connect_toggled(glib::clone!(
             #[weak]
