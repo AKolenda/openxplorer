@@ -17,10 +17,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ox_core::ops::{
-    delete_from_recycle_bin, found_in_recycle_bin, list_recycle_bin, restore_answered_items,
-    restore_free_items, restore_questions, restores_into_one_folder, reverse, run_transfer,
-    scan_restore_conflicts, ConflictScan, FailureAsker, OperationContext, PlannedKind, RecycledItem,
-    ReplacedFiles, Resolution, RestoreSoFar, TransferOutcome, TransferRequest, UndoRecord,
+    delete_from_recycle_bin, empty_recycle_bin, found_in_recycle_bin, list_recycle_bin,
+    restore_answered_items, restore_free_items, restore_questions, restores_into_one_folder, reverse,
+    run_transfer, scan_restore_conflicts, shown_in_recycle_bin, ConflictScan, FailureAsker, OperationContext,
+    PlannedKind, RecycledItem, ReplacedFiles, Resolution, RestoreSoFar, TransferOutcome, TransferRequest,
+    UndoRecord,
 };
 use ox_core::transfer::{
     Cancellation, ConflictPolicy, FailedItem, FailureAnswer, TransferError, TransferMode,
@@ -620,6 +621,70 @@ fn a_name_taken_after_the_plan_is_asked_about_as_a_conflict() {
     assert_eq!(recycled_from(&twin, 1).len(), 1, "the skipped item stays");
 }
 
+/// Every kind of item comes back exactly as it was, under the name it had
+/// byte for byte, in folders that are made again, and leaves nothing in the
+/// Trash folder.
+///
+/// parity: OPS-041
+#[test]
+fn items_with_unusual_names_and_kinds_are_restored_exactly() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let _recycle_bin = use_recycle_bin();
+    let temp = tempfile::tempdir().unwrap();
+    let folder = temp.path().join("gone/deeper");
+    fs::create_dir_all(&folder).unwrap();
+    let names: [&[u8]; 9] = [
+        b"plain.txt",
+        b"100% a%20b.txt",
+        b"caf\xe9.txt",
+        b"line\nbreak.txt",
+        b"\\first.txt",
+        b"`tick.txt",
+        b"in\\side.txt",
+        b"#hash?.txt",
+        b".hidden",
+    ];
+    let mut items: Vec<PathBuf> = names
+        .iter()
+        .map(|name| folder.join(OsStr::from_bytes(name)))
+        .collect();
+    for item in &items {
+        fs::write(item, item.as_os_str().as_bytes()).unwrap();
+    }
+    let (inner, link) = (folder.join("Folder"), folder.join("link"));
+    fs::create_dir(&inner).unwrap();
+    fs::write(inner.join("inside.txt"), b"inside").unwrap();
+    std::os::unix::fs::symlink("nowhere", &link).unwrap();
+    items.extend([inner.clone(), link.clone()]);
+    trash(&items.iter().map(PathBuf::as_path).collect::<Vec<_>>());
+    let uris: Vec<String> = items
+        .iter()
+        .map(|item| recycled_from(item, 1)[0].uri.clone())
+        .collect();
+    fs::remove_dir_all(temp.path().join("gone")).unwrap();
+
+    let plan = scan(&uris);
+    let outcome = restore(&plan, &[], &OperationContext::default());
+
+    assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result.errors);
+    assert_eq!(outcome.result.done, uris);
+    let created: Vec<String> = items.iter().map(|item| file_uri(item)).collect();
+    assert_eq!(outcome.created, created);
+    for item in &items[..names.len()] {
+        assert_eq!(fs::read(item).unwrap(), item.as_os_str().as_bytes());
+    }
+    assert_eq!(fs::read(inner.join("inside.txt")).unwrap(), b"inside");
+    assert_eq!(fs::read_link(&link).unwrap(), Path::new("nowhere"));
+    let trash = glib::user_data_dir().join("Trash");
+    for name in items.iter().filter_map(|item| item.file_name()) {
+        let mut description = name.to_owned();
+        description.push(".trashinfo");
+        assert!(fs::symlink_metadata(trash.join("files").join(name)).is_err());
+        assert!(!trash.join("info").join(description).exists());
+    }
+}
+
 /// An item still waiting when the restore stops planning taken names
 /// again is asked about in the progress window, "Interrupted Action" with
 /// why it stayed in the Recycle Bin, never left there without a word
@@ -974,4 +1039,158 @@ fn try_again_never_overwrites_with_another_item_under_the_same_address() {
         "{asked:?}"
     );
     block_on(delete_from_recycle_bin(&[uri], &OperationContext::default())).unwrap();
+}
+
+/// Another program empties the Recycle Bin, and `other`, a file of the same
+/// name, goes to it and is kept under the name that became free.
+fn give_the_name_to(other: &Path) {
+    let bin = glib::user_data_dir().join("Trash");
+    for folder in ["files", "info"] {
+        for item in fs::read_dir(bin.join(folder)).unwrap() {
+            fs::remove_file(item.unwrap().path()).unwrap();
+        }
+    }
+    trash(&[other]);
+    let kept = bin.join("files").join(other.file_name().unwrap());
+    assert_eq!(fs::read(kept).unwrap(), b"not chosen", "the name is used again");
+}
+
+/// Restore moves only the very item it was chosen for. Another one that
+/// took its name in the Recycle Bin, before the restore came to it or at the
+/// last moment, after every other check, stays there, whatever the answer
+/// about a taken name; the newer file stays, and the item chosen is said to
+/// be gone. So for an item moved straight from the Trash folder, and for one
+/// left to the backend, as its path is written with a doubled slash.
+///
+/// parity: OPS-041, OPS-046
+#[test]
+fn restore_never_moves_another_item_that_took_the_name_of_the_one_chosen() {
+    let _recycle_bin = use_recycle_bin();
+    let bin = glib::user_data_dir().join("Trash");
+    let answers = [
+        (None, ReplacedFiles::RecycleBin),
+        (Some(Resolution::KeepBoth), ReplacedFiles::RecycleBin),
+        (Some(Resolution::Replace), ReplacedFiles::RecycleBin),
+        (Some(Resolution::Replace), ReplacedFiles::Overwrite),
+    ];
+    for (answer, replaced_files) in answers {
+        for at_the_last_moment in [false, true] {
+            for left_to_the_backend in [false, true] {
+                let case =
+                    format!("{answer:?} {replaced_files:?} {at_the_last_moment} {left_to_the_backend}");
+                block_on(empty_recycle_bin(&OperationContext::default())).unwrap();
+                let temp = tempfile::tempdir().unwrap();
+                fs::create_dir(temp.path().join("Later")).unwrap();
+                let chosen = temp.path().join("plan.txt");
+                let other = temp.path().join("Later/plan.txt");
+                fs::write(&chosen, b"chosen").unwrap();
+                fs::write(&other, b"not chosen").unwrap();
+                trash(&[&chosen]);
+                if left_to_the_backend {
+                    let info = bin.join("info/plan.txt.trashinfo");
+                    let text = fs::read_to_string(&info).unwrap();
+                    fs::write(&info, text.replace("/plan.txt", "//plan.txt")).unwrap();
+                }
+                let uris = [recycled_from(&chosen, 1)[0].uri.clone()];
+                if answer.is_some() {
+                    fs::write(&chosen, b"newer").unwrap();
+                }
+                let found = block_on(found_in_recycle_bin(&uris, &Cancellation::new())).unwrap();
+                let plan = scan(&uris);
+                assert_eq!(plan.has_conflicts(), answer.is_some(), "{case}");
+
+                let swapped = Arc::new(AtomicBool::new(!at_the_last_moment));
+                if !at_the_last_moment {
+                    give_the_name_to(&other);
+                }
+                let (to_swap, swap_for) = (Arc::clone(&swapped), other.clone());
+                // Asked about the item's new place, once it was looked up.
+                let guard = move |_: &str| {
+                    if !to_swap.swap(true, Ordering::SeqCst) {
+                        give_the_name_to(&swap_for);
+                    }
+                    Ok(())
+                };
+                let context = OperationContext {
+                    replaced_files,
+                    ..OperationContext::new(ox_core::ops::WriteProtection::new(guard))
+                };
+                let so_far = RestoreSoFar::expecting(found);
+                let so_far = block_on(restore_free_items(&plan, so_far, &context)).unwrap();
+                let answers: Vec<Resolution> = answer.into_iter().collect();
+                let so_far = block_on(restore_answered_items(&plan, &answers, so_far, &context)).unwrap();
+                let outcome = so_far.finish();
+
+                assert!(swapped.load(Ordering::SeqCst), "{case}");
+                assert!(outcome.result.done.is_empty(), "{case}: {:?}", outcome.result);
+                assert!(outcome.created.is_empty(), "{case}: {:?}", outcome.created);
+                let gone = "plan.txt: It is no longer in the Recycle Bin.";
+                assert_eq!(outcome.result.errors, [gone], "{case}");
+                let newer = fs::read(&chosen).ok();
+                assert_eq!(newer.as_deref(), answer.map(|_| b"newer".as_slice()), "{case}");
+                let names = fs::read_dir(temp.path()).unwrap().count();
+                assert_eq!(names, 1 + usize::from(answer.is_some()), "{case}: nothing else");
+                assert_eq!(
+                    fs::read(bin.join("files/plan.txt")).unwrap(),
+                    b"not chosen",
+                    "{case}"
+                );
+                assert_eq!(recycled_from(&other, 1).len(), 1, "{case}: with its origin");
+            }
+        }
+    }
+    block_on(empty_recycle_bin(&OperationContext::default())).unwrap();
+}
+
+/// An item that is not what the Recycle Bin showed any more when Restore is
+/// chosen is another one, and stays; one whose description the app cannot
+/// read as the backend does is still the one shown.
+///
+/// parity: OPS-041
+#[test]
+fn restore_takes_only_the_items_that_were_shown() {
+    let _recycle_bin = use_recycle_bin();
+    let bin = glib::user_data_dir().join("Trash");
+    for odd in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("shown.txt");
+        fs::write(&file, b"there now").unwrap();
+        trash(&[&file]);
+        if odd {
+            let info = bin.join("info/shown.txt.trashinfo");
+            let text = fs::read_to_string(&info).unwrap();
+            fs::write(&info, text.replace("/shown.txt", "/sub/../shown.txt")).unwrap();
+        }
+        let now = recycled_from(&file, 1).remove(0);
+        let elsewhere = RecycledItem {
+            original_path: Some(temp.path().join("elsewhere/shown.txt")),
+            ..now.clone()
+        };
+        let earlier = RecycledItem {
+            deletion_date: Some("2026-05-04T03:02:01".to_owned()),
+            ..now.clone()
+        };
+        let restore_shown = |shown: RecycledItem| {
+            let uris = [shown.uri.clone()];
+            let shown = block_on(shown_in_recycle_bin(vec![shown], &Cancellation::new())).unwrap();
+            let context = OperationContext::default();
+            let so_far = RestoreSoFar::expecting(shown);
+            block_on(restore_free_items(&scan(&uris), so_far, &context))
+                .unwrap()
+                .finish()
+        };
+        for other in [elsewhere, earlier] {
+            let outcome = restore_shown(other);
+            let gone = "shown.txt: It is no longer in the Recycle Bin.";
+            assert_eq!(outcome.result.errors, [gone], "odd {odd}");
+            assert!(!file.exists() && bin.join("files/shown.txt").exists());
+        }
+        let outcome = restore_shown(now);
+        assert!(
+            outcome.result.errors.is_empty(),
+            "odd {odd}: {:?}",
+            outcome.result
+        );
+        assert_eq!(fs::read(&file).unwrap(), b"there now");
+    }
 }

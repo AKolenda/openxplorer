@@ -160,9 +160,9 @@ pub use resolved_transfer::{
     run_answered_items, run_free_items, run_resolved_transfer, FreeItemsDone, Resolution,
 };
 pub use restore_conflicts::{
-    found_in_recycle_bin, restore_answered_items, restore_free_items, restore_questions,
-    restores_into_one_folder, scan_drag_out_conflicts, scan_restore_conflicts, tell_taken_items,
-    RestoreSoFar,
+    end_restore, found_in_recycle_bin, restore_answered_items, restore_free_items, restore_questions,
+    restores_into_one_folder, scan_drag_out_conflicts, scan_restore_conflicts, shown_in_recycle_bin,
+    tell_taken_items, RestorableItem, RestoreSoFar,
 };
 pub use results::merge_results;
 pub use run_transfer::{run_transfer, TransferOutcome, TransferRequest};

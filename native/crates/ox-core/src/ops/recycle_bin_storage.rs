@@ -26,9 +26,14 @@
 //! - An item is deleted only while it is the one that was listed
 //!   ([`StoredMark`]), compared right before: the Recycle Bin uses a name
 //!   again once its item is gone.
-//! - Restoring many items at once renames each back to where it was, never
-//!   over another item; one that a rename cannot move, as one on another
-//!   drive, goes through the backend.
+//! - Restoring renames each item back to where it was, never over another
+//!   item; one that a rename cannot move, as one on another drive, goes
+//!   through the backend. A Trash folder that is a link, or on a drive one
+//!   that is not the user's own or is in a `.Trash` without the sticky bit,
+//!   and a description that is not plain are left to the backend too
+//!   ([`StoreFinder`]). The item is compared with its mark right before,
+//!   as before a deletion, and another one there is never moved, neither
+//!   by the rename nor by the backend after it.
 //! - The item goes first and its `.trashinfo` last, so an item that could
 //!   be deleted only in part stays listed, and can still be restored or
 //!   deleted again.
@@ -36,16 +41,18 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::Read;
-use std::os::unix::ffi::OsStringExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use gio::prelude::*;
-use rustix::fs::{Mode, OFlags};
+use rustix::fs::{Mode, OFlags, RenameFlags, CWD};
 use rustix::io::Errno;
 
 use super::error::OpsError;
-use crate::gio_node::FolderDeletion;
+use super::recycle_bin::RecycledItem;
+use crate::gio_node::{FolderDeletion, GioNode};
 use crate::location::TRASH_URI;
 use crate::transfer::{keeps_inodes, Cancellation, FileNumber};
 
@@ -54,6 +61,10 @@ const FILES: &str = "files";
 const INFO: &str = "info";
 /// The suffix of an item's description in `info`.
 const TRASHINFO: &str = ".trashinfo";
+/// The folder at the top of a drive holding a Trash folder for each user,
+/// and the bit of its mode that keeps them from each other.
+const SHARED: &str = ".Trash";
+const STICKY: u32 = 0o1000;
 
 /// From this many items on, where they are kept is read from one listing
 /// of the Recycle Bin rather than asked of the backend one by one.
@@ -90,6 +101,21 @@ impl StoredMark {
             file: keeps_inodes.then_some(file),
             facts,
         })
+    }
+
+    /// Whether the item with this mark is the one at `path` now.
+    pub(super) fn is_at(&self, path: &Path) -> bool {
+        Self::of(path, self.file.is_some()).as_ref() == Some(self)
+    }
+
+    /// Whether the description is written as the specification says, so that
+    /// this app certainly reads the same in it as the backend: any program
+    /// that puts an item there writes it so.
+    fn is_plain(&self) -> bool {
+        let description = self.description.as_deref().unwrap_or_default();
+        let path = plain_value(description, "Path").and_then(|path| unescaped(&path));
+        path.is_some_and(|path| has_plain_names(&path))
+            && plain_value(description, "DeletionDate").is_some_and(|date| is_plain_date(&date))
     }
 
     /// Whether the item may be the one the Recycle Bin showed as deleted
@@ -150,6 +176,43 @@ fn value_of(description: &glib::KeyFile, key: &str) -> Option<String> {
     (!value.is_empty()).then(|| value.to_string())
 }
 
+/// What the description `text` says for `key`, when it is written so that the
+/// backend certainly reads the same: as text, without the escapes of a key
+/// file.
+fn plain_value(text: &[u8], key: &str) -> Option<String> {
+    let is_text = std::str::from_utf8(text).is_ok() && !text.contains(&0);
+    let description = parsed(text).filter(|_| is_text)?;
+    value_of(&description, key).filter(|value| !value.contains('\\'))
+}
+
+/// Whether `date` is written as `2026-05-04T03:02:01`.
+fn is_plain_date(date: &str) -> bool {
+    const FORM: &[u8] = b"0000-00-00T00:00:00";
+    date.len() == FORM.len()
+        && date.bytes().zip(FORM).all(|(is, form)| match form {
+            b'0' => is.is_ascii_digit(),
+            _ => is == *form,
+        })
+}
+
+/// Whether every name in the path `path` is an ordinary one.
+fn has_plain_names(path: &[u8]) -> bool {
+    path.strip_prefix(b"/")
+        .unwrap_or(path)
+        .split(|byte| *byte == b'/')
+        .all(|name| !matches!(name, b"" | b"." | b".."))
+}
+
+/// The bytes of `value`, percent-encoded as the backend decodes it; `None`
+/// where it would refuse: a `%` without two digits, or an encoded NUL.
+fn unescaped(value: &str) -> Option<Vec<u8>> {
+    let is_valid = value.split('%').skip(1).all(|part| {
+        let digits = part.as_bytes().get(..2);
+        digits.is_some_and(|digits| digits.iter().all(u8::is_ascii_hexdigit) && digits != b"00")
+    });
+    is_valid.then(|| percent_encoding::percent_decode_str(value).collect())
+}
+
 /// Whether `description` says that its item was deleted from `original`.
 fn is_path_of(description: &glib::KeyFile, original: &Path) -> bool {
     let Some(path) = value_of(description, "Path") else {
@@ -200,6 +263,11 @@ impl StoredItem {
         self.file.parent()?.parent()
     }
 
+    /// The item as a local file.
+    pub(super) fn node(&self) -> GioNode {
+        GioNode::from_file(gio::File::for_path(&self.file))
+    }
+
     /// What the description of the item says for `key`; `None` when it says
     /// nothing.
     fn described(&self, key: &str) -> Option<String> {
@@ -212,6 +280,30 @@ impl StoredItem {
         let description = read_description(&self.info).ok().flatten();
         let description = description.as_deref().and_then(parsed);
         description.is_some_and(|description| is_path_of(&description, original))
+    }
+
+    /// The path that `description`, the item's, says it was deleted from, as the
+    /// backend reads it; `None` when that is not certain: a description
+    /// that is damaged, escaped in another way than the specification's, or
+    /// names no plain path.
+    fn original(&self, description: &[u8]) -> Option<PathBuf> {
+        let path = plain_value(description, "Path")?;
+        let path = PathBuf::from(OsString::from_vec(unescaped(&path)?));
+        if !has_plain_names(path.as_os_str().as_bytes()) {
+            return None;
+        }
+        if path.is_absolute() {
+            return Some(path);
+        }
+        // A drive's own Trash records it below the drive's top folder.
+        let trash = self.trash()?;
+        let folder = trash.parent()?;
+        let top = match trash.file_name()?.as_bytes() {
+            name if name.starts_with(b".Trash-") => folder,
+            _ if folder.file_name()? == SHARED => folder.parent()?,
+            _ => return None,
+        };
+        Some(top.join(path))
     }
 
     /// Whether the item is described as deleted at `time`, in seconds since
@@ -235,16 +327,41 @@ impl StoredItem {
     /// Moves the item to the free place `original`, then removes its
     /// description, as the backend does. Returns whether it did; if not,
     /// the item is still in the Trash and the backend moves it or says
-    /// why not.
-    pub(super) fn put_back(&self, original: &Path) -> bool {
-        if !crate::gio_node::rename_local(&self.file, original) {
-            return false;
+    /// why not. The kernel checks the name and renames in one step, so an
+    /// item another program put there a moment ago is never replaced.
+    ///
+    /// The backend moves no desktop metadata with a restored item, so none
+    /// is asked about here.
+    ///
+    /// # Errors
+    ///
+    /// Another item here than the one marked `mark`, or none: it is not
+    /// moved, and must not be by the backend either, which moves whatever is
+    /// at the address. Compared last of all, so that the time in which
+    /// another program could put another item here is as short as it can be.
+    pub(super) fn put_back(&self, original: &Path, mark: Option<&StoredMark>) -> Result<bool, OpsError> {
+        let is_still = || mark.is_none_or(|mark| mark.is_at(&self.file));
+        if !is_still() {
+            return Err(gone_from_recycle_bin());
+        }
+        if rustix::fs::renameat_with(CWD, &self.file, CWD, original, RenameFlags::NOREPLACE).is_err() {
+            return if is_still() {
+                Ok(false)
+            } else {
+                Err(gone_from_recycle_bin())
+            };
         }
         // One left behind describes nothing, and the backend lists only
         // items that are there.
         let _ = std::fs::remove_file(&self.info);
-        true
+        Ok(true)
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often [`target_uri`] asked the backend on this thread.
+    static ASKED_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Where the Recycle Bin item `item` is kept, when the backend reports a
@@ -255,6 +372,8 @@ pub(super) fn stored_item(item: &gio::File, cancel: &Cancellation) -> Option<Sto
 
 /// Where the backend says that the Recycle Bin item `item` is kept.
 pub(super) fn target_uri(item: &gio::File, cancel: &Cancellation) -> Option<String> {
+    #[cfg(test)]
+    ASKED_HERE.with(|asked| asked.set(asked.get() + 1));
     let info = item
         .query_info(
             "standard::target-uri",
@@ -325,7 +444,193 @@ fn is_trash_folder(trash: &Path, data_home: &Path, uid: u32) -> bool {
         && trash
             .parent()
             .and_then(Path::file_name)
-            .is_some_and(|parent| parent == ".Trash")
+            .is_some_and(|parent| parent == SHARED)
+}
+
+/// A Recycle Bin item found in the Trash folder holding it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct FoundItem {
+    /// Where it is kept.
+    pub(super) stored: StoredItem,
+    /// What tells it apart from another one there later.
+    pub(super) mark: StoredMark,
+    /// The path that very item was deleted from.
+    pub(super) original: PathBuf,
+}
+
+/// Which item a Recycle Bin address is expected to hold, seen once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Seen {
+    /// The one with this mark.
+    Item(StoredMark),
+    /// One whose mark cannot be read, or none.
+    Unmarked,
+    /// Another one than was shown there: whatever it is, it is not to be
+    /// touched.
+    Another,
+}
+
+/// Finds Recycle Bin items in the Trash folders holding them, for one run
+/// over them, so that restoring one costs no request to the backend.
+///
+/// The backend names an item of the home Trash after its file there, but
+/// for a name that starts with `\` or `` ` ``, and starts every item of a
+/// drive's Trash with `\`. So once it said that one item of the home Trash
+/// is where this process looks for it, the others are read there without
+/// asking. Any other item is where the backend says.
+pub(super) struct StoreFinder {
+    data_home: PathBuf,
+    uid: u32,
+    /// Whether the backend keeps the home Trash where `data_home` is, once
+    /// it said so.
+    home: Option<bool>,
+    /// Where the items of drives are kept, by URI, when there are many.
+    targets: HashMap<String, String>,
+    /// Whether each Trash folder is one to take items out of directly.
+    trusted: HashMap<PathBuf, bool>,
+    marks: MarkReader,
+}
+
+impl StoreFinder {
+    /// A finder for a run over the items `uris`.
+    ///
+    /// # Errors
+    ///
+    /// Only a cancellation.
+    pub(super) fn new<'a>(
+        uris: impl Iterator<Item = &'a str>,
+        cancel: &Cancellation,
+    ) -> Result<Self, OpsError> {
+        let elsewhere = uris.filter(|uri| home_name(&gio::File::for_uri(uri)).is_none());
+        let targets = if elsewhere.count() >= LISTED_FROM {
+            listed_targets(cancel)?
+        } else {
+            HashMap::new()
+        };
+        Ok(Self {
+            data_home: crate::integration::host_data_home(),
+            uid: rustix::process::getuid().as_raw(),
+            home: None,
+            targets,
+            trusted: HashMap::new(),
+            marks: MarkReader::default(),
+        })
+    }
+
+    /// The item at `uri`, directly in the Recycle Bin, as its Trash folder
+    /// has it now; `None` leaves it to the backend.
+    pub(super) fn find(&mut self, uri: &str, cancel: &Cancellation) -> Option<FoundItem> {
+        let path = self.place(uri, cancel)?;
+        let stored = stored_at(&path, &self.data_home, self.uid)?;
+        let trash = stored.trash()?;
+        let trusted = self.trusted.get(trash).copied().unwrap_or_else(|| {
+            let trusted = is_trusted(trash, self.uid);
+            self.trusted.insert(trash.to_path_buf(), trusted);
+            trusted
+        });
+        if !trusted {
+            return None;
+        }
+        // The path is read from the description that is part of the mark, so
+        // that no other item's is taken for this one's.
+        let mark = self.marks.read(&path)?;
+        let original = stored.original(mark.description.as_deref()?)?;
+        Some(FoundItem {
+            stored,
+            mark,
+            original,
+        })
+    }
+
+    /// The mark of the item at `uri` now, wherever it is kept.
+    pub(super) fn mark(&mut self, uri: &str, cancel: &Cancellation) -> Option<StoredMark> {
+        let path = self.place(uri, cancel)?;
+        self.marks.read(&path)
+    }
+
+    /// The item at `uri` now, for [`Self::is_still`]. With `shown`, only
+    /// when it is the one the Recycle Bin showed.
+    pub(super) fn see(&mut self, uri: &str, shown: Option<&RecycledItem>, cancel: &Cancellation) -> Seen {
+        let Some(mark) = self.mark(uri, cancel) else {
+            return Seen::Unmarked;
+        };
+        let is_shown = shown.is_none_or(|shown| {
+            mark.fits(shown.original_path.as_deref(), shown.deletion_date.as_deref())
+                // Only the backend reads a description that is not plain as
+                // it was shown.
+                || (!mark.is_plain() && shown.is_listed(cancel))
+        });
+        if is_shown {
+            Seen::Item(mark)
+        } else {
+            Seen::Another
+        }
+    }
+
+    /// Whether the item at `uri` is the one `seen` there.
+    pub(super) fn is_still(&mut self, uri: &str, seen: &Seen, cancel: &Cancellation) -> bool {
+        match seen {
+            Seen::Item(mark) => self.mark(uri, cancel).as_ref() == Some(mark),
+            // The backend says what is wrong with it.
+            Seen::Unmarked => self.mark(uri, cancel).is_none(),
+            Seen::Another => false,
+        }
+    }
+
+    /// The file that holds the item at `uri`, or would.
+    fn place(&mut self, uri: &str, cancel: &Cancellation) -> Option<PathBuf> {
+        let item = gio::File::for_uri(uri);
+        let home = home_name(&item)
+            .filter(|_| self.home != Some(false))
+            .map(|name| self.data_home.join("Trash").join(FILES).join(name));
+        if self.home == Some(true) && home.is_some() {
+            return home;
+        }
+        let target = match self.targets.get(uri) {
+            Some(target) => target.clone(),
+            None => target_uri(&item, cancel)?,
+        };
+        let path = gio::File::for_uri(&target).path()?;
+        if let Some(home) = home {
+            self.home = Some(path == home);
+        }
+        Some(path)
+    }
+}
+
+/// The name of the file holding the Recycle Bin item `item` when it is in
+/// the home Trash; `None` when it is in another or under a changed name.
+fn home_name(item: &gio::File) -> Option<PathBuf> {
+    let name = item.basename()?;
+    let first = *name.as_os_str().as_bytes().first()?;
+    (!matches!(first, b'\\' | b'`')).then_some(name)
+}
+
+/// Whether items may be taken straight out of the Trash folder `trash` of
+/// the user `uid`: it, its `files` and its `info` are folders, not links,
+/// and on a drive it is the user's own, in a `.Trash` that is a folder with
+/// the sticky bit when it is in one, as the specification asks.
+fn is_trusted(trash: &Path, uid: u32) -> bool {
+    let folder = |path: &Path| {
+        std::fs::symlink_metadata(path)
+            .ok()
+            .filter(std::fs::Metadata::is_dir)
+    };
+    let (Some(own), Some(_), Some(_)) = (
+        folder(trash),
+        folder(&trash.join(FILES)),
+        folder(&trash.join(INFO)),
+    ) else {
+        return false;
+    };
+    if trash.file_name().is_some_and(|name| name == "Trash") {
+        return true;
+    }
+    let shared = trash
+        .parent()
+        .filter(|parent| parent.file_name().is_some_and(|name| name == SHARED));
+    own.uid() == uid
+        && shared.is_none_or(|shared| folder(shared).is_some_and(|shared| shared.mode() & STICKY != 0))
 }
 
 /// Where each item of the Recycle Bin is kept, by its `trash:///` URI,
@@ -696,5 +1001,169 @@ mod tests {
         assert!(!stored.is_from(&original));
         std::fs::remove_file(&file).unwrap();
         assert!(stored.mark().is_none());
+    }
+
+    /// Where an item was deleted from is read as the backend reads it, and
+    /// anything that is not plain is left to the backend.
+    ///
+    /// parity: OPS-041
+    #[test]
+    fn only_a_plain_origin_is_read_from_a_description() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let usb = root.path().join("usb");
+        let home = trash_with(root.path(), &data.join("Trash"), "a.txt");
+        let drive = trash_with(root.path(), &usb.join(".Trash-1000"), "a.txt");
+        let shared = trash_with(root.path(), &usb.join(".Trash/1000"), "a.txt");
+        let origin = |file: &Path, path: &[u8]| {
+            let stored = stored_at(file, &data, UID).unwrap();
+            let text = [b"[Trash Info]\nPath=".as_slice(), path, b"\n"].concat();
+            std::fs::write(&stored.info, text).unwrap();
+            stored.original(&std::fs::read(&stored.info).unwrap())
+        };
+        let path = |bytes: &[u8]| Some(PathBuf::from(OsString::from_vec(bytes.to_vec())));
+
+        assert_eq!(origin(&home, b"/w/a%20b%25.txt"), path(b"/w/a b%.txt"));
+        assert_eq!(origin(&home, b"/w/caf%E9%0A.txt"), path(b"/w/caf\xe9\n.txt"));
+        assert_eq!(
+            origin(&home, "/w/\u{e9}t\u{e9}".as_bytes()),
+            path("/w/\u{e9}t\u{e9}".as_bytes())
+        );
+        assert_eq!(origin(&drive, b"Notes/a.txt"), Some(usb.join("Notes/a.txt")));
+        assert_eq!(origin(&shared, b"Notes/a.txt"), Some(usb.join("Notes/a.txt")));
+        assert_eq!(origin(&drive, b"/w/a.txt"), path(b"/w/a.txt"));
+        for odd in [
+            b"".as_slice(),
+            b"/",
+            b"/w/",
+            b"/w//a.txt",
+            b"/w/./a.txt",
+            b"/w/../a.txt",
+            b"/w/%2E%2E/a.txt",
+            b"/w/a%2",
+            b"/w/a%zz.txt",
+            b"/w/a%00.txt",
+            b"/w/a\\sb.txt",
+            b"/w/caf\xe9.txt",
+        ] {
+            assert_eq!(origin(&home, odd), None, "{}", odd.escape_ascii());
+        }
+        assert_eq!(origin(&home, b"Notes/a.txt"), None, "below no folder");
+        assert_eq!(origin(&drive, b"../a.txt"), None, "outside the drive");
+        assert_eq!(stored_at(&home, &data, UID).unwrap().original(b"\0damaged"), None);
+
+        let is_plain = |path: &str, date: &str| {
+            let text = format!("[Trash Info]\nPath={path}\nDeletionDate={date}\n");
+            std::fs::write(description_of(&home).unwrap(), text).unwrap();
+            StoredMark::of(&home, true).unwrap().is_plain()
+        };
+        assert!(is_plain("/w/a%20b.txt", "2026-05-04T03:02:01"));
+        assert!(!is_plain("/w/../a.txt", "2026-05-04T03:02:01"));
+        for date in ["", "someday", "2026-05-04T03:02:01.250", "2026-05-04 03:02:01"] {
+            assert!(!is_plain("/w/a.txt", date), "{date}");
+        }
+    }
+
+    /// Items are taken straight out of a Trash folder only when it is one
+    /// the specification accepts.
+    #[test]
+    fn a_trash_folder_that_is_a_link_or_not_the_users_own_is_left_to_the_backend() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let root = tempfile::tempdir().unwrap();
+        let me = rustix::process::getuid().as_raw();
+        let home = root.path().join("data/Trash");
+        let drive = root.path().join(format!("usb/.Trash-{me}"));
+        let shared = root.path().join("disk/.Trash");
+        let mine = shared.join(me.to_string());
+        for trash in [&home, &drive, &mine] {
+            trash_with(root.path(), trash, "a.txt");
+        }
+        let sticky = |mode| std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(mode)).unwrap();
+
+        sticky(0o1777);
+        assert!(is_trusted(&home, me) && is_trusted(&drive, me) && is_trusted(&mine, me));
+        assert!(!is_trusted(&drive, me + 1), "another user's");
+        sticky(0o777);
+        assert!(!is_trusted(&mine, me), "no sticky bit");
+        let link = root.path().join(format!("link/.Trash-{me}"));
+        std::fs::create_dir(root.path().join("link")).unwrap();
+        symlink(&drive, &link).unwrap();
+        assert!(!is_trusted(&link, me), "a link");
+        std::fs::rename(home.join(INFO), root.path().join("info")).unwrap();
+        symlink(root.path().join("info"), home.join(INFO)).unwrap();
+        assert!(!is_trusted(&home, me), "its info is a link");
+    }
+
+    /// Putting an item back never replaces what is there, and its
+    /// description goes only once it is back.
+    ///
+    /// parity: OPS-041, XFER-007
+    #[test]
+    fn an_item_that_cannot_be_put_back_keeps_its_description() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let file = trash_with(root.path(), &data.join("Trash"), "a.txt");
+        let stored = stored_at(&file, &data, UID).unwrap();
+        let original = root.path().join("a.txt");
+        std::os::unix::fs::symlink("nowhere", &original).unwrap();
+
+        assert!(
+            !stored.put_back(&original, None).unwrap(),
+            "a dangling link has the name"
+        );
+        assert!(!stored.put_back(&root.path().join("gone/a.txt"), None).unwrap());
+        assert!(stored.file.exists() && stored.info.exists());
+        std::fs::remove_file(&original).unwrap();
+        // Another item under the name is not moved, nor left to the backend.
+        let mark = StoredMark::of(&file, true).unwrap();
+        std::fs::write(root.path().join("other"), b"other").unwrap();
+        std::fs::rename(root.path().join("other"), &file).unwrap();
+        assert!(stored.put_back(&original, Some(&mark)).is_err());
+        assert!(stored.file.exists() && stored.info.exists() && !original.exists());
+        std::fs::write(&file, b"old").unwrap();
+        assert!(stored.put_back(&original, None).unwrap());
+        assert_eq!(std::fs::read(&original).unwrap(), b"old");
+        assert!(!stored.file.exists() && !stored.info.exists());
+    }
+
+    /// However many items of the home Trash a restore looks up, the backend
+    /// is asked about the first alone; a name it changes is asked about.
+    #[test]
+    fn many_items_of_the_home_trash_cost_one_request() {
+        assert_eq!(std::env::var("OX_ISOLATED_SESSION").as_deref(), Ok("1"));
+        let data = glib::user_data_dir();
+        assert!(data.starts_with(std::env::temp_dir()), "a private Recycle Bin");
+        let originals = tempfile::tempdir().unwrap();
+        let mut names: Vec<String> = (0..20).map(|number| format!("Looked up {number}.txt")).collect();
+        names.push(String::from("\\looked up.txt"));
+        for name in &names {
+            let file = trash_with(&data, &data.join("Trash"), name);
+            let stored = stored_at(&file, &data, UID).unwrap();
+            let path = originals.path().join(name);
+            std::fs::write(stored.info, format!("[Trash Info]\nPath={}\n", path.display())).unwrap();
+        }
+        let bin = gio::File::for_uri(TRASH_URI);
+        let cancel = Cancellation::new();
+        // Lists the bin, so the backend knows the items.
+        listed_targets(&cancel).unwrap();
+        let uri = |name: &String| bin.child(name).uri().to_string();
+        let uris: Vec<String> = names[..20].iter().map(uri).collect();
+        let mut finder = StoreFinder::new(uris.iter().map(String::as_str), &cancel).unwrap();
+        ASKED_HERE.set(0);
+
+        for (name, uri) in names.iter().zip(&uris) {
+            let found = finder.find(uri, &cancel).expect("found on disk");
+            assert_eq!(found.stored.file, data.join("Trash/files").join(name));
+            assert_eq!(found.original, originals.path().join(name));
+        }
+        assert_eq!(ASKED_HERE.get(), 1);
+        let renamed = bin.child("`\\looked up.txt");
+        assert_eq!(finder.find(&renamed.uri(), &cancel), None);
+        assert_eq!(ASKED_HERE.get(), 2);
+
+        for name in &names {
+            std::fs::remove_file(data.join("Trash/files").join(name)).unwrap();
+            std::fs::remove_file(data.join(format!("Trash/info/{name}{TRASHINFO}"))).unwrap();
+        }
     }
 }

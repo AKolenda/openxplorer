@@ -848,3 +848,57 @@ fn restore_puts_back_items_whose_description_cannot_be_compared() {
         "nothing is left in the Recycle Bin"
     );
 }
+
+/// Restore, and a drag into a folder, onto a taken name never moves another
+/// item that took the chosen one's name in the Recycle Bin while "Replace
+/// or Skip Files" showed: Replace says the item is gone, and the newer file
+/// stays.
+///
+/// parity: OPS-041, OPS-046
+#[gtk::test]
+fn replace_restores_no_other_item_than_the_one_restore_was_chosen_for() {
+    require_private_trash();
+    for drags in [false, true] {
+        let fixture = Fixture::standard();
+        let name = "Notes 2.txt";
+        let elsewhere = fixture.path("Elsewhere");
+        fs::create_dir_all(&elsewhere).expect("the other folder is made");
+        let test = trash_and_take_names(&fixture, &[name]);
+        let item = recycled_from(&fixture.path(name));
+        assert_eq!(item.len(), 1, "{item:?}");
+        if drags {
+            let (window, uris, folder) = (test.window.clone(), item.clone(), fixture.uri());
+            gtk::glib::spawn_future_local(async move { window.move_out_of_recycle_bin(uris, folder).await });
+        } else {
+            select_names(&test, &[name]);
+            test.activate("restore", None);
+        }
+        let window = question_window(&test);
+        gio::File::for_uri(&item[0])
+            .delete(None::<&gio::Cancellable>)
+            .expect("the item leaves the Recycle Bin");
+        fs::write(elsewhere.join(name), OTHER).expect("the other file is written");
+        trash(&elsewhere.join(name));
+        wait_until("the other file to take the same address", || {
+            recycled_from(&elsewhere.join(name)) == item
+        });
+
+        button(&window, "Replace the file in the destination").emit_clicked();
+        let failed = failure_question(&test);
+        let texts = failed.failure_texts();
+        assert!(
+            texts[0].starts_with("Could not find this item"),
+            "drags {drags}: {texts:?}"
+        );
+        failed.press_failure("Skip");
+        wait_until("the restore to end", || !test.window.is_writing_files());
+        assert_eq!(holds(&fixture.path(name)), NEWER, "drags {drags}: it stays");
+        assert_eq!(
+            recycled_from(&elsewhere.join(name)),
+            item,
+            "drags {drags}: left there"
+        );
+        assert!(!elsewhere.join(name).exists(), "drags {drags}: not restored");
+        forget_trashed_items_of(&fixture);
+    }
+}
