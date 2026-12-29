@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gio::prelude::*;
 
@@ -30,6 +30,10 @@ pub(crate) type ChangeListener = Box<dyn Fn() + Send + Sync>;
 
 /// Most changed folders waiting for live updates.
 const MAX_DIRTY_FOLDERS: usize = 8192;
+
+/// How long a changed folder the cache could not store waits before it is
+/// read again.
+const UPDATE_RETRY_PAUSE: Duration = Duration::from_secs(2);
 
 /// A folder below a root, the unit of a live update.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -189,6 +193,21 @@ impl ServiceState {
         });
         dirty.changed_at = changed_at;
         dirty.items.add(item);
+    }
+
+    /// Records `folders` below `root` as changed again, because the cache
+    /// had no room for them or was locked. They are read again after
+    /// [`UPDATE_RETRY_PAUSE`].
+    pub(super) fn retry_folders(&mut self, root: &str, folders: &[String]) {
+        if self.closed || self.settings.auto_index == AutoIndex::Paused {
+            return;
+        }
+        let retry_at = Instant::now() + UPDATE_RETRY_PAUSE;
+        for folder in folders {
+            // Also over an earlier entry: the tick that handed this update
+            // out removes the one it saw, by its time.
+            self.record_dirty_folder(root, folder, ChangedItem::Unknown, retry_at);
+        }
     }
 
     /// Gives up ownership once the service closed and no job runs

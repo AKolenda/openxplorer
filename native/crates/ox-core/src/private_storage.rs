@@ -164,6 +164,11 @@ pub(crate) fn private_directory(path: &Path) -> Result<(), StorageError> {
     if !metadata.is_dir() || metadata.uid() != effective_uid() {
         return Err(StorageError::refused(path, StorageRefusal::ForeignDirectory));
     }
+    // Setting even the same mode writes the directory's change time to disk,
+    // and the search cache checks its directory every second.
+    if metadata.mode() & 0o7777 == DIRECTORY_MODE {
+        return Ok(());
+    }
     directory
         .set_permissions(Permissions::from_mode(DIRECTORY_MODE))
         .with_path(path)
@@ -662,6 +667,34 @@ mod tests {
             assert_eq!(parent_mode, default_mode, "{parent} keeps the default mode");
         }
         private_directory(&leaf).expect("an existing private directory is accepted again");
+    }
+
+    /// The search cache checks its directory every second. A directory that
+    /// is private already keeps its change time, so the check writes nothing
+    /// to the disk; one whose mode was changed is made private again.
+    ///
+    /// parity: SAFE-009
+    #[test]
+    fn checking_a_private_directory_again_changes_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("winspace");
+        private_directory(&directory).unwrap();
+        // A file system may store times only to a few milliseconds.
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let changed = |path: &Path| {
+            let metadata = fs::metadata(path).unwrap();
+            (metadata.ctime(), metadata.ctime_nsec())
+        };
+        let before = changed(&directory);
+
+        private_directory(&directory).unwrap();
+        assert_eq!(changed(&directory), before);
+
+        for mode in [0o755, 0o1700] {
+            fs::set_permissions(&directory, Permissions::from_mode(mode)).unwrap();
+            private_directory(&directory).unwrap();
+            assert_eq!(fs::metadata(&directory).unwrap().mode() & 0o7777, 0o700);
+        }
     }
 
     /// parity: SAFE-009

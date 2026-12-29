@@ -76,19 +76,32 @@ enum FolderUpdate {
 pub(super) fn run_update(shared: &Shared, job: &UpdateJob) {
     let root = &job.root.uri;
     let storage = RootStorage::current(root);
-    match update_folders(shared, job, storage) {
+    let mut pending = vec![job.folder.clone()];
+    match update_folders(shared, job, storage, &mut pending) {
         Ok(UpdateEnd::Finished) => shared.report_monitoring(root, storage),
         Ok(UpdateEnd::Abandoned) => {}
         Err(error) if error.is_cancelled() => {}
         // Safety rule "a failed check keeps the last good data" (SRCH-030):
         // only the status changes; nothing cached is removed.
-        Err(error) => shared.report_failed_check(root, &error.to_string()),
+        Err(error) => {
+            // The files did change, and no event will say so again.
+            if error.is_temporary_write_failure() {
+                shared.state().retry_folders(root, &pending);
+            }
+            shared.report_failed_check(root, &error.to_string());
+        }
     }
     shared.finish_update_job(&job.key());
 }
 
-/// Updates the changed folder and reads every folder that appeared below it.
-fn update_folders(shared: &Shared, job: &UpdateJob, storage: RootStorage) -> Result<UpdateEnd, SearchError> {
+/// Re-reads the `pending` folder and every folder that appeared below it.
+/// After an error, `pending` holds the folders that were not stored.
+fn update_folders(
+    shared: &Shared,
+    job: &UpdateJob,
+    storage: RootStorage,
+    pending: &mut Vec<String>,
+) -> Result<UpdateEnd, SearchError> {
     let root = &job.root.uri;
     // Before anything can stop the update: each folder counts as unread
     // until it is stored, so that a later update reads it whole.
@@ -102,7 +115,6 @@ fn update_folders(shared: &Shared, job: &UpdateJob, storage: RootStorage) -> Res
     } else {
         named_files(shared, job)
     };
-    let mut pending = vec![job.folder.clone()];
     let mut seen = HashSet::new();
     while let Some(folder) = pending.pop() {
         if is_abandoned(shared, root) {
@@ -133,7 +145,9 @@ fn update_folders(shared: &Shared, job: &UpdateJob, storage: RootStorage) -> Res
         if seen.len() > shared.limits.folders_per_update {
             return Err(SearchError::TooManyNewFolders);
         }
-        match update_folder(shared, job, &folder, files.as_ref(), &scope, storage)? {
+        match update_folder(shared, job, &folder, files.as_ref(), &scope, storage)
+            .inspect_err(|_| pending.push(folder.clone()))?
+        {
             FolderUpdate::Stored { new_folders } => {
                 for new_folder in &new_folders {
                     shared.begin_folder(job.key_of(new_folder));
