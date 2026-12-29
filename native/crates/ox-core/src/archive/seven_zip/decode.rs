@@ -330,17 +330,29 @@ struct Decoding {
 impl Decoding {
     fn run(self, opener: &dyn ArchiveOpener, uri: &str, parsed: &Parsed) {
         let mut opened = None;
+        // A `Password` holds the keys made from it, each of which takes half
+        // a million rounds, so one is kept for every encrypted block. It is
+        // wiped when this thread ends, as it does with the reader.
+        let (plain, mut kept) = (Password::empty(), Password::empty());
         // Waits for the next request; ends when the reader is gone.
         while let Ok(request) = self.requests.recv() {
             if request.number != self.current.load(Ordering::SeqCst) {
                 continue;
             }
+            let password = if let Some(asked) = request.password.as_deref().map(Password::new) {
+                if asked != kept {
+                    kept = asked;
+                }
+                &kept
+            } else {
+                &plain
+            };
             let result = catch_unwind(AssertUnwindSafe(|| {
                 if opened.is_none() {
                     opened = Some(self.open(opener, uri, parsed)?);
                 }
                 let (source, archive) = opened.as_mut().ok_or(ArchiveError::DamagedSevenZip)?;
-                self.decode(source, archive, &request)
+                self.decode(source, archive, &request, password)
             }));
             let failure = match result {
                 Ok(Ok(())) => continue,
@@ -387,22 +399,17 @@ impl Decoding {
         Ok((source, archive))
     }
 
-    /// Decodes the block of `archive` that `request` asks for, sending
-    /// each file, and with it each empty one that lies between them.
+    /// Decodes the block of `archive` that `request` asks for, decrypting
+    /// it with `password`, and sends each file, and with it each empty one
+    /// that lies between them.
     fn decode(
         &self,
         source: &mut Box<dyn ArchiveStream>,
         archive: &Archive,
         request: &Request,
+        password: &Password,
     ) -> Result<(), ArchiveError> {
-        let (block, request, password) = (
-            request.block,
-            request.number,
-            request
-                .password
-                .as_deref()
-                .map_or_else(Password::empty, Password::new),
-        );
+        let (block, request) = (request.block, request.number);
         let first = *archive
             .stream_map
             .block_first_file_index
@@ -410,7 +417,7 @@ impl Decoding {
             .ok_or(ArchiveError::DamagedSevenZip)?;
         let mut next = first;
         let mut ended: Option<Decoded> = None;
-        let decoder = BlockDecoder::new(1, block, archive, &password, source);
+        let decoder = BlockDecoder::new(1, block, archive, password, source);
         let outcome = decoder.for_each_entries(&mut |_entry, reader| {
             let file = next;
             next += 1;

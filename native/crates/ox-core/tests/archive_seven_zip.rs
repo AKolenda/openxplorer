@@ -19,8 +19,8 @@ use ox_core::archive::{
 use ox_core::transfer::Cancellation;
 
 use archive_support::{
-    coded_seven_zip, encoded_header_seven_zip, gio_factory, lzma_seven_zip_bytes, memory_opener,
-    one_file_seven_zip, raw_seven_zip, seven_zip_bytes, seven_zip_claiming_files,
+    coded_seven_zip, encoded_header_seven_zip, encrypted_seven_zip_bytes, gio_factory, lzma_seven_zip_bytes,
+    memory_opener, one_file_seven_zip, raw_seven_zip, seven_zip_bytes, seven_zip_claiming_files,
     seven_zip_with_empty_file_between, seven_zip_without_sub_streams, ExtractionFixture, LocalFileOutput,
     SevenEntry, TestCoder, AES, BCJ2, BZIP2, COPY, DEFLATE, LZMA2, PPMD, SEVEN_ZIP_MODIFIED,
 };
@@ -288,6 +288,64 @@ fn an_encrypted_7z_lists_and_asks_for_its_password() {
     let error = fixture.extract("Unpacked").expect_err("not extracted");
     assert!(matches!(error, ArchiveError::PasswordRequired), "{error:?}");
     fixture.assert_no_output();
+}
+
+/// A 7z packed file by file has a block, and an encryption, for each file.
+/// The key made for one is used for the others only where the salt and the
+/// password are the same: files under other salts, and plain ones between
+/// them, come out whole, in any order, and a wrong password writes nothing.
+///
+/// parity: ARC-006, ARC-016
+#[test]
+fn every_file_of_a_7z_encrypted_file_by_file_decrypts_with_its_own_key() {
+    let salts = [
+        Some(1),
+        Some(1),
+        None,
+        Some(2),
+        Some(1),
+        None,
+        Some(2),
+        Some(3),
+        Some(1),
+    ];
+    let files: Vec<(SevenEntry, Option<u8>)> = (0..36)
+        .map(|index| {
+            let data = format!("page {index} of the harbour log\n").repeat(index + 1);
+            let file = SevenEntry::file(&format!("Log/page{index:02}.txt"), data.as_bytes());
+            (file, salts[index % salts.len()])
+        })
+        .collect();
+    let bytes = encrypted_seven_zip_bytes(&files, "tidewater");
+    let is_right = |file: &SevenEntry, path: &std::path::Path| fs::read(path).ok() == file.data;
+
+    let fixture = fixture_with(&bytes);
+    let mut wrong = fixture
+        .extractor()
+        .with_password(ArchivePassword::from("lighthouse"));
+    let error = fixture
+        .extract_with(&mut wrong, "Unpacked")
+        .expect_err("a wrong password");
+    assert!(matches!(error, ArchiveError::WrongPassword), "{error:?}");
+    fixture.assert_no_output();
+
+    let mut right = fixture
+        .extractor()
+        .with_password(ArchivePassword::from("tidewater"));
+    fixture.extract_with(&mut right, "Unpacked").expect("extracted");
+    for (file, _) in &files {
+        let path = fixture.destination.join("Unpacked").join(&file.name);
+        assert!(is_right(file, &path), "{}", file.name);
+    }
+
+    let root = tempfile::tempdir().expect("a folder");
+    let browser = browser_of(bytes, root.path()).with_password(ArchivePassword::from("tidewater"));
+    for (file, _) in files.iter().rev() {
+        let copy = browser
+            .preview_member("file:///fixture/Bundle.7z", &file.name, &Cancellation::new())
+            .expect("opened");
+        assert!(is_right(file, &copy.path), "{}", file.name);
+    }
 }
 
 /// A 7z whose header asks for more key rounds than 7-Zip accepts is

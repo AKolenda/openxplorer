@@ -6,8 +6,10 @@
 
 use std::io::Cursor;
 
-use sevenz_rust2::encoder_options::Lzma2Options;
-use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod, NtTime, SourceReader};
+use sevenz_rust2::encoder_options::{AesEncoderOptions, Lzma2Options};
+use sevenz_rust2::{
+    ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod, NtTime, Password, SourceReader,
+};
 
 /// The attribute 7-Zip and p7zip set when the high 16 bits hold the
 /// item's Unix mode.
@@ -118,6 +120,32 @@ fn seven_zip_coded_with(entries: &[SevenEntry], solid: bool, method: EncoderConf
                 .push_archive_entry(entry.archive_entry(), data)
                 .expect("an entry");
         }
+    }
+    writer.finish().expect("finished").into_inner()
+}
+
+/// A 7z of `files`, each in a block of its own: encrypted with `password`
+/// and a key salted with the byte given for it, or plain for `None`.
+///
+/// # Panics
+///
+/// When the writer fails.
+pub fn encrypted_seven_zip_bytes(files: &[(SevenEntry, Option<u8>)], password: &str) -> Vec<u8> {
+    let mut writer = ArchiveWriter::new(Cursor::new(Vec::new())).expect("a 7z writer");
+    writer.set_encrypt_header(false);
+    for (file, salt) in files {
+        let mut methods: Vec<EncoderConfiguration> = vec![Lzma2Options::from_level(1).into()];
+        if let Some(salt) = salt {
+            let mut encryption = AesEncoderOptions::new(Password::new(password));
+            encryption.salt = [*salt; 16];
+            // Few rounds, so that the test takes no time.
+            encryption.num_cycles_power = 6;
+            methods.insert(0, encryption.into());
+        }
+        writer.set_content_methods(methods);
+        writer
+            .push_archive_entry(file.archive_entry(), file.data.as_deref())
+            .expect("a file");
     }
     writer.finish().expect("finished").into_inner()
 }

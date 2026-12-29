@@ -35,10 +35,10 @@ use ox_core::transfer::{Cancellation, Node, NodeFactory, Progress, TransferError
 pub use iso::{iso_image, IsoEntry, IsoNaming, ISO_RECORDED};
 pub use rar::{rar_bytes, RarEntry};
 pub use seven_zip::{
-    coded_seven_zip, encoded_header_seven_zip, lzma_seven_zip_bytes, number, one_file_seven_zip,
-    raw_seven_zip, seven_zip_bytes, seven_zip_claiming_files, seven_zip_with_empty_file_between,
-    seven_zip_without_sub_streams, SevenEntry, TestCoder, AES, BCJ2, BZIP2, COPY, DEFLATE, LZMA2, PPMD,
-    SEVEN_ZIP_MODIFIED,
+    coded_seven_zip, encoded_header_seven_zip, encrypted_seven_zip_bytes, lzma_seven_zip_bytes, number,
+    one_file_seven_zip, raw_seven_zip, seven_zip_bytes, seven_zip_claiming_files,
+    seven_zip_with_empty_file_between, seven_zip_without_sub_streams, SevenEntry, TestCoder, AES, BCJ2,
+    BZIP2, COPY, DEFLATE, LZMA2, PPMD, SEVEN_ZIP_MODIFIED,
 };
 pub use zip_writer::{
     file_type, first_member_data_offset, write_archive_declaring_directory, zip_bytes, zip_bytes_with,
