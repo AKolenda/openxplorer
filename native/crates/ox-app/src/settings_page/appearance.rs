@@ -428,6 +428,7 @@ fn theme_cards() -> RadioCards {
         .homogeneous(true)
         .css_classes(["theme-cards"])
         .build();
+    crate::flow_box_keys::ignore_keys_before_layout(&cards);
     let mut first_radio: Option<gtk::CheckButton> = None;
     let mut radios = Vec::new();
     for card in THEME_CARDS {

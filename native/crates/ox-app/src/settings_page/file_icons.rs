@@ -409,6 +409,20 @@ fn art_name(art: Art) -> String {
         .unwrap_or_default()
 }
 
+/// The grid of the app's pictures in a [`chooser`]'s popover.
+fn picture_grid() -> gtk::FlowBox {
+    let grid = gtk::FlowBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .min_children_per_line(5)
+        .max_children_per_line(5)
+        .homogeneous(true)
+        .row_spacing(4)
+        .column_spacing(4)
+        .build();
+    crate::flow_box_keys::ignore_keys_before_layout(&grid);
+    grid
+}
+
 /// A button called `label` whose popover offers the app's pictures and
 /// Browse for a picture...; a choice is saved for the kind `kind` names
 /// then, if any.
@@ -433,14 +447,7 @@ fn chooser(page: &SettingsPage, label: &str, kind: KindOf) -> gtk::MenuButton {
         .css_classes(["file-icon-chooser"])
         .build();
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    let grid = gtk::FlowBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .min_children_per_line(5)
-        .max_children_per_line(5)
-        .homogeneous(true)
-        .row_spacing(4)
-        .column_spacing(4)
-        .build();
+    let grid = picture_grid();
     let mut choices = Vec::new();
     for choice in ART_CHOICES {
         let name = ox_core::i18n::gettext(choice.name);
