@@ -140,6 +140,9 @@ fn build(
 /// without the plugin), a silent output that keeps time, so the recording
 /// still plays, as Windows plays one with no speakers.
 fn audio_sink() -> Option<gst::Element> {
+    // Test players use the clocked silent sink. Real audio backends such as
+    // OpenAL can wake their own mixer threads even while playback is paused.
+    #[cfg(not(test))]
     for name in ["autoaudiosink", "pipewiresink", "pulsesink", "alsasink"] {
         let Ok(sink) = gst::ElementFactory::make(name).build() else {
             continue;
