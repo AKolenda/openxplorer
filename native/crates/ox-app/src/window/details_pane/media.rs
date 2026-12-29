@@ -10,7 +10,8 @@
 //! for [`MEDIA_SETTLE`], so arrowing through a folder of photos decodes
 //! only the one it stops on; a new selection stops the wait and cancels
 //! the decoding for the one before, and a preview that still arrives
-//! after the selection changed is dropped. Pictures are decoded through
+//! after the selection changed is dropped. The last photos shown are kept
+//! ([`super::kept_pictures`]). Pictures are decoded through
 //! [`picture_guard`]: one over its pixel limit, damaged, slow or
 //! animated keeps the type icon (an animation shows its first frame), as
 //! Explorer's Preview pane does, and a picture too large to preview
@@ -24,7 +25,8 @@ use gtk::{gdk, gio, glib};
 use ox_core::entry::{thumbnail_path, THUMBNAIL_ATTRIBUTES};
 
 use super::content::MediaPreview;
-use super::DetailsPane;
+use super::kept_pictures::{self, DetailsStart, Kept};
+use super::{DetailsPane, PaneMode};
 use crate::folder_view::cells::CUSTOM_ICON;
 use crate::icons::Art;
 use crate::picture_guard::{self, Limits, Refusal};
@@ -41,21 +43,31 @@ enum PictureRequest {
 }
 
 impl PictureRequest {
-    fn decode(
+    /// Reads the picture, an image's from `kept` while it is unchanged,
+    /// telling the reader of its details through `start`.
+    fn read(
         &self,
-        width: i32,
-        height: i32,
+        (width, height): (i32, i32),
+        kept: &Kept,
+        start: Option<DetailsStart>,
         cancel: &gio::Cancellable,
-    ) -> Result<picture_guard::Decoded, Refusal> {
+    ) -> Result<kept_pictures::ReadPicture, Refusal> {
         let (path, limits) = match self {
-            Self::Image(file) => return super::contents::decode_picture(file, width, height, cancel),
+            Self::Image(file) => return kept_pictures::read(file, (width, height), kept, start, cancel),
             Self::Folder(path) => (path.clone(), Limits::DISPLAY),
             Self::Thumbnail { uri, fallback } => match cached_thumbnail(uri, cancel) {
                 Some(path) => (path, Limits::THUMBNAIL_FILE),
                 None => (fallback.clone().ok_or(Refusal::Unreadable)?, Limits::DISPLAY),
             },
         };
-        picture_guard::decode_to_fit(&gio::File::for_path(path), width, height, limits, Some(cancel))
+        let file = gio::File::for_path(path);
+        let decoded = picture_guard::decode_to_fit(&file, width, height, limits, Some(cancel))?;
+        Ok(kept_pictures::ReadPicture {
+            texture: gdk::Texture::for_pixbuf(&decoded.pixbuf),
+            size: (decoded.width, decoded.height),
+            version: None,
+            details: None,
+        })
     }
 }
 
@@ -95,8 +107,19 @@ impl DetailsPane {
         self.stop_media_reading();
         self.stop_player();
         self.set_preview_widget(None);
+        imp.details_wait.replace(None);
         let Some(media) = media.cloned() else {
             return;
+        };
+        // The reader of a photo's details, which starts later, waits for
+        // what this read finds.
+        let start = match &media {
+            MediaPreview::Image { file, .. } => {
+                let (start, wait) = DetailsStart::new();
+                imp.details_wait.replace(Some((file.uri.clone(), wait)));
+                Some(start)
+            }
+            _ => None,
         };
         // Read only once the selection rests, as the Preview pane's pages
         // are: arrowing through a folder of large photos decodes only the
@@ -110,14 +133,21 @@ impl DetailsPane {
             };
             pane.imp().media_timer.replace(None);
             if pane.imp().media_generation.get() == generation {
-                pane.read_media(generation, &media, &cancellation);
+                pane.read_media(generation, &media, start, &cancellation);
             }
         });
         imp.media_timer.replace(Some(timer));
     }
 
-    /// Reads `media`, the content preview of `generation`'s selection.
-    fn read_media(&self, generation: u64, media: &MediaPreview, cancellation: &gio::Cancellable) {
+    /// Reads `media`, the content preview of `generation`'s selection, and
+    /// tells the reader of an image's details through `start`.
+    fn read_media(
+        &self,
+        generation: u64,
+        media: &MediaPreview,
+        start: Option<DetailsStart>,
+        cancellation: &gio::Cancellable,
+    ) {
         #[cfg(test)]
         self.imp().media_reads.set(self.imp().media_reads.get() + 1);
         match media {
@@ -130,14 +160,14 @@ impl DetailsPane {
                         fallback: None,
                     }
                 };
-                self.load_picture(generation, request, cancellation.clone());
+                self.load_picture(generation, request, start, cancellation.clone());
             }
             MediaPreview::Document { uri, chosen } => {
                 let request = PictureRequest::Thumbnail {
                     uri: uri.clone(),
                     fallback: chosen.as_deref().and_then(local_picture_path),
                 };
-                self.load_picture(generation, request, cancellation.clone());
+                self.load_picture(generation, request, None, cancellation.clone());
             }
             MediaPreview::Folder { uri, chosen } => {
                 self.load_folder_picture(generation, uri.clone(), chosen.clone(), cancellation.clone());
@@ -191,6 +221,12 @@ impl DetailsPane {
         Some(shown.downcast::<gtk::Picture>().ok()?.width())
     }
 
+    /// How many photos the pane keeps, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn kept_pictures(&self) -> usize {
+        self.imp().kept_pictures.borrow().count()
+    }
+
     /// How many content previews the pane has read, for tests.
     #[cfg(test)]
     pub(in crate::window) fn media_reads(&self) -> u32 {
@@ -235,7 +271,7 @@ impl DetailsPane {
                 .and_then(|picture| local_picture_path(&picture))
                 .or_else(|| chosen.as_deref().and_then(local_picture_path));
             if let Some(path) = path.filter(|_| pane.imp().media_generation.get() == generation) {
-                pane.load_picture(generation, PictureRequest::Folder(path), cancellation);
+                pane.load_picture(generation, PictureRequest::Folder(path), None, cancellation);
             }
         });
     }
@@ -267,9 +303,18 @@ impl DetailsPane {
     /// Decodes `request`'s picture scaled to the preview area, and shows
     /// it if the selection is still `generation`'s; an image's own size,
     /// from its header, joins the rows when the request names it.
-    fn load_picture(&self, generation: u64, request: PictureRequest, cancellation: gio::Cancellable) {
+    fn load_picture(
+        &self,
+        generation: u64,
+        request: PictureRequest,
+        start: Option<DetailsStart>,
+        cancellation: gio::Cancellable,
+    ) {
         let pane = self.downgrade();
-        let is_image = matches!(request, PictureRequest::Image(_));
+        let image = match &request {
+            PictureRequest::Image(file) => Some(file.uri.clone()),
+            _ => None,
+        };
         let scale = self.scale_factor().max(1);
         // As tall as the preview's room now, so a picture is never drawn
         // larger than it was decoded.
@@ -277,14 +322,14 @@ impl DetailsPane {
         // And as wide as the pane now, so a wider pane is not drawn from
         // a smaller picture.
         let shown_width = self.picture_width();
+        let preview = (shown_width * scale, room * scale);
+        let kept = image.as_deref().map_or_else(Kept::default, |uri| {
+            self.imp().kept_pictures.borrow_mut().of(uri, preview)
+        });
         glib::spawn_future_local(async move {
-            let decoded = gio::spawn_blocking(move || {
-                let preview = (shown_width * scale, room * scale);
-                match request.decode(preview.0, preview.1, &cancellation) {
-                    Ok(picture) => Some((
-                        Some(gdk::Texture::for_pixbuf(&picture.pixbuf)),
-                        (picture.width, picture.height),
-                    )),
+            let read = gio::spawn_blocking(move || {
+                match request.read(preview, &kept, start, &cancellation) {
+                    Ok(picture) => Some(Ok(picture)),
                     // Too large to decode: the thumbnail a desktop
                     // thumbnailer made of it for the views, when there is
                     // one, else the type icon; the header's size is still
@@ -304,22 +349,32 @@ impl DetailsPane {
                             )
                             .ok()
                         });
-                        Some((
-                            thumbnail.map(|thumbnail| gdk::Texture::for_pixbuf(&thumbnail.pixbuf)),
-                            (width, height),
-                        ))
+                        let texture = thumbnail.map(|thumbnail| gdk::Texture::for_pixbuf(&thumbnail.pixbuf));
+                        Some(Err((texture, (width, height))))
                     }
                     Err(_) => None,
                 }
             })
             .await;
-            let (Some(pane), Ok(Some((texture, size)))) = (pane.upgrade(), decoded) else {
+            let (Some(pane), Ok(Some(read))) = (pane.upgrade(), read) else {
                 return;
             };
             if pane.imp().media_generation.get() != generation {
                 return;
             }
-            if is_image {
+            if let (Some(uri), Ok(picture), true) = (&image, &read, pane.keeps_pictures()) {
+                pane.imp().kept_pictures.borrow_mut().keep(uri, preview, picture);
+            }
+            let (texture, size) = match read {
+                Ok(picture) => {
+                    if let (Some(uri), Some(details)) = (&image, &picture.details) {
+                        pane.show_kept_details(uri, details);
+                    }
+                    (Some(picture.texture), picture.size)
+                }
+                Err(too_large) => too_large,
+            };
+            if image.is_some() {
                 pane.add_media_property(
                     "Dimensions",
                     ox_core::i18n::format_message(
@@ -432,7 +487,12 @@ impl DetailsPane {
         self.stop_media_reading();
         let cancellation = gio::Cancellable::new();
         imp.media_cancellation.replace(Some(cancellation.clone()));
-        self.read_media(imp.media_generation.get(), &media, &cancellation);
+        self.read_media(imp.media_generation.get(), &media, None, &cancellation);
+    }
+
+    /// Whether what is read now is kept: while the Details pane is open.
+    pub(super) fn keeps_pictures(&self) -> bool {
+        self.is_visible() && self.mode() == PaneMode::Details
     }
 
     /// Finds the path of the recording at `uri` off the main thread, as

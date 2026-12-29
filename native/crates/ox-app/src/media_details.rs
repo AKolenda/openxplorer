@@ -15,6 +15,8 @@
 mod picture;
 mod streams;
 
+pub(crate) use picture::HeadReader;
+
 /// Reads `bytes` as a video or audio file, as the reader process does with
 /// `GStreamer`, and the Preview pane's rows of what it found, for the fuzz
 /// targets. The bytes are written to a file in `folder` first.
@@ -54,6 +56,7 @@ pub(crate) fn fuzz_details(head: &[u8]) {
 }
 
 use std::ffi::OsStr;
+use std::io::Read;
 use std::time::Duration;
 
 use gtk::gio;
@@ -63,6 +66,9 @@ use serde::{Deserialize, Serialize};
 
 /// The first argument that starts the app as the Details reader.
 pub(crate) const READER_FLAG: &str = "--ox-read-media-details";
+/// The argument in place of a picture's address when the app hands the
+/// reader the picture's first bytes itself, on standard input.
+const FROM_STDIN: &str = "-";
 /// How long the app waits for the reader.
 pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// The processor time the reader may use, in seconds.
@@ -262,7 +268,7 @@ pub(crate) fn read_details(uri: &str, kind: MediaKind, size: Option<u64>) -> Med
     let mut details = MediaDetails::default();
     match kind {
         MediaKind::Picture => {
-            if let Some(head) = read_head(uri, picture::HEAD_LIMIT) {
+            if let Some(head) = read_head(uri) {
                 picture::read_picture(&head, &mut details);
             }
         }
@@ -271,18 +277,27 @@ pub(crate) fn read_details(uri: &str, kind: MediaKind, size: Option<u64>) -> Med
     details
 }
 
-/// At most `limit` bytes from the start of the file at `uri`.
-fn read_head(uri: &str, limit: usize) -> Option<Vec<u8>> {
+/// The bytes at the start of the picture at `uri` that its details are
+/// read from.
+fn read_head(uri: &str) -> Option<Vec<u8>> {
     let stream = gio::File::for_uri(uri).read(gio::Cancellable::NONE).ok()?;
-    let mut head = vec![0; limit];
-    let (read, _) = stream.read_all(&mut head, gio::Cancellable::NONE).ok()?;
-    head.truncate(read);
-    Some(head)
+    HeadReader::read(|buffer| {
+        let (read, _) = stream.read_all(buffer, gio::Cancellable::NONE).ok()?;
+        Some(read)
+    })
+}
+
+/// The details in `head`, a picture's first bytes.
+fn details_in(head: &[u8]) -> MediaDetails {
+    let mut details = MediaDetails::default();
+    picture::read_picture(head, &mut details);
+    details
 }
 
 /// Runs the app as the Details reader when `arguments` ask for it:
-/// `<app> --ox-read-media-details <kind> <uri> [size]`. Returns the exit
-/// status then, `None` for every other command line.
+/// `<app> --ox-read-media-details <kind> <uri> [size]`, or a picture's first
+/// bytes on standard input for [`FROM_STDIN`]. Returns the exit status
+/// then, `None` for every other command line.
 pub(crate) fn run_as_reader(arguments: &[String]) -> Option<glib::ExitCode> {
     if arguments.get(1).map(String::as_str) != Some(READER_FLAG) {
         return None;
@@ -308,7 +323,15 @@ pub(crate) fn run_as_reader(arguments: &[String]) -> Option<glib::ExitCode> {
         };
         let _ = rustix::process::setrlimit(resource, limit);
     }
-    let details = read_details(uri, kind, size);
+    let details = if uri == FROM_STDIN {
+        let mut head = Vec::new();
+        if std::io::stdin().lock().read_to_end(&mut head).is_err() {
+            return Some(glib::ExitCode::FAILURE);
+        }
+        details_in(&head)
+    } else {
+        read_details(uri, kind, size)
+    };
     match serde_json::to_string(&details) {
         Ok(json) => {
             println!("{json}");
@@ -347,16 +370,31 @@ pub(crate) async fn read_in_reader(
             .await
             .ok();
     }
-    let program = reader_program()?;
     let size = size.map(|size| size.to_string()).unwrap_or_default();
-    let arguments = [
-        program.as_os_str(),
-        OsStr::new(READER_FLAG),
-        OsStr::new(kind.argument()),
-        OsStr::new(uri),
-        OsStr::new(&size),
-    ];
-    let output = run_with_timeout(&arguments, READ_TIMEOUT, process).await?;
+    run_reader([kind.argument(), uri, &size], None, process).await
+}
+
+/// Reads the details of the picture that starts with `head` in a reader
+/// process, as [`read_in_reader`] reads a file's.
+pub(crate) async fn read_head_in_reader(head: Vec<u8>, process: &ReaderProcess) -> Option<MediaDetails> {
+    if cfg!(test) {
+        return gio::spawn_blocking(move || details_in(&head)).await.ok();
+    }
+    let arguments = [MediaKind::Picture.argument(), FROM_STDIN, ""];
+    run_reader(arguments, Some(glib::Bytes::from_owned(head)), process).await
+}
+
+/// What the reader started with `arguments`, and `input` on its standard
+/// input, found.
+async fn run_reader(
+    arguments: [&str; 3],
+    input: Option<glib::Bytes>,
+    process: &ReaderProcess,
+) -> Option<MediaDetails> {
+    let program = reader_program()?;
+    let [kind, uri, size] = arguments.map(OsStr::new);
+    let arguments = [program.as_os_str(), OsStr::new(READER_FLAG), kind, uri, size];
+    let output = run_with_timeout(&arguments, input, READ_TIMEOUT, process).await?;
     serde_json::from_slice(&output).ok()
 }
 
@@ -373,23 +411,27 @@ pub(crate) fn reader_program() -> Option<std::path::PathBuf> {
     std::env::current_exe().ok()
 }
 
-/// Runs `arguments` without the display, and returns what it wrote if it
-/// finished well within `timeout`; it is stopped otherwise.
-pub(crate) async fn run_with_timeout(
+/// Runs `arguments` without the display, with `input` on its standard
+/// input, and returns what it wrote if it finished well within `timeout`;
+/// it is stopped otherwise.
+async fn run_with_timeout(
     arguments: &[&OsStr],
+    input: Option<glib::Bytes>,
     timeout: Duration,
     process: &ReaderProcess,
 ) -> Option<Vec<u8>> {
-    let launcher = gio::SubprocessLauncher::new(
-        gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE,
-    );
+    let mut flags = gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
+    if input.is_some() {
+        flags |= gio::SubprocessFlags::STDIN_PIPE;
+    }
+    let launcher = gio::SubprocessLauncher::new(flags);
     // The reader shows nothing, so it never connects to the display.
     launcher.unsetenv("DISPLAY");
     launcher.unsetenv("WAYLAND_DISPLAY");
     let child = launcher.spawn(arguments).ok()?;
     process.stop();
     process.0.replace(Some(child.clone()));
-    let finished = glib::future_with_timeout(timeout, child.communicate_future(None)).await;
+    let finished = glib::future_with_timeout(timeout, child.communicate_future(input.as_ref())).await;
     let output = match finished {
         Ok(Ok((Some(output), _))) if child.is_successful() => Some(output.to_vec()),
         _ => None,

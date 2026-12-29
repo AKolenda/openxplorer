@@ -292,6 +292,56 @@ fn a_png_gives_its_header_and_text() {
     assert!(details.rating_readable, "an unrated PNG shows empty stars");
 }
 
+/// A JPEG is read no further than its pixels, however large it is, and a
+/// picture of another format to its end, in a few steps; either way its
+/// details are those of the whole file.
+///
+/// parity: PROP-034
+#[test]
+fn a_photo_is_read_only_as_far_as_its_details_need() {
+    let mut photo = jpeg_with_exif(64, 48, &camera_exif());
+    photo.resize(3 * 1024 * 1024, 0x55);
+    let mut long_header = photo[..2].to_vec();
+    for _ in 0..3 {
+        long_header.extend_from_slice(&[0xff, 0xe2, 0xff, 0xf0]);
+        long_header.resize(long_header.len() + 0xffee, 0);
+    }
+    long_header.extend_from_slice(&photo[2..]);
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.resize(300 * 1024, 7);
+    let huge = vec![7; 6 * 1024 * 1024];
+    for (picture, most, reads) in [
+        (&photo, 64 * 1024, 1),
+        (&long_header, 256 * 1024, 3),
+        (&png, 300 * 1024, 4),
+        (&huge, 4 * 1024 * 1024, 7),
+    ] {
+        let mut rest = &picture[..];
+        let mut count = 0;
+        let head = HeadReader::read(|buffer| {
+            count += 1;
+            std::io::Read::read(&mut rest, buffer).ok()
+        })
+        .expect("a head");
+        assert_eq!((head.len(), count), (most, reads));
+        assert!(picture.starts_with(&head));
+        assert_eq!(
+            details_in(&head),
+            details_in(&picture[..picture.len().min(4 * 1024 * 1024)])
+        );
+    }
+    assert_eq!(
+        details_in(&photo[..64 * 1024]).camera_model.as_deref(),
+        Some("FO-100")
+    );
+
+    // Handed over as it comes, a file ends the wait at its last byte.
+    let mut head = HeadReader::default();
+    assert!(!head.take(&png[..1000], Some(2000)));
+    assert!(head.take(&png[1000..2000], Some(2000)));
+    assert_eq!(head.bytes(), &png[..2000]);
+}
+
 /// Damaged and hostile pictures (cut short, lengths past their end, a
 /// marker loop, random bytes) give what they can and never panic.
 ///
@@ -491,6 +541,7 @@ fn a_slow_reader_is_stopped_after_its_time() {
     let arguments = [OsStr::new("sleep"), OsStr::new("30")];
     let output = glib::MainContext::default().block_on(run_with_timeout(
         &arguments,
+        None,
         Duration::from_millis(300),
         &process,
     ));
@@ -504,6 +555,7 @@ fn a_slow_reader_is_stopped_after_its_time() {
     let arguments = [OsStr::new("echo"), OsStr::new("{}")];
     let output = glib::MainContext::default().block_on(run_with_timeout(
         &arguments,
+        None,
         Duration::from_secs(10),
         &process,
     ));
@@ -522,6 +574,7 @@ fn stopping_ends_a_running_reader() {
     let arguments = [OsStr::new("sleep"), OsStr::new("30")];
     let output = glib::MainContext::default().block_on(run_with_timeout(
         &arguments,
+        None,
         Duration::from_secs(20),
         &process,
     ));
