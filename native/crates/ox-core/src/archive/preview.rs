@@ -28,7 +28,7 @@ use gio::prelude::*;
 
 use super::browse::ArchiveBrowser;
 use super::member_names::{is_previewable, is_safe_member};
-use super::source::{open_archive, MemberData};
+use super::source::{open_archive_checked, MemberData};
 use super::worker::on_worker;
 use super::zip::{CompressionMethod, MemberFileType, ZipMember};
 use super::ArchiveError;
@@ -99,7 +99,7 @@ impl ArchiveBrowser {
         if !is_previewable(file_name) {
             return Err(ArchiveError::UnsafePreviewType);
         }
-        let mut archive = open_archive(&self.opener, uri, cancel)?;
+        let mut archive = open_archive_checked(&self.opener, uri, cancel)?;
         let index = unique_member(archive.members(), member)?;
         check_previewable(&archive.members()[index])?;
         // A missing or wrong password stops here, before any folder exists.
@@ -139,7 +139,7 @@ impl ArchiveBrowser {
         if !is_safe_member(member) || member.ends_with('/') {
             return Err(ArchiveError::NotARegularMember);
         }
-        let mut archive = open_archive(&self.opener, uri, cancel)?;
+        let mut archive = open_archive_checked(&self.opener, uri, cancel)?;
         let index = unique_member(archive.members(), member)?;
         check_previewable(&archive.members()[index])?;
         let declared_size = archive.members()[index].size;
