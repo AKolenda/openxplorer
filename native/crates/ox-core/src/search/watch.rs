@@ -15,27 +15,38 @@ use std::mem::MaybeUninit;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use rustix::event::{poll, PollFd, PollFlags, Timespec};
+use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
 use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
 use rustix::io::Errno;
 
+use super::changes::{ChangedItem, FileEvent};
 use super::text::{is_at_or_below, local_path, parent_uri};
 use crate::location::file_uri;
 
 /// Most directories watched at once (`max_watches` in Python).
 pub(crate) const WATCH_LIMIT: usize = 8192;
 
-/// How long the reader waits before looking whether it should stop.
-const STOP_CHECK_INTERVAL: Timespec = Timespec {
-    tv_sec: 0,
-    tv_nsec: 200_000_000,
-};
+/// Longest the reader leaves the queue alone while events keep coming.
+///
+/// The kernel drops an event equal to the last one still waiting, so a
+/// program that writes all the time, as a download or a recording does,
+/// costs one event for each pause instead of one for each write. The queue
+/// holds 16,384 events unless the system says otherwise.
+const LONGEST_PAUSE: Duration = Duration::from_millis(20);
+
+/// The first pause after a quiet time. Each one after it is twice as long,
+/// so a burst that begins finds the reader awake.
+const FIRST_PAUSE: Duration = Duration::from_millis(1);
+
+/// Events taken at once from which the reader does not pause: different
+/// items are changing, which the kernel cannot merge, and a burst that is
+/// under way must not find the reader asleep when it grows.
+const BURST_EVENTS: usize = 16;
 
 /// Bytes read from inotify at once.
 const READ_BUFFER_BYTES: usize = 256 * 1024;
@@ -69,9 +80,11 @@ pub(crate) enum WatchEvent {
     /// Something in `folder`, below `root`, changed at `changed_at`.
     Changed {
         /// The root the watch belongs to.
-        root: String,
-        /// The folder to re-read.
-        folder: String,
+        root: Arc<str>,
+        /// The folder that changed.
+        folder: Arc<str>,
+        /// What changed in it.
+        item: ChangedItem,
         /// When the event arrived.
         changed_at: Instant,
     },
@@ -79,11 +92,21 @@ pub(crate) enum WatchEvent {
     Overflowed,
 }
 
-/// Which root watches a directory, and under which URI.
+/// Which root watches a directory, and under which URI. Every event names
+/// both, so they are shared, not copied: a burst brings a million a second.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct WatchReference {
-    root: String,
-    uri: String,
+    root: Arc<str>,
+    uri: Arc<str>,
+}
+
+/// Whether a directory was watched before it was added.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Watching {
+    /// It was: every change since its watch began has been reported.
+    Already,
+    /// It was not: earlier changes are unknown.
+    New,
 }
 
 /// The watches: the roots referencing each watch descriptor, and the
@@ -101,7 +124,8 @@ pub(crate) struct LocalWatch {
     table: Arc<Mutex<WatchTable>>,
     limit: usize,
     events: Receiver<WatchEvent>,
-    stop: Arc<AtomicBool>,
+    /// Written to once, to end the reader.
+    stop: Arc<OwnedFd>,
     reader: Option<JoinHandle<()>>,
 }
 
@@ -110,12 +134,12 @@ impl LocalWatch {
     ///
     /// # Errors
     ///
-    /// The error of `inotify_init1` or of starting the reader thread, for
+    /// The error of `inotify_init1`, `eventfd` or of starting the reader thread, for
     /// example when inotify is unavailable.
     pub(crate) fn start(limit: usize) -> std::io::Result<Self> {
         let inotify = Arc::new(inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC)?);
         let table = Arc::new(Mutex::new(WatchTable::default()));
-        let stop = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(eventfd(0, EventfdFlags::NONBLOCK | EventfdFlags::CLOEXEC)?);
         let (sender, events) = mpsc::channel();
         let reader = EventReader {
             inotify: Arc::clone(&inotify),
@@ -136,7 +160,8 @@ impl LocalWatch {
         })
     }
 
-    /// Watches the directory `uri` for `root`.
+    /// Watches the directory `uri` for `root`, and says whether it was
+    /// watched for it already.
     ///
     /// Safety rule "never follow a link" (`add` in `local_watch.py`):
     /// `IN_DONT_FOLLOW` and `IN_ONLYDIR` watch only a real directory, so a
@@ -147,16 +172,15 @@ impl LocalWatch {
     /// [`WatchError::LimitReached`] beyond the limit, [`WatchError::NotLocal`]
     /// for a non-local URI, and [`WatchError::Refused`] when the kernel
     /// refuses.
-    pub(crate) fn add(&self, root: &str, uri: &str) -> Result<(), WatchError> {
+    pub(crate) fn add(&self, root: &str, uri: &str) -> Result<Watching, WatchError> {
         let path = local_path(uri).ok_or(WatchError::NotLocal)?;
         let reference = WatchReference {
-            root: root.to_owned(),
-            uri: uri.to_owned(),
+            root: root.into(),
+            uri: uri.into(),
         };
         let mut table = lock(&self.table);
         if let Some(descriptor) = table.by_path.get(&path).copied() {
-            table.reference(descriptor, reference);
-            return Ok(());
+            return Ok(table.reference(descriptor, reference));
         }
         if table.by_descriptor.len() >= self.limit {
             return Err(WatchError::LimitReached);
@@ -177,7 +201,7 @@ impl LocalWatch {
         // inotify returns the same descriptor for a bind mount or other alias
         // of a watched directory.
         table.reference(descriptor, reference);
-        Ok(())
+        Ok(Watching::New)
     }
 
     /// How many directories `root` watches.
@@ -186,7 +210,7 @@ impl LocalWatch {
         table
             .by_descriptor
             .values()
-            .filter(|references| references.iter().any(|reference| reference.root == root))
+            .filter(|references| references.iter().any(|reference| &*reference.root == root))
             .count()
     }
 
@@ -208,48 +232,76 @@ impl LocalWatch {
 
 impl Drop for LocalWatch {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        // A new counter has room for this write, so it does not fail.
+        let _ = rustix::io::write(&*self.stop, &1_u64.to_ne_bytes());
         if let Some(reader) = self.reader.take() {
-            // The reader looks at `stop` at least every 200 ms. A reader
-            // that panicked has nothing left to clean up.
+            // A reader that panicked has nothing left to clean up.
             let _ = reader.join();
         }
     }
 }
 
 impl WatchTable {
-    /// Records that `reference` watches the directory of `descriptor`.
-    fn reference(&mut self, descriptor: i32, reference: WatchReference) {
-        self.by_descriptor
-            .entry(descriptor)
-            .or_default()
-            .insert(reference);
+    /// Records that `reference` watches the directory of `descriptor`, and
+    /// says whether it did before.
+    fn reference(&mut self, descriptor: i32, reference: WatchReference) -> Watching {
+        let references = self.by_descriptor.entry(descriptor).or_default();
+        if references.insert(reference) {
+            Watching::New
+        } else {
+            Watching::Already
+        }
     }
 
     /// Drops the references of `root`, only those at or below `subtree`
     /// when given, and stops the watches nothing references any more.
     fn remove(&mut self, inotify: &OwnedFd, root: &str, subtree: Option<&str>) {
         let mut unreferenced = Vec::new();
+        let mut removed = Vec::new();
         for (descriptor, references) in &mut self.by_descriptor {
             references.retain(|reference| {
                 let is_in_subtree = subtree.is_none_or(|subtree| is_at_or_below(&reference.uri, subtree));
-                reference.root != root || !is_in_subtree
+                let is_kept = &*reference.root != root || !is_in_subtree;
+                if !is_kept {
+                    removed.push((*descriptor, Arc::clone(&reference.uri)));
+                }
+                is_kept
             });
             if references.is_empty() {
                 unreferenced.push(*descriptor);
             }
         }
+        for (descriptor, uri) in removed {
+            self.forget_path(descriptor, &uri);
+        }
         for descriptor in unreferenced {
-            self.forget(descriptor);
+            self.by_descriptor.remove(&descriptor);
             // The directory may be gone already, which ended its watch.
             let _ = inotify::remove_watch(inotify, descriptor);
         }
     }
 
-    /// Forgets a watch the kernel ended or that was removed.
+    /// Forgets that the path of `uri` is watched by `descriptor`, unless a
+    /// root still watches it there. A directory that was moved keeps its
+    /// descriptor under the new path, so the old path must not lead to it.
+    fn forget_path(&mut self, descriptor: i32, uri: &str) {
+        let references = self.by_descriptor.get(&descriptor);
+        if references.is_some_and(|references| references.iter().any(|reference| &*reference.uri == uri)) {
+            return;
+        }
+        let Some(path) = local_path(uri) else {
+            return;
+        };
+        if self.by_path.get(&path) == Some(&descriptor) {
+            self.by_path.remove(&path);
+        }
+    }
+
+    /// Forgets a watch the kernel ended.
     fn forget(&mut self, descriptor: i32) {
-        self.by_descriptor.remove(&descriptor);
-        self.by_path.retain(|_, watched| *watched != descriptor);
+        for reference in self.by_descriptor.remove(&descriptor).unwrap_or_default() {
+            self.forget_path(descriptor, &reference.uri);
+        }
     }
 }
 
@@ -257,7 +309,7 @@ impl WatchTable {
 struct EventReader {
     inotify: Arc<OwnedFd>,
     table: Arc<Mutex<WatchTable>>,
-    stop: Arc<AtomicBool>,
+    stop: Arc<OwnedFd>,
     sender: Sender<WatchEvent>,
 }
 
@@ -265,23 +317,55 @@ impl EventReader {
     /// Reads events until the watch is dropped.
     fn run(self) {
         let mut buffer = vec![MaybeUninit::<u8>::uninit(); READ_BUFFER_BYTES];
-        while !self.stop.load(Ordering::Relaxed) {
-            if !self.wait_for_events() {
-                continue;
+        let mut pause = Duration::ZERO;
+        loop {
+            let waiting_since = Instant::now();
+            if self.is_stopped_before_an_event() {
+                return;
             }
+            let was_quiet = waiting_since.elapsed() >= LONGEST_PAUSE;
+            let mut taken = 0;
             let mut events = inotify::Reader::new(&*self.inotify, &mut buffer);
             // WOULDBLOCK once the queue is empty; any other error is retried
             // on the next wake-up, as Python's loop does.
             while let Ok(event) = events.next() {
                 self.handle(event.wd(), event.events(), event.file_name());
+                taken += 1;
+            }
+            pause = if was_quiet || taken >= BURST_EVENTS {
+                Duration::ZERO
+            } else {
+                (pause * 2).clamp(FIRST_PAUSE, LONGEST_PAUSE)
+            };
+            if self.is_stopped_within(pause) {
+                return;
             }
         }
     }
 
-    /// Waits up to [`STOP_CHECK_INTERVAL`]; true when events are waiting.
-    fn wait_for_events(&self) -> bool {
-        let mut descriptors = [PollFd::new(&*self.inotify, PollFlags::IN)];
-        matches!(poll(&mut descriptors, Some(&STOP_CHECK_INTERVAL)), Ok(ready) if ready > 0)
+    /// Waits until events are waiting, or the watch is dropped: true then.
+    fn is_stopped_before_an_event(&self) -> bool {
+        let mut descriptors = [
+            PollFd::new(&*self.stop, PollFlags::IN),
+            PollFd::new(&*self.inotify, PollFlags::IN),
+        ];
+        // When the wait fails, the read finds no events, and the next waits
+        // come after a pause.
+        let _ = poll(&mut descriptors, None);
+        !descriptors[0].revents().is_empty()
+    }
+
+    /// Waits for `pause`; true once the watch is dropped.
+    fn is_stopped_within(&self, pause: Duration) -> bool {
+        if pause.is_zero() {
+            return false;
+        }
+        let pause = Timespec {
+            tv_sec: 0,
+            tv_nsec: pause.subsec_nanos().into(),
+        };
+        let mut stop = [PollFd::new(&*self.stop, PollFlags::IN)];
+        matches!(poll(&mut stop, Some(&pause)), Ok(ready) if ready > 0)
     }
 
     /// Turns one inotify event into service events (`_loop` in Python).
@@ -291,11 +375,13 @@ impl EventReader {
             return;
         }
         let changed_at = Instant::now();
-        let removed_name = removed_subfolder(flags, name);
         for reference in self.references(descriptor, flags) {
-            if let Some(child) = removed_name.and_then(|name| child_uri(&reference.uri, name)) {
-                // The watches below a deleted or moved-away folder end with it.
-                lock(&self.table).remove(&self.inotify, &reference.root, Some(&child));
+            let item = changed_item(flags, name, &reference.uri);
+            if let ChangedItem::FolderReplaced(child) = &item {
+                if flags.intersects(ReadFlags::DELETE | ReadFlags::MOVED_FROM) {
+                    // The watches below a deleted or moved-away folder end with it.
+                    lock(&self.table).remove(&self.inotify, &reference.root, Some(child));
+                }
             }
             let Some(folder) = changed_folder(flags, reference.uri) else {
                 continue;
@@ -303,6 +389,7 @@ impl EventReader {
             self.send(WatchEvent::Changed {
                 root: reference.root,
                 folder,
+                item,
                 changed_at,
             });
         }
@@ -328,14 +415,30 @@ impl EventReader {
     }
 }
 
-/// The name of the subfolder an event says was deleted or moved away.
-fn removed_subfolder(flags: ReadFlags, name: Option<&CStr>) -> Option<&Path> {
-    let is_removal = flags.intersects(ReadFlags::DELETE | ReadFlags::MOVED_FROM);
-    if !is_removal || !flags.contains(ReadFlags::ISDIR) {
-        return None;
+/// What an event says changed in the watched directory `uri`.
+fn changed_item(flags: ReadFlags, name: Option<&CStr>, uri: &str) -> ChangedItem {
+    // Without a name the directory itself changed, or its own watch ended.
+    let Some(name) = name.map(|name| OsStr::from_bytes(name.to_bytes())) else {
+        return ChangedItem::Unknown;
+    };
+    if !flags.contains(ReadFlags::ISDIR) {
+        let event = if flags.contains(ReadFlags::CREATE) {
+            FileEvent::Created
+        } else if flags.intersects(ReadFlags::MODIFY | ReadFlags::ATTRIB | ReadFlags::CLOSE_WRITE) {
+            FileEvent::Written
+        } else {
+            FileEvent::Replaced
+        };
+        return ChangedItem::File {
+            name: name.to_owned(),
+            event,
+        };
     }
-    let name = name?.to_bytes();
-    Some(Path::new(OsStr::from_bytes(name)))
+    let is_replaced = flags.intersects(ReadFlags::DELETE | ReadFlags::MOVED_FROM | ReadFlags::MOVED_TO);
+    is_replaced
+        .then(|| child_uri(uri, Path::new(name)))
+        .flatten()
+        .map_or(ChangedItem::Unknown, ChangedItem::FolderReplaced)
 }
 
 /// The URI of `name` in the watched directory `uri`, spelled as the
@@ -348,9 +451,9 @@ fn child_uri(uri: &str, name: &Path) -> Option<String> {
 /// The folder to re-read after an event on the watched directory `uri`:
 /// its parent when the directory itself was deleted or moved, none when
 /// only the watch ended.
-fn changed_folder(flags: ReadFlags, uri: String) -> Option<String> {
+fn changed_folder(flags: ReadFlags, uri: Arc<str>) -> Option<Arc<str>> {
     if flags.intersects(ReadFlags::DELETE_SELF | ReadFlags::MOVE_SELF) {
-        return Some(parent_uri(&uri));
+        return Some(parent_uri(&uri).into());
     }
     if flags.contains(ReadFlags::IGNORED) {
         return None;
@@ -369,7 +472,7 @@ fn lock(table: &Mutex<WatchTable>) -> MutexGuard<'_, WatchTable> {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::time::Duration;
+    use std::io::Write;
 
     use super::*;
 
@@ -422,7 +525,79 @@ mod tests {
         fs::write(tree.path().join("new.txt"), "x").unwrap();
 
         let events = wait_for_events(&watch);
-        assert!(matches!(&events[0], WatchEvent::Changed { folder, .. } if *folder == root));
+        assert!(matches!(&events[0], WatchEvent::Changed { folder, .. } if **folder == *root));
+        let named = items(&events)
+            .iter()
+            .all(|item| matches!(item, ChangedItem::File { name, .. } if name == "new.txt"));
+        assert!(named, "the file is named: {events:?}");
+    }
+
+    fn items(events: &[WatchEvent]) -> Vec<ChangedItem> {
+        let item = |event: &WatchEvent| match event {
+            WatchEvent::Changed { item, .. } => Some(item.clone()),
+            WatchEvent::Overflowed => None,
+        };
+        events.iter().filter_map(item).collect()
+    }
+
+    /// A download or a recording writes to its file many times a second.
+    /// The kernel merges the events that wait, so the reader is not woken
+    /// for each write.
+    #[test]
+    fn a_file_written_all_the_time_costs_few_events() {
+        const WRITES: usize = 1000;
+        let tree = tempfile::tempdir().unwrap();
+        let root = file_uri(tree.path());
+        let watch = LocalWatch::start(WATCH_LIMIT).unwrap();
+        watch.add(&root, &root).unwrap();
+
+        let mut file = fs::File::create(tree.path().join("film.part")).unwrap();
+        for _ in 0..WRITES {
+            file.write_all(b"x").unwrap();
+            thread::sleep(Duration::from_micros(50));
+        }
+        drop(file);
+
+        // Everything before the last file was reported once that one is.
+        fs::write(tree.path().join("last.txt"), "x").unwrap();
+        let mut seen = Vec::new();
+        let is_last =
+            |item: &ChangedItem| matches!(item, ChangedItem::File { name, .. } if name == "last.txt");
+        let deadline = Instant::now() + EVENT_TIMEOUT;
+        while !seen.iter().any(is_last) && Instant::now() < deadline {
+            seen.extend(items(&wait_for_events(&watch)));
+        }
+        assert!(seen.iter().any(is_last), "the last file is reported");
+        assert!(seen.len() < WRITES / 5, "{} events", seen.len());
+    }
+
+    /// A folder moved within the tree keeps its watch under the new name;
+    /// a folder made under the old name gets a watch of its own.
+    #[test]
+    fn a_folder_made_in_place_of_a_moved_one_is_watched() {
+        let tree = tempfile::tempdir().unwrap();
+        let (plans, old) = (tree.path().join("Plans"), tree.path().join("Old plans"));
+        fs::create_dir(&plans).unwrap();
+        let root = file_uri(tree.path());
+        let watch = LocalWatch::start(WATCH_LIMIT).unwrap();
+        watch.add(&root, &root).unwrap();
+        assert_eq!(watch.add(&root, &file_uri(&plans)), Ok(Watching::New));
+        assert_eq!(watch.add(&root, &file_uri(&plans)), Ok(Watching::Already));
+
+        // As an update does that sees the new name before the event.
+        fs::rename(&plans, &old).unwrap();
+        watch.add(&root, &file_uri(&old)).unwrap();
+        let moved = ChangedItem::FolderReplaced(file_uri(&plans));
+        let mut seen = Vec::new();
+        let deadline = Instant::now() + EVENT_TIMEOUT;
+        while !seen.contains(&moved) && Instant::now() < deadline {
+            seen.extend(items(&wait_for_events(&watch)));
+        }
+        assert!(seen.contains(&moved), "{seen:?}");
+
+        fs::create_dir(&plans).unwrap();
+        assert_eq!(watch.add(&root, &file_uri(&plans)), Ok(Watching::New));
+        assert_eq!(watch.count(&root), 3);
     }
 
     /// parity: SRCH-028
@@ -464,7 +639,7 @@ mod tests {
         let events = wait_for_events(&watch);
         let reported = events
             .iter()
-            .any(|event| matches!(event, WatchEvent::Changed { folder, .. } if *folder == root));
+            .any(|event| matches!(event, WatchEvent::Changed { folder, .. } if **folder == *root));
         assert!(reported, "the parent is reported: {events:?}");
     }
 

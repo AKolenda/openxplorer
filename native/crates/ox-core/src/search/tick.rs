@@ -8,6 +8,7 @@
 
 use std::time::{Duration, Instant};
 
+use super::changes::{ChangedItem, ChangedItems};
 use super::error::SearchError;
 use super::index::SearchIndex;
 use super::mounts::read_mounts;
@@ -15,7 +16,7 @@ use super::policy::RootStorage;
 use super::requests::IndexRequest;
 use super::root::IndexRoot;
 use super::service::{AutoIndex, IndexService, IndexSettings, ScanTrigger};
-use super::state::{FolderKey, NetworkPoll, PollCursor};
+use super::state::{DirtyFolder, FolderKey, NetworkPoll, PollCursor};
 use super::watch::{LocalWatch, WatchEvent};
 
 /// How long a folder must stay unchanged before it is re-read, so a burst
@@ -109,7 +110,7 @@ impl IndexService {
             }
             IndexRequest::Cancel { root } => self.stop(&root)?,
             IndexRequest::Changed { root, folder } => {
-                self.record_change(&root, &folder, Instant::now())?;
+                self.record_change(&root, &folder, ChangedItem::Unknown, Instant::now())?;
             }
             IndexRequest::PauseServer { host } => self.pause_server(&host)?,
             IndexRequest::ResumeServer { host } => self.resume_server(&host)?,
@@ -132,8 +133,9 @@ impl IndexService {
                 WatchEvent::Changed {
                     root,
                     folder,
+                    item,
                     changed_at,
-                } => self.record_change(&root, &folder, changed_at)?,
+                } => self.record_change(&root, &folder, item, changed_at)?,
                 WatchEvent::Overflowed => self.rescan_after_overflow()?,
             }
         }
@@ -238,14 +240,14 @@ impl IndexService {
         Ok(())
     }
 
-    /// Re-reads folders that changed and then stayed unchanged for
+    /// Updates the folders that changed and then stayed unchanged for
     /// [`CHANGE_DEBOUNCE`], oldest first (SRCH-028).
     fn update_changed_folders(
         &self,
         roots: &[IndexRoot],
         writes: &mut WriteCheck,
     ) -> Result<(), SearchError> {
-        for (key, changed_at) in self.settled_changes() {
+        for (key, change) in self.settled_changes() {
             let Some(root) = roots.iter().find(|root| root.uri == key.root) else {
                 continue;
             };
@@ -256,12 +258,13 @@ impl IndexService {
                 continue;
             }
             writes.require(self.index())?;
-            if !self.start_update(root, &key.folder) {
+            if !self.start_update(root, &key.folder, change.items) {
                 continue;
             }
             let mut state = self.shared.state();
             // A newer change of the same folder waits for its own update.
-            if state.dirty.get(&key) == Some(&changed_at) {
+            let newest = state.dirty.get(&key).map(|dirty| dirty.changed_at);
+            if newest == Some(change.changed_at) {
                 state.dirty.remove(&key);
             }
         }
@@ -269,17 +272,19 @@ impl IndexService {
     }
 
     /// Up to [`MAX_UPDATES_PER_TICK`] changed folders that have settled.
-    fn settled_changes(&self) -> Vec<(FolderKey, Instant)> {
+    fn settled_changes(&self) -> Vec<(FolderKey, DirtyFolder)> {
         let state = self.shared.state();
-        let mut settled: Vec<(FolderKey, Instant)> = state
+        let mut settled: Vec<_> = state
             .dirty
             .iter()
-            .filter(|(_, changed_at)| changed_at.elapsed() > CHANGE_DEBOUNCE)
-            .map(|(key, changed_at)| (key.clone(), *changed_at))
+            .filter(|(_, dirty)| dirty.changed_at.elapsed() > CHANGE_DEBOUNCE)
             .collect();
-        settled.sort_by_key(|(_, changed_at)| *changed_at);
+        settled.sort_by_key(|(_, dirty)| dirty.changed_at);
         settled.truncate(MAX_UPDATES_PER_TICK);
         settled
+            .into_iter()
+            .map(|(key, dirty)| (key.clone(), dirty.clone()))
+            .collect()
     }
 
     /// Checks a few folders of network roots, and of local roots with
@@ -312,7 +317,7 @@ impl IndexService {
             };
             self.advance_checks(root, &cursor, folders.last().map(String::as_str), interval);
             for folder in &folders {
-                self.start_update(root, folder);
+                self.start_update(root, folder, ChangedItems::Unknown);
                 budget = budget.saturating_sub(1);
             }
         }
@@ -455,7 +460,7 @@ mod tests {
             state
                 .dirty
                 .values()
-                .any(|changed_at| changed_at.elapsed() > super::CHANGE_DEBOUNCE * 2)
+                .any(|dirty| dirty.changed_at.elapsed() > super::CHANGE_DEBOUNCE * 2)
         });
         let refusal = refusal.expect("the tick reports that the cache cannot be written");
         assert!(refusal.to_string().contains("disk is full"), "{refusal}");

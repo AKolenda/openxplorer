@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! A live update: re-reading the folders that changed below a root.
+//! A live update: reading again what changed below a root.
 //!
 //! Ports `_read` and `_update` in `v2.0.0:desktop/index_service.py` (SRCH-028,
 //! SRCH-030, SRCH-032). Only the changed folder and the folders that are
-//! new below it are read; the rest of the cache stays as it is.
+//! new below it are read; the rest of the cache stays as it is. When only
+//! a few files of the folder changed, only those are looked at.
 //!
 //! A changed location that is gone or not a folder re-reads its parent
 //! instead: the app may pass a deleted, renamed or plain file, as
@@ -13,28 +14,41 @@
 //! folder, which failed and reported the root offline.
 
 use std::collections::HashSet;
+use std::ffi::{OsStr, OsString};
+use std::fs;
+use std::os::unix::fs::MetadataExt;
 
+use super::changes::ChangedItems;
 use super::error::{check_cancelled, SearchError};
 use super::policy::{IndexScope, RootStorage};
-use super::root::IndexRoot;
-use super::scan::ListedItem;
+use super::root::{IndexRoot, RootStatus};
+use super::scan::{FolderListing, FolderWrite, ListedItem};
 use super::state::{FolderKey, Shared};
-use super::text::parent_uri;
+use super::text::{local_path, parent_uri};
+use super::watch::Watching;
+use crate::location::{file_uri, normalise};
 
 /// A queued live update.
 #[derive(Debug)]
 pub(super) struct UpdateJob {
     pub(super) root: IndexRoot,
     pub(super) folder: String,
+    /// What changed in the folder.
+    pub(super) items: ChangedItems,
     pub(super) cancellable: gio::Cancellable,
 }
 
 impl UpdateJob {
     /// The key the service tracks this update under.
     pub(super) fn key(&self) -> FolderKey {
+        self.key_of(&self.folder)
+    }
+
+    /// The key of `folder` below the same root.
+    fn key_of(&self, folder: &str) -> FolderKey {
         FolderKey {
             root: self.root.uri.clone(),
-            folder: self.folder.clone(),
+            folder: folder.to_owned(),
         }
     }
 }
@@ -49,10 +63,12 @@ enum UpdateEnd {
 
 /// What re-reading one location found.
 enum FolderUpdate {
-    /// Its cached children were replaced; these folders among them are new.
-    Replaced { new_folders: Vec<String> },
-    /// Nothing is there any more, or it is not a folder: its parent must be
-    /// read instead.
+    /// The cache holds what it holds now; these folders in it are new.
+    Stored { new_folders: Vec<String> },
+    /// The cache was cleared or rebuilt meanwhile, and nothing was stored.
+    Discarded,
+    /// Nothing is there any more, it is not a folder, or the cache leaves it
+    /// out: its parent must be read instead.
     Missing,
 }
 
@@ -87,16 +103,26 @@ fn update_folders(
     pending: &mut Vec<String>,
 ) -> Result<UpdateEnd, SearchError> {
     let root = &job.root.uri;
+    // Before anything can stop the update: each folder counts as unread
+    // until it is stored, so that a later update reads it whole.
+    let was_unread = shared.begin_folder(job.key());
     if job.root.generation.is_none() {
         return Ok(UpdateEnd::Abandoned);
     }
     let scope = shared.scope_of(root)?.cancelled_by(&job.cancellable);
+    let mut files = if was_unread {
+        None
+    } else {
+        named_files(shared, job)
+    };
     let mut seen = HashSet::new();
     while let Some(folder) = pending.pop() {
         if is_abandoned(shared, root) {
             return Ok(UpdateEnd::Abandoned);
         }
         check_cancelled(&job.cancellable)?;
+        // Only the changed folder itself, which comes first.
+        let files = files.take();
         if seen.contains(&folder) {
             continue;
         }
@@ -105,6 +131,7 @@ fn update_folders(
             // a `venv` that just got its `pyvenv.cfg`, is no longer watched,
             // and leaves the cache when its parent is read again.
             shared.forget_watches_below(root, &folder);
+            shared.finish_folder(&job.key_of(&folder));
             let parent = parent_uri(&folder);
             if scope.admits(&parent) {
                 pending.push(parent);
@@ -118,34 +145,94 @@ fn update_folders(
         if seen.len() > shared.limits.folders_per_update {
             return Err(SearchError::TooManyNewFolders);
         }
-        match update_folder(shared, job, &folder, &scope, storage) {
-            Ok(FolderUpdate::Replaced { new_folders }) => pending.extend(new_folders),
-            Ok(FolderUpdate::Missing) => pending.push(parent_uri(&folder)),
-            Err(error) => {
-                pending.push(folder);
-                return Err(error);
+        match update_folder(shared, job, &folder, files.as_ref(), &scope, storage)
+            .inspect_err(|_| pending.push(folder.clone()))?
+        {
+            FolderUpdate::Stored { new_folders } => {
+                for new_folder in &new_folders {
+                    shared.begin_folder(job.key_of(new_folder));
+                }
+                pending.extend(new_folders);
+            }
+            // It stays unread.
+            FolderUpdate::Discarded => continue,
+            FolderUpdate::Missing => {
+                // Its parent may find it after all, as a new folder.
+                seen.remove(&folder);
+                pending.push(parent_uri(&folder));
             }
         }
+        shared.finish_folder(&job.key_of(&folder));
     }
     Ok(UpdateEnd::Finished)
 }
 
-/// Watches and re-reads `folder`, and replaces its cached children.
+/// The changed files of a folder.
+struct NamedFiles {
+    names: Vec<OsString>,
+    /// The addresses of those the index may hold. One that does not
+    /// normalise, as of a name that is not UTF-8, it never does; but such a
+    /// file can be another hard link of one that it holds.
+    uris: Vec<String>,
+}
+
+/// The files that changed in the folder of `job`, when looking at them
+/// alone brings the cache up to date; otherwise the folder is read whole.
 ///
-/// A location below the root that is gone or not a folder is
-/// [`FolderUpdate::Missing`], and the watch that failed on it is not
-/// recorded as a watch failure: nothing is there to watch. The root itself
-/// missing fails the check.
+/// The rest of the folder must be cached as it is: a scan that did not read
+/// everything does not say which folders it left out. And only a listing
+/// notices that the folder holds more than
+/// [`ServiceLimits::entries_per_folder`], which it cannot while the whole
+/// root holds fewer.
+///
+/// [`ServiceLimits::entries_per_folder`]: super::limits::ServiceLimits::entries_per_folder
+fn named_files(shared: &Shared, job: &UpdateJob) -> Option<NamedFiles> {
+    let ChangedItems::Files(changes) = &job.items else {
+        return None;
+    };
+    let most_entries = job.root.entry_count.saturating_add(changes.len() as u64);
+    if job.root.status != RootStatus::Ready || most_entries > shared.limits.entries_per_folder as u64 {
+        return None;
+    }
+    let folder = local_path(&job.folder)?;
+    let mut named = NamedFiles {
+        names: Vec::new(),
+        uris: Vec::new(),
+    };
+    for name in changes.keys() {
+        named.names.push(name.clone());
+        named.uris.extend(normalise(&file_uri(&folder.join(name))));
+    }
+    Some(named)
+}
+
+/// Watches `folder` and brings its cached children up to date: only `files`
+/// when they are given and tell enough, else all of them.
+///
+/// A location below the root that is gone, not a folder or left out of the
+/// cache is [`FolderUpdate::Missing`], and the watch that failed on it is
+/// not recorded as a watch failure: nothing is there to watch. The root
+/// itself missing fails the check.
 fn update_folder(
     shared: &Shared,
     job: &UpdateJob,
     folder: &str,
+    files: Option<&NamedFiles>,
     scope: &IndexScope,
     storage: RootStorage,
 ) -> Result<FolderUpdate, SearchError> {
     let root = job.root.uri.as_str();
     // Watched before the read, so a change during the read is not lost.
     let watched = shared.try_watch_folder(root, folder, storage);
+    let modified = folder_modified(folder).filter(|_| storage == RootStorage::Local);
+    // While the folder was not watched, other files may have changed too.
+    if let Some(files) = files.filter(|_| watched == Ok(Watching::Already)) {
+        if let Some(write) = update_files(shared, job, folder, modified, files, scope)? {
+            return Ok(update_after(shared, root, folder, write));
+        }
+    }
+    let key = job.key_of(folder);
+    let replaced = shared.take_replaced_folders(&key);
     let read = read_whole_folder(shared, job, folder, scope);
     let is_missing = matches!(&read, Err(error) if error.is_missing_folder());
     if is_missing && folder != root {
@@ -155,14 +242,70 @@ fn update_folder(
         shared.record_watch_failure(root, &failure);
     }
     // Safety rule "never prune after a failed read" (`replace_directory` in
-    // `search_index.py`): a read that failed returns here, before the
-    // cached children are replaced by an incomplete listing.
-    let items = read?;
-    check_cancelled(&job.cancellable)?;
-    let new_folders = shared
-        .index
-        .replace_folder_contents(&job.root, folder, &items, &job.cancellable)?;
-    Ok(FolderUpdate::Replaced { new_folders })
+    // `search_index.py`): after a read that failed, the cached children are
+    // not replaced by an incomplete listing.
+    let write = read.and_then(|items| {
+        check_cancelled(&job.cancellable)?;
+        let listing = FolderListing {
+            folder,
+            modified,
+            items: &items,
+            replaced: &replaced,
+            must_be_cached: storage == RootStorage::Local && job.root.status == RootStatus::Ready,
+        };
+        shared
+            .index
+            .replace_folder_contents(&job.root, &listing, &job.cancellable)
+    });
+    if !matches!(write, Ok(FolderWrite::Stored { .. })) {
+        shared.return_replaced_folders(key, replaced);
+    }
+    Ok(update_after(shared, root, folder, write?))
+}
+
+/// What the update of `folder` found, once the cache answered with `write`.
+fn update_after(shared: &Shared, root: &str, folder: &str, write: FolderWrite) -> FolderUpdate {
+    match write {
+        FolderWrite::Stored { new_folders } => FolderUpdate::Stored { new_folders },
+        FolderWrite::Discarded => FolderUpdate::Discarded,
+        FolderWrite::NotCached => {
+            shared.forget_watches_below(root, folder);
+            FolderUpdate::Missing
+        }
+    }
+}
+
+/// Looks at `files` of `folder` alone; `None` when that does not tell what
+/// changed.
+fn update_files(
+    shared: &Shared,
+    job: &UpdateJob,
+    folder: &str,
+    modified: Option<u64>,
+    named: &NamedFiles,
+    scope: &IndexScope,
+) -> Result<Option<FolderWrite>, SearchError> {
+    let names: Vec<&OsStr> = named.names.iter().map(OsString::as_os_str).collect();
+    let found = shared
+        .reader
+        .read_files(folder, &names, job.root.hidden_items, &job.cancellable)?;
+    let Some(items) = found else {
+        return Ok(None);
+    };
+    let items = scope.admit(items);
+    let write =
+        shared
+            .index
+            .replace_files(&job.root, folder, modified, &named.uris, &items, &job.cancellable)?;
+    Ok(Some(write))
+}
+
+/// When the local `folder` was last modified, as the listing of its parent
+/// would say; `None` when it is not there or not local.
+fn folder_modified(folder: &str) -> Option<u64> {
+    let metadata = fs::symlink_metadata(local_path(folder)?).ok()?;
+    let is_folder = metadata.is_dir();
+    is_folder.then(|| u64::try_from(metadata.mtime()).unwrap_or_default())
 }
 
 /// Whether the update must stop without a result.
@@ -257,7 +400,7 @@ mod tests {
             let _ = finished.send(());
         })
         .unwrap();
-        assert!(service.start_update(&root_state(&share.index, SHARE), SHARE));
+        assert!(service.start_update(&root_state(&share.index, SHARE), SHARE, ChangedItems::Unknown));
         has_read.recv_timeout(Duration::from_secs(10)).unwrap();
 
         interrupt(&service);

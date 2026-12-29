@@ -11,6 +11,7 @@
 
 use std::time::Instant;
 
+use super::changes::ChangedItem;
 use super::error::SearchError;
 use super::index::indexable_root;
 use super::requests::IndexRequest;
@@ -145,7 +146,7 @@ impl IndexService {
             .iter()
             .filter(|root| root.is_enabled() && is_at_or_below(&folder, &root.uri));
         for root in holding_roots {
-            self.record_change(&root.uri, &folder, Instant::now())?;
+            self.record_change(&root.uri, &folder, ChangedItem::Unknown, Instant::now())?;
         }
         Ok(())
     }
