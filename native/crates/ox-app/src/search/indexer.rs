@@ -70,6 +70,8 @@ pub(crate) struct Indexer {
     service: Arc<StartedService>,
     /// New options for the ticks; dropping it ends the thread.
     settings: Sender<IndexSettings>,
+    /// The options the thread starts with or was last sent.
+    last_settings: IndexSettings,
 }
 
 impl Indexer {
@@ -95,11 +97,16 @@ impl Indexer {
     ) -> std::io::Result<Self> {
         let service = Arc::new(StartedService::new());
         let (settings, updates) = mpsc::channel();
+        let last_settings = start.settings;
         let slot = Arc::clone(&service);
         thread::Builder::new()
             .name("openxplorer-index-tick".to_owned())
             .spawn(move || run(&start, on_change, &slot, &updates, observer.as_ref()))?;
-        Ok(Self { service, settings })
+        Ok(Self {
+            service,
+            settings,
+            last_settings,
+        })
     }
 
     /// The service the thread started, for an operation on a worker
@@ -109,7 +116,12 @@ impl Indexer {
     }
 
     /// Applies the user's new Search & indexing options from the next tick.
-    pub(crate) fn set_settings(&self, settings: IndexSettings) {
+    pub(crate) fn set_settings(&mut self, settings: IndexSettings) {
+        // Every places change reaches us. Each message wakes the thread for a full tick.
+        if self.last_settings == settings {
+            return;
+        }
+        self.last_settings = settings;
         // The thread only ends once this indexer is dropped.
         let _ = self.settings.send(settings);
     }
