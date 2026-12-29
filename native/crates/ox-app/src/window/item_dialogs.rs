@@ -15,6 +15,7 @@
 //! the browser window's content.
 
 use std::cell::{OnceCell, RefCell};
+use std::rc::Rc;
 
 use crate::properties::PropertiesWindow;
 
@@ -572,21 +573,30 @@ impl BrowserWindow {
         }
     }
 
-    /// Lists `folder` again in every browser window after Properties
-    /// changed what its `.hidden` list hides (PROP-002, PROP-005): at once,
-    /// and again once `GLib` has dropped the list it read, which it keeps
-    /// for some seconds per folder ([`HIDDEN_CACHE_SECONDS`]), so the change shows also where the
+    /// Lists `folders` again in every browser window after Properties
+    /// changed what their `.hidden` lists hide (PROP-002, PROP-005): at once,
+    /// and again once `GLib` has dropped the lists it read, which it keeps
+    /// for some seconds per folder ([`HIDDEN_CACHE_SECONDS`]), so the change shows also where a
     /// folder was listed just before.
-    pub(crate) fn announce_hidden_changed(&self, folder: &str) {
-        self.relist_everywhere(folder);
+    fn announce_hidden_changed(&self, folders: Vec<String>) {
+        if folders.is_empty() {
+            return;
+        }
+        let folders: Rc<[String]> = folders.into();
+        let relist = |window: &Self, folders: &[String]| {
+            for folder in folders {
+                window.relist_everywhere(folder);
+            }
+        };
+        relist(self, &folders);
         for seconds in HIDDEN_CACHE_SECONDS {
-            let folder = folder.to_owned();
+            let folders = Rc::clone(&folders);
             glib::timeout_add_seconds_local_once(
                 seconds,
                 glib::clone!(
                     #[weak(rename_to = window)]
                     self,
-                    move || window.relist_everywhere(&folder)
+                    move || relist(&window, &folders)
                 ),
             );
         }
@@ -607,6 +617,39 @@ impl BrowserWindow {
             self.load_tab(id, super::loading::LoadMode::Reload);
         }
     }
+}
+
+/// Runs `change`, which writes `.hidden` lists, on a worker thread, so a
+/// slow disk or another change to the same list holds up no window. The
+/// folders it returns are then listed again in every window, and the rest
+/// of what it returns is handed on. `opener` opened the Properties.
+pub(crate) async fn change_hidden_lists<T: Send + 'static>(
+    opener: Option<&BrowserWindow>,
+    change: impl FnOnce() -> (Vec<String>, T) + Send + 'static,
+) -> T {
+    // The app stays until the lists are written, also when its last window
+    // closes, and no drive starts to be formatted meanwhile (DEV-012). A
+    // format that already runs does not hold Hidden back.
+    let app = opener.and_then(GtkWindowExt::application);
+    let _running = app.as_ref().map(gio::prelude::ApplicationExtManual::hold);
+    let _writing = opener.and_then(|opener| opener.hold_write().ok());
+    let (folders, outcome) = match gio::spawn_blocking(change).await {
+        Ok(done) => done,
+        Err(panic) => std::panic::resume_unwind(panic),
+    };
+    // The opener may have closed while the lists were written; a window
+    // that is still open then tells every other one.
+    let open = match app {
+        Some(app) if opener.is_some_and(|opener| opener.application().is_none()) => app
+            .windows()
+            .into_iter()
+            .find_map(|window| window.downcast::<BrowserWindow>().ok()),
+        _ => opener.cloned(),
+    };
+    if let Some(open) = open {
+        open.announce_hidden_changed(folders);
+    }
+    outcome
 }
 
 /// When to list a folder again after its `.hidden` list changed: `GLib`

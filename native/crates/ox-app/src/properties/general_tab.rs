@@ -698,42 +698,36 @@ impl GeneralEdits {
     /// Lists the item, named `name` now and `old_name` before any rename,
     /// in its folder's `.hidden` list for `hide`, or takes it off, and
     /// lists the folder again in every window.
-    fn list_as_hidden(
+    async fn list_as_hidden(
         &self,
         window: Option<&PropertiesWindow>,
-        (name, old_name): (&str, &str),
+        (name, old_name): (String, String),
         hide: bool,
     ) -> Result<(), String> {
-        // A location registered as a previous version since the window
-        // opened is never changed (PROP-024).
-        self.versions
-            .check_writable(&self.uri.borrow())
-            .map_err(|refusal| refusal.to_string())?;
-        self.apply_listing(name, old_name, hide)?;
-        let folder = gtk::gio::File::for_uri(&self.uri.borrow())
-            .parent()
-            .map(|folder| folder.uri().to_string());
-        if let (Some(opener), Some(folder)) = (window.and_then(PropertiesWindow::opener), folder) {
-            opener.announce_hidden_changed(&folder);
-        }
-        Ok(())
-    }
-
-    /// Lists the item, named `name` now and `old_name` before any rename,
-    /// in the folder's `.hidden` list, or takes it off, for `hide`.
-    fn apply_listing(&self, name: &str, old_name: &str, hide: bool) -> Result<(), String> {
-        let Some(list) = &self.hidden_list else {
+        let Some(list) = self.hidden_list.clone() else {
             return Ok(());
         };
-        // The old name's line goes either way: a listed item renamed in
-        // the name field stays hidden under its new name.
-        let listing = set_listed(list, old_name, false).and_then(|()| set_listed(list, name, hide));
-        listing.map_err(|error| {
-            ox_core::i18n::format_message(
-                "The item could not be hidden or shown. {error}",
-                &[("error", &error.to_string())],
+        let uri = self.uri.borrow().clone();
+        let versions = Arc::clone(&self.versions);
+        let opener = window.and_then(PropertiesWindow::opener);
+        // The name and Hidden wait while the list is written, as they do
+        // for a rename.
+        let (editable, can_hide) = (self.name.is_editable(), self.hidden.is_sensitive());
+        self.name.set_editable(false);
+        self.hidden.set_sensitive(false);
+        let listing = crate::window::change_hidden_lists(opener.as_ref(), move || {
+            let listing = write_listing(&versions, &uri, &list, (&name, &old_name), hide);
+            let folder = gtk::gio::File::for_uri(&uri).parent();
+            let folder = folder.filter(|_| listing.is_ok());
+            (
+                folder.map(|folder| folder.uri().into()).into_iter().collect(),
+                listing,
             )
-        })?;
+        })
+        .await;
+        self.name.set_editable(editable);
+        self.hidden.set_sensitive(can_hide);
+        listing?;
         self.listed.set(hide);
         Ok(())
     }
@@ -884,10 +878,36 @@ impl GeneralEdits {
             self.show_renamed(window.as_ref(), &uri, &wanted, listing == Some(true));
         }
         if let Some(hide) = listing {
-            self.list_as_hidden(window.as_ref(), (&wanted, &original), hide)?;
+            self.list_as_hidden(window.as_ref(), (wanted, original), hide)
+                .await?;
         }
         Ok(())
     }
+}
+
+/// Lists the item at `uri`, named `name` now and `old_name` before any
+/// rename, in the `.hidden` list at `list`, or takes it off, for `hide`.
+fn write_listing(
+    versions: &PreviousVersions,
+    uri: &str,
+    list: &std::path::Path,
+    (name, old_name): (&str, &str),
+    hide: bool,
+) -> Result<(), String> {
+    // A location registered as a previous version since the window opened
+    // is never changed (PROP-024).
+    versions
+        .check_writable(uri)
+        .map_err(|refusal| refusal.to_string())?;
+    // The old name's line goes either way: a listed item renamed in the
+    // name field stays hidden under its new name.
+    let listing = set_listed(list, old_name, false).and_then(|()| set_listed(list, name, hide));
+    listing.map_err(|error| {
+        ox_core::i18n::format_message(
+            "The item could not be hidden or shown. {error}",
+            &[("error", &error.to_string())],
+        )
+    })
 }
 
 impl Pending for GeneralEdits {

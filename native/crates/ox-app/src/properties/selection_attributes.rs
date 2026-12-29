@@ -20,13 +20,17 @@
 //! applied yet stays.
 
 use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::entry::Entry;
-use ox_core::permissions::hidden_list::{hidden_list_for, is_listed, set_listed};
+use ox_core::permissions::hidden_list::{
+    check_listable, hidden_list_for, set_all_listed, HiddenLists, HIDDEN_LIST,
+};
 use ox_core::permissions::{apply_outside_in_background, ModeChange, PermissionRequest};
 use ox_core::transfer::Cancellation;
 use ox_core::versions::PreviousVersions;
@@ -34,7 +38,7 @@ use ox_core::versions::PreviousVersions;
 use super::metadata::{read_properties, ItemProperties};
 use super::selection_view::selection_title;
 use super::window::{ApplyFuture, Pending, PropertiesWindow};
-use crate::window::BrowserWindow;
+use crate::window::{change_hidden_lists, BrowserWindow};
 
 /// A check box over items that may differ.
 struct MixedCheck {
@@ -138,9 +142,52 @@ impl Item {
     }
 }
 
-/// Whether the folder's `.hidden` list names the item `entry`.
-fn listed(entry: &Entry) -> bool {
-    hidden_list_for(&entry.uri).is_some_and(|list| is_listed(&list, &entry.name))
+/// The items of one folder whose names go on its `.hidden` list, or off it.
+struct Listing {
+    list: PathBuf,
+    /// The folder's location.
+    folder: String,
+    /// Where they are among the selected items.
+    indexes: Vec<usize>,
+    /// Their locations and names.
+    items: Vec<(String, String)>,
+}
+
+impl Listing {
+    /// Puts the names on the list for `hide`, or takes them off, writing it
+    /// once. An item `may_change` or the list refuses ends it: the items
+    /// before that one are changed, as if each had been asked for alone.
+    /// Returns how many were changed, and the refusal. Blocks on the disk.
+    fn apply(
+        &self,
+        hide: bool,
+        may_change: impl Fn(&str) -> Result<(), String>,
+    ) -> (usize, Result<(), String>) {
+        let mut names = Vec::with_capacity(self.items.len());
+        let mut outcome = Ok(());
+        for (uri, name) in &self.items {
+            outcome = may_change(uri).and_then(|()| check_listable(name).map_err(|error| not_listed(&error)));
+            if outcome.is_err() {
+                break;
+            }
+            names.push(name.as_str());
+        }
+        if names.is_empty() {
+            return (0, outcome);
+        }
+        match set_all_listed(&self.list, &names, hide) {
+            Ok(()) => (names.len(), outcome),
+            Err(error) => (0, Err(not_listed(&error))),
+        }
+    }
+}
+
+/// The message that a `.hidden` list could not be changed.
+fn not_listed(error: &std::io::Error) -> String {
+    ox_core::i18n::format_message(
+        "The item could not be hidden or shown. {error}",
+        &[("error", &error.to_string())],
+    )
 }
 
 /// Whether a file with permissions `mode` is read-only: its owner may
@@ -188,10 +235,11 @@ impl SelectionAttributes {
         } else {
             ox_core::i18n::gettext("Read-only")
         };
+        let mut lists = HiddenLists::default();
         let hidden = shared(
             entries
                 .iter()
-                .map(|entry| entry.name.starts_with('.') || listed(entry)),
+                .map(|entry| entry.name.starts_with('.') || lists.lists(&entry.uri, &entry.name)),
         );
         let attributes = Rc::new(Self {
             window: window.downgrade(),
@@ -235,6 +283,7 @@ impl SelectionAttributes {
     /// Shows the items as read, `items`, and lets Read-only and Hidden be
     /// changed when `can_change_permissions` and `can_rename` say so.
     pub(super) fn fill(&self, items: &[ItemProperties], can_change_permissions: bool, can_rename: bool) {
+        let mut lists = HiddenLists::default();
         self.items.replace(
             items
                 .iter()
@@ -243,7 +292,7 @@ impl SelectionAttributes {
                     name: item.entry.name.clone(),
                     is_folder: item.entry.is_dir,
                     links_to_folder: item.links_to_folder,
-                    listed: listed(&item.entry),
+                    listed: lists.lists(&item.entry.uri, &item.entry.name),
                 })
                 .collect(),
         );
@@ -382,7 +431,9 @@ impl SelectionAttributes {
     /// `.hidden` list, as Windows sets the Hidden attribute without
     /// renaming; only an item off this computer gets a leading dot. Not
     /// `hide` takes every item off the list and removes a leading dot
-    /// from a name that has one. Stops at the first refusal; the items
+    /// from a name that has one. The lists come first, while every folder
+    /// still has its name; only a list that is itself among the renamed
+    /// items waits for the renames. Stops at the first refusal; the items
     /// changed before it keep their change.
     async fn rename_all(
         &self,
@@ -390,32 +441,28 @@ impl SelectionAttributes {
         parent: &gtk::Window,
         hide: bool,
     ) -> Result<(), String> {
+        let lists_among_items: HashSet<PathBuf> = self
+            .items
+            .borrow()
+            .iter()
+            .filter(|item| !hide && item.name == HIDDEN_LIST)
+            .filter_map(|item| gio::File::for_uri(&item.uri).path())
+            .collect();
+        let (renamed_lists, listings) = self
+            .listings(hide)
+            .into_iter()
+            .partition(|listing| lists_among_items.contains(&listing.list));
+        self.list_all(opener, listings, hide).await?;
         let count = self.items.borrow().len();
         for index in 0..count {
             let item = self.items.borrow()[index].clone();
-            if item.is_hidden() == hide {
+            let is_renamed = if hide {
+                !item.is_hidden() && hidden_list_for(&item.uri).is_none()
+            } else {
+                item.name.starts_with('.')
+            };
+            if !is_renamed {
                 continue;
-            }
-            let list = hidden_list_for(&item.uri);
-            if let Some(list) = &list {
-                if hide || item.listed {
-                    self.versions
-                        .check_writable(&item.uri)
-                        .map_err(|refusal| refusal.to_string())?;
-                    set_listed(list, &item.name, hide).map_err(|error| {
-                        ox_core::i18n::format_message(
-                            "The item could not be hidden or shown. {error}",
-                            &[("error", &error.to_string())],
-                        )
-                    })?;
-                    self.items.borrow_mut()[index].listed = hide;
-                    if let Some(folder) = gio::File::for_uri(&item.uri).parent() {
-                        opener.announce_hidden_changed(&folder.uri());
-                    }
-                }
-                if hide || !item.name.starts_with('.') {
-                    continue;
-                }
             }
             let wanted = if hide {
                 format!(".{}", item.name)
@@ -445,8 +492,76 @@ impl SelectionAttributes {
                 items[index].uri = renamed;
             }
             items[index].name = wanted;
+            // A list that names it does so by its old name.
+            items[index].listed = false;
         }
-        Ok(())
+        self.list_all(opener, renamed_lists, hide).await
+    }
+
+    /// Puts the names of `listings` on their folders' `.hidden` lists for
+    /// `hide`, or takes them off, one folder after another on a worker
+    /// thread. Each list is written once, and the folders are then listed
+    /// again in every window.
+    async fn list_all(
+        &self,
+        opener: &BrowserWindow,
+        listings: Vec<Listing>,
+        hide: bool,
+    ) -> Result<(), String> {
+        if listings.is_empty() {
+            return Ok(());
+        }
+        let may_change = self.versions.write_guard();
+        let (changed, outcome) = change_hidden_lists(Some(opener), move || {
+            let (mut changed, mut folders) = (Vec::new(), Vec::new());
+            let mut outcome = Ok(());
+            for listing in listings {
+                let count;
+                (count, outcome) =
+                    listing.apply(hide, |uri| may_change(uri).map_err(|refusal| refusal.to_string()));
+                if count > 0 {
+                    changed.extend_from_slice(&listing.indexes[..count]);
+                    folders.push(listing.folder);
+                }
+                if outcome.is_err() {
+                    break;
+                }
+            }
+            (folders, (changed, outcome))
+        })
+        .await;
+        for index in changed {
+            self.items.borrow_mut()[index].listed = hide;
+        }
+        outcome
+    }
+
+    /// The items on this computer to list for `hide`, or the listed ones to
+    /// take off, by folder, in the order of each folder's first item.
+    fn listings(&self, hide: bool) -> Vec<Listing> {
+        let mut listings: Vec<Listing> = Vec::new();
+        let mut of_list: HashMap<PathBuf, usize> = HashMap::new();
+        for (index, item) in self.items.borrow().iter().enumerate() {
+            if item.is_hidden() == hide || !(hide || item.listed) {
+                continue;
+            }
+            let folder = gio::File::for_uri(&item.uri).parent();
+            let (Some(list), Some(folder)) = (hidden_list_for(&item.uri), folder) else {
+                continue;
+            };
+            let at = *of_list.entry(list).or_insert_with_key(|list| {
+                listings.push(Listing {
+                    list: list.clone(),
+                    folder: folder.uri().into(),
+                    indexes: Vec::new(),
+                    items: Vec::new(),
+                });
+                listings.len() - 1
+            });
+            listings[at].indexes.push(index);
+            listings[at].items.push((item.uri.clone(), item.name.clone()));
+        }
+        listings
     }
 }
 
@@ -457,5 +572,49 @@ impl Pending for SelectionAttributes {
 
     fn apply(self: Rc<Self>) -> ApplyFuture {
         Box::pin(self.apply_now())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The items before one that may not be changed, or whose name no
+    /// line can hold, are hidden; that one and those after it are not.
+    ///
+    /// parity: PROP-002, PROP-024
+    #[test]
+    fn a_refused_item_keeps_the_change_of_those_before_it() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let listing = |names: &[&str]| Listing {
+            list: folder.path().join(".hidden"),
+            folder: String::new(),
+            indexes: (0..names.len()).collect(),
+            items: names
+                .iter()
+                .map(|name| ((*name).to_owned(), (*name).to_owned()))
+                .collect(),
+        };
+        let may_change = |uri: &str| {
+            if uri == "backup.txt" {
+                Err("read-only".to_owned())
+            } else {
+                Ok(())
+            }
+        };
+        let text = || std::fs::read_to_string(folder.path().join(".hidden")).unwrap_or_default();
+
+        let first = listing(&["backup.txt", "a.txt"]).apply(true, may_change);
+        assert_eq!(first, (0, Err("read-only".to_owned())));
+        assert_eq!(text(), "");
+
+        let later = listing(&["a.txt", "b.txt", "backup.txt", "c.txt"]).apply(true, may_change);
+        assert_eq!(later, (2, Err("read-only".to_owned())));
+        assert_eq!(text(), "a.txt\nb.txt\n");
+
+        let (count, outcome) = listing(&["d.txt", "two\nlines", "e.txt"]).apply(true, may_change);
+        assert_eq!(count, 1);
+        assert!(outcome.is_err_and(|message| message.starts_with("The item could not be hidden")));
+        assert_eq!(text(), "a.txt\nb.txt\nd.txt\n");
     }
 }
