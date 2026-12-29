@@ -615,6 +615,8 @@ impl BrowserWindow {
     /// Desktop and the home folder.
     fn start_folders(&self, request: &ChooserRequest, caller: Option<&str>) -> Vec<StartFolder> {
         let memory = caller.and_then(|app| {
+            // The dialog before this one may still be saving its folder.
+            self.context().saves().finish();
             DialogFolders::open(&self.context().settings_directory())
                 .of(app)
                 .cloned()
@@ -1577,9 +1579,13 @@ impl BrowserWindow {
             Some((uri, path)) if path == folder => uri,
             _ => gio::File::for_path(&folder).uri().to_string(),
         };
-        let initial = picker.request.suggested_folder.as_deref();
-        let _ =
-            DialogFolders::open(&self.context().settings_directory()).remember(caller, initial, &location);
+        let caller = caller.to_owned();
+        let initial = picker.request.suggested_folder.clone();
+        let directory = self.context().settings_directory();
+        // Off the main thread: the other application waits for the answer.
+        self.context().saves().add(move || {
+            let _ = DialogFolders::open(&directory).remember(&caller, initial.as_deref(), &location);
+        });
     }
 
     /// Cancel, Escape, and Ctrl+Q in a dialog: closes the window, which

@@ -31,11 +31,13 @@ mod network_places;
 mod phones;
 mod previous_versions;
 mod recent_privacy;
+mod save_queue;
 mod saved_searches;
 mod search_cache;
 mod search_hint;
 mod star_prompt;
 mod tab_sessions;
+mod typed_addresses;
 mod write_holds;
 
 pub(crate) use default_open::add_to_desktop_history;
@@ -201,7 +203,9 @@ mod imp {
         pub(super) privacy: RefCell<Option<gtk::gio::Settings>>,
         /// The addresses typed into every window's address bar, read from
         /// the settings folder when first asked for (NAV-043).
-        pub(super) typed_addresses: RefCell<Option<ox_core::typed_addresses::TypedAddresses>>,
+        pub(super) typed_addresses: RefCell<Option<super::typed_addresses::TypedHistory>>,
+        /// The small files being saved off the main thread.
+        pub(super) saves: Arc<super::save_queue::SaveQueue>,
         /// The file organizer's rules, read from the settings folder when
         /// first asked for.
         pub(super) organizer_rules: RefCell<Option<ox_core::ops::organizer::OrganizerRules>>,
@@ -758,38 +762,9 @@ impl AppContext {
         })
     }
 
-    /// The addresses typed into the address bar of any window, most
-    /// recent first, as Windows keeps them for the user (NAV-043).
-    pub(crate) fn typed_addresses(&self) -> Vec<String> {
-        self.with_typed_addresses(|history| history.addresses().to_vec())
-    }
-
-    /// Puts `address`, typed and accepted in some window, at the top of
-    /// the typed addresses, and saves them. Saving is best effort: the
-    /// address already opened.
-    pub(crate) fn remember_typed_address(&self, address: &str) {
-        self.with_typed_addresses(|history| {
-            let _ = history.remember(address);
-        });
-    }
-
-    /// Forgets the typed addresses, on disk too (Clear history).
-    pub(crate) fn forget_typed_addresses(&self) {
-        self.with_typed_addresses(|history| {
-            let _ = history.clear();
-        });
-    }
-
-    /// Runs `use_history` on the typed addresses, reading them first.
-    fn with_typed_addresses<T>(
-        &self,
-        use_history: impl FnOnce(&mut ox_core::typed_addresses::TypedAddresses) -> T,
-    ) -> T {
-        let mut slot = self.imp().typed_addresses.borrow_mut();
-        let history = slot.get_or_insert_with(|| {
-            ox_core::typed_addresses::TypedAddresses::open(&self.settings_directory())
-        });
-        use_history(history)
+    /// The small files being saved off the main thread.
+    pub(crate) fn saves(&self) -> &Arc<save_queue::SaveQueue> {
+        &self.imp().saves
     }
 
     /// The file organizer's rules, read again from the settings folder,
