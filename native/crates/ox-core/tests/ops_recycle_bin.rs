@@ -361,11 +361,9 @@ fn only_the_very_items_listed_are_deleted_after_a_question() {
         assert_eq!(questions[0].uri, gone_uri);
         assert_eq!(questions[0].cause, FailureCause::NotFound);
         assert_eq!(fs::read(&kept).unwrap(), b"not asked about", "left alone");
-        let left: HashSet<_> = recycle_bin().into_iter().map(|item| item.original_path).collect();
-        assert!(
-            left.contains(&Some(other)) && left.contains(&Some(later)),
-            "{left:?}"
-        );
+        // The backend may list what came a moment ago a little later.
+        recycled_from(&other);
+        recycled_from(&later);
         block_on(empty_recycle_bin(&OperationContext::default())).unwrap();
     }
 }
