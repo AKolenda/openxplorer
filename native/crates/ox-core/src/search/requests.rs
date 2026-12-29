@@ -109,11 +109,23 @@ impl SearchIndex {
     /// another process leaves in between is kept for the next call instead
     /// of being deleted unread.
     ///
+    /// The index owner calls this every second, so it looks before it takes
+    /// the write lock: even an empty transaction is written to the disk and
+    /// flushed. The look sees every request committed before it, and one
+    /// that comes later waits for the next call.
+    ///
     /// # Errors
     ///
     /// As [`SearchIndex::open`]; nothing is deleted then.
     pub(crate) fn drain_requests(&self) -> Result<Vec<IndexRequest>, SearchError> {
         let mut connection = self.connect()?;
+        let is_waiting: bool =
+            connection.query_row("SELECT EXISTS(SELECT 1 FROM index_requests)", (), |row| {
+                row.get(0)
+            })?;
+        if !is_waiting {
+            return Ok(Vec::new());
+        }
         let transaction = begin_immediate(&mut connection)?;
         let rows: Vec<(String, String)> = {
             let mut statement =
