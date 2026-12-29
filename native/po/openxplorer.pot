@@ -8981,11 +8981,6 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/home_page.rs
-msgid "Could not remove from Recent: {error}"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/home_page.rs
 msgid "Could not save Favorites: {error}"
 msgstr ""
 

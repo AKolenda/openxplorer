@@ -43,8 +43,10 @@ use gtk::{gio, glib};
 use ox_core::entry::{self, Entry};
 use ox_core::location::{LocationContext, RECENT_URI};
 use ox_core::places::Place;
+use ox_core::recently_used::Change as ListChange;
 use ox_core::settings::{Preferences, SettingsError};
 
+use crate::app_context::recent_list;
 use crate::folder_view::shown_name::{shown_name, Extensions};
 use crate::i18n::message_id;
 use crate::icons::{self, Art, ArtImage, Icon, Storage};
@@ -2107,18 +2109,30 @@ fn watch_recent_files(page: &gtk::Box) {
     }
     page.add_css_class(WATCHED_CLASS);
     let weak = page.downgrade();
-    let manager = gtk::RecentManager::default();
+    let Some(monitor) = recent_list::monitor() else {
+        return;
+    };
     let handler = std::rc::Rc::new(std::cell::Cell::new(None::<glib::SignalHandlerId>));
-    let id = manager.connect_changed(glib::clone!(
+    let id = monitor.connect_changed(glib::clone!(
         #[strong]
         handler,
-        move |manager| {
+        move |monitor, _, _, event| {
             let Some(page) = weak.upgrade() else {
                 if let Some(id) = handler.take() {
-                    manager.disconnect(id);
+                    monitor.disconnect(id);
                 }
                 return;
             };
+            // One save is one of these, as GTK's own manager takes them.
+            let is_change = matches!(
+                event,
+                gio::FileMonitorEvent::Created
+                    | gio::FileMonitorEvent::Changed
+                    | gio::FileMonitorEvent::Deleted
+            );
+            if !is_change {
+                return;
+            }
             let page = page.downgrade();
             glib::timeout_add_local_once(RECENT_SETTLE, move || {
                 let Some(page) = page.upgrade() else {
@@ -2317,25 +2331,10 @@ impl BrowserWindow {
 
     /// "Remove from list": takes the file at `uri` off the desktop's
     /// recently used list, which every application shares, and its row
-    /// off Home's Recent at once; the file stays (HOME-036). Tests change
-    /// only a private data folder's list (native/tools/check.py).
+    /// off Home's Recent at once; the file stays (HOME-036). The row goes
+    /// also when another window or application already took it off the list.
     fn remove_from_recent(&self, uri: &str) {
-        #[cfg(test)]
-        if !glib::user_data_dir().starts_with(std::env::temp_dir()) {
-            return;
-        }
-        let manager = gtk::RecentManager::default();
-        if let Err(error) = manager.remove_item(uri) {
-            // Already gone from the list, as another window or
-            // application took it off: the row goes all the same.
-            if !error.matches(gtk::RecentManagerError::NotFound) {
-                self.show_message(&ox_core::i18n::format_message(
-                    "Could not remove from Recent: {error}",
-                    &[("error", &error.to_string())],
-                ));
-                return;
-            }
-        }
+        recent_list::change(ListChange::Remove(uri.to_owned()));
         self.drop_recent_row(uri);
     }
 
@@ -2373,36 +2372,16 @@ impl BrowserWindow {
     /// Follows the rename of the item at `from` to `to` (HOME-036): the
     /// desktop's recently used list and Favorites go on naming it, and the
     /// files inside a renamed folder, under its new name, as Windows' Home
-    /// follows a renamed file. Tests change only a private data folder's
-    /// recently used list (native/tools/check.py).
+    /// follows a renamed file.
     pub(super) fn follow_renamed_item(&self, from: &str, to: &str) {
         if from == to {
             return;
         }
-        let moved = |kept: &str| -> Option<String> {
-            if kept == from {
-                return Some(to.to_owned());
-            }
-            let inside = format!("{}/", from.trim_end_matches('/'));
-            kept.strip_prefix(&inside)
-                .map(|rest| format!("{}/{rest}", to.trim_end_matches('/')))
-        };
-        #[cfg(test)]
-        let private = glib::user_data_dir().starts_with(std::env::temp_dir());
-        #[cfg(not(test))]
-        let private = true;
-        if private {
-            let manager = gtk::RecentManager::default();
-            for item in manager.items() {
-                let uri = item.uri();
-                if let Some(new) = moved(&uri) {
-                    // Best effort, as recording is: the list may have
-                    // changed meanwhile.
-                    let _ = manager.move_item(&uri, Some(&new));
-                }
-            }
-        }
         let (from, to) = (from.to_owned(), to.to_owned());
+        recent_list::change(ListChange::Rename {
+            from: from.clone(),
+            to: to.clone(),
+        });
         let change: Change = Box::new(move |settings| settings.move_favorites(&from, &to).map(|_| ()));
         self.context().remember_change(change);
     }

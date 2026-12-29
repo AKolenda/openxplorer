@@ -30,6 +30,7 @@ mod known_folders;
 mod network_places;
 mod phones;
 mod previous_versions;
+pub(crate) mod recent_list;
 mod recent_privacy;
 mod save_queue;
 mod saved_searches;

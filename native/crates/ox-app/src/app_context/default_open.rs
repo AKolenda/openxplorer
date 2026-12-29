@@ -22,6 +22,7 @@ use gtk::subclass::prelude::*;
 use ox_core::entry::Entry;
 use ox_core::integration::{DefaultOpener, Launcher, OpenTarget, PreparedOpen, UNKNOWN_CONTENT_TYPE};
 use ox_core::network::local_path;
+use ox_core::recently_used::Change;
 use ox_core::transfer::Cancellation;
 
 use super::{recent_entry, AppContext};
@@ -98,20 +99,18 @@ impl AppContext {
 }
 
 /// Adds `uri`, of `content_type`, to the desktop's recently used list,
-/// named as `OpenXplorer`'s. Tests add only with a private data folder
-/// (native/tools/check.py), never to the user's.
+/// named as `OpenXplorer`'s. The list is saved a moment later, off the main
+/// thread ([`super::recent_list`]).
 pub(crate) fn add_to_desktop_history(uri: &str, content_type: &str) {
     if !super::desktop_recent_policy().remember || uri.starts_with("admin:") {
         return;
     }
-    #[cfg(test)]
-    if !gtk::glib::user_data_dir().starts_with(std::env::temp_dir()) {
-        return;
-    }
     let program = gtk::glib::prgname().unwrap_or_else(|| "openxplorer".into());
-    let exec = format!("{program} %u");
-    let data = gtk::RecentData::new(None, None, content_type, "OpenXplorer", &exec, &[], false);
-    gtk::RecentManager::default().add_full(uri, &data);
+    super::recent_list::change(Change::Record {
+        uri: uri.to_owned(),
+        mime_type: content_type.to_owned(),
+        exec: format!("{program} %u"),
+    });
 }
 
 /// Starts the application `prepared` names on its file, with the
@@ -170,8 +169,12 @@ mod tests {
 
         add_to_desktop_history(&uri, "text/plain");
 
-        let recent = gtk::RecentManager::default();
-        let is_listed = || recent.items().iter().any(|item| item.uri() == uri);
-        crate::test_support::harness::wait_until("the desktop to list it", is_listed);
+        crate::app_context::recent_list::flush();
+
+        // As the desktop's other applications read it.
+        let mut list = gtk::glib::BookmarkFile::new();
+        list.load_from_file(gtk::glib::user_data_dir().join("recently-used.xbel"))
+            .expect("the list is saved");
+        assert_eq!(list.mime_type(&uri).expect("it is listed"), "text/plain");
     }
 }

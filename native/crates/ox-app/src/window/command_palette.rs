@@ -551,6 +551,14 @@ impl BrowserWindow {
             palette.return_focus.set(focus.as_ref());
             palette.candidates.replace(self.palette_candidates());
             palette.root.set_visible(true);
+            glib::spawn_future_local(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                async move {
+                    let folders = recent_folder_uris().await;
+                    window.offer_recent_folders(folders);
+                }
+            ));
         }
         if palette.entry.text().is_empty() {
             self.refresh_command_palette();
@@ -653,34 +661,66 @@ impl BrowserWindow {
         rows
     }
 
-    /// What the palette offers besides typed paths: the recent folders,
+    /// What the palette offers besides typed paths and the recent folders:
     /// the Quick access pins and the commands, in that order.
     fn palette_candidates(&self) -> Vec<Candidate> {
-        let mut candidates = Vec::new();
-        {
-            let locations = self.imp().locations.borrow();
-            let location = |kind: Kind, title: String, uri: String, icon: Icon| Candidate {
-                kind,
-                title,
-                detail: locations.display_location(&uri),
-                shortcut: None,
-                icon,
-                target: Target::Location(uri),
-            };
-            for uri in recent_folder_uris().into_iter().take(MAX_RECENT) {
-                candidates.push(location(
-                    Kind::Recent,
-                    locations.title_for(&uri),
-                    uri,
-                    Icon::Clock,
-                ));
-            }
-            for place in self.places().quick_access {
-                candidates.push(location(Kind::Pinned, place.label, place.uri, Icon::Pin));
-            }
-        }
+        let mut candidates: Vec<Candidate> = self
+            .places()
+            .quick_access
+            .into_iter()
+            .map(|place| self.location_candidate(Kind::Pinned, place.label, place.uri, Icon::Pin))
+            .collect();
         candidates.extend(self.command_candidates());
         candidates
+    }
+
+    /// The row that opens the folder at `uri`.
+    fn location_candidate(&self, kind: Kind, title: String, uri: String, icon: Icon) -> Candidate {
+        Candidate {
+            kind,
+            title,
+            detail: self.imp().locations.borrow().display_location(&uri),
+            shortcut: None,
+            icon,
+            target: Target::Location(uri),
+        }
+    }
+
+    /// Offers the recent `folders`, read off the main thread since the
+    /// palette opened, before everything else. A row the user already went
+    /// to stays selected.
+    fn offer_recent_folders(&self, folders: Vec<String>) {
+        let palette = self.command_palette();
+        if !palette.is_open() || folders.is_empty() {
+            return;
+        }
+        let recent: Vec<Candidate> = folders
+            .into_iter()
+            .take(MAX_RECENT)
+            .map(|uri| {
+                let title = self.imp().locations.borrow().title_for(&uri);
+                self.location_candidate(Kind::Recent, title, uri, Icon::Clock)
+            })
+            .collect();
+        {
+            let mut candidates = palette.candidates.borrow_mut();
+            candidates.retain(|candidate| candidate.kind != Kind::Recent);
+            candidates.splice(0..0, recent);
+        }
+        let query = palette.entry.text();
+        if is_path_query(&query) {
+            return;
+        }
+        let selected = palette.selected().filter(|index| *index > 0 || !query.is_empty());
+        let kept = selected.and_then(|index| palette.shown.borrow().get(index).cloned());
+        self.refresh_command_palette();
+        let index = kept.and_then(|kept| {
+            let shown = palette.shown.borrow();
+            shown.iter().position(|row| row.candidate == kept.candidate)
+        });
+        if let Some(index) = index {
+            palette.select(index);
+        }
     }
 
     /// The commands the window and the application can run now, by group

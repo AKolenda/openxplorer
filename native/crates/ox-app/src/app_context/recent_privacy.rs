@@ -15,6 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
+use ox_core::recently_used::Change as ListChange;
 use ox_core::settings::RecentEntry;
 
 use super::{add_to_desktop_history, AppContext};
@@ -120,6 +121,10 @@ impl AppContext {
     /// sidebar and forgets what may no longer be remembered.
     pub(super) fn follow_recent_privacy(&self) {
         if let Some(settings) = gtk::Settings::default() {
+            // As GTK's own manager does: turning history off empties the list.
+            settings.connect_gtk_recent_files_enabled_notify(|_| {
+                super::recent_list::change(ListChange::ApplyLimits);
+            });
             for property in ["gtk-recent-files-enabled", "gtk-recent-files-max-age"] {
                 settings.connect_notify_local(
                     Some(property),
@@ -190,16 +195,10 @@ impl AppContext {
     }
 
     /// Empties the recent files of the app and of the desktop ("Clear
-    /// recent files"). Tests clear only a private data folder's list
-    /// (native/tools/check.py), never the user's.
+    /// recent files").
     pub(crate) fn clear_recent_files(&self) {
         self.forget_recent(None);
-        #[cfg(test)]
-        if !glib::user_data_dir().starts_with(std::env::temp_dir()) {
-            return;
-        }
-        // Best effort, as recording is: an unreadable list has nothing to clear.
-        let _ = gtk::RecentManager::default().purge_items();
+        super::recent_list::change(ListChange::Clear);
     }
 
     /// Forgets the app's recent files opened before `opened_before`, or
@@ -271,18 +270,18 @@ mod tests {
         let fixture = tempfile::tempdir().unwrap();
         let uri = ox_core::location::file_uri(fixture.path());
         add_to_desktop_history(&uri, ox_core::integration::FOLDER_CONTENT_TYPE);
-        assert!(gtk::RecentManager::default().has_item(&uri));
-        assert!(crate::folder_view::recent_locations::recent_folder_uris().contains(&uri));
+        assert!(super::super::recent_list::contains(&uri));
+        assert!(crate::folder_view::recent_locations::recent_folder_uris_now().contains(&uri));
         privacy.set_boolean(REMEMBER_KEY, false).unwrap();
         assert!(!desktop_recent_policy().remember);
-        assert!(crate::folder_view::recent_locations::recent_folder_uris().is_empty());
+        assert!(crate::folder_view::recent_locations::recent_folder_uris_now().is_empty());
         privacy.set_boolean(REMEMBER_KEY, true).unwrap();
         privacy.set_int(MAX_AGE_KEY, 0).unwrap();
         assert!(!desktop_recent_policy().remember);
-        assert!(crate::folder_view::recent_locations::recent_folder_uris().is_empty());
+        assert!(crate::folder_view::recent_locations::recent_folder_uris_now().is_empty());
         privacy.set_int(MAX_AGE_KEY, 7).unwrap();
         assert_eq!(desktop_recent_policy().max_age_days, Some(7));
-        gtk::RecentManager::default().remove_item(&uri).unwrap();
+        super::super::recent_list::change(ListChange::Remove(uri));
         privacy.set_boolean(REMEMBER_KEY, remembered).unwrap();
         privacy.set_int(MAX_AGE_KEY, max_age).unwrap();
         gtk.set_gtk_recent_files_enabled(gtk_enabled);
