@@ -12,7 +12,7 @@ use crate::test_support::harness::{
 use crate::window::tab_moves::TabMoveRefusal;
 
 /// parity: TAB-040
-#[test]
+#[gtk::test]
 fn a_tab_drag_offers_the_tab_to_this_process_only() {
     let content = tab_drag_content(&DraggedTab {
         source: glib::WeakRef::new(),

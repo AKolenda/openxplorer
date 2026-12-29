@@ -38,8 +38,8 @@ use super::context::{on_worker, unless_cancelled, OperationContext};
 use super::error::OpsError;
 use super::progress::PROGRESS_INTERVAL;
 use super::recycle_bin_storage::{
-    deletion_order, gone_from_recycle_bin, listed_targets, stored_item, stored_target, target_uri,
-    MarkReader, StoreDeleter, StoredItem, StoredMark, LISTED_FROM,
+    deletion_order, gone_from_recycle_bin, home_name, listed_targets, stored_in_home_trash, stored_item,
+    stored_target, target_uri, MarkReader, StoreDeleter, StoredItem, StoredMark, LISTED_FROM,
 };
 use super::results::{AskedItem, ItemQuestions};
 use super::run_transfer::TransferOutcome;
@@ -49,7 +49,8 @@ use crate::gio_node::GioNode;
 use crate::location::TRASH_URI;
 use crate::transfer::item_label;
 use crate::transfer::{
-    Cancellation, ItemCount, Node, Progress, ProgressScope, SourceChange, TransferMode, TransferResult,
+    Cancellation, FileNumber, ItemCount, Node, Progress, ProgressScope, SourceChange, TransferMode,
+    TransferResult,
 };
 
 /// How often Undo of Move to Trash lists the Recycle Bin again when an
@@ -637,7 +638,13 @@ pub(super) fn move_out(
         |((stored, _), _)| stored.node(),
     );
     let protection = &context.protection;
-    protection.check_tree(&source, &destination, &context.cancel, SourceChange::Kept)?;
+    protection
+        .check_tree(&source, &destination, &context.cancel, SourceChange::Kept)
+        .map_err(|error| match error {
+            // Only the item's own tree is looked at.
+            OpsError::NotFound(_) => gone_from_recycle_bin(),
+            error => error,
+        })?;
     if unless_cancelled(&context.cancel, || destination.exists(Some(&context.cancel)))? {
         return Err(taken());
     }
@@ -821,6 +828,25 @@ pub(crate) fn restore_trashed_since(
 ) -> Result<TransferResult, OpsError> {
     let found = find_trashed_since(original_paths, since, &context.cancel)?;
     Ok(restore_found(original_paths, &found, context))
+}
+
+/// Puts the file `number`, which went to the Recycle Bin from
+/// `original_path` a moment ago, back there, never overwriting. `None` when
+/// the home Trash does not certainly hold it ([`stored_in_home_trash`]):
+/// then the backend must be asked for it.
+pub(super) fn put_back_just_trashed(
+    number: FileNumber,
+    original_path: &Path,
+    context: &OperationContext,
+) -> Option<Result<String, OpsError>> {
+    let (stored, mark) = stored_in_home_trash(number, original_path)?;
+    let item = gio::File::for_uri(TRASH_URI).child(stored.file.file_name()?);
+    home_name(&item)?;
+    let back = put_back(&item, original_path, Some((&stored, Some(&mark))), context);
+    if back.is_ok() {
+        forget_removed_items();
+    }
+    Some(back)
 }
 
 /// What an Undo of Move to Trash finds when a name it restores is taken

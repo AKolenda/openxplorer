@@ -796,12 +796,11 @@ fn replace_leaves_the_newer_file_when_the_item_left_the_recycle_bin() {
 
 /// Rewrites the `DeletionDate` line of the Recycle Bin description of the
 /// item `name` with `rewrite`, as another program writing it otherwise
-/// would.
+/// would, in one step: `GVfs` reads a description once, when it first meets
+/// the item, and one it met half written would stay without a path.
 fn rewrite_deletion_date(name: &str, rewrite: impl Fn(&str) -> String) {
-    let path = gtk::glib::user_data_dir()
-        .join("Trash")
-        .join("info")
-        .join(format!("{name}.trashinfo"));
+    let bin = gtk::glib::user_data_dir().join("Trash");
+    let path = bin.join("info").join(format!("{name}.trashinfo"));
     let text = fs::read_to_string(&path).expect("the description is readable");
     let text: Vec<String> = text
         .lines()
@@ -810,7 +809,9 @@ fn rewrite_deletion_date(name: &str, rewrite: impl Fn(&str) -> String) {
             None => line.to_owned(),
         })
         .collect();
-    fs::write(&path, text.join("\n") + "\n").expect("the description is written");
+    let rewritten = bin.join("rewritten.trashinfo");
+    fs::write(&rewritten, text.join("\n") + "\n").expect("the description is written");
+    fs::rename(&rewritten, &path).expect("it takes the old one's place");
 }
 
 /// Restore puts back an item whose description the app cannot compare

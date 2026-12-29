@@ -1041,6 +1041,17 @@ fn try_again_never_overwrites_with_another_item_under_the_same_address() {
     block_on(delete_from_recycle_bin(&[uri], &OperationContext::default())).unwrap();
 }
 
+/// Rewrites the path in the description of the Recycle Bin item `name` with
+/// `rewrite`, in one step: `GVfs` reads a description once, when it first
+/// meets the item, and one it met half written would stay without a path.
+fn rewrite_original_path(name: &str, rewrite: impl Fn(&str) -> String) {
+    let bin = glib::user_data_dir().join("Trash");
+    let info = bin.join("info").join(format!("{name}.trashinfo"));
+    let rewritten = bin.join("rewritten.trashinfo");
+    fs::write(&rewritten, rewrite(&fs::read_to_string(&info).unwrap())).unwrap();
+    fs::rename(&rewritten, &info).unwrap();
+}
+
 /// Another program empties the Recycle Bin, and `other`, a file of the same
 /// name, goes to it and is kept under the name that became free.
 fn give_the_name_to(other: &Path) {
@@ -1087,9 +1098,7 @@ fn restore_never_moves_another_item_that_took_the_name_of_the_one_chosen() {
                 fs::write(&other, b"not chosen").unwrap();
                 trash(&[&chosen]);
                 if left_to_the_backend {
-                    let info = bin.join("info/plan.txt.trashinfo");
-                    let text = fs::read_to_string(&info).unwrap();
-                    fs::write(&info, text.replace("/plan.txt", "//plan.txt")).unwrap();
+                    rewrite_original_path("plan.txt", |text| text.replace("/plan.txt", "//plan.txt"));
                 }
                 let uris = [recycled_from(&chosen, 1)[0].uri.clone()];
                 if answer.is_some() {
@@ -1157,9 +1166,9 @@ fn restore_takes_only_the_items_that_were_shown() {
         fs::write(&file, b"there now").unwrap();
         trash(&[&file]);
         if odd {
-            let info = bin.join("info/shown.txt.trashinfo");
-            let text = fs::read_to_string(&info).unwrap();
-            fs::write(&info, text.replace("/shown.txt", "/sub/../shown.txt")).unwrap();
+            rewrite_original_path("shown.txt", |text| {
+                text.replace("/shown.txt", "/sub/../shown.txt")
+            });
         }
         let now = recycled_from(&file, 1).remove(0);
         let elsewhere = RecycledItem {
