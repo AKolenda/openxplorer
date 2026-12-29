@@ -159,6 +159,32 @@ pub(crate) async fn read_properties(uri: String) -> Result<ItemProperties, Entry
 
 /// [`read_properties`] on the calling thread.
 fn read_properties_blocking(uri: &str) -> Result<ItemProperties, EntryError> {
+    let file = item_file(uri)?;
+    let info = file.query_info(
+        &property_attributes(),
+        gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+        gio::Cancellable::NONE,
+    )?;
+    let properties = properties_from_info(uri, &file, &info, gio::Cancellable::NONE);
+    let entry = &properties.entry;
+    let (default_app, default_app_icon) = default_app_for(entry).unzip();
+    let mount = if entry.is_dir { mount_at(&file) } else { None };
+    let dimensions = image_dimensions(&file, entry);
+    Ok(ItemProperties {
+        default_app,
+        default_app_icon: default_app_icon.flatten(),
+        mount,
+        dimensions,
+        ..properties
+    })
+}
+
+/// The item at `uri`, by the address its properties are read at.
+///
+/// # Errors
+///
+/// An address the location rules refuse.
+pub(super) fn item_file(uri: &str) -> Result<gio::File, EntryError> {
     // An item in the Recycle Bin is read where it is, as its menu's
     // Properties and opening it show it (OPS-040); the location rules
     // accept no other `trash:` address.
@@ -167,50 +193,57 @@ fn read_properties_blocking(uri: &str) -> Result<ItemProperties, EntryError> {
     } else {
         normalise_item(uri)?
     };
-    let file = gio::File::for_uri(&address);
-    let attributes = format!("{ATTRIBUTES},{PROPERTY_ATTRIBUTES}");
-    let info = file.query_info(
-        &attributes,
-        gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-        gio::Cancellable::NONE,
-    )?;
-    let entry = entry_from_info(&file, &info);
-    let (default_app, default_app_icon) = default_app_for(&entry).unzip();
-    let mount = if entry.is_dir { mount_at(&file) } else { None };
-    let dimensions = image_dimensions(&file, &entry);
-    Ok(ItemProperties {
+    Ok(gio::File::for_uri(&address))
+}
+
+/// The attributes [`properties_from_info`] reads.
+pub(super) fn property_attributes() -> String {
+    format!("{ATTRIBUTES},{PROPERTY_ATTRIBUTES}")
+}
+
+/// The properties in `info`, which a query or a listing gave for `file`,
+/// the item at `uri`, without following a link. What only one item's
+/// Properties show is left out: the default application, the mount and a
+/// picture's dimensions. `cancel` stops the question where a link leads.
+pub(super) fn properties_from_info(
+    uri: &str,
+    file: &gio::File,
+    info: &gio::FileInfo,
+    cancel: Option<&gio::Cancellable>,
+) -> ItemProperties {
+    let entry = entry_from_info(file, info);
+    ItemProperties {
         parent_uri: parent_location(&entry.uri),
-        created: optional_u64(&info, "time::created"),
-        accessed: optional_u64(&info, "time::access"),
-        owner: optional_string(&info, "owner::user"),
-        group: optional_string(&info, "owner::group"),
-        uid: optional_u32(&info, "unix::uid"),
-        gid: optional_u32(&info, "unix::gid"),
+        created: optional_u64(info, "time::created"),
+        accessed: optional_u64(info, "time::access"),
+        owner: optional_string(info, "owner::user"),
+        group: optional_string(info, "owner::group"),
+        uid: optional_u32(info, "unix::uid"),
+        gid: optional_u32(info, "unix::gid"),
         mode: info
             .has_attribute("unix::mode")
             .then(|| info.attribute_uint32("unix::mode")),
         access: Access {
-            readable: optional_bool(&info, "access::can-read"),
-            writable: optional_bool(&info, "access::can-write"),
-            executable: optional_bool(&info, "access::can-execute"),
+            readable: optional_bool(info, "access::can-read"),
+            writable: optional_bool(info, "access::can-write"),
+            executable: optional_bool(info, "access::can-execute"),
         },
-        link_target: link_target(&info),
+        link_target: link_target(info),
         links_to_folder: info.is_symlink()
-            && file.query_file_type(gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE)
-                == gio::FileType::Directory,
-        default_app,
-        default_app_icon: default_app_icon.flatten(),
-        mount,
-        dimensions,
-        custom_icon: optional_string(&info, "metadata::custom-icon").filter(|icon| !icon.is_empty()),
+            && file.query_file_type(gio::FileQueryInfoFlags::NONE, cancel) == gio::FileType::Directory,
+        default_app: None,
+        default_app_icon: None,
+        mount: None,
+        dimensions: None,
+        custom_icon: optional_string(info, "metadata::custom-icon").filter(|icon| !icon.is_empty()),
         size_on_disk: info
             .has_attribute("standard::allocated-size")
             .then(|| info.attribute_uint64("standard::allocated-size")),
         stored_uri: is_recycle_bin_item(uri)
-            .then(|| optional_string(&info, "standard::target-uri"))
+            .then(|| optional_string(info, "standard::target-uri"))
             .flatten(),
         entry,
-    })
+    }
 }
 
 /// Whether the folder `uri` is a mount point of the kernel's mount table,
