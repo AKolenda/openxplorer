@@ -6,11 +6,12 @@
 //! Tests use the list only with a private data folder
 //! (native/tools/check.py), never the user's.
 
-use std::cell::OnceCell;
+use std::cell::RefCell;
 use std::sync::OnceLock;
+use std::time::Duration;
 
-use gtk::gio;
 use gtk::prelude::*;
+use gtk::{gio, glib};
 use ox_core::recently_used::{create_folder_of, Change, Limits, RecentFolder, RecentlyUsed};
 
 /// The user's list, `None` in a test without a private data folder.
@@ -21,7 +22,7 @@ use ox_core::recently_used::{create_folder_of, Change, Limits, RecentFolder, Rec
 fn list() -> Option<&'static RecentlyUsed> {
     static LIST: OnceLock<RecentlyUsed> = OnceLock::new();
     #[cfg(test)]
-    if !gtk::glib::user_data_dir().starts_with(std::env::temp_dir()) {
+    if !glib::user_data_dir().starts_with(std::env::temp_dir()) {
         return None;
     }
     Some(LIST.get_or_init(RecentlyUsed::for_user))
@@ -42,6 +43,8 @@ pub(crate) fn change(change: Change) {
         },
     );
     if let Some(list) = list() {
+        // Before the file changes, so a page drawn right after hears of it.
+        watch();
         list.change(change, limits);
     }
 }
@@ -68,28 +71,68 @@ pub(crate) fn contains(uri: &str) -> bool {
     list().is_some_and(|list| list.contains(uri))
 }
 
-/// Reports when the list's file changes, whoever changed it; `None` where
-/// it cannot be watched. Every page shares one.
-pub(crate) fn monitor() -> Option<gio::FileMonitor> {
+/// How long after the list's file changed the pages are told: `GVfs`, which
+/// they ask for the recent files, reads the same file and may not have yet.
+const SETTLE: Duration = Duration::from_millis(550);
+
+/// Called after each change; it goes once it answers `Break`.
+type Listener = Box<dyn Fn() -> glib::ControlFlow>;
+
+thread_local! {
+    static LISTENERS: RefCell<Vec<Listener>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Calls `listener` [`SETTLE`] after the list's file changes, whoever
+/// changed it, until it answers `Break`; also for a change made just before
+/// this call, as a page drawn then may have been given the list of before.
+pub(crate) fn on_change(listener: impl Fn() -> glib::ControlFlow + 'static) {
+    LISTENERS.with_borrow_mut(|listeners| listeners.push(Box::new(listener)));
+    watch();
+}
+
+/// Tells the listeners; one may add another meanwhile.
+fn tell_listeners() {
+    let mut told = LISTENERS.take();
+    told.retain(|listener| listener().is_continue());
+    LISTENERS.with_borrow_mut(|listeners| {
+        told.append(listeners);
+        *listeners = told;
+    });
+}
+
+/// Watches the list's file, once for every page, where it can be.
+fn watch() {
     thread_local! {
-        static MONITOR: OnceCell<Option<gio::FileMonitor>> = const { OnceCell::new() };
+        static MONITOR: Option<gio::FileMonitor> = {
+            let path = RecentlyUsed::user_path();
+            // A folder that is not there cannot be watched for the file.
+            let _ = create_folder_of(&path);
+            let monitor = gio::File::for_path(path)
+                .monitor_file(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
+                .ok();
+            if let Some(monitor) = &monitor {
+                monitor.connect_changed(|_, _, _, event| {
+                    // One save is one of these, as GTK's own manager takes them.
+                    let is_change = matches!(
+                        event,
+                        gio::FileMonitorEvent::Created
+                            | gio::FileMonitorEvent::Changed
+                            | gio::FileMonitorEvent::Deleted
+                    );
+                    if is_change {
+                        glib::timeout_add_local_once(SETTLE, tell_listeners);
+                    }
+                });
+            }
+            monitor
+        };
     }
-    let watch = || {
-        let path = RecentlyUsed::user_path();
-        // A folder that is not there cannot be watched for the file.
-        let _ = create_folder_of(&path);
-        gio::File::for_path(path)
-            .monitor_file(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
-            .ok()
-    };
-    MONITOR.with(|monitor| monitor.get_or_init(watch).clone())
+    MONITOR.with(|_| ());
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::Path;
-
-    use gtk::glib;
 
     use super::*;
 
