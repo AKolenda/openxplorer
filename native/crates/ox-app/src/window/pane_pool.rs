@@ -21,7 +21,8 @@
 //!
 //! Only the pane shown on a side is the side's pane ([`BrowserWindow::pane_on`]):
 //! the others keep their items, selection and scroll position out of sight,
-//! and the window's handlers already act only for the active pane.
+//! hidden so that GTK does not style their rows with the window's, and the
+//! window's handlers already act only for the active pane.
 
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -57,6 +58,9 @@ struct Slot {
     /// When the pane was last shown, in [`PanePool::clock`] ticks; the pane
     /// unused longest is the one given to a tab without one.
     used: u64,
+    /// The colours the pane was hidden in ([`crate::theme::Skin::color_changes`]);
+    /// `None` until it was shown.
+    colors: Option<u32>,
 }
 
 /// The panes of both sides besides the template's, and which tab each
@@ -238,12 +242,17 @@ impl BrowserWindow {
         });
         let tick = pool.clock.get() + 1;
         pool.clock.set(tick);
-        pool.slots.borrow_mut()[index(side)][slot] = Slot {
-            tab: Some(id),
-            used: tick,
+        let colors = self.skin().color_changes();
+        let hidden = pool.shown[index(side)].replace(slot);
+        let hidden_in = {
+            let mut slots = pool.slots.borrow_mut();
+            let slots = &mut slots[index(side)];
+            slots[slot].tab = Some(id);
+            slots[slot].used = tick;
+            slots[hidden].colors = Some(colors);
+            slots[slot].colors
         };
         self.prepare_spare_pane();
-        let hidden = pool.shown[index(side)].replace(slot);
         if hidden == slot {
             return None;
         }
@@ -254,11 +263,19 @@ impl BrowserWindow {
         // take over. The caller puts the keyboard where it belongs
         // (show_tab_with).
         let flipping = self.imp().flipping_panes.replace(true);
-        self.pane_in_slot(side, slot).set_visible(true);
-        self.pane_stack(side)
-            .set_visible_child(self.pane_in_slot(side, slot));
+        let pane = self.pane_in_slot(side, slot);
+        if hidden_in.is_some_and(|hidden_in| hidden_in != colors) {
+            pane.skip_fades_once();
+        }
+        pane.set_visible(true);
+        self.pane_stack(side).set_visible_child(pane);
+        // GtkStack only takes the other pane off the screen; hidden, its
+        // rows are also left out when GTK styles the window again (a
+        // theme, a width, a key held). They are styled once it shows again.
+        let hidden = self.pane_in_slot(side, hidden);
+        hidden.set_visible(false);
         self.imp().flipping_panes.set(flipping);
-        Some(self.pane_in_slot(side, hidden))
+        Some(hidden)
     }
 
     /// Lets go of the pane that kept tab `id`, which closed. Out of sight,
