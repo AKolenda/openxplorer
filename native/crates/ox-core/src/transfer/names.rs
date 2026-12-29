@@ -190,7 +190,6 @@ mod tests {
             backup,
             "Could not reserve a temporary replacement name. no random source"
         );
-        assert!(!backup.contains("Nothing was changed"), "{backup}");
         assert_eq!(
             staging,
             "Could not reserve a private staging name. Nothing was changed. no random source"

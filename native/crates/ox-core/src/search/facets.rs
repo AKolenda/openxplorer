@@ -589,7 +589,6 @@ mod tests {
         let now = local(2026, 9, 16, 12);
         let day = |year, month, day| CalendarDay::new(year, month, day).expect("a real day");
         let first = local(2026, 9, 1, 0);
-        let last = local(2026, 9, 2, 23);
         let after = local(2026, 9, 3, 0);
         let range = DateFacet::Days {
             from: Some(day(2026, 9, 1)),
@@ -597,7 +596,6 @@ mod tests {
         }
         .range(&now);
         assert_eq!(range, Some((first.to_unix(), after.to_unix())));
-        assert!(last.to_unix() < after.to_unix());
         let open = DateFacet::Days {
             from: None,
             until: Some(day(2026, 9, 2)),
