@@ -29,7 +29,8 @@
 //! cycle to a private staging name first. Undo renames the whole batch
 //! back as one step (OPS-029).
 
-use std::collections::{HashMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use gio::prelude::*;
@@ -669,6 +670,68 @@ struct Pending {
     target: String,
 }
 
+/// Whose turn it is in a running bulk rename. The items are gone through
+/// in their order, round after round, and one is renamed once no item
+/// still to rename holds its new name. Each item that waits is found by
+/// the name it waits for, so a long chain (1 to 2, 2 to 3, ...) costs one
+/// look per item instead of a round over all of them.
+struct Turns {
+    /// The items whose turn has come, by round, then by position.
+    ready: BinaryHeap<Reverse<(usize, usize)>>,
+    /// The position of each item that waits, by the folder and the name.
+    waiting: HashMap<(String, String), usize>,
+    /// The round and position gone through last.
+    reached: (usize, usize),
+}
+
+impl Turns {
+    /// The turns of `pending`, none of which was renamed yet.
+    fn of(pending: &[Option<Pending>]) -> Self {
+        let items = || pending.iter().flatten().enumerate();
+        let held: HashSet<(&str, &str)> = items()
+            .map(|(_, item)| (item.folder.as_str(), item.name.as_str()))
+            .collect();
+        let mut ready = BinaryHeap::new();
+        let mut waiting = HashMap::new();
+        for (position, item) in items() {
+            if held.contains(&(item.folder.as_str(), item.target.as_str())) {
+                waiting.insert((item.folder.clone(), item.target.clone()), position);
+            } else {
+                ready.push(Reverse((0, position)));
+            }
+        }
+        Self {
+            ready,
+            waiting,
+            reached: (0, 0),
+        }
+    }
+
+    /// Takes the item to rename now out of `pending`; `None` when each one
+    /// left waits for another, in a cycle.
+    fn next(&mut self, pending: &mut [Option<Pending>]) -> Option<Pending> {
+        while let Some(Reverse(turn)) = self.ready.pop() {
+            // One that could not be staged is no longer there.
+            if let Some(item) = pending[turn.1].take() {
+                self.reached = turn;
+                return Some(item);
+            }
+        }
+        None
+    }
+
+    /// `item` gives up the name it holds: the one item that may wait for
+    /// it gets its turn, in this round when it comes later in it.
+    fn give_up(&mut self, item: &Pending) {
+        let name = (item.folder.clone(), item.name.clone());
+        if let Some(position) = self.waiting.remove(&name) {
+            let (round, reached) = self.reached;
+            let round = if position > reached { round } else { round + 1 };
+            self.ready.push(Reverse((round, position)));
+        }
+    }
+}
+
 /// Refuses `renames` when a new name is not valid or two give one folder
 /// the same name, before anything is renamed.
 fn check_new_names(renames: &[BulkRename]) -> Result<(), OpsError> {
@@ -690,45 +753,42 @@ fn rename_bulk_blocking(
     context: &OperationContext,
 ) -> Result<TransferOutcome, OpsError> {
     check_new_names(renames)?;
-    let mut pending: Vec<Pending> = renames
+    let mut pending: Vec<Option<Pending>> = renames
         .iter()
         .enumerate()
         .filter(|(_, rename)| rename.name != rename.new_name)
-        .map(|(index, rename)| Pending {
-            index,
-            folder: folder_of(&rename.uri),
-            original_uri: rename.uri.clone(),
-            original_name: rename.name.clone(),
-            uri: rename.uri.clone(),
-            name: rename.name.clone(),
-            target: rename.new_name.clone(),
+        .map(|(index, rename)| {
+            Some(Pending {
+                index,
+                folder: folder_of(&rename.uri),
+                original_uri: rename.uri.clone(),
+                original_name: rename.name.clone(),
+                uri: rename.uri.clone(),
+                name: rename.name.clone(),
+                target: rename.new_name.clone(),
+            })
         })
         .collect();
     let count = pending.len();
     let mut outcome = TransferOutcome::default();
     let mut steps: Vec<RenamedPair> = Vec::new();
     let mut questions = ItemQuestions::new(context, TransferMode::Move);
-    // The names the waiting items hold now, by folder.
-    let mut held: HashSet<(String, String)> = pending
-        .iter()
-        .map(|item| (item.folder.clone(), item.name.clone()))
-        .collect();
-    'batch: while !pending.is_empty() {
-        // Each pass renames every item whose new name no waiting item
-        // holds any more; a pass that renames none has met a cycle.
-        let waiting = pending.len();
-        let mut position = 0;
-        while position < pending.len() {
-            if context.cancel.is_cancelled() {
-                outcome.result.cancelled = true;
-                break 'batch;
-            }
-            if held.contains(&(pending[position].folder.clone(), pending[position].target.clone())) {
-                position += 1;
-                continue;
-            }
-            let item = pending.remove(position);
-            held.remove(&(item.folder.clone(), item.name.clone()));
+    let mut turns = Turns::of(&pending);
+    // The first item still to rename.
+    let mut first = 0;
+    loop {
+        while pending.get(first).is_some_and(Option::is_none) {
+            first += 1;
+        }
+        if first == pending.len() {
+            break;
+        }
+        if context.cancel.is_cancelled() {
+            outcome.result.cancelled = true;
+            break;
+        }
+        if let Some(item) = turns.next(&mut pending) {
+            turns.give_up(&item);
             let asked = asked_item(&item, count);
             let attempt = || rename_item_blocking(&item.uri, &item.target, context);
             if let Some(done) = questions.run(&mut outcome.result, asked, attempt) {
@@ -741,41 +801,36 @@ fn rename_bulk_blocking(
             } else {
                 give_back_name(&item, &mut steps, context, &mut questions, &mut outcome.result);
                 if outcome.result.cancelled {
-                    break 'batch;
+                    break;
                 }
             }
-        }
-        if pending.len() < waiting || pending.is_empty() {
             continue;
         }
         // A cycle: its first item moves to a staging name, which frees
         // the name the next item wants.
         let staging = staging_name().map_err(OpsError::from)?;
-        let item = &pending[0];
-        let key = (item.folder.clone(), item.name.clone());
-        let asked = asked_item(item, count);
+        let Some(mut item) = pending[first].take() else {
+            continue;
+        };
+        turns.give_up(&item);
+        let asked = asked_item(&item, count);
         let attempt = || rename_item_blocking(&item.uri, &staging, context);
-        let moved = questions.run(&mut outcome.result, asked, attempt);
-        held.remove(&key);
-        if let Some(done) = moved {
+        if let Some(done) = questions.run(&mut outcome.result, asked, attempt) {
             steps.push(RenamedPair {
                 original_uri: done.original_uri,
                 renamed_uri: done.uri.clone(),
             });
-            let item = &mut pending[0];
             item.uri = done.uri;
             item.name = staging;
-        } else {
-            // The cycle cannot be broken here: this item stays, and the
-            // item that wanted its name is refused in turn.
-            pending.remove(0);
-            if outcome.result.cancelled {
-                break;
-            }
+            pending[first] = Some(item);
+        } else if outcome.result.cancelled {
+            break;
         }
+        // Else the cycle cannot be broken here: this item stays, and the
+        // item that wanted its name is refused in turn.
     }
     // Cancelled: an item still under a staging name gets its own back.
-    for item in &pending {
+    for item in pending.iter().flatten() {
         give_back_name(item, &mut steps, context, &mut questions, &mut outcome.result);
     }
     if !steps.is_empty() {
@@ -1084,6 +1139,97 @@ mod tests {
             assert_eq!(read(name), name);
         }
         assert!(!folder.path().join("e.txt").exists());
+    }
+
+    /// Numbers shifted up by one free the names from the last item to the
+    /// first, and a middle item that cannot be renamed keeps its name: the
+    /// ones before it are refused in turn, never put over it.
+    ///
+    /// parity: OPS-053
+    #[test]
+    fn a_renumbering_goes_from_its_free_end_and_stops_at_an_item_that_stays() {
+        let folder = temporary_folder();
+        let uri = |number: usize| file_uri(&folder.path().join(format!("Photo {number}.txt")));
+        for number in 1..=6 {
+            let path = folder.path().join(format!("Photo {number}.txt"));
+            std::fs::write(path, number.to_string()).expect("fixture file");
+        }
+        let renames: Vec<BulkRename> = (1..=6)
+            .map(|number| BulkRename {
+                uri: uri(number),
+                name: format!("Photo {number}.txt"),
+                new_name: format!("Photo {}.txt", number + 1),
+            })
+            .collect();
+        let kept = uri(3);
+        let context = OperationContext::new(WriteProtection::new(move |asked| {
+            if asked == kept {
+                return Err(crate::transfer::TransferError::failed("Kept."));
+            }
+            Ok(())
+        }));
+
+        let outcome = rename_bulk_blocking(&renames, &context).expect("valid renames");
+
+        let texts: Vec<Option<String>> = (1..=7)
+            .map(|number| std::fs::read_to_string(folder.path().join(format!("Photo {number}.txt"))).ok())
+            .collect();
+        assert_eq!(
+            texts,
+            ["1", "2", "3", "", "4", "5", "6"].map(|text| (!text.is_empty()).then(|| text.to_owned()))
+        );
+        assert_eq!(outcome.result.done, [uri(6), uri(5), uri(4)]);
+        assert_eq!(outcome.result.errors.len(), 3, "{:?}", outcome.result.errors);
+        assert!(outcome.result.errors[0].starts_with("Photo 3.txt: "));
+        let Some(UndoRecord::BatchRename { items }) = outcome.undo else {
+            panic!("one Undo step");
+        };
+        let order: Vec<&String> = items.iter().map(|pair| &pair.original_uri).collect();
+        assert_eq!(order, [&uri(6), &uri(5), &uri(4)]);
+    }
+
+    /// The items of a batch are taken in the order rounds over all of them
+    /// would take, at one look each.
+    ///
+    /// parity: OPS-053
+    #[test]
+    fn whose_turn_it_is_follows_the_chains_in_the_order_of_rounds() {
+        let order = |renames: &[(&str, &str)]| {
+            let mut pending: Vec<Option<Pending>> = renames
+                .iter()
+                .enumerate()
+                .map(|(index, (name, target))| {
+                    Some(Pending {
+                        index,
+                        folder: "file:///work".to_owned(),
+                        original_uri: format!("file:///work/{name}"),
+                        original_name: (*name).to_owned(),
+                        uri: format!("file:///work/{name}"),
+                        name: (*name).to_owned(),
+                        target: (*target).to_owned(),
+                    })
+                })
+                .collect();
+            let mut turns = Turns::of(&pending);
+            let mut order = Vec::new();
+            while let Some(item) = turns.next(&mut pending) {
+                turns.give_up(&item);
+                order.push(item.original_name);
+            }
+            order.join(" ")
+        };
+
+        assert_eq!(order(&[("1", "2"), ("2", "3"), ("3", "4")]), "3 2 1");
+        assert_eq!(order(&[("3", "2"), ("2", "1"), ("1", "0")]), "1 2 3");
+        assert_eq!(
+            order(&[("2", "1"), ("1", "0"), ("4", "3"), ("3", "x")]),
+            "1 3 2 4"
+        );
+        assert_eq!(
+            order(&[("1", "2"), ("a", "b"), ("2", "3"), ("b", "c")]),
+            "2 b 1 a"
+        );
+        assert_eq!(order(&[("a", "b"), ("b", "a"), ("c", "d")]), "c", "a and b wait");
     }
 
     /// parity: OPS-053
