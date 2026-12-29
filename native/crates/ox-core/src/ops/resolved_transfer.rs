@@ -740,16 +740,15 @@ impl<'a> Run<'a> {
                 return ran;
             }
         };
-        let recycled = self.recycled_from(&path);
         let context = self.context;
-        let engine = &mut self.engine;
         let expected = canonical_item(&item.uri);
         // What went there from this place before tells this one apart.
         let started = self.started;
-        let there = own
-            .is_some()
-            .then(|| trashed_from(&path, started, recycled, &context.cancel).ok())
-            .flatten();
+        let there = own.as_ref().and_then(|_| {
+            let recycled = self.recycled_from(&path);
+            trashed_from(&path, started, recycled, &context.cancel).ok()
+        });
+        let engine = &mut self.engine;
         let ran = replace_through_recycle_bin(
             &existing,
             &path,
