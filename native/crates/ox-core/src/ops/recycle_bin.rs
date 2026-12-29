@@ -113,8 +113,8 @@ pub struct TrashedItem {
     /// What the Trash folder itself says of it, for one kept for long;
     /// `None` only for one found a moment ago.
     pub mark: Option<StoredMark>,
-    /// Where it was found without asking the backend, which may not have
-    /// heard of it yet.
+    /// Where the Trash folder keeps it, so that the backend need not be asked:
+    /// it may not have heard of the item yet, or be reading it again.
     stored: Option<StoredItem>,
 }
 
@@ -994,13 +994,15 @@ pub(crate) fn find_trashed_since(
     files: &TrashedFiles,
     cancel: &Cancellation,
 ) -> Result<Vec<Option<TrashedItem>>, OpsError> {
-    let items = listing_holding(original_paths, since, files, cancel)?;
+    let (items, places) = listing_holding(original_paths, since, files, cancel)?;
     let newest = newest_trashed_by_path(&items, since);
     Ok(original_paths
         .iter()
         .map(|path| {
             let item = newest.get(path.as_path())?;
-            TrashedItem::of(item)
+            let mut found = TrashedItem::of(item)?;
+            found.stored = places.get(&item.uri).cloned();
+            Some(found)
         })
         .collect())
 }
@@ -1109,15 +1111,17 @@ pub(crate) fn restore_found(
 
 /// The Recycle Bin's items, listed again a few times while one of
 /// `original_paths` deleted since `since` is not listed yet: the backend
-/// may list an item a moment after the Move to Trash finished.
+/// may list an item a moment after the Move to Trash finished. With them,
+/// where the Trash folder keeps those from `original_paths`, by address.
 fn listing_holding(
     original_paths: &[PathBuf],
     since: u64,
     files: &TrashedFiles,
     cancel: &Cancellation,
-) -> Result<Vec<RecycledItem>, OpsError> {
+) -> Result<(Vec<RecycledItem>, HashMap<String, StoredItem>), OpsError> {
     let wanted: HashSet<&Path> = original_paths.iter().map(PathBuf::as_path).collect();
-    let list = || -> Result<Vec<RecycledItem>, OpsError> {
+    let list = || -> Result<_, OpsError> {
+        let mut places = HashMap::new();
         let mut items = list_with_places(cancel)?;
         items.retain(|(item, place)| {
             let path = item.original_path.as_deref().filter(|path| wanted.contains(path));
@@ -1129,15 +1133,20 @@ fn listing_holding(
                 .is_some_and(|number| is_another_file(place, number));
             // The backend lists an item for a moment after it is gone, also
             // while its name holds another one already.
-            let is_gone = stored_target(place).is_some_and(|stored| {
+            let stored = stored_target(place);
+            let is_gone = stored.as_ref().is_some_and(|stored| {
                 let is_of_then = |at| stored.was_deleted_at(at);
                 !stored.is_from(path) || !item.deleted_at.is_none_or(is_of_then)
             });
-            !is_another && !is_gone
+            if is_another || is_gone {
+                return false;
+            }
+            places.extend(stored.map(|stored| (item.uri.clone(), stored)));
+            true
         });
-        Ok(items.into_iter().map(|(item, _)| item).collect())
+        Ok((items.into_iter().map(|(item, _)| item).collect(), places))
     };
-    let mut items = list()?;
+    let (mut items, mut places): (Vec<RecycledItem>, _) = list()?;
     let mut relists = 0;
     while relists < RELISTS && {
         let newest = newest_trashed_by_path(&items, since);
@@ -1146,10 +1155,10 @@ fn listing_holding(
             .any(|path| !newest.contains_key(path.as_path()))
     } {
         thread::sleep(RELIST_WAIT);
-        items = list()?;
+        (items, places) = list()?;
         relists += 1;
     }
-    Ok(items)
+    Ok((items, places))
 }
 
 /// The newest of `items` deleted from each original path since `since`,
