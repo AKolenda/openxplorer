@@ -245,6 +245,7 @@ mod imp {
             self.grid.set_tab_behavior(gtk::ListTabBehavior::Item);
             super::cells::label_view(self.grid.upcast_ref());
             self.scroller.set_child(Some(&self.grid));
+            crate::resting_scroll_bar::ignore_made_up_movement(&self.scroller);
             self.scroller.set_parent(&*self.obj());
             self.scroll_guard.watch(&self.grid);
             self.obj().fit_lines_to_size();

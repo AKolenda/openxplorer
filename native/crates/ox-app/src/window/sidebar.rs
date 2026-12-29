@@ -199,6 +199,7 @@ impl Sidebar {
             .vexpand(true)
             .child(&list)
             .build();
+        crate::resting_scroll_bar::ignore_made_up_movement(&scroller);
         // The folder tree, while shown, takes the lower part (SIDE-028).
         let folder_tree = FolderTree::default();
         let panes = gtk::Paned::builder()

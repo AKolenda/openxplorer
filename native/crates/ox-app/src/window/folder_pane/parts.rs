@@ -225,15 +225,18 @@ fn page_stack(
         .vscrollbar_policy(gtk::PolicyType::Automatic)
         .child(&empty_area)
         .build();
+    crate::resting_scroll_bar::ignore_made_up_movement(&empty_scroll);
     stack.add_named(&empty_scroll, Some(PanePage::Empty.name()));
     stack.add_named(landing_scroll, Some(PanePage::Landing.name()));
     (stack, empty_area)
 }
 
 fn scrolled(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
-    gtk::ScrolledWindow::builder()
+    let scroller = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Automatic)
         .vscrollbar_policy(gtk::PolicyType::Automatic)
         .child(child)
-        .build()
+        .build();
+    crate::resting_scroll_bar::ignore_made_up_movement(&scroller);
+    scroller
 }

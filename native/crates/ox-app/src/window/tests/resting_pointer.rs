@@ -209,3 +209,51 @@ fn the_details_pane_drops_an_item_scrolled_away_from_a_resting_pointer() {
         });
     }
 }
+
+/// The scroll bar shows for the pointer's own movement, not once a file
+/// changed or a folder opened under a resting pointer: fading it in and
+/// out kept the window drawing for two seconds each time.
+///
+/// parity: SEL-001
+#[gtk::test]
+fn the_scroll_bar_stays_away_while_the_pointer_rests() {
+    let fixture = Fixture::standard();
+    let folder = fixture.path("Many");
+    fs::create_dir(&folder).expect("fixture subfolder");
+    for number in 0..200 {
+        fs::write(folder.join(format!("File {number:03}.txt")), b"text").expect("a file");
+    }
+    let many = fixture.uri_of("Many");
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&many);
+    for view in ["details", "large"] {
+        test.activate("view", Some(view));
+        wait_for_frames(&test.window, 6);
+        let bar = || {
+            let view = test.window.folder_pane().input_widget();
+            let scroller = view
+                .ancestor(gtk::ScrolledWindow::static_type())
+                .and_downcast::<gtk::ScrolledWindow>()
+                .expect("the view scrolls");
+            scroller.vscrollbar().opacity()
+        };
+        let (x, y) = item_on_screen(&mut pointer, &test, "File 001.txt");
+        pointer.move_to(x - 4, y);
+        pointer.move_to(x, y);
+        wait_until(&format!("{view}: the bar for a movement"), || bar() > 0.0);
+        wait_until(&format!("{view}: the bar to fade out"), || bar() == 0.0);
+
+        let added = format!("File 001 {view}.txt");
+        fs::write(folder.join(&added), b"text").expect("a file");
+        wait_until("the new file", || test.names().contains(&added));
+        wait_for_frames(&test.window, 10);
+        assert!(bar() == 0.0, "{view}: a new file shows no bar");
+        go(&test, &fixture.uri());
+        go(&test, &many);
+        wait_for_frames(&test.window, 10);
+        assert!(bar() == 0.0, "{view}: an opened folder shows no bar");
+
+        pointer.move_to(x - 4, y);
+        wait_until(&format!("{view}: the bar for the next movement"), || bar() > 0.0);
+    }
+}

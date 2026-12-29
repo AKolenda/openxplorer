@@ -440,6 +440,7 @@ mod imp {
             column_view.set_reorderable(true);
             column_view.set_tab_behavior(gtk::ListTabBehavior::Item);
             self.scroller.set_child(Some(column_view));
+            crate::resting_scroll_bar::ignore_made_up_movement(&self.scroller);
             self.scroller.set_parent(&*self.obj());
             self.add_columns_scrollbar();
         }
