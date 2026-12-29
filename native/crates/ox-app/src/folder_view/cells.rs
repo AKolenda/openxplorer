@@ -240,7 +240,7 @@ fn picture_dimensions(uri: &str) -> Option<(i32, i32)> {
 /// slot and again once it has one.
 fn read_dimensions(key: (String, Option<i64>)) -> glib::JoinHandle<()> {
     glib::spawn_future_local(async move {
-        let wanted = {
+        let wanted = crate::thumbnails::OnScreen::new({
             let key = key.clone();
             move || {
                 PENDING_DIMENSIONS.with_borrow(|pending| {
@@ -254,8 +254,8 @@ fn read_dimensions(key: (String, Option<i64>)) -> glib::JoinHandle<()> {
                     })
                 })
             }
-        };
-        if !wanted() {
+        });
+        if !wanted.get() {
             PENDING_DIMENSIONS.with_borrow_mut(|pending| pending.remove(&key));
             return;
         }
@@ -263,7 +263,7 @@ fn read_dimensions(key: (String, Option<i64>)) -> glib::JoinHandle<()> {
         let uri = key.0.clone();
         // The slot is held until the read ends, those on screen first.
         let _slot = slots.take_in_turn(&wanted).await;
-        let read = if wanted() {
+        let read = if wanted.get() {
             gtk::gio::spawn_blocking(move || picture_dimensions(&uri))
                 .await
                 .ok()

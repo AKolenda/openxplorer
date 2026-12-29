@@ -400,9 +400,8 @@ pub(crate) async fn folder_art(request: FolderRequest) -> Option<FolderArt> {
     }
     let known = known(&request).map(|(known, _)| Contents::clone(&known));
     let reading = READING.with(Rc::clone);
-    let on_screen = request.on_screen.clone();
     let contents = reading
-        .blocking_in_turn(&move || on_screen.get(), move |_| match known {
+        .blocking_in_turn(&request.on_screen, move |_| match known {
             // The picture's time is read again: it may have changed
             // without its folder changing.
             Some(known) => read_again(&folder, &known),
