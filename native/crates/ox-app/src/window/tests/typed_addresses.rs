@@ -251,6 +251,7 @@ fn typed_addresses_are_shared_by_every_window_and_kept_for_the_next_start() {
             [documents.clone(), team_files.clone()]
         );
     }
+    first.context.saves().finish();
     let kept = TypedAddresses::open(first.settings_directory());
     assert_eq!(kept.addresses(), [documents.clone(), team_files.clone()]);
 
@@ -271,6 +272,56 @@ fn typed_addresses_are_shared_by_every_window_and_kept_for_the_next_start() {
     assert!(TypedAddresses::open(first.settings_directory())
         .addresses()
         .is_empty());
+}
+
+/// Typed folders open and are listed while the disk is still busy with an
+/// earlier save, and are in the file in the order typed once it answers,
+/// with what another process added meanwhile. Clear history straight after
+/// typing forgets them for good.
+///
+/// parity: NAV-043
+#[gtk::test]
+fn typed_addresses_open_while_the_disk_is_busy_and_are_saved_in_order() {
+    let fixture = fixture_with_team_files();
+    let test = TestWindow::open(&fixture.uri());
+    test.wait_for_listing("the fixture");
+    let history = || test.window.address_bar().typed_history();
+    let kept = || {
+        TypedAddresses::open(test.settings_directory())
+            .addresses()
+            .to_vec()
+    };
+    let team_files = fixture.path("Team files").display().to_string();
+    let documents = fixture.path("Documents").display().to_string();
+    let busy_disk = || {
+        let (answers, disk) = std::sync::mpsc::channel::<()>();
+        test.context.saves().add(move || {
+            let _ = disk.recv();
+        });
+        answers
+    };
+
+    let disk = busy_disk();
+    go_to(&test, &team_files, &fixture.uri_of("Team files"));
+    go_to(&test, &documents, &fixture.uri_of("Documents"));
+    assert_eq!(history(), [documents.clone(), team_files.clone()]);
+    assert!(kept().is_empty(), "the disk has not answered");
+    TypedAddresses::open(test.settings_directory())
+        .remember("/srv/elsewhere")
+        .expect("another process saves");
+    drop(disk);
+    test.context.saves().finish();
+    let all = [documents.clone(), team_files.clone(), "/srv/elsewhere".to_owned()];
+    assert_eq!(kept(), all);
+    assert_eq!(history(), all, "what another process added is listed too");
+
+    let disk = busy_disk();
+    go_to(&test, &team_files, &fixture.uri_of("Team files"));
+    drop(disk);
+    test.window.clear_explorer_history();
+    assert!(kept().is_empty() && history().is_empty());
+    test.context.saves().finish();
+    assert!(!test.settings_directory().join(TYPED_ADDRESSES_FILE).exists());
 }
 
 /// The screen point of the middle of `widget`.

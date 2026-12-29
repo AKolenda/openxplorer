@@ -71,18 +71,27 @@ impl TypedAddresses {
     /// The [`StorageError`] of writing the file; the history in memory
     /// changes either way.
     pub fn remember(&mut self, address: &str) -> Result<(), StorageError> {
-        let address = address.trim();
-        if !may_keep(address) {
+        if !may_keep(address.trim()) {
             return Ok(());
         }
         // Re-read, so an address typed in another process is not lost.
         if let Some(stored) = read(&self.path) {
             self.addresses = stored;
         }
+        self.put(address);
+        self.save()
+    }
+
+    /// Puts `address` at the top, once, in memory only: for a list shown
+    /// while [`Self::remember`] saves the address on another thread.
+    pub fn put(&mut self, address: &str) {
+        let address = address.trim();
+        if !may_keep(address) {
+            return;
+        }
         self.addresses.retain(|kept| kept != address);
         self.addresses.insert(0, address.to_owned());
         self.addresses.truncate(MAX_TYPED_ADDRESSES);
-        self.save()
     }
 
     /// Forgets every address and removes the file.

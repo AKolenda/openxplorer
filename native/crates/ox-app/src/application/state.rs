@@ -173,6 +173,12 @@ impl AppState {
         #[cfg(not(test))]
         context.export_pins_to(ox_core::places::bookmarks_file(&host_config_dir()));
         attach_desktop_integration(app, &context);
+        // The session may end the app before it shuts down.
+        app.connect_query_end(glib::clone!(
+            #[weak]
+            context,
+            move |_| context.saves().finish()
+        ));
         Self {
             context,
             _system_scheme: system_scheme,
@@ -186,6 +192,7 @@ impl AppState {
     /// Stops what outlives the windows and must not outlive the app: the
     /// search index service.
     pub(super) fn shut_down(&self) {
+        self.context.saves().finish();
         self.context.search_cache().shut_down();
     }
 
