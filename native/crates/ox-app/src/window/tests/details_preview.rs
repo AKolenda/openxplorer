@@ -157,3 +157,54 @@ fn arrowing_through_photos_reads_only_the_one_the_selection_stops_on() {
     let last = fixture.uri_of(names.last().expect("photos"));
     assert!(pane.shows_media_of(&last), "the last photo is shown");
 }
+
+/// The picture the pane shows of a photo, if it shows one.
+fn shown_picture(pane: &crate::window::details_pane::DetailsPane) -> Option<gtk::gdk::Paintable> {
+    descendants::<gtk::Picture>(pane).pop()?.paintable()
+}
+
+/// Going back to a photo shows the picture kept in memory; one edited
+/// meanwhile, by whatever program and even with its size and date kept, is
+/// read again, and closing the pane forgets them all.
+///
+/// parity: PROP-011
+#[gtk::test]
+fn a_photo_seen_before_is_kept_until_it_changes_or_the_pane_closes() {
+    let fixture = Fixture::standard();
+    write_png(&fixture, "Photo 1.png", 64, 48);
+    write_png(&fixture, "Photo 2.png", 64, 48);
+    // A photo written just now is not kept, as it could change unseen.
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(3100));
+    let test = window_with_pane(&fixture);
+    let pane = test.window.details_pane();
+    let show = |name: &str| {
+        test.select_named(name);
+        assert_eq!(shown_picture(pane), None, "the one before is gone");
+        wait_until("the photo", || shown_picture(pane).is_some());
+        shown_picture(pane).expect("shown")
+    };
+
+    let first = show("Photo 1.png");
+    show("Photo 2.png");
+    assert_eq!(pane.kept_pictures(), 2);
+    assert_eq!(show("Photo 1.png"), first, "the picture kept");
+
+    show("Photo 2.png");
+    let path = fixture.path("Photo 1.png");
+    let date = fs::metadata(&path)
+        .and_then(|found| found.modified())
+        .expect("a date");
+    let size = fs::metadata(&path).expect("the photo").len();
+    let picture = gdk_pixbuf::Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, false, 8, 64, 48).expect("a picture");
+    picture.fill(0x9966_33ff);
+    picture.savev(&path, "png", &[]).expect("the edited photo");
+    let file = fs::File::options().append(true).open(&path).expect("the photo");
+    file.set_len(size.max(file.metadata().expect("the photo").len()))
+        .expect("as long");
+    file.set_modified(date).expect("the date before");
+    assert_ne!(show("Photo 1.png"), first, "the edited photo is read");
+
+    test.activate("details-pane", None);
+    wait_until("the pane to close", || !pane.is_visible());
+    assert_eq!(pane.kept_pictures(), 0, "nothing is kept for a closed pane");
+}

@@ -193,9 +193,9 @@ pub(crate) fn decode_to_fit(
 
 /// The picture in `file`, decoded as [`decode_to_fit`] decodes a file's:
 /// for a file the caller opened itself, and checked is a plain file, so
-/// no link or pipe is opened after the check. Blocks.
+/// no link or pipe is opened after the check, or reads itself. Blocks.
 pub(crate) fn decode_file_to_fit(
-    file: std::fs::File,
+    file: impl std::io::Read + Send + 'static,
     width: i32,
     height: i32,
     limits: Limits,

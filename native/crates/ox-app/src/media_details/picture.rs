@@ -2,8 +2,8 @@
 //! A picture's Details: its header (size, resolution, bit depth), its EXIF
 //! and Windows' XP tags, its XMP rating and a PNG's text chunks.
 //!
-//! Everything is read from the first [`HEAD_LIMIT`] bytes, already in
-//! memory: a picture is untrusted input, so every length and offset is
+//! Everything is read from the file's first bytes ([`HeadReader`]), already
+//! in memory: a picture is untrusted input, so every length and offset is
 //! checked against the bytes there, and nothing here allocates more than
 //! they hold. EXIF is parsed by kamadak-exif, in pure Rust.
 
@@ -11,9 +11,9 @@ use exif::{In, Tag, Value};
 
 use super::{MediaDetails, NaiveDateTime};
 
-/// How much of a picture is read: EXIF, a PNG's header chunks and a JPEG's
-/// frame header sit at the start, so a huge picture costs no more.
-pub(super) const HEAD_LIMIT: usize = 4 * 1024 * 1024;
+/// How much of a picture is read at most: EXIF, a PNG's header chunks and a
+/// JPEG's frame header sit at the start, so a huge picture costs no more.
+const HEAD_LIMIT: usize = 4 * 1024 * 1024;
 /// The longest text a row shows; the rest of a longer tag is cut off.
 const TEXT_LIMIT: usize = 1024;
 
@@ -25,6 +25,69 @@ const XP_KEYWORDS: u16 = 0x9c9e;
 const XP_SUBJECT: u16 = 0x9c9f;
 /// Windows' star rating (0 to 5), in the first image's IFD.
 const RATING: u16 = 0x4746;
+
+/// How much of a picture is read first; more is read in steps that double.
+const FIRST_STEP: usize = 64 * 1024;
+
+/// The first bytes of a picture, gathered until they are all
+/// [`read_picture`] needs: of a JPEG everything before its pixels, which is
+/// often a few kilobytes; of any other format, which may keep its details
+/// anywhere, [`HEAD_LIMIT`] bytes or the whole file.
+#[derive(Debug, Default)]
+pub(crate) struct HeadReader(Vec<u8>);
+
+impl HeadReader {
+    /// Adds `bytes`, the next ones of a file of `size` bytes, none at its
+    /// end; true once these are all that is needed.
+    pub(crate) fn take(&mut self, bytes: &[u8], size: Option<u64>) -> bool {
+        let room = HEAD_LIMIT.saturating_sub(self.0.len());
+        self.0.extend_from_slice(&bytes[..bytes.len().min(room)]);
+        bytes.is_empty()
+            || self.0.len() >= HEAD_LIMIT
+            || size.is_some_and(|size| u64::try_from(self.0.len()).is_ok_and(|read| read >= size))
+            || reaches_jpeg_pixels(&self.0)
+    }
+
+    /// The bytes gathered.
+    pub(crate) fn bytes(self) -> Vec<u8> {
+        self.0
+    }
+
+    /// Reads what is needed from `next`, which fills a buffer as far as the
+    /// file goes; `None` when it fails.
+    pub(super) fn read(mut next: impl FnMut(&mut [u8]) -> Option<usize>) -> Option<Vec<u8>> {
+        let mut head = Self::default();
+        let mut buffer = Vec::new();
+        loop {
+            let step = head.0.len().max(FIRST_STEP);
+            buffer.resize(step, 0);
+            let read = next(&mut buffer)?;
+            if head.take(buffer.get(..read)?, None) || read < step {
+                return Some(head.bytes());
+            }
+        }
+    }
+}
+
+/// Whether `head`, the start of a file, is a JPEG's up to its pixels: its
+/// size, EXIF and XMP all come before them.
+fn reaches_jpeg_pixels(head: &[u8]) -> bool {
+    let walk = || {
+        let mut at = head.starts_with(&[0xff, 0xd8]).then_some(2)?;
+        loop {
+            while head.get(at) == Some(&0xff) && head.get(at + 1) == Some(&0xff) {
+                at += 1;
+            }
+            let marker = (*head.get(at)? == 0xff).then(|| head.get(at + 1))??;
+            if matches!(marker, 0xd9 | 0xda) {
+                return Some(());
+            }
+            let length = u16::from_be_bytes([*head.get(at + 2)?, *head.get(at + 3)?]);
+            at += 2 + usize::from(length).max(2);
+        }
+    };
+    walk().is_some()
+}
 
 /// Reads what `head`, the start of a picture, says about it.
 pub(super) fn read_picture(head: &[u8], details: &mut MediaDetails) {

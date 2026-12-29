@@ -11,7 +11,9 @@
 //! selection has rested for [`SETTLE_DELAY`], so arrowing through a
 //! folder starts no reader per item. A new selection stops the reader of
 //! the one before and drops anything it still sends; a file already read
-//! is not read again when the pane is redrawn for it.
+//! is not read again when the pane is redrawn for it. A photo whose preview
+//! is read is not read a second time over the network
+//! ([`super::kept_pictures`]).
 
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
@@ -21,8 +23,9 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::content::MetadataRequest;
+use super::kept_pictures::{DetailsSource, DetailsWait};
 use super::DetailsPane;
-use crate::media_details::{read_in_reader, ReaderProcess};
+use crate::media_details::{read_head_in_reader, read_in_reader, MediaDetails, ReaderProcess};
 
 /// How long the selection rests before its file is read.
 pub(super) const SETTLE_DELAY: Duration = Duration::from_millis(250);
@@ -93,26 +96,69 @@ impl DetailsPane {
     /// unless another file was selected meanwhile.
     fn read_metadata(&self, request: MetadataRequest, generation: u64) {
         let process = self.imp().metadata.process.clone();
+        let wait = self.details_wait_of(&request.uri);
         let pane = self.downgrade();
         glib::spawn_future_local(async move {
-            let media = read_in_reader(&request.uri, request.kind, request.size, &process).await;
-            let Some(pane) = pane.upgrade() else {
-                return;
+            let current = |pane: &glib::WeakRef<Self>| {
+                pane.upgrade()
+                    .filter(|pane| pane.imp().metadata.generation.get() == generation)
             };
-            let state = &pane.imp().metadata;
-            if state.generation.get() != generation {
+            let found = match wait {
+                Some(wait) => wait.recv().await.ok(),
+                None => None,
+            };
+            let (source, version) = found.unwrap_or((DetailsSource::File, None));
+            if current(&pane).is_none() {
                 return;
             }
-            let Some(media) = media else {
+            let media = match source {
+                DetailsSource::Preview => return,
+                DetailsSource::Head(head) => read_head_in_reader(head, &process).await,
+                DetailsSource::File => {
+                    read_in_reader(&request.uri, request.kind, request.size, &process).await
+                }
+            };
+            let (Some(pane), Some(media)) = (current(&pane), media) else {
                 return;
             };
-            crate::crash_guard::guarded("a file's details", || {
-                state
-                    .rows
-                    .replace(crate::properties::pane_media_rows(request.kind, &media));
-                pane.redraw_properties();
-            });
+            if let Some(version) = version.filter(|_| pane.keeps_pictures()) {
+                pane.imp()
+                    .kept_pictures
+                    .borrow_mut()
+                    .keep_details(&request.uri, version, media.clone());
+            }
+            pane.show_details(&request, &media);
         });
+    }
+
+    /// Shows `media`, the details kept of the photo at `uri`, at once: no
+    /// reader is started for it.
+    pub(super) fn show_kept_details(&self, uri: &str, media: &MediaDetails) {
+        let state = &self.imp().metadata;
+        let request = state.request.borrow().clone();
+        let Some(request) = request.filter(|request| request.uri == uri) else {
+            return;
+        };
+        state.cancel();
+        self.show_details(&request, media);
+    }
+
+    /// Shows the rows of `media`, the details of `request`'s file.
+    fn show_details(&self, request: &MetadataRequest, media: &MediaDetails) {
+        crate::crash_guard::guarded("a file's details", || {
+            self.imp()
+                .metadata
+                .rows
+                .replace(crate::properties::pane_media_rows(request.kind, media));
+            self.redraw_properties();
+        });
+    }
+
+    /// What tells where the details of the photo at `uri` come from, while
+    /// its preview is read.
+    fn details_wait_of(&self, uri: &str) -> Option<DetailsWait> {
+        let (_, wait) = self.imp().details_wait.take().filter(|(of, _)| of == uri)?;
+        Some(wait)
     }
 
     /// Whether the reader is still to answer for the file shown, for

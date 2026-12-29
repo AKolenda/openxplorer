@@ -755,7 +755,7 @@ pub(super) fn allowed(path: &Path, local_only: bool) -> bool {
 /// something, as a tape rewinds), nor waited on when one is swapped in
 /// after that check (the open does not block), and it is refused by the
 /// opened descriptor's own type, so nothing swapped in is read. Blocks.
-fn open_plain_file(path: &Path) -> Option<fs::File> {
+pub(super) fn open_plain_file(path: &Path) -> Option<fs::File> {
     if !fs::metadata(path).ok()?.is_file() {
         return None;
     }
@@ -806,28 +806,50 @@ fn page_read_size(page: &PreviewPage, width: i32, height: i32) -> i32 {
     }
 }
 
-/// Both panes stream SMB pictures through GIO, without requiring a
-/// FUSE export, and read one inside an archive through the archive
-/// reader. Local paths keep the plain-file and network checks.
-pub(super) fn decode_picture(
+/// Where a picture is read from ([`picture_source`]).
+pub(super) enum PictureSource {
+    /// Inside an archive, by the archive reader.
+    Archive(ox_core::location::ArchiveLocation),
+    /// A share, streamed through GIO, without requiring a FUSE export.
+    Share(gio::File),
+    /// A path of this computer, opened by [`open_plain_file`].
+    Local(std::path::PathBuf),
+}
+
+/// Where both panes read the picture `file` from; a local path keeps the
+/// network check. Blocks.
+pub(super) fn picture_source(file: &super::preview_page::PreviewFile) -> Result<PictureSource, Refusal> {
+    if let Some(inside) = ox_core::location::ArchiveLocation::from_uri(&file.uri) {
+        return Ok(PictureSource::Archive(inside));
+    }
+    if !file.local_only && ox_core::location::is_smb_location(&file.uri) {
+        return Ok(PictureSource::Share(gio::File::for_uri(&file.uri)));
+    }
+    ox_core::network::local_path(&file.uri)
+        .filter(|path| allowed(path, file.local_only))
+        .map(PictureSource::Local)
+        .ok_or(Refusal::Unreadable)
+}
+
+/// The Preview pane's picture of `file`, decoded. Blocks.
+fn decode_picture(
     file: &super::preview_page::PreviewFile,
     width: i32,
     height: i32,
     cancellation: &gio::Cancellable,
 ) -> Result<Decoded, Refusal> {
-    if let Some(inside) = ox_core::location::ArchiveLocation::from_uri(&file.uri) {
-        let fit = (width, height);
-        return crate::archive_view::decode_archive_picture(&inside, file.local_only, fit, cancellation);
+    let (limits, cancel) = (Limits::DISPLAY, Some(cancellation));
+    match picture_source(file)? {
+        PictureSource::Archive(inside) => {
+            let fit = (width, height);
+            crate::archive_view::decode_archive_picture(&inside, file.local_only, fit, cancellation)
+        }
+        PictureSource::Share(file) => picture_guard::decode_to_fit(&file, width, height, limits, cancel),
+        PictureSource::Local(path) => {
+            let source = open_plain_file(&path).ok_or(Refusal::Unreadable)?;
+            picture_guard::decode_file_to_fit(source, width, height, limits, cancel)
+        }
     }
-    if !file.local_only && ox_core::location::is_smb_location(&file.uri) {
-        let source = gio::File::for_uri(&file.uri);
-        return picture_guard::decode_to_fit(&source, width, height, Limits::DISPLAY, Some(cancellation));
-    }
-    let path = ox_core::network::local_path(&file.uri)
-        .filter(|path| allowed(path, file.local_only))
-        .ok_or(Refusal::Unreadable)?;
-    let source = open_plain_file(&path).ok_or(Refusal::Unreadable)?;
-    picture_guard::decode_file_to_fit(source, width, height, Limits::DISPLAY, Some(cancellation))
 }
 
 #[cfg(test)]
