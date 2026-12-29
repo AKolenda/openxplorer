@@ -32,6 +32,7 @@
 //! | `schema` | The shared tables and their upgrades | `search_index.py` |
 //! | `root` | Roots, their status words and the cache status | `search_index.py`, `index_service.py` |
 //! | `query` | Searching | `search_index.py` |
+//! | `scope` | Which rows a search of one folder reads | |
 //! | `hit` | A search hit as a listed item | `app.js` |
 //! | `scan` | How scans and live updates write | `search_index.py` |
 //! | `requests` | Requests other processes leave for the owner | `search_index.py`, `index_service.py` |
@@ -106,6 +107,7 @@ mod root;
 mod saved;
 mod scan;
 mod schema;
+mod scope;
 mod service;
 mod state;
 mod syntax;
