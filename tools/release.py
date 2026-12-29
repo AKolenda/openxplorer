@@ -119,6 +119,9 @@ def source_path_excluded(relative: Path, *, directory: bool = False) -> bool:
     following or reading them. The safe example names are intentional
     exceptions, not a content audit.
     """
+    # Only the local /.scratch/ tree, matching the anchored Git rule.
+    if relative.parts[:1] == ('.scratch',) and (directory or len(relative.parts) > 1):
+        return True
     parts = tuple(part.casefold() for part in relative.parts)
     if parts[:2] == ('native', 'target'):  # Rust build output.
         return True

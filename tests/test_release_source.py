@@ -98,6 +98,7 @@ EXCLUDED_FILE_NAMES = [
 
 # Whether each path must be ignored by Git and, equally, left out of the archive.
 GIT_IGNORED = {
+    '.scratch/work/input.py': True, 'src/.scratch/input.py': False,
     '.wrangler/state/v3/local.sqlite': True, '.dev.vars': True, '.env.local': True,
     '.env.example': False, '.dev.vars.example': False, '.cache/private.txt': True,
     '.venv/pyvenv.cfg': True, 'nested/temp/private.txt': True, 'trace.log.1': True,
@@ -147,6 +148,10 @@ class SourceArchiveTests(unittest.TestCase):
             self.put(path)
         self.assertEqual(self.selected(), sorted(EDITABLE_INPUTS))
 
+    def test_scratch_file_is_an_editable_input(self) -> None:
+        self.put('.scratch')
+        self.assertEqual(self.selected(), ['.scratch'])
+
     def test_excludes_local_state_and_generated_trees_at_any_depth(self) -> None:
         """Nothing inside an excluded tree is kept, however deep the tree is."""
         for path in FILES_IN_EXCLUDED_TREES:
@@ -175,6 +180,7 @@ class SourceArchiveTests(unittest.TestCase):
         self.put('node_modules/package/deep/source.js')
         self.put('.wrangler/state/v3/source.py')
         self.put('apps/web/public/downloads/deep/source.py')
+        self.put('.scratch/work/source.py')
         self.put('native/crates/ox-app/src/main.rs')
         visited = []
         real_scandir = os.scandir
@@ -185,6 +191,7 @@ class SourceArchiveTests(unittest.TestCase):
             self.assertNotIn('node_modules', relative.parts)
             self.assertNotIn('.wrangler', relative.parts)
             self.assertNotIn('downloads', relative.parts)
+            self.assertNotEqual(relative, Path('.scratch'))
             return real_scandir(path)
 
         # os.walk() lists every directory it enters with os.scandir().
