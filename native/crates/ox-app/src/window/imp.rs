@@ -347,6 +347,9 @@ pub(crate) struct BrowserWindow {
     /// in memory until the window closes (`archive_password`).
     pub(super) archive_passwords:
         RefCell<std::collections::HashMap<String, ox_core::archive::ArchivePassword>>,
+    /// What the compressed TAR browsed last holds, until the window closes,
+    /// so that its next folder opens without unpacking it again.
+    pub(super) kept_archive: RefCell<ox_core::archive::KeptIndex>,
     /// In tests, a gate New ▸ Text document waits at before it creates
     /// the file, standing in for a slow share or phone.
     #[cfg(test)]

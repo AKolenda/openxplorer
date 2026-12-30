@@ -221,8 +221,10 @@ impl BrowserWindow {
         self.imp().archive_passwords.borrow_mut().remove(uri);
     }
 
-    /// Forgets every archive password, as the window closes.
+    /// Forgets every archive password, and what the archive browsed last
+    /// holds, as the window closes.
     pub(super) fn forget_archive_passwords(&self) {
         self.imp().archive_passwords.borrow_mut().clear();
+        self.imp().kept_archive.take();
     }
 }
