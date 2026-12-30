@@ -51,6 +51,7 @@ mod walk;
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gio::prelude::*;
 
@@ -162,7 +163,8 @@ pub(crate) fn bound_identity(
 
 /// Permanently deletes the `admin://` folder `file`, which is the folder
 /// `expected` names, and everything inside it, through the privileged
-/// helper.
+/// helper. `removed` is set once anything is gone, also when the deletion
+/// then fails.
 ///
 /// # Errors
 ///
@@ -176,6 +178,7 @@ pub(crate) fn delete_tree(
     expected: ItemIdentity,
     cancel: &Cancellation,
     guard: Option<&WriteGuard>,
+    removed: Option<&AtomicBool>,
 ) -> Result<(), TransferError> {
     cancel.check()?;
     let path = local_path(file).ok_or_else(|| {
@@ -203,7 +206,11 @@ pub(crate) fn delete_tree(
         }
     };
     let totals = elevation::elevated_delete(&path, expected, cancel, &mut |record| match record {
-        Record::Deleted(_) => {}
+        Record::Deleted(_) => {
+            if let Some(removed) = removed {
+                removed.store(true, Ordering::Relaxed);
+            }
+        }
         Record::Skipped { path, reason } => leave(format!("{}: {reason}", path.display())),
         Record::Failed { path, message } => leave(format!("{}: {message}", path.display())),
     })?;

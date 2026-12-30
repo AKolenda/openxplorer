@@ -75,3 +75,61 @@ fn pure_windows_mode_hides_every_tag_and_reads_no_attribute() {
         "tag: is a word again"
     );
 }
+
+/// A colour that no file needs or takes is no change: one of the files has
+/// it already, the other may not be written. Redo stays, and Undo has nothing
+/// to stop at; once a file takes it, there is one.
+///
+/// parity: OPS-029, OPS-031
+#[gtk::test]
+fn a_colour_that_is_written_to_no_file_keeps_redo() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use ox_core::ops::{JournalDirection, Operation, UndoRecord};
+
+    use super::file_ops_support::{is_enabled, select_names};
+
+    let fixture = Fixture::standard();
+    let (tagged, locked) = (fixture.path("Notes 2.txt"), fixture.path("Notes 10.txt"));
+    if tags::set_colour(&tagged, TagColour::Red, true).is_err() {
+        eprintln!("skipped: the test folder keeps no colour tags");
+        return;
+    }
+    let set_mode = |mode| {
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode)).expect("its owner's");
+    };
+    set_mode(0o444);
+    if tags::set_colour(&locked, TagColour::Red, true).is_ok() {
+        eprintln!("skipped: this user may write every file");
+        return;
+    }
+    let test = TestWindow::open(&fixture.uri());
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        colour_tags: Some(true),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
+    wait_until("tags to be read", || {
+        colours_of(&test, "Notes 2.txt").is_some_and(|colours| colours.contains(TagColour::Red))
+    });
+    let undone = UndoRecord::Rename {
+        original_uri: fixture.uri_of("Plan.txt"),
+        renamed_uri: fixture.uri_of("Notes 2.txt"),
+    };
+    test.context
+        .record_reversal(JournalDirection::Undo, Operation::Rename, Some(undone));
+
+    select_names(&test, &["Notes 2.txt", "Notes 10.txt"]);
+    test.window.toggle_colour_tag("red");
+    wait_until("the refusal", || !test.window.shown_message().is_empty());
+    assert!(
+        is_enabled(&test, "redo") && !is_enabled(&test, "undo"),
+        "nothing was written"
+    );
+
+    set_mode(0o644);
+    test.window.toggle_colour_tag("red");
+    wait_until("Undo to stand at the change", || {
+        is_enabled(&test, "undo") && !is_enabled(&test, "redo")
+    });
+    tags::set_enabled(false);
+}

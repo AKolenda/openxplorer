@@ -13,6 +13,7 @@
 //! so a guard that also counts sees every item without the backends
 //! reporting anything themselves.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -31,7 +32,7 @@ pub(crate) type DeletionReport = Box<dyn FnMut(u64, u64) + Send>;
 /// What a counted deletion has reached.
 struct Deletion {
     /// The items the deletion has reached, the selected one included.
-    removed: u64,
+    reached: u64,
     /// When the last report went out.
     reported: Option<Instant>,
     report: DeletionReport,
@@ -43,12 +44,14 @@ struct Deletion {
 /// the `below` items counted inside it. Returns `below`,
 /// 0 for anything but a folder or where the backend does not count,
 /// alongside the deletion's outcome. `report` is dropped before this
-/// returns.
+/// returns. `removed` is set once anything is gone, also when the deletion
+/// then fails.
 pub(crate) fn delete_counting(
     source: &dyn Node,
     selected: &NodeInfo,
     cancel: &Cancellation,
     guard: Option<Arc<WriteGuard>>,
+    removed: &AtomicBool,
     mut report: DeletionReport,
 ) -> (u64, Result<(), TransferError>) {
     let below = if selected.kind == NodeKind::Directory {
@@ -57,11 +60,14 @@ pub(crate) fn delete_counting(
         0
     };
     if below == 0 {
-        return (0, source.delete_selected_tree(selected, cancel, guard.as_deref()));
+        return (
+            0,
+            source.delete_selected_tree(selected, cancel, guard.as_deref(), removed),
+        );
     }
     report(0, below);
     let reached = Mutex::new(Deletion {
-        removed: 0,
+        reached: 0,
         reported: None,
         report,
     });
@@ -70,7 +76,7 @@ pub(crate) fn delete_counting(
             guard(uri)?;
         }
         let mut reached = reached.lock().unwrap_or_else(PoisonError::into_inner);
-        reached.removed = reached.removed.saturating_add(1);
+        reached.reached = reached.reached.saturating_add(1);
         let now = Instant::now();
         let due = reached
             .reported
@@ -81,11 +87,11 @@ pub(crate) fn delete_counting(
             // the last one is left to the run's own final report, so the
             // count never says all are gone while one is still going, not
             // even for items that appeared after the count.
-            let done = (reached.removed - 1).min(below);
+            let done = (reached.reached - 1).min(below);
             (reached.report)(done, below);
         }
         Ok(())
     };
-    let result = source.delete_selected_tree(selected, cancel, Some(&counting));
+    let result = source.delete_selected_tree(selected, cancel, Some(&counting), removed);
     (below, result)
 }

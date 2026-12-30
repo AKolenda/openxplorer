@@ -161,21 +161,20 @@ impl BrowserWindow {
         }
         let window = self.downgrade();
         let context = self.context().clone();
-        let count = paths.len();
         glib::spawn_future_local(async move {
-            let failed = gio::spawn_blocking(move || {
-                paths
-                    .iter()
-                    .filter_map(|path| {
-                        crate::photo_rotate::rotate_file(path, clockwise)
-                            .err()
-                            .map(|error| (path.clone(), error.to_string()))
-                    })
-                    .collect::<Vec<_>>()
+            let (has_turned, failed) = gio::spawn_blocking(move || {
+                let (mut has_turned, mut failed) = (false, Vec::new());
+                for path in &paths {
+                    match crate::photo_rotate::rotate_file(path, clockwise) {
+                        Ok(()) => has_turned = true,
+                        Err(error) => failed.push((path.clone(), error.to_string())),
+                    }
+                }
+                (has_turned, failed)
             })
             .await
             .unwrap_or_default();
-            if failed.len() < count {
+            if has_turned {
                 context.record_final(FinalChange::Rotated);
             }
             let Some(window) = window.upgrade() else {

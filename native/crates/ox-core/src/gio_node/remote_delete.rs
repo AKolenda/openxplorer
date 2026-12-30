@@ -21,6 +21,8 @@
 //! Dolphin (KIO); SMB servers also resolve their own symbolic links, which
 //! every client then sees as folders.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use gio::prelude::*;
 
 use super::query::{enumerate_kinds, node_kind};
@@ -28,7 +30,8 @@ use crate::transfer::{nesting_error, Cancellation, NodeKind, TransferError, Writ
 
 /// Permanently deletes `file` and, for a folder, everything inside it.
 /// `kind` is what the caller found `file` to be, without following links;
-/// `None` asks the backend.
+/// `None` asks the backend. `removed` is set once anything is gone, also
+/// when the deletion then fails.
 ///
 /// Every question is a round trip to the share, and `GVfs` runs one at a
 /// time per SMB mount, so the walk asks only about folders: other items
@@ -45,8 +48,14 @@ pub(super) fn delete_tree(
     kind: Option<NodeKind>,
     cancel: &Cancellation,
     guard: Option<&WriteGuard>,
+    removed: Option<&AtomicBool>,
 ) -> Result<(), TransferError> {
-    RemoteDeletion { cancel, guard }.delete(file, kind, 0)
+    RemoteDeletion {
+        cancel,
+        guard,
+        removed,
+    }
+    .delete(file, kind, 0)
 }
 
 /// How many items are inside `folder` at nesting `depth`, counting every
@@ -81,6 +90,8 @@ pub(super) fn count_below(
 struct RemoteDeletion<'a> {
     cancel: &'a Cancellation,
     guard: Option<&'a WriteGuard>,
+    /// Set once anything is gone.
+    removed: Option<&'a AtomicBool>,
 }
 
 impl RemoteDeletion<'_> {
@@ -111,6 +122,9 @@ impl RemoteDeletion<'_> {
         }
         self.cancel.check()?;
         file.delete(Some(self.cancel.cancellable()))?;
+        if let Some(removed) = self.removed {
+            removed.store(true, Ordering::Relaxed);
+        }
         Ok(())
     }
 
@@ -140,7 +154,7 @@ mod tests {
 
     /// Deletes the local tree at `path` through the remote deletion walk.
     fn delete(path: &Path, cancel: &Cancellation, guard: Option<&WriteGuard>) -> Result<(), TransferError> {
-        delete_tree(&gio::File::for_path(path), None, cancel, guard)
+        delete_tree(&gio::File::for_path(path), None, cancel, guard, None)
     }
 
     /// Ported from `_delete_recursive` in `v2.0.0:desktop/gio_backend.py`: hidden items
@@ -198,6 +212,7 @@ mod tests {
             Some(NodeKind::Directory),
             &Cancellation::new(),
             None,
+            None,
         );
 
         assert_eq!(result, Ok(()));
@@ -221,6 +236,7 @@ mod tests {
             &gio::File::for_path(&folder),
             Some(NodeKind::File),
             &Cancellation::new(),
+            None,
             None,
         );
 

@@ -7,7 +7,7 @@
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{symlink, MetadataExt};
+use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use ox_core::transfer::{Cancellation, ConflictPolicy, Operation, TransferEngine, TransferError};
@@ -119,6 +119,50 @@ fn trash_and_permanent_delete_remove_folders_with_names_that_are_not_utf8() {
         assert!(result.errors.is_empty(), "{request:?}: {result:?}");
         assert_eq!(result.done, [file_uri(&album)]);
         assert!(!exists_without_following_links(&album));
+    }
+}
+
+/// What a delete that fails says it removed for good is what is gone, not
+/// what it reached or last reported: Undo stops at the one and keeps Redo
+/// after the other.
+///
+/// parity: OPS-021, OPS-029
+#[test]
+fn a_failed_delete_says_whether_anything_is_gone() {
+    // The folder that keeps what is in it, how long each check takes (longer
+    // than the time between two reports, or none), and whether the file goes
+    // before the failure.
+    for (locked, wait, is_gone) in [
+        ("tree/only/deep", 0, false),
+        ("tree/only/deep", 60, false),
+        ("", 0, true),
+        ("", 60, true),
+    ] {
+        let fixture = Fixture::new();
+        let holder = fixture.source_folder.join("holder");
+        let (tree, locked) = (holder.join("tree"), holder.join(locked));
+        let file = tree.join("only/deep/file");
+        fs::create_dir_all(tree.join("only/deep")).expect("create the folders");
+        write(&file, "data");
+        let mode = |mode| {
+            fs::set_permissions(&locked, fs::Permissions::from_mode(mode)).expect("the test's folder");
+        };
+        mode(0o555);
+        if fs::write(locked.join("probe"), "").is_ok() {
+            eprintln!("skipped: this user may write every folder");
+            return;
+        }
+        let mut engine = gio_engine().with_write_guard(move |_uri: &str| {
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            Ok(())
+        });
+
+        let result = fixture.run(&mut engine, &[&tree], Request::Delete);
+
+        mode(0o755);
+        assert!(result.done.is_empty() && result.errors.len() == 1, "{result:?}");
+        assert!(tree.exists() && file.exists() != is_gone, "the test itself");
+        assert_eq!(result.removed_inside, is_gone, "{}, {wait} ms", locked.display());
     }
 }
 

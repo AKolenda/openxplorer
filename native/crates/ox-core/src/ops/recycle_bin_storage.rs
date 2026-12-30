@@ -778,6 +778,13 @@ impl StoreDeleter {
         };
         delete_stored(stored, files, info, cancel).map(|()| true)
     }
+
+    /// Whether [`Self::delete`] deleted anything, also inside a folder it
+    /// could not delete whole.
+    pub(super) fn has_removed(&self) -> bool {
+        let mut opened = self.folders.values().flatten();
+        opened.any(|(files, _)| files.has_removed())
+    }
 }
 
 /// The error for an item that is not in the Recycle Bin any more.

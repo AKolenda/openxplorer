@@ -126,21 +126,23 @@ impl BrowserWindow {
         drop(selected);
         let window = self.downgrade();
         let context = self.context().clone();
-        let count = paths.len();
         glib::spawn_future_local(async move {
             // Every item is tried, whatever an earlier one answered; a
             // drive without tags is what the toast says first.
             let written = gtk::gio::spawn_blocking(move || {
-                let errors: Vec<TagError> = paths
-                    .iter()
-                    .filter_map(|path| tags::set_colour(path, colour, on).err())
-                    .collect();
+                let (mut errors, mut has_changed) = (Vec::new(), false);
+                for path in &paths {
+                    match tags::change_colour(path, colour, on) {
+                        Ok(has_written) => has_changed |= has_written,
+                        Err(error) => errors.push(error),
+                    }
+                }
                 let first = errors
                     .iter()
                     .find(|error| **error == TagError::Unsupported)
                     .or(errors.first())
                     .cloned();
-                (first, errors.len() < count)
+                (first, has_changed)
             })
             .await;
             let (written, has_changed) =

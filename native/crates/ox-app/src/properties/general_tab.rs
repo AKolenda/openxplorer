@@ -697,15 +697,16 @@ impl GeneralEdits {
 
     /// Lists the item, named `name` now and `old_name` before any rename,
     /// in its folder's `.hidden` list for `hide`, or takes it off, and
-    /// lists the folder again in every window.
+    /// lists the folder again in every window. Returns whether a list was
+    /// written, also when it failed after that.
     async fn list_as_hidden(
         &self,
         window: Option<&PropertiesWindow>,
         (name, old_name): (String, String),
         hide: bool,
-    ) -> Result<(), String> {
+    ) -> (bool, Result<(), String>) {
         let Some(list) = self.hidden_list.clone() else {
-            return Ok(());
+            return (false, Ok(()));
         };
         let uri = self.uri.borrow().clone();
         let versions = Arc::clone(&self.versions);
@@ -715,21 +716,22 @@ impl GeneralEdits {
         let (editable, can_hide) = (self.name.is_editable(), self.hidden.is_sensitive());
         self.name.set_editable(false);
         self.hidden.set_sensitive(false);
-        let listing = crate::window::change_hidden_lists(opener.as_ref(), move || {
-            let listing = write_listing(&versions, &uri, &list, (&name, &old_name), hide);
+        let (has_written, listing) = crate::window::change_hidden_lists(opener.as_ref(), move || {
+            let (has_written, listing) = write_listing(&versions, &uri, &list, (&name, &old_name), hide);
             let folder = gtk::gio::File::for_uri(&uri).parent();
-            let folder = folder.filter(|_| listing.is_ok());
+            let folder = folder.filter(|_| has_written || listing.is_ok());
             (
                 folder.map(|folder| folder.uri().into()).into_iter().collect(),
-                listing,
+                (has_written, listing),
             )
         })
         .await;
         self.name.set_editable(editable);
         self.hidden.set_sensitive(can_hide);
-        listing?;
-        self.listed.set(hide);
-        Ok(())
+        if listing.is_ok() {
+            self.listed.set(hide);
+        }
+        (has_written, listing)
     }
 
     /// A folder or a link to a folder, whose name always shows whole.
@@ -882,12 +884,18 @@ impl GeneralEdits {
             self.show_renamed(window.as_ref(), &uri, &wanted, listing == Some(true));
         }
         if let Some(hide) = listing {
-            self.list_as_hidden(window.as_ref(), (wanted, original), hide)
-                .await?;
-            // A list that only follows the rename is not a change of its own.
-            if let Some(window) = window.as_ref().filter(|_| listing_change.is_some()) {
+            let (has_written, listed) = self
+                .list_as_hidden(window.as_ref(), (wanted, original), hide)
+                .await;
+            // A list that only follows the rename is not a change of its own,
+            // nor is one that another program had changed as wanted.
+            if let Some(window) = window
+                .as_ref()
+                .filter(|_| has_written && listing_change.is_some())
+            {
                 window.note_properties_changed();
             }
+            listed?;
         }
         Ok(())
     }
@@ -901,21 +909,30 @@ fn write_listing(
     list: &std::path::Path,
     (name, old_name): (&str, &str),
     hide: bool,
-) -> Result<(), String> {
+) -> (bool, Result<(), String>) {
     // A location registered as a previous version since the window opened
     // is never changed (PROP-024).
-    versions
-        .check_writable(uri)
-        .map_err(|refusal| refusal.to_string())?;
+    if let Err(refusal) = versions.check_writable(uri) {
+        return (false, Err(refusal.to_string()));
+    }
+    let mut has_written = false;
     // The old name's line goes either way: a listed item renamed in the
     // name field stays hidden under its new name.
-    let listing = set_listed(list, old_name, false).and_then(|()| set_listed(list, name, hide));
-    listing.map_err(|error| {
+    let mut set = |name: &str, hide: bool| {
+        set_listed(list, name, hide).map(|is_written| {
+            has_written |= is_written;
+        })
+    };
+    // One that is to be listed under its old name still is: nothing to do.
+    let old_goes = name != old_name || !hide;
+    let listing = if old_goes { set(old_name, false) } else { Ok(()) }.and_then(|()| set(name, hide));
+    let listing = listing.map_err(|error| {
         ox_core::i18n::format_message(
             "The item could not be hidden or shown. {error}",
             &[("error", &error.to_string())],
         )
-    })
+    });
+    (has_written, listing)
 }
 
 impl Pending for GeneralEdits {

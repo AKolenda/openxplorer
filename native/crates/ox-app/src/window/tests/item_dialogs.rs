@@ -957,6 +957,50 @@ fn a_folders_read_only_that_writes_nothing_keeps_redo() {
     );
 }
 
+/// Hidden chosen for an item another program has listed in the folder's
+/// `.hidden` meanwhile writes nothing, for one item as for several, and Redo
+/// stays.
+///
+/// parity: PROP-004, OPS-031
+#[gtk::test]
+fn hidden_that_another_program_chose_meanwhile_keeps_redo() {
+    use ox_core::ops::{JournalDirection, Operation, UndoRecord};
+
+    for names in [&["Notes 2.txt"][..], &["Notes 2.txt", "Notes 10.txt"]] {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        let undone = UndoRecord::Rename {
+            original_uri: fixture.uri_of("Plan.txt"),
+            renamed_uri: fixture.uri_of("Album"),
+        };
+        test.context
+            .record_reversal(JournalDirection::Undo, Operation::Rename, Some(undone));
+        super::file_ops_support::select_names(&test, names);
+        test.activate("properties", None);
+        let window = if names.len() == 1 {
+            test.wait_for_properties("Notes 2 Properties")
+        } else {
+            test.wait_for_properties("Notes 2.txt, Notes 10.txt Properties")
+        };
+        let hidden = check(&window, "Hidden");
+        wait_until("the items read", || hidden.is_sensitive());
+        while !hidden.is_active() || hidden.is_inconsistent() {
+            hidden.set_active(!hidden.is_active());
+        }
+        fs::write(fixture.path(".hidden"), "Notes 2.txt\nNotes 10.txt\n").expect("another program");
+
+        press(&window, "Apply");
+        wait_until("the change to end", || {
+            window.ok_button().is_sensitive() && !window.apply_button().is_sensitive()
+        });
+
+        assert!(
+            super::file_ops_support::is_enabled(&test, "redo"),
+            "{names:?}: nothing was written"
+        );
+    }
+}
+
 /// A folder's Read-only asks first, as Windows does: "this folder only"
 /// leaves every file and subfolder inside as it was, and Cancel changes
 /// nothing and keeps the change to apply.

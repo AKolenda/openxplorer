@@ -5,6 +5,7 @@
 //! `v2.0.0:desktop/gio_backend.py`.
 
 use gio::prelude::*;
+use std::sync::atomic::AtomicBool;
 
 use super::host_trash::HostTrash;
 use super::{desktop_metadata, local, local_delete, remote_delete, GioNode};
@@ -89,6 +90,8 @@ impl GioNode {
     /// `selected` is the item's identity when the user's deletion started,
     /// if known; a whole `admin://` folder that is no longer that object
     /// is refused rather than deleted as root.
+    /// `removed` is set once anything is gone, also when the deletion then
+    /// fails.
     ///
     /// # Errors
     ///
@@ -101,21 +104,22 @@ impl GioNode {
         selected: Option<ItemIdentity>,
         cancel: &Cancellation,
         guard: Option<&WriteGuard>,
+        removed: Option<&AtomicBool>,
     ) -> Result<(), TransferError> {
         self.require_item()?;
         if let Some(path) = self.local_path() {
-            return local_delete::delete_tree(&path, kind, cancel, guard);
+            return local_delete::delete_tree(&path, kind, cancel, guard, removed);
         }
         match admin_delete::admin_item(&self.file, kind, cancel)? {
             Some(admin_delete::AdminItem::Folder(now)) => {
                 let expected = admin_delete::bound_identity(selected, now)?;
-                admin_delete::delete_tree(&self.file, expected, cancel, guard)
+                admin_delete::delete_tree(&self.file, expected, cancel, guard, removed)
             }
             // Never a folder: deleted as the one item it is now.
             Some(admin_delete::AdminItem::Single(kind)) => {
-                remote_delete::delete_tree(&self.file, Some(kind), cancel, guard)
+                remote_delete::delete_tree(&self.file, Some(kind), cancel, guard, removed)
             }
-            None => remote_delete::delete_tree(&self.file, kind, cancel, guard),
+            None => remote_delete::delete_tree(&self.file, kind, cancel, guard, removed),
         }
     }
 

@@ -9,6 +9,7 @@
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -447,7 +448,9 @@ pub trait Node: Send + Sync {
     /// deletion of a folder runs with more rights than the user's (a whole
     /// folder under `admin://`) refuses one that is no longer the object
     /// `selected.identity` names, so a folder another account renamed onto
-    /// the name meanwhile is not deleted in its place.
+    /// the name meanwhile is not deleted in its place. `removed` is set once
+    /// anything is gone for good, also when the deletion then fails, where the
+    /// backend can tell.
     ///
     /// # Errors
     ///
@@ -457,8 +460,11 @@ pub trait Node: Send + Sync {
         selected: &NodeInfo,
         cancel: &Cancellation,
         guard: Option<&WriteGuard>,
+        removed: &AtomicBool,
     ) -> Result<(), TransferError> {
-        self.delete_tree_of_kind(selected.kind, cancel, guard)
+        self.delete_tree_of_kind(selected.kind, cancel, guard)?;
+        removed.store(true, Ordering::Relaxed);
+        Ok(())
     }
 
     /// How many items a permanent delete of this folder removes below it,

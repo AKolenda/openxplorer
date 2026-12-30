@@ -162,7 +162,7 @@ impl Listing {
         &self,
         hide: bool,
         may_change: impl Fn(&str) -> Result<(), String>,
-    ) -> (usize, Result<(), String>) {
+    ) -> (usize, bool, Result<(), String>) {
         let mut names = Vec::with_capacity(self.items.len());
         let mut outcome = Ok(());
         for (uri, name) in &self.items {
@@ -173,11 +173,11 @@ impl Listing {
             names.push(name.as_str());
         }
         if names.is_empty() {
-            return (0, outcome);
+            return (0, false, outcome);
         }
         match set_all_listed(&self.list, &names, hide) {
-            Ok(()) => (names.len(), outcome),
-            Err(error) => (0, Err(not_listed(&error))),
+            Ok(has_written) => (names.len(), has_written, outcome),
+            Err(error) => (0, false, Err(not_listed(&error))),
         }
     }
 }
@@ -522,13 +522,14 @@ impl SelectionAttributes {
             return Ok(());
         }
         let may_change = self.versions.write_guard();
-        let (changed, outcome) = change_hidden_lists(Some(opener), move || {
+        let (changed, has_written, outcome) = change_hidden_lists(Some(opener), move || {
             let (mut changed, mut folders) = (Vec::new(), Vec::new());
-            let mut outcome = Ok(());
+            let (mut has_written, mut outcome) = (false, Ok(()));
             for listing in listings {
-                let count;
-                (count, outcome) =
+                let (count, is_written);
+                (count, is_written, outcome) =
                     listing.apply(hide, |uri| may_change(uri).map_err(|refusal| refusal.to_string()));
+                has_written |= is_written;
                 if count > 0 {
                     changed.extend_from_slice(&listing.indexes[..count]);
                     folders.push(listing.folder);
@@ -537,10 +538,10 @@ impl SelectionAttributes {
                     break;
                 }
             }
-            (folders, (changed, outcome))
+            (folders, (changed, has_written, outcome))
         })
         .await;
-        if !changed.is_empty() {
+        if has_written {
             self.note_changed();
         }
         for index in changed {
@@ -618,14 +619,14 @@ mod tests {
         let text = || std::fs::read_to_string(folder.path().join(".hidden")).unwrap_or_default();
 
         let first = listing(&["backup.txt", "a.txt"]).apply(true, may_change);
-        assert_eq!(first, (0, Err("read-only".to_owned())));
+        assert_eq!(first, (0, false, Err("read-only".to_owned())));
         assert_eq!(text(), "");
 
         let later = listing(&["a.txt", "b.txt", "backup.txt", "c.txt"]).apply(true, may_change);
-        assert_eq!(later, (2, Err("read-only".to_owned())));
+        assert_eq!(later, (2, true, Err("read-only".to_owned())));
         assert_eq!(text(), "a.txt\nb.txt\n");
 
-        let (count, outcome) = listing(&["d.txt", "two\nlines", "e.txt"]).apply(true, may_change);
+        let (count, _, outcome) = listing(&["d.txt", "two\nlines", "e.txt"]).apply(true, may_change);
         assert_eq!(count, 1);
         assert!(outcome.is_err_and(|message| message.starts_with("The item could not be hidden")));
         assert_eq!(text(), "a.txt\nb.txt\nd.txt\n");
