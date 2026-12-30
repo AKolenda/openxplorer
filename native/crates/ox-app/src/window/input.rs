@@ -407,7 +407,8 @@ impl BrowserWindow {
     /// the item and the place it was left at come back only when the
     /// listing ends. Until then GTK would start from the first file, which
     /// is out of sight a moment later, so Delete could take the wrong one.
-    /// What the user selected with the pointer meanwhile is theirs.
+    /// What the user selected with the pointer meanwhile is theirs, and a
+    /// Space in a typed prefix is text.
     fn comes_before_the_returned_item(&self, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
         let starts_from_an_item = matches!(
             key,
@@ -433,7 +434,13 @@ impl BrowserWindow {
                 | gdk::Key::KP_Enter
                 | gdk::Key::ISO_Enter
         );
+        let shortcut =
+            gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK;
+        let is_text = matches!(key, gdk::Key::space | gdk::Key::KP_Space)
+            && !modifiers.intersects(shortcut)
+            && self.imp().typeahead.borrow().is_active(monotonic_now());
         starts_from_an_item
+            && !is_text
             && !modifiers.intersects(gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK)
             && self
                 .imp()

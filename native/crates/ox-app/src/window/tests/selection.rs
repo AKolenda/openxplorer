@@ -80,7 +80,7 @@ pub(super) fn press_key(test: &TestWindow, keyval: gdk::Key, modifiers: gdk::Mod
 
 /// Whether the visible view's capture-phase key controller, the window's
 /// own key handling, takes `keyval` with `modifiers`.
-fn view_handles_key(test: &TestWindow, keyval: gdk::Key, modifiers: gdk::ModifierType) -> bool {
+pub(super) fn view_handles_key(test: &TestWindow, keyval: gdk::Key, modifiers: gdk::ModifierType) -> bool {
     let view = test.window.folder_pane().view_widget();
     let controller = view
         .observe_controllers()

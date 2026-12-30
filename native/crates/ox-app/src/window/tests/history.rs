@@ -561,3 +561,46 @@ fn a_key_before_the_folder_is_back_does_not_select_its_first_file() {
         }
     }
 }
+
+/// A Space typed in a prefix while the folder is coming back is text of the
+/// prefix, as at any other time: it is left to the input method. Without a
+/// prefix, or with Ctrl, it is let go.
+///
+/// parity: NAV-008, SEL-023
+#[gtk::test]
+fn a_space_in_a_typed_prefix_counts_before_the_folder_is_back() {
+    let fixture = Fixture::with_files(3000);
+    std::fs::create_dir(fixture.path("zz last")).expect("a folder");
+    let test = TestWindow::open(&fixture.uri());
+    wait_until("all rows", || test.window.folder_model().n_items() == 3001);
+    let pane = test.window.folder_pane();
+    pane.select_and_reveal(2999);
+    pane.focus_view();
+    test.window
+        .navigate(&fixture.uri_of("zz last"))
+        .expect("the folder inside");
+    test.wait_for_listing("the folder inside");
+    test.window.go_history(Direction::Backward);
+    while test.window.folder_model().n_items() == 0 {
+        glib::MainContext::default().iteration(true);
+    }
+    let stops = |key, modifiers| super::selection::view_handles_key(&test, key, modifiers);
+    assert!(stops(gdk::Key::space, gdk::ModifierType::empty()), "no prefix");
+
+    test.window.type_text("my");
+    assert!(
+        test.window.folder_model().first_selected().is_none(),
+        "nothing matches yet"
+    );
+    assert!(
+        stops(gdk::Key::space, gdk::ModifierType::CONTROL_MASK),
+        "Ctrl+Space"
+    );
+    test.window.type_text("my");
+    assert!(
+        !stops(gdk::Key::space, gdk::ModifierType::empty()),
+        "text of the prefix"
+    );
+    // Not closed in the middle of the listing.
+    test.wait_for_listing("the folder again");
+}
