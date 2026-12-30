@@ -228,6 +228,31 @@ impl Contents {
     }
 }
 
+/// Whether both pages show the text of the same file, changed or not.
+fn is_same_text(before: &PreviewPage, page: &PreviewPage) -> bool {
+    match (before, page) {
+        (PreviewPage::Text(before), PreviewPage::Text(page))
+        | (PreviewPage::RichText(before), PreviewPage::RichText(page)) => before.uri == page.uri,
+        _ => false,
+    }
+}
+
+/// Makes `buffer` hold `text`, changing only what lies between their common
+/// beginning and end, so that the view stays where it is.
+fn change_text(buffer: &gtk::TextBuffer, text: &str) {
+    let held = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+    let same = |(held, new): &(char, char)| held == new;
+    let head = held.chars().zip(text.chars()).take_while(same).count();
+    let (held_count, count) = (held.chars().count(), text.chars().count());
+    let most = held_count.min(count) - head;
+    let ends = held.chars().rev().zip(text.chars().rev());
+    let tail = ends.take(most).take_while(same).count();
+    let at = |offset: usize| buffer.iter_at_offset(i32::try_from(offset).unwrap_or(i32::MAX));
+    buffer.delete(&mut at(head), &mut at(held_count - tail));
+    let new: String = text.chars().skip(head).take(count - tail - head).collect();
+    buffer.insert(&mut at(head), &new);
+}
+
 impl DetailsPane {
     /// Builds the Preview pane's contents beside the Details column.
     pub(super) fn build_contents(&self) {
@@ -255,12 +280,19 @@ impl DetailsPane {
         if imp.shown_page.borrow().as_ref() == page {
             return;
         }
-        imp.shown_page.replace(page.cloned());
+        let before = imp.shown_page.replace(page.cloned());
         self.stop_reading();
         let generation = imp.page_generation.get().wrapping_add(1);
         imp.page_generation.set(generation);
         let contents = self.contents();
-        contents.clear();
+        // A text that changed stays, where the user reads it, until it is
+        // read again: a log may change every second.
+        if !before
+            .zip(page)
+            .is_some_and(|(before, page)| is_same_text(&before, page))
+        {
+            contents.clear();
+        }
         let Some(page) = page.filter(|_| uses_contents) else {
             return;
         };
@@ -436,10 +468,15 @@ impl DetailsPane {
         (width, height)
     }
 
-    /// Shows `text` from its top.
+    /// Shows `text` from its top, or in place of what the same file held
+    /// before, where the user is in it.
     fn show_text(&self, text: &str) {
         let contents = self.contents();
         let buffer = contents.text.buffer();
+        if contents.stack.visible_child_name().as_deref() == Some(TEXT) {
+            change_text(&buffer, text);
+            return;
+        }
         buffer.set_text(text);
         buffer.place_cursor(&buffer.start_iter());
         contents.text_scroller.vadjustment().set_value(0.0);

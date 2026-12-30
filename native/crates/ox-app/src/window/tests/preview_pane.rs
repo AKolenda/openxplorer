@@ -144,6 +144,63 @@ fn a_text_preview_has_the_margin_of_the_other_previews() {
     );
 }
 
+/// A text file that changes while it is read in the Preview pane, as a log
+/// does, stays where the user scrolled to, and shows what changed.
+///
+/// parity: VIEW-070
+#[gtk::test]
+fn a_text_preview_stays_where_it_is_when_the_file_changes() {
+    let fixture = Fixture::standard();
+    let log = fixture.path("server.log");
+    let served = "09:30:00 INFO request servéd\n".repeat(2000);
+    std::fs::write(&log, format!("started\n{served}")).expect("log");
+    let test = preview_window(&fixture);
+    let pane = test.window.imp().details_pane.get();
+    test.select_named("server.log");
+    wait_until("the text", || pane.preview_text().is_some());
+    let text = crate::test_support::harness::descendants::<gtk::TextView>(&pane)
+        .into_iter()
+        .find(|view| view.has_css_class("preview-text"))
+        .expect("the text preview");
+    let place = text.vadjustment().expect("it scrolls");
+    wait_until("the text to be laid out", || place.upper() > 4000.0);
+    place.set_value(2000.0);
+    wait_for_frames(&test.window, 3);
+    let before = place.value();
+
+    let changes = [
+        format!("started\n{served}09:31:00 INFO one more\n"),
+        format!("started\n{served}"),
+        format!("begun\n{served}"),
+    ];
+    for (seconds, changed) in (1_000_000_000..).zip(changes) {
+        std::fs::write(&log, &changed).expect("the log changes");
+        let date = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+        let file = std::fs::File::options().append(true).open(&log).expect("the log");
+        file.set_modified(date).expect("another date");
+        wait_until("the changed text", || {
+            assert!(
+                pane.preview_text().is_some(),
+                "the text stays while it is read again"
+            );
+            pane.preview_text().as_ref() == Some(&changed)
+        });
+        wait_for_frames(&test.window, 3);
+        assert!(
+            (place.value() - before).abs() < 2.0,
+            "from {before} to {}",
+            place.value()
+        );
+    }
+
+    test.select_named("Notes 2.txt");
+    wait_until("the other file", || {
+        pane.preview_text()
+            .is_some_and(|text| text.starts_with("Synthetic"))
+    });
+    assert!(place.value() < 1.0, "another file shows from its top");
+}
+
 /// The Preview pane shows a text file's text, read-only and in a
 /// fixed-width font, and a source file's too; a file larger than the
 /// limit shows its beginning only, and a binary file, a ZIP, a folder
