@@ -456,13 +456,19 @@ impl ShortcutEdits {
         let path = self.path.clone();
         let kind = self.kind.clone();
         let facts = self.facts.clone();
-        // Kept until the change is made, also when the window closes.
+        // Kept until the write ends, also when the window closes or the wait
+        // for it is given up: Undo stops at a change that lands late, too.
         let window = self.window.upgrade();
+        let note = move |(has_written, _): &(bool, Result<(), String>)| {
+            if let Some(window) = window.filter(|_| *has_written) {
+                window.note_properties_changed();
+            }
+        };
         Box::pin(async move {
             if target.is_empty() {
                 return Err(ox_core::i18n::gettext("Type the target the shortcut opens."));
             }
-            let saved = saved_within(SAVE_WAIT, move || match kind {
+            let save = move || match kind {
                 ShortcutKind::Link => match repoint_link(&path, &target) {
                     Ok(has_written) => (has_written, Ok(())),
                     Err(error) => (false, Err(error)),
@@ -475,12 +481,8 @@ impl ShortcutEdits {
                     };
                     write_launcher(&path, &kind, &change)
                 }
-            })
-            .await;
-            let (has_written, saved) = saved.unwrap_or_else(|error| (false, Err(error)));
-            if let Some(window) = window.filter(|_| has_written) {
-                window.note_properties_changed();
-            }
+            };
+            let (_, saved) = saved_within(SAVE_WAIT, save, note).await?;
             saved
         })
     }
@@ -488,15 +490,24 @@ impl ShortcutEdits {
 
 /// Runs `save` on a worker thread, so the window never waits on it, and
 /// gives up on it after `wait`, with a message: a share that stopped
-/// answering. (A write still blocked then may land once the share answers
-/// again.)
+/// answering. A write still blocked then may land once the share answers
+/// again, so `ended` is told what `save` returned whenever it ends, on this
+/// thread and before the wait is over.
 async fn saved_within<T: Send + 'static>(
     wait: std::time::Duration,
     save: impl FnOnce() -> T + Send + 'static,
+    ended: impl FnOnce(&T) + 'static,
 ) -> Result<T, String> {
-    match glib::future_with_timeout(wait, gio::spawn_blocking(save)).await {
+    let saving = glib::spawn_future_local(async move {
+        let saved = gio::spawn_blocking(save).await;
+        if let Ok(saved) = &saved {
+            ended(saved);
+        }
+        saved.map_err(drop)
+    });
+    match glib::future_with_timeout(wait, async { saving.await.unwrap_or(Err(())) }).await {
         Ok(Ok(saved)) => Ok(saved),
-        Ok(Err(_)) => Err(ox_core::i18n::gettext("The shortcut could not be changed.")),
+        Ok(Err(())) => Err(ox_core::i18n::gettext("The shortcut could not be changed.")),
         Err(_) => Err(ox_core::i18n::gettext(
             "The shortcut could not be saved because its location isn't responding.",
         )),
@@ -609,22 +620,45 @@ mod tests {
     use super::*;
 
     /// A save that a stalled share holds is given up on, with a message,
-    /// and one that works or fails says so.
+    /// and one that works says so. What a save returned is told once, also
+    /// when it ends after the wait for it: then Undo learns of it.
+    ///
+    /// parity: OPS-029
     #[test]
     fn a_save_a_stalled_share_holds_is_given_up_with_a_message() {
         let context = glib::MainContext::new();
         let wait = std::time::Duration::from_millis(300);
-        let started = std::time::Instant::now();
-        let stalled = context.block_on(saved_within(wait, || {
-            std::thread::sleep(std::time::Duration::from_secs(5));
-            "too late"
-        }));
-        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        let told = Rc::new(RefCell::new(Vec::new()));
+        let tell = || {
+            let told = Rc::clone(&told);
+            move |saved: &&'static str| told.borrow_mut().push(*saved)
+        };
+        let (answer, share) = std::sync::mpsc::channel::<()>();
+        let stalled = context.block_on(saved_within(
+            wait,
+            move || {
+                let _ = share.recv_timeout(std::time::Duration::from_secs(5));
+                "late"
+            },
+            tell(),
+        ));
         assert_eq!(
             stalled,
             Err("The shortcut could not be saved because its location isn't responding.".to_owned())
         );
-        assert_eq!(context.block_on(saved_within(wait, || "saved")), Ok("saved"));
+        assert!(told.borrow().is_empty(), "it has not ended");
+
+        answer.send(()).expect("the save still waits");
+        let started = std::time::Instant::now();
+        while told.borrow().is_empty() && started.elapsed() < std::time::Duration::from_secs(4) {
+            context.iteration(false);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(*told.borrow(), ["late"]);
+
+        let saved = context.block_on(saved_within(wait, || "saved", tell()));
+        assert_eq!(saved, Ok("saved"));
+        assert_eq!(*told.borrow(), ["late", "saved"]);
     }
 
     /// A pipe, a huge file or garbage named `.desktop` has no Shortcut
