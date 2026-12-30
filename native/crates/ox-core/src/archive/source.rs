@@ -332,7 +332,7 @@ pub(super) fn open_archive_to_extract(
 
 /// The memory the system could give programs now, in bytes; 0 where it
 /// does not say.
-pub(super) fn available_memory() -> u64 {
+pub(crate) fn available_memory() -> u64 {
     let read = || {
         let text = std::fs::read_to_string("/proc/meminfo").ok()?;
         let line = text.lines().find_map(|line| line.strip_prefix("MemAvailable:"))?;

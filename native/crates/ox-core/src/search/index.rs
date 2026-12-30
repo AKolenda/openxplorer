@@ -12,9 +12,11 @@
 //! serialises writers across threads and processes, which replaces the
 //! in-process lock of the Python class.
 
+use std::fs::File;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use rusqlite::{Connection, Transaction, TransactionBehavior};
@@ -23,10 +25,12 @@ use super::error::SearchError;
 use super::root::{CacheStatus, Caching, HiddenItems, IndexRoot, Monitoring, RootStatus, SearchEngine};
 use super::schema;
 use super::text::{display_path, truncate_chars};
+use crate::archive::available_memory;
 use crate::location::{is_device_location, is_smb_server, normalise, normalise_kept, python_strip};
 use crate::private_storage::{
     private_directory, private_file, validate_sqlite_files, FileIdentity, PrivateFileOptions,
 };
+use crate::read_ahead::read_ahead;
 
 /// The database file inside the cache directory.
 const DATABASE_FILE: &str = "search.sqlite3";
@@ -41,6 +45,12 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(8);
 /// Most connections one process keeps open for its own reuse, so that
 /// concurrent operations still run on separate connections.
 const POOL_SIZE: usize = 4;
+
+/// How much of the database a scan asks for with each batch it stores. A
+/// hard disk reads it in less than a tenth of a second, and a scan of one
+/// stores about three batches a second, so most of the disk's time is left
+/// to what the user does.
+const READ_AHEAD_PART: u64 = 8 * 1024 * 1024;
 
 /// Longest root label, in characters.
 const MAX_LABEL_CHARS: usize = 200;
@@ -64,6 +74,8 @@ pub struct SearchIndex {
     /// when the last connection closes, and this cache used to open and
     /// close one per operation.
     idle: Arc<Mutex<Vec<IdleConnection>>>,
+    /// After `idle`, so that it closes last; see [`DatabaseFile`].
+    file: Arc<DatabaseFile>,
 }
 
 impl SearchIndex {
@@ -99,12 +111,13 @@ impl SearchIndex {
             writable: true,
             allow_unlinked: false,
         };
-        drop(private_file(&database, create)?);
+        let file = private_file(&database, create)?;
         let mut index = Self {
             directory: directory.to_path_buf(),
             database,
             engine: SearchEngine::SubstringFallback,
             idle: Arc::new(Mutex::new(Vec::new())),
+            file: Arc::new(DatabaseFile::new(file)),
         };
         let mut connection = index.connect()?;
         index.engine = schema::prepare(&mut connection)?;
@@ -349,7 +362,50 @@ impl SearchIndex {
             connection: Some(connection),
             database,
             idle: Arc::clone(&self.idle),
+            _file: Arc::clone(&self.file),
         })
+    }
+
+    /// Has the disk read the next part of the database in order. A scan
+    /// looks up every item it finds, which after the computer was switched
+    /// on costs a hard disk a journey for each page of the database.
+    pub(super) fn read_ahead(&self) {
+        self.file.read_ahead();
+    }
+}
+
+/// The database file, open beside `SQLite`'s own handles to read it ahead.
+///
+/// Closing any handle of a file drops every lock the process holds on it,
+/// `SQLite`'s too, so this one stays open until all connections are closed:
+/// whoever holds connections holds it as well and lets go of it after them.
+#[derive(Debug)]
+struct DatabaseFile {
+    file: File,
+    /// Where the next part begins.
+    next: AtomicU64,
+    /// Where reading ahead ends: an eighth of the memory that was free at
+    /// the first scan, so a huge database does not push out what other
+    /// programs use. Each part read saves its share of the scan's lookups.
+    limit: OnceLock<u64>,
+}
+
+impl DatabaseFile {
+    fn new(file: File) -> Self {
+        Self {
+            file,
+            next: AtomicU64::new(0),
+            limit: OnceLock::new(),
+        }
+    }
+
+    /// Asks for the next part. Each part is asked for once.
+    fn read_ahead(&self) {
+        let limit = *self.limit.get_or_init(|| available_memory() / 8);
+        if self.next.load(Ordering::Relaxed) < limit {
+            let from = self.next.fetch_add(READ_AHEAD_PART, Ordering::Relaxed);
+            read_ahead(&self.file, from..limit.min(from + READ_AHEAD_PART));
+        }
     }
 }
 
@@ -368,6 +424,8 @@ pub(super) struct PooledConnection {
     /// out.
     database: FileIdentity,
     idle: Arc<Mutex<Vec<IdleConnection>>>,
+    /// After the connections, so that it closes last; see [`DatabaseFile`].
+    _file: Arc<DatabaseFile>,
 }
 
 /// A connection left open for the next operation, with the database file
@@ -693,6 +751,51 @@ mod tests {
 
         assert!(share.index.roots().unwrap().is_empty());
         assert!(found_names(&share.index, "a.pdf").is_empty());
+    }
+
+    /// Closing the handle that reads ahead would drop `SQLite`'s locks on the
+    /// database, and another process could then delete the log under it.
+    #[test]
+    fn the_locks_on_the_database_stay_while_a_connection_is_open() {
+        let share = ScannedShare::new();
+        let database = share.index.database_path().to_path_buf();
+        let connection = share.index.connect().unwrap();
+        read_roots(&connection).unwrap();
+        assert!(is_locked(&database), "a connection locks the database");
+
+        let copy = share.index.clone();
+        copy.read_ahead();
+        drop(copy);
+        assert!(is_locked(&database));
+        let ScannedShare { directory, index, .. } = share;
+        drop(index);
+        assert!(is_locked(&database), "the connection outlives the index");
+
+        drop(connection);
+        assert!(!is_locked(&database));
+        drop(directory);
+    }
+
+    /// A first scan looks nothing up, so only the next one reads ahead, a
+    /// part with each batch it stores and never past the limit.
+    #[test]
+    fn only_a_scan_of_a_cached_root_reads_the_database_ahead() {
+        let share = ScannedShare::new();
+        let items = [listed_file(SHARE, "Plan.txt")];
+        let next = || share.index.file.next.load(Ordering::Relaxed);
+        share.store(&items);
+        assert_eq!(next(), 0);
+
+        let rescan = share.index.begin_scan(SHARE).unwrap();
+        share.index.store_scanned(SHARE, &rescan, &items).unwrap();
+        assert_eq!(next(), READ_AHEAD_PART);
+
+        let small = DatabaseFile::new(File::open(share.index.database_path()).unwrap());
+        small.limit.set(READ_AHEAD_PART + 1).unwrap();
+        for _ in 0..4 {
+            small.read_ahead();
+        }
+        assert_eq!(small.next.load(Ordering::Relaxed), 2 * READ_AHEAD_PART);
     }
 
     /// Whether a POSIX lock is held on `path`, as `/proc/locks` lists it.

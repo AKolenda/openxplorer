@@ -7,6 +7,7 @@
 //! an update with the one running, which the Python app identified by
 //! hashing its files at startup.
 
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -102,6 +103,16 @@ pub(crate) fn running_identity(version: ReleaseVersion) -> io::Result<RuntimeIde
             build: build.clone(),
         }),
         Err(kind) => Err(io::Error::from(*kind)),
+    }
+}
+
+/// Has the disk read the running program in order. Most of it is used until
+/// the first window shows, here and there, and [`running_identity`] reads all
+/// of it soon after.
+pub(super) fn read_program_ahead() {
+    // Without it the program is read as it runs.
+    if let Ok(program) = File::open(RUNNING_EXECUTABLE) {
+        ox_core::read_ahead::read_ahead(&program, 0..u64::MAX);
     }
 }
 

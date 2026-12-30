@@ -104,5 +104,6 @@ pub use member_names::{
 };
 pub use password::ArchivePassword;
 pub use preview::{remove_old_previews, remove_preview_copy, PreviewCopy, PREVIEW_LIFETIME, PREVIEW_NOTICE};
+pub(crate) use source::available_memory;
 pub use source::{ArchiveOpener, ArchiveStream, GioArchiveOpener};
 pub use zip::{Zip64Field, ZipFormatError};

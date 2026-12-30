@@ -37,6 +37,7 @@
 //! | [`windows_icons`] | Icons read at run time from Windows icon files the user chooses | (new) |
 //! | [`ops`] | File operations as the interface starts them: New, Rename, paste conflicts, the Delete plan, copy and move, Duplicate, the Recycle Bin, Undo and tab moves | `winspace.py`, `file_services.py`, `gio_backend.py`, `tab_transfers.py`, `ui/app.js` |
 //! | [`git`] | The Git status of a folder's items and its repository's branch, from the `git` program | (new, after Dolphin's Git plugin) |
+//! | [`read_ahead`] | Files the disk reads in order before they are needed in pieces | (new) |
 //! | [`recently_used`] | The desktop's recently used list, changed off the main thread | (new, after GTK) |
 //! | [`system_error`] | The system's error in Windows' words, and its code | (new, after Windows) |
 
@@ -63,6 +64,7 @@ pub mod network;
 pub mod ops;
 pub mod permissions;
 pub mod places;
+pub mod read_ahead;
 pub mod recently_used;
 pub(crate) mod safe_walk;
 pub mod search;
