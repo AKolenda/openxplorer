@@ -23,6 +23,9 @@
 //!   inside it, which errors leave out too: they name the existing folder.
 
 use std::ffi::OsStr;
+use std::fs::File;
+
+use rustix::fs::{AtFlags, Mode, OFlags};
 
 use super::output::ExtractionOutput;
 use crate::archive::ArchiveError;
@@ -102,21 +105,17 @@ impl ExtractionStaging {
     /// folders made in it inherit, and a mounted share does as its server
     /// does. So two empty files of each kind are created, each only if
     /// nothing has its name, and removed again. Any failure counts as no.
-    pub(super) fn keeps_every_spelling(&self, output: &dyn ExtractionOutput, cancel: &Cancellation) -> bool {
-        let mut created = Vec::new();
-        let keeps_all = SPELLING_PROBES.iter().all(|name| {
-            let probe = self.folder.child(OsStr::new(name));
-            let is_new = output
-                .create(probe.as_ref(), cancel)
-                .is_ok_and(|file| file.close(None).is_ok());
-            if is_new {
-                created.push(probe);
-            }
-            is_new
-        });
-        created
-            .iter()
-            .fold(keeps_all, |keeps_all, probe| probe.delete().is_ok() && keeps_all)
+    ///
+    /// Others may write to the destination, so the folder is opened once and
+    /// everything done through it: a link put under its name leads nowhere,
+    /// and no file of another folder is created or removed.
+    pub(super) fn keeps_every_spelling(&self, output: &dyn ExtractionOutput) -> bool {
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let folder = self
+            .folder
+            .path()
+            .and_then(|path| rustix::fs::open(path, flags, Mode::empty()).ok());
+        folder.is_some_and(|folder| keeps_every_spelling(&File::from(folder), output))
     }
 
     /// The staging folder.
@@ -138,7 +137,10 @@ impl ExtractionStaging {
     ///
     /// When the folder cannot be opened that way or its mode cannot change.
     pub(super) fn make_private(&mut self) -> Result<(), ArchiveError> {
-        self.created = secure_local_staging(self.folder.as_ref())?;
+        // Once is enough, and what has the name later may be another folder.
+        if self.created.is_none() {
+            self.created = secure_local_staging(self.folder.as_ref())?;
+        }
         Ok(())
     }
 
@@ -180,6 +182,21 @@ impl ExtractionStaging {
     }
 }
 
+/// [`ExtractionStaging::keeps_every_spelling`] of the open `folder`.
+fn keeps_every_spelling(folder: &File, output: &dyn ExtractionOutput) -> bool {
+    let mut created = Vec::new();
+    let keeps_all = SPELLING_PROBES.iter().all(|name| {
+        let is_new = output.create_probe(folder, name).is_ok();
+        if is_new {
+            created.push(*name);
+        }
+        is_new
+    });
+    created.iter().fold(keeps_all, |keeps_all, name| {
+        rustix::fs::unlinkat(folder, *name, AtFlags::empty()).is_ok() && keeps_all
+    })
+}
+
 /// A new `.openxplorer-extract-<32 hex digits>.part` name. The digits come
 /// from the kernel's random source, like the transfer engine's staging
 /// names, so another program cannot predict the name and prepare an item
@@ -210,7 +227,11 @@ pub(in crate::archive) fn is_staging_name(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
+    use super::super::output::GioExtractionOutput;
     use super::*;
+    use crate::gio_node::GioNode;
     use crate::test_support::RemoteStage;
 
     /// A staging folder on a phone or share, for the cleanup tests.
@@ -281,5 +302,81 @@ mod tests {
             .bytes()
             .all(|digit| digit.is_ascii_hexdigit() && !digit.is_ascii_uppercase()));
         assert_ne!(first, second);
+    }
+
+    /// Puts a link to `private` under the name of the staging folder once the
+    /// first name was tried, as another user who may write to the destination
+    /// can.
+    struct Swapping {
+        staging: PathBuf,
+        private: PathBuf,
+    }
+
+    impl ExtractionOutput for Swapping {
+        fn create(
+            &self,
+            file: &dyn Node,
+            cancel: &Cancellation,
+        ) -> Result<Box<dyn super::super::output::OutputFile>, TransferError> {
+            let created = GioExtractionOutput.create(file, cancel)?;
+            self.swap();
+            Ok(created)
+        }
+
+        fn create_probe(&self, folder: &File, name: &str) -> Result<(), rustix::io::Errno> {
+            GioExtractionOutput.create_probe(folder, name)?;
+            self.swap();
+            Ok(())
+        }
+    }
+
+    impl Swapping {
+        fn swap(&self) {
+            if !self.staging.is_symlink() {
+                std::fs::rename(&self.staging, self.staging.with_extension("aside")).unwrap();
+                std::os::unix::fs::symlink(&self.private, &self.staging).unwrap();
+            }
+        }
+    }
+
+    /// Trying out names never touches another folder, also when another user
+    /// puts a link to one under the staging folder's name in the middle of it
+    /// or before.
+    ///
+    /// parity: ARC-013, ARC-015
+    #[test]
+    fn trying_out_names_stays_in_the_folder_that_was_created() {
+        let root = tempfile::tempdir().unwrap();
+        let destination = root.path().join("shared");
+        let private = root.path().join("private");
+        std::fs::create_dir(&destination).unwrap();
+        std::fs::create_dir(&private).unwrap();
+        for name in SPELLING_PROBES {
+            std::fs::write(private.join(name), "mine").unwrap();
+        }
+        let node = GioNode::new(&crate::location::file_uri(&destination));
+        let staging =
+            ExtractionStaging::create(&node, Output::NewFolder("Unpacked"), &Cancellation::new()).unwrap();
+        let output = Swapping {
+            staging: staging.folder.path().unwrap(),
+            private: private.clone(),
+        };
+
+        // Swapped after the first name, then before all of them.
+        for _ in 0..2 {
+            staging.keeps_every_spelling(&output);
+            for name in SPELLING_PROBES {
+                assert_eq!(
+                    std::fs::read(private.join(name)).ok().as_deref(),
+                    Some(&b"mine"[..])
+                );
+            }
+        }
+        let aside = output.staging.with_extension("aside");
+        assert_eq!(
+            std::fs::read_dir(aside).unwrap().count(),
+            0,
+            "all are removed again"
+        );
     }
 }

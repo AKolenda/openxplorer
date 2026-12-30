@@ -205,20 +205,22 @@ struct IgnoringCase;
 
 impl ExtractionOutput for IgnoringCase {
     fn create(&self, file: &dyn Node, cancel: &Cancellation) -> Result<Box<dyn OutputFile>, TransferError> {
+        GioExtractionOutput.create(file, cancel)
+    }
+
+    fn create_probe(&self, folder: &std::fs::File, name: &str) -> Result<(), rustix::io::Errno> {
         let key = |name: &str| {
             let composed = glib::normalize(name, glib::NormalizeMode::DefaultCompose);
             glib::casefold(composed)
         };
-        let path = file.path().expect("a local file");
-        let name = key(&path.file_name().expect("a name").to_string_lossy());
-        let siblings = std::fs::read_dir(path.parent().expect("a folder")).expect("lists");
-        if siblings
+        let siblings = rustix::fs::Dir::read_from(folder)?;
+        let is_taken = siblings
             .flatten()
-            .any(|other| key(&other.file_name().to_string_lossy()) == name)
-        {
-            return Err(TransferError::Exists("taken".to_owned()));
+            .any(|other| key(&other.file_name().to_string_lossy()) == key(name));
+        if is_taken {
+            return Err(rustix::io::Errno::EXIST);
         }
-        GioExtractionOutput.create(file, cancel)
+        GioExtractionOutput.create_probe(folder, name)
     }
 }
 

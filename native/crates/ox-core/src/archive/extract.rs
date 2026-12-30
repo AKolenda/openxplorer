@@ -312,7 +312,11 @@ impl ZipExtractor {
         let mut staging = ExtractionStaging::create(destination.folder.as_ref(), output, cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
         if let Some(clash) = clash {
-            if !staging.keeps_every_spelling(self.output.as_ref(), cancel) {
+            // Its identity is known then, so refusing removes no other folder.
+            if let Err(error) = staging.make_private() {
+                return Err(staging.discard(error.unless_cancelled(cancel)));
+            }
+            if !staging.keeps_every_spelling(self.output.as_ref()) {
                 return Err(staging.discard(clash.unless_cancelled(cancel)));
             }
         }
