@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use super::*;
+use crate::archive::path_set::tests::{member, some_names};
 use crate::archive::{CompressionRequest, GioArchiveOpener, ZipCompressor};
 use crate::location::file_uri;
 
@@ -564,4 +565,140 @@ fn a_windows_made_zips_kept_members_keep_their_attributes() {
         }
     }
     assert_eq!(contents(&path).len(), 5);
+}
+
+/// What [`plan_delete`] plans, worked out by comparing every member with
+/// every target.
+fn delete_one_by_one(members: &[ZipMember], targets: &[String]) -> Option<Vec<Output>> {
+    let is_found = |target: &String| members.iter().any(|member| is_within(&member.name, target));
+    if !targets
+        .iter()
+        .all(|target| !target.is_empty() && is_found(target))
+    {
+        return None;
+    }
+    let mut outputs: Vec<Output> = EditPlan::keeping_all(members)
+        .into_iter()
+        .zip(members)
+        .filter(|(_, member)| !targets.iter().any(|target| is_within(&member.name, target)))
+        .map(|(output, _)| output)
+        .collect();
+    for target in targets {
+        let parent = parent_of(target);
+        let is_removed_too = targets.iter().any(|other| is_within(parent, other));
+        let is_shown = outputs.iter().any(|output| match output {
+            Output::Keep { name, .. } | Output::Folder { name, .. } => name.starts_with(parent),
+            Output::Added(_) => false,
+        });
+        if !parent.is_empty() && !is_removed_too && !is_shown {
+            outputs.push(Output::Folder {
+                name: parent.to_owned(),
+                modified: 7,
+            });
+        }
+    }
+    Some(outputs)
+}
+
+/// Removing many members plans what comparing each with every target
+/// does: the same members stay in the same order, the same emptied
+/// folders are kept, and a target that is not there refuses the edit.
+///
+/// parity: ARC-030
+#[test]
+fn removing_many_members_plans_what_removing_each_does() {
+    let (mut planned, mut refused, mut emptied) = (0, 0, 0);
+    for seed in 0..600 {
+        let names = some_names(seed, 14);
+        let members: Vec<ZipMember> = names.iter().map(|name| member(name)).collect();
+        // Mostly what is there, some of it only as part of a path.
+        let mut targets: Vec<String> = names.iter().step_by(2).cloned().collect();
+        if seed % 3 == 0 {
+            targets = targets.iter().map(|name| parent_of(name).to_owned()).collect();
+            targets.retain(|target| !target.is_empty());
+        } else if seed % 3 == 1 {
+            targets.extend(some_names(seed + 5000, 1));
+        }
+        let expected = delete_one_by_one(&members, &targets);
+        match plan_delete(&members, &targets, 7) {
+            Ok(plan) => {
+                emptied += plan
+                    .outputs
+                    .iter()
+                    .filter(|output| matches!(output, Output::Folder { .. }))
+                    .count();
+                planned += 1;
+                assert_eq!(Some(plan.outputs), expected, "{names:?} without {targets:?}");
+            }
+            Err(error) => {
+                refused += 1;
+                assert_eq!(error, ArchiveError::MemberMissing);
+                assert_eq!(expected, None, "{names:?} without {targets:?}");
+            }
+        }
+    }
+    assert!(
+        planned > 100 && refused > 100 && emptied > 20,
+        "{planned} {refused} {emptied}"
+    );
+}
+
+/// Adding many items finds the same first name that is taken as asking
+/// for each, and names what it adds the same.
+///
+/// parity: ARC-030
+#[test]
+fn adding_many_items_finds_the_same_taken_name_as_asking_for_each() {
+    let (mut planned, mut refused) = (0, 0);
+    for seed in 0..400 {
+        let members: Vec<ZipMember> = some_names(seed, 6).iter().map(|name| member(name)).collect();
+        let folder = ["", "a/", "a/ab/"][usize::try_from(seed % 3).expect("small")];
+        // Each item with something inside it when it is a folder.
+        let mut added = CompressionPlan::default();
+        let mut tops: Vec<String> = some_names(seed + 9000, 4)
+            .iter()
+            .filter_map(|name| name.split('/').find(|part| !part.is_empty()).map(str::to_owned))
+            .collect();
+        tops.dedup();
+        for (index, top) in tops.iter().enumerate() {
+            let inside = [format!("{top}/"), format!("{top}/inside.txt")];
+            let names = if index % 2 == 0 {
+                vec![top.clone()]
+            } else {
+                inside.to_vec()
+            };
+            added.entries.extend(names.into_iter().map(|name| PlannedEntry {
+                source: None,
+                name,
+                modified: None,
+                size: 0,
+                mode: None,
+            }));
+        }
+        let before: Vec<String> = added.entries.iter().map(|entry| entry.name.clone()).collect();
+        let names = || members.iter().map(|member| member.name.as_str());
+        let taken = tops
+            .iter()
+            .find(|top| is_taken(names(), &format!("{folder}{top}")));
+        let edit = ArchiveEdit::AddItems {
+            uris: Vec::new(),
+            folder: folder.to_owned(),
+        };
+        match (plan_edit(&members, &edit, Some(added), 7), taken) {
+            (Err(error), Some(top)) => {
+                refused += 1;
+                assert_eq!(error, ArchiveError::MemberExists { name: top.clone() });
+            }
+            (Ok(plan), None) => {
+                planned += 1;
+                let entries = plan.added.expect("the items").entries;
+                let now: Vec<String> = entries.into_iter().map(|entry| entry.name).collect();
+                let expected: Vec<String> = before.iter().map(|name| format!("{folder}{name}")).collect();
+                assert_eq!(now, expected);
+                assert_eq!(plan.changed.len(), tops.len());
+            }
+            (plan, taken) => panic!("{plan:?} but {taken:?}"),
+        }
+    }
+    assert!(planned > 50 && refused > 50, "{planned} {refused}");
 }

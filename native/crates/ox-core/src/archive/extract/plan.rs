@@ -27,6 +27,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use super::limits::ExtractionLimits;
+use crate::archive::path_set::PathSet;
 use crate::archive::zip::{MemberFileType, ZipMember};
 use crate::archive::ArchiveError;
 use crate::transfer::Cancellation;
@@ -178,9 +179,11 @@ pub(super) fn plan_selected(
     let mut paths = ArchivePaths::default();
     let mut planned = Vec::new();
     let mut summary = ExtractionSummary::default();
+    let items = item_paths(selected);
+    let items = PathSet::of(items.iter().map(String::as_str));
     for (index, member) in members.iter().enumerate() {
         cancel.check()?;
-        if !is_selected(&member.name, selected) {
+        if !items.holds(&member.name) {
             continue;
         }
         if !crate::archive::browse::is_listable(member) {
@@ -211,13 +214,11 @@ pub(super) fn plan_selected(
     })
 }
 
-/// Whether the member `name` is at or below one of `selected`, compared
-/// segment by segment as the archive browser splits names.
-fn is_selected(name: &str, selected: &[Vec<String>]) -> bool {
-    let segments: Vec<&str> = name.trim_end_matches('/').split('/').collect();
-    selected.iter().any(|chosen| {
-        chosen.len() <= segments.len() && chosen.iter().zip(&segments).all(|(want, have)| want == have)
-    })
+/// The paths of the members `selected` (path segments) stands for: each
+/// item as one member, and as a folder with every member in it.
+fn item_paths(selected: &[Vec<String>]) -> Vec<String> {
+    let paths = selected.iter().map(|segments| segments.join("/"));
+    paths.flat_map(|path| [format!("{path}/"), path]).collect()
 }
 
 /// ARC-017: adds a file of `size` bytes to the summary, refusing an archive
@@ -517,6 +518,7 @@ fn share_key(segment: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::archive::path_set::tests::{member, some_names};
 
     /// The path keys of `segments`.
     fn keys(segments: &[&str]) -> Vec<String> {
@@ -601,5 +603,55 @@ mod tests {
         let stored_bytes: usize = paths.paths.iter().map(|path| path.segment.len()).sum();
         assert_eq!(stored_bytes, 128 * 31);
         assert_eq!((paths.count(), paths.folder_count()), (128, 127));
+    }
+
+    /// Many selected items are found among the members in one pass, and
+    /// they are those a comparison segment by segment with each item finds,
+    /// in archive order.
+    ///
+    /// parity: ARC-026
+    #[test]
+    fn the_members_of_a_selection_are_those_at_or_below_an_item() {
+        let is_selected = |name: &str, selected: &[Vec<String>]| {
+            let segments: Vec<&str> = name.trim_end_matches('/').split('/').collect();
+            selected.iter().any(|chosen| {
+                chosen.len() <= segments.len()
+                    && chosen.iter().zip(&segments).all(|(want, have)| want == have)
+            })
+        };
+        for seed in 0..200 {
+            let mut names = some_names(seed, 80);
+            names.sort();
+            names.dedup();
+            names.retain(|name| !name.is_empty() && !name.contains("//") && !name.starts_with('/'));
+            // As the archive browser names them (`ZipExtractor::with_selection`).
+            let selected: Vec<Vec<String>> = some_names(seed + 1000, 12)
+                .iter()
+                .map(|name| name.trim_end_matches('/').split('/').map(str::to_owned).collect())
+                .filter(|segments: &Vec<String>| segments.iter().all(|segment| !segment.is_empty()))
+                .collect();
+            let paths = item_paths(&selected);
+            let set = PathSet::of(paths.iter().map(String::as_str));
+            for name in &names {
+                assert_eq!(
+                    set.holds(name),
+                    is_selected(name, &selected),
+                    "{name:?} {selected:?}"
+                );
+            }
+
+            let members: Vec<ZipMember> = names.iter().map(|name| member(name)).collect();
+            let limits = ExtractionLimits::default();
+            // A selection with a clash is refused, as before.
+            let Ok(plan) = plan_selected(&members, &selected, &limits, &Cancellation::new()) else {
+                continue;
+            };
+            let expected: Vec<usize> = (0..names.len())
+                .filter(|&index| is_selected(&names[index], &selected))
+                .filter(|&index| crate::archive::browse::is_listable(&members[index]))
+                .collect();
+            let planned: Vec<usize> = plan.members.iter().map(|member| member.index).collect();
+            assert_eq!(planned, expected);
+        }
     }
 }
