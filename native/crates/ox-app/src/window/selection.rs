@@ -72,6 +72,13 @@ impl BrowserWindow {
     /// [`Self::follow_selection`] for one pane.
     pub(super) fn follow_selection_of(&self, pane: &FolderPane) {
         let model = pane.model();
+        model.tree().run_changes_with(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[weak]
+            pane,
+            move |change| window.change_expanded_contents(&pane, change)
+        ));
         model.selection().connect_selection_changed(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -146,6 +153,27 @@ impl BrowserWindow {
             self.update_selection_state();
         }
         self.imp().changing_model.set(was_changing);
+    }
+
+    /// Runs `change`, which brings what the folders expanded in `pane` show
+    /// up to date, and selects what was selected again: an item that
+    /// changed gives way to another one. The view stays where it is.
+    fn change_expanded_contents(&self, pane: &FolderPane, change: &dyn Fn() -> bool) {
+        let position = pane.scroll_position();
+        let selected = {
+            let session = self.imp().session.borrow();
+            let tab = session.active().filter(|_| self.is_active_pane(pane));
+            tab.map(|tab| tab.selected.clone()).unwrap_or_default()
+        };
+        self.change_model(|| {
+            let has_expanded = change();
+            if !selected.is_empty() {
+                pane.model().select_uris(&selected);
+            }
+            if has_expanded && pane.is_mapped() {
+                pane.restore_scroll_position(position);
+            }
+        });
     }
 
     /// Remembers the active tab's selection, for a reload or tab switch.

@@ -22,6 +22,7 @@ use std::rc::{Rc, Weak};
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
+use ox_core::entry::Entry;
 
 use crate::folder_view::item::FileItem;
 use crate::folder_view::loader::{self, Listing};
@@ -53,11 +54,29 @@ struct TreeState {
     /// Forward return to them expanded).
     pending: RefCell<HashSet<String>>,
     /// The rows expanded so far; collapsed ones and those inside collapsed
-    /// folders are skipped.
-    expanded: RefCell<Vec<glib::WeakRef<gtk::TreeListRow>>>,
+    /// folders are skipped. Kept here, as GTK lets go of a row that is out
+    /// of view, and its folder would be forgotten.
+    expanded: RefCell<Vec<gtk::TreeListRow>>,
     /// The lists that show the tree, which carry [`ARROWS_CLASS`] while
     /// folders may expand.
     views: RefCell<Vec<glib::WeakRef<gtk::Widget>>>,
+    /// Makes the changes of what expanded folders show, if the window does
+    /// more around them ([`FolderTree::run_changes_with`]).
+    run_change: RefCell<Option<ChangeRunner>>,
+}
+
+/// A change of what expanded folders show; whether it had to expand one
+/// again.
+type Change<'a> = &'a dyn Fn() -> bool;
+
+/// Runs a [`Change`].
+#[derive(Clone)]
+struct ChangeRunner(Rc<dyn Fn(Change<'_>)>);
+
+impl std::fmt::Debug for ChangeRunner {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ChangeRunner")
+    }
 }
 
 /// A listing belongs to one child store, not just to its folder's URI.
@@ -103,6 +122,29 @@ fn row_uri(row: &gtk::TreeListRow) -> Option<String> {
     Some(item.entry().uri.clone())
 }
 
+/// The position of the item at `uri` in `items`.
+fn position_of(items: &gio::ListModel, uri: &str) -> Option<u32> {
+    (0..items.n_items()).find(|position| {
+        let item = items.item(*position).and_downcast::<FileItem>();
+        item.is_some_and(|item| item.entry().uri == uri)
+    })
+}
+
+/// The row of the item at `uri` in the folder `parent` expands.
+fn row_below(parent: &gtk::TreeListRow, uri: &str) -> Option<gtk::TreeListRow> {
+    parent.child_row(position_of(&parent.children()?, uri)?)
+}
+
+/// An expanded folder and what it showed ([`FolderTree::expanded_contents`]).
+#[derive(Debug)]
+pub(crate) struct ExpandedFolder {
+    row: gtk::TreeListRow,
+    uri: String,
+    /// The expanded folder it is in, if any.
+    parent: Option<String>,
+    items: Vec<FileItem>,
+}
+
 impl FolderTree {
     /// A tree over `sorted`, whose sub-folders' contents are filtered by
     /// `filter` and sorted by `sorter`.
@@ -123,6 +165,7 @@ impl FolderTree {
             pending: RefCell::default(),
             expanded: RefCell::default(),
             views: RefCell::default(),
+            run_change: RefCell::default(),
         }))
     }
 
@@ -186,7 +229,7 @@ impl FolderTree {
             return;
         }
         row.set_expanded(true);
-        self.0.expanded.borrow_mut().push(row.downgrade());
+        self.0.expanded.borrow_mut().push(row.clone());
         if let Some(children) = row.children() {
             self.list_children(&uri, &children);
         }
@@ -219,8 +262,8 @@ impl FolderTree {
     /// The rows expanded now, outermost first.
     fn expanded_rows(&self) -> Vec<gtk::TreeListRow> {
         let mut expanded = self.0.expanded.borrow_mut();
-        expanded.retain(|row| row.upgrade().is_some_and(|row| row.is_expanded()));
-        let mut rows: Vec<gtk::TreeListRow> = expanded.iter().filter_map(glib::WeakRef::upgrade).collect();
+        expanded.retain(gtk::TreeListRow::is_expanded);
+        let mut rows = expanded.clone();
         rows.sort_by_key(gtk::TreeListRow::depth);
         rows
     }
@@ -273,35 +316,114 @@ impl FolderTree {
     pub(crate) fn refresh_expanded(&self, work: Option<Work>) {
         let work = Rc::new(work);
         for row in self.expanded_rows() {
-            let Some(uri) = row_uri(&row) else { continue };
-            let Some(store) = row.children().as_ref().and_then(child_store) else {
+            self.list_again(&row, &work);
+        }
+    }
+
+    /// Lists the contents of the expanded `row` again and merges them in.
+    fn list_again(&self, row: &gtk::TreeListRow, work: &Rc<Option<Work>>) {
+        let Some(uri) = row_uri(row) else { return };
+        let Some(store) = row.children().as_ref().and_then(child_store) else {
+            return;
+        };
+        let entries = Rc::new(RefCell::new(Vec::new()));
+        let batch = Rc::clone(&entries);
+        let weak_store = store.downgrade();
+        let state = Rc::downgrade(&self.0);
+        let work = Rc::clone(work);
+        let listing = loader::list_folder(
+            &uri,
+            move |next| batch.borrow_mut().extend(next),
+            move |result| {
+                if result.is_ok() {
+                    if let (Some(store), Some(state)) = (weak_store.upgrade(), state.upgrade()) {
+                        FolderTree(state).refresh_contents(&store, entries.take(), &work);
+                    }
+                }
+            },
+        );
+        self.0
+            .listings
+            .borrow_mut()
+            .insert(uri, ChildListing::new(&store, listing));
+    }
+
+    /// Merges `entries` into `store`, the contents of an expanded folder,
+    /// in which folders may be expanded too.
+    fn refresh_contents(&self, store: &gio::ListStore, entries: Vec<Entry>, work: &Rc<Option<Work>>) {
+        let entries = Cell::new(entries);
+        let change = || {
+            let expanded = self.expanded_contents();
+            reconcile::update_in_place(store, entries.take());
+            self.expand_again(expanded, work)
+        };
+        let run = self.0.run_change.borrow().clone();
+        match run {
+            Some(ChangeRunner(run)) => run(&change),
+            None => {
+                change();
+            }
+        }
+    }
+
+    /// Has `run` make the changes of what expanded folders show, so that the
+    /// window can keep the selection through them, and the place on screen
+    /// when one says that a folder had to be expanded again.
+    pub(crate) fn run_changes_with(&self, run: impl Fn(&dyn Fn() -> bool) + 'static) {
+        self.0.run_change.replace(Some(ChangeRunner(Rc::new(run))));
+    }
+
+    /// The expanded folders and what they show, outermost first, for
+    /// [`Self::expand_again`] after a change of the items.
+    pub(crate) fn expanded_contents(&self) -> Vec<ExpandedFolder> {
+        let contents = |row: gtk::TreeListRow| {
+            let store = row.children().as_ref().and_then(child_store)?;
+            Some(ExpandedFolder {
+                uri: row_uri(&row)?,
+                parent: row.parent().as_ref().and_then(row_uri),
+                items: store.iter::<FileItem>().filter_map(Result::ok).collect(),
+                row,
+            })
+        };
+        self.expanded_rows().into_iter().filter_map(contents).collect()
+    }
+
+    /// Expands the folders of `before` that a change collapsed, because
+    /// their item gave way to a changed one: a folder has other dates once
+    /// it was read or something in it changed. Each shows what it showed at
+    /// once and is listed again, which `work` counts. Whether there was one.
+    pub(crate) fn expand_again(&self, before: Vec<ExpandedFolder>, work: &Rc<Option<Work>>) -> bool {
+        let mut has_expanded = false;
+        // The rows they have now.
+        let mut rows: HashMap<String, gtk::TreeListRow> = HashMap::new();
+        for folder in before {
+            if folder.row.is_expanded() {
+                rows.insert(folder.uri, folder.row);
+                continue;
+            }
+            let row = match &folder.parent {
+                None => self.top_row(&folder.uri),
+                Some(parent) => rows.get(parent).and_then(|parent| row_below(parent, &folder.uri)),
+            };
+            let Some(row) = row.filter(|row| row.is_expandable() && !row.is_expanded()) else {
                 continue;
             };
-            let entries = Rc::new(RefCell::new(Vec::new()));
-            let batch = Rc::clone(&entries);
-            let weak_store = store.downgrade();
-            let state = Rc::downgrade(&self.0);
-            let work = Rc::clone(&work);
-            let listing = loader::list_folder(
-                &uri,
-                move |next| batch.borrow_mut().extend(next),
-                move |result| {
-                    let _work = work;
-                    if result.is_ok() {
-                        if let (Some(store), Some(state)) = (weak_store.upgrade(), state.upgrade()) {
-                            let tree = FolderTree(state);
-                            let expanded = tree.expanded_uris();
-                            reconcile::update_in_place(&store, entries.take());
-                            tree.expand_when_listed(expanded);
-                        }
-                    }
-                },
-            );
-            self.0
-                .listings
-                .borrow_mut()
-                .insert(uri, ChildListing::new(&store, listing));
+            has_expanded = true;
+            row.set_expanded(true);
+            self.0.expanded.borrow_mut().push(row.clone());
+            if let Some(store) = row.children().as_ref().and_then(child_store) {
+                store.extend_from_slice(&folder.items);
+            }
+            self.list_again(&row, work);
+            rows.insert(folder.uri, row);
         }
+        has_expanded
+    }
+
+    /// The row of the folder's own item at `uri`.
+    fn top_row(&self, uri: &str) -> Option<gtk::TreeListRow> {
+        let position = position_of(&self.0.sorted, uri)?;
+        self.0.tree.borrow().as_ref()?.child_row(position)
     }
 
     /// Lists the folder at `uri` into `children`, the sorted list the tree
