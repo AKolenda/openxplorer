@@ -16,6 +16,7 @@ mod versions_support;
 use ox_core::entry::{Entry, EntryError};
 use ox_core::location::ItemKind;
 use ox_core::transfer::Cancellation;
+use std::cell::Cell;
 use std::sync::Arc;
 
 use ox_core::versions::{
@@ -445,4 +446,72 @@ fn a_server_that_cannot_list_shadow_copies_is_a_warning() {
         "{:?}",
         configured.warnings
     );
+}
+
+/// Versions are told newest first while the lookup runs, in whatever order
+/// the server lists the snapshots, and a snapshot without the item costs
+/// one question instead of one for every folder above it.
+///
+/// parity: PROP-032
+#[test]
+fn versions_are_told_newest_first_and_a_missing_item_costs_one_question() {
+    /// A [`TreeProvider`] that counts the questions about items.
+    struct Counting(TreeProvider, Cell<usize>);
+    impl SnapshotProvider for Counting {
+        fn list_collection(
+            &self,
+            uri: &str,
+            limit: usize,
+            cancel: &Cancellation,
+        ) -> Result<CollectionListing, EntryError> {
+            self.0.list_collection(uri, limit, cancel)
+        }
+        fn inspect(&self, uri: &str, cancel: &Cancellation) -> Result<Entry, EntryError> {
+            self.1.set(self.1.get() + 1);
+            self.0.inspect(uri, cancel)
+        }
+    }
+    let folder = |name: &str| json!({"name": name, "isDir": true});
+    let listed = ["2026-01", "2026-03", "2025-12", "2026-02"];
+    let mut items = serde_json::Map::new();
+    for name in listed {
+        let mut at = format!("smb://nas/share/.snapshot/{name}");
+        for part in ["work", "plans"] {
+            at = format!("{at}/{part}");
+            items.insert(at.clone(), folder(part));
+        }
+        // The two older snapshots do not have the file yet.
+        if name >= "2026-02" {
+            items.insert(format!("{at}/a.txt"), json!({"name": "a.txt"}));
+        }
+    }
+    let entries: Vec<Value> = listed.iter().map(|name| folder(name)).collect();
+    let tree = json!({
+        "collections": {"smb://nas/share/.snapshot": {"entries": entries}},
+        "items": items,
+    });
+    let provider = Counting(TreeProvider::new(tree), Cell::new(0));
+    let settings = tempfile::tempdir().unwrap();
+    let mut told = Vec::new();
+
+    let list = PreviousVersions::new(settings.path())
+        .find_versions_as_found(
+            &provider,
+            "smb://nas/share/work/plans/a.txt",
+            ItemKind::File,
+            &Cancellation::new(),
+            &mut |version| told.push((version.label.clone(), provider.1.get())),
+        )
+        .expect("the lookup completes");
+
+    // Three questions for each version (the file and the two folders above
+    // it), then one for each snapshot without it.
+    assert_eq!(told, [("2026-03".to_owned(), 3), ("2026-02".to_owned(), 6)]);
+    assert_eq!(provider.1.get(), 8);
+    let labels: Vec<&str> = list
+        .versions
+        .iter()
+        .map(|version| version.label.as_str())
+        .collect();
+    assert_eq!(labels, ["2026-03", "2026-02"]);
 }

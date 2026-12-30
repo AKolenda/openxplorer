@@ -5,7 +5,9 @@
 //! "File versions:" or "Folder versions:" over a list with Name and Date
 //! modified columns, its rows grouped by date ([`super::version_row`]),
 //! "Working on it..." while the lookup runs, and Open and Restore under
-//! it. Open browses a folder's version in a tab; Restore asks where to put
+//! it. A share answers slowly, so each version is listed as soon as it is
+//! found, above "Working on it...", and can be opened or restored at once;
+//! rows that come later never touch the selection or the focus. Open browses a folder's version in a tab; Restore asks where to put
 //! a copy (Restore a copy never overwrites the live item). Snapshot
 //! source... on the left of the buttons configures where versions are
 //! looked for, and F5 looks again (through [`super::window::PropertiesWindow`]). The lookup starts the first time the
@@ -20,7 +22,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::location::{ItemKind, LocationContext};
 use ox_core::transfer::Cancellation;
-use ox_core::versions::{PreviousVersions, VersionList, VersionsError};
+use ox_core::versions::{PreviousVersion, PreviousVersions, VersionList, VersionsError};
 
 use super::snapshot_source::{fill_source_form, SourceItem};
 use super::version_row::{group_heading, version_row};
@@ -95,8 +97,11 @@ mod imp {
         pub(super) list: RefCell<Option<gtk::Box>>,
         /// The versions listed, in the list's order, for Open and Restore.
         pub(super) shown: RefCell<Vec<ox_core::versions::PreviousVersion>>,
-        /// The rows' list box.
+        /// The rows' list box, once a version is listed.
         pub(super) rows: RefCell<Option<gtk::ListBox>>,
+        /// Now, which the date headings are told from: one moment for the
+        /// whole list.
+        pub(super) today: RefCell<Option<glib::DateTime>>,
         /// Open and Restore.
         pub(super) open: RefCell<Option<gtk::Button>>,
         pub(super) restore: RefCell<Option<gtk::Button>>,
@@ -276,8 +281,9 @@ impl VersionsPanel {
     /// The version selected in the list.
     fn selected(&self) -> Option<ox_core::versions::PreviousVersion> {
         let imp = self.imp();
-        let row = imp.rows.borrow().as_ref()?.selected_row()?;
-        let index: usize = row.widget_name().parse().ok()?;
+        let rows = imp.rows.borrow().clone()?;
+        let row = rows.selected_row()?;
+        let index = version_rows(&rows).iter().position(|shown| *shown == row)?;
         imp.shown.borrow().get(index).cloned()
     }
 
@@ -335,15 +341,41 @@ impl VersionsPanel {
         let generation = self.imp().generation.get().wrapping_add(1);
         self.imp().generation.set(generation);
         let uri = self.imp().uri.borrow().clone();
-        let lookup = Arc::clone(self.versions()).find_versions_in_background(uri, self.kind(), cancel);
+        let (tell, told) = async_channel::unbounded();
+        let lookup = Arc::clone(self.versions()).find_versions_in_background(
+            uri,
+            self.kind(),
+            cancel,
+            move |version: &PreviousVersion| {
+                // Nobody listens once the window has closed.
+                let _ = tell.try_send(version.clone());
+            },
+        );
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = panel)]
             self,
             async move {
-                let result = lookup.await;
-                panel.lookup_arrived(generation, result);
+                let lookup = glib::spawn_future_local(lookup);
+                // The channel ends with the lookup, so every version is
+                // listed before the result is looked at.
+                while let Ok(version) = told.recv().await {
+                    panel.version_arrived(generation, &version);
+                }
+                match lookup.await {
+                    Ok(result) => panel.lookup_arrived(generation, result),
+                    // A panicking lookup is a bug; it surfaces here.
+                    Err(error) => std::panic::resume_unwind(error.into_panic()),
+                }
             }
         ));
+    }
+
+    /// Lists `version`, found by lookup number `generation`, which still
+    /// runs, unless a newer lookup started meanwhile.
+    fn version_arrived(&self, generation: u64, version: &PreviousVersion) {
+        if self.imp().generation.get() == generation && self.imp().lookup.borrow().is_some() {
+            self.list_version(version);
+        }
     }
 
     /// Shows the answer of lookup number `generation`, unless a newer
@@ -360,16 +392,17 @@ impl VersionsPanel {
         let Some(list) = self.imp().list.borrow().clone() else {
             return;
         };
-        clear_box(&list);
         let found = match result {
             Ok(found) => found,
-            Err(VersionsError::Cancelled) => return,
+            Err(VersionsError::Cancelled) => return self.clear_list(&list),
             Err(error) => {
+                self.clear_list(&list);
                 show_empty(&list, &error.to_string());
                 return;
             }
         };
         if found.versions.is_empty() {
+            self.clear_list(&list);
             // An item on this computer has no server to mention: Windows
             // says only that there are no previous versions, as the heading
             // does; a share keeps the note about its server.
@@ -380,14 +413,74 @@ impl VersionsPanel {
                 found.message().unwrap_or_default()
             };
             show_empty(&list, message);
+        } else if *self.imp().shown.borrow() == found.versions {
+            // Listed as they were found: only "Working on it..." goes.
+            if let Some(working) = list.last_child().filter(|last| !last.is::<gtk::ListBox>()) {
+                list.remove(&working);
+            }
         } else {
-            self.show_versions(&list, &found);
+            self.clear_list(&list);
+            for version in &found.versions {
+                self.list_version(version);
+            }
         }
         self.append_notes(&found);
     }
 
-    /// The versions under their date headings.
-    fn show_versions(&self, list: &gtk::Box, found: &VersionList) {
+    /// Empties the list, the versions and "Working on it..." alike.
+    fn clear_list(&self, list: &gtk::Box) {
+        clear_box(list);
+        self.imp().rows.replace(None);
+        self.imp().shown.replace(Vec::new());
+        self.update_buttons();
+    }
+
+    /// Lists `version` where the newest-named come first, after those of
+    /// the same name, under its date heading. The other rows stay as they
+    /// are, the selected and the focused one too.
+    fn list_version(&self, version: &PreviousVersion) {
+        let Some(rows) = self.rows() else { return };
+        let imp = self.imp();
+        let heading_of = |version: &PreviousVersion| {
+            let today = imp.today.borrow();
+            today
+                .as_ref()
+                .map(|today| group_heading(version.date().as_ref(), today))
+        };
+        let (at, before, after) = {
+            let shown = imp.shown.borrow();
+            let at = shown.partition_point(|listed| listed.label >= version.label);
+            let before = at.checked_sub(1).map(|index| heading_of(&shown[index]));
+            (at, before, shown.get(at).map(heading_of))
+        };
+        let heading = Some(heading_of(version));
+        let listed = version_rows(&rows);
+        let below = |row: &gtk::ListBoxRow| row.index() + 1;
+        let row = self.row_of(version);
+        // The row below already has the heading of this one.
+        if after == heading && before != heading {
+            rows.insert(&row, listed[at].index());
+        } else {
+            let mut position = at.checked_sub(1).map_or(0, |index| below(&listed[index]));
+            if before != heading {
+                position += insert_heading(&rows, heading.flatten(), position);
+            }
+            rows.insert(&row, position);
+            // This one parted two rows that shared a heading.
+            if before != heading && after.is_some() && after == before {
+                insert_heading(&rows, after.flatten(), position + 1);
+            }
+        }
+        imp.shown.borrow_mut().insert(at, version.clone());
+    }
+
+    /// The rows' list box, put above "Working on it..." the first time.
+    fn rows(&self) -> Option<gtk::ListBox> {
+        let imp = self.imp();
+        if let Some(rows) = imp.rows.borrow().clone() {
+            return Some(rows);
+        }
+        let list = imp.list.borrow().clone()?;
         // A click selects a version for Open or Restore; a double click
         // or Enter opens it.
         let rows = gtk::ListBox::builder()
@@ -398,43 +491,6 @@ impl VersionsPanel {
         rows.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::gettext(
             "Previous versions",
         ))]);
-        let today = glib::DateTime::now_local().ok();
-        let locations = self.imp().locations.borrow();
-        // Every version is the item itself, as it was: it carries the
-        // item's name, as Windows lists it.
-        let uri = self.imp().uri.borrow().clone();
-        let item_name = gtk::gio::File::for_uri(&uri)
-            .basename()
-            .map(|name| name.to_string_lossy().into_owned());
-        let mut last_heading = None;
-        for (index, version) in found.versions.iter().enumerate() {
-            let heading = today
-                .as_ref()
-                .map(|today| group_heading(version.date().as_ref(), today));
-            if heading.is_some() && heading != last_heading {
-                let label = gtk::Label::builder()
-                    .label(heading.unwrap_or_default())
-                    .xalign(0.0)
-                    .css_classes(["versions-group"])
-                    .build();
-                let header = gtk::ListBoxRow::builder()
-                    .child(&label)
-                    .selectable(false)
-                    .activatable(false)
-                    .build();
-                rows.append(&header);
-                last_heading = heading;
-            }
-            let row = gtk::ListBoxRow::builder()
-                .child(&version_row(
-                    version,
-                    item_name.as_deref().unwrap_or(&version.entry.name),
-                    &locations,
-                ))
-                .name(index.to_string())
-                .build();
-            rows.append(&row);
-        }
         rows.connect_selected_rows_changed(glib::clone!(
             #[weak(rename_to = panel)]
             self,
@@ -445,10 +501,22 @@ impl VersionsPanel {
             self,
             move |_, _| panel.run_on_selected(true)
         ));
-        list.append(&rows);
-        self.imp().shown.replace(found.versions.clone());
-        self.imp().rows.replace(Some(rows));
-        self.update_buttons();
+        list.prepend(&rows);
+        imp.today.replace(glib::DateTime::now_local().ok());
+        imp.rows.replace(Some(rows.clone()));
+        Some(rows)
+    }
+
+    /// The row of `version`. Every version is the item itself, as it was:
+    /// it carries the item's name, as Windows lists it.
+    fn row_of(&self, version: &PreviousVersion) -> gtk::ListBoxRow {
+        let item_name = gtk::gio::File::for_uri(&self.imp().uri.borrow())
+            .basename()
+            .map(|name| name.to_string_lossy().into_owned());
+        let name = item_name.as_deref().unwrap_or(&version.entry.name);
+        gtk::ListBoxRow::builder()
+            .child(&version_row(version, name, &self.imp().locations.borrow()))
+            .build()
     }
 
     /// The truncation note and the warnings.
@@ -543,14 +611,19 @@ impl VersionsPanel {
         let Some(rows) = rows else {
             return;
         };
-        let mut row = rows.first_child();
-        while let Some(widget) = row {
-            if widget.widget_name() == index.to_string() {
-                rows.select_row(widget.downcast_ref::<gtk::ListBoxRow>());
-                return;
-            }
-            row = widget.next_sibling();
-        }
+        rows.select_row(version_rows(&rows).get(index));
+    }
+
+    /// Lists `version` as found by lookup number `generation`, for tests.
+    #[cfg(test)]
+    pub(crate) fn deliver_version(&self, generation: u64, version: &PreviousVersion) {
+        self.version_arrived(generation, version);
+    }
+
+    /// The snapshot name of the version Open and Restore act on, for tests.
+    #[cfg(test)]
+    pub(crate) fn selected_label(&self) -> Option<String> {
+        self.selected().map(|version| version.label)
     }
 
     /// Presses Open (`true`) or Restore, for tests.
@@ -567,6 +640,41 @@ impl VersionsPanel {
             .map(|label| label.text().to_string())
             .collect()
     }
+}
+
+/// The rows of `rows` that show a version, in order: the others are date
+/// headings, which cannot be selected.
+fn version_rows(rows: &gtk::ListBox) -> Vec<gtk::ListBoxRow> {
+    let mut found = Vec::new();
+    let mut child = rows.first_child();
+    while let Some(widget) = child {
+        child = widget.next_sibling();
+        found.extend(
+            widget
+                .downcast::<gtk::ListBoxRow>()
+                .ok()
+                .filter(ListBoxRowExt::is_selectable),
+        );
+    }
+    found
+}
+
+/// Puts the date heading `heading`, if there is one, at `position` of
+/// `rows`; returns how many rows that added.
+fn insert_heading(rows: &gtk::ListBox, heading: Option<&str>, position: i32) -> i32 {
+    let Some(heading) = heading else { return 0 };
+    let label = gtk::Label::builder()
+        .label(heading)
+        .xalign(0.0)
+        .css_classes(["versions-group"])
+        .build();
+    let header = gtk::ListBoxRow::builder()
+        .child(&label)
+        .selectable(false)
+        .activatable(false)
+        .build();
+    rows.insert(&header, position);
+    1
 }
 
 /// "Name" and "Date modified" above the rows, hidden from screen readers:
