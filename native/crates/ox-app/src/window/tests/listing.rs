@@ -23,6 +23,25 @@ use crate::window::slow_delay::APPEARANCE_DELAY;
 /// A folder long enough to scroll in a 810-pixel window.
 const LONG_FOLDER: usize = 300;
 
+/// Runs the main loop while `window` animates and every frame takes longer
+/// than the screen shows it, until `ended` or for `most` frames. The next
+/// frame is then always due, so the main loop has no quiet moment.
+fn with_slow_frames(window: &impl IsA<gtk::Widget>, most: u32, ended: impl Fn() -> bool) -> bool {
+    const SLOW_FRAME: Duration = Duration::from_millis(30);
+    let frames = Rc::new(Cell::new(0));
+    let drawn = Rc::clone(&frames);
+    let slow = window.add_tick_callback(move |_, _| {
+        std::thread::sleep(SLOW_FRAME);
+        drawn.set(drawn.get() + 1);
+        gtk::glib::ControlFlow::Continue
+    });
+    while !ended() && frames.get() < most {
+        gtk::glib::MainContext::default().iteration(true);
+    }
+    slow.remove();
+    ended()
+}
+
 /// True when a scroll position moved less than one row, as GTK keeps the
 /// view anchored to an item rather than to a pixel offset.
 fn keeps_position(position: f64, before: f64) -> bool {
@@ -116,6 +135,35 @@ fn a_selection_made_while_listing_survives_the_end_of_the_listing() {
         "the selection was made before the listing ended"
     );
     assert_eq!(test.selected_names(), ["Notes 2.txt"]);
+}
+
+/// On a computer that draws a frame slower than the screen shows it, a tab
+/// that animates while it is listed still settles, and goes back to where
+/// it was scrolled.
+///
+/// parity: VIEW-068, NAV-008
+#[gtk::test]
+fn a_folder_settles_although_every_frame_is_late() {
+    /// Many times the frames a listing takes to settle.
+    const MOST_FRAMES: u32 = 150;
+    let fixture = Fixture::with_files(LONG_FOLDER);
+    let elsewhere = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let scrolled = scroll_to_the_end(&test);
+    let window = &test.window;
+    window.navigate(&elsewhere.uri()).expect("valid folder");
+    test.wait_for_listing("the other folder");
+
+    window.go_history(Direction::Backward);
+    let settled = with_slow_frames(window, MOST_FRAMES, || !window.is_loading());
+    assert!(settled, "still loading after {MOST_FRAMES} frames");
+    assert!(!window.address_bar().has_css_class("loading"));
+    assert_eq!(test.names().len(), LONG_FOLDER);
+    let returned = with_slow_frames(window, MOST_FRAMES, || {
+        keeps_position(window.folder_pane().scroll_position(), scrolled)
+    });
+    assert!(returned, "the view did not return to where it was");
+    assert_eq!(test.selected_names(), ["file 0299.txt"]);
 }
 
 /// parity: NAV-013, NAV-014, SEL-015

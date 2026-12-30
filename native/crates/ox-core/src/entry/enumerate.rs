@@ -37,6 +37,13 @@ const LATER_BATCH_SIZE: usize = 512;
 const READ_TOGETHER: Duration = Duration::from_millis(10);
 /// How long later batches are merged before they are delivered.
 const MERGE_WINDOW: Duration = Duration::from_millis(250);
+/// How far below [`glib::Priority::HIGH_IDLE`] GTK draws
+/// (`GDK_PRIORITY_REDRAW`).
+const REDRAW_BELOW_HIGH_IDLE: i32 = 20;
+/// A frame of a 60 Hz screen, and how many in a row without a quiet moment
+/// between them tell that the main loop is not about to have one.
+const FRAME: Duration = Duration::from_millis(16);
+const BUSY_FRAMES: u32 = 6;
 
 /// Lists the folder at `uri`, passing its rows to `on_batch` as they are
 /// read.
@@ -163,16 +170,36 @@ async fn deliver(
             }
             Read::End => {
                 batches.finish();
-                // The listing ends after the views have taken in the last
-                // rows, at low priority as closing GIO's enumerator here
-                // used to: what runs at the end (restoring the scroll
-                // position and the selection) needs the rows laid out.
-                glib::timeout_future_with_priority(glib::Priority::LOW, Duration::ZERO).await;
+                views_took_rows().await;
                 return Ok(());
             }
             Read::Failed(error) => return Err(error),
         }
     }
+}
+
+/// Ends after the views have taken in the last rows: what runs at the end
+/// of a listing (restoring the scroll position and the selection) needs the
+/// rows laid out.
+///
+/// That is the main loop's next quiet moment, at low priority as closing
+/// GIO's enumerator here used to be. A window that animates and takes longer
+/// to draw a frame than the screen shows it never leaves one: GTK's next
+/// frame is then always due, and comes first. A tab that is being listed
+/// animates until its listing ends, so the listing did not end. After
+/// [`BUSY_FRAMES`] frames without a quiet moment, during which the rows were
+/// laid out as well, it ends all the same. Those are counted at the priority
+/// GTK draws at: what is due at one priority runs in the same turn of the
+/// main loop, so drawing cannot keep them waiting too.
+async fn views_took_rows() {
+    let redraw = glib::Priority::from(glib::ffi::G_PRIORITY_HIGH_IDLE + REDRAW_BELOW_HIGH_IDLE);
+    let quiet = glib::timeout_future_with_priority(glib::Priority::LOW, Duration::ZERO);
+    let busy = async {
+        for _ in 0..BUSY_FRAMES {
+            glib::timeout_future_with_priority(redraw, FRAME).await;
+        }
+    };
+    select(quiet, std::pin::pin!(busy)).await;
 }
 
 /// How to keep the addresses of a listing, search and index under the
@@ -601,6 +628,90 @@ mod tests {
 
     fn folder_uri(folder: &tempfile::TempDir) -> String {
         gio::File::for_path(folder.path()).uri().into()
+    }
+
+    /// Lists `folder` on `context`, and has `ended` set once it is listed.
+    fn list_on(context: &glib::MainContext, folder: &tempfile::TempDir) -> Rc<Cell<bool>> {
+        let (uri, ended) = (folder_uri(folder), Rc::new(Cell::new(false)));
+        let done = Rc::clone(&ended);
+        context.spawn_local(async move {
+            enumerate_folder(&uri, |_| {}).await.expect("the folder lists");
+            done.set(true);
+        });
+        ended
+    }
+
+    /// GTK's drawing priority, without GTK.
+    fn redraw_priority() -> glib::Priority {
+        glib::Priority::from(glib::ffi::G_PRIORITY_HIGH_IDLE + REDRAW_BELOW_HIGH_IDLE)
+    }
+
+    /// While something animates and each frame takes longer than the screen
+    /// shows it, the next frame is always due and the main loop has no quiet
+    /// moment. The listing ends all the same: the tab animates until it does.
+    ///
+    /// parity: PERF-002
+    #[test]
+    fn a_listing_ends_while_the_next_frame_is_always_due() {
+        /// Many times the frames the listing waits for.
+        const MOST_FRAMES: u32 = 200;
+        let folder = folder_with_files(3);
+        let context = glib::MainContext::new();
+        context
+            .with_thread_default(|| {
+                let frames = Rc::new(Cell::new(0));
+                let drawn = Rc::clone(&frames);
+                let draw = context.spawn_local_with_priority(redraw_priority(), async move {
+                    loop {
+                        std::thread::sleep(FRAME + Duration::from_millis(4));
+                        drawn.set(drawn.get() + 1);
+                        yield_once().await;
+                    }
+                });
+                let ended = list_on(&context, &folder);
+                while !ended.get() && frames.get() < MOST_FRAMES {
+                    context.iteration(true);
+                }
+                draw.abort();
+                assert!(ended.get(), "still listing after {MOST_FRAMES} frames");
+            })
+            .expect("the test owns its main context");
+    }
+
+    /// One long frame, such as the first of a huge folder, is not an
+    /// animation: what waits for the main loop still runs before the
+    /// listing ends.
+    ///
+    /// parity: PERF-002
+    #[test]
+    fn a_listing_ends_after_the_work_that_waited_for_a_long_frame() {
+        let folder = folder_with_files(3);
+        let context = glib::MainContext::new();
+        context
+            .with_thread_default(|| {
+                let waited = Rc::new(Cell::new(false));
+                let waited_at_the_end = Rc::new(Cell::new(None));
+                let (uri, at_the_end) = (folder_uri(&folder), Rc::clone(&waited_at_the_end));
+                let views = context.clone();
+                context.spawn_local(async move {
+                    let on_batch = |_| {
+                        views.spawn_local_with_priority(redraw_priority(), async {
+                            std::thread::sleep(FRAME * (BUSY_FRAMES + 4));
+                        });
+                        let waited = Rc::clone(&waited);
+                        views.spawn_local_with_priority(glib::Priority::DEFAULT_IDLE, async move {
+                            waited.set(true);
+                        });
+                    };
+                    enumerate_folder(&uri, on_batch).await.expect("the folder lists");
+                    at_the_end.set(Some(waited.get()));
+                });
+                while waited_at_the_end.get().is_none() {
+                    context.iteration(true);
+                }
+                assert_eq!(waited_at_the_end.get(), Some(true), "the waiting work ran first");
+            })
+            .expect("the test owns its main context");
     }
 
     /// `count` rows without metadata; the coalescer only counts them.
