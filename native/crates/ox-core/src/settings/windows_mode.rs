@@ -177,6 +177,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("extraKeyboardShortcuts", extra_keyboard_shortcuts, false, "Keep OpenXplorer's extra keyboard shortcuts"),
     like_windows!("commandPalette", command_palette, false, "Command palette"),
     like_windows!("useCustomShortcuts", use_custom_shortcuts, false, "Use custom keyboard shortcuts"),
+    like_windows!("viewOptions.fullFolderThumbnails", view_options.full_folder_thumbnails, false, "Show full-size folder thumbnails"),
     like_windows!("viewOptions.preloadFolders", view_options.preload_folders, false, "Preload folders on hover"),
     like_windows!("viewOptions.countFolderItems", view_options.count_folder_items, false, "Show the number of items in folders"),
     like_windows!("browseArchives", browse_archives, true, "Open archives as folders"),
@@ -477,9 +478,10 @@ mod tests {
         mine = with(
             &mine,
             "viewOptions",
-            &json!({ "countFolderItems": true, "showPreviews": false }),
+            &json!({ "countFolderItems": true, "fullFolderThumbnails": true, "showPreviews": false }),
         );
         let on = after(&mine, &turn_on(&mine));
+        assert!(!on.view_options.full_folder_thumbnails);
         assert!(!on.view_options.count_folder_items && !on.view_options.show_previews);
         assert_eq!(windows_mode(&on), WindowsMode::On);
         assert!(WINDOWS_SETTINGS.iter().all(|setting| setting.is_windows(&on)));

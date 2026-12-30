@@ -5015,6 +5015,10 @@ msgstr ""
 msgid "Show check boxes only while Ctrl is held"
 msgstr ""
 
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show full-size folder thumbnails"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Show hidden files, folders, and drives"
 msgstr ""
@@ -5025,6 +5029,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show the number of items in folders"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show the whole picture or video frame on the front of each folder in Tiles and Medium icons or larger."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5149,6 +5157,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "hover preload folders navigation speed network smb"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "larger folder thumbnails preview cover photo album image flap"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs

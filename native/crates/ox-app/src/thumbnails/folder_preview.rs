@@ -864,10 +864,11 @@ mod tests {
         contents.set_edge(96);
         contents.set_halign(gtk::Align::Start);
         contents.set_valign(gtk::Align::Start);
-        contents.show_art(Some(&FolderArt {
+        let art = FolderArt {
             picture: Some(gdk::Texture::for_pixbuf(&picture)),
             page: None,
-        }));
+        };
+        contents.show_art(&art, false);
         let window = gtk::Window::new();
         window.set_child(Some(&contents));
         window.present();
@@ -877,7 +878,13 @@ mod tests {
         paintable.snapshot(&snapshot, 96.0, 96.0);
         let node = snapshot.to_node().expect("the folder is drawn");
         let renderer = window.renderer().expect("a renderer");
-        let drawn = renderer.render_texture(&node, Some(&gtk::graphene::Rect::new(0.0, 0.0, 96.0, 96.0)));
+        let bounds = gtk::graphene::Rect::new(0.0, 0.0, 96.0, 96.0);
+        let drawn = renderer.render_texture(&node, Some(&bounds));
+        contents.show_art(&art, true);
+        wait_for_frames(&window, 3);
+        let snapshot = gtk::Snapshot::new();
+        paintable.snapshot(&snapshot, 96.0, 96.0);
+        let full = renderer.render_texture(snapshot.to_node().expect("the full picture"), Some(&bounds));
         window.destroy();
 
         if let Some(saved) = std::env::var_os("OX_SAVE_FOLDER_PREVIEW") {
@@ -886,6 +893,11 @@ mod tests {
         let at = layout(96.0, Pieces::BuiltIn);
         let middle = at.folder.x + at.folder.width / 2.0;
         let blue = [0x20, 0x40, 0xe0, 0xff];
+        assert!(near(color_at(&full, middle, at.sheet.bottom() - 7.0), blue));
+        assert!(near(
+            color_at(&full, at.folder.x + 6.0, at.folder.y + 2.0),
+            [255, 176, 46, 255]
+        ));
         let checks = [
             ("the picture", middle, at.sheet.y + 2.0, blue),
             (
@@ -961,7 +973,7 @@ mod tests {
         let drawn_with = |art: &FolderArt| {
             let contents = FolderContents::default();
             contents.set_edge(96);
-            contents.show_art(Some(art));
+            contents.show_art(art, false);
             contents.uses_windows_pieces()
         };
         let choose = |groups: &[u16]| {

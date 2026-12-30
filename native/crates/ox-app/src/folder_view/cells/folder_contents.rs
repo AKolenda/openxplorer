@@ -49,6 +49,8 @@ mod imp {
         pub(super) folder: ArtImage,
         /// The thumbnail that peeks out.
         pub(super) picture: RefCell<Option<gdk::Texture>>,
+        /// Fit the whole picture on the face of the folder.
+        pub(super) full_size: Cell<bool>,
         /// The page's icon, made the first time a page peeks out.
         pub(super) page: RefCell<Option<ArtImage>>,
         /// The icon's edge, in logical pixels.
@@ -145,12 +147,18 @@ impl FolderContents {
         self.queue_resize();
     }
 
-    /// Shows `art` of a folder's contents, or hides the widget for `None`.
-    pub(crate) fn show_art(&self, art: Option<&FolderArt>) {
+    /// Release a recycled cell's picture and hide the folder contents.
+    pub(crate) fn clear(&self) {
+        self.imp().picture.take();
+        self.set_visible(false);
+    }
+
+    /// Show the folder's contents, optionally fitting the whole picture on its face.
+    pub(crate) fn show_art(&self, art: &FolderArt, full_size: bool) {
         let imp = self.imp();
-        imp.picture.replace(art.and_then(|art| art.picture.clone()));
-        let page = art.and_then(|art| art.page.as_ref());
-        if let Some(page) = page {
+        imp.full_size.set(full_size);
+        imp.picture.replace(art.picture.clone());
+        if let Some(page) = &art.page {
             let file_type = FileType::of(&page.name, Some(&page.content_type));
             let image = imp
                 .page
@@ -166,7 +174,7 @@ impl FolderContents {
         } else if let Some(image) = imp.page.borrow().as_ref() {
             image.set_visible(false);
         }
-        self.set_visible(art.is_some());
+        self.set_visible(true);
         self.queue_resize();
         self.queue_draw();
     }
@@ -237,6 +245,20 @@ impl FolderContents {
             return;
         }
         let at = self.layout();
+        if imp.full_size.get() {
+            if let Some(picture) = imp.picture.borrow().as_ref() {
+                // Keep the tab and a thin rim of the usual folder visible.
+                self.snapshot_child(&imp.folder, snapshot);
+                let inset = at.sheet.x - at.folder.x;
+                let face = Rect {
+                    width: at.folder.width - 2.0 * inset,
+                    height: at.sheet.height - inset,
+                    ..at.sheet
+                };
+                draw_picture(snapshot, picture, face, true);
+                return;
+            }
+        }
         let windows = self.windows_pieces();
         let folder = if windows.is_none() {
             let drawn = gtk::Snapshot::new();
@@ -253,7 +275,7 @@ impl FolderContents {
             (None, None) => {}
         }
         if let Some(picture) = imp.picture.borrow().as_ref() {
-            draw_covering(snapshot, picture, at.window);
+            draw_picture(snapshot, picture, at.window, false);
         }
         if let Some(page) = imp.page.borrow().as_ref() {
             self.snapshot_child(page, snapshot);
@@ -314,14 +336,15 @@ fn draw_front(snapshot: &gtk::Snapshot, folder: &gsk::RenderNode, at: &Layout) {
     snapshot.pop();
 }
 
-/// `texture` scaled to cover `place`, centered and cut to it.
-fn draw_covering(snapshot: &gtk::Snapshot, texture: &gdk::Texture, place: Rect) {
+/// Center the picture, fitting it inside the full face or filling the narrow window.
+fn draw_picture(snapshot: &gtk::Snapshot, texture: &gdk::Texture, place: Rect, fit: bool) {
     #[expect(clippy::cast_precision_loss, reason = "picture sizes are small")]
     let (width, height) = (texture.width() as f32, texture.height() as f32);
     if width <= 0.0 || height <= 0.0 || place.width <= 0.0 || place.height <= 0.0 {
         return;
     }
-    let scale = (place.width / width).max(place.height / height);
+    let (x, y) = (place.width / width, place.height / height);
+    let scale = if fit { x.min(y) } else { x.max(y) };
     let (drawn_width, drawn_height) = (width * scale, height * scale);
     snapshot.push_clip(&rect(place));
     snapshot.append_scaled_texture(

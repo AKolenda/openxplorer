@@ -295,6 +295,12 @@ const SHOW_PREVIEWS: RowText = RowText {
     keywords: "thumbnails thumbnail image photo preview icons cache",
 };
 
+const FULL_FOLDER_THUMBNAILS: RowText = RowText {
+    title: "Show full-size folder thumbnails",
+    description: "Show the whole picture or video frame on the front of each folder in Tiles and Medium icons or larger.",
+    keywords: "larger folder thumbnails preview cover photo album image flap",
+};
+
 const REMOTE_PREVIEWS: RowText = RowText {
     title: "Show thumbnails in network folders",
     description: "On by default, as in Windows. Turn off to show type icons for files on shares, \
@@ -818,6 +824,13 @@ fn add_preview_rows(page: &SettingsPage, group: &SettingsGroup) {
             ViewOptionBinding {
                 read: |options| options.show_previews,
                 write: |options, on| options.show_previews = on,
+            },
+        ),
+        (
+            FULL_FOLDER_THUMBNAILS,
+            ViewOptionBinding {
+                read: |options| options.full_folder_thumbnails,
+                write: |options, on| options.full_folder_thumbnails = on,
             },
         ),
         (

@@ -134,6 +134,8 @@ pub(crate) struct PreviewPolicy {
     /// Documents' thumbnails carry the badge of their type's app
     /// (VIEW-075; Folder Options' "Display file icon on thumbnails").
     pub type_overlays: bool,
+    /// Draw folder thumbnails in full, without the front flap.
+    pub full_folder_thumbnails: bool,
 }
 
 impl PreviewPolicy {
@@ -149,6 +151,7 @@ impl PreviewPolicy {
             documents: options.preview_documents,
             folder_on_network: is_remote,
             type_overlays: true,
+            full_folder_thumbnails: options.full_folder_thumbnails,
         }
     }
 
