@@ -436,7 +436,8 @@ fn undoing_move_to_trash_leaves_items_trashed_before_the_operation() {
 /// Undo of a delete, and Redo after an Undo, bring back the very file the
 /// operation deleted, not a newer one another program deleted from the same
 /// place; once that file is gone from the Recycle Bin, Undo says so and
-/// leaves the newer one there.
+/// leaves the newer one there, also under the name that became free, and so
+/// it does with that file once it was deleted from another folder.
 ///
 /// parity: OPS-029, OPS-041
 #[test]
@@ -444,11 +445,11 @@ fn undo_brings_back_the_very_file_that_was_deleted() {
     require_private_trash();
     let bin = glib::user_data_dir().join("Trash");
     for redoes in [false, true] {
-        for gone in [false, true] {
-            let case = format!("redoes {redoes}, gone {gone}");
+        for other in ["beside it", "after it is gone", "under its name", "elsewhere"] {
             let temp = tempfile::tempdir().unwrap();
-            let name = format!("Which {redoes} {gone}.txt");
+            let name = format!("Which {redoes} {other}.txt");
             let file = temp.path().join(&name);
+            let case = &name;
             fs::write(&file, b"deleted here").unwrap();
             let record = if redoes {
                 // Undo of a restore, which moves the file to the Trash.
@@ -459,36 +460,46 @@ fn undo_brings_back_the_very_file_that_was_deleted() {
             } else {
                 undo_record_of(&request(TransferMode::Trash, &[&file], None))
             };
-            // The date of a deletion has whole seconds.
-            thread::sleep(Duration::from_millis(1_100));
-            fs::write(&file, b"deleted later").unwrap();
-            undo_record_of(&request(TransferMode::Trash, &[&file], None));
-            if gone {
+            if matches!(&record, UndoRecord::Trash { files, .. } if *files == TrashedFiles::default()) {
+                return; // An overlay, as in a container, does not tell files apart.
+            }
+            let remove = || {
                 fs::remove_file(bin.join("files").join(&name)).unwrap();
                 fs::remove_file(bin.join("info").join(format!("{name}.trashinfo"))).unwrap();
+            };
+            if other == "under its name" {
+                remove();
+            }
+            let mut later = file.clone();
+            if other == "elsewhere" {
+                later = temp.path().join("Elsewhere").join(&name);
+                fs::create_dir(later.parent().unwrap()).unwrap();
+                fs::rename(bin.join("files").join(&name), &later).unwrap();
+                fs::remove_file(bin.join("info").join(format!("{name}.trashinfo"))).unwrap();
+            } else {
+                fs::write(&later, b"deleted later").unwrap();
+            }
+            undo_record_of(&request(TransferMode::Trash, &[&later], None));
+            if other == "after it is gone" {
+                remove();
             }
 
             let result = block_on(undo(&record, &OperationContext::default(), |_| {})).unwrap();
 
-            let is_told_apart =
-                matches!(&record, UndoRecord::Trash { files, .. } if *files != TrashedFiles::default());
-            if !is_told_apart {
-                // On an overlay, as in a container or a live session, a
-                // renamed file may get another number: the newest one listed
-                // from the place comes back.
+            let (newer, text) = match other {
+                "under its name" => (name.clone(), "deleted later"),
+                "elsewhere" => (name.clone(), "deleted here"),
+                _ => (format!("Which {redoes} {other}.2.txt"), "deleted later"),
+            };
+            let left = fs::read_to_string(bin.join("files").join(newer)).unwrap();
+            assert_eq!(left, text, "{case}");
+            if other == "beside it" {
                 assert!(result.errors.is_empty(), "{case}: {:?}", result.errors);
-                assert!(fs::read(&file).unwrap().starts_with(b"deleted "), "{case}");
-                continue;
-            }
-            let newer = format!("Which {redoes} {gone}.2.txt");
-            assert_eq!(fs::read(bin.join("files").join(newer)).unwrap(), b"deleted later");
-            if gone {
+                assert_eq!(fs::read(&file).unwrap(), b"deleted here", "{case}");
+            } else {
                 let told = format!("{name}: It is no longer in the Recycle Bin.");
                 assert_eq!(result.errors, [told], "{case}");
                 assert!(!file.exists(), "{case}");
-            } else {
-                assert!(result.errors.is_empty(), "{case}: {:?}", result.errors);
-                assert_eq!(fs::read(&file).unwrap(), b"deleted here", "{case}");
             }
         }
     }

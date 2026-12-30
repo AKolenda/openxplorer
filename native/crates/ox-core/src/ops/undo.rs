@@ -99,7 +99,7 @@ pub enum UndoRecord {
         /// Only Recycle Bin items deleted since then are restored, so an
         /// older item with the same original path stays where it is.
         trashed_since: u64,
-        /// Which file each item was, where that is known: only that file is
+        /// Which file each item is, where that is certain: only that file is
         /// restored then, and found without listing the Recycle Bin.
         files: TrashedFiles,
     },

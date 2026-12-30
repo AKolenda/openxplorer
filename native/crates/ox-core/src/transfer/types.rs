@@ -260,8 +260,8 @@ pub struct TransferResult {
     /// free by then, as when another program removed the item after the
     /// conflict was found, is not here.
     pub overwritten: Vec<String>,
-    /// Which file each item of `done` was that went to the Trash, where the
-    /// drive tells: how Undo finds it there.
+    /// The files of `done` that went to the Trash, where that is certain: how
+    /// Undo finds them there.
     pub trashed: TrashedFiles,
 }
 

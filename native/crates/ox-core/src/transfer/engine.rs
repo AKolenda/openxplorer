@@ -1068,12 +1068,7 @@ impl TransferEngine {
         match removal {
             // XFER-014: the backend reports an error rather than falling
             // back to a permanent delete.
-            Removal::Trash => {
-                if let Some(path) = source.walks_by_path() {
-                    self.trashed.note(path);
-                }
-                source.trash(cancel)
-            }
+            Removal::Trash => self.trashed.trash(source, cancel),
             // XFER-015: reached only after the user confirmed a permanent
             // delete. The backend re-checks every item with the write guard.
             // The item is bound to what was selected, where the backend

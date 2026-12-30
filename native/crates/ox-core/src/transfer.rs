@@ -116,6 +116,7 @@ pub(crate) use guard::{
 };
 pub use item_failure::{FailedItem, FailureAnswer, FailureCause, FailureQuestion};
 pub(crate) use item_mark::keeps_inodes;
+pub(crate) use item_mark::TrashedFile;
 pub use item_mark::{FileNumber, ItemMark, TrashedFiles};
 pub use journal::{
     JournalFolder, JournalRun, ResumePoint, TransferJournal, UnfinishedTransfer, CHECKPOINT_BYTES,
