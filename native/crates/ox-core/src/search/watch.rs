@@ -204,6 +204,11 @@ impl LocalWatch {
         Ok(Watching::New)
     }
 
+    /// How many directories are watched across all roots, counting aliases once.
+    pub(super) fn descriptor_count(&self) -> usize {
+        lock(&self.table).by_descriptor.len()
+    }
+
     /// How many directories `root` watches.
     pub(crate) fn count(&self, root: &str) -> usize {
         let table = lock(&self.table);
