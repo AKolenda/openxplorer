@@ -852,7 +852,22 @@ impl BrowserWindow {
         if entries.iter().any(|entry| entry.is_hidden) {
             self.expect_hidden_items(&store);
         }
-        self.update_shown_rows(&store, entries);
+        // A folder expanded in place stays so when its item changes, and the
+        // view where it is: GTK loses its place with the folder's contents.
+        let mut panes = self.folder_panes();
+        panes.retain(|pane| pane.model().shows_store(&store));
+        self.change_model(|| {
+            let place =
+                |pane: &&FolderPane| (pane.scroll_position(), pane.model().tree().expanded_contents());
+            let before: Vec<_> = panes.iter().map(place).collect();
+            self.update_shown_rows(&store, entries);
+            for (pane, (position, expanded)) in panes.iter().zip(before) {
+                let work = Rc::new(self.watch_work(id, watch::Task::Details));
+                if pane.model().tree().expand_again(expanded, &work) && pane.is_mapped() {
+                    pane.restore_scroll_position(position);
+                }
+            }
+        });
     }
 
     /// Makes `store` hold `entries` in place, however many change, around
