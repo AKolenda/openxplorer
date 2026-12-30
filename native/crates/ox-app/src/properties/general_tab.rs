@@ -821,9 +821,12 @@ impl GeneralEdits {
                 };
                 // Backups inside a folder are left alone too.
                 let protected = self.versions.protected_locations();
-                apply_outside_in_background(uri, request, Cancellation::new(), protected)
-                    .await
-                    .map_err(|error| error.to_string())?;
+                let applied = apply_outside_in_background(uri, request, Cancellation::new(), protected).await;
+                // One that stops inside a folder changed some files there.
+                if let Some(window) = window.as_ref().filter(|_| applied.is_ok() || reaches_inside) {
+                    window.note_properties_changed();
+                }
+                applied.map_err(|error| error.to_string())?;
             }
             if self.is_folder {
                 // A box changed while the change was made stays to apply.
@@ -837,7 +840,8 @@ impl GeneralEdits {
         let wanted = self.wanted_name();
         let original = self.original_name.borrow().clone();
         let relisted = self.listed.get() && wanted != original && self.hidden.is_active();
-        let listing = self.listing_change().or(relisted.then_some(true));
+        let listing_change = self.listing_change();
+        let listing = listing_change.or(relisted.then_some(true));
         if wanted != original {
             let Some(opener) = opener else {
                 return Err(ox_core::i18n::gettext(
@@ -880,6 +884,10 @@ impl GeneralEdits {
         if let Some(hide) = listing {
             self.list_as_hidden(window.as_ref(), (wanted, original), hide)
                 .await?;
+            // A list that only follows the rename is not a change of its own.
+            if let Some(window) = window.as_ref().filter(|_| listing_change.is_some()) {
+                window.note_properties_changed();
+            }
         }
         Ok(())
     }

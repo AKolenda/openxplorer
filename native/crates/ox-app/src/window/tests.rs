@@ -153,6 +153,7 @@ mod tiles_and_content;
 mod tooltip_hiding;
 mod tooltips;
 mod typed_addresses;
+mod undo_cancelled;
 mod undo_without_recycle_bin;
 pub(super) mod view_styles;
 mod views;

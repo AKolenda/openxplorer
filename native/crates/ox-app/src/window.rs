@@ -332,6 +332,12 @@ impl BrowserWindow {
     }
 
     /// The state shared by every window of the application.
+    /// The context, for a window of its own that outlives this one, as
+    /// Properties does.
+    pub(crate) fn shared_context(&self) -> AppContext {
+        self.context().clone()
+    }
+
     fn context(&self) -> &AppContext {
         self.imp()
             .context

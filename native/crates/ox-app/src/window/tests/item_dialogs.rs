@@ -876,6 +876,7 @@ fn read_only_waits_for_ok_and_cancel_discards_it() {
     window.ok_button().emit_clicked();
     wait_until("OK to close", || window.is_closed());
     assert_eq!(mode_of(&path), 0o444, "every write permission is taken away");
+    super::undo_cancelled::undo_stops_and_says(&test, super::undo_cancelled::PROPERTIES, None);
 }
 
 /// A folder's Read-only cycles through unchanged, ticked and cleared, and
@@ -1252,6 +1253,7 @@ fn hidden_lists_the_name_without_renaming() {
     });
     assert!(hidden_list_names(fixture.root(), "Other.txt"));
     window.close();
+    super::undo_cancelled::undo_stops_and_says(&test, super::undo_cancelled::PROPERTIES, None);
 }
 
 /// The name renames the item on OK, refusing a taken name in a message
@@ -1525,6 +1527,7 @@ fn the_security_tab_reads_and_changes_the_linux_permissions() {
     check(&advanced, "Set group ID").set_active(true);
     advanced.ok_button().emit_clicked();
     wait_until("the special bit", || mode_of(&path) == 0o2674);
+    super::undo_cancelled::undo_stops_and_says(&test, super::undo_cancelled::PROPERTIES, None);
 }
 
 /// An item in the Recycle Bin has Properties too, as in Windows 11: one

@@ -6,6 +6,7 @@
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ox_core::transfer::{Cancellation, ConflictPolicy, Node, NodeInfo, Operation, TransferError, MAX_DEPTH};
@@ -276,6 +277,37 @@ fn a_file_that_becomes_a_folder_with_a_protected_item_is_kept() {
             assert!(result.errors[0].contains("Protected snapshot."), "{result:?}");
         }
     }
+}
+
+/// Counts how often the details of an item are read.
+#[derive(Debug, Default)]
+struct CountsReads {
+    reads: AtomicUsize,
+}
+
+impl Provider for CountsReads {
+    fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        node.local_info(cancel)
+    }
+}
+
+/// Deleting reads each file when it starts on it, and does not ask again
+/// for what Undo needs: over thousands of files that takes noticeably
+/// longer.
+///
+/// parity: XFER-014
+#[test]
+fn deleting_a_file_reads_its_details_only_once() {
+    let fixture = Fixture::new();
+    let file = fixture.source_folder.join("notes.txt");
+    write(&file, "data");
+    let provider = Arc::new(CountsReads::default());
+    let mut engine = fixture.engine(provider.clone());
+
+    fixture.run(&mut engine, &[&file], Request::Trash);
+
+    assert_eq!(provider.reads.load(Ordering::Relaxed), 1);
 }
 
 /// Ported from `v2.0.0:desktop/tests/test_operations.py::TransferTests::test_special_file_rejected_cleanup`: a special file is never

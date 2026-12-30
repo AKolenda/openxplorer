@@ -75,7 +75,7 @@ use super::undo::{Operation, UndoRecord};
 use crate::entry::{entry_from_info, ATTRIBUTES};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, ItemKind};
-use crate::transfer::{is_same_file, Cancellation, Node, SourceChange, TransferMode};
+use crate::transfer::{is_same_file, Cancellation, Node, SourceChange, TransferMode, TrashedFiles};
 
 /// The plan of restoring the Recycle Bin items `uris`: each item goes
 /// into the folder it was deleted from, and each one whose original name
@@ -326,6 +326,8 @@ pub struct RestoreSoFar {
     outcome: TransferOutcome,
     /// The local paths of the replaced items, now in the Recycle Bin.
     replaced: Vec<PathBuf>,
+    /// Which files they are, where that is certain.
+    replaced_files: TrashedFiles,
     /// Each Recycle Bin item restored so far, with the URI it went to.
     placed: Vec<(String, String)>,
     /// Where restored items overwrote files that are gone.
@@ -357,6 +359,7 @@ impl RestoreSoFar {
         Self {
             outcome: TransferOutcome::default(),
             replaced: Vec::new(),
+            replaced_files: TrashedFiles::default(),
             overwritten: Vec::new(),
             placed: Vec::new(),
             started: unix_seconds_now(),
@@ -445,6 +448,7 @@ impl RestoreSoFar {
                 operation: Operation::Restore,
                 steps: vec![restored],
                 replaced: self.replaced,
+                replaced_files: self.replaced_files,
                 replaced_since: self.started,
                 overwritten,
             }
@@ -1037,8 +1041,12 @@ fn replace(
                         let (earlier, _) = so_far.placed.remove(at);
                         so_far.outcome.result.done.retain(|done| *done != earlier);
                     }
-                    None if replaced == Replaced::ByIncoming => so_far.replaced.push(path),
-                    None => {}
+                    None => {
+                        if let Replaced::ByIncoming(file) = replaced {
+                            so_far.replaced.push(path);
+                            so_far.replaced_files.extend(file);
+                        }
+                    }
                 }
             }
             if arrived(&part) {

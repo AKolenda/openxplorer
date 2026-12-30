@@ -366,6 +366,7 @@ fn new_folder_undo(moved: Vec<MovedItem>, uri: &str) -> UndoRecord {
         operation: UndoOperation::New,
         steps,
         replaced: Vec::new(),
+        replaced_files: crate::transfer::TrashedFiles::default(),
         replaced_since: 0,
         overwritten: Vec::new(),
     }

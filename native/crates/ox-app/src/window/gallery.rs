@@ -18,6 +18,7 @@ use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::grouping::GroupBy;
 use ox_core::location::GALLERY_URI;
+use ox_core::ops::FinalChange;
 use ox_core::places::KnownFolder;
 use ox_core::settings::SettingsError;
 
@@ -159,6 +160,8 @@ impl BrowserWindow {
             return;
         }
         let window = self.downgrade();
+        let context = self.context().clone();
+        let count = paths.len();
         glib::spawn_future_local(async move {
             let failed = gio::spawn_blocking(move || {
                 paths
@@ -172,6 +175,9 @@ impl BrowserWindow {
             })
             .await
             .unwrap_or_default();
+            if failed.len() < count {
+                context.record_final(FinalChange::Rotated);
+            }
             let Some(window) = window.upgrade() else {
                 return;
             };

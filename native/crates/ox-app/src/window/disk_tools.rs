@@ -24,6 +24,7 @@ use ox_core::integration::{
 };
 use ox_core::location::normalise_item;
 use ox_core::network::WriteActivity;
+use ox_core::ops::FinalChange;
 use ox_core::transfer::Cancellation;
 
 use super::actions::text_action;
@@ -302,6 +303,7 @@ impl BrowserWindow {
             // application stays running too, even if its last window is a
             // picker that closes.
             let hold = holder.context().hold_writes_for_formatting();
+            let context = holder.context().clone();
             let app = holder.application();
             let running = app.as_ref().map(gio::prelude::ApplicationExtManual::hold);
             drop(holder);
@@ -313,6 +315,9 @@ impl BrowserWindow {
             drop(dialog);
             let formatted = format_drive(&connection, UDISKS_NAME, &facts, &request).await;
             drop(hold);
+            if formatted.is_ok() {
+                context.record_final(FinalChange::Formatted);
+            }
             // Nothing awaits from here on, so the dialog cannot close
             // between being found open and showing the result.
             let open = form.upgrade().filter(WidgetExt::is_visible);

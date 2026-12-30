@@ -130,6 +130,8 @@ mod imp {
         pub(super) close_after_apply: Cell<bool>,
         /// The browser window that opened it.
         pub(super) opener: glib::WeakRef<BrowserWindow>,
+        /// What the windows share, also once the opener closed.
+        pub(super) context: std::cell::RefCell<Option<crate::app_context::AppContext>>,
         /// True while OK or Apply runs.
         pub(super) is_applying: Cell<bool>,
         /// True once the window closed.
@@ -242,7 +244,7 @@ impl PropertiesWindow {
         // The window joins no application, so the browser window's
         // keyboard shortcuts never reach it.
         if let Some(opener) = opener {
-            window.imp().opener.set(Some(opener));
+            window.set_opener(opener);
         }
         window
     }
@@ -488,6 +490,15 @@ impl PropertiesWindow {
     /// tab that opened it moved to `opener` and its window closed.
     pub(crate) fn set_opener(&self, opener: &BrowserWindow) {
         self.imp().opener.set(Some(opener));
+        self.imp().context.replace(Some(opener.shared_context()));
+    }
+
+    /// Tells Undo that the properties of an item were changed: it cannot
+    /// take that back, and says so instead of reversing an older step.
+    pub(crate) fn note_properties_changed(&self) {
+        if let Some(context) = self.imp().context.borrow().as_ref() {
+            context.record_final(ox_core::ops::FinalChange::Properties);
+        }
     }
 
     /// The browser window that opened this one, while it is open.

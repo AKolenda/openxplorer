@@ -18,10 +18,10 @@ use std::time::Duration;
 use gtk::glib;
 use gtk::subclass::prelude::*;
 use ox_core::ops::{
-    run_transfer, starting_label, OperationContext, OpsError, ReplacedFiles, TransferOutcome,
+    run_transfer, starting_label, FinalChange, OperationContext, OpsError, ReplacedFiles, TransferOutcome,
     TransferRequest, UndoRecord, STOPPED_TITLE,
 };
-use ox_core::transfer::{Cancellation, CopyOptions, Progress};
+use ox_core::transfer::{Cancellation, CopyOptions, Progress, TransferMode, TransferResult};
 
 use crate::app_context::WriteHold;
 
@@ -346,12 +346,24 @@ impl BrowserWindow {
             // Only the items that went: a failed, skipped or cancelled
             // one keeps its row.
             self.remove_from_search(&outcome.result.done);
+            if request.mode == TransferMode::Delete {
+                self.note_permanent_delete(&outcome.result);
+            }
         }
         let finished = outcome.map(|outcome| FinishedOperation {
             select_after: next.map(str::to_owned).into_iter().collect(),
             ..FinishedOperation::of_transfer(outcome)
         });
         self.conclude_operation_in(finished, origin.as_deref()).await;
+    }
+
+    /// Undo cannot bring back what the delete with `result` removed for
+    /// good, also inside a folder it could not delete whole, and must not
+    /// take an older step for it.
+    pub(super) fn note_permanent_delete(&self, result: &TransferResult) {
+        if !result.done.is_empty() || result.removed_inside {
+            self.context().record_final(FinalChange::Deleted);
+        }
     }
 
     /// Concludes an ended operation: Undo remembers it and the folder is

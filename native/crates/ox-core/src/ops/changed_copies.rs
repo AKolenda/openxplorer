@@ -11,7 +11,8 @@
 //! inside a copied folder leaves the folder's own time unchanged. Links
 //! are not followed, and at most [`MAX_CHECKED`] items are looked at, so a
 //! huge copied tree cannot hold Undo back for long. An incomplete check
-//! requires confirmation too: unread entries cannot be assumed unchanged.
+//! requires confirmation too: unread entries cannot be assumed unchanged. A
+//! copy that is gone needs none, as Undo cannot move it anywhere.
 
 use gio::prelude::*;
 
@@ -27,7 +28,8 @@ const ATTRIBUTES: &str = "standard::name,standard::display-name,standard::type,t
 
 /// The names of the copies `record` would move to the Trash that, or
 /// anything inside which, were modified after `since` (seconds since the
-/// Unix epoch), or could not be checked completely. Empty for every other step.
+/// Unix epoch), or could not be checked completely, but not one that is gone.
+/// Empty for every other step.
 pub async fn changed_copies(record: &UndoRecord, since: u64) -> Vec<String> {
     changed_copies_except(record, since, &[]).await
 }
@@ -93,12 +95,15 @@ fn changed_copies_blocking(copies: &[String], since: u64, mut budget: usize) -> 
         .iter()
         .filter_map(|uri| {
             let copy = gio::File::for_uri(uri);
-            let Ok(info) = copy.query_info(
+            let info = match copy.query_info(
                 ATTRIBUTES,
                 gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
                 gio::Cancellable::NONE,
-            ) else {
-                return Some(copy_name(&copy));
+            ) {
+                Ok(info) => info,
+                // Nothing there to lose: Undo says that it is gone.
+                Err(error) if error.matches(gio::IOErrorEnum::NotFound) => return None,
+                Err(_) => return Some(copy_name(&copy)),
             };
             let changed = is_newer(&info, since)
                 || (info.file_type() == gio::FileType::Directory
@@ -185,6 +190,10 @@ mod tests {
             .unwrap();
         let uris = [first, second].map(|path| gio::File::for_path(path).uri().to_string());
 
+        let gone = gio::File::for_path(temporary.path().join("gone"))
+            .uri()
+            .to_string();
+        assert!(changed_copies_blocking(&[gone], since, 1).is_empty());
         assert_eq!(changed_copies_blocking(&uris[1..], since, 1), ["second-copy"]);
         assert_eq!(changed_copies_blocking(&uris, since, 1), ["second-copy"]);
     }
@@ -196,9 +205,10 @@ mod tests {
         assert!(tree_changed(&folder, u64::MAX, MAX_DEPTH + 1, &mut 10));
         let missing = folder.child("unavailable");
         assert!(tree_changed(&missing, u64::MAX, 1, &mut 10));
-        assert_eq!(
-            changed_copies_blocking(&[missing.uri().to_string()], u64::MAX, 10),
-            ["unavailable"]
-        );
+        // A share that is not connected says nothing of the copy; one that is
+        // gone for certain has nothing to lose, and Undo says it is gone.
+        let unasked = String::from("smb://studio-nas/Shared/unavailable");
+        assert_eq!(changed_copies_blocking(&[unasked], u64::MAX, 10), ["unavailable"]);
+        assert!(changed_copies_blocking(&[missing.uri().to_string()], u64::MAX, 10).is_empty());
     }
 }

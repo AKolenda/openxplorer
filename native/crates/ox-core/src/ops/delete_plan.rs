@@ -220,6 +220,40 @@ fn plan_with(
     Ok(plan)
 }
 
+/// The items at `uris` without those that are gone for certain, so nobody
+/// is asked about deleting an item that is not there. One whose folder
+/// cannot be asked, as on a share that does not answer, counts as there.
+pub async fn items_still_there(uris: Vec<String>) -> Vec<String> {
+    let unasked = uris.clone();
+    on_worker(move || Ok(still_there_blocking(uris)))
+        .await
+        .unwrap_or(unasked)
+}
+
+/// [`items_still_there`] on the calling thread. Many items of one folder
+/// are looked up in one listing of it, as each question to a share takes
+/// a moment.
+fn still_there_blocking(uris: Vec<String>) -> Vec<String> {
+    let mut per_folder: HashMap<String, usize> = HashMap::new();
+    for uri in &uris {
+        *per_folder.entry(trash_scope(uri)).or_default() += 1;
+    }
+    let listed: HashSet<String> = per_folder
+        .into_iter()
+        .filter(|(_, items)| *items >= LISTING_MIN_ITEMS)
+        .flat_map(|(folder, _)| GioNode::new(&folder).children(None).unwrap_or_default())
+        .map(|child| child.uri())
+        .collect();
+    let is_gone = |uri: &String| {
+        GioNode::new(uri)
+            .info(None)
+            .is_err_and(|error| error.is_not_found())
+    };
+    uris.into_iter()
+        .filter(|uri| listed.contains(uri) || !is_gone(uri))
+        .collect()
+}
+
 /// The folder whose Trash an item goes to: its parent, or the item itself
 /// when it has none (`trashScope` in `app.js`).
 fn trash_scope(uri: &str) -> String {

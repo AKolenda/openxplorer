@@ -16,6 +16,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::entry::Entry;
+use ox_core::ops::FinalChange;
 use ox_core::tags::{self, ColourTags, TagColour, TagError};
 
 use super::actions::text_action;
@@ -103,7 +104,7 @@ impl BrowserWindow {
     /// Tags ▸ `key`: adds the colour to every selected item, or takes it
     /// off when each one has it, off the main thread; a drive that keeps
     /// no tags says so in a toast, and the folder is listed again.
-    fn toggle_colour_tag(&self, key: &str) {
+    pub(super) fn toggle_colour_tag(&self, key: &str) {
         let Some(colour) = TagColour::from_name(key) else {
             return;
         };
@@ -124,6 +125,8 @@ impl BrowserWindow {
             .collect();
         drop(selected);
         let window = self.downgrade();
+        let context = self.context().clone();
+        let count = paths.len();
         glib::spawn_future_local(async move {
             // Every item is tried, whatever an earlier one answered; a
             // drive without tags is what the toast says first.
@@ -132,14 +135,19 @@ impl BrowserWindow {
                     .iter()
                     .filter_map(|path| tags::set_colour(path, colour, on).err())
                     .collect();
-                errors
+                let first = errors
                     .iter()
                     .find(|error| **error == TagError::Unsupported)
                     .or(errors.first())
-                    .cloned()
+                    .cloned();
+                (first, errors.len() < count)
             })
-            .await
-            .unwrap_or_else(|_| Some(TagError::Failed(String::new())));
+            .await;
+            let (written, has_changed) =
+                written.unwrap_or_else(|_| (Some(TagError::Failed(String::new())), false));
+            if has_changed {
+                context.record_final(FinalChange::Properties);
+            }
             let Some(window) = window.upgrade() else {
                 return;
             };

@@ -456,11 +456,13 @@ impl ShortcutEdits {
         let path = self.path.clone();
         let kind = self.kind.clone();
         let facts = self.facts.clone();
+        // Kept until the change is made, also when the window closes.
+        let window = self.window.upgrade();
         Box::pin(async move {
             if target.is_empty() {
                 return Err(ox_core::i18n::gettext("Type the target the shortcut opens."));
             }
-            saved_within(SAVE_WAIT, move || match kind {
+            let saved = saved_within(SAVE_WAIT, move || match kind {
                 ShortcutKind::Link => repoint_link(&path, &target),
                 ShortcutKind::Application | ShortcutKind::Address => {
                     let change = LauncherChange {
@@ -471,7 +473,11 @@ impl ShortcutEdits {
                     write_launcher(&path, &kind, &change)
                 }
             })
-            .await
+            .await;
+            if let Some(window) = window.filter(|_| saved.is_ok()) {
+                window.note_properties_changed();
+            }
+            saved
         })
     }
 }

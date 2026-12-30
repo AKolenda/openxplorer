@@ -181,6 +181,7 @@ fn undoing_a_replacing_copy_deletes_the_agreed_copies_that_have_no_recycle_bin()
             copies: vec![copy_of_a.clone(), copy_of_b.clone()],
         }],
         replaced: Vec::new(),
+        replaced_files: ox_core::transfer::TrashedFiles::default(),
         replaced_since: 0,
         overwritten: vec![file_uri(&destination.join("replaced.txt"))],
     };

@@ -267,6 +267,7 @@ fn undo_record(steps: Vec<UndoRecord>, made: Vec<String>) -> Option<UndoRecord> 
         operation,
         steps,
         replaced: Vec::new(),
+        replaced_files: crate::transfer::TrashedFiles::default(),
         replaced_since: 0,
         overwritten: Vec::new(),
     })

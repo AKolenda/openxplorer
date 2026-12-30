@@ -8,6 +8,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -89,6 +90,9 @@ pub struct TransferEngine {
     resume: Option<ResumePoint>,
     /// The files this run moved to the Trash.
     trashed: TrashedFiles,
+    /// Whether a permanent delete of this run that did not finish removed
+    /// something inside a folder.
+    removed_inside: bool,
 }
 
 impl fmt::Debug for TransferEngine {
@@ -251,6 +255,7 @@ impl TransferEngine {
             journal: None,
             resume: None,
             trashed: TrashedFiles::default(),
+            removed_inside: false,
         }
     }
 
@@ -451,7 +456,10 @@ impl TransferEngine {
             Operation::Delete => {
                 self.unstorable.start_run(StorageRules::default(), None);
                 let permanent_delete = ItemAction::Remove(Removal::PermanentDelete);
-                self.run_items(permanent_delete, &uris, cancel)
+                self.removed_inside = false;
+                let mut result = self.run_items(permanent_delete, &uris, cancel);
+                result.removed_inside = self.removed_inside;
+                result
             }
         };
         Ok(result)
@@ -1096,7 +1104,10 @@ impl TransferEngine {
         // taken back once the deletion, and the guard with it, is over.
         let emit = Arc::new(Mutex::new(std::mem::replace(&mut self.emit, Box::new(|_| {}))));
         let lent = Arc::clone(&emit);
+        let has_removed = Arc::new(AtomicBool::new(false));
+        let removing = Arc::clone(&has_removed);
         let report = Box::new(move |removed: u64, below: u64| {
+            removing.fetch_or(removed > 0, Ordering::Relaxed);
             let total = total_before + below;
             let done = (done_before + removed).min(total);
             let mut emit = lent.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1120,6 +1131,8 @@ impl TransferEngine {
         // and a Retry counts what is left of it afresh.
         if result.is_ok() {
             self.deleted_below += below;
+        } else {
+            self.removed_inside |= has_removed.load(Ordering::Relaxed);
         }
         result
     }

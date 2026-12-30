@@ -413,6 +413,7 @@ fn rotate_turns_jpegs_by_their_orientation_and_pngs_by_their_pixels() {
         Pixbuf::from_file(&png).is_ok_and(|picture| picture.width() == 40 && picture.height() == 120)
     });
     wait_until("still listed", || test.names().len() == 3);
+    super::undo_cancelled::undo_stops_and_says(&test, super::undo_cancelled::ROTATED, None);
 }
 
 /// Set as background shows, enabled for one picture, as in Windows 11,

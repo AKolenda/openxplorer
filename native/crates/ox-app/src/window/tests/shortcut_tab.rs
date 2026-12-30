@@ -98,6 +98,7 @@ fn a_links_shortcut_tab_shows_and_changes_its_target() {
         value_after(&page, "Target location:").as_deref() == Some("Plans")
     });
     window.close();
+    super::undo_cancelled::undo_stops_and_says(&test, super::undo_cancelled::PROPERTIES, None);
 }
 
 /// A link to a folder is a shortcut, not the folder: it has no Sharing or

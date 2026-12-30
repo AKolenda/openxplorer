@@ -11,7 +11,7 @@
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use ox_core::ops::{JournalDirection, JournalEntry, Operation, UndoRecord};
+use ox_core::ops::{FinalChange, JournalDirection, JournalEntry, Operation, UndoRecord};
 
 use super::{AppContext, JOURNAL_CHANGED};
 
@@ -37,7 +37,34 @@ impl AppContext {
         step
     }
 
-    /// Returns a step whose reversal was refused before anything changed.
+    /// Remembers that files were changed in a way nothing can take back, so
+    /// Undo stops there and says so.
+    pub(crate) fn record_final(&self, change: FinalChange) {
+        self.record_operation(UndoRecord::Final { change });
+    }
+
+    /// The step `direction` takes next when nothing can take it back, what
+    /// it changed, and the label of the step before it, if any.
+    pub(crate) fn final_change_ahead(
+        &self,
+        direction: JournalDirection,
+    ) -> Option<(JournalEntry, FinalChange, Option<String>)> {
+        let journal = self.imp().undo_journal.borrow();
+        let step = journal.next(direction)?;
+        let UndoRecord::Final { change } = &step.record else {
+            return None;
+        };
+        Some((step.clone(), change.clone(), journal.label_after_next(direction)))
+    }
+
+    /// Forgets the change the user was told Undo cannot take back.
+    pub(crate) fn forget_journal_step(&self, step: &JournalEntry) {
+        self.imp().undo_journal.borrow_mut().forget(step);
+        self.notify_journal_changed();
+    }
+
+    /// Returns a step whose reversal was refused before anything changed,
+    /// or the rest of one the user cancelled.
     pub(crate) fn put_back_journal_step(&self, direction: JournalDirection, step: JournalEntry) {
         self.imp().undo_journal.borrow_mut().put_back(direction, step);
         self.notify_journal_changed();

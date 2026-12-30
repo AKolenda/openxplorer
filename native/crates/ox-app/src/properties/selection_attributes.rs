@@ -413,9 +413,12 @@ impl SelectionAttributes {
             };
             // Backups inside a folder are left alone too.
             let protected = self.versions.protected_locations();
-            apply_outside_in_background(uri, request, Cancellation::new(), protected)
-                .await
-                .map_err(|error| error.to_string())?;
+            let applied = apply_outside_in_background(uri, request, Cancellation::new(), protected).await;
+            // One that stops inside a folder changed some files there.
+            if applied.is_ok() || is_folder {
+                self.note_changed();
+            }
+            applied.map_err(|error| error.to_string())?;
         }
         let now = (!self.has_folder).then_some(read_only);
         // A box changed while the change was made stays to apply.
@@ -425,6 +428,13 @@ impl SelectionAttributes {
             self.read_only.now.set(now);
         }
         Ok(())
+    }
+
+    /// Tells Undo about a change it cannot take back.
+    fn note_changed(&self) {
+        if let Some(window) = self.window.upgrade() {
+            window.note_properties_changed();
+        }
     }
 
     /// Hides every item, for `hide`, by listing its name in its folder's
@@ -530,6 +540,9 @@ impl SelectionAttributes {
             (folders, (changed, outcome))
         })
         .await;
+        if !changed.is_empty() {
+            self.note_changed();
+        }
         for index in changed {
             self.items.borrow_mut()[index].listed = hide;
         }
