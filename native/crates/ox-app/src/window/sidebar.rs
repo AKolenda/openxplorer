@@ -25,6 +25,7 @@
 mod collapsing;
 mod drop_spots;
 pub(super) mod entries;
+mod keeping;
 pub(super) mod menu;
 pub(super) mod network_tree;
 pub(super) mod row;
@@ -626,7 +627,25 @@ impl Sidebar {
 
     /// Replaces the rows.
     pub(super) fn set_entries(&self, entries: Vec<SidebarEntry>) {
+        // A dimmed row is not told from its entry.
+        let is_dimmed = |row: &HiddenRow| *row != HiddenRow::Shown;
+        let kept = if self.imp().hidden_rows.borrow().iter().any(is_dimmed) {
+            Vec::new()
+        } else {
+            keeping::kept_rows(&self.imp().entries.borrow(), &entries)
+        };
+        self.draw_entries(entries, &kept);
+    }
+
+    /// Replaces the rows but those `kept`, whose old and new places it
+    /// gives.
+    fn draw_entries(&self, entries: Vec<SidebarEntry>, kept: &[(usize, usize)]) {
         let list = self.list();
+        let row_at = |index: usize| {
+            i32::try_from(index)
+                .ok()
+                .and_then(|index| list.row_at_index(index))
+        };
         // The row with the keyboard keeps it when the rows are drawn
         // again, as when a drive's folders arrive while it is expanded
         // from the keyboard.
@@ -635,6 +654,7 @@ impl Sidebar {
             .and_downcast::<gtk::ListBoxRow>()
             .filter(WidgetExt::has_focus)
             .and_then(|row| usize::try_from(row.index()).ok())
+            .filter(|index| !kept.iter().any(|(old, _)| old == index))
             .and_then(|index| {
                 self.imp()
                     .entries
@@ -642,16 +662,51 @@ impl Sidebar {
                     .get(index)
                     .map(|entry| entry.target.clone())
             });
-        list.remove_all();
-        let rows: Vec<gtk::ListBoxRow> = entries
+        if kept.is_empty() {
+            list.remove_all();
+        } else {
+            let mut staying = kept.iter().rev().map(|(old, _)| *old).peekable();
+            let count = self.imp().entries.borrow().len();
+            for index in (0..count).rev() {
+                if staying.next_if_eq(&index).is_none() {
+                    if let Some(row) = row_at(index) {
+                        list.remove(&row);
+                    }
+                }
+            }
+        }
+        let mut staying = kept.iter().map(|(_, new)| *new).peekable();
+        let rows: Vec<(usize, gtk::ListBoxRow)> = entries
             .iter()
-            .map(|entry| row::sidebar_row(entry, self.row_look(), self.is_collapsed(entry.section)))
+            .enumerate()
+            .filter(|(index, _)| staying.next_if_eq(index).is_none())
+            .map(|(index, entry)| {
+                let is_collapsed = self.is_collapsed(entry.section);
+                (index, row::sidebar_row(entry, self.row_look(), is_collapsed))
+            })
             .collect();
         // The header function reads the entries as the rows are added.
         self.imp().entries.replace(entries);
         self.imp().hidden_rows.replace(Vec::new());
-        for row in &rows {
-            list.append(row);
+        // GTK styles every row after one that shows before it has a style,
+        // which takes longest where most rows stay: there a new row has its
+        // own, which asking for its colour makes GTK work out, before it
+        // shows.
+        let styles_first = rows.len() < kept.len();
+        for (index, row) in &rows {
+            let shows = row.get_visible();
+            row.set_visible(shows && !styles_first);
+            list.insert(row, i32::try_from(*index).unwrap_or(-1));
+            if styles_first {
+                row.color();
+                row.set_visible(shows);
+            }
+        }
+        if !kept.is_empty() {
+            // The dividers go by the rows' places, which are right only now,
+            // and a drag may be over another row than the highlighted one.
+            list.invalidate_headers();
+            self.show_drop_spot(None);
         }
         if let Some(target) = focused {
             let index = self
@@ -660,7 +715,7 @@ impl Sidebar {
                 .borrow()
                 .iter()
                 .position(|entry| entry.target == target);
-            if let Some(row) = index.and_then(|index| rows.get(index)) {
+            if let Some(row) = index.and_then(row_at) {
                 row.grab_focus();
             }
         }
@@ -760,7 +815,7 @@ impl Sidebar {
         let entries = self.imp().entries.borrow().clone();
         let hidden = self.imp().hidden_rows.borrow().clone();
         let selected = self.list().selected_row().map(|row| row.index());
-        self.set_entries(entries);
+        self.draw_entries(entries, &[]);
         self.mark_hidden(hidden);
         let row = selected.and_then(|index| self.list().row_at_index(index));
         self.list().select_row(row.as_ref());
@@ -787,6 +842,34 @@ impl Sidebar {
             .and_then(|index| i32::try_from(index).ok())
             .and_then(|index| self.list().row_at_index(index));
         self.list().select_row(row.as_ref());
+    }
+
+    /// A pane that shows the same as this one, with every row made anew,
+    /// for tests.
+    #[cfg(test)]
+    pub(super) fn made_anew(&self) -> Self {
+        let (new, imp) = (glib::Object::new::<Self>(), self.imp());
+        new.imp().collapsed.replace(imp.collapsed.borrow().clone());
+        new.imp().icon_size.set(imp.icon_size.get());
+        new.imp().capacity_bars.set(imp.capacity_bars.get());
+        new.set_entries(imp.entries.borrow().clone());
+        new.mark_hidden(imp.hidden_rows.borrow().clone());
+        if let Some(location) = imp.location.borrow().as_deref() {
+            new.select(location);
+        }
+        new
+    }
+
+    /// Whether this pane was given the same to show as `other`, for tests.
+    #[cfg(test)]
+    pub(super) fn is_to_show_as(&self, other: &Self) -> bool {
+        let (own, other) = (self.imp(), other.imp());
+        own.entries == other.entries
+            && own.hidden_rows == other.hidden_rows
+            && own.collapsed == other.collapsed
+            && own.location == other.location
+            && own.icon_size == other.icon_size
+            && own.capacity_bars == other.capacity_bars
     }
 
     /// The rows' entries, for tests.
