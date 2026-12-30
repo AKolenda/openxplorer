@@ -1,0 +1,12 @@
+## Summary
+Add an option to display a single representative image as a folder cover thumbnail without the front folder flap/mask cropping the bottom half of the image.
+
+## Motivation & Use Case
+Currently, standard folder thumbnails often show multiple tiny overlapping previews or cover the lower portion of the image with a front folder flap. For users organizing media libraries, photo albums, comics, or project directories, a clean, unobstructed single-image folder cover makes visual browsing much faster and clearer.
+
+## Proposed Behavior
+1. **Single Representative Image**: Automatically pick one representative image (e.g., `cover.*`, `folder.*`, or the first image inside the directory) rather than a multi-image collage.
+2. **No Front Flap / Mask**: Render the thumbnail inside a clean folder outline/frame without an opaque front flap blocking the image content.
+3. **External Drive & Recursive Support**: Ensure folder cover rendering works reliably across both local drives and external/removable drives, with an optional context menu action to apply or reset folder covers recursively.
+
+Thank you for creating and maintaining OpenXplorer!
