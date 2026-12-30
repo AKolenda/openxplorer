@@ -522,7 +522,7 @@ mod tests {
         let replaced = UndoRecord::Replace {
             operation: Operation::Restore,
             steps: vec![restore(&[asked])],
-            replaced: vec![std::path::PathBuf::from("/tmp/example/asked.txt").into()],
+            replaced: vec![std::path::PathBuf::from("/tmp/example/asked.txt")],
             replaced_files: ox_core::transfer::TrashedFiles::default(),
             replaced_since: 7,
             overwritten: Vec::new(),
@@ -532,7 +532,7 @@ mod tests {
             Some(UndoRecord::Replace {
                 operation: Operation::Restore,
                 steps: vec![restore(&[late]), restore(&[asked])],
-                replaced: vec![std::path::PathBuf::from("/tmp/example/asked.txt").into()],
+                replaced: vec![std::path::PathBuf::from("/tmp/example/asked.txt")],
                 replaced_files: ox_core::transfer::TrashedFiles::default(),
                 replaced_since: 7,
                 overwritten: Vec::new(),
