@@ -1110,8 +1110,9 @@ fn the_keyboard_on_a_list_that_is_opening_rings_its_note() {
     settle();
     assert!(!ringed(), "the item draws the ring while the rows show");
 
+    // Looked at before anything else runs: the folder may be listed once more
+    // meanwhile, which takes the note away again.
     pane.show_working_note(true);
-    settle();
     assert!(pane.view_has_focus(), "the list keeps the keyboard");
     assert!(ringed(), "the note shows where the keyboard is");
 
