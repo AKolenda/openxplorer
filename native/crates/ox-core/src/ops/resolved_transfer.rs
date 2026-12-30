@@ -648,7 +648,7 @@ impl<'a> Run<'a> {
     }
 
     /// Adds `part` to the outcome; true when the user cancelled.
-    fn add(&mut self, part: TransferOutcome) -> bool {
+    fn add(&mut self, mut part: TransferOutcome) -> bool {
         for landed in &part.result.landed {
             let mut landed = landed.clone();
             if self.meets_own {
@@ -656,9 +656,20 @@ impl<'a> Run<'a> {
             }
             self.landed.push(landed);
         }
-        merge_results(&mut self.total.result, part.result);
-        self.questions.tell_unseen(&mut self.total.result);
-        self.total.result.cancelled
+        let total = &mut self.total.result;
+        // Each presented message accounts for one error, even when names
+        // repeat. Only revisit earlier steps if they left errors unseen
+        // (the free items may have run without a question).
+        if total.errors.len() == total.presented.len() {
+            if part.result.errors.len() != part.result.presented.len() {
+                self.questions.tell_unseen(&mut part.result);
+            }
+            merge_results(total, part.result);
+        } else {
+            merge_results(total, part.result);
+            self.questions.tell_unseen(total);
+        }
+        total.cancelled
     }
 
     /// The incoming item of `conflict` goes in under the first free
