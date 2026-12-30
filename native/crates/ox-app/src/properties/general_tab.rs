@@ -822,11 +822,11 @@ impl GeneralEdits {
                 // Backups inside a folder are left alone too.
                 let protected = self.versions.protected_locations();
                 let applied = apply_outside_in_background(uri, request, Cancellation::new(), protected).await;
-                // One that stops inside a folder changed some files there.
-                if let Some(window) = window.as_ref().filter(|_| applied.is_ok() || reaches_inside) {
+                // One that stops inside a folder may have changed some files there.
+                if let Some(window) = window.as_ref().filter(|_| applied.has_changed) {
                     window.note_properties_changed();
                 }
-                applied.map_err(|error| error.to_string())?;
+                applied.result.map_err(|error| error.to_string())?;
             }
             if self.is_folder {
                 // A box changed while the change was made stays to apply.

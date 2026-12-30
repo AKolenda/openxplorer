@@ -414,11 +414,11 @@ impl SelectionAttributes {
             // Backups inside a folder are left alone too.
             let protected = self.versions.protected_locations();
             let applied = apply_outside_in_background(uri, request, Cancellation::new(), protected).await;
-            // One that stops inside a folder changed some files there.
-            if applied.is_ok() || is_folder {
+            // One that stops inside a folder may have changed some files there.
+            if applied.has_changed {
                 self.note_changed();
             }
-            applied.map_err(|error| error.to_string())?;
+            applied.result.map_err(|error| error.to_string())?;
         }
         let now = (!self.has_folder).then_some(read_only);
         // A box changed while the change was made stays to apply.

@@ -313,7 +313,17 @@ impl PermissionRequest {
 /// [`EntryError::Cancelled`]; for Read-only, every item that could not be
 /// changed, by name.
 pub fn apply(uri: &str, request: &PermissionRequest, cancel: &Cancellation) -> Result<(), EntryError> {
-    apply_within(uri, request, cancel, None)
+    apply_within(uri, request, cancel, None).result
+}
+
+/// What applying a request did.
+#[derive(Debug)]
+pub struct Applied {
+    /// Whether anything was written, also when it stopped at an item after
+    /// others: Undo cannot take that back.
+    pub has_changed: bool,
+    /// As [`apply`] returns it.
+    pub result: Result<(), EntryError>,
 }
 
 /// [`apply`], except that a recursive Read-only change also skips the
@@ -329,7 +339,7 @@ pub fn apply_outside(
     cancel: &Cancellation,
     protected: &ProtectedLocations,
 ) -> Result<(), EntryError> {
-    apply_within(uri, request, cancel, Some(protected))
+    apply_within(uri, request, cancel, Some(protected)).result
 }
 
 fn apply_within(
@@ -337,6 +347,19 @@ fn apply_within(
     request: &PermissionRequest,
     cancel: &Cancellation,
     protected: Option<&ProtectedLocations>,
+) -> Applied {
+    let mut has_changed = false;
+    let result = walk_item(uri, request, cancel, protected, &mut has_changed);
+    Applied { has_changed, result }
+}
+
+/// [`apply_within`], noting in `has_changed` that something was written.
+fn walk_item(
+    uri: &str,
+    request: &PermissionRequest,
+    cancel: &Cancellation,
+    protected: Option<&ProtectedLocations>,
+    has_changed: &mut bool,
 ) -> Result<(), EntryError> {
     let file = gio::File::for_uri(&normalise_item(uri)?);
     let info = file.query_info(
@@ -358,6 +381,7 @@ fn apply_within(
         keep_going: matches!(request.mode, ModeChange::ReadOnlyFiles(_)),
         protected,
         failures: Vec::new(),
+        has_changed,
     };
     walk.apply_to_item(&file, &info, true)?;
     walk.into_result()
@@ -377,6 +401,8 @@ struct Walk<'a> {
     protected: Option<&'a ProtectedLocations>,
     /// The items that could not be changed, by their path from `top`.
     failures: Vec<String>,
+    /// Set once anything was written.
+    has_changed: &'a mut bool,
 }
 
 /// The `unix::device` of `info`, where it is reported.
@@ -453,14 +479,14 @@ impl Walk<'_> {
             return Ok(());
         }
         let is_folder = kind == gio::FileType::Directory;
-        set_ownership(file, info, request, cancel)?;
+        set_ownership(file, info, request, cancel, self.has_changed)?;
         let mode = info.attribute_uint32("unix::mode") & PERMISSION_BITS;
         let wanted = if is_top {
             request.mode.for_item(mode, is_folder)
         } else {
             request.mode.for_content(mode, is_folder)
         };
-        let set_mode = || -> Result<(), EntryError> {
+        let set_mode = |has_changed: &mut bool| -> Result<(), EntryError> {
             if wanted != mode {
                 file.set_attribute_uint32(
                     "unix::mode",
@@ -468,18 +494,19 @@ impl Walk<'_> {
                     gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
                     Some(cancel.cancellable()),
                 )?;
+                *has_changed = true;
             }
             Ok(())
         };
         if !(is_folder && request.recursive) {
-            return set_mode();
+            return set_mode(self.has_changed);
         }
         // A mode that stops the owner listing the folder comes after its
         // content, which could not be listed any more; any other comes
         // first, so a folder the owner could not list becomes listable.
         let locks_out = wanted & OWNER_LISTS != OWNER_LISTS;
         if !locks_out {
-            set_mode()?;
+            set_mode(self.has_changed)?;
         }
         let children = file.enumerate_children(
             MODE_ATTRIBUTES,
@@ -507,7 +534,7 @@ impl Walk<'_> {
             }
         }
         if locks_out {
-            set_mode()?;
+            set_mode(self.has_changed)?;
         }
         Ok(())
     }
@@ -521,6 +548,7 @@ fn set_ownership(
     info: &gio::FileInfo,
     request: &PermissionRequest,
     cancel: &Cancellation,
+    has_changed: &mut bool,
 ) -> Result<(), EntryError> {
     for (attribute, wanted) in [("unix::gid", request.group), ("unix::uid", request.owner)] {
         let Some(wanted) = wanted else {
@@ -535,40 +563,31 @@ fn set_ownership(
             gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
             Some(cancel.cancellable()),
         )?;
+        *has_changed = true;
     }
     Ok(())
 }
 
-/// [`apply`] on a GIO worker thread, for the main loop to await.
-///
-/// # Errors
-///
-/// As [`apply`].
-pub async fn apply_in_background(
-    uri: String,
-    request: PermissionRequest,
-    cancel: Cancellation,
-) -> Result<(), EntryError> {
-    match gio::spawn_blocking(move || apply(&uri, &request, &cancel)).await {
-        Ok(result) => result,
+/// [`apply`] on a GIO worker thread, for the main loop to await, with
+/// whether anything was written.
+pub async fn apply_in_background(uri: String, request: PermissionRequest, cancel: Cancellation) -> Applied {
+    match gio::spawn_blocking(move || apply_within(&uri, &request, &cancel, None)).await {
+        Ok(applied) => applied,
         // A panicking change is a bug; it surfaces where it is awaited.
         Err(panic) => std::panic::resume_unwind(panic),
     }
 }
 
-/// [`apply_outside`] on a GIO worker thread, for the main loop to await.
-///
-/// # Errors
-///
-/// As [`apply`].
+/// [`apply_outside`] on a GIO worker thread, for the main loop to await, with
+/// whether anything was written.
 pub async fn apply_outside_in_background(
     uri: String,
     request: PermissionRequest,
     cancel: Cancellation,
     protected: ProtectedLocations,
-) -> Result<(), EntryError> {
-    match gio::spawn_blocking(move || apply_outside(&uri, &request, &cancel, &protected)).await {
-        Ok(result) => result,
+) -> Applied {
+    match gio::spawn_blocking(move || apply_within(&uri, &request, &cancel, Some(&protected))).await {
+        Ok(applied) => applied,
         Err(panic) => std::panic::resume_unwind(panic),
     }
 }
@@ -940,5 +959,51 @@ mod tests {
             panic!("a failure naming the item: {applied:?}");
         };
         assert!(message.contains("Locked"), "{message}");
+    }
+
+    /// Only what was written counts as a change, for a folder as for a file:
+    /// not a request for an item that is gone, nor one that finds everything
+    /// as it asks for, but one that stopped after some of the items.
+    ///
+    /// parity: PROP-007, OPS-029
+    #[test]
+    fn only_what_was_written_counts_as_a_change() {
+        let root = tempfile::tempdir().expect("a folder");
+        let folder = root.path().join("Shared");
+        fs::create_dir(&folder).expect("folder");
+        fs::write(folder.join("plan.txt"), b"plan").expect("file");
+        let request = |mode: ModeChange| PermissionRequest {
+            mode,
+            owner: None,
+            group: None,
+            recursive: true,
+        };
+        let run = |name: &str, request: &PermissionRequest| {
+            let uri = file_uri(&root.path().join(name));
+            apply_within(&uri, request, &Cancellation::new(), None)
+        };
+        let read_only = request(ModeChange::ReadOnlyFiles(true));
+
+        let gone = run("Gone", &read_only);
+        assert!(gone.result.is_err() && !gone.has_changed, "{gone:?}");
+        let written = run("Shared", &read_only);
+        assert!(written.result.is_ok() && written.has_changed, "{written:?}");
+        let again = run("Shared", &read_only);
+        assert!(again.result.is_ok() && !again.has_changed, "{again:?}");
+
+        // A folder nobody may list stops the change after the first folder.
+        if !rustix::process::getuid().is_root() {
+            let closed = folder.join("Closed");
+            fs::create_dir(&closed).expect("folder");
+            fs::set_permissions(&closed, fs::Permissions::from_mode(0)).expect("mode");
+            fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).expect("mode");
+            let shared = request(ModeChange::Simple(PermissionChange {
+                others: Some(Access::View),
+                ..PermissionChange::default()
+            }));
+            let stopped = run("Shared", &shared);
+            assert!(stopped.result.is_err() && stopped.has_changed, "{stopped:?}");
+            fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).expect("mode");
+        }
     }
 }

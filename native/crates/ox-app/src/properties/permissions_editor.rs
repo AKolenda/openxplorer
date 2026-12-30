@@ -408,11 +408,12 @@ impl EditorChange {
         let request = self.controls.request();
         let mut result = Ok(());
         self.applied.set(None);
-        // One that stops inside a folder changed some items there.
-        let mut has_changed = request.recursive;
+        // One that stops inside a folder may have changed some items there.
+        let mut has_changed = false;
         for uri in uris {
-            result = apply_in_background(uri, request, Cancellation::new()).await;
-            has_changed |= result.is_ok();
+            let applied = apply_in_background(uri, request, Cancellation::new()).await;
+            has_changed |= applied.has_changed;
+            result = applied.result;
             if result.is_err() {
                 break;
             }

@@ -403,18 +403,17 @@ pub(super) async fn apply_request(
         Some(opener) => Some(opener.hold_write()?),
         None => None,
     };
-    // One that stops inside a folder changed some items there.
-    let is_recursive = request.recursive;
     let applied = ox_core::permissions::apply_in_background(
         facts.uri.clone(),
         request,
         ox_core::transfer::Cancellation::new(),
     )
     .await;
-    if applied.is_ok() || is_recursive {
+    // One that stops inside a folder may have changed some items there.
+    if applied.has_changed {
         window.note_properties_changed();
     }
-    applied.map_err(|error| error.to_string())?;
+    applied.result.map_err(|error| error.to_string())?;
     (context.reread)();
     Ok(())
 }

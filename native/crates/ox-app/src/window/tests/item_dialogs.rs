@@ -918,6 +918,45 @@ fn a_folders_read_only_reaches_the_files_inside_only() {
     assert!(!window.is_closed(), "Apply keeps the window open");
 }
 
+/// A change of a folder's properties that fails before anything is written,
+/// as when the folder is gone by then, is no change: Redo stays.
+///
+/// parity: PROP-003, OPS-031
+#[gtk::test]
+fn a_folders_read_only_that_writes_nothing_keeps_redo() {
+    use ox_core::ops::{JournalDirection, Operation, UndoRecord};
+
+    let fixture = Fixture::standard();
+    fs::create_dir(fixture.path("Album")).expect("a folder");
+    fs::write(fixture.path("Album/photo.png"), b"p").expect("a file");
+    let test = TestWindow::open(&fixture.uri());
+    let undone = UndoRecord::Rename {
+        original_uri: fixture.uri_of("Plan.txt"),
+        renamed_uri: fixture.uri_of("Notes 2.txt"),
+    };
+    test.context
+        .record_reversal(JournalDirection::Undo, Operation::Rename, Some(undone));
+    test.select_named("Album");
+    test.activate("properties", None);
+    let window = test.wait_for_properties("Album Properties");
+    let read_only = check(&general(&window), "Read-only (Only applies to files in folder)");
+    read_only.set_active(true);
+    fs::rename(fixture.path("Album"), fixture.path("Elsewhere")).expect("another program moves it");
+
+    press(&window, "Apply");
+    answer_attribute_changes(
+        &window,
+        "Apply changes to this folder, subfolders and files",
+        "OK",
+    );
+    wait_until("the buttons back", || window.ok_button().is_sensitive());
+
+    assert!(
+        super::file_ops_support::is_enabled(&test, "redo"),
+        "nothing was changed"
+    );
+}
+
 /// A folder's Read-only asks first, as Windows does: "this folder only"
 /// leaves every file and subfolder inside as it was, and Cancel changes
 /// nothing and keeps the change to apply.
