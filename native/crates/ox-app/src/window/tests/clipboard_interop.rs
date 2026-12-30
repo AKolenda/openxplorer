@@ -58,6 +58,8 @@ pub(super) mod scripted_owner {
     pub(in crate::window::tests) struct OwnerProgress {
         /// A reader asked for the payload.
         pub(in crate::window::tests) was_asked: Cell<bool>,
+        /// How often readers asked for it.
+        pub(in crate::window::tests) times_asked: Cell<u32>,
         /// The owner has answered, or failed as scripted.
         pub(in crate::window::tests) has_answered: Cell<bool>,
     }
@@ -105,6 +107,7 @@ pub(super) mod scripted_owner {
                 let progress = Rc::clone(&self.progress);
                 let stream = stream.clone();
                 progress.was_asked.set(true);
+                progress.times_asked.set(progress.times_asked.get() + 1);
                 Box::pin(async move {
                     let answer = answer(script, &stream, io_priority).await;
                     progress.has_answered.set(true);
@@ -359,8 +362,10 @@ fn a_file_list_wins_over_the_text_paths_copied_beside_it() {
     );
 }
 
-/// A picture over the size the app accepts is no data: Paste stays off,
-/// and Ctrl+V says why instead of writing half of it.
+/// A picture over the size the app accepts is no data. Paste is offered for
+/// it, as only a paste fetches a picture; the paste says why it writes
+/// nothing instead of writing half of it, and Paste goes off with that
+/// reason.
 ///
 /// parity: CLIP-015
 #[gtk::test]
@@ -378,20 +383,20 @@ fn a_picture_over_the_size_limit_is_no_data_and_says_why() {
     let progress = owner.progress();
 
     take_clipboard(&test, &owner);
-    wait_until("the owner to answer", || progress.has_answered.get());
-    // A busy runner can take longer than any fixed wait to turn the
-    // oversized answer into "no data", so wait for Paste to go off.
-    wait_until("nothing to be pasteable", || !is_enabled(&test, "paste"));
+    wait_until("Paste to be enabled", || is_enabled(&test, "paste"));
+    assert!(!progress.was_asked.get(), "the formats are enough to offer Paste");
 
     test.window.paste_from_keyboard();
     wait_until("the refusal", || {
         test.window.shown_message() == ox_core::clipboard::TOO_LARGE_TO_PASTE
     });
+    assert!(!is_enabled(&test, "paste"), "there is nothing it could write");
     assert!(names_ending(&fixture, "Documents", "png").is_empty());
 }
 
 /// A picture the owner refuses to convert is no data, never a crash
-/// (GitHub issue #20): nothing is pasted and nothing is written.
+/// (GitHub issue #20): the paste that asks for it writes nothing and says
+/// why.
 ///
 /// parity: CLIP-015, CLIP-016
 #[gtk::test]
@@ -402,13 +407,141 @@ fn a_picture_conversion_the_owner_refuses_is_no_data() {
     let progress = refusing_owner.progress();
 
     take_clipboard(&test, &refusing_owner);
-    wait_until("the owner to refuse", || progress.has_answered.get());
-    wait_until("nothing to be pasteable", || !is_enabled(&test, "paste"));
+    wait_until("Paste to be enabled", || is_enabled(&test, "paste"));
+    assert!(!progress.was_asked.get(), "the formats are enough to offer Paste");
 
     test.window.paste_from_keyboard();
-    wait_for(Duration::from_millis(200));
-    assert_eq!(test.window.shown_message(), "", "nothing is said");
+    wait_until("the refusal", || {
+        test.window.shown_message() == "The picture could not be opened."
+    });
+    assert!(progress.has_answered.get(), "the paste asked for the picture");
+    assert!(!is_enabled(&test, "paste"), "there is nothing it could write");
     assert!(names_ending(&fixture, "Documents", "png").is_empty());
+}
+
+/// An owner that never answers ends the paste rather than holding it, and
+/// the compositor's transfer with it (GitHub issue #451); the paste says
+/// that there was no picture, and the next one works.
+///
+/// parity: CLIP-015, CLIP-016
+#[gtk::test]
+fn a_paste_of_a_picture_that_never_comes_gives_up_and_says_why() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri_of("Documents"));
+    let silent_owner = ScriptedOwner::new(
+        "image/png",
+        Script::Late {
+            delay: Duration::from_mins(10),
+            payload: Vec::new(),
+        },
+    );
+
+    take_clipboard(&test, &silent_owner);
+    wait_until("Paste to be enabled", || is_enabled(&test, "paste"));
+    test.window.paste_from_keyboard();
+    wait_until("the paste to give up", || {
+        test.window.shown_message() == "The picture could not be opened."
+    });
+    assert!(names_ending(&fixture, "Documents", "png").is_empty());
+
+    let png = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    take_clipboard(&test, &offering("image/png", &png));
+    wait_until("Paste to be enabled again", || is_enabled(&test, "paste"));
+    test.window.paste_from_keyboard();
+    pasted_names(&fixture, "Documents", "png", 1);
+}
+
+/// Copying a picture asks its owner for nothing, however many windows are
+/// open: an application may encode it anew for every reader. Only a paste
+/// fetches it, once, and writes the owner's bytes.
+///
+/// parity: CLIP-009, CLIP-015
+#[gtk::test]
+fn only_a_paste_fetches_the_picture_and_only_once() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri_of("Documents"));
+    let open_before = test.open_beside(&fixture.uri());
+    let png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    let owner = ScriptedOwner::new(
+        "image/png",
+        Script::Late {
+            delay: Duration::ZERO,
+            payload: png.clone(),
+        },
+    );
+    let progress = owner.progress();
+
+    take_clipboard(&test, &owner);
+    let opened_after = test.open_beside(&fixture.uri());
+    for window in [&test, &open_before, &opened_after] {
+        wait_until("Paste to be enabled", || is_enabled(window, "paste"));
+    }
+    wait_for(Duration::from_millis(200));
+    assert_eq!(progress.times_asked.get(), 0, "nobody pasted yet");
+
+    test.activate("paste", None);
+    let names = pasted_names(&fixture, "Documents", "png", 1);
+    wait_for(Duration::from_millis(200));
+
+    assert_eq!(progress.times_asked.get(), 1, "the paste asked once");
+    assert_eq!(
+        fs::read(fixture.path(&format!("Documents/{}", names[0]))).expect("the pasted picture"),
+        png
+    );
+}
+
+/// Text copied in an office program comes with a picture of it: the picture
+/// is what a paste writes, and the text beside it is not asked for.
+///
+/// parity: CLIP-015
+#[gtk::test]
+fn a_picture_offered_beside_text_is_pasted_without_reading_the_text() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri_of("Documents"));
+    let text = ScriptedOwner::new("text/html", Script::Fail);
+    let asked_for_text = text.progress();
+    let png = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    let both = gdk::ContentProvider::new_union(&[text.upcast(), offering("image/png", &png)]);
+
+    take_clipboard(&test, &both);
+    wait_until("Paste to be enabled", || is_enabled(&test, "paste"));
+    test.activate("paste", None);
+
+    let names = pasted_names(&fixture, "Documents", "png", 1);
+    assert_eq!(
+        fs::read(fixture.path(&format!("Documents/{}", names[0]))).expect("the pasted picture"),
+        png
+    );
+    assert!(!asked_for_text.was_asked.get());
+}
+
+/// A picture in a format GTK makes a texture of, but the app does not keep,
+/// is offered and written as PNG; one that neither can read, such as an
+/// office program's drawing alone, leaves Paste off, and Ctrl+V says nothing.
+///
+/// parity: CLIP-015, CLIP-016
+#[gtk::test]
+fn paste_is_offered_for_exactly_the_pictures_it_can_read() {
+    let fixture = Fixture::standard();
+    let test = window_with_a_file_clipboard(&fixture);
+    let drawing = ScriptedOwner::new("image/x-emf", Script::Fail);
+    let progress = drawing.progress();
+
+    take_clipboard(&test, &drawing);
+    wait_until("Paste to be disabled", || !is_enabled(&test, "paste"));
+    test.window.paste_from_keyboard();
+    wait_for(Duration::from_millis(200));
+    assert!(!progress.was_asked.get());
+    assert_eq!(test.window.shown_message(), "", "nothing is said");
+
+    let one_blue_pixel = glib::Bytes::from_static(&[0, 120, 212, 255]);
+    let picture = gdk::MemoryTexture::new(1, 1, gdk::MemoryFormat::R8g8b8a8, &one_blue_pixel, 4);
+    take_clipboard(&test, &offering("image/tiff", &picture.save_to_tiff_bytes()));
+    wait_until("Paste to be enabled", || is_enabled(&test, "paste"));
+    test.window.paste_from_keyboard();
+    let names = pasted_names(&fixture, "Documents", "png", 1);
+    let written = fs::read(fixture.path(&format!("Documents/{}", names[0]))).expect("the pasted picture");
+    assert!(written.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]));
 }
 
 /// Two pastes of the same picture in the same second make two files: the

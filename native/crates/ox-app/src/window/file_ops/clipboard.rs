@@ -16,11 +16,15 @@
 //! - Reading tries the app's own format, then GNOME's, then the URI
 //!   list with the KDE cut marker, each asynchronously, so a slow owner
 //!   never freezes the window. When none of them holds a file list and
-//!   Settings' "Paste pictures as new files" is on, the clipboard's
-//!   picture is read, which a paste writes as one new file
-//!   (CLIP-015); it is on by default. With it off, a picture leaves Paste
-//!   disabled, as in Windows 11 File Explorer. Plain text is neither a file
-//!   list nor a file: as in Windows Explorer, it leaves Paste disabled.
+//!   Settings' "Paste pictures as new files" is on, a paste reads the
+//!   clipboard's picture and writes it as one new file (CLIP-015); it is
+//!   on by default. With it off, a picture leaves Paste disabled, as in
+//!   Windows 11 File Explorer. Plain text is neither a file list nor a
+//!   file: as in Windows Explorer, it leaves Paste disabled.
+//! - Only a paste fetches a picture ([`PictureUse::Read`]). For the state of
+//!   Paste the formats the owner offers are enough: many applications encode
+//!   the picture anew for every reader, so fetching it in each window at
+//!   each change and focus kept them busy for a paste that may never come.
 //! - An empty or failed conversion, an oversized payload or an owner
 //!   change during the read all mean "no data" (fail closed, CLIP-005,
 //!   CLIP-016).
@@ -172,8 +176,8 @@ pub(crate) enum ClipboardKind {
     /// A picture copied in another application, pasted as one image file
     /// (CLIP-015).
     Image,
-    /// A picture larger than [`MAX_BYTES`], which is no data (CLIP-015);
-    /// Paste says so, instead of doing nothing.
+    /// A picture a paste found larger than [`MAX_BYTES`], which is no data
+    /// (CLIP-015); Paste says so, instead of doing nothing.
     TooLarge,
 }
 
@@ -195,16 +199,31 @@ pub(crate) enum ClipboardContent {
     Files(ClipboardFiles),
     /// A picture, which paste writes as one new file (CLIP-015).
     Image(PastedImage),
+    /// A picture the owner offers, which nobody has fetched
+    /// ([`PictureUse::Offer`]): never what a paste is given.
+    OfferedImage,
+    /// A picture the owner offered but did not deliver when a paste asked
+    /// for it: the conversion failed, was empty or never came.
+    UnreadableImage,
+}
+
+/// What a read of the clipboard does with a picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PictureUse {
+    /// Says whether a paste could write one, from the formats alone.
+    Offer,
+    /// Fetches it, for a paste to write.
+    Read,
 }
 
 impl ClipboardContent {
     /// What Paste makes of it.
     pub(crate) fn kind(&self) -> ClipboardKind {
         match self {
-            Self::Nothing => ClipboardKind::Empty,
+            Self::Nothing | Self::UnreadableImage => ClipboardKind::Empty,
             Self::TooLarge => ClipboardKind::TooLarge,
             Self::Files(_) => ClipboardKind::Files,
-            Self::Image(_) => ClipboardKind::Image,
+            Self::Image(_) | Self::OfferedImage => ClipboardKind::Image,
         }
     }
 
@@ -334,61 +353,68 @@ async fn read_files(clipboard: &gdk::Clipboard) -> Result<Option<(ClipboardFiles
 /// BMP), under the extension of that format, so a pasted screenshot is the
 /// screenshot and nothing re-encodes it. An owner that offers another
 /// `image/*` format is asked for a texture instead, which GTK encodes as
-/// PNG.
-async fn read_image(clipboard: &gdk::Clipboard) -> Result<ClipboardContent, Stalled> {
+/// PNG. An owner that offers a picture and delivers none, or stalls, gives
+/// [`ClipboardContent::UnreadableImage`].
+async fn read_image(clipboard: &gdk::Clipboard) -> ClipboardContent {
+    if !offers_a_picture(&clipboard.formats()) {
+        return ClipboardContent::Nothing;
+    }
     let mut too_large = false;
     for (mime_type, extension) in IMAGE_MIME_TYPES {
         match read_payload(clipboard, mime_type).await {
             Payload::Bytes(bytes) if bytes.is_empty() => {}
-            Payload::Bytes(bytes) => return Ok(ClipboardContent::Image(PastedImage { extension, bytes })),
+            Payload::Bytes(bytes) => return ClipboardContent::Image(PastedImage { extension, bytes }),
             Payload::TooLarge => too_large = true,
             Payload::Unavailable => {}
-            Payload::Stalled => return Err(Stalled),
+            Payload::Stalled => return ClipboardContent::UnreadableImage,
         }
     }
     if too_large {
-        return Ok(ClipboardContent::TooLarge);
+        return ClipboardContent::TooLarge;
     }
-    if !offers_a_picture(clipboard) {
-        return Ok(ClipboardContent::Nothing);
-    }
-    let Some(Some(texture)) = without_stalling(clipboard.read_texture_future()).await? else {
-        return Ok(ClipboardContent::Nothing);
+    let Ok(Some(Some(texture))) = without_stalling(clipboard.read_texture_future()).await else {
+        return ClipboardContent::UnreadableImage;
     };
     let bytes = texture.save_to_png_bytes().to_vec();
     if bytes.is_empty() {
-        return Ok(ClipboardContent::Nothing);
+        return ClipboardContent::UnreadableImage;
     }
     // GTK's decoding is not bounded by the size of what the owner holds, so
     // the limit is enforced on what the paste would write: a picture of this
     // branch is as much "too large" as one whose own bytes were over it.
     if bytes.len() > MAX_BYTES {
-        return Ok(ClipboardContent::TooLarge);
+        return ClipboardContent::TooLarge;
     }
-    Ok(ClipboardContent::Image(PastedImage {
+    ClipboardContent::Image(PastedImage {
         extension: TEXTURE_EXTENSION,
         bytes,
-    }))
+    })
 }
 
-/// True when `clipboard` offers a picture at all, in any format: an owner
-/// that offers none is never asked for a texture, which would be a read it
-/// cannot answer.
-fn offers_a_picture(clipboard: &gdk::Clipboard) -> bool {
-    clipboard
-        .formats()
+/// True when `formats` offer a picture [`read_image`] can read: one of the
+/// formats it keeps, or another `image/*` one GTK makes a texture of. A
+/// picture in a format neither knows, such as an office program's
+/// `image/x-emf` alone, is nothing to paste.
+fn offers_a_picture(formats: &gdk::ContentFormats) -> bool {
+    let is_kept = |(mime_type, _): &(&str, &str)| formats.contain_mime_type(mime_type);
+    if IMAGE_MIME_TYPES.iter().any(is_kept) {
+        return true;
+    }
+    let textures = gdk::ContentFormats::for_type(gdk::Texture::static_type()).union_deserialize_mime_types();
+    formats
         .mime_types()
         .iter()
-        .any(|mime_type| mime_type.starts_with("image/"))
+        .any(|mime_type| mime_type.starts_with("image/") && textures.contain_mime_type(mime_type))
 }
 
 /// What `clipboard` holds that a paste could write, in the order a paste
 /// reads it: the file list first, then, when `pictures` is true, a
-/// picture (CLIP-005, CLIP-015). Text is neither: as in Windows Explorer,
-/// it leaves Paste disabled.
+/// picture (CLIP-005, CLIP-015), of which `picture_use` says whether it is
+/// fetched. Text is neither: as in Windows Explorer, it leaves Paste
+/// disabled.
 ///
 /// With `pictures` false (Settings' "Paste pictures as new files" off) a
-/// picture is not read at all, so a picture-only clipboard is no data:
+/// picture is not looked at at all, so a picture-only clipboard is no data:
 /// Paste stays disabled and Ctrl+V does nothing, as in Windows 11 File
 /// Explorer.
 ///
@@ -398,13 +424,15 @@ fn offers_a_picture(clipboard: &gdk::Clipboard) -> bool {
 async fn read_clipboard_content(
     clipboard: &gdk::Clipboard,
     pictures: bool,
+    picture_use: PictureUse,
 ) -> Result<(ClipboardContent, bool), Stalled> {
     if let Some(copy) = prepared_copy(clipboard) {
         return Ok((ClipboardContent::Files(copy.files().clone()), false));
     }
     Ok(match read_files(clipboard).await? {
         Some((files, from_another_app)) => (ClipboardContent::Files(files), from_another_app),
-        None if pictures => (read_image(clipboard).await?, false),
+        None if pictures && picture_use == PictureUse::Read => (read_image(clipboard).await, false),
+        None if pictures && offers_a_picture(&clipboard.formats()) => (ClipboardContent::OfferedImage, false),
         None => (ClipboardContent::Nothing, false),
     })
 }
@@ -618,6 +646,12 @@ impl BrowserWindow {
     /// the one the caller asked about, such as the one a Paste was pressed
     /// for, so the read holds no data.
     pub(crate) async fn refresh_file_clipboard(&self) -> ClipboardContent {
+        self.recheck_file_clipboard(PictureUse::Read).await
+    }
+
+    /// [`Self::refresh_file_clipboard`], fetching a picture only when
+    /// `picture_use` says so.
+    async fn recheck_file_clipboard(&self, picture_use: PictureUse) -> ClipboardContent {
         if let Some(copy) = prepared_copy(&self.clipboard()) {
             let content = ClipboardContent::Files(copy.files().clone());
             self.remember_clipboard(&content);
@@ -625,17 +659,17 @@ impl BrowserWindow {
         }
         let generation = self.clipboard_generation();
         let _turn = transfer_turn().await;
-        self.read_file_clipboard(generation).await
+        self.read_file_clipboard(generation, picture_use).await
     }
 
     /// Reads the desktop's clipboard and returns what it holds, in the
     /// caller's turn to transfer from it; no data when it changed since
     /// `generation`.
-    async fn read_file_clipboard(&self, generation: u64) -> ClipboardContent {
+    async fn read_file_clipboard(&self, generation: u64, picture_use: PictureUse) -> ClipboardContent {
         let clipboard = self.clipboard();
         let pictures = self.pastes_pictures_as_files();
         self.imp().file_operations.borrow_mut().pictures_read = pictures;
-        let read = read_clipboard_content(&clipboard, pictures).await;
+        let read = read_clipboard_content(&clipboard, pictures, picture_use).await;
         // Safety rule (one owner per read, CLIP-006, CLIP-016): formats
         // read before and after an owner change could mix two clipboards,
         // such as one owner's URI list with another's cut marker, so such a
@@ -689,7 +723,9 @@ impl BrowserWindow {
                 context.forget_moved_cut();
                 content
             }
-            ClipboardContent::Image(_) => {
+            ClipboardContent::Image(_)
+            | ClipboardContent::OfferedImage
+            | ClipboardContent::UnreadableImage => {
                 context.forget_moved_cut();
                 content
             }
@@ -716,7 +752,8 @@ impl BrowserWindow {
     /// when it still holds that cut; clears it once nothing is left
     /// (`clipboardConsume`).
     pub(crate) async fn consume_cut(&self, pasted: &ClipboardFiles, moved: &[String]) {
-        let ClipboardContent::Files(mut current) = self.refresh_file_clipboard().await else {
+        let ClipboardContent::Files(mut current) = self.recheck_file_clipboard(PictureUse::Offer).await
+        else {
             return;
         };
         // Safety rule (cut identity, CLIP-008): only the same cut, by its
@@ -838,8 +875,8 @@ impl BrowserWindow {
     }
 
     /// Reads the clipboard in the background, so opening, activating or
-    /// changing a clipboard with a large picture never holds up the
-    /// window.
+    /// changing a clipboard with a large file list never holds up the
+    /// window. A picture is not fetched ([`PictureUse::Offer`]).
     ///
     /// The setting the read will follow is noted now, not when the read
     /// starts, so a window that applies its preferences right after
@@ -864,7 +901,9 @@ impl BrowserWindow {
             async move {
                 let _turn = transfer_turn().await;
                 window.imp().file_operations.borrow_mut().clipboard_read_waiting = false;
-                window.read_file_clipboard(window.clipboard_generation()).await;
+                window
+                    .read_file_clipboard(window.clipboard_generation(), PictureUse::Offer)
+                    .await;
             }
         ));
     }
@@ -903,6 +942,32 @@ mod tests {
         clipboard.set_text("a different provider");
         assert!(super::prepared_copy(&clipboard).is_none());
         drop(owner);
+    }
+
+    /// Paste is offered for the pictures a paste reads, whatever else the
+    /// owner offers beside them, and for no other clipboard.
+    #[gtk::test]
+    fn a_picture_is_offered_by_the_formats_a_paste_reads() {
+        let offers =
+            |mime_types: &[&str]| super::offers_a_picture(&gtk::gdk::ContentFormats::new(mime_types));
+        for (mime_type, _) in ox_core::clipboard::IMAGE_MIME_TYPES {
+            assert!(offers(&[mime_type]), "{mime_type}");
+        }
+        assert!(offers(&["image/tiff"]), "GTK reads it");
+        assert!(offers(&["text/html", "text/plain", "image/png"]), "a browser");
+        assert!(
+            offers(&["image/x-emf", "image/x-wmf", "image/png"]),
+            "an office program"
+        );
+        for nothing in [
+            &["text/plain;charset=utf-8", "text/html", "UTF8_STRING"][..],
+            &["image/x-emf", "image/x-wmf"],
+            &["application/x-qt-image", "image/x-unknown-to-everyone"],
+            &["video/mp4"],
+            &[],
+        ] {
+            assert!(!offers(nothing), "{nothing:?}");
+        }
     }
 
     /// The thread the last decode ran on.

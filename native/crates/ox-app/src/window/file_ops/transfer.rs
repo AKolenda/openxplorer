@@ -113,7 +113,10 @@ impl BrowserWindow {
                     self.add_to_archive(files.uris().to_vec(), &destination_folder)
                         .await;
                 }
-                ClipboardContent::Image(_) | ClipboardContent::TooLarge => {
+                ClipboardContent::Image(_)
+                | ClipboardContent::TooLarge
+                | ClipboardContent::OfferedImage
+                | ClipboardContent::UnreadableImage => {
                     self.show_message(ox_core::i18n::gettext_static(
                         "Only files and folders can be pasted into an archive.",
                     ));
@@ -139,8 +142,12 @@ impl BrowserWindow {
         match content {
             // A clipboard without files or a picture has nothing to write;
             // a picture over the size the app accepts says so rather than
-            // writing half of it.
+            // writing half of it, and so does one its owner offered, which
+            // enabled Paste, but did not deliver.
             ClipboardContent::Nothing => {}
+            ClipboardContent::OfferedImage | ClipboardContent::UnreadableImage => {
+                self.show_message(ox_core::i18n::gettext_static("The picture could not be opened."));
+            }
             ClipboardContent::TooLarge => {
                 self.show_message(ox_core::i18n::gettext_static(TOO_LARGE_TO_PASTE));
             }
