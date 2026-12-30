@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::error::SearchError;
 use super::root::{CacheStatus, Caching, HiddenItems, IndexRoot, Monitoring, RootStatus, SearchEngine};
@@ -45,6 +45,10 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(8);
 /// Most connections one process keeps open for its own reuse, so that
 /// concurrent operations still run on separate connections.
 const POOL_SIZE: usize = 4;
+
+/// The row expected by `IndexRoot::from_row`, including roots with no entries.
+const ROOTS_WITH_COUNTS: &str = "SELECT r.*, COALESCE(c.entries, 0) AS entry_count
+    FROM roots r LEFT JOIN root_counts c ON c.root=r.uri";
 
 /// How much of the database a scan asks for with each batch it stores. A
 /// hard disk reads it in less than a tenth of a second, and a scan of one
@@ -155,11 +159,12 @@ impl SearchIndex {
     ///
     /// As [`SearchIndex::open`].
     pub(crate) fn enabled_root(&self, uri: &str) -> Result<Option<IndexRoot>, SearchError> {
-        let roots = self.roots()?;
-        let root = roots
-            .into_iter()
-            .find(|root| root.uri == uri && root.is_enabled());
-        Ok(root)
+        let connection = self.connect()?;
+        let sql = format!("{ROOTS_WITH_COUNTS} WHERE r.uri=?1");
+        let root = connection
+            .query_row(&sql, [uri], IndexRoot::from_row)
+            .optional()?;
+        Ok(root.filter(IndexRoot::is_enabled))
     }
 
     /// Everything the Search cache settings show (`snapshot` in Python).
@@ -473,11 +478,8 @@ impl Drop for PooledConnection {
 /// counts come from `root_counts`, which the triggers keep exact, so this
 /// reads one row per root instead of every entry of every root.
 fn read_roots(connection: &Connection) -> rusqlite::Result<Vec<IndexRoot>> {
-    let mut statement = connection.prepare(
-        "SELECT r.*, COALESCE(c.entries, 0) AS entry_count
-         FROM roots r LEFT JOIN root_counts c ON c.root=r.uri
-         ORDER BY r.label COLLATE NOCASE",
-    )?;
+    let sql = format!("{ROOTS_WITH_COUNTS} ORDER BY r.label COLLATE NOCASE");
+    let mut statement = connection.prepare(&sql)?;
     let roots = statement.query_map((), IndexRoot::from_row)?;
     roots.collect()
 }

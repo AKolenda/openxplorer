@@ -424,7 +424,12 @@ class DrawnIconTests(unittest.TestCase):
             'a path in a template': SourceLine(
                 'resources/ui/art.ui',
                 '<property name="data">&lt;path d=&quot;M4 12h3&quot;/&gt;</property>'),
+            'a relative move after an XML entity': SourceLine('art.xml', '&apos;m1 2h3'),
         })
+
+    def test_a_continued_path_is_reported_on_its_starting_line(self) -> None:
+        self.write('art.rs', 'let path =\n    "M3 5\\\u2028    h18v14H3z";')
+        self.assertEqual(check.drawn_icon_lines(self.root), ['art.rs:2: "M3 5\\'])
 
     def test_drawing_apis_are_found(self) -> None:
         """GTK's and Cairo's ways to draw a shape are reported, also under another name."""
@@ -466,6 +471,8 @@ class DrawnIconTests(unittest.TestCase):
                 'art.rs', 'const FOLDER: &[u8] = include_bytes!("../resources/art/folder.svg");'),
             'a PNG file compiled in': SourceLine(
                 'art.rs', 'const FOLDER: &[u8] = include_bytes!("folder.PNG");'),
+            'a data URI with dotless i': SourceLine('art.css', 'DATA:ıMAGE/png'),
+            'an include with dotted I and long s': SourceLine('art.rs', 'İNCLUDE_ſTR!("a.SVG")'),
         })
 
     def test_named_icons_and_other_text_pass(self) -> None:
@@ -530,13 +537,6 @@ class DrawnIconTests(unittest.TestCase):
         report = str(raised.exception)
         self.assertRegex(report, r'ox-app/src/glyphs\.rs:1: ')
         self.assertRegex(report, r'ox-app/resources/art/folder\.svg: an image outside')
-
-    def test_the_native_crates_draw_no_icons(self) -> None:
-        """The real sources pass the guard."""
-        crates = check.NATIVE / 'crates'
-        self.assertEqual(check.drawn_icon_lines(crates), [])
-        self.assertEqual(check.stray_images(crates), [])
-
 
 
 class LeftoverDesktopTests(unittest.TestCase):

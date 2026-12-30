@@ -150,6 +150,28 @@ class PublicDataAuditTests(unittest.TestCase):
         self.assertEqual(result['uniqueTextFiles'], 1)
         self.assertNotIn('native/target', seen)
 
+    def test_local_scratch_is_skipped_unless_explicitly_requested(self) -> None:
+        self.audit.deny_terms(['Fictional Private Customer'])
+        note = self.put('.scratch/note.txt', 'Fictional Private Customer')
+        with chdir(self.root):
+            result = self.audit.audit([Path('.')])
+            self.assertTrue(result['passed'], result['issues'])
+            self.assertEqual(self.audit.audit([Path('.scratch')])['issues'], [
+                'note.txt: rejected private-data fingerprint'])
+            self.assertEqual(self.audit.audit([note])['issues'], [
+                '.scratch/note.txt: rejected private-data fingerprint'])
+
+    def test_scratch_in_public_output_and_archives_is_audited(self) -> None:
+        self.audit.deny_terms(['Fictional Private Customer'])
+        self.put('apps/web/public/.scratch/page.html', 'Fictional Private Customer')
+        package = self.put('dist/example.zip', b'')
+        with zipfile.ZipFile(package, 'w') as archive:
+            archive.writestr('.scratch/note.txt', 'Fictional Private Customer in a ZIP')
+        result = self.audit.audit([self.root])
+        self.assertEqual(sorted(result['issues']), [
+            'apps/web/public/.scratch/page.html: rejected private-data fingerprint',
+            'dist/example.zip!/.scratch/note.txt: rejected private-data fingerprint'])
+
     def test_symlinked_input_paths_are_reported_relative_to_the_repository(self) -> None:
         """A path through a symlink still names the file by its repository path."""
         self.audit.deny_terms(['Fictional Private Customer'])

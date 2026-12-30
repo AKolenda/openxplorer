@@ -9,7 +9,7 @@ use gtk::prelude::*;
 use gtk::{gdk_pixbuf, gio, glib};
 
 use crate::media_details::tests::{write_song, write_video};
-use crate::test_support::harness::{descendants, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{descendants, wait_for_frames, wait_until, Fixture, TestWindow};
 
 /// Opens a window on `fixture` with the details pane shown.
 fn window_with_pane(fixture: &Fixture) -> TestWindow {
@@ -207,4 +207,42 @@ fn a_photo_seen_before_is_kept_until_it_changes_or_the_pane_closes() {
     test.activate("details-pane", None);
     wait_until("the pane to close", || !pane.is_visible());
     assert_eq!(pane.kept_pictures(), 0, "nothing is kept for a closed pane");
+}
+
+/// A folder listed again while it changes leaves what the pane shows of the
+/// selected file alone, also when that file was read or written meanwhile:
+/// a photo is not read again, and a recording's player goes on.
+///
+/// parity: PROP-011, VIEW-055
+#[gtk::test]
+fn a_folder_that_changes_leaves_the_preview_of_the_selected_file_alone() {
+    let fixture = Fixture::standard();
+    write_png(&fixture, "Photo.png", 64, 48);
+    write_song(&fixture.path("Song.mp3"));
+    let test = window_with_pane(&fixture);
+    let pane = test.window.details_pane();
+    let list_again_after_a_change = |name: &str, times: fs::FileTimes| {
+        let file = fs::File::options().append(true).open(fixture.path(name));
+        file.and_then(|file| file.set_times(times)).expect("other dates");
+        let new = format!("Beside {name}.txt");
+        fixture.write(&new);
+        wait_until("the folder to be listed again", || test.names().contains(&new));
+        wait_for_frames(&test.window, 3);
+        assert_eq!(test.selected_names(), [name]);
+    };
+    let long_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+
+    test.select_named("Photo.png");
+    wait_until("the photo", || shown_picture(pane).is_some());
+    let (photo, reads) = (shown_picture(pane), pane.media_reads());
+    list_again_after_a_change("Photo.png", fs::FileTimes::new().set_accessed(long_ago));
+    assert_eq!(shown_picture(pane), photo, "the photo stays");
+    assert_eq!(pane.media_reads(), reads, "it is not read again");
+
+    test.select_named("Song.mp3");
+    let player = || descendants::<gtk::MediaControls>(pane).pop();
+    wait_until("the player", || player().is_some());
+    let playing = player();
+    list_again_after_a_change("Song.mp3", fs::FileTimes::new().set_modified(long_ago));
+    assert_eq!(player(), playing, "the player stays");
 }

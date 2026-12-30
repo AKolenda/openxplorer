@@ -159,8 +159,8 @@ jobs:
       - name: Install the build, check and packaging tools
         # Also adds the unprivileged user "builder" that the next steps use.
         run: sh native/packaging/ci/prepare-container.sh "${{ matrix.family }}"
-      - name: Install Rust 1.95.0 and stable with rustup
-        run: runuser -u builder -- sh native/packaging/ci/install-rust.sh
+      - name: Install Rust 1.95.0 for tests
+        run: runuser -u builder -- sh native/packaging/ci/install-rust.sh --tests-only
       - name: Run the native check driver
         # rustfmt and Clippy give the same answer everywhere: they read the
         # same sources with the same pinned compiler. The job above runs them.

@@ -427,6 +427,11 @@ impl SearchIndex {
     /// Returns `false`, recording nothing, when the switch is off.
     fn record_visit(&self, uri: &str, now: f64) -> Result<bool, SearchError> {
         let mut connection = self.connect()?;
+        // Avoid waiting for a writer while frequent indexing is off.
+        if read_frequent_indexing(&connection)? == FrequentIndexing::Off {
+            return Ok(false);
+        }
+        // Another process may turn it off before we get the write lock.
         let transaction = begin_immediate(&mut connection)?;
         if read_frequent_indexing(&transaction)? == FrequentIndexing::Off {
             return Ok(false);
@@ -766,7 +771,11 @@ mod tests {
         let index = open_index(&directory);
         assert_eq!(index.frequent_indexing().unwrap(), FrequentIndexing::Off);
 
+        // With the switch off, opening a folder need not wait for another writer.
+        let mut connection = index.connect().unwrap();
+        let writer = begin_immediate(&mut connection).unwrap();
         assert!(!index.record_visit(PROJECTS, 0.0).unwrap());
+        writer.rollback().unwrap();
         index
             .store_frequent_indexing(FrequentIndexing::Automatic)
             .unwrap();

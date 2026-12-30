@@ -18,7 +18,7 @@ use super::index::SearchIndex;
 use super::pattern::NamePattern;
 use super::root::{HiddenItems, RootStatus, SearchEngine};
 use super::scope::{Scope, ScopeRows};
-use super::text::{display_path, fold, is_at_or_below, whole_seconds};
+use super::text::{display_path, fold, folder_prefix, is_at_or_below, whole_seconds};
 use crate::entry::EntryKind;
 use crate::integration::ChooserListing;
 use crate::location::normalise_item;
@@ -258,14 +258,32 @@ enum RootNesting {
 
 /// How the indexed folders that are searched lie to each other.
 fn root_nesting(connection: &Connection) -> rusqlite::Result<RootNesting> {
+    // A few direct scans avoid sorting small sets and keep early matches
+    // cheap. Cap the scans so disjoint roots never cost quadratic time.
+    const DIRECT_SCANS: usize = 8;
+
     let mut statement = connection.prepare("SELECT uri FROM roots WHERE enabled=1")?;
     let roots = statement.query_map((), |row| row.get(0))?;
-    let roots: Vec<String> = roots.collect::<rusqlite::Result<_>>()?;
+    let mut roots: Vec<String> = roots.collect::<rusqlite::Result<_>>()?;
     let is_nested = |root: &String| {
         let mut others = roots.iter().filter(|other| *other != root);
         others.any(|other| is_at_or_below(root, other))
     };
-    Ok(if roots.iter().any(is_nested) {
+    if roots.iter().take(DIRECT_SCANS).any(is_nested) {
+        return Ok(RootNesting::Nested);
+    }
+    if roots.len() <= DIRECT_SCANS {
+        return Ok(RootNesting::Apart);
+    }
+
+    // Sort with the slash included so "a-" cannot come between "a/"
+    // and "a/b/". All children then follow their parent in one block.
+    // Distinct URI keys can also differ only by trailing slashes.
+    for root in &mut roots {
+        *root = folder_prefix(root);
+    }
+    roots.sort_unstable();
+    Ok(if roots.windows(2).any(|pair| pair[1].starts_with(&pair[0])) {
         RootNesting::Nested
     } else {
         RootNesting::Apart

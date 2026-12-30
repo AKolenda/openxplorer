@@ -164,30 +164,35 @@ _COORDINATE = r'(?:[-+.]?\d[\d.]*|\{[^{}]*\})'
 # A string literal that names an image file.
 _IMAGE_FILE = r"""["'][^"']*\.(?:svgz?|png|jpe?g|gif|webp|bmp|ico|xpm)["']"""
 
+# Every match must contain at least one of the literals beside its pattern.
+# Use punctuation for case-insensitive patterns so Unicode variants still match.
 DRAWN_ICON_PATTERNS = (
     # SVG path data: a d="M4 12h3" attribute, or a string that starts like
     # one ("M3 5h18v14H3z", "M.5 2h3v4z", "M{x} {y}h{w}"), also when it
     # continues on the next line.
-    re.compile(rf'\bd=\\?{_QUOTE}[Mm]\s*[-+.]?\d'),
-    re.compile(rf'{_QUOTE}[Mm]\s*{_COORDINATE}(?:[\s,]*{_COORDINATE})+\s*(?:[A-Za-z]|\\$)'),
+    (('d=',), re.compile(rf'\bd=\\?{_QUOTE}[Mm]\s*[-+.]?\d')),
+    (('M', 'm'), re.compile(
+        rf'{_QUOTE}[Mm]\s*{_COORDINATE}(?:[\s,]*{_COORDINATE})+\s*(?:[A-Za-z]|\\$)')),
     # Path data assembled from pieces: concat!("M", "3 5h18v14H3z").
-    re.compile(r"""\bconcat!\s*\(\s*["'][Mm]\b"""),
+    (('concat!',), re.compile(r"""\bconcat!\s*\(\s*["'][Mm]\b""")),
     # GTK's and Cairo's drawing: parsed or built paths, also imported under
     # another name, Cairo, drawing areas and the snapshot's shape primitives.
-    re.compile(r'\bPath::parse\s*\('),
-    re.compile(r'\bgsk::(?:\{[^}]*\b)?Path(?:Builder)?\b'),
-    re.compile(r'\bPathBuilder\b'),
+    (('Path::parse',), re.compile(r'\bPath::parse\s*\(')),
+    (('gsk::',), re.compile(r'\bgsk::(?:\{[^}]*\b)?Path(?:Builder)?\b')),
+    (('PathBuilder',), re.compile(r'\bPathBuilder\b')),
     # Cairo, except its Region and RectangleInt: GDK takes a surface's input
     # region (where presses reach a window, resize_edges.rs) only as those,
     # and they draw nothing. Cairo imported under another name, also inside
     # braces, is still found.
-    re.compile(r'\bcairo::(?!(?:Region|RectangleInt)\b)|::cairo\b(?!::(?:Region|RectangleInt)\b)'),
-    re.compile(r'\bcairo\s+as\b'),
-    re.compile(r'DrawingArea\b|\bset_draw_func\b'),
-    re.compile(r'\.append_(?:fill|stroke|color|border|(?:repeating_)?(?:linear|radial|conic)_gradient)\s*\('),
+    (('cairo',), re.compile(
+        r'\bcairo::(?!(?:Region|RectangleInt)\b)|::cairo\b(?!::(?:Region|RectangleInt)\b)')),
+    (('cairo',), re.compile(r'\bcairo\s+as\b')),
+    (('DrawingArea', 'set_draw_func'), re.compile(r'DrawingArea\b|\bset_draw_func\b')),
+    (('.append_',), re.compile(
+        r'\.append_(?:fill|stroke|color|border|(?:repeating_)?(?:linear|radial|conic)_gradient)\s*\(')),
     # Pictures embedded in code: a data: URI, or an image file compiled in.
-    re.compile(r'data:image/', re.IGNORECASE),
-    re.compile(rf'\binclude_(?:bytes|str)!\s*\(\s*{_IMAGE_FILE}', re.IGNORECASE),
+    (('/',), re.compile(r'data:image/', re.IGNORECASE)),
+    (('!',), re.compile(rf'\binclude_(?:bytes|str)!\s*\(\s*{_IMAGE_FILE}', re.IGNORECASE)),
 )
 
 
@@ -505,9 +510,14 @@ def drawn_icon_lines(root: Path) -> list[str]:
     findings = []
     sources = sorted(path for path in root.rglob('*') if path.suffix in DRAWN_ICON_SOURCE_SUFFIXES)
     for path in sources:
-        lines = path.read_text(encoding='utf-8').splitlines()
-        for number, line in enumerate(lines, start=1):
-            if any(pattern.search(line) for pattern in DRAWN_ICON_PATTERNS):
+        source = path.read_text(encoding='utf-8')
+        # Discard rare literals once per file. Common ones like ! and / still
+        # rule out most lines before we need to search them with a regex.
+        candidates = [(literal, pattern) for literals, pattern in DRAWN_ICON_PATTERNS
+                      for literal in literals if literal in source]
+        # Keep matching one line at a time: a trailing backslash continues a path.
+        for number, line in enumerate(source.splitlines(), start=1):
+            if any(literal in line and pattern.search(line) for literal, pattern in candidates):
                 findings.append(f'{path.relative_to(root)}:{number}: {line.strip()}')
     return findings
 

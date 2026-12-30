@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
+use super::panes_layout::save_expandable_folders;
 use crate::folder_view::item::FileItem;
 use crate::locations::Page;
 use crate::test_support::file_entry;
@@ -266,6 +267,62 @@ fn a_folder_that_keeps_changing_is_listed_and_keeps_the_view() {
     assert!(pane.view_has_focus(), "keyboard focus stays in the folder view");
     let all = usize::try_from(written.get()).expect("a small count");
     wait_until("the last of them once it settles", || listed() == all);
+}
+
+/// A folder expanded in place has other dates once something in it
+/// changes, so its row gives way to a new one as the folder around it is
+/// listed again. It stays open all the same, with the folder expanded
+/// inside it, and the item in view, selected and with the keyboard, stays.
+///
+/// parity: VIEW-035, VIEW-055
+#[gtk::test]
+fn folders_expanded_in_place_stay_so_when_they_change() {
+    let fixture = Fixture::with_files(LONG_FOLDER);
+    let outer = fixture.path("Documents");
+    let inner = outer.join("Reports");
+    fs::create_dir_all(&inner).expect("fixture folders");
+    for number in 0..LONG_FOLDER {
+        fs::write(inner.join(format!("page {number:04}.txt")), b"x").expect("fixture file");
+    }
+    let test = TestWindow::open(&fixture.uri());
+    save_expandable_folders(&test, true);
+    let pane = test.window.folder_pane();
+    let model = pane.model();
+    let tree = model.tree();
+    wait_until("folders to expand in place", || tree.is_expandable());
+    tree.set_expanded(&tree.row(0).expect("Documents"), true);
+    wait_until("Reports to be listed", || test.names()[1] == "Reports");
+    tree.set_expanded(&tree.row(1).expect("Reports"), true);
+    let all = u32::try_from(2 * LONG_FOLDER + 2).expect("a small count");
+    wait_until("its pages", || model.n_items() == all);
+    let page = test.position_of("page 0200.txt");
+    model.select_only(page);
+    pane.focus_view();
+    pane.reveal(page);
+    wait_for_frames(&test.window, 5);
+    let before = pane.scroll_position();
+    assert!(before > 0.0, "the page is far down");
+
+    let folder = tree.row(0).expect("Documents");
+    let long_ago = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    for folder in [&inner, &outer] {
+        let folder = fs::File::open(folder).expect("a folder");
+        folder.set_modified(long_ago).expect("another date");
+    }
+    fs::remove_file(inner.join("page 0299.txt")).expect("a page goes");
+    fixture.write("zebra.txt");
+    wait_until("the new file and the page's end", || {
+        let names = test.names();
+        names.last().is_some_and(|name| name == "zebra.txt") && !names.contains(&"page 0299.txt".to_owned())
+    });
+    wait_for_frames(&test.window, 5);
+
+    assert_ne!(tree.row(0).as_ref(), Some(&folder), "Documents has a new row");
+    assert_eq!(model.n_items(), all, "both folders are open");
+    assert_eq!(test.selected_names(), ["page 0200.txt"]);
+    assert!(pane.view_has_focus(), "keyboard focus stays in the folder view");
+    let after = pane.scroll_position();
+    assert!(keeps_position(after, before), "from {before} to {after}");
 }
 
 /// parity: VIEW-055, SEL-031

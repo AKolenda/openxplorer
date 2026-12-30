@@ -67,11 +67,18 @@ pub(super) fn lowercase_text_at(path: &Path) -> Option<String> {
     if !metadata.is_file() || metadata.len() > MAX_READ_BYTES {
         return None;
     }
-    let mut bytes = Vec::new();
-    file.take(MAX_READ_BYTES).read_to_end(&mut bytes).ok()?;
-    let start = &bytes[..bytes.len().min(BINARY_SNIFF_BYTES)];
-    if start.contains(&0) {
+    let mut reader = file.take(MAX_READ_BYTES);
+    let mut bytes = Vec::with_capacity(usize::try_from(metadata.len()).ok()?.min(BINARY_SNIFF_BYTES));
+    reader
+        .by_ref()
+        .take(BINARY_SNIFF_BYTES as u64)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.contains(&0) {
         return None;
+    }
+    if bytes.len() == BINARY_SNIFF_BYTES {
+        reader.read_to_end(&mut bytes).ok()?;
     }
     Some(String::from_utf8_lossy(&bytes).to_lowercase())
 }

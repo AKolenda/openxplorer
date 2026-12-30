@@ -100,10 +100,6 @@ fn names_windows_cannot_use_are_renamed_or_left_out_on_its_drive() {
         .collect();
     asked.sort();
     assert_eq!(asked, ["CON", "aux.log", "draft ", "notes.", "nul.txt"]);
-    assert!(
-        asked.iter().all(|name| name != "console.txt"),
-        "an ordinary name is not asked about"
-    );
     fixture.assert_no_staging();
 }
 

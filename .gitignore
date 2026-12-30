@@ -71,6 +71,7 @@ htmlcov/
 coverage/
 
 # Scratch directories, test results and test captures.
+/.scratch/
 tmp/
 .tmp/
 temp/

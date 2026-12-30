@@ -427,11 +427,6 @@ fn copy_publishes_the_paths_as_text_one_per_line() {
         text,
         "/home/demo/Read me.txt\n/home/demo/文档/Plan Q3.txt\n/home/demo/100% done.txt"
     );
-    assert!(
-        !text.contains('"'),
-        "plain text is never quoted: Copy as path quotes"
-    );
-    assert!(!text.ends_with('\n'), "the last line ends without a newline");
     assert_eq!(TEXT, "text/plain;charset=utf-8");
 }
 
