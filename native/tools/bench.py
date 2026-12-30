@@ -244,7 +244,7 @@ def launch_traced(app: Path, folder: Path, environment: dict[str, str],
         if item.name != 'settings.json':
             shutil.rmtree(item) if item.is_dir() else item.unlink()
     steps: dict[str, int] = {}
-    seen = threading.Event()
+    idle_or_eof = threading.Event()
     log: list[str] = []
     launched = monotonic_us()
     process = subprocess.Popen([str(app), str(folder)], env=environment, stdout=subprocess.DEVNULL,
@@ -258,12 +258,15 @@ def launch_traced(app: Path, folder: Path, environment: dict[str, str],
             if len(words) == 3 and words[0] == 'ox-startup' and words[2].isdigit():
                 steps.setdefault(words[1], int(words[2]))
                 if words[1] == 'idle':
-                    seen.set()
+                    idle_or_eof.set()
             elif len(log) < 200:
                 log.append(line)
+        # No more steps can arrive. STARTUP_STEPS still requires idle.
+        idle_or_eof.set()
+
     reader = threading.Thread(target=read, daemon=True)
     reader.start()
-    finished = seen.wait(RUN_LIMIT)
+    finished = idle_or_eof.wait(RUN_LIMIT)
     try:
         os.killpg(process.pid, signal.SIGTERM)
     except ProcessLookupError:
