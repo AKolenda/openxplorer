@@ -144,6 +144,7 @@ impl LiveIndex {
             self.service
                 .tick(&IndexSettings::default())
                 .expect("the tick runs");
+            self.service.continue_updates().expect("the updates go on");
             let rows = self.rows();
             if rows == expected {
                 return;
@@ -606,6 +607,7 @@ fn after_random_changes_the_cache_is_as_a_full_scan_leaves_it() {
                     live.service
                         .tick(&IndexSettings::default())
                         .expect("the tick runs");
+                    live.service.continue_updates().expect("the updates go on");
                     let pause = [0, 5, 30, 400][changes.next(4)];
                     thread::sleep(Duration::from_millis(pause));
                 }
