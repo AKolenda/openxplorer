@@ -15690,7 +15690,7 @@ sources = ["v2.0.0:desktop/winspace.py:432-433"]
 python_tests = []
 bridge = ["preferences"]
 native = "done"
-native_note = "native/crates/ox-app/src/theme.rs (the_drawn_palette_switches_the_display_dark_variant): the skin sets gtk-application-prefer-dark-theme on the app's display only; GNOME's color-scheme is read, never written."
+native_note = "native/crates/ox-app/src/theme.rs (the_drawn_palette_switches_the_display_dark_variant): the skin sets gtk-application-prefer-dark-theme on the app's display only; GNOME's color-scheme is read, never written. GTK 4.20 and newer drop the desktop's scheme when the app names a theme and take it back when it changes, so the skin tells GTK its appearance after both (theme/providers.rs, gtks_own_theme_keeps_the_appearance_whatever_the_desktops_scheme)."
 
 [[feature]]
 id = "LOOK-007"
