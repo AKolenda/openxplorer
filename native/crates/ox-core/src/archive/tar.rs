@@ -41,6 +41,12 @@ const REGULAR_FILE: u32 = 0o100_000;
 const DIRECTORY: u32 = 0o040_000;
 const SYMBOLIC_LINK: u32 = 0o120_000;
 
+/// The most decompressed bytes after a TAR's end that are read to reach the
+/// checksum of the stream. They are no member's, so no limit of an extraction
+/// counts them: padding, a few MiB at the most, or in a crafted archive
+/// anything.
+const MAX_TRAILER: u64 = 256 * 1024 * 1024;
+
 /// The first byte of every gzip member.
 const GZIP_FIRST_BYTE: u8 = 0x1f;
 
@@ -348,7 +354,7 @@ impl TarArchive {
         // Taken first, so that what follows the TAR is not kept.
         let bytes = kept.borrow_mut().take();
         if checks_end {
-            archive.read_to_end()?;
+            archive.read_to_end_within(MAX_TRAILER)?;
         }
         if let Some(bytes) = bytes {
             archive.kept = Some(Arc::new(bytes));
@@ -468,6 +474,16 @@ impl TarArchive {
     ///
     /// The source's error at its end, or [`ArchiveError::Cancelled`].
     pub(crate) fn read_to_end(&mut self) -> Result<(), ArchiveError> {
+        self.read_to_end_within(u64::MAX)
+    }
+
+    /// [`Self::read_to_end`], giving up after `most` more bytes.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read_to_end`], and [`ArchiveError::ArchiveTooLarge`].
+    fn read_to_end_within(&mut self, most: u64) -> Result<(), ArchiveError> {
+        let end = self.position.saturating_add(most);
         let mut buffer = vec![0u8; 64 * 1024];
         loop {
             self.cancel.check()?;
@@ -476,6 +492,9 @@ impl TarArchive {
                 return Ok(());
             }
             self.position += read as u64;
+            if self.position > end {
+                return Err(ArchiveError::ArchiveTooLarge);
+            }
         }
     }
 

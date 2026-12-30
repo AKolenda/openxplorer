@@ -226,3 +226,41 @@ fn a_gzip_tar_of_several_members_with_padding_extracts() {
     let extracted = fs::read(fixture.destination.join("Unpacked/a.txt"));
     assert_eq!(extracted.expect("the file"), b"hello");
 }
+
+/// What follows a TAR's end is read only to reach the checksum, and only so
+/// far: a small archive cannot keep the app unpacking padding without end.
+///
+/// parity: ARC-017, ARC-022
+#[test]
+fn padding_without_end_after_a_tar_is_refused() {
+    let script = "import gzip, io, lzma, sys, tarfile\n\
+                  data = io.BytesIO()\n\
+                  with tarfile.open(fileobj=data, mode='w') as archive:\n\
+                  \x20   member = tarfile.TarInfo('a.txt'); member.size = 5\n\
+                  \x20   archive.addfile(member, io.BytesIO(b'hello'))\n\
+                  kinds = {'gz': gzip.open, 'xz': lzma.open}\n\
+                  with kinds[sys.argv[2]](sys.argv[1], 'wb') as out:\n\
+                  \x20   out.write(data.getvalue())\n\
+                  \x20   for _ in range(int(sys.argv[3])): out.write(bytes(1 << 20))\n";
+    for kind in ["gz", "xz"] {
+        for (padding, is_refused) in [("4", false), ("300", true)] {
+            let fixture = ExtractionFixture::new();
+            let written = Command::new("python3")
+                .args(["-c", script])
+                .arg(&fixture.archive)
+                .args([kind, padding])
+                .status()
+                .expect("Python 3 is required to write reference archives");
+            assert!(written.success());
+
+            let extracted = fixture.extract("Unpacked");
+
+            if is_refused {
+                assert_eq!(extracted.unwrap_err(), ArchiveError::ArchiveTooLarge, "{kind}");
+                fixture.assert_no_output();
+            } else {
+                extracted.expect("extracts");
+            }
+        }
+    }
+}
