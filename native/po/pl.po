@@ -4957,6 +4957,10 @@ msgstr "Pokazuj stan i gałąź Git w repozytoriach"
 msgid "Show check boxes only while Ctrl is held"
 msgstr "Pokazuj pola wyboru tylko przy wciśniętym klawiszu Ctrl"
 
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show full-size folder thumbnails"
+msgstr "Pokazuj miniatury folderów w pełnym rozmiarze"
+
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Show hidden files, folders, and drives"
 msgstr "Pokaż ukryte pliki, foldery i dyski"
@@ -4968,6 +4972,10 @@ msgstr "Pokazuj podglądy"
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show the number of items in folders"
 msgstr "Pokazuj liczbę elementów w folderach"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show the whole picture or video frame on the front of each folder in Tiles and Medium icons or larger."
+msgstr "W widokach Kafelki oraz Średnie ikony lub większe pokazuj na froncie każdego folderu całe zdjęcie lub całą klatkę filmu."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show thumbnails in network folders"
@@ -5092,6 +5100,10 @@ msgstr "git repozytorium gałąź stan zmodyfikowany nieśledzony przygotowany z
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "hover preload folders navigation speed network smb"
 msgstr "wskazanie najechanie wstępne wczytywanie folderów nawigacja szybkość sieć smb"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "larger folder thumbnails preview cover photo album image flap"
+msgstr "większe miniatury folderów podgląd okładka zdjęcie album obraz klapka"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "lock emblem overlay read-only readonly permissions write protected icon badge windows"
