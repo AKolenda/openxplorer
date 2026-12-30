@@ -11503,6 +11503,11 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/archive/extract/staging.rs crates/ox-core/src/transfer/modes.rs
+msgid "{path} was replaced while it was being extracted."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/archive/extract/unpack.rs
 msgid "Extracting {name} · {number}/{count} file"
 msgid_plural "Extracting {name} · {number}/{count} files"
@@ -14365,11 +14370,6 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/transfer/limits.rs
 msgid "{name} is too large for the destination file system, which only supports files up to 4 GiB."
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/transfer/modes.rs
-msgid "{path} was replaced while it was being extracted."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

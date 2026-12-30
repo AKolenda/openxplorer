@@ -15,6 +15,8 @@
 //!   less the umask, as the folders inside it have, so the extracted
 //!   files are as readable as other new files where the archive is
 //!   unpacked. The archive's own modes are never applied.
+//! - A local one stays open while it is built, and everything in it is
+//!   created through the open folder, never by the folder's path.
 //! - It is published by a rename that never replaces an existing item.
 //! - Any failure removes it; a folder that cannot be removed is reported
 //!   with its location.
@@ -24,11 +26,14 @@
 
 use std::ffi::OsStr;
 use std::fs::File;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::MetadataExt;
 
 use rustix::fs::{AtFlags, Mode, OFlags};
 
 use super::output::ExtractionOutput;
 use crate::archive::ArchiveError;
+use crate::gio_node::GioNode;
 use crate::random::{random_hex, NAME_BYTES};
 use crate::transfer::{
     already_removed, open_local_staging, secure_local_staging, Cancellation, ItemIdentity, Node, StagedName,
@@ -65,6 +70,46 @@ pub(super) struct ExtractionStaging {
     /// The local folder's identity, recorded when it was made private, so
     /// cleanup never empties another folder moved in under its name.
     created: Option<ItemIdentity>,
+    /// The local folder, held open since it was made private.
+    opened: Option<OpenedFolder>,
+}
+
+/// A local staging folder held open: what is created through it is created
+/// in that very folder, whatever has its name by then.
+struct OpenedFolder {
+    handle: File,
+    /// The folder as this process reaches it through `handle`.
+    node: GioNode,
+}
+
+impl OpenedFolder {
+    /// Opens `folder`, which must still be the folder `created`; `None`
+    /// where it has no local path.
+    ///
+    /// # Errors
+    ///
+    /// The system's error, or the refusal of another folder or a link.
+    fn open(folder: &dyn Node, created: ItemIdentity) -> Result<Option<Self>, TransferError> {
+        let Some(path) = folder.path() else {
+            return Ok(None);
+        };
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let handle = File::from(rustix::fs::open(&path, flags, Mode::empty())?);
+        let metadata = handle.metadata()?;
+        if (metadata.dev(), metadata.ino()) != (created.device, created.inode) {
+            return Err(TransferError::failed(crate::i18n::format_message(
+                "{path} was replaced while it was being extracted.",
+                &[("path", &path.display().to_string())],
+            )));
+        }
+        let node = GioNode::new(&format!("file://{}", descriptor_path(&handle)));
+        Ok(Some(Self { handle, node }))
+    }
+}
+
+/// The path at which this process reaches what `handle` has open.
+fn descriptor_path(handle: &File) -> String {
+    format!("/proc/self/fd/{}", handle.as_raw_fd())
 }
 
 impl ExtractionStaging {
@@ -96,6 +141,7 @@ impl ExtractionStaging {
             folder,
             name,
             created: None,
+            opened: None,
         })
     }
 
@@ -106,21 +152,21 @@ impl ExtractionStaging {
     /// does. So two empty files of each kind are created, each only if
     /// nothing has its name, and removed again. Any failure counts as no.
     ///
-    /// Others may write to the destination, so the folder is opened once and
-    /// everything done through it: a link put under its name leads nowhere,
-    /// and no file of another folder is created or removed.
+    /// Asked of a folder made private, which is open: no file of another
+    /// folder is created or removed.
     pub(super) fn keeps_every_spelling(&self, output: &dyn ExtractionOutput) -> bool {
-        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-        let folder = self
-            .folder
-            .path()
-            .and_then(|path| rustix::fs::open(path, flags, Mode::empty()).ok());
-        folder.is_some_and(|folder| keeps_every_spelling(&File::from(folder), output))
+        self.opened
+            .as_ref()
+            .is_some_and(|opened| keeps_every_spelling(&opened.handle, output))
     }
 
-    /// The staging folder.
+    /// The staging folder, to create items in: through the open folder where
+    /// it was made private.
     pub(super) fn folder(&self) -> &dyn Node {
-        self.folder.as_ref()
+        match &self.opened {
+            Some(opened) => &opened.node,
+            None => self.folder.as_ref(),
+        }
     }
 
     /// ARC-018: makes a local staging folder owner-only (`0700`) with the
@@ -131,7 +177,8 @@ impl ExtractionStaging {
     /// random staging name keeps the folder private instead. The mode is set
     /// through a descriptor opened without following links, so a folder
     /// swapped for a link cannot redirect it, and the folder's identity is
-    /// recorded for [`Self::discard`].
+    /// recorded for [`Self::discard`]. The folder then stays open, and
+    /// [`Self::folder`] leads to it alone.
     ///
     /// # Errors
     ///
@@ -140,6 +187,14 @@ impl ExtractionStaging {
         // Once is enough, and what has the name later may be another folder.
         if self.created.is_none() {
             self.created = secure_local_staging(self.folder.as_ref())?;
+            if let Some(created) = self.created {
+                self.opened = OpenedFolder::open(self.folder.as_ref(), created)?;
+            }
+            // Errors name the folder, never the way it is reached.
+            if let (Some(opened), Some(path)) = (&self.opened, self.folder.path()) {
+                self.name
+                    .also_at(descriptor_path(&opened.handle), path.display().to_string());
+            }
         }
         Ok(())
     }
@@ -155,10 +210,12 @@ impl ExtractionStaging {
     /// [`TransferError::Exists`] (as [`ArchiveError::Backend`]) when
     /// `target` exists, or the backend's error; the staging folder is then
     /// still there for [`Self::discard`].
-    pub(super) fn publish(&self, target: &dyn Node, cancel: &Cancellation) -> Result<(), ArchiveError> {
+    pub(super) fn publish(&mut self, target: &dyn Node, cancel: &Cancellation) -> Result<(), ArchiveError> {
         cancel.check()?;
         let mode = NEW_FOLDER_MODE & !crate::permissions::process_umask();
         open_local_staging(self.folder.as_ref(), self.created, mode)?;
+        // A server may refuse to rename a folder that is open.
+        self.opened = None;
         self.folder.publish(target, Some(cancel))?;
         Ok(())
     }
@@ -167,7 +224,8 @@ impl ExtractionStaging {
     /// extraction, and returns the error to report: `cause`, or
     /// [`ArchiveError::StagingLeftBehind`] with the folder's location when
     /// it could not be removed. Removal never follows links inside it.
-    pub(super) fn discard(self, cause: ArchiveError) -> ArchiveError {
+    pub(super) fn discard(mut self, cause: ArchiveError) -> ArchiveError {
+        self.opened = None;
         let cause = cause.naming(&self.name);
         match self.folder.delete_staging(self.created) {
             Ok(()) => cause,
@@ -241,6 +299,7 @@ mod tests {
             folder: Box::new(folder),
             name: StagedName::new(stage, &[], "Unpacked"),
             created: None,
+            opened: None,
         }
     }
 
@@ -355,8 +414,9 @@ mod tests {
             std::fs::write(private.join(name), "mine").unwrap();
         }
         let node = GioNode::new(&crate::location::file_uri(&destination));
-        let staging =
+        let mut staging =
             ExtractionStaging::create(&node, Output::NewFolder("Unpacked"), &Cancellation::new()).unwrap();
+        staging.make_private().unwrap();
         let output = Swapping {
             staging: staging.folder.path().unwrap(),
             private: private.clone(),

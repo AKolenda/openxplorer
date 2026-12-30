@@ -564,3 +564,81 @@ fn a_member_shorter_than_it_declares_stops_the_extraction() {
         "This archive member has a truncated size. Extraction stopped."
     );
 }
+
+/// Puts a link to `other` under the staging folder's name once, after a name
+/// was tried out.
+struct SwappingStaging {
+    destination: std::path::PathBuf,
+    other: std::path::PathBuf,
+    is_done: std::sync::atomic::AtomicBool,
+}
+
+impl SwappingStaging {
+    fn swap(&self) {
+        if self.is_done.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let mut items = std::fs::read_dir(&self.destination).expect("lists");
+        let staging = items
+            .next()
+            .expect("the staging folder")
+            .expect("an entry")
+            .path();
+        std::fs::rename(&staging, staging.with_extension("aside")).expect("moved aside");
+        std::os::unix::fs::symlink(&self.other, &staging).expect("a link");
+    }
+}
+
+impl ExtractionOutput for SwappingStaging {
+    fn create(&self, file: &dyn Node, cancel: &Cancellation) -> Result<Box<dyn OutputFile>, TransferError> {
+        GioExtractionOutput.create(file, cancel)
+    }
+
+    fn create_probe(&self, folder: &std::fs::File, name: &str) -> Result<(), rustix::io::Errno> {
+        GioExtractionOutput.create_probe(folder, name)?;
+        self.swap();
+        Ok(())
+    }
+}
+
+/// Everything of an archive is created in the folder made for it, whatever
+/// has its name by then, and the error names the new folder.
+///
+/// parity: ARC-013, ARC-015
+#[test]
+fn members_are_written_only_into_the_folder_that_was_created() {
+    // Few files are written one after another, many beside each other.
+    for files in [1, 40] {
+        let fixture = ExtractionFixture::new();
+        let mut members = vec![
+            TestMember::file("Read me.txt", b"a"),
+            TestMember::file("READ ME.txt", b"b"),
+            TestMember::folder("Empty/"),
+        ];
+        let names: Vec<String> = (0..files).map(|index| format!("Docs/{index}.txt")).collect();
+        members.extend(names.iter().map(|name| TestMember::file(name, b"text")));
+        fixture.write_zip(&members);
+        let other = fixture.root.join("other");
+        std::fs::create_dir(&other).expect("another folder");
+        let output = Arc::new(SwappingStaging {
+            destination: fixture.destination.clone(),
+            other: other.clone(),
+            is_done: std::sync::atomic::AtomicBool::new(false),
+        });
+        let mut extractor = fixture.extractor_with(archive_support::gio_factory(), output.clone());
+
+        let error = fixture
+            .extract_with(&mut extractor, "Unpacked")
+            .expect_err("the folder is not the one that was made");
+
+        assert!(
+            output.is_done.load(std::sync::atomic::Ordering::SeqCst),
+            "{error}"
+        );
+        let written = std::fs::read_dir(&other).expect("lists").count();
+        assert_eq!(written, 0, "{files} files");
+        let message = error.to_string();
+        assert!(!message.contains("/proc/"), "{message}");
+        assert!(!fixture.destination.join("Unpacked").exists());
+    }
+}
