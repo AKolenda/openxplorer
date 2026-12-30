@@ -132,7 +132,10 @@ popover.ox-menu.legacy list > separator {
   margin: 4px 0 2px 0;
   background-color: @ox_legacy_menu_separator;
 }
-popover.ox-menu.legacy list > row .legacy-glyph { margin-right: 10px; }
+/* The icon column 16px wide on every row, an empty one too, whose size
+   request GTK would otherwise share with its margin, so every text starts
+   36px in, beside an icon or not. */
+popover.ox-menu.legacy list > row .legacy-glyph { min-width: 16px; margin-right: 10px; }
 /* The text 1px lower than GTK centres it, where Segoe UI sits in
    Windows' row: its capitals 8px below the row's top. */
 popover.ox-menu.legacy list > row label { margin-top: 2px; }
@@ -182,9 +185,7 @@ popover.ox-menu.legacy.win10 list > separator {
   margin: 3px 3px 3px 7px;
   background-color: @ox_win10_menu_separator;
 }
-/* The icon column 16px wide on every row, an empty one too, whose size
-   request GTK would otherwise share with its margin. */
-popover.ox-menu.legacy.win10 list > row .legacy-glyph { min-width: 16px; margin-right: 9px; }
+popover.ox-menu.legacy.win10 list > row .legacy-glyph { margin-right: 9px; }
 /* Segoe UI's capitals 6px below the row's top, as in Windows 10's row. */
 popover.ox-menu.legacy.win10 list > row label { margin-top: 0; margin-bottom: 1px; }
 popover.ox-menu.legacy.win10 list > row .shortcut { color: @ox_win10_menu_text; padding-left: 24px; }
