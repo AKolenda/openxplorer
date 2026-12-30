@@ -42,6 +42,7 @@
 //! | Module | Responsibility | Ports |
 //! |---|---|---|
 //! | `browse` | Listing an archive folder | `archives.py` |
+//! | `kept_index` | What the compressed TAR browsed last holds | new |
 //! | `preview` | Opening one member as a private copy | `archives.py` |
 //! | `copies` | Copies of members taken out of a ZIP browsed as a folder | new (Explorer) |
 //! | `extract` | Checking and extracting a whole archive | `zip_extraction.py`, `winspace.py` |
@@ -67,6 +68,7 @@ mod error;
 mod extract;
 mod gio_reader;
 mod iso;
+mod kept_index;
 mod member_names;
 mod password;
 mod pool;
@@ -98,6 +100,7 @@ pub use extract::{
     ExtractionOutput, ExtractionRequest, ExtractionSummary, GioExtractionOutput, OutputFile, ZipExtractor,
 };
 pub use gio_reader::GioArchiveReader;
+pub use kept_index::KeptIndex;
 pub use member_names::{
     is_safe_member as is_safe_member_name, is_supported_archive, reads_members_directly,
     suggested_folder_name,

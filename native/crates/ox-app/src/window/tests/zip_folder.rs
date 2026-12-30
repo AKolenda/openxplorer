@@ -9,6 +9,7 @@
 use std::fs;
 
 use gtk::prelude::*;
+use gtk::subclass::prelude::ObjectSubclassIsExt;
 use gtk::{gdk, gio};
 use ox_core::archive::{CompressionRequest, ZipCompressor};
 use ox_core::location::ArchiveLocation;
@@ -1117,4 +1118,51 @@ fn a_picture_inside_a_zip_has_a_thumbnail_and_previews() {
     wait_until("the picture in the quick preview", || {
         test.window.quick_preview_shows() == Some(crate::window::quick_preview::Shows::Picture)
     });
+}
+
+/// A window keeps what a large compressed TAR holds for the next folder
+/// in it, shows the new contents once another file has replaced it, and
+/// keeps nothing after it closes.
+///
+/// parity: ARC-003, ARC-026
+#[gtk::test]
+fn a_replaced_archive_shows_its_new_contents() {
+    let fixture = Fixture::standard();
+    let path = fixture.path("Large.tar.gz");
+    let write = |name: &str| {
+        let script = "import io, os, sys, tarfile\n\
+                      with tarfile.open(sys.argv[1] + '.new', 'w:gz', compresslevel=1) as archive:\n\
+                      \x20   for path, data in (('Docs/' + sys.argv[2], b'first'), ('fog.bin', os.urandom(1 << 21))):\n\
+                      \x20       member = tarfile.TarInfo(path); member.size = len(data)\n\
+                      \x20       archive.addfile(member, io.BytesIO(data))\n\
+                      os.replace(sys.argv[1] + '.new', sys.argv[1])\n";
+        let status = std::process::Command::new("python3")
+            .args(["-c", script])
+            .arg(&path)
+            .arg(name)
+            .status()
+            .expect("Python 3 writes the archive");
+        assert!(status.success());
+    };
+    write("a.txt");
+    let test = opening_zips_as_folders(&fixture);
+    test.wait_for_listing("the folder");
+    let kept = || format!("{:?}", test.window.imp().kept_archive.borrow());
+    let show = |uri: &str| {
+        test.window.navigate(uri).expect("a folder in the archive");
+        test.wait_for_listing("its listing");
+        test.names()
+    };
+    let root = ArchiveLocation::root(&fixture.uri_of("Large.tar.gz"));
+    let docs = root.member("Docs/").uri();
+    assert_eq!(show(&root.uri()), ["Docs", "fog.bin"]);
+    assert_eq!(kept(), "KeptIndex { is_empty: false }");
+    assert_eq!(show(&docs), ["a.txt"]);
+
+    write("b.txt");
+    assert_eq!(show(&root.uri()), ["Docs", "fog.bin"]);
+    assert_eq!(show(&docs), ["b.txt"]);
+    assert_eq!(kept(), "KeptIndex { is_empty: false }");
+    test.window.close();
+    wait_until("nothing kept", || kept() == "KeptIndex { is_empty: true }");
 }

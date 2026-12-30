@@ -17,7 +17,7 @@
 use std::future::Future;
 
 use gtk::glib;
-use ox_core::archive::{ArchiveBrowser, ArchiveEntryKind, ArchiveError, ArchiveListing};
+use ox_core::archive::{ArchiveBrowser, ArchiveEntryKind, ArchiveError, ArchiveListing, KeptIndex};
 use ox_core::entry::{self, Entry, EntryError};
 use ox_core::location::ArchiveLocation;
 use ox_core::location::RECENT_LOCATIONS_URI;
@@ -194,17 +194,18 @@ impl Drop for CancelOnDrop {
 
 /// Lists the folder `location` inside a ZIP (ARC-026), as one batch of
 /// read-only rows, then calls `on_done`. The archive reader applies its
-/// usual rules: unsafe names and links are left out, and at most 5,000
+/// usual rules, and lists a large compressed TAR from `kept`: unsafe names and links are left out, and at most 5,000
 /// rows are listed; `on_done` gets the notice that says so, as the
 /// "Compressed folder" window shows it under its list, or an empty one.
 pub(crate) fn list_archive_folder(
+    kept: KeptIndex,
     location: &ArchiveLocation,
     on_batch: impl Fn(Vec<Entry>) + 'static,
     on_done: impl FnOnce(Result<String, EntryError>) + 'static,
 ) -> Listing {
     let location = location.clone();
     Listing::spawn(async move {
-        let browser = archive_browser();
+        let browser = archive_browser().with_kept_index(kept);
         let guard = CancelOnDrop(Cancellation::new());
         match archive_listing(&browser, &location, &guard.0).await {
             Ok(listing) => {
