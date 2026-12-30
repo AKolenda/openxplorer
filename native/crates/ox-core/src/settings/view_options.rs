@@ -39,6 +39,8 @@ pub struct ViewOptions {
     /// the box; off, files on shares, servers and devices keep their type
     /// icons, which is faster on a slow connection.
     pub remote_previews: bool,
+    /// Fit the whole thumbnail on the folder, above its front flap.
+    pub full_folder_thumbnails: bool,
     /// Pictures and documents over [`PREVIEW_SIZE_LIMIT`] get no preview;
     /// videos always do.
     pub skip_large_previews: bool,
@@ -64,6 +66,7 @@ impl Default for ViewOptions {
         Self {
             show_previews: true,
             remote_previews: true,
+            full_folder_thumbnails: false,
             skip_large_previews: true,
             preview_pictures: true,
             preview_videos: true,
@@ -95,6 +98,7 @@ impl ViewOptions {
         Some(Self {
             show_previews: flag("showPreviews", defaults.show_previews),
             remote_previews: flag("remotePreviews", defaults.remote_previews),
+            full_folder_thumbnails: flag("fullFolderThumbnails", defaults.full_folder_thumbnails),
             skip_large_previews: flag("skipLargePreviews", defaults.skip_large_previews),
             preview_pictures: flag("previewPictures", defaults.preview_pictures),
             preview_videos: flag("previewVideos", defaults.preview_videos),
@@ -137,6 +141,7 @@ mod tests {
         let options = ViewOptions {
             show_previews: false,
             remote_previews: false,
+            full_folder_thumbnails: true,
             skip_large_previews: false,
             preview_pictures: true,
             preview_videos: false,

@@ -120,9 +120,7 @@ impl FileCell {
             if let Some(picture) = own.folder_picture.filter(|_| texture.is_none() && is_folder) {
                 if on_the_folder {
                     if let (Some(cell), Some(picture)) = (cell.upgrade(), icon_texture(picture).await) {
-                        // A folder's own picture takes its contents' place.
-                        cell.hide_folder_contents();
-                        cell.folder_picture().show_texture(Some(&picture));
+                        cell.show_chosen_folder_picture(picture, previews);
                         cell.imp().picture_lookup.take();
                     }
                     return;
@@ -139,7 +137,7 @@ impl FileCell {
                 if let Some(cell) = cell.upgrade() {
                     if let Some(art) = art {
                         thumbnails::trace::event("folder-shown", &uri);
-                        cell.show_folder_contents(&art);
+                        cell.show_folder_contents(&art, previews);
                     } else {
                         // Art drawn at once from memory that is no
                         // longer there.
@@ -283,7 +281,7 @@ impl FileCell {
             // place leaves its folder's time as it was.
             Some(KnownArt::Drawn(art)) => {
                 thumbnails::trace::event("folder-shown-at-bind", &entry.uri);
-                self.show_folder_contents(&art);
+                self.show_folder_contents(&art, previews);
                 if contents_need_checking(&request) {
                     Some(FolderContentsStart::Wanted(request))
                 } else {
@@ -300,17 +298,32 @@ impl FileCell {
         }
     }
 
+    /// The picture chosen in Properties takes the place of the automatic preview.
+    fn show_chosen_folder_picture(&self, picture: gdk::Texture, previews: PreviewPolicy) {
+        if previews.full_folder_thumbnails {
+            let art = FolderArt {
+                picture: Some(picture),
+                page: None,
+            };
+            self.show_folder_contents(&art, previews);
+        } else {
+            self.hide_folder_contents();
+            self.folder_picture().show_texture(Some(&picture));
+        }
+    }
+
     /// Shows `art` of the folder's contents in place of its plain icon.
-    fn show_folder_contents(&self, art: &FolderArt) {
+    fn show_folder_contents(&self, art: &FolderArt, previews: PreviewPolicy) {
         let imp = self.imp();
-        self.folder_contents().show_art(Some(art));
+        self.folder_contents()
+            .show_art(art, previews.full_folder_thumbnails);
         imp.image.set_opacity(0.0);
     }
 
     /// Shows the folder's plain icon again.
     fn hide_folder_contents(&self) {
         if self.shows_contents() {
-            self.folder_contents().show_art(None);
+            self.folder_contents().clear();
             self.imp().image.set_opacity(1.0);
         }
     }
@@ -365,7 +378,7 @@ impl FileCell {
         let imp = self.imp();
         imp.type_badge.hide();
         if let Some(contents) = imp.folder_contents.get() {
-            contents.show_art(None);
+            contents.clear();
         }
         let picture = self.custom_icon();
         picture.set_paintable(Some(texture));
@@ -407,7 +420,7 @@ impl FileCell {
             picture.show_texture(None);
         }
         if let Some(contents) = imp.folder_contents.get() {
-            contents.show_art(None);
+            contents.clear();
         }
         imp.image.set_opacity(1.0);
     }
