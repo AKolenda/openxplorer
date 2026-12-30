@@ -10,6 +10,8 @@
 //! comes back for an older generation is dropped, so a slow search never
 //! replaces a newer one.
 
+use std::time::{Duration, Instant};
+
 use gtk::gio;
 use gtk::prelude::*;
 use ox_core::search::{
@@ -44,6 +46,8 @@ pub(crate) struct SearchRun {
     /// Whether a walk of the folder enters its subfolders; not for
     /// Search options > Current folder (SRCH-046).
     pub subfolders: bool,
+    /// When the run began.
+    pub started: Instant,
     /// Whether the run only brings the shown rows up to date after the
     /// cache or the listing changed, so it keeps them, their selection and
     /// the strip as they are rather than starting over.
@@ -55,8 +59,9 @@ pub(crate) struct SearchRun {
 /// What a change in the cache or the listing asks of the shown search.
 #[derive(Debug)]
 pub(crate) enum Rerun {
-    /// Nothing: the search does not read the cache, as a walk of the
-    /// folder does not.
+    /// Nothing now: the search does not read the cache, as a walk of the
+    /// folder does not, or it is still being asked and is brought up to
+    /// date later ([`FolderSearch::rested`]).
     Keep,
     /// Ask the cache again quietly and update the shown rows in place.
     Refresh(SearchRun),
@@ -85,6 +90,11 @@ pub(crate) struct FolderSearch {
     generation: u64,
     /// The run asking the cache now.
     running: Option<gio::Cancellable>,
+    /// Whether the last run ended so shortly ago that the next one waits.
+    rests: bool,
+    /// Whether the cache or the listing changed since the last run began,
+    /// which the next one shows.
+    is_outdated: bool,
     /// What the window reports; `None` while nothing is searched.
     report: Option<SearchReport>,
     /// The rows of the last cached search, shown in place of the listing.
@@ -311,6 +321,10 @@ impl FolderSearch {
     /// cache again without saying "Searching…" or replacing its rows.
     /// Starting over every few seconds while a folder is indexed reset the
     /// rows under the pointer and dropped the selection.
+    ///
+    /// A run that is still asking the cache goes on: a folder being indexed
+    /// changes the cache about once a second, and a search that takes longer
+    /// would never show anything. [`Self::rested`] says when to follow.
     pub(crate) fn rerun(&mut self, folder: &str, roots: &[IndexRoot]) -> Rerun {
         let Some(shown) = self.report.as_ref() else {
             return Rerun::Restart;
@@ -320,6 +334,10 @@ impl FolderSearch {
             return Rerun::Restart;
         }
         if !next.source.uses_cache() {
+            return Rerun::Keep;
+        }
+        if self.running.is_some() || self.rests {
+            self.is_outdated = true;
             return Rerun::Keep;
         }
         self.cancel();
@@ -346,6 +364,7 @@ impl FolderSearch {
             coverage,
             search_in: self.search_in_folder(folder),
             subfolders: !self.current_folder_only,
+            started: Instant::now(),
             refreshes,
             cancellable,
         }
@@ -354,6 +373,27 @@ impl FolderSearch {
     /// Whether `run` is still the latest run, whose results may be shown.
     pub(crate) fn is_current(&self, run: &SearchRun) -> bool {
         run.generation == self.generation && self.running.is_some()
+    }
+
+    /// `run` of a cached search ended: the next one waits for as long as it
+    /// took, so following a cache that keeps changing takes half the time at
+    /// most. Returns that pause, after which the caller asks
+    /// [`Self::rested`].
+    pub(crate) fn rest(&mut self, run: &SearchRun) -> Duration {
+        self.running = None;
+        self.rests = true;
+        run.started.elapsed()
+    }
+
+    /// The pause after `run` is over. Returns whether the cache or the
+    /// listing changed since the run began, so the search has to run again;
+    /// never once another run has started.
+    pub(crate) fn rested(&mut self, run: &SearchRun) -> bool {
+        if run.generation != self.generation {
+            return false;
+        }
+        self.rests = false;
+        self.is_outdated
     }
 
     /// Shows the rows `run` has found so far, which it keeps adding to,
@@ -435,6 +475,8 @@ impl FolderSearch {
         if let Some(running) = self.running.take() {
             running.cancel();
         }
+        self.rests = false;
+        self.is_outdated = false;
         self.generation = self.generation.wrapping_add(1);
     }
 }
@@ -605,13 +647,53 @@ mod tests {
         assert!(search.is_current(&refresh));
         assert_eq!(search.report(), shown.as_ref(), "the strip and status stay");
         assert_eq!(search.results(), Some(&rows), "the shown rows stay");
+    }
 
-        let Rerun::Refresh(newer) = search.rerun(FOLDER, &roots) else {
-            panic!("a second change asks again");
+    /// Changes that come while the cache is being asked let the search
+    /// answer first, and one refresh follows them all once it has rested.
+    ///
+    /// parity: SRCH-018
+    #[test]
+    fn a_running_cached_search_answers_before_it_follows_a_change() {
+        let roots = [enabled_root(FOLDER)];
+        let mut search = searching("report");
+        let first = search.begin(FOLDER, &roots).expect("a cached search");
+
+        assert!(matches!(search.rerun(FOLDER, &roots), Rerun::Keep));
+        assert!(!first.cancellable.is_cancelled());
+        assert!(search.is_current(&first), "its answer is shown");
+        search.rest(&first);
+        search.finish(&first, empty_results(), false);
+        assert!(matches!(search.rerun(FOLDER, &roots), Rerun::Keep), "it rests");
+
+        assert!(search.rested(&first), "the cache changed since it began");
+        let Rerun::Refresh(refresh) = search.rerun(FOLDER, &roots) else {
+            panic!("the cache is asked again");
         };
-        assert!(refresh.cancellable.is_cancelled());
-        assert!(!search.is_current(&refresh), "only the newest answer is shown");
-        assert!(search.is_current(&newer));
+        search.rest(&refresh);
+        search.finish(&refresh, empty_results(), false);
+        assert!(!search.rested(&refresh), "nothing changed since");
+    }
+
+    /// Another query never waits for the running search, nor for its rest,
+    /// and a change the old one had to follow is forgotten with it.
+    ///
+    /// parity: SRCH-002, SRCH-017
+    #[test]
+    fn a_new_query_stops_a_search_that_had_a_change_to_follow() {
+        let roots = [enabled_root(FOLDER)];
+        let mut search = searching("report");
+        let old = search.begin(FOLDER, &roots).expect("a cached search");
+        assert!(matches!(search.rerun(FOLDER, &roots), Rerun::Keep));
+
+        search.edit("reports", FOLDER, &roots);
+
+        assert!(old.cancellable.is_cancelled());
+        let new = search.begin(FOLDER, &roots).expect("a cached search");
+        assert!(!search.rested(&old));
+        search.rest(&new);
+        search.finish(&new, empty_results(), false);
+        assert!(!search.rested(&new));
     }
 
     /// A folder that became indexed is searched in the cache from the
