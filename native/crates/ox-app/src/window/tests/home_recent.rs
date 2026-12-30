@@ -10,11 +10,15 @@
 //! real (XTEST, `crate::test_support::pointer`). Every name below is
 //! fictional.
 
+use std::cell::Cell;
 use std::fs;
+use std::rc::Rc;
 
+use gtk::glib;
 use gtk::prelude::*;
+use ox_core::recently_used::RecentlyUsed;
 
-use crate::app_context::add_to_desktop_history;
+use crate::app_context::{add_to_desktop_history, recent_list};
 use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::home_page;
@@ -117,6 +121,43 @@ fn click_row(pointer: &mut Pointer, test: &TestWindow, name: &str) {
     wait_until("the row to be selected", || row.is_selected() && row.has_focus());
 }
 
+/// Home drawn right after a file joined the desktop's list shows the file,
+/// although `GVfs` reads the list a moment later and Home may be given the
+/// one of before first.
+///
+/// parity: HOME-015
+#[gtk::test]
+fn home_opened_right_after_a_file_was_used_shows_it() {
+    // `GVfs` has the list, without the file, by now.
+    let (fixture, test) = recent_home(&["plan.txt"]);
+    for number in 0..5 {
+        let window = test.open_beside(&fixture.uri());
+        let name = format!("Documents/budget {number}.txt");
+        fs::write(fixture.path(&name), b"Synthetic notes\n").expect("fixture file");
+        add_to_desktop_history(&fixture.uri_of(&name), "text/plain");
+        let is_told = Rc::new(Cell::new(false));
+        let monitor = gtk::gio::File::for_path(RecentlyUsed::user_path())
+            .monitor_file(gtk::gio::FileMonitorFlags::NONE, gtk::gio::Cancellable::NONE)
+            .expect("the list is watched");
+        monitor.connect_changed(glib::clone!(
+            #[strong]
+            is_told,
+            move |_, _, _, _| is_told.set(true)
+        ));
+        recent_list::flush();
+        // The news of the save arrives before there is a Home to hear it.
+        while !is_told.get() {
+            glib::MainContext::default().iteration(true);
+        }
+
+        window.activate("home", None);
+
+        wait_until("the file in Recent", || {
+            recent_names(&window).contains(&format!("budget {number}"))
+        });
+    }
+}
+
 /// Remove from list takes the file off the desktop's recently used list
 /// and off Home's Recent; the file itself stays.
 ///
@@ -137,7 +178,7 @@ fn remove_from_recent_drops_the_row_and_keeps_the_file() {
     });
     assert!(recent_names(&test).contains(&"budget".to_owned()));
     assert!(fixture.path("Documents/plan.txt").is_file(), "the file stays");
-    assert!(!crate::app_context::recent_list::contains(&plan));
+    assert!(!recent_list::contains(&plan));
 }
 
 /// Delete, Shift+Delete, F2 and Ctrl+X do nothing on a Recent row, as

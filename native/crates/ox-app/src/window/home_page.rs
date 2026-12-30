@@ -2097,10 +2097,6 @@ async fn recent_files() -> Vec<(Entry, String, Option<u64>)> {
 /// The class the page carries once it follows the desktop's recently
 /// used list.
 const WATCHED_CLASS: &str = "home-recent-watched";
-/// How long Recent waits after the desktop's list changes before it asks
-/// `GVfs` again, which reads the same file and may not have yet.
-const RECENT_SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
-
 /// Lists Recent again whenever the desktop's recently used list changes,
 /// as a file opened elsewhere joins it, while `page` shows Home.
 fn watch_recent_files(page: &gtk::Box) {
@@ -2108,58 +2104,30 @@ fn watch_recent_files(page: &gtk::Box) {
         return;
     }
     page.add_css_class(WATCHED_CLASS);
-    let weak = page.downgrade();
-    let Some(monitor) = recent_list::monitor() else {
-        return;
-    };
-    let handler = std::rc::Rc::new(std::cell::Cell::new(None::<glib::SignalHandlerId>));
-    let id = monitor.connect_changed(glib::clone!(
-        #[strong]
-        handler,
-        move |monitor, _, _, event| {
-            let Some(page) = weak.upgrade() else {
-                if let Some(id) = handler.take() {
-                    monitor.disconnect(id);
-                }
-                return;
-            };
-            // One save is one of these, as GTK's own manager takes them.
-            let is_change = matches!(
-                event,
-                gio::FileMonitorEvent::Created
-                    | gio::FileMonitorEvent::Changed
-                    | gio::FileMonitorEvent::Deleted
-            );
-            if !is_change {
-                return;
-            }
-            let page = page.downgrade();
-            glib::timeout_add_local_once(RECENT_SETTLE, move || {
-                let Some(page) = page.upgrade() else {
-                    return;
-                };
-                // A pane that went on to a folder keeps its hidden Home
-                // until it shows a page again, which draws Home anew.
-                if !page.has_css_class(HOME_CLASS) || !page.is_mapped() {
-                    return;
-                }
-                let Some(list) = descendants_with_class(&page, Tab::Recent.list_class())
-                    .into_iter()
-                    .next()
-                    .and_downcast::<gtk::Box>()
-                else {
-                    return;
-                };
-                let favorites = page
-                    .root()
-                    .and_downcast::<BrowserWindow>()
-                    .map(|window| window.context().settings_data().preferences.favorites)
-                    .unwrap_or_default();
-                list_recent(&page, &list, favorites);
-            });
+    let page = page.downgrade();
+    recent_list::on_change(move || {
+        let Some(page) = page.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        // A pane that went on to a folder keeps its hidden Home
+        // until it shows a page again, which draws Home anew.
+        if !page.has_css_class(HOME_CLASS) || !page.is_mapped() {
+            return glib::ControlFlow::Continue;
         }
-    ));
-    handler.set(Some(id));
+        let list = descendants_with_class(&page, Tab::Recent.list_class())
+            .into_iter()
+            .next()
+            .and_downcast::<gtk::Box>();
+        if let Some(list) = list {
+            let favorites = page
+                .root()
+                .and_downcast::<BrowserWindow>()
+                .map(|window| window.context().settings_data().preferences.favorites)
+                .unwrap_or_default();
+            list_recent(&page, &list, favorites);
+        }
+        glib::ControlFlow::Continue
+    });
 }
 
 /// Whether the window `page` is in shows Compact view.
