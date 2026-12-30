@@ -295,7 +295,7 @@ impl ArchiveEditor {
         if let Err(error) = written.and_then(|()| Ok(cancel.check()?)) {
             return Err(staging.discard(error.unless_cancelled(cancel)));
         }
-        let previous_left_at = publish(&staging, &path, original)?;
+        let previous_left_at = publish(&staging, &path, original, cancel)?;
         sync_folder(&folder);
         let files_total = plan.file_count();
         let finished = JobProgress {
@@ -1182,14 +1182,16 @@ impl Staging {
 /// folder of `path`, and has the others wait until the returned folder is
 /// dropped. `None` where a folder cannot be locked, or not in time: the
 /// archive is then replaced as before, as a lock is only between copies of
-/// the app.
-fn take_turn(path: &Path) -> Option<File> {
+/// the app. A Cancel ends the wait at once.
+fn take_turn(path: &Path, cancel: &Cancellation) -> Option<File> {
     let folder = File::open(path.parent()?).ok()?;
     let end = Instant::now() + TURN_LIMIT;
     loop {
         match flock(&folder, FlockOperation::NonBlockingLockExclusive) {
             Ok(()) => return Some(folder),
-            Err(rustix::io::Errno::WOULDBLOCK | rustix::io::Errno::INTR) if Instant::now() < end => {
+            Err(rustix::io::Errno::WOULDBLOCK | rustix::io::Errno::INTR)
+                if Instant::now() < end && !cancel.is_cancelled() =>
+            {
                 std::thread::sleep(TURN_POLL);
             }
             Err(_) => return None,
@@ -1199,9 +1201,18 @@ fn take_turn(path: &Path) -> Option<File> {
 
 /// Replaces the archive at `path` with the finished staging file, only
 /// while it is still the file `original` describes. Returns where the
-/// previous archive remains when it could not be removed.
-fn publish(staging: &Staging, path: &Path, original: Fingerprint) -> Result<Option<String>, ArchiveError> {
-    let _turn = take_turn(path);
+/// previous archive remains when it could not be removed. A Cancel until
+/// then, also while another copy of the app has its turn, keeps the archive.
+fn publish(
+    staging: &Staging,
+    path: &Path,
+    original: Fingerprint,
+    cancel: &Cancellation,
+) -> Result<Option<String>, ArchiveError> {
+    let _turn = take_turn(path, cancel);
+    if let Err(error) = cancel.check() {
+        return Err(staging.discard(error.into()));
+    }
     match renameat_with(CWD, &staging.path, CWD, path, RenameFlags::EXCHANGE) {
         Ok(()) => {
             // The staging name now holds what was under the archive's name.

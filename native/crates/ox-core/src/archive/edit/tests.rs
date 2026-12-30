@@ -734,3 +734,40 @@ fn two_copies_of_the_app_take_turns_to_replace_an_archive() {
     edit(&path, &new_folder("Two")).unwrap();
     assert!(contents(&path).contains_key("Two/"));
 }
+
+/// A Cancel while another running copy of the app has its turn ends the wait
+/// and keeps the archive as it was; nothing is left beside it.
+///
+/// parity: ARC-030
+#[test]
+fn a_cancel_while_waiting_for_the_turn_keeps_the_archive() {
+    let root = tempfile::tempdir().unwrap();
+    let path = archive(root.path(), "box.zip");
+    let before = fs::read(&path).unwrap();
+    let delete = ArchiveEdit::DeleteMembers {
+        members: vec!["notes.txt".to_owned()],
+    };
+    let other_copy = File::open(root.path()).unwrap();
+    flock(&other_copy, FlockOperation::LockExclusive).unwrap();
+    let cancel = Cancellation::new();
+    let has_staging = || {
+        let names = fs::read_dir(root.path()).unwrap().flatten();
+        names
+            .into_iter()
+            .any(|entry| entry.file_name().to_string_lossy().starts_with(STAGING_PREFIX))
+    };
+    std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| {
+            ArchiveEditor::new()
+                .edit(&file_uri(&path), &delete, &cancel)
+                .map(|_| ())
+        });
+        std::thread::sleep(TURN_LIMIT / 4);
+        assert!(!waiting.is_finished() && has_staging(), "it waits for its turn");
+        cancel.cancel();
+        assert_eq!(waiting.join().unwrap(), Err(ArchiveError::Cancelled));
+    });
+
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert!(!has_staging(), "the new archive is gone");
+}
