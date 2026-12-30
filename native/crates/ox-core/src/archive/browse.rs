@@ -145,6 +145,18 @@ impl ArchiveBrowser {
         prefix: &str,
         cancel: &Cancellation,
     ) -> Result<ArchiveListing, ArchiveError> {
+        // A Cancel comes out of a read as an error of the read.
+        self.list_folder(uri, prefix, cancel)
+            .map_err(|error| error.unless_cancelled(cancel))
+    }
+
+    /// [`Self::list`], with a Cancel as the read it ended reports it.
+    fn list_folder(
+        &self,
+        uri: &str,
+        prefix: &str,
+        cancel: &Cancellation,
+    ) -> Result<ArchiveListing, ArchiveError> {
         let prefix = folder_prefix(prefix)?;
         let Some(kept) = self.kept.as_ref().filter(|_| is_on_local_drive(uri)) else {
             let archive = open_archive(&self.opener, uri, cancel)?;

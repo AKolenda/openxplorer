@@ -92,6 +92,19 @@ impl ArchiveBrowser {
         member: &str,
         cancel: &Cancellation,
     ) -> Result<PreviewCopy, ArchiveError> {
+        // A Cancel comes out of a read as an error of the read.
+        self.copy_for_preview(uri, member, cancel)
+            .map_err(|error| error.unless_cancelled(cancel))
+    }
+
+    /// [`Self::preview_member`], with a Cancel as the read it ended reports
+    /// it.
+    fn copy_for_preview(
+        &self,
+        uri: &str,
+        member: &str,
+        cancel: &Cancellation,
+    ) -> Result<PreviewCopy, ArchiveError> {
         if !is_safe_member(member) || member.ends_with('/') {
             return Err(ArchiveError::NotARegularMember);
         }
@@ -130,6 +143,18 @@ impl ArchiveBrowser {
     /// As [`Self::preview_member`], and
     /// [`ArchiveError::PreviewLimitReached`] for a member over `limit` bytes.
     pub fn read_member(
+        &self,
+        uri: &str,
+        member: &str,
+        limit: u64,
+        cancel: &Cancellation,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        self.read_into_memory(uri, member, limit, cancel)
+            .map_err(|error| error.unless_cancelled(cancel))
+    }
+
+    /// [`Self::read_member`], with a Cancel as the read it ended reports it.
+    fn read_into_memory(
         &self,
         uri: &str,
         member: &str,

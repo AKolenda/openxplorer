@@ -364,7 +364,10 @@ fn open_archive_keeping(
     limit: Option<usize>,
     cancel: &Cancellation,
 ) -> Result<OpenedArchive, ArchiveError> {
-    read_archive(opener, uri, opener.open(uri, cancel)?, limit, cancel)
+    opener
+        .open(uri, cancel)
+        .and_then(|stream| read_archive(opener, uri, stream, limit, cancel))
+        .map_err(|error| error.unless_cancelled(cancel))
 }
 
 /// Reads the members of the archive `stream`, which `opener` opened at

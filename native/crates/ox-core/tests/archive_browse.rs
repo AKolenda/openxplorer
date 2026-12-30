@@ -10,8 +10,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ox_core::archive::{
-    remove_preview_copy, ArchiveBrowser, ArchiveEntryKind, ArchiveError, ArchiveListing, PreviewCopy,
-    ZipFormatError, MAX_LISTED_ENTRIES, PREVIEW_LIFETIME, PREVIEW_NOTICE,
+    remove_preview_copy, ArchiveBrowser, ArchiveEntryKind, ArchiveError, ArchiveListing, KeptIndex,
+    PreviewCopy, ZipFormatError, MAX_LISTED_ENTRIES, PREVIEW_LIFETIME, PREVIEW_NOTICE,
 };
 use ox_core::transfer::Cancellation;
 
@@ -601,4 +601,117 @@ fn a_member_shorter_than_its_recorded_size_is_not_opened() {
         .preview_member("file:///whole.zip", "readme.txt", &cancel)
         .expect("the member opens");
     assert_eq!(fs::read(&copy.path).expect("the copy"), b"hello");
+}
+
+/// An archive in memory whose reading is cancelled at the read `at`, counted
+/// over every time it is opened. As with GIO, a read fails with an error of
+/// its own from then on.
+struct CancelledAt {
+    bytes: std::io::Cursor<Vec<u8>>,
+    reads: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    at: usize,
+    cancel: Cancellation,
+}
+
+impl std::io::Read for CancelledAt {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == self.at {
+            self.cancel.cancel();
+        }
+        if self.cancel.is_cancelled() {
+            return Err(std::io::Error::other("the operation was cancelled"));
+        }
+        self.bytes.read(buffer)
+    }
+}
+
+impl std::io::Seek for CancelledAt {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.bytes.seek(to)
+    }
+}
+
+/// Whatever read of an archive a Cancel ends, also of the second reading of
+/// a compressed TAR, it is a Cancel to whoever asked, in every way an archive
+/// is read: listed, searched, opened, shown as a picture and extracted.
+///
+/// parity: ARC-003, ARC-022
+#[test]
+fn a_cancel_at_any_read_is_a_cancel() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    use archive_support::{incompressible_bytes, ExtractionFixture};
+    use ox_core::archive::{
+        ArchiveOpener, ArchiveStream, CompressionRequest, ExtractionRequest, ZipCompressor,
+    };
+
+    let temporary = tempfile::tempdir().expect("a folder");
+    let source = temporary.path().join("photo.txt");
+    fs::write(&source, incompressible_bytes(150_000)).expect("a source file");
+    for ending in ["zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "7z"] {
+        let archive_name = format!("Box.{ending}");
+        let request = CompressionRequest {
+            uris: vec![file_uri(&source)],
+            destination_uri: file_uri(temporary.path()),
+            archive_name: archive_name.clone(),
+        };
+        ZipCompressor::new()
+            .compress(&request, &Cancellation::new())
+            .expect("compresses");
+        let bytes = fs::read(temporary.path().join(&archive_name)).expect("the archive");
+        let uri = file_uri(&temporary.path().join(&archive_name));
+        for way in ["list", "remembered", "search", "open", "picture", "extract"] {
+            let mut ended = 0;
+            for at in 0.. {
+                let fixture = ExtractionFixture::new();
+                let cancel = Cancellation::new();
+                let reads = Arc::new(AtomicUsize::new(0));
+                let opener: Arc<dyn ArchiveOpener> = Arc::new({
+                    let (bytes, reads, token) = (bytes.clone(), Arc::clone(&reads), cancel.clone());
+                    move |_: &str, _: &Cancellation| -> Result<Box<dyn ArchiveStream>, ArchiveError> {
+                        Ok(Box::new(CancelledAt {
+                            bytes: std::io::Cursor::new(bytes.clone()),
+                            reads: Arc::clone(&reads),
+                            at,
+                            cancel: token.clone(),
+                        }))
+                    }
+                });
+                let browser = ArchiveBrowser::new(Arc::clone(&opener), fixture.destination.join("previews"));
+                let result = match way {
+                    "list" => browser.list(&uri, "", &cancel).map(drop),
+                    // Its reading is digested to be remembered.
+                    "remembered" => browser
+                        .with_kept_index(KeptIndex::default())
+                        .list(&uri, "", &cancel)
+                        .map(drop),
+                    "search" => browser.matching_members(&uri, &|_| true, &cancel).map(drop),
+                    "open" => browser.preview_member(&uri, "photo.txt", &cancel).map(drop),
+                    "picture" => browser.read_member(&uri, "photo.txt", 1 << 20, &cancel).map(drop),
+                    _ => ox_core::archive::ZipExtractor::new(
+                        opener,
+                        archive_support::gio_factory(),
+                        Arc::new(ox_core::archive::GioExtractionOutput),
+                    )
+                    .extract(
+                        &ExtractionRequest {
+                            archive_uri: uri.clone(),
+                            destination_uri: fixture.destination_uri(),
+                            folder_name: "Unpacked".to_owned(),
+                        },
+                        &cancel,
+                    )
+                    .map(drop),
+                };
+                if reads.load(Ordering::SeqCst) <= at {
+                    result.unwrap_or_else(|error| panic!("{ending}, {way}, not cancelled: {error:?}"));
+                    break;
+                }
+                assert_eq!(result, Err(ArchiveError::Cancelled), "{ending}, {way}, read {at}");
+                ended += 1;
+            }
+            assert!(ended > 0, "{ending}, {way}");
+        }
+    }
 }
