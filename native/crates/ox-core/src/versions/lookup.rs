@@ -142,6 +142,26 @@ impl PreviousVersions {
         kind: ItemKind,
         cancel: &Cancellation,
     ) -> Result<VersionList, VersionsError> {
+        self.find_versions_as_found(provider, uri, kind, cancel, &mut |_| {})
+    }
+
+    /// [`find_versions`](Self::find_versions), telling `found` of each
+    /// version as soon as it is known. A share answers one question at a
+    /// time, so the whole list can take many seconds. The snapshots of a
+    /// collection are checked newest first; the list returned at the end
+    /// holds the same versions, in its own order.
+    ///
+    /// # Errors
+    ///
+    /// As [`find_versions`](Self::find_versions).
+    pub fn find_versions_as_found(
+        &self,
+        provider: &dyn SnapshotProvider,
+        uri: &str,
+        kind: ItemKind,
+        cancel: &Cancellation,
+        found: &mut dyn FnMut(&PreviousVersion),
+    ) -> Result<VersionList, VersionsError> {
         let uri = normalise_item(uri)?;
         let configured = self.sources();
         let covering: Vec<SnapshotSource> = configured
@@ -149,7 +169,7 @@ impl PreviousVersions {
             .filter(|source| source.covers(&uri))
             .cloned()
             .collect();
-        let mut search = VersionSearch::new(provider, &uri, cancel);
+        let mut search = VersionSearch::new(provider, &uri, cancel, found);
         // A share's server, asked as Windows asks it, names every shadow
         // copy, newest first; its snapshot folders are only read when it
         // names none. The share root is not remembered as a snapshot
@@ -178,9 +198,10 @@ impl PreviousVersions {
         Ok(search.finish(covering))
     }
 
-    /// [`find_versions`](Self::find_versions) with GIO, on a GIO worker
-    /// thread, so the window can await it without blocking. Cancelling
-    /// `cancel` also aborts the GIO call in progress.
+    /// [`find_versions_as_found`](Self::find_versions_as_found) with GIO, on
+    /// a GIO worker thread, where `found` runs too, so the window can await
+    /// it without blocking. Cancelling `cancel` also aborts the GIO call in
+    /// progress. `found` is dropped before the result is ready.
     ///
     /// # Errors
     ///
@@ -194,9 +215,11 @@ impl PreviousVersions {
         uri: String,
         kind: ItemKind,
         cancel: Cancellation,
+        mut found: impl FnMut(&PreviousVersion) + Send + 'static,
     ) -> Result<VersionList, VersionsError> {
-        let worker =
-            gio::spawn_blocking(move || self.find_versions(&GioSnapshotProvider, &uri, kind, &cancel));
+        let worker = gio::spawn_blocking(move || {
+            self.find_versions_as_found(&GioSnapshotProvider, &uri, kind, &cancel, &mut found)
+        });
         match worker.await {
             Ok(outcome) => outcome,
             // A panicking lookup is a bug; it surfaces where it is awaited.
@@ -280,12 +303,22 @@ enum SnapshotProblem {
     Read(#[from] EntryError),
 }
 
+/// What one snapshot of a collection adds to the list.
+enum Outcome {
+    /// The item as it was in the snapshot.
+    Version(Box<PreviousVersion>),
+    /// Why the snapshot could not be checked.
+    Warning(String),
+}
+
 /// The state of one lookup.
 struct VersionSearch<'a> {
     provider: &'a dyn SnapshotProvider,
     /// The canonical URI of the item whose versions are wanted.
     uri: &'a str,
     cancel: &'a Cancellation,
+    /// Told of each version as soon as it is known.
+    found: &'a mut dyn FnMut(&PreviousVersion),
     versions: Vec<PreviousVersion>,
     collections: Vec<String>,
     warnings: Vec<String>,
@@ -293,11 +326,17 @@ struct VersionSearch<'a> {
 }
 
 impl<'a> VersionSearch<'a> {
-    fn new(provider: &'a dyn SnapshotProvider, uri: &'a str, cancel: &'a Cancellation) -> Self {
+    fn new(
+        provider: &'a dyn SnapshotProvider,
+        uri: &'a str,
+        cancel: &'a Cancellation,
+        found: &'a mut dyn FnMut(&PreviousVersion),
+    ) -> Self {
         Self {
             provider,
             uri,
             cancel,
+            found,
             versions: Vec::new(),
             collections: Vec::new(),
             warnings: Vec::new(),
@@ -336,22 +375,51 @@ impl<'a> VersionSearch<'a> {
 
     /// Looks for the item in each snapshot folder of the collection of
     /// `source`. Links and files in the collection are not snapshots.
+    ///
+    /// The newest-named snapshots are checked first when all of them will
+    /// be. When [`MAX_VERSIONS`] can cut the collection short, they are
+    /// checked as the server lists them, as that decides which versions the
+    /// list holds.
     fn check_snapshots(&mut self, source: &SnapshotSource, snapshots: &[Entry]) -> Result<(), VersionsError> {
-        for snapshot in snapshots {
+        // Safety rule PROP-032: only real folders in a collection are
+        // snapshots; a link is never followed out of the collection.
+        let mut folders: Vec<(usize, &Entry)> = snapshots
+            .iter()
+            .filter(|snapshot| snapshot.is_dir && !snapshot.is_symlink)
+            .enumerate()
+            .collect();
+        if folders.len() <= MAX_VERSIONS.saturating_sub(self.versions.len()) {
+            folders.sort_by(|(_, first), (_, second)| second.name.cmp(&first.name));
+        }
+        // What each snapshot gave, put back in the server's order below, in
+        // which the warnings are told and equal names are kept.
+        let mut outcomes: Vec<(usize, Outcome)> = Vec::new();
+        let mut count = self.versions.len();
+        for (index, snapshot) in folders {
             check_cancelled(self.cancel)?;
-            // Safety rule PROP-032: only real folders in a collection are
-            // snapshots; a link is never followed out of the collection.
-            if !snapshot.is_dir || snapshot.is_symlink {
-                continue;
-            }
             match self.version_in(source, snapshot) {
-                Ok(Some(version)) => self.versions.push(version),
+                Ok(Some(version)) => {
+                    (self.found)(&version);
+                    count += 1;
+                    outcomes.push((index, Outcome::Version(Box::new(version))));
+                }
                 Ok(None) => {}
-                Err(problem) => self.report_problem(&snapshot.name, &problem)?,
+                Err(problem) => {
+                    if let Some(warning) = self.warning_of(&snapshot.name, &problem)? {
+                        outcomes.push((index, Outcome::Warning(warning)));
+                    }
+                }
             }
-            if self.is_full() {
+            if count >= MAX_VERSIONS {
                 self.is_truncated = true;
                 break;
+            }
+        }
+        outcomes.sort_by_key(|(index, _)| *index);
+        for (_, outcome) in outcomes {
+            match outcome {
+                Outcome::Version(version) => self.versions.push(*version),
+                Outcome::Warning(warning) => self.warnings.push(warning),
             }
         }
         Ok(())
@@ -367,10 +435,11 @@ impl<'a> VersionSearch<'a> {
         let relative = relative_uri(self.uri, source.live()).ok_or(SnapshotProblem::OutsideLiveFolder)?;
         let item_uri = child_uri(source.collection(), &snapshot.name)?;
         let layout = (source.layout() == SnapshotLayout::Snapper).then_some(SNAPPER_FILES_FOLDER);
-        let components = layout
+        let components: Vec<&str> = layout
             .into_iter()
-            .chain(relative.split('/').filter(|part| !part.is_empty()));
-        let Some(entry) = self.walk(item_uri, snapshot.clone(), components)? else {
+            .chain(relative.split('/').filter(|part| !part.is_empty()))
+            .collect();
+        let Some(entry) = self.walk(item_uri, snapshot.clone(), &components)? else {
             return Ok(None);
         };
         Ok(Some(PreviousVersion {
@@ -384,12 +453,28 @@ impl<'a> VersionSearch<'a> {
 
     /// Follows `components` down from `start`, the folder at `start_uri`,
     /// to the item; `None` when the item is a link or lies below one.
-    fn walk<'c>(
+    ///
+    /// The item itself is asked for first: many snapshots do not have it,
+    /// and then the folders above it need not be asked about, which on a
+    /// share costs a round trip or more each.
+    fn walk(
         &self,
         start_uri: String,
         start: Entry,
-        components: impl Iterator<Item = &'c str>,
+        components: &[&str],
     ) -> Result<Option<Entry>, SnapshotProblem> {
+        let mut item = None;
+        if components.len() > 1 && start.is_dir && !start.is_symlink {
+            let queried = self
+                .provider
+                .inspect(&format!("{start_uri}/{}", components.join("/")), self.cancel);
+            match queried {
+                Err(EntryError::NotFound(message)) => return Err(EntryError::NotFound(message).into()),
+                // Any other answer counts only once every folder above the
+                // item was checked, which also names what went wrong there.
+                other => item = other.ok(),
+            }
+        }
         let mut item_uri = start_uri;
         let mut entry = start;
         // NOFOLLOW_SYMLINKS checks only the final component of a query.
@@ -397,13 +482,17 @@ impl<'a> VersionSearch<'a> {
         // Snapper's layout directory, so a static link cannot make a live
         // file appear to be a previous version. These metadata checks do
         // not make traversal atomic against concurrent replacements.
-        for component in components {
+        for (index, component) in components.iter().enumerate() {
             if !entry.is_dir || entry.is_symlink {
                 return Ok(None);
             }
             item_uri.push('/');
             item_uri.push_str(component);
-            entry = self.provider.inspect(&item_uri, self.cancel)?;
+            let is_item = index + 1 == components.len();
+            entry = match item.take_if(|_| is_item) {
+                Some(item) => item,
+                None => self.provider.inspect(&item_uri, self.cancel)?,
+            };
             if entry.is_symlink {
                 return Ok(None);
             }
@@ -437,9 +526,15 @@ impl<'a> VersionSearch<'a> {
         for token in tokens.filter(|token| is_shadow_copy_token(token)) {
             check_cancelled(self.cancel)?;
             match self.version_in_shadow_copy(share_root, token) {
-                Ok(Some(version)) => self.versions.push(version),
+                Ok(Some(version)) => {
+                    (self.found)(&version);
+                    self.versions.push(version);
+                }
                 Ok(None) => {}
-                Err(problem) => self.report_problem(token, &problem)?,
+                Err(problem) => {
+                    let warning = self.warning_of(token, &problem)?;
+                    self.warnings.extend(warning);
+                }
             }
             if self.is_full() {
                 self.is_truncated = true;
@@ -465,8 +560,8 @@ impl<'a> VersionSearch<'a> {
         if !root.is_dir || root.is_symlink {
             return Ok(None);
         }
-        let components = relative.split('/').filter(|part| !part.is_empty());
-        let Some(entry) = self.walk(snapshot_root.clone(), root, components)? else {
+        let components: Vec<&str> = relative.split('/').filter(|part| !part.is_empty()).collect();
+        let Some(entry) = self.walk(snapshot_root.clone(), root, &components)? else {
             return Ok(None);
         };
         Ok(Some(PreviousVersion {
@@ -478,17 +573,16 @@ impl<'a> VersionSearch<'a> {
         }))
     }
 
-    /// Records why the snapshot `name` could not be checked, unless the
-    /// item is simply missing from it.
-    fn report_problem(&mut self, name: &str, problem: &SnapshotProblem) -> Result<(), VersionsError> {
+    /// Why the snapshot `name` could not be checked, for the list's
+    /// warnings; `None` when the item is simply missing from it.
+    fn warning_of(&self, name: &str, problem: &SnapshotProblem) -> Result<Option<String>, VersionsError> {
         check_cancelled(self.cancel)?;
         // An item missing from an older snapshot is normal, while
         // permission and network failures must not look like "no history".
         if matches!(problem, SnapshotProblem::Read(EntryError::NotFound(_))) {
-            return Ok(());
+            return Ok(None);
         }
-        self.warnings.push(format!("{name}: {problem}"));
-        Ok(())
+        Ok(Some(format!("{name}: {problem}")))
     }
 
     /// The list, with the newest-named versions first.

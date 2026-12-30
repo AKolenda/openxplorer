@@ -2451,6 +2451,89 @@ fn previous_versions_lists_the_snapshots_of_the_folder() {
     assert!(test.window.snapshot_banner().is_visible());
 }
 
+/// Versions are listed while the lookup still runs, above "Working on
+/// it...". Whatever order they come in, a row that arrives leaves the
+/// selected and the focused version alone, and the tab ends up as if the
+/// whole list had come at once.
+///
+/// parity: PROP-019, PROP-032
+#[gtk::test]
+fn versions_are_listed_as_they_are_found_without_moving_the_selection() {
+    const WORKING: &str = "Working on it...";
+    let fixture = Fixture::standard();
+    // Three days share a heading, in two groups that others part.
+    for name in [
+        "daily-2026-02-03_0000",
+        "daily-2026-02-04_0000",
+        "daily-2024-05-01_0000",
+        "hourly-2026-02-03_0100",
+        "hourly-2024-05-01_0000",
+        "before the move",
+        "daily-2026-02-05_0000",
+    ] {
+        let snapshot = fixture.path("Documents").join(".snapshot").join(name);
+        std::fs::create_dir_all(snapshot).expect("a snapshot folder");
+    }
+    let uri = fixture.uri_of("Documents");
+    let found = ox_core::versions::PreviousVersions::new(&fixture.path("Documents"))
+        .find_versions(
+            &ox_core::versions::GioSnapshotProvider,
+            &uri,
+            ox_core::location::ItemKind::Folder,
+            &ox_core::transfer::Cancellation::new(),
+        )
+        .expect("the lookup completes");
+    assert_eq!(found.versions.len(), 7);
+    let test = TestWindow::open(&fixture.uri());
+    test.select_named("Documents");
+    test.activate("previous-versions", None);
+    let window = test.wait_for_properties("Documents Properties");
+    let versions = versions_of(&window);
+    wait_until("the versions", || versions.version_labels().len() == 7);
+    wait_until("the lookup to end", || {
+        !versions.texts().iter().any(|text| text == WORKING)
+    });
+    let whole = versions.texts();
+
+    // Orders of arrival, as places in the finished list.
+    for order in [
+        [0, 1, 2, 3, 4, 5, 6],
+        [6, 5, 4, 3, 2, 1, 0],
+        [3, 0, 6, 1, 5, 2, 4],
+        [1, 6, 0, 4, 2, 5, 3],
+        [5, 2, 4, 0, 3, 6, 1],
+    ] {
+        // Nothing runs the main loop here, so what arrives is only this.
+        versions.refresh();
+        let lookup = versions.lookup_number();
+        let first = &found.versions[order[0]];
+        versions.deliver_version(lookup - 1, first);
+        assert!(versions.version_labels().is_empty(), "an older lookup's version");
+        versions.deliver_version(lookup, first);
+        versions.select_version(0);
+        let rows = descendants::<gtk::ListBox>(&versions).remove(0);
+        let selected = rows.selected_row().expect("the first version found");
+        selected.grab_focus();
+        for place in &order[1..] {
+            versions.deliver_version(lookup, &found.versions[*place]);
+            assert_eq!(rows.selected_row().as_ref(), Some(&selected), "{order:?}");
+            assert!(selected.has_focus(), "{order:?}");
+            assert!(versions.texts().iter().any(|text| text == WORKING), "{order:?}");
+        }
+        versions.deliver_lookup(lookup, Ok(found.clone()));
+
+        assert_eq!(versions.texts(), whole, "{order:?}");
+        assert_eq!(rows.selected_row(), Some(selected), "{order:?}");
+        let labels: Vec<&str> = found
+            .versions
+            .iter()
+            .map(|version| version.label.as_str())
+            .collect();
+        assert_eq!(versions.version_labels(), labels, "{order:?}");
+        assert_eq!(versions.selected_label().as_deref(), Some(first.label.as_str()));
+    }
+}
+
 /// parity: PROP-019
 #[gtk::test]
 fn a_file_without_snapshots_explains_that_none_were_found() {
