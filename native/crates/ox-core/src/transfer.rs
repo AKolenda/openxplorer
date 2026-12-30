@@ -78,6 +78,7 @@ mod copy;
 mod deletion_progress;
 mod engine;
 mod error;
+mod folder_links;
 mod gone_drive;
 mod guard;
 mod item_failure;
@@ -110,6 +111,8 @@ pub(crate) use commit::is_same_file;
 pub(crate) use commit::verify_installation;
 pub use engine::{ElevatedDestination, TransferEngine};
 pub use error::TransferError;
+pub(crate) use folder_links::{refuse_linked_folders, Blocked, Emptied, LinkConsent};
+pub use folder_links::{FolderLinks, UncertainLinks};
 pub use guard::MAX_DEPTH;
 pub(crate) use guard::{
     check_write_tree, check_write_tree_reading, nesting_error, SourceChange, Unreadable, WritePreflight,

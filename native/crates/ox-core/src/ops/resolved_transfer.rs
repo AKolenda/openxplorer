@@ -72,7 +72,7 @@ use crate::transfer::{
     NodeKind, Operation, Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TrashedFiles,
     TreeTotals, MAX_ITEMS,
 };
-use crate::transfer::{FileNumber, ListedFiles, SourceChange, Unreadable};
+use crate::transfer::{Blocked, Emptied, FileNumber, ListedFiles, SourceChange, Unreadable};
 
 /// How often the items whose names were taken since the check are checked
 /// and tried again before the user is asked about each that is left.
@@ -291,6 +291,13 @@ fn preflight(scan: &ConflictScan, context: &OperationContext) -> Result<(), OpsE
             source_change,
             unreadable,
         )?;
+    }
+    // XFER-015: a merge moves what is in these folders item by item, so one
+    // that is a link would lose what it leads to.
+    if scan.mode == TransferMode::Move {
+        for uri in &scan.merged_folders {
+            context.refuse_linked_folders(&GioNode::new(uri), Blocked::Move, Emptied::TopFolder)?;
+        }
     }
     Ok(())
 }

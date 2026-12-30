@@ -203,3 +203,21 @@ fn only_smb_mounts_become_stable_network_mounts() {
     ];
     assert_eq!(stable, expected);
 }
+
+/// A share mounted by the kernel has the server's links too, so its folders
+/// are asked about by their address there.
+#[test]
+fn a_path_on_a_mounted_share_has_an_address_there() {
+    let mounts = parse_mount_table(
+        "36 1 8:1 / / rw - ext4 /dev/sda1 rw\n\
+         97 36 0:55 / /mnt/team rw - cifs //nas/share rw,vers=3.1.1\n\
+         98 36 0:56 / /mnt/team/usb rw - ext4 /dev/sdb1 rw\n",
+    );
+    let address = |path: &str| address_among(Path::new(path), &mounts);
+    assert_eq!(
+        address("/mnt/team/Plans 2026/a").as_deref(),
+        Some("smb://nas/share/Plans%202026/a")
+    );
+    assert_eq!(address("/mnt/team/usb/a"), None, "another drive");
+    assert_eq!(address("/srv/a"), None);
+}

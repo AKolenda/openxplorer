@@ -101,6 +101,7 @@ pub(crate) use local_path::in_smb_export;
 pub use local_path::{fuse_export_location, fuse_export_path, local_path, outside_location};
 pub use mount_helper::mount_share_command;
 pub use mount_plan::{mount_plan, DesktopUser, MountPlan, MountPlanError};
+pub(crate) use mount_table::mounted_share_address;
 pub use mount_table::{
     mount_for_path, parse_mount_table, read_mount_table, read_stable_smb_mounts, resolve_smb_path, MountEntry,
 };
@@ -119,6 +120,7 @@ pub use server::{ServerKey, DEFAULT_SMB_PORT};
 pub use session_credentials::SessionCredentials;
 #[cfg(feature = "fuzzing")]
 pub(crate) use shadow_copies::fuzz_snapshot_reply;
+pub use shadow_copies::linked_folders::SmbFolderLinks;
 pub use shadow_copies::SmbShadowCopies;
 pub use sign_out::{
     begin_sign_out, finish_sign_out, SignOutRegistry, SignOutReport, SignOutRequest, SigningOut,

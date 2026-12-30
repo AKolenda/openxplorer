@@ -225,6 +225,12 @@ impl Replacement<'_> {
                 // the file, so only the source name goes, as the move asked.
                 let same_file = incoming.identity.is_some() && incoming.identity == existing.identity;
                 if same_file {
+                    if !is_another_name(source, destination) {
+                        return Err(TransferError::failed(crate::i18n::format_message(
+                            "“{name}” and the file it would replace are the same file, so nothing was moved.",
+                            &[("name", &source.display_name())],
+                        )));
+                    }
                     return source.delete().map(|()| true);
                 }
                 self.overwrite(source, destination).map(|()| true)
@@ -271,6 +277,20 @@ impl Replacement<'_> {
             other => other,
         }
     }
+}
+
+/// True when `source` and `destination`, which are one file, are surely two
+/// names of it, so that one can go: they are in different folders of this
+/// computer. A link to a folder shows one name in two places, and on a server
+/// nobody can tell: deleting it there would delete the only one.
+fn is_another_name(source: &dyn Node, destination: &dyn Node) -> bool {
+    let real = |node: &dyn Node| {
+        let path = node.path().filter(|_| !node.is_on_share())?;
+        let is_mounted_share = crate::network::mounted_share_address(&path).is_some();
+        let folder = path.parent()?.canonicalize().ok()?;
+        (!is_mounted_share).then(|| folder.join(path.file_name().unwrap_or_default()))
+    };
+    matches!((real(source), real(destination)), (Some(source), Some(destination)) if source != destination)
 }
 
 /// True when `source` and `destination` are two names of one file: both

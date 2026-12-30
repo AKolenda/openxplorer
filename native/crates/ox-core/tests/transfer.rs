@@ -24,6 +24,7 @@
 //! | `gio_engine` | File names that are not valid UTF-8 through GIO |
 //! | `staging_cleanup` | Local staging cleanup through GIO |
 //! | `limits` | Free space, file size, names and links the destination cannot hold |
+//! | `linked_folders` | Folders on a share that are links on the server |
 //! | `copy_resume` | Resuming a copy the app never finished from its transfer journal |
 //! | `copy_verify` | Verified and speed-limited copies, with faults injected into what they write |
 //! | `parallel` | A folder's small files copied several at a time, the same as one at a time |
@@ -58,6 +59,8 @@ mod gio_engine;
 mod gio_integration;
 #[path = "transfer_cases/limits.rs"]
 mod limits;
+#[path = "transfer_cases/linked_folders.rs"]
+mod linked_folders;
 #[path = "transfer_cases/modes.rs"]
 mod modes;
 #[path = "transfer_cases/mtp_adapter.rs"]
