@@ -407,8 +407,7 @@ impl BrowserWindow {
     /// the item and the place it was left at come back only when the
     /// listing ends. Until then GTK would start from the first file, which
     /// is out of sight a moment later, so Delete could take the wrong one.
-    /// What the user selected with the pointer meanwhile is theirs, and a
-    /// Space in a typed prefix is text.
+    /// What the user selected with the pointer meanwhile is theirs.
     fn comes_before_the_returned_item(&self, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
         let starts_from_an_item = matches!(
             key,
@@ -434,13 +433,7 @@ impl BrowserWindow {
                 | gdk::Key::KP_Enter
                 | gdk::Key::ISO_Enter
         );
-        let shortcut =
-            gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK;
-        let is_text = matches!(key, gdk::Key::space | gdk::Key::KP_Space)
-            && !modifiers.intersects(shortcut)
-            && self.imp().typeahead.borrow().is_active(monotonic_now());
         starts_from_an_item
-            && !is_text
             && !modifiers.intersects(gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK)
             && self
                 .imp()
@@ -449,6 +442,35 @@ impl BrowserWindow {
                 .active()
                 .is_some_and(Tab::returns_to_a_place)
             && self.folder_pane().model().first_selected().is_none()
+    }
+
+    /// Whether a `key` that comes too early
+    /// ([`Self::comes_before_the_returned_item`]) is let go, once what may
+    /// belong to typed text had it:
+    ///
+    /// - a Space in a typed prefix is not let go, but goes the usual way;
+    /// - every other key is given to the input method first, by `offer`: Enter
+    ///   and Space end a composition, and arrows, Page keys, Home and End
+    ///   choose in its list, which some show without a composition too;
+    /// - only a Space with no prefix and no composition (`is_composing`) is
+    ///   not given to it: it would come back as text and start a prefix.
+    pub(super) fn lets_early_key_go(
+        &self,
+        key: gdk::Key,
+        modifiers: gdk::ModifierType,
+        is_composing: bool,
+        offer: impl FnOnce() -> bool,
+    ) -> bool {
+        if !self.comes_before_the_returned_item(key, modifiers) {
+            return false;
+        }
+        if matches!(key, gdk::Key::space | gdk::Key::KP_Space) && !is_composing {
+            let is_plain = !modifiers.contains(gdk::ModifierType::CONTROL_MASK);
+            return !(is_plain && self.imp().typeahead.borrow().is_active(monotonic_now()));
+        }
+        // Taken or not, the list never sees it.
+        let _ = offer();
+        true
     }
 
     /// A plain Up or Down, the first key after a folder opened from
@@ -627,7 +649,12 @@ impl BrowserWindow {
             return glib::Propagation::Proceed;
         }
         self.imp().view_modifiers.set(Some(modifiers));
-        if self.comes_before_the_returned_item(key, modifiers) {
+        let is_composing = !input.preedit_string().0.is_empty();
+        let offer = || {
+            let event = controller.current_event();
+            event.is_some_and(|event| input.filter_keypress(&event))
+        };
+        if self.lets_early_key_go(key, modifiers, is_composing, offer) {
             return glib::Propagation::Stop;
         }
         if let Some(handled) = self.step_from_ringed_item(key, modifiers) {
