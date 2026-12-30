@@ -702,3 +702,35 @@ fn adding_many_items_finds_the_same_taken_name_as_asking_for_each() {
     }
     assert!(planned > 50 && refused > 50, "{planned} {refused}");
 }
+
+/// Two running copies of the app that replace one archive in the same
+/// moment would each put back what the other had put in place, and a change
+/// said to be done was gone. The second waits for the first, but not for
+/// one that hangs.
+///
+/// parity: ARC-030
+#[test]
+fn two_copies_of_the_app_take_turns_to_replace_an_archive() {
+    let root = tempfile::tempdir().unwrap();
+    let path = archive(root.path(), "box.zip");
+    let before = fs::read(&path).unwrap();
+    let new_folder = |name: &str| ArchiveEdit::CreateFolder {
+        folder: String::new(),
+        name: name.to_owned(),
+    };
+    let other_copy = File::open(root.path()).unwrap();
+    flock(&other_copy, FlockOperation::LockExclusive).unwrap();
+    std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| edit(&path, &new_folder("One")).map(|_| ()));
+        std::thread::sleep(TURN_LIMIT / 4);
+        assert!(!waiting.is_finished(), "it waits for its turn");
+        assert_eq!(fs::read(&path).unwrap(), before);
+        flock(&other_copy, FlockOperation::Unlock).unwrap();
+        waiting.join().unwrap().unwrap();
+    });
+    assert!(contents(&path).contains_key("One/"));
+
+    flock(&other_copy, FlockOperation::LockExclusive).unwrap();
+    edit(&path, &new_folder("Two")).unwrap();
+    assert!(contents(&path).contains_key("Two/"));
+}
