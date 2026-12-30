@@ -28,21 +28,17 @@ TOUR_FILE='apps/web/public/tour/scenes.json'
 def audit_files(directory: Path) -> Iterator[Path]:
     """Yield the files under directory in sorted order, without entering skipped trees.
 
-    SKIP names dependency, cache and version-control folders. native/target
-    holds Rust build output, which is not a publication input. Both are pruned
-    before they are read. ROOT is read on each call because the tests point it
-    at a fixture tree.
-
-    directory must be absolute and resolved, as audit() passes it: native/target
-    is recognised by its absolute path, so under a relative directory it would
-    not be pruned.
+    SKIP names dependency, cache and version-control folders. Prune local
+    scratch and Rust build output only as children at their absolute paths.
+    Explicit inputs and similarly named folders in public output still get
+    audited. Pass an absolute, resolved directory as audit() does.
     """
-    rust_build_output = ROOT / 'native/target'
+    local_directories = {ROOT / 'native/target', ROOT / '.scratch'}
     for current_name, children, names in os.walk(directory, followlinks=False):
         current = Path(current_name)
         # Replacing the list in place is how os.walk() is told what to enter.
         children[:] = sorted(name for name in children
-                             if name not in SKIP and current / name != rust_build_output)
+                             if name not in SKIP and current / name not in local_directories)
         for name in sorted(names):
             path = current / name
             if name not in SKIP and path.is_file():
