@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The navigation pane keeps the rows a change leaves as they are: after
-//! any change it looks and acts as a pane made anew, and a large folder
-//! expanded in it does not make every change slow.
+//! The navigation pane keeps the rows of a large folder's unchanged
+//! folders when it is drawn again: after any change it looks and acts as a
+//! pane made anew.
 
 use std::cell::{Cell, RefCell};
 use std::fs;
@@ -17,7 +17,8 @@ use crate::icons::ArtImage;
 use crate::test_support::atspi::{AtSpi, Heard};
 use crate::test_support::harness::{descendants, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::volumes::{MountControls, VolumeKind, VolumeRow, VolumeState};
-use crate::window::sidebar::Sidebar;
+use crate::window::sidebar::entries::RowTarget;
+use crate::window::sidebar::{Sidebar, SidebarDropSpot};
 use crate::window::widget_tree::children;
 
 /// The drive `label` mounted at `uri`, or still to be mounted without one.
@@ -97,7 +98,7 @@ fn described(sidebar: &Sidebar) -> Vec<String> {
 /// full the drives are. GTK moves the keyboard to another row when its own
 /// went, and with `highlight_moved` the highlight with it, as an arrow key
 /// does; then the location's is highlighted again first.
-fn check_against_a_new_pane(test: &TestWindow, after: &str, highlight_moved: bool) {
+fn check_against_a_new_pane(test: &TestWindow, after: &str, highlight_moved: &dyn Fn() -> bool) {
     let sidebar = test.window.sidebar();
     let bars = |sidebar: &Sidebar| descendants::<gtk::ProgressBar>(sidebar.list()).len();
     let new = RefCell::new(sidebar.made_anew());
@@ -106,14 +107,15 @@ fn check_against_a_new_pane(test: &TestWindow, after: &str, highlight_moved: boo
         if !new.borrow().is_to_show_as(sidebar) {
             new.replace(sidebar.made_anew());
         }
-        let shows_bars = test
+        let measures = test
             .context
             .settings_data()
             .preferences
-            .more_navigation_pane_items;
-        bars(sidebar) == bars(&new.borrow()) && (bars(sidebar) > 0 || !shows_bars)
+            .more_navigation_pane_items
+            && sidebar.labels().contains(&"Local Disk".to_owned());
+        bars(sidebar) == bars(&new.borrow()) && (bars(sidebar) > 0 || !measures)
     });
-    if let Some(uri) = test.window.current_uri().filter(|_| highlight_moved) {
+    if let Some(uri) = test.window.current_uri().filter(|_| highlight_moved()) {
         sidebar.select(&uri);
     }
     let (shown, wanted) = (described(sidebar), described(&new.borrow()));
@@ -177,10 +179,20 @@ fn after_any_changes_the_kept_rows_are_as_new_ones() {
         for name in ["Alpha/Inner/Deep", "Gamma/Inner"] {
             fs::create_dir_all(root.path(name)).expect("fixture folders");
         }
+        // Enough that rows stay, among those that change.
+        for number in 0..60 {
+            let name = format!("{} {number:02}", ["Beside", "Zone"][number % 2]);
+            fs::create_dir(root.path(&name)).expect("fixture folder");
+        }
     }
+    let many = [
+        file_uri(&drives[0].path("Zone 31")),
+        file_uri(&drives[1].path("Beside 30")),
+    ];
     let shown = Fixture::standard();
     let test = TestWindow::open(&shown.uri());
     let mut mounted = [true, true];
+    let mut stayed = 0;
     for step in 0..usize::try_from(steps).expect("a small count") {
         let root = &drives[seeds.below(2)];
         let name = seeds.pick(&folders);
@@ -189,29 +201,31 @@ fn after_any_changes_the_kept_rows_are_as_new_ones() {
         let change = seeds.below(14);
         // The keyboard is on some row in view while it changes. A folder
         // read again (6) takes its rows away first, and the keyboard.
-        let rows: Vec<gtk::ListBoxRow> = rows(&test).into_iter().filter(WidgetExt::is_mapped).collect();
-        let row = &rows[seeds.below(rows.len())];
-        let focused = (change != 6 && row.grab_focus()).then(|| {
-            let index = usize::try_from(row.index()).expect("a row of the pane");
-            test.window.sidebar().entries_for_tests().swap_remove(index)
-        });
-        let lost_the_keyboard = || {
-            let row = focused
-                .as_ref()
-                .map(|entry| test.window.sidebar().row_in_place_of(entry));
-            !row.flatten().is_some_and(|row| row.is_mapped())
+        let before = rows(&test);
+        let mapped: Vec<&gtk::ListBoxRow> = before.iter().filter(|row| row.is_mapped()).collect();
+        let row = mapped[seeds.below(mapped.len())];
+        let focused = (change != 6 && row.grab_focus()).then(|| target_of(&test, row));
+        // The first row that goes to the same place, where one shows.
+        let is_shown = || {
+            focused.as_ref().is_some_and(|focused| {
+                let place = |row: &gtk::ListBoxRow| target_of(&test, row) == *focused;
+                rows(&test)
+                    .into_iter()
+                    .find(place)
+                    .is_some_and(|row| row.is_mapped())
+            })
         };
         let keeps_the_keyboard = |after: &str| {
-            let row = focused
-                .as_ref()
-                .and_then(|entry| test.window.sidebar().row_in_place_of(entry));
-            if let Some(row) = row.filter(gtk::ListBoxRow::is_mapped) {
-                assert!(row.has_focus(), "after {after}: {:?}", row.index());
-            }
+            let row = test.window.sidebar().list().focus_child();
+            let row = row.and_downcast::<gtk::ListBoxRow>().filter(WidgetExt::has_focus);
+            assert!(
+                !is_shown() || row.map(|row| target_of(&test, &row)) == focused,
+                "after {after}"
+            );
         };
         match change {
             0 | 1 => toggle(&root.uri()),
-            2 => toggle(&uri),
+            2 => toggle(seeds.pick(&[&uri, &many[0], &many[1]])),
             3 => toggle(&file_uri(&root.path("Alpha/Inner"))),
             4 => test.activate("pin-location", Some(&uri)),
             5 => test.activate("unpin", Some(&uri)),
@@ -239,7 +253,10 @@ fn after_any_changes_the_kept_rows_are_as_new_ones() {
             ),
             10 => {
                 let hide = ["hide-section", "show-section"][step % 2];
-                test.activate(hide, Some(seeds.pick(&["network", "quickAccess", "recent"])));
+                test.activate(
+                    hide,
+                    Some(seeds.pick(&["network", "quickAccess", "recent", "thisPc"])),
+                );
             }
             11 => test.activate("sidebar-show-all", None),
             12 => test.change_preferences(&PreferencesUpdate {
@@ -252,14 +269,26 @@ fn after_any_changes_the_kept_rows_are_as_new_ones() {
         // At once, and after what the change started has arrived.
         let after = format!("step {step}, change {change}");
         keeps_the_keyboard(&after);
-        check_against_a_new_pane(&test, &after, lost_the_keyboard());
+        stayed += rows(&test).iter().filter(|row| before.contains(row)).count();
+        check_against_a_new_pane(&test, &after, &|| !is_shown());
         if step % 2 == 0 {
             test.wait_for_saves();
             wait_until("the listings", || !test.window.lists_pane_folders());
             keeps_the_keyboard(&format!("{after}, settled"));
-            check_against_a_new_pane(&test, &format!("{after}, settled"), lost_the_keyboard());
+            check_against_a_new_pane(&test, &format!("{after}, settled"), &|| !is_shown());
         }
     }
+    assert!(stayed > 60 * 3, "rows stayed through the changes: {stayed}");
+}
+
+/// Where `row` goes.
+fn target_of(test: &TestWindow, row: &gtk::ListBoxRow) -> RowTarget {
+    let index = usize::try_from(row.index()).expect("a row of the pane");
+    test.window
+        .sidebar()
+        .entries_for_tests()
+        .swap_remove(index)
+        .target
 }
 
 /// The rows, in order.
@@ -287,48 +316,108 @@ fn large_drive(test: &TestWindow, count: usize) -> Fixture {
     stick
 }
 
-/// With many folders listed, each change makes only the rows that changed:
-/// a folder expanded or collapsed, a pin, a drive that appears.
+/// Two drives, the first an empty one.
+fn show_two_drives(test: &TestWindow, other: &Fixture, stick: &Fixture) {
+    let first = drive("DISC", Some(&other.uri()));
+    show_drives(test, vec![first, drive("STICK", Some(&stick.uri()))]);
+}
+
+/// With many folders listed, their rows stay through a folder expanded or
+/// collapsed among them, a pin and a drive that appears.
 ///
 /// parity: SIDE-033, PERF-001
 #[gtk::test]
-fn a_change_makes_only_the_rows_that_changed() {
+fn a_change_leaves_the_rows_of_a_large_folder() {
     let shown = Fixture::standard();
     let test = TestWindow::open(&shown.uri());
     let stick = large_drive(&test, 60);
     let other = Fixture::empty();
-    let made_by = |change: &dyn Fn(), done: &dyn Fn(&[String]) -> bool| {
+    let left_by = |change: &dyn Fn(), done: &dyn Fn(&[String]) -> bool| {
         let before = rows(&test);
         change();
         wait_until("the change", || {
             !test.window.lists_pane_folders() && done(&test.window.sidebar().labels())
         });
-        rows(&test).iter().filter(|row| !before.contains(row)).count()
+        rows(&test).iter().filter(|row| before.contains(row)).count()
     };
-    let has = |label: &'static str| move |labels: &[String]| labels.iter().any(|shown| shown == label);
-    let lacks = |label: &'static str| move |labels: &[String]| !labels.iter().any(|shown| shown == label);
-    let folder = file_uri(&stick.path("Folder 030"));
-    let toggle = || test.activate("toggle-folder", Some(&folder));
-    let documents = file_uri(&shown.path("Documents"));
-
-    // The one inside the folder; the folder's own turns its chevron.
-    assert_eq!(made_by(&toggle, &has("Inner")), 1);
-    assert_eq!(made_by(&toggle, &lacks("Inner")), 0);
+    let count = |labels: &[String], label: &str| labels.iter().filter(|shown| *shown == label).count();
+    let toggle = || test.activate("toggle-folder", Some(&file_uri(&stick.path("Folder 030"))));
     let pin = || test.activate("pin-location", Some(&file_uri(&stick.path("Folder 001"))));
-    let pinned = |labels: &[String]| labels.iter().filter(|label| *label == "Folder 001").count() == 2;
-    assert_eq!(made_by(&pin, &pinned), 1);
-    let both = || {
-        show_drives(
-            &test,
-            vec![
-                drive("DISC", Some(&other.uri())),
-                drive("STICK", Some(&stick.uri())),
-            ],
-        );
+
+    // All but the one whose chevron turns.
+    assert_eq!(left_by(&toggle, &|labels| count(labels, "Inner") == 1), 59);
+    assert_eq!(left_by(&toggle, &|labels| count(labels, "Inner") == 0), 59);
+    assert_eq!(left_by(&pin, &|labels| count(labels, "Folder 001") == 2), 60);
+    let both = || show_two_drives(&test, &other, &stick);
+    assert_eq!(left_by(&both, &|labels| count(labels, "DISC") == 1), 60);
+}
+
+/// Rows a kept one could not show as they are to be drawn now are made
+/// again: of another icon size, and dimmed or no longer.
+///
+/// parity: SIDE-010, SIDE-012, SIDE-033
+#[gtk::test]
+fn a_large_folder_follows_the_icon_size_and_hidden_sections() {
+    let shown = Fixture::standard();
+    let test = TestWindow::open(&shown.uri());
+    let _stick = large_drive(&test, 60);
+    for (action, target) in [
+        ("sidebar-icon-size", Some("32")),
+        ("sidebar-icon-size", Some("0")),
+        ("toggle-sidebar-section", Some("thisPc")),
+        ("toggle-sidebar-section", Some("thisPc")),
+        ("sidebar-show-all", None),
+        ("hide-section", Some("thisPc")),
+        ("show-section", Some("thisPc")),
+        ("sidebar-show-all", None),
+    ] {
+        test.activate(action, target);
+        test.wait_for_saves();
+        check_against_a_new_pane(&test, &format!("{action} {target:?}"), &|| false);
+    }
+    assert!(rows(&test).len() > 60);
+}
+
+/// A menu open on a folder's row stays open with the same items while a
+/// drive appears, and a drag over the row leaves no highlight behind on a
+/// row that moved; a drop there goes to the row that is there now.
+///
+/// parity: SIDE-033, DND-009
+#[gtk::test]
+fn a_menu_and_a_drag_over_a_kept_row_follow_what_is_there() {
+    let shown = Fixture::standard();
+    let test = TestWindow::open(&shown.uri());
+    let stick = large_drive(&test, 60);
+    let other = Fixture::empty();
+    let sidebar = test.window.sidebar();
+    let menu = sidebar.right_click_row("Folder 003");
+    let items = menu.row_labels();
+    let over = sidebar.middle_of("Folder 003");
+    let spot = sidebar.drop_spot_at(over);
+    sidebar.show_drop_spot(spot.as_ref());
+    assert!(sidebar.drop_highlight_of("Folder 003").is_some());
+
+    show_two_drives(&test, &other, &stick);
+    let highlighted = sidebar
+        .labels()
+        .iter()
+        .any(|label| sidebar.drop_highlight_of(label).is_some());
+    wait_for_frames(&test.window, 3);
+
+    assert!(menu.is_visible(), "the menu stays open");
+    assert_eq!(menu.row_labels(), items);
+    menu.popdown();
+    assert!(!highlighted, "until the drag moves again");
+    let goes_to = |spot| match spot {
+        Some(SidebarDropSpot::Folder { uri, .. }) => uri,
+        spot => panic!("a folder: {spot:?}"),
     };
-    assert_eq!(made_by(&both, &has("DISC")), 1);
-    let go = || test.show(&documents);
-    assert_eq!(made_by(&go, &has("DISC")), 0, "another folder shown");
+    assert_eq!(goes_to(spot), file_uri(&stick.path("Folder 003")));
+    assert_eq!(
+        goes_to(sidebar.drop_spot_at(over)),
+        file_uri(&stick.path("Folder 002")),
+        "the row that moved down there"
+    );
 }
 
 /// The keyboard, the scroll position and what a screen reader hears stay
@@ -363,13 +452,7 @@ fn a_kept_row_keeps_the_keyboard_and_its_place_and_opens_its_folder() {
     });
     let scrolled = scroller.vadjustment().value();
 
-    show_drives(
-        &test,
-        vec![
-            drive("DISC", Some(&other.uri())),
-            drive("STICK", Some(&stick.uri())),
-        ],
-    );
+    show_two_drives(&test, &other, &stick);
     test.activate("toggle-folder", Some(&file_uri(&stick.path("Folder 050"))));
     wait_until("the folder inside", || {
         !test.window.lists_pane_folders() && sidebar.labels().contains(&"Inner".to_owned())

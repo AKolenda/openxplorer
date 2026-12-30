@@ -121,6 +121,38 @@ fn label(text: &str, css_class: &str) -> gtk::Label {
         .build()
 }
 
+/// Adds a bar under `texts` once GIO has measured the file system at
+/// `uri`, and "N free of M" as a line under it `with_text`, else as the
+/// bar's accessible description. Never blocks: the tile or row is drawn first.
+pub(super) fn show_capacity(texts: &gtk::Box, uri: &str, with_text: bool) {
+    let file = gio::File::for_uri(uri);
+    // Held weakly until GIO answers, so measuring never keeps a tile that
+    // was replaced meanwhile.
+    let texts = texts.downgrade();
+    glib::spawn_future_local(async move {
+        let Some(capacity) = measure_capacity(&file).await else {
+            return;
+        };
+        // A tile replaced while GIO measured shows nothing.
+        let Some(texts) = texts.upgrade() else {
+            return;
+        };
+        let bar = capacity_bar(capacity);
+        texts.append(&bar);
+        if with_text {
+            texts.append(&label(&capacity.text(), "card-sub"));
+            // The Details pane describes a selected tile with this line.
+            if let Some(window) = texts.root().and_downcast::<BrowserWindow>() {
+                window.update_details_pane();
+            }
+        } else {
+            // Windows' navigation pane shows no tooltip; screen readers
+            // hear how full the drive is.
+            bar.update_property(&[gtk::accessible::Property::Description(&capacity.text())]);
+        }
+    });
+}
+
 /// How full the file system of `file` is, or `None` when GIO cannot tell
 /// or it has no size (`if(m.total)` in app.js).
 pub(super) async fn measure_capacity(file: &gio::File) -> Option<Capacity> {
