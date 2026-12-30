@@ -368,7 +368,8 @@ fn open_archive_keeping(
 }
 
 /// Reads the members of the archive `stream`, which `opener` opened at
-/// `uri`, keeping up to `limit` bytes of an unpacked TAR.
+/// `uri`, keeping up to `limit` bytes of an unpacked TAR and checking it to
+/// its end with a limit.
 ///
 /// # Errors
 ///
@@ -377,7 +378,7 @@ pub(super) fn read_archive(
     opener: &Arc<dyn ArchiveOpener>,
     uri: &str,
     mut stream: Box<dyn ArchiveStream>,
-    limit: usize,
+    limit: Option<usize>,
     cancel: &Cancellation,
 ) -> Result<OpenedArchive, ArchiveError> {
     let start = first_bytes(&mut stream)?;

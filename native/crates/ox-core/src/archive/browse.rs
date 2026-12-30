@@ -154,7 +154,7 @@ impl ArchiveBrowser {
             return listing(&index.members, Some(&index.link_targets), prefix, uri, cancel);
         }
         let stream = DigestedStream::new(self.opener.open(uri, cancel)?);
-        let archive = read_archive(&self.opener, uri, Box::new(stream.clone()), 0, cancel)?;
+        let archive = read_archive(&self.opener, uri, Box::new(stream.clone()), None, cancel)?;
         let listing = listing(archive.members(), archive.link_targets(), prefix, uri, cancel)?;
         match &archive {
             OpenedArchive::Tar(tar) if tar.compression() != TarCompression::None => {
