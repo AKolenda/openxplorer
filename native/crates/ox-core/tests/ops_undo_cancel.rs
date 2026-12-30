@@ -134,6 +134,17 @@ impl Files {
         assert!(asked.is_empty() && !cancelled, "asked about {asked:?}");
     }
 
+    /// Has the next step know no more of the files it replaced than a drive
+    /// says that does not tell its files apart.
+    fn forget_which_files_were_replaced(&mut self) {
+        let mut step = self.journal.take(JournalDirection::Undo).expect("a step");
+        let UndoRecord::Replace { replaced_files, .. } = &mut step.record else {
+            panic!("a Replace: {:?}", step.record);
+        };
+        *replaced_files = ox_core::transfer::TrashedFiles::default();
+        self.journal.put_back(JournalDirection::Undo, step);
+    }
+
     fn labels(&self) -> [Option<String>; 2] {
         [JournalDirection::Undo, JournalDirection::Redo].map(|direction| self.journal.label(direction))
     }
@@ -373,61 +384,65 @@ fn cancel_keeps_the_rest_of_a_redo() {
 #[test]
 fn cancel_while_replaced_files_come_back_keeps_the_others() {
     require_private_trash();
-    if !tells_files_apart() {
-        return;
-    }
-    let mut files = Files::new();
-    fill(&files, "from", "new");
-    fill(&files, "to", "old");
-    files.replace(TransferMode::Copy, &NAMES);
-    let step = files.journal.take(JournalDirection::Undo).unwrap();
-    let UndoRecord::Replace { steps, .. } = step.record.clone() else {
-        panic!("a Replace: {:?}", step.record);
-    };
-    // The copy of b.txt went away and another file has its name: Undo does
-    // not take that one for the copy, and cannot put the old one there.
-    let copies = files.uris("to", &["a.txt", "c.txt"]);
-    let steps = steps
-        .into_iter()
-        .map(|step| match step {
-            UndoRecord::Copy { .. } => UndoRecord::Copy {
-                copies: copies.clone(),
-            },
-            other => other,
-        })
-        .collect();
-    let UndoRecord::Replace {
-        operation,
-        replaced,
-        replaced_files,
-        replaced_since,
-        overwritten,
-        ..
-    } = step.record.clone()
-    else {
-        unreachable!();
-    };
-    let record = UndoRecord::Replace {
-        operation,
-        steps,
-        replaced,
-        replaced_files,
-        replaced_since,
-        overwritten,
-    };
-    files
-        .journal
-        .put_back(JournalDirection::Undo, JournalEntry { record, ..step });
-    files.write("to/b.txt", "someone else's");
+    // Also on a drive that does not tell its files apart.
+    for is_told in [tells_files_apart(), false] {
+        let mut files = Files::new();
+        fill(&files, "from", "new");
+        fill(&files, "to", "old");
+        files.replace(TransferMode::Copy, &NAMES);
+        if !is_told {
+            files.forget_which_files_were_replaced();
+            files.slowly = true;
+        }
+        let step = files.journal.take(JournalDirection::Undo).unwrap();
+        let UndoRecord::Replace { steps, .. } = step.record.clone() else {
+            panic!("a Replace: {:?}", step.record);
+        };
+        // The copy of b.txt went away and another file has its name: Undo does
+        // not take that one for the copy, and cannot put the old one there.
+        let copies = files.uris("to", &["a.txt", "c.txt"]);
+        let steps = steps
+            .into_iter()
+            .map(|step| match step {
+                UndoRecord::Copy { .. } => UndoRecord::Copy {
+                    copies: copies.clone(),
+                },
+                other => other,
+            })
+            .collect();
+        let UndoRecord::Replace {
+            operation,
+            replaced,
+            replaced_files,
+            replaced_since,
+            overwritten,
+            ..
+        } = step.record.clone()
+        else {
+            unreachable!();
+        };
+        let record = UndoRecord::Replace {
+            operation,
+            steps,
+            replaced,
+            replaced_files,
+            replaced_since,
+            overwritten,
+        };
+        files
+            .journal
+            .put_back(JournalDirection::Undo, JournalEntry { record, ..step });
+        files.write("to/b.txt", "someone else's");
 
-    let (asked, cancelled) = files.walk(JournalDirection::Undo);
-    assert_eq!((asked, cancelled), (vec!["b.txt".to_owned()], true));
-    assert_eq!(files.now()["to/b.txt"], "someone else's", "never overwritten");
-    fs::remove_file(files.path("to/b.txt")).unwrap();
-    files.walk_fully(JournalDirection::Undo);
+        let (asked, cancelled) = files.walk(JournalDirection::Undo);
+        assert_eq!((asked, cancelled), (vec!["b.txt".to_owned()], true));
+        assert_eq!(files.now()["to/b.txt"], "someone else's", "never overwritten");
+        fs::remove_file(files.path("to/b.txt")).unwrap();
+        files.walk_fully(JournalDirection::Undo);
 
-    for name in NAMES {
-        assert_eq!(files.now()[&format!("to/{name}")], format!("old {name}"));
+        for name in NAMES {
+            assert_eq!(files.now()[&format!("to/{name}")], format!("old {name}"));
+        }
     }
 }
 
@@ -735,6 +750,40 @@ fn undo_of_a_replace_never_brings_back_a_file_deleted_a_moment_before() {
             assert_eq!(files.now()["to/a.txt"], "new", "{mode:?}, round {round}");
             files.walk_fully(JournalDirection::Undo);
             assert_eq!(files.now()["to/a.txt"], "replaced", "{mode:?}, round {round}");
+        }
+    }
+}
+
+/// On a drive that does not tell its files apart, as FAT or an overlay,
+/// Undo of a Replace is cancelled halfway: some copies went to the Recycle
+/// Bin from the places of the old files. The next Undo still brings back the
+/// old files, not those copies.
+///
+/// parity: OPS-028, OPS-029
+#[test]
+fn the_rest_of_a_cancelled_undo_never_takes_a_copy_for_the_file_it_replaced() {
+    require_private_trash();
+    for mode in [TransferMode::Copy, TransferMode::Move] {
+        let mut files = Files::new();
+        fill(&files, "from", "new");
+        fill(&files, "to", "old");
+        files.replace(mode, &NAMES);
+        files.forget_which_files_were_replaced();
+        // Whole seconds: the copies go there later than the old files.
+        files.slowly = true;
+
+        let hidden = files.path("to/b.txt");
+        let show_again = hide(&hidden);
+        let (asked, cancelled) = files.walk(JournalDirection::Undo);
+        assert_eq!((asked, cancelled), (vec!["b.txt".to_owned()], true), "{mode:?}");
+        show_again();
+        files.walk_fully(JournalDirection::Undo);
+        for name in NAMES {
+            assert_eq!(
+                files.now()[&format!("to/{name}")],
+                format!("old {name}"),
+                "{mode:?}"
+            );
         }
     }
 }

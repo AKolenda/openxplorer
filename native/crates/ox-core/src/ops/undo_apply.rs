@@ -34,7 +34,7 @@ use super::context::{on_worker, MoveByCopyingAsker, OperationContext, WriteProte
 use super::error::OpsError;
 use super::folder_groups::{FolderGroup, FolderGroups};
 use super::place::{folders_around, is_same_spelling, place_key, Places};
-use super::recycle_bin::{find_trashed_since, restore_found, restore_trashed_since};
+use super::recycle_bin::{find_trashed_since, restore_found, restore_trashed_since, TrashedItem};
 use super::rename::{rename_back, ListedNames};
 use super::resolved_transfer::canonical_item;
 use super::results::{merge_results, AskedItem, ItemQuestions};
@@ -43,7 +43,7 @@ use super::undo::{not_restored, ExpectedItem, MovedItem, RenamedPair, UndoRecord
 use crate::gio_node::GioNode;
 use crate::transfer::{
     ConflictPolicy, ItemMark, MoveByCopyingItem, Node, Operation, Progress, TransferEngine, TransferError,
-    TransferMode, TransferResult,
+    TransferMode, TransferResult, TrashedFiles,
 };
 
 /// What reversing a journal step did, and how to take that back.
@@ -330,7 +330,7 @@ fn undo_replace(
             let remaining = if is_untouched {
                 Some(record.clone())
             } else {
-                rest_of_replace(record, left, replaced.clone())
+                rest_of_replace(record, left, replaced.iter().zip(&found))
             };
             return Ok(ReplaceUndone {
                 steps: done,
@@ -345,8 +345,12 @@ fn undo_replace(
         restore_found(replaced, &found, context)
     };
     let remaining = if was_cancelled(&restored, context) {
-        let waiting = not_restored(replaced, &restored).unwrap_or_default();
-        rest_of_replace(record, left, waiting)
+        let waiting: HashSet<PathBuf> = not_restored(replaced, &restored)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        let is_waiting = |(path, _): &(&PathBuf, _)| waiting.contains(*path);
+        rest_of_replace(record, left, replaced.iter().zip(&found).filter(is_waiting))
     } else {
         None
     };
@@ -358,25 +362,34 @@ fn undo_replace(
 }
 
 /// The rest of the Replace `record` after a Cancel: the steps `left`, then
-/// the replaced files `waiting` in the Recycle Bin. `None` when nothing is
-/// left to do.
-fn rest_of_replace(
+/// the replaced files `waiting`, each as it was found in the Recycle Bin.
+/// They come back by what was found: a copy that replaced one has gone there
+/// from the same place by now, and where the drive does not tell its files
+/// apart another look would find that. `None` when nothing is left to do.
+fn rest_of_replace<'a>(
     record: &UndoRecord,
     mut left: Vec<UndoRecord>,
-    waiting: Vec<PathBuf>,
+    waiting: impl Iterator<Item = (&'a PathBuf, &'a Option<TrashedItem>)>,
 ) -> Option<UndoRecord> {
     let UndoRecord::Replace {
         operation,
         steps,
-        replaced_files,
-        replaced_since,
         overwritten,
         ..
     } = record
     else {
         return None;
     };
-    if left.is_empty() && waiting.is_empty() {
+    let (found, gone): (Vec<_>, Vec<_>) = waiting.partition(|(_, item)| item.is_some());
+    let items: Vec<TrashedItem> = found
+        .into_iter()
+        .filter_map(|(_, item)| item.clone())
+        .map(|item| item.clone().kept().unwrap_or(item))
+        .collect();
+    if !items.is_empty() {
+        left.push(UndoRecord::Recycled { items });
+    }
+    if left.is_empty() && gone.is_empty() {
         return None;
     }
     // What the steps expect at their places holds for the rest of them.
@@ -390,9 +403,11 @@ fn rest_of_replace(
     Some(UndoRecord::Replace {
         operation: *operation,
         steps: left,
-        replaced: waiting,
-        replaced_files: replaced_files.clone(),
-        replaced_since: *replaced_since,
+        // Those not found are said to be gone again: nothing in the Recycle
+        // Bin is taken for one.
+        replaced: gone.into_iter().map(|(path, _)| path.clone()).collect(),
+        replaced_files: TrashedFiles::default(),
+        replaced_since: u64::MAX,
         overwritten: overwritten.clone(),
     })
 }
