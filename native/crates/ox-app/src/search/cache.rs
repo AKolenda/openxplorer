@@ -305,7 +305,7 @@ impl SearchCache {
         pins: &[Bookmark],
         reading: SettingsReading,
     ) {
-        if let Some(indexer) = self.imp().indexer.borrow().as_ref() {
+        if let Some(indexer) = self.imp().indexer.borrow_mut().as_mut() {
             indexer.set_settings(settings);
         }
         let changes = self.imp().pinned.borrow_mut().update(pins, reading);
