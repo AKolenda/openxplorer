@@ -441,7 +441,9 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     use super::*;
+    use crate::archive::ArchiveError;
     use crate::location::ArchiveLocation;
+    use crate::transfer::Cancellation;
 
     pub(super) fn search_of(folder: &std::path::Path, text: &str, limit: usize) -> LiveSearch {
         LiveSearch {
@@ -614,6 +616,33 @@ mod tests {
                 .all(|(_, uri)| ArchiveLocation::from_uri(uri).is_some()),
             "{uris:?}"
         );
+    }
+
+    /// Cancelling the search stops the reading of the archive it is in,
+    /// which for a large compressed TAR would go on for seconds.
+    #[test]
+    fn cancelling_the_search_cancels_the_archive_being_read() {
+        let base = tempfile::tempdir().unwrap();
+        fs::write(base.path().join("Archive.zip"), b"PK").unwrap();
+        let cancellable = gio::Cancellable::new();
+        let (told, was_told) = mpsc::channel();
+        let search_ends = cancellable.clone();
+        // The search is cancelled as it opens the archive.
+        let opener = move |_: &str, reading: &Cancellation| {
+            search_ends.cancel();
+            told.send(reading.is_cancelled()).expect("the test listens");
+            Err(ArchiveError::Cancelled)
+        };
+        let mut search = search_of(base.path(), "budget", 500);
+        search.archives = Some(ArchiveBrowser::new(
+            std::sync::Arc::new(opener),
+            base.path().join("previews"),
+        ));
+
+        let outcome = walk_search(&search, &cancellable, &mut |_| {});
+
+        assert!(matches!(outcome, Err(SearchError::Cancelled)));
+        assert_eq!(was_told.try_iter().collect::<Vec<bool>>(), [true]);
     }
 
     /// "Include system directories" off: the walk leaves the system's own
