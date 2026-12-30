@@ -884,7 +884,7 @@ mod tests {
         wait_for_frames(&window, 3);
         let snapshot = gtk::Snapshot::new();
         paintable.snapshot(&snapshot, 96.0, 96.0);
-        let full = renderer.render_texture(&snapshot.to_node().expect("the full picture"), Some(&bounds));
+        let full = renderer.render_texture(snapshot.to_node().expect("the full picture"), Some(&bounds));
         window.destroy();
 
         if let Some(saved) = std::env::var_os("OX_SAVE_FOLDER_PREVIEW") {
