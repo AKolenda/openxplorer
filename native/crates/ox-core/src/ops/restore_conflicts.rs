@@ -354,6 +354,13 @@ impl Default for RestoreSoFar {
 }
 
 impl RestoreSoFar {
+    /// Takes the item restored as number `at` off the list: another one took
+    /// its place.
+    fn no_longer_restored(&mut self, at: usize) {
+        let (earlier, _) = self.placed.remove(at);
+        self.outcome.result.done.retain(|done| *done != earlier);
+    }
+
     /// A restore that starts now.
     pub fn new() -> Self {
         Self {
@@ -991,10 +998,7 @@ fn replace(
             // An item this restore already put there is overwritten: it
             // is gone, and no longer restored.
             match restored_there {
-                Some(at) => {
-                    let (earlier, _) = so_far.placed.remove(at);
-                    so_far.outcome.result.done.retain(|done| *done != earlier);
-                }
+                Some(at) => so_far.no_longer_restored(at),
                 // A file that was there before the restore is gone.
                 None if !so_far.overwritten.contains(&restored) => so_far.overwritten.push(restored.clone()),
                 None => {}
@@ -1037,10 +1041,7 @@ fn replace(
             if replaced != Replaced::Not {
                 match restored_there {
                     // Back in the Recycle Bin, it is no longer restored.
-                    Some(at) => {
-                        let (earlier, _) = so_far.placed.remove(at);
-                        so_far.outcome.result.done.retain(|done| *done != earlier);
-                    }
+                    Some(at) => so_far.no_longer_restored(at),
                     None => {
                         if let Replaced::ByIncoming(file) = replaced {
                             so_far.replaced.push(path);

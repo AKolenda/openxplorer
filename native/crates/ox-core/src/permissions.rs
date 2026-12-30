@@ -995,7 +995,7 @@ mod tests {
         if !rustix::process::getuid().is_root() {
             let closed = folder.join("Closed");
             fs::create_dir(&closed).expect("folder");
-            fs::set_permissions(&closed, fs::Permissions::from_mode(0)).expect("mode");
+            fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).expect("mode");
             fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).expect("mode");
             let shared = request(ModeChange::Simple(PermissionChange {
                 others: Some(Access::View),
