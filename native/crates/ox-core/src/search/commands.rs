@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use super::changes::ChangedItem;
 use super::error::SearchError;
-use super::index::indexable_root;
+use super::index::{indexable_root, SearchIndex};
 use super::requests::IndexRequest;
 use super::root::{Caching, HiddenItems, IndexRoot, RootStatus};
 use super::service::{IndexService, ScanTrigger};
@@ -141,12 +141,8 @@ impl IndexService {
         let Ok(folder) = normalise(folder) else {
             return Ok(());
         };
-        let roots = self.index().roots()?;
-        let holding_roots = roots
-            .iter()
-            .filter(|root| root.is_enabled() && is_at_or_below(&folder, &root.uri));
-        for root in holding_roots {
-            self.record_change(&root.uri, &folder, ChangedItem::Unknown, Instant::now())?;
+        for root in self.index().holding_roots(&folder)? {
+            self.record_change(&root, &folder, ChangedItem::Unknown, Instant::now())?;
         }
         Ok(())
     }
@@ -226,6 +222,26 @@ impl IndexService {
             self.start_scan(&root.uri, ScanTrigger::Automatic)?;
         }
         Ok(())
+    }
+}
+
+impl SearchIndex {
+    /// Read enabled roots in label order. Finish before recording changes
+    /// so a malformed URI or flag cannot leave a partial set of requests.
+    fn holding_roots(&self, folder: &str) -> Result<Vec<String>, SearchError> {
+        let connection = self.connect()?;
+        let mut statement =
+            connection.prepare("SELECT uri, enabled FROM roots ORDER BY label COLLATE NOCASE")?;
+        let mut rows = statement.query(())?;
+        let mut roots = Vec::new();
+        while let Some(row) = rows.next()? {
+            let enabled: bool = row.get(1)?;
+            let uri: String = row.get(0)?;
+            if enabled && is_at_or_below(folder, &uri) {
+                roots.push(uri);
+            }
+        }
+        Ok(roots)
     }
 }
 
