@@ -885,3 +885,35 @@ fn files_that_come_in_while_a_position_is_put_back_do_not_freeze_the_list() {
         );
     }
 }
+
+/// Two positions put back in quick succession, as when Back is pressed twice:
+/// the list ends at the second one, however its files come in, although the
+/// first still watches the layouts.
+///
+/// parity: NAV-008, VIEW-001
+#[gtk::test]
+fn a_position_put_back_right_after_another_is_kept_while_the_files_come_in() {
+    let test = TestWindow::open(&Fixture::standard().uri());
+    let pane = test.window.folder_pane();
+    test.activate("view", Some("details"));
+    wait_for(Duration::from_millis(200));
+    let items: Vec<FileItem> = (0..700)
+        .map(|number| FileItem::new(file_entry(&format!("file {number:04}.txt"))))
+        .collect();
+    let store = gtk::gio::ListStore::new::<FileItem>();
+    store.extend_from_slice(&items[..60]);
+    pane.model().set_store(Some(&store));
+    wait_for_frames(&test.window, 4);
+
+    pane.restore_scroll_position(500.0);
+    wait_for_frames(&test.window, 1);
+    pane.restore_scroll_position(12_000.0);
+    for end in [200, 350, 700] {
+        wait_for_frames(&test.window, 2);
+        store.extend_from_slice(&items[store.n_items() as usize..end]);
+    }
+
+    wait_until("the list to be where the second one says", || {
+        (pane.scroll_position() - 12_000.0).abs() < 1.0
+    });
+}

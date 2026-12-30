@@ -693,6 +693,8 @@ impl FolderPane {
             laying_out,
             #[strong(rename_to = top_keeper)]
             self.parts().top_keeper,
+            #[strong]
+            is_latest,
             move |adjustment: &gtk::Adjustment| {
                 if !is_latest() {
                     return;
@@ -753,9 +755,12 @@ impl FolderPane {
             set,
             #[weak(rename_to = pane)]
             self,
+            #[strong]
+            is_latest,
             move |adjustment| {
-                if setting.get() {
-                    // Set or announced here.
+                if setting.get() || !is_latest() {
+                    // Set or announced here, or by a later restore, which
+                    // watches for itself: this one must not end that.
                 } else if laying_out.get() {
                     set(adjustment);
                 } else if sees_layouts {
