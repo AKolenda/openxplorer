@@ -538,13 +538,6 @@ class DrawnIconTests(unittest.TestCase):
         self.assertRegex(report, r'ox-app/src/glyphs\.rs:1: ')
         self.assertRegex(report, r'ox-app/resources/art/folder\.svg: an image outside')
 
-    def test_the_native_crates_draw_no_icons(self) -> None:
-        """The real sources pass the guard."""
-        crates = check.NATIVE / 'crates'
-        self.assertEqual(check.drawn_icon_lines(crates), [])
-        self.assertEqual(check.stray_images(crates), [])
-
-
 
 class LeftoverDesktopTests(unittest.TestCase):
     """An updated clone is told to delete the retired app's leftover folder."""

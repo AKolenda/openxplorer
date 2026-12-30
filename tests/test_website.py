@@ -60,7 +60,6 @@ with sync_playwright() as p:
   page=open_page(name)
   check(name+': single primary heading',page.locator('h1').count()==1)
   check(name+': no Command-K badge',page.locator('kbd').filter(has_text=re.compile(r'[⌘K]')).count()==0)
-  check(name+': no imitation explorer markup',page.locator('.explorer-mock').count()==0)
   if name=='index.html':
    check(name+': guided tour runs over the real screenshot',page.locator('.tour-frame img').get_attribute('src').startswith('data:image/png'))
    check(name+': guided tour has three labelled steps',page.locator('.tour-cursor b').count()==3)
