@@ -239,6 +239,7 @@ pub fn merge_results(total: &mut TransferResult, part: TransferResult) {
     total.cancelled |= part.cancelled;
     total.landed.extend(part.landed);
     total.overwritten.extend(part.overwritten);
+    total.trashed.extend(part.trashed);
 }
 
 #[cfg(test)]

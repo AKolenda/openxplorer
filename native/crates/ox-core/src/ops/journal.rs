@@ -209,6 +209,7 @@ mod tests {
         UndoRecord::Trash {
             original_paths: vec!["/tmp/New folder".into()],
             trashed_since: 7,
+            files: crate::transfer::TrashedFiles::default(),
         }
     }
 

@@ -1637,7 +1637,7 @@ pub(super) fn replace_through_recycle_bin(
         let restored = match there {
             Some((there, started)) => just_trashed_from(&path, started, there)
                 .map(|item| restore_found(paths, &[Some(item)], &rollback)),
-            None => restore_trashed_since(paths, since, &rollback).ok(),
+            None => restore_trashed_since(paths, since, &trashed.trashed, &rollback).ok(),
         };
         restored.is_some_and(|result| result.errors.is_empty())
     };
@@ -2177,6 +2177,56 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// A Replace whose item does not arrive, while another program takes the
+    /// replaced file out of the Recycle Bin and another file from the same
+    /// place is there: that one is left alone, and the user is told.
+    ///
+    /// parity: OPS-026, OPS-041
+    #[test]
+    fn a_failed_replace_brings_no_other_file_back() {
+        assert_eq!(std::env::var("OX_ISOLATED_SESSION").as_deref(), Ok("1"));
+        let data = glib::user_data_dir();
+        assert!(data.starts_with(std::env::temp_dir()), "a private Recycle Bin");
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Replaced once.txt");
+        let context = OperationContext::default();
+        let trash = |text: &str| {
+            std::fs::write(&path, text).unwrap();
+            let uris = [crate::location::file_uri(&path)];
+            let mut engine = gio_transfer_engine(&context, |_| {});
+            engine
+                .run(Operation::Trash, &uris, &context.cancel)
+                .unwrap()
+                .trashed
+        };
+        if trash("older") == crate::transfer::TrashedFiles::default() {
+            return; // An overlay, as in a container, does not tell files apart.
+        }
+        std::fs::write(&path, "replaced").unwrap();
+        let kept = |name: &str| data.join("Trash/files").join(name);
+        let info = |name: &str| data.join("Trash/info").join(format!("{name}.trashinfo"));
+        let place = || {
+            assert_eq!(std::fs::read(kept("Replaced once.2.txt")).unwrap(), b"replaced");
+            std::fs::remove_file(kept("Replaced once.2.txt")).unwrap();
+            std::fs::remove_file(info("Replaced once.2.txt")).unwrap();
+            trash("later");
+            Err(OpsError::NotFound("it did not come".into()))
+        };
+
+        let node = GioNode::from_file(gio::File::for_path(&path));
+        let ran = replace_through_recycle_bin(&node, &path, None, &context, place, |_| true);
+        let (part, replaced) = ran.unwrap();
+
+        assert_eq!(replaced, Replaced::ByNone);
+        assert_eq!(part.result.recovery.len(), 1, "{:?}", part.result);
+        assert!(!path.exists(), "no other file came back");
+        for (name, text) in [("Replaced once.txt", "older"), ("Replaced once.2.txt", "later")] {
+            assert_eq!(std::fs::read_to_string(kept(name)).unwrap(), text);
+            std::fs::remove_file(kept(name)).unwrap();
+            std::fs::remove_file(info(name)).unwrap();
         }
     }
 }

@@ -265,7 +265,7 @@ impl RunTracking {
                 }
             }
             RunTracking::Trash { since } => {
-                let undo = trash_undo(&result.done, since);
+                let undo = trash_undo(&result, since);
                 TransferOutcome {
                     result,
                     created: Vec::new(),
@@ -306,10 +306,12 @@ fn transfer_undo(mode: TransferMode, policy: ConflictPolicy, landed: Vec<Landed>
     }
 }
 
-/// How Undo restores the items `trashed` since `since`: by their local
+/// How Undo restores the items the run that ended with `result` moved to the
+/// Trash since `since`: by which file each was, and by their local
 /// paths, which the Recycle Bin records as their original locations.
-fn trash_undo(trashed: &[String], since: u64) -> Option<UndoRecord> {
-    let original_paths: Vec<_> = trashed
+fn trash_undo(result: &TransferResult, since: u64) -> Option<UndoRecord> {
+    let original_paths: Vec<_> = result
+        .done
         .iter()
         .filter_map(|uri| GioNode::new(uri).path())
         .collect();
@@ -319,6 +321,7 @@ fn trash_undo(trashed: &[String], since: u64) -> Option<UndoRecord> {
     Some(UndoRecord::Trash {
         original_paths,
         trashed_since: since,
+        files: result.trashed.clone(),
     })
 }
 

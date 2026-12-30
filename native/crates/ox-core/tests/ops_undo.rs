@@ -22,7 +22,7 @@ use ox_core::ops::{
     UndoRecord,
 };
 use ox_core::transfer::{
-    Cancellation, ConflictPolicy, FailedItem, FailureAnswer, FailureCause, TransferMode,
+    Cancellation, ConflictPolicy, FailedItem, FailureAnswer, FailureCause, TransferMode, TrashedFiles,
 };
 
 use ops_support::{block_on, file_uri};
@@ -423,6 +423,7 @@ fn undoing_move_to_trash_leaves_items_trashed_before_the_operation() {
     let later_operation = UndoRecord::Trash {
         original_paths,
         trashed_since: u64::MAX,
+        files: ox_core::transfer::TrashedFiles::default(),
     };
 
     let result = block_on(undo(&later_operation, &OperationContext::default(), |_| {})).unwrap();
@@ -430,6 +431,78 @@ fn undoing_move_to_trash_leaves_items_trashed_before_the_operation() {
     assert_eq!(result.errors, ["old.txt: It is no longer in the Recycle Bin."]);
     assert!(!item.exists());
     assert_in_recycle_bin(&item, true);
+}
+
+/// Undo of a delete, and Redo after an Undo, bring back the very file the
+/// operation deleted, not a newer one another program deleted from the same
+/// place; once that file is gone from the Recycle Bin, Undo says so and
+/// leaves the newer one there, also under the name that became free, and so
+/// it does with that file once it was deleted from another folder.
+///
+/// parity: OPS-029, OPS-041
+#[test]
+fn undo_brings_back_the_very_file_that_was_deleted() {
+    require_private_trash();
+    let bin = glib::user_data_dir().join("Trash");
+    for redoes in [false, true] {
+        for other in ["beside it", "after it is gone", "under its name", "elsewhere"] {
+            let temp = tempfile::tempdir().unwrap();
+            let name = format!("Which {redoes} {other}.txt");
+            let file = temp.path().join(&name);
+            let case = &name;
+            fs::write(&file, b"deleted here").unwrap();
+            let record = if redoes {
+                // Undo of a restore, which moves the file to the Trash.
+                let restored = vec![file_uri(&file)];
+                let restore = UndoRecord::Restore { restored };
+                let undone = block_on(reverse(&restore, &OperationContext::default(), |_| {})).unwrap();
+                undone.inverse.expect("Redo restores it again")
+            } else {
+                undo_record_of(&request(TransferMode::Trash, &[&file], None))
+            };
+            if matches!(&record, UndoRecord::Trash { files, .. } if *files == TrashedFiles::default()) {
+                return; // An overlay, as in a container, does not tell files apart.
+            }
+            let remove = || {
+                fs::remove_file(bin.join("files").join(&name)).unwrap();
+                fs::remove_file(bin.join("info").join(format!("{name}.trashinfo"))).unwrap();
+            };
+            if other == "under its name" {
+                remove();
+            }
+            let mut later = file.clone();
+            if other == "elsewhere" {
+                later = temp.path().join("Elsewhere").join(&name);
+                fs::create_dir(later.parent().unwrap()).unwrap();
+                fs::rename(bin.join("files").join(&name), &later).unwrap();
+                fs::remove_file(bin.join("info").join(format!("{name}.trashinfo"))).unwrap();
+            } else {
+                fs::write(&later, b"deleted later").unwrap();
+            }
+            undo_record_of(&request(TransferMode::Trash, &[&later], None));
+            if other == "after it is gone" {
+                remove();
+            }
+
+            let result = block_on(undo(&record, &OperationContext::default(), |_| {})).unwrap();
+
+            let (newer, text) = match other {
+                "under its name" => (name.clone(), "deleted later"),
+                "elsewhere" => (name.clone(), "deleted here"),
+                _ => (format!("Which {redoes} {other}.2.txt"), "deleted later"),
+            };
+            let left = fs::read_to_string(bin.join("files").join(newer)).unwrap();
+            assert_eq!(left, text, "{case}");
+            if other == "beside it" {
+                assert!(result.errors.is_empty(), "{case}: {:?}", result.errors);
+                assert_eq!(fs::read(&file).unwrap(), b"deleted here", "{case}");
+            } else {
+                let told = format!("{name}: It is no longer in the Recycle Bin.");
+                assert_eq!(result.errors, [told], "{case}");
+                assert!(!file.exists(), "{case}");
+            }
+        }
+    }
 }
 
 #[test]

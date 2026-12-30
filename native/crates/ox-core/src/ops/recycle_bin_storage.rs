@@ -54,7 +54,7 @@ use super::error::OpsError;
 use super::recycle_bin::RecycledItem;
 use crate::gio_node::{FolderDeletion, GioNode};
 use crate::location::TRASH_URI;
-use crate::transfer::{keeps_inodes, Cancellation, FileNumber};
+use crate::transfer::{keeps_inodes, Cancellation, FileNumber, TrashedFile};
 
 /// The `files` and `info` folders of a Trash folder.
 const FILES: &str = "files";
@@ -304,6 +304,13 @@ impl StoredItem {
             _ => return None,
         };
         Some(top.join(path))
+    }
+
+    /// When the item is described as deleted, in seconds since the Unix epoch.
+    pub(super) fn deleted_at(&self) -> Option<u64> {
+        let date = self.described("DeletionDate")?;
+        let time = glib::DateTime::from_iso8601(&date, Some(&glib::TimeZone::local())).ok()?;
+        u64::try_from(time.to_unix()).ok()
     }
 
     /// Whether the item is described as deleted at `time`, in seconds since
@@ -623,6 +630,19 @@ pub(super) fn stored_in_home_trash(number: FileNumber, original: &Path) -> Optio
             let mark = stored.mark()?;
             (mark.file == Some(number) && stored.is_from(original)).then_some((stored, mark))
         })
+}
+
+/// The item of the home Trash that is `file`, which went there from
+/// `original`, with its mark, without asking the backend
+/// ([`stored_in_home_trash`]); `None` when it is not certainly there still.
+pub(super) fn still_in_home_trash(file: &TrashedFile, original: &Path) -> Option<(StoredItem, StoredMark)> {
+    let data_home = crate::integration::host_data_home();
+    let uid = rustix::process::getuid().as_raw();
+    let trash = data_home.join("Trash");
+    let stored = stored_at(&trash.join(FILES).join(file.place.file_name()?), &data_home, uid)?;
+    let mark = stored.mark()?;
+    let is_it = mark.file == Some(file.number) && stored.is_from(original) && is_trusted(&trash, uid);
+    is_it.then_some((stored, mark))
 }
 
 /// The name of the file holding the Recycle Bin item `item` when it is in
