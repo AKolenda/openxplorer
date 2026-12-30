@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
+use crate::folder_view::item::FileItem;
 use crate::locations::Page;
+use crate::test_support::file_entry;
 use crate::test_support::harness::{
     descendants, settle, wait_for, wait_for_frames, wait_until, Fixture, TestWindow, STANDARD_NAMES,
     WAIT_LIMIT,
@@ -846,5 +848,40 @@ fn back_draws_the_files_where_the_list_was_left() {
                 "{view}, time {time}: left at {left:?}, drawn {shown:?}"
             );
         }
+    }
+}
+
+/// A folder gone back to is put where it was left while its files still
+/// come in: the rest of them, told while the list is at its top, has the
+/// top kept too, and the two never undo each other's position without end,
+/// which froze the app.
+///
+/// parity: NAV-008, VIEW-001
+#[gtk::test]
+fn files_that_come_in_while_a_position_is_put_back_do_not_freeze_the_list() {
+    let test = TestWindow::open(&Fixture::standard().uri());
+    let pane = test.window.folder_pane();
+    for view in ["details", "large"] {
+        test.activate("view", Some(view));
+        wait_for(Duration::from_millis(200));
+        let items: Vec<FileItem> = (0..500)
+            .map(|number| FileItem::new(file_entry(&format!("file {number:04}.txt"))))
+            .collect();
+        let store = gtk::gio::ListStore::new::<FileItem>();
+        store.append(&items[0]);
+        pane.model().set_store(Some(&store));
+        wait_for_frames(&test.window, 4);
+
+        pane.restore_scroll_position(3000.0);
+        store.splice(1, 0, &items[1..]);
+
+        wait_until("the list to be where it was left", || {
+            (pane.scroll_position() - 3000.0).abs() < 1.0
+        });
+        wait_for_frames(&test.window, 6);
+        assert!(
+            !pane.positions_shown().is_empty(),
+            "{view}: the files there are drawn"
+        );
     }
 }
