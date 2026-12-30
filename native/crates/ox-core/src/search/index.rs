@@ -799,14 +799,19 @@ mod tests {
     }
 
     /// Whether a POSIX lock is held on `path`, as `/proc/locks` lists it.
+    /// That list leaves some out now and then, while other programs lock and
+    /// unlock files, but never names one that is gone: it is read again
+    /// before a lock counts as missing.
     fn is_locked(path: &std::path::Path) -> bool {
         use std::os::unix::fs::MetadataExt;
         // A lock's file is `major:minor:inode`.
         let file = format!(":{}", std::fs::metadata(path).unwrap().ino());
-        let locks = std::fs::read_to_string("/proc/locks").unwrap();
-        locks.lines().any(|line| {
-            let fields: Vec<_> = line.split_whitespace().collect();
-            fields.contains(&"POSIX") && fields.iter().any(|field| field.ends_with(&file))
+        (0..20).any(|_| {
+            let locks = std::fs::read_to_string("/proc/locks").unwrap();
+            locks.lines().any(|line| {
+                let fields: Vec<_> = line.split_whitespace().collect();
+                fields.contains(&"POSIX") && fields.iter().any(|field| field.ends_with(&file))
+            })
         })
     }
 
