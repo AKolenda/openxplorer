@@ -706,7 +706,12 @@ impl BrowserWindow {
             .is_some_and(|tab| tab.waits_to_mount);
         let may_mount = run.mount_retry == MountRetry::Allowed && !waits_to_mount;
         match result {
-            Ok(()) if run.mode == LoadMode::Reload => self.merge_rows(id, run.held_rows.take()),
+            // In one change: the details pane would else show nothing for a
+            // moment, and stop what it plays, when a selected item changed.
+            Ok(()) if run.mode == LoadMode::Reload => self.change_model(|| {
+                self.merge_rows(id, run.held_rows.take());
+                self.select_again(id);
+            }),
             Ok(()) | Err(EntryError::Cancelled) => {}
             Err(EntryError::NotDirectory(_)) => {
                 self.open_folder_of_file(id, run.mode);
@@ -885,6 +890,20 @@ impl BrowserWindow {
         if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
             tab.error = Some(error);
             tab.watch = None;
+        }
+    }
+
+    /// Selects what was selected in tab `id`, if it is in front, again
+    /// after its rows changed, when some of it is not any more.
+    fn select_again(&self, id: TabId) {
+        let selected = {
+            let session = self.imp().session.borrow();
+            let tab = session.tab(id).filter(|_| session.is_active(id));
+            tab.map(|tab| tab.selected.clone()).unwrap_or_default()
+        };
+        let model = self.folder_pane().model();
+        if u32::try_from(selected.len()).is_ok_and(|count| count > model.summary().count) {
+            model.select_uris(&selected);
         }
     }
 
