@@ -190,6 +190,12 @@ impl BrowserWindow {
             .any(|known| known == uri)
     }
 
+    /// Whether folders are being read for the navigation pane, for tests.
+    #[cfg(test)]
+    pub(super) fn lists_pane_folders(&self) -> bool {
+        !self.pane_folders().listings.borrow().is_empty()
+    }
+
     /// Reads the folders of `uri` for the navigation pane, mounting its
     /// share first when it needs it, then whether each local one holds
     /// folders, and draws them.

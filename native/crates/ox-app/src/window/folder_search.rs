@@ -391,9 +391,11 @@ impl BrowserWindow {
     /// answer never replaces a newer one" (SAFE-013): an answer for an
     /// older run or another folder is dropped.
     fn finish_search(&self, run: &SearchRun, outcome: Result<SearchResults, CacheError>) {
-        let is_current = self.imp().search.borrow().is_current(run);
-        let is_same_folder = self.searched_folder().as_deref() == Some(run.folder.as_str());
-        if !is_current || !is_same_folder {
+        if !self.imp().search.borrow().is_current(run) {
+            return;
+        }
+        self.follow_cache_after(run);
+        if self.searched_folder().as_deref() != Some(run.folder.as_str()) {
             return;
         }
         let updated_in_place = match outcome {
@@ -409,6 +411,28 @@ impl BrowserWindow {
         }
         self.show_search_state();
         self.restore_results_view();
+    }
+
+    /// `run` ended: once it has rested, the search runs again if the cache or
+    /// the listing changed while it ran or rested, so the rows never stay
+    /// behind.
+    fn follow_cache_after(&self, run: &SearchRun) {
+        let pause = self.imp().search.borrow_mut().rest(run);
+        glib::timeout_add_local_once(
+            pause,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                #[strong]
+                run,
+                move || {
+                    let is_outdated = window.imp().search.borrow_mut().rested(&run);
+                    if is_outdated {
+                        window.run_search_again();
+                    }
+                }
+            ),
+        );
     }
 
     /// Merges the listing's matches with `found` and keeps them as the

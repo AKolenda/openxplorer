@@ -430,6 +430,36 @@ fn a_cache_change_keeps_the_selected_result_of_a_cached_search() {
     assert_eq!(test.status_count(), "3 items · Cached");
 }
 
+/// While a folder is indexed the cache keeps changing: a shown search
+/// follows it between the changes, keeping its rows and the selection, and
+/// shows what came last once the changes stop.
+///
+/// parity: SRCH-018
+#[gtk::test]
+fn a_shown_search_follows_a_cache_that_keeps_changing() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.start_search_cache();
+    test.index_folder(&fixture.uri());
+    test.search_for("notes");
+    assert_eq!(test.names(), ["Notes 2.txt", "Notes 10.txt"]);
+    select_names(&test, &["Notes 2.txt"]);
+    let rows = shown_rows(&test);
+
+    fs::write(fixture.path("Documents/notes 3.txt"), b"x").expect("fixture file");
+    wait_until("the new file between the changes", || {
+        test.window.run_search_again();
+        test.names().contains(&"notes 3.txt".to_owned())
+    });
+    fs::remove_file(fixture.path("Documents/notes 3.txt")).expect("the file is removed");
+
+    wait_until("the last change", || {
+        test.names() == ["Notes 2.txt", "Notes 10.txt"]
+    });
+    assert_eq!(shown_rows(&test), rows, "the rows are updated, not replaced");
+    assert_eq!(test.selected_names(), ["Notes 2.txt"]);
+}
+
 /// Indexing another folder changes the cache every few seconds; a walk of
 /// a folder nobody indexed does not start over each time, so its rows and
 /// selection stay.

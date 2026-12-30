@@ -22,11 +22,16 @@ use super::reader::FolderReader;
 use super::root::{Monitoring, UpdateMode};
 use super::service::{AutoIndex, IndexSettings};
 use super::text::host_of;
+use super::tick::MAX_UPDATES_PER_TICK;
 use super::watch::{LocalWatch, WatchError, Watching};
 
 /// Called after anything the Search settings or results show changed
 /// (the `cacheChanged` event of the Python app).
 pub(crate) type ChangeListener = Box<dyn Fn() + Send + Sync>;
+
+/// How long a folder must stay unchanged before it is re-read, so a burst
+/// of events causes one update.
+pub(super) const CHANGE_DEBOUNCE: Duration = Duration::from_millis(350);
 
 /// Most changed folders waiting for live updates.
 const MAX_DIRTY_FOLDERS: usize = 8192;
@@ -49,6 +54,15 @@ pub(super) struct DirtyFolder {
     pub(super) changed_at: Instant,
     /// Everything that changed in it.
     pub(super) items: ChangedItems,
+}
+
+/// When a changed folder is handed to the worker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Pace {
+    /// With one of the ticks, a second apart.
+    Tick,
+    /// Between two ticks.
+    Early,
 }
 
 /// Where the timed checks of one root continue.
@@ -89,6 +103,10 @@ pub(super) struct ServiceState {
     /// The subfolders deleted or moved since each folder was last read as a
     /// whole. One that is there again has other contents than are cached.
     replaced_folders: HashMap<FolderKey, HashSet<String>>,
+    /// When the worker last got changed folders.
+    pub(super) handed_out_at: Instant,
+    /// Folders that got an update between ticks which no tick made up for yet.
+    pub(super) early_updates: HashSet<FolderKey>,
     /// Roots that need a full rescan, after an overflow.
     pub(super) forced_rescans: HashSet<String>,
     /// SMB hosts the user is signing out of.
@@ -116,6 +134,8 @@ impl ServiceState {
             dirty: HashMap::new(),
             unread: HashSet::new(),
             replaced_folders: HashMap::new(),
+            handed_out_at: Instant::now(),
+            early_updates: HashSet::new(),
             forced_rescans: HashSet::new(),
             paused_hosts: HashSet::new(),
             failed_watches: HashMap::new(),
@@ -208,6 +228,20 @@ impl ServiceState {
             // out removes the one it saw, by its time.
             self.record_dirty_folder(root, folder, ChangedItem::Unknown, retry_at);
         }
+    }
+
+    /// Whether the changed folder `key` stayed unchanged for
+    /// [`CHANGE_DEBOUNCE`] and can be updated at `pace`.
+    pub(super) fn is_due(&self, key: &FolderKey, dirty: &DirtyFolder, pace: Pace) -> bool {
+        let is_settled = dirty.changed_at.elapsed() > CHANGE_DEBOUNCE;
+        is_settled && (pace == Pace::Tick || !self.early_updates.contains(key))
+    }
+
+    /// Whether the cache refused an update less than [`UPDATE_RETRY_PAUSE`]
+    /// ago: only a retry is dated ahead.
+    pub(super) fn is_waiting_to_retry(&self) -> bool {
+        let now = Instant::now();
+        self.dirty.values().any(|dirty| dirty.changed_at > now)
     }
 
     /// Gives up ownership once the service closed and no job runs
@@ -423,6 +457,15 @@ impl Shared {
             state.release_if_idle();
         }
         self.notify();
+    }
+
+    /// Whether the status of a local root is left to a later one of its
+    /// queued updates. Each status counts every watch, so with thousands of
+    /// folders one for each [`MAX_UPDATES_PER_TICK`] updates has to do.
+    pub(super) fn leaves_status_to_others(&self, root: &str) -> bool {
+        let state = self.state();
+        let queued = state.updates.keys().filter(|key| key.root == root).count();
+        queued % MAX_UPDATES_PER_TICK != 1
     }
 
     /// Ends the bookkeeping of a live update.

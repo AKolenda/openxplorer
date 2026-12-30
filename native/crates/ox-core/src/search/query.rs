@@ -320,9 +320,17 @@ impl QueryPlan {
         }
         // Last, as it costs the most of each row.
         conditions.push(format!("{MATCH_FUNCTION}(e.name, e.parent, e.is_dir)"));
-        // One row more than the limit tells whether results were cut off.
-        plan.values
-            .push(Value::Integer(sql_integer(limit.saturating_add(1))));
+        // One row more than the limit tells whether results were cut off. A
+        // search for every match has no `LIMIT` at all: with one, however
+        // high, SQLite sorts in a temporary table rather than with its
+        // sorter, which takes several times as long for many matches.
+        let limited = if limit == UNLIMITED_RESULTS {
+            ""
+        } else {
+            plan.values
+                .push(Value::Integer(sql_integer(limit.saturating_add(1))));
+            "LIMIT ?"
+        };
         // Grouping gathers and sorts every match in full before the limit
         // applies. Without it only the first matches are ever kept.
         let once_each = match nesting {
@@ -336,7 +344,7 @@ impl QueryPlan {
              WHERE {}
              {once_each}
              ORDER BY e.is_dir DESC, e.name COLLATE NOCASE, e.uri
-             LIMIT ?",
+             {limited}",
             conditions.join(" AND "),
         );
         plan
@@ -735,6 +743,25 @@ mod tests {
         assert_eq!(all.hits.len(), MAX_RESULT_LIMIT + 5);
         assert!(!all.is_truncated);
         assert_eq!(all.limit, UNLIMITED_RESULTS);
+    }
+
+    /// SQLite uses its sorter only without a `LIMIT`, however high; a search
+    /// that has a limit still stops there.
+    #[test]
+    fn only_a_limited_search_has_a_limit() {
+        let plan = |limit| {
+            QueryPlan::new(
+                &query_pattern("report"),
+                None,
+                HiddenItems::Skip,
+                SearchEngine::Trigram,
+                limit,
+                RootNesting::Apart,
+            )
+        };
+
+        assert!(!plan(UNLIMITED_RESULTS).sql.contains("LIMIT"));
+        assert!(plan(MAX_RESULT_LIMIT).sql.contains("LIMIT ?"));
     }
 
     /// A hit carries what the search results show: size, time, type and

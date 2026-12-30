@@ -42,7 +42,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::Read;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{DirEntryExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -54,7 +54,7 @@ use super::error::OpsError;
 use super::recycle_bin::RecycledItem;
 use crate::gio_node::{FolderDeletion, GioNode};
 use crate::location::TRASH_URI;
-use crate::transfer::{keeps_inodes, Cancellation, FileNumber};
+use crate::transfer::{keeps_inodes, Cancellation, FileNumber, TrashedFile};
 
 /// The `files` and `info` folders of a Trash folder.
 const FILES: &str = "files";
@@ -304,6 +304,13 @@ impl StoredItem {
             _ => return None,
         };
         Some(top.join(path))
+    }
+
+    /// When the item is described as deleted, in seconds since the Unix epoch.
+    pub(super) fn deleted_at(&self) -> Option<u64> {
+        let date = self.described("DeletionDate")?;
+        let time = glib::DateTime::from_iso8601(&date, Some(&glib::TimeZone::local())).ok()?;
+        u64::try_from(time.to_unix()).ok()
     }
 
     /// Whether the item is described as deleted at `time`, in seconds since
@@ -598,9 +605,49 @@ impl StoreFinder {
     }
 }
 
+/// The item of the home Trash that is the file `number`, which was at
+/// `original` until a moment ago, with its mark.
+///
+/// The backend is not asked: it hears of a change in the Trash folder a
+/// moment late, so it may know nothing yet of an item that just came, and
+/// still list one that is gone.
+///
+/// `None` when it is not certainly there, as an item of another drive is not,
+/// or one whose drive does not tell its files apart.
+pub(super) fn stored_in_home_trash(number: FileNumber, original: &Path) -> Option<(StoredItem, StoredMark)> {
+    let data_home = crate::integration::host_data_home();
+    let uid = rustix::process::getuid().as_raw();
+    let trash = data_home.join("Trash");
+    let files = trash.join(FILES);
+    if !number.has_age() || !is_trusted(&trash, uid) || !keeps_inodes(&files)? {
+        return None;
+    }
+    let items = std::fs::read_dir(&files).ok()?.flatten();
+    items
+        .filter(|item| item.ino() == number.inode())
+        .find_map(|item| {
+            let stored = stored_at(&item.path(), &data_home, uid)?;
+            let mark = stored.mark()?;
+            (mark.file == Some(number) && stored.is_from(original)).then_some((stored, mark))
+        })
+}
+
+/// The item of the home Trash that is `file`, which went there from
+/// `original`, with its mark, without asking the backend
+/// ([`stored_in_home_trash`]); `None` when it is not certainly there still.
+pub(super) fn still_in_home_trash(file: &TrashedFile, original: &Path) -> Option<(StoredItem, StoredMark)> {
+    let data_home = crate::integration::host_data_home();
+    let uid = rustix::process::getuid().as_raw();
+    let trash = data_home.join("Trash");
+    let stored = stored_at(&trash.join(FILES).join(file.place.file_name()?), &data_home, uid)?;
+    let mark = stored.mark()?;
+    let is_it = mark.file == Some(file.number) && stored.is_from(original) && is_trusted(&trash, uid);
+    is_it.then_some((stored, mark))
+}
+
 /// The name of the file holding the Recycle Bin item `item` when it is in
 /// the home Trash; `None` when it is in another or under a changed name.
-fn home_name(item: &gio::File) -> Option<PathBuf> {
+pub(super) fn home_name(item: &gio::File) -> Option<PathBuf> {
     let name = item.basename()?;
     let first = *name.as_os_str().as_bytes().first()?;
     (!matches!(first, b'\\' | b'`')).then_some(name)
@@ -761,6 +808,8 @@ fn delete_stored(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ops::context::OperationContext;
+    use crate::ops::recycle_bin::put_back_just_trashed;
 
     const UID: u32 = 1000;
 
@@ -1126,6 +1175,52 @@ mod tests {
         assert!(!stored.file.exists() && !stored.info.exists());
     }
 
+    /// A file that just went to the home Trash is found there by its number
+    /// and put back without asking the backend, which may not have heard of
+    /// it yet: not another item from the same place, nor one that came from
+    /// elsewhere.
+    ///
+    /// parity: OPS-041, OPS-026
+    #[test]
+    fn a_file_that_just_went_to_the_home_trash_comes_back_without_the_backend() {
+        assert_eq!(std::env::var("OX_ISOLATED_SESSION").as_deref(), Ok("1"));
+        let data = glib::user_data_dir();
+        assert!(data.starts_with(std::env::temp_dir()), "a private Recycle Bin");
+        let folder = tempfile::tempdir().unwrap();
+        let original = folder.path().join("Just gone.txt");
+        for name in ["Just gone.txt", "Just gone.2.txt"] {
+            let file = trash_with(&data, &data.join("Trash"), name);
+            std::fs::write(&file, name).unwrap();
+            let description = format!(
+                "[Trash Info]\nPath={}\nDeletionDate=2026-05-04T03:02:01\n",
+                original.display()
+            );
+            std::fs::write(description_of(&file).unwrap(), description).unwrap();
+        }
+        let files = data.join("Trash").join(FILES);
+        let number = FileNumber::of(&files.join("Just gone.2.txt")).unwrap();
+        ASKED_HERE.set(0);
+
+        assert_eq!(
+            stored_in_home_trash(number, &folder.path().join("Other.txt")),
+            None
+        );
+        let elsewhere = FileNumber::of(folder.path()).unwrap();
+        assert_eq!(stored_in_home_trash(elsewhere, &original), None);
+        let context = OperationContext::default();
+        let back = put_back_just_trashed(number, &original, &context).expect("it is in the home Trash");
+
+        assert_eq!(back, Ok(crate::location::file_uri(&original)));
+        assert_eq!(std::fs::read(&original).unwrap(), b"Just gone.2.txt");
+        assert_eq!(ASKED_HERE.get(), 0);
+        assert!(!files.join("Just gone.2.txt").exists());
+        assert!(files.join("Just gone.txt").exists(), "the other one stays");
+        assert_eq!(put_back_just_trashed(number, &original, &context), None);
+        for name in ["files/Just gone.txt", "info/Just gone.txt.trashinfo"] {
+            std::fs::remove_file(data.join("Trash").join(name)).unwrap();
+        }
+    }
+
     /// However many items of the home Trash a restore looks up, the backend
     /// is asked about the first alone; a name it changes is asked about.
     #[test]
@@ -1144,10 +1239,18 @@ mod tests {
         }
         let bin = gio::File::for_uri(TRASH_URI);
         let cancel = Cancellation::new();
-        // Lists the bin, so the backend knows the items.
-        listed_targets(&cancel).unwrap();
         let uri = |name: &String| bin.child(name).uri().to_string();
         let uris: Vec<String> = names[..20].iter().map(uri).collect();
+        // The backend hears of the items a moment late.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let knows_all = || {
+            let listed = listed_targets(&cancel).unwrap_or_default();
+            uris.iter().all(|uri| listed.contains_key(uri))
+        };
+        while !knows_all() {
+            assert!(std::time::Instant::now() < deadline, "the items are listed");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         let mut finder = StoreFinder::new(uris.iter().map(String::as_str), &cancel).unwrap();
         ASKED_HERE.set(0);
 

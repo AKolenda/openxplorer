@@ -16,16 +16,36 @@
 //!
 //! [`UndoRecord::Expects`]: crate::ops::UndoRecord::Expects
 
+use std::collections::HashMap;
+use std::fs::{File, Metadata};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use rustix::fs::{Mode, OFlags};
+
+use super::cancellation::Cancellation;
+use super::error::TransferError;
 use super::node::{Node, NodeKind};
 
 /// The file systems whose files may get other inode numbers while they are
 /// in use, by `statfs` type: FAT, exFAT, any through FUSE, and shares
 /// mounted by the system, whose server may give none.
 const CHANGING_INODES: [rustix::fs::FsWord; 5] = [0x4d44, 0x2011_bab0, 0x6573_5546, 0xff53_4d42, 0xfe53_4d42];
+
+/// The file systems known to keep a file's number and the time it was made
+/// when it is renamed, by `statfs` type: ext2 to ext4, Btrfs, XFS, ZFS, F2FS,
+/// bcachefs and tmpfs. Not an overlay, as in a live session or a container.
+const TELLS_FILES_APART: [rustix::fs::FsWord; 7] = [
+    0xef53,
+    0x9123_683e,
+    0x5846_5342,
+    0x2fc1_2fc1,
+    0xf2f5_2010,
+    0xca45_1a4e,
+    0x0102_1994,
+];
 
 /// How far apart two readings of one file's date may be, in seconds: FAT
 /// keeps every other second.
@@ -49,11 +69,21 @@ pub struct FileNumber {
 impl FileNumber {
     /// The file at `path` itself, not what a link leads to.
     pub(crate) fn of(path: &Path) -> Option<Self> {
-        let file = std::fs::symlink_metadata(path).ok()?;
-        Some(Self {
+        std::fs::symlink_metadata(path)
+            .ok()
+            .map(|file| Self::from_metadata(&file))
+    }
+
+    fn from_metadata(file: &Metadata) -> Self {
+        Self {
             inode: file.ino(),
             made: file.created().ok(),
-        })
+        }
+    }
+
+    /// Its inode, which a listing of its folder names too.
+    pub(crate) fn inode(&self) -> u64 {
+        self.inode
     }
 
     /// Whether the drive says when the file was made, without which its
@@ -61,6 +91,86 @@ impl FileNumber {
     pub(crate) fn has_age(&self) -> bool {
         self.made.is_some()
     }
+}
+
+/// A file that went to the Trash.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TrashedFile {
+    /// Which file it is.
+    pub(crate) number: FileNumber,
+    /// Where the Trash kept it then.
+    pub(crate) place: PathBuf,
+}
+
+impl TrashedFile {
+    /// Whether that very file is still at its place.
+    pub(crate) fn is_there(&self) -> bool {
+        FileNumber::of(&self.place) == Some(self.number)
+    }
+}
+
+/// The files that went to the Trash, by the path each had. Only those are
+/// here that certainly are the ones the Trash took, on a drive that certainly
+/// tells its files apart.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TrashedFiles(HashMap<PathBuf, TrashedFile>);
+
+impl TrashedFiles {
+    /// Moves `node` to the Trash and notes which file went there. The file is
+    /// held open meanwhile, so the system says where that very file is
+    /// afterwards, whatever another program put under its name.
+    ///
+    /// # Errors
+    ///
+    /// As [`Node::trash`].
+    pub(crate) fn trash(&mut self, node: &dyn Node, cancel: &Cancellation) -> Result<(), TransferError> {
+        let held = node.walks_by_path().and_then(|path| Some((held(&path)?, path)));
+        node.trash(cancel)?;
+        if let Some((file, path)) = held {
+            match trashed_file(&file) {
+                Some(trashed) => self.0.insert(path, trashed),
+                None => self.0.remove(&path),
+            };
+        }
+        Ok(())
+    }
+
+    /// The file that went to the Trash from `path`, when that is certain.
+    pub(crate) fn from(&self, path: &Path) -> Option<&TrashedFile> {
+        self.0.get(path)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn of(path: PathBuf, file: TrashedFile) -> Self {
+        Self(HashMap::from([(path, file)]))
+    }
+
+    /// Adds those of `other`.
+    pub(crate) fn extend(&mut self, other: Self) {
+        self.0.extend(other.0);
+    }
+}
+
+/// The item at `path` itself, held without opening what is in it, on a drive
+/// that certainly tells its files apart.
+fn held(path: &Path) -> Option<File> {
+    let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let file = rustix::fs::open(path, flags, Mode::empty()).ok()?;
+    let kind = rustix::fs::fstatfs(&file).ok()?.f_type;
+    TELLS_FILES_APART.contains(&kind).then(|| File::from(file))
+}
+
+/// Where the Trash keeps the held `file` now; `None` when that very file is
+/// not in a Trash folder with its description.
+fn trashed_file(file: &File) -> Option<TrashedFile> {
+    let number = FileNumber::from_metadata(&file.metadata().ok()?);
+    let place = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()?;
+    let files = place.parent().filter(|folder| folder.ends_with("files"))?;
+    let mut description = place.file_name()?.to_owned();
+    description.push(".trashinfo");
+    let is_described = files.parent()?.join("info").join(description).is_file();
+    let trashed = TrashedFile { number, place };
+    (is_described && number.has_age() && trashed.is_there()).then_some(trashed)
 }
 
 /// An item as it was when an operation had put it in its place.
@@ -213,5 +323,59 @@ mod tests {
         };
         assert!(unaged(mark.modified).is_same(&unaged(mark.modified), true));
         assert!(!unaged(None).is_same(&unaged(None), true));
+    }
+
+    /// A file is noted only when that very file is in a Trash folder with its
+    /// description: not one that stayed, went elsewhere or was replaced
+    /// while another took its name to the Trash, nor one of a drive that is not known
+    /// to tell its files apart.
+    ///
+    /// parity: OPS-029
+    #[test]
+    fn only_the_very_file_the_trash_took_is_noted() {
+        assert!(
+            held(Path::new("/proc/self/status")).is_none(),
+            "not a known drive"
+        );
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        for name in ["Trash/files", "Trash/info", "Trash/other", "files"] {
+            std::fs::create_dir_all(at(name)).unwrap();
+        }
+        std::fs::write(at("Trash/info/a.trashinfo"), "[Trash Info]\n").unwrap();
+        let hold = || {
+            std::fs::write(at("a"), "held").unwrap();
+            held(&at("a"))
+        };
+        let Some(file) = hold() else {
+            return; // An overlay, as in a container, does not tell files apart.
+        };
+        assert_eq!(trashed_file(&file), None, "it stayed");
+        std::fs::rename(at("a"), at("files/a")).unwrap();
+        assert_eq!(trashed_file(&file), None, "elsewhere");
+        std::fs::rename(at("files/a"), at("Trash/files/b")).unwrap();
+        assert_eq!(trashed_file(&file), None, "without a description");
+        std::fs::rename(at("Trash/files/b"), at("Trash/files/a")).unwrap();
+        let number = FileNumber::of(&at("Trash/files/a")).unwrap();
+        let place = at("Trash/files/a").canonicalize().unwrap();
+        assert_eq!(trashed_file(&file), Some(TrashedFile { number, place }));
+
+        std::fs::rename(at("Trash/files/a"), at("Trash/other/a")).unwrap();
+        assert_eq!(trashed_file(&file), None, "not among the Trash's files");
+
+        // Emptied at once, while another file has the name the system then
+        // gives for the one that is gone.
+        std::fs::rename(at("Trash/other/a"), at("Trash/files/a")).unwrap();
+        std::fs::remove_file(at("Trash/files/a")).unwrap();
+        std::fs::write(at("Trash/files/a (deleted)"), "another").unwrap();
+        std::fs::write(at("Trash/info/a (deleted).trashinfo"), "[Trash Info]\n").unwrap();
+        assert_eq!(trashed_file(&file), None, "gone from there");
+
+        // Another program saves over it right before the Trash takes the name.
+        let file = hold().unwrap();
+        std::fs::write(at("new"), "another").unwrap();
+        std::fs::rename(at("new"), at("a")).unwrap();
+        std::fs::rename(at("a"), at("Trash/files/a")).unwrap();
+        assert_eq!(trashed_file(&file), None, "another file went there");
     }
 }

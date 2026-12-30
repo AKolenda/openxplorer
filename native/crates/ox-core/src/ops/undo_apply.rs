@@ -42,7 +42,7 @@ use super::undo::{ExpectedItem, MovedItem, RenamedPair, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::transfer::{
     ConflictPolicy, ItemMark, Node, Operation, Progress, TransferEngine, TransferError, TransferMode,
-    TransferResult,
+    TransferResult, TrashedFiles,
 };
 
 /// What reversing a journal step did, and how to take that back.
@@ -178,6 +178,7 @@ fn remove_deleting(
             .filter(|uri| !gone_set.contains(uri.as_str()))
             .cloned()
             .collect(),
+        trashed: result.trashed.clone(),
         ..TransferResult::default()
     };
     (result, in_recycle_bin)
@@ -208,7 +209,12 @@ fn undo_replace(
     let found = if replaced.is_empty() {
         Vec::new()
     } else {
-        find_trashed_since(replaced, *replaced_since, &context.cancel)?
+        find_trashed_since(
+            replaced,
+            *replaced_since,
+            &TrashedFiles::default(),
+            &context.cancel,
+        )?
     };
     let progress = Arc::new(Mutex::new(progress));
     let mut done = Vec::new();
@@ -474,7 +480,8 @@ fn undo_blocking(
         UndoRecord::Trash {
             original_paths,
             trashed_since,
-        } => restore_trashed_since(original_paths, *trashed_since, context)?,
+            files,
+        } => restore_trashed_since(original_paths, *trashed_since, files, context)?,
         UndoRecord::Recycled { items } => {
             let (paths, found): (Vec<_>, Vec<_>) = items
                 .iter()

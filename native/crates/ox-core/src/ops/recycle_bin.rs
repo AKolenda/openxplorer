@@ -38,8 +38,9 @@ use super::context::{on_worker, unless_cancelled, OperationContext};
 use super::error::OpsError;
 use super::progress::PROGRESS_INTERVAL;
 use super::recycle_bin_storage::{
-    deletion_order, gone_from_recycle_bin, listed_targets, stored_item, stored_target, target_uri,
-    MarkReader, StoreDeleter, StoredItem, StoredMark, LISTED_FROM,
+    deletion_order, gone_from_recycle_bin, home_name, listed_targets, still_in_home_trash,
+    stored_in_home_trash, stored_item, stored_target, target_uri, MarkReader, StoreDeleter, StoredItem,
+    StoredMark, LISTED_FROM,
 };
 use super::results::{AskedItem, ItemQuestions};
 use super::run_transfer::TransferOutcome;
@@ -49,7 +50,8 @@ use crate::gio_node::GioNode;
 use crate::location::TRASH_URI;
 use crate::transfer::item_label;
 use crate::transfer::{
-    Cancellation, ItemCount, Node, Progress, ProgressScope, SourceChange, TransferMode, TransferResult,
+    Cancellation, FileNumber, ItemCount, Node, Progress, ProgressScope, SourceChange, TransferMode,
+    TransferResult, TrashedFile, TrashedFiles,
 };
 
 /// How often Undo of Move to Trash lists the Recycle Bin again when an
@@ -111,6 +113,11 @@ pub struct TrashedItem {
     /// What the Trash folder itself says of it, for one kept for long;
     /// `None` only for one found a moment ago.
     pub mark: Option<StoredMark>,
+    /// Where it was found without asking the backend, which may not have
+    /// heard of it yet.
+    stored: Option<StoredItem>,
+    /// Which file it is and where the backend listed it, when it was noted.
+    file: Option<TrashedFile>,
 }
 
 impl TrashedItem {
@@ -121,6 +128,8 @@ impl TrashedItem {
             original_path: item.original_path.clone()?,
             deleted_at: item.deleted_at?,
             mark: None,
+            stored: None,
+            file: None,
         })
     }
 
@@ -136,6 +145,9 @@ impl TrashedItem {
     /// folder itself where the item is `stored`, as the backend may still
     /// answer for the item that was there before.
     pub(super) fn is_there(&self, stored: Option<&StoredItem>, cancel: &Cancellation) -> bool {
+        if self.file.as_ref().is_some_and(|file| !file.is_there()) {
+            return false;
+        }
         let item = gio::File::for_uri(&self.uri);
         let asked = match stored {
             Some(_) => None,
@@ -412,9 +424,44 @@ pub async fn empty_recycle_bin_reporting(
 
 /// [`list_recycle_bin`] on the calling thread.
 fn list_recycle_bin_blocking(cancel: &Cancellation) -> Result<Vec<RecycledItem>, OpsError> {
-    listed_blocking(ATTRIBUTES, cancel, |listing, info| {
+    Ok(list_with_places(cancel)?.items)
+}
+
+/// The Recycle Bin's items, and for each the file holding it, when that is on
+/// this computer.
+struct Listed {
+    items: Vec<RecycledItem>,
+    places: Vec<Option<PathBuf>>,
+}
+
+impl Listed {
+    /// The items that are the files of `files`, by the path each came from,
+    /// with the file as it is listed. An item whose place the backend does not
+    /// name is taken for it, as only the backend can tell.
+    fn noted(&self, files: &TrashedFiles) -> HashMap<&Path, (&RecycledItem, Option<TrashedFile>)> {
+        let mut noted = HashMap::new();
+        for (item, place) in self.items.iter().zip(&self.places) {
+            let path = item.original_path.as_deref();
+            let Some((path, file)) = path.and_then(|path| Some((path, files.from(path)?))) else {
+                continue;
+            };
+            let number = file.number;
+            let file = place.clone().map(|place| TrashedFile { number, place });
+            if file.as_ref().is_none_or(TrashedFile::is_there) {
+                noted.insert(path, (item, file));
+            }
+        }
+        noted
+    }
+}
+
+/// [`list_recycle_bin_blocking`] with the places of the items.
+fn list_with_places(cancel: &Cancellation) -> Result<Listed, OpsError> {
+    let listed = listed_blocking(ATTRIBUTES, cancel, |listing, info| {
         let entry = entry_from_info(&listing.child(info), info);
-        RecycledItem {
+        let place = entry.meta.trash_file.as_deref();
+        let place = place.and_then(|place| gio::File::for_uri(place).path());
+        let item = RecycledItem {
             uri: entry.uri,
             name: entry.name,
             original_path: entry.trash_orig_path,
@@ -422,8 +469,17 @@ fn list_recycle_bin_blocking(cancel: &Cancellation) -> Result<Vec<RecycledItem>,
                 .trash_deletion_date
                 .and_then(|seconds| u64::try_from(seconds).ok()),
             deletion_date: entry.meta.trash_date,
-        }
-    })
+        };
+        (item, place)
+    })?;
+    let (items, places) = listed.into_iter().unzip();
+    Ok(Listed { items, places })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often this thread listed the Recycle Bin.
+    static LISTED_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Each item of the Recycle Bin, read with `attributes` and made by
@@ -439,6 +495,8 @@ fn listed_blocking<T>(
     // share even a nanosecond timestamp, leaving the new item invisible.
     keep_trash_watched();
     let bin = gio::File::for_uri(TRASH_URI);
+    #[cfg(test)]
+    LISTED_HERE.with(|listed| listed.set(listed.get() + 1));
     enumerate_recycle_bin(&bin, attributes, cancel, item)
 }
 
@@ -637,7 +695,13 @@ pub(super) fn move_out(
         |((stored, _), _)| stored.node(),
     );
     let protection = &context.protection;
-    protection.check_tree(&source, &destination, &context.cancel, SourceChange::Kept)?;
+    protection
+        .check_tree(&source, &destination, &context.cancel, SourceChange::Kept)
+        .map_err(|error| match error {
+            // Only the item's own tree is looked at.
+            OpsError::NotFound(_) => gone_from_recycle_bin(),
+            error => error,
+        })?;
     if unless_cancelled(&context.cancel, || destination.exists(Some(&context.cancel)))? {
         return Err(taken());
     }
@@ -810,6 +874,11 @@ pub(super) fn top_level_item(uri: &str) -> Result<gio::File, OpsError> {
 /// the Unix epoch). An older item from the same place stays in the
 /// Recycle Bin.
 ///
+/// Where `files` says which file went there, that one is restored and no
+/// other: from where the home Trash keeps it, or, when it is not certainly
+/// there still, as the listing has it. The listing takes longer the more the
+/// Recycle Bin holds.
+///
 /// # Errors
 ///
 /// Only a Recycle Bin that cannot be listed fails the whole Undo; an item
@@ -817,10 +886,57 @@ pub(super) fn top_level_item(uri: &str) -> Result<gio::File, OpsError> {
 pub(crate) fn restore_trashed_since(
     original_paths: &[PathBuf],
     since: u64,
+    files: &TrashedFiles,
     context: &OperationContext,
 ) -> Result<TransferResult, OpsError> {
-    let found = find_trashed_since(original_paths, since, &context.cancel)?;
+    let mut found: Vec<Option<TrashedItem>> = original_paths
+        .iter()
+        .map(|path| find_noted(path, files))
+        .collect();
+    let is_missing = |(path, item): (&PathBuf, &Option<TrashedItem>)| item.is_none().then(|| path.clone());
+    let missing: Vec<PathBuf> = original_paths.iter().zip(&found).filter_map(is_missing).collect();
+    if !missing.is_empty() {
+        let mut listed = find_trashed_since(&missing, since, files, &context.cancel)?.into_iter();
+        for item in found.iter_mut().filter(|item| item.is_none()) {
+            *item = listed.next().flatten();
+        }
+    }
     Ok(restore_found(original_paths, &found, context))
+}
+
+/// The item of the home Trash that `files` says went there from `path`;
+/// `None` when that is not certain: the Recycle Bin must be listed for it.
+fn find_noted(path: &Path, files: &TrashedFiles) -> Option<TrashedItem> {
+    let (stored, mark) = still_in_home_trash(files.from(path)?, path)?;
+    let item = gio::File::for_uri(TRASH_URI).child(stored.file.file_name()?);
+    home_name(&item)?;
+    Some(TrashedItem {
+        uri: item.uri().to_string(),
+        original_path: path.to_path_buf(),
+        deleted_at: stored.deleted_at()?,
+        mark: Some(mark),
+        stored: Some(stored),
+        file: None,
+    })
+}
+
+/// Puts the file `number`, which went to the Recycle Bin from
+/// `original_path` a moment ago, back there, never overwriting. `None` when
+/// the home Trash does not certainly hold it ([`stored_in_home_trash`]):
+/// then the backend must be asked for it.
+pub(super) fn put_back_just_trashed(
+    number: FileNumber,
+    original_path: &Path,
+    context: &OperationContext,
+) -> Option<Result<String, OpsError>> {
+    let (stored, mark) = stored_in_home_trash(number, original_path)?;
+    let item = gio::File::for_uri(TRASH_URI).child(stored.file.file_name()?);
+    home_name(&item)?;
+    let back = put_back(&item, original_path, Some((&stored, Some(&mark))), context);
+    if back.is_ok() {
+        forget_removed_items();
+    }
+    Some(back)
 }
 
 /// What an Undo of Move to Trash finds when a name it restores is taken
@@ -851,6 +967,7 @@ pub async fn trashed_items_for_taken_names(
     let UndoRecord::Trash {
         original_paths,
         trashed_since,
+        files,
     } = record.clone()
     else {
         return Ok(None);
@@ -861,7 +978,7 @@ pub async fn trashed_items_for_taken_names(
         if !original_paths.iter().any(|path| path.symlink_metadata().is_ok()) {
             return Ok(None);
         }
-        let found = find_trashed_since(&original_paths, trashed_since, &cancel)?;
+        let found = find_trashed_since(&original_paths, trashed_since, &files, &cancel)?;
         let mut items = TrashedItems {
             items: Vec::new(),
             gone: None,
@@ -876,6 +993,7 @@ pub async fn trashed_items_for_taken_names(
         items.gone = (!gone.is_empty()).then_some(UndoRecord::Trash {
             original_paths: gone,
             trashed_since,
+            files,
         });
         Ok(Some(items))
     })
@@ -885,7 +1003,8 @@ pub async fn trashed_items_for_taken_names(
 /// The Recycle Bin item, for each of `original_paths`, deleted from it
 /// most recently since `since`, or `None` when there is none. Undo of a
 /// Replace looks them up before it moves anything else to the Trash
-/// from the same paths, so it restores the replaced files, not those.
+/// from the same paths, so it restores the replaced files, not those. Where
+/// `files` says which file it was, no other one counts.
 ///
 /// # Errors
 ///
@@ -893,15 +1012,23 @@ pub async fn trashed_items_for_taken_names(
 pub(crate) fn find_trashed_since(
     original_paths: &[PathBuf],
     since: u64,
+    files: &TrashedFiles,
     cancel: &Cancellation,
 ) -> Result<Vec<Option<TrashedItem>>, OpsError> {
-    let items = listing_holding(original_paths, since, cancel)?;
-    let newest = newest_trashed_by_path(&items, since);
+    let listed = listing_holding(original_paths, since, files, cancel)?;
+    let newest = newest_trashed_by_path(&listed.items, since);
+    let noted = listed.noted(files);
     Ok(original_paths
         .iter()
         .map(|path| {
-            let item = newest.get(path.as_path())?;
-            TrashedItem::of(item)
+            if files.from(path).is_none() {
+                return TrashedItem::of(newest.get(path.as_path())?);
+            }
+            // The very file that went there, never another one from there.
+            let (item, file) = noted.get(path.as_path())?;
+            let mut item = TrashedItem::of(item)?;
+            item.file.clone_from(file);
+            Some(item)
         })
         .collect())
 }
@@ -963,7 +1090,8 @@ pub(crate) fn restore_found(
 ) -> TransferResult {
     let mut result = TransferResult::default();
     // Only a cancellation fails the listing.
-    let targets = if original_paths.len() >= LISTED_FROM {
+    let is_unknown = |item: &&Option<TrashedItem>| item.as_ref().is_none_or(|item| item.stored.is_none());
+    let targets = if found.iter().filter(is_unknown).count() >= LISTED_FROM {
         let Ok(targets) = listed_targets(&context.cancel) else {
             result.cancelled = true;
             return result;
@@ -982,13 +1110,17 @@ pub(crate) fn restore_found(
         };
         let restore = || match item {
             Some(item) => {
-                let stored = targets.get(&item.uri).and_then(|target| stored_target(target));
+                let listed = || targets.get(&item.uri).and_then(|target| stored_target(target));
+                let stored = item.stored.clone().or_else(listed);
+                // Read before the check, so that the move is of the item checked.
+                let noted = item.file.as_ref().and(stored.as_ref());
+                let mark = item.mark.clone().or_else(|| noted?.mark());
                 if !item.is_there(stored.as_ref(), &context.cancel) {
                     context.cancel.check()?;
                     return Err(gone_from_recycle_bin());
                 }
                 let trashed = gio::File::for_uri(&item.uri);
-                let stored = stored.as_ref().map(|stored| (stored, item.mark.as_ref()));
+                let stored = stored.as_ref().map(|stored| (stored, mark.as_ref()));
                 put_back(&trashed, original_path, stored, context)
             }
             None => Err(gone_from_recycle_bin()),
@@ -1012,21 +1144,26 @@ pub(crate) fn restore_found(
 fn listing_holding(
     original_paths: &[PathBuf],
     since: u64,
+    files: &TrashedFiles,
     cancel: &Cancellation,
-) -> Result<Vec<RecycledItem>, OpsError> {
-    let mut items = list_recycle_bin_blocking(cancel)?;
+) -> Result<Listed, OpsError> {
+    let mut listed = list_with_places(cancel)?;
     let mut relists = 0;
     while relists < RELISTS && {
-        let newest = newest_trashed_by_path(&items, since);
+        let newest = newest_trashed_by_path(&listed.items, since);
+        let noted = listed.noted(files);
+        // Certainly there, while only others from its place are listed.
+        let is_late =
+            |path: &Path| files.from(path).is_some_and(TrashedFile::is_there) && !noted.contains_key(path);
         original_paths
             .iter()
-            .any(|path| !newest.contains_key(path.as_path()))
+            .any(|path| !newest.contains_key(path.as_path()) || is_late(path))
     } {
         thread::sleep(RELIST_WAIT);
-        items = list_recycle_bin_blocking(cancel)?;
+        listed = list_with_places(cancel)?;
         relists += 1;
     }
-    Ok(items)
+    Ok(listed)
 }
 
 /// The newest of `items` deleted from each original path since `since`,
@@ -1098,6 +1235,177 @@ mod tests {
             deleted_at: Some(deleted_at),
             deletion_date: None,
         }
+    }
+
+    /// Moves `paths` to the private home Trash, as Delete does.
+    fn delete(paths: &[PathBuf]) -> TrashedFiles {
+        assert_eq!(std::env::var("OX_ISOLATED_SESSION").as_deref(), Ok("1"));
+        let data = glib::user_data_dir();
+        assert!(data.starts_with(std::env::temp_dir()), "a private Recycle Bin");
+        let uris: Vec<String> = paths.iter().map(|path| crate::location::file_uri(path)).collect();
+        let context = OperationContext::default();
+        let mut engine = super::super::run_transfer::gio_transfer_engine(&context, |_| {});
+        let run = engine.run(crate::transfer::Operation::Trash, &uris, &context.cancel);
+        assert!(paths.iter().all(|path| !path.exists()));
+        run.unwrap().trashed
+    }
+
+    /// Undo of a delete finds its files in the home Trash without listing the
+    /// Recycle Bin, however many they are, under whatever name they are kept
+    /// and also when a file has a second name.
+    ///
+    /// parity: OPS-029, OPS-041
+    #[test]
+    fn undo_of_a_delete_lists_no_recycle_bin() {
+        let folder = tempfile::tempdir().unwrap();
+        let name = |number| format!("{}/Undone {}.txt", number % 2, number / 2);
+        let paths: Vec<PathBuf> = (0..70).map(|number| folder.path().join(name(number))).collect();
+        for path in &paths {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, path.as_os_str().as_encoded_bytes()).unwrap();
+        }
+        std::fs::hard_link(&paths[0], folder.path().join("second name")).unwrap();
+        let files = delete(&paths);
+        if files == TrashedFiles::default() {
+            return; // An overlay, as in a container: the Recycle Bin is listed.
+        }
+        LISTED_HERE.set(0);
+
+        let undone = restore_trashed_since(&paths, 0, &files, &OperationContext::default()).unwrap();
+
+        assert_eq!((undone.done.len(), undone.errors), (70, Vec::new()));
+        assert_eq!(LISTED_HERE.get(), 0);
+        for path in &paths {
+            assert_eq!(std::fs::read(path).unwrap(), path.as_os_str().as_encoded_bytes());
+        }
+    }
+
+    /// The Recycle Bin is asked, as before, about an item whose address only
+    /// the backend knows, and when the Trash folder is not one to take items
+    /// out of directly.
+    ///
+    /// parity: OPS-041
+    #[test]
+    fn what_is_not_certain_is_left_to_the_listing() {
+        let folder = tempfile::tempdir().unwrap();
+        let paths = ["Plain name.txt", "\\odd name.txt"].map(|name| folder.path().join(name));
+        for path in &paths {
+            std::fs::write(path, b"deleted").unwrap();
+        }
+        let files = delete(&paths);
+        if files == TrashedFiles::default() {
+            return; // An overlay, as in a container, does not tell files apart.
+        }
+        assert!(files.from(&paths[1]).is_some());
+        assert_eq!(find_noted(&paths[1], &files), None);
+        assert!(find_noted(&paths[0], &files).is_some());
+        let description = glib::user_data_dir().join("Trash/info/Plain name.txt.trashinfo");
+        let text = std::fs::read_to_string(&description).unwrap();
+        std::fs::write(&description, text.replace("Plain", "Another")).unwrap();
+        assert_eq!(
+            find_noted(&paths[0], &files),
+            None,
+            "deleted from elsewhere since"
+        );
+        std::fs::write(&description, text).unwrap();
+
+        let (info, moved) = (
+            glib::user_data_dir().join("Trash/info"),
+            folder.path().join("info"),
+        );
+        std::fs::rename(&info, &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, &info).unwrap();
+        let through_a_link = find_noted(&paths[0], &files);
+        std::fs::remove_file(&info).unwrap();
+        std::fs::rename(&moved, &info).unwrap();
+
+        assert_eq!(through_a_link, None);
+        let undone = restore_trashed_since(&paths, 0, &files, &OperationContext::default()).unwrap();
+        assert_eq!((undone.done.len(), undone.errors), (2, Vec::new()));
+    }
+
+    /// While the deleted file is certainly there, but only another one from its
+    /// place is listed yet, the Recycle Bin is listed again; it is never
+    /// answered with the other one.
+    ///
+    /// parity: OPS-029
+    #[test]
+    fn a_file_listed_late_is_waited_for() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Late.txt");
+        std::fs::write(&path, b"another").unwrap();
+        delete(std::slice::from_ref(&path));
+        // A file that is there and never listed.
+        let place = folder.path().join("deleted");
+        std::fs::write(&place, b"deleted").unwrap();
+        let number = FileNumber::of(&place).unwrap();
+        let files = TrashedFiles::of(
+            path.clone(),
+            TrashedFile {
+                number,
+                place: place.clone(),
+            },
+        );
+        let paths = [path];
+        let cancel = Cancellation::new();
+        while find_trashed_since(&paths, 0, &TrashedFiles::default(), &cancel).unwrap()[0].is_none() {}
+
+        LISTED_HERE.set(0);
+        assert_eq!(find_trashed_since(&paths, 0, &files, &cancel).unwrap(), [None]);
+        assert_eq!(LISTED_HERE.get(), 1 + RELISTS as usize);
+        std::fs::remove_file(place).unwrap();
+        LISTED_HERE.set(0);
+        assert_eq!(find_trashed_since(&paths, 0, &files, &cancel).unwrap(), [None]);
+        assert_eq!(
+            LISTED_HERE.get(),
+            1,
+            "it is gone, so there is nothing to wait for"
+        );
+    }
+
+    /// While the question about a taken name shows, another file from the same
+    /// place, deleted in the same second, may get the item's address: it is
+    /// not taken for the deleted one.
+    ///
+    /// parity: OPS-029, OPS-041
+    #[test]
+    fn the_item_of_a_question_is_the_very_file_that_was_deleted() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Asked about.txt");
+        std::fs::write(&path, b"deleted").unwrap();
+        let files = delete(std::slice::from_ref(&path));
+        if files == TrashedFiles::default() {
+            return; // An overlay, as in a container, does not tell files apart.
+        }
+        std::fs::write(&path, b"in the way").unwrap();
+        let record = UndoRecord::Trash {
+            original_paths: vec![path.clone()],
+            trashed_since: 0,
+            files: files.clone(),
+        };
+        let cancel = Cancellation::new();
+        let asked = trashed_items_for_taken_names(&record, &cancel);
+        let items = glib::MainContext::new().block_on(asked).unwrap().unwrap().items;
+        assert_eq!(items.len(), 1);
+        assert!(items[0].is_there(None, &cancel));
+
+        // Its description, with the same place and second, stays.
+        let kept = glib::user_data_dir().join("Trash/files/Asked about.txt");
+        std::fs::remove_file(&kept).unwrap();
+        std::fs::write(&kept, b"another").unwrap();
+
+        assert!(!items[0].is_there(None, &cancel));
+        // Nor by Undo once the name is free again, which lists no more often
+        // for that.
+        std::fs::remove_file(&path).unwrap();
+        LISTED_HERE.set(0);
+        let paths = std::slice::from_ref(&path);
+        let undone = restore_trashed_since(paths, 0, &files, &OperationContext::default()).unwrap();
+        assert_eq!((undone.done.len(), undone.errors.len()), (0, 1));
+        assert_eq!(LISTED_HERE.get(), 1);
+        assert!(!path.exists());
+        std::fs::remove_file(&kept).unwrap();
+        std::fs::remove_file(glib::user_data_dir().join("Trash/info/Asked about.txt.trashinfo")).unwrap();
     }
 
     #[test]

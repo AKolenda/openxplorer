@@ -81,10 +81,18 @@ fn a_background_lookup_finds_the_same_versions() {
         .find_versions(&GioSnapshotProvider, &uri, ItemKind::File, &Cancellation::new())
         .unwrap();
 
-    let lookup = Arc::clone(&versions).find_versions_in_background(uri, ItemKind::File, Cancellation::new());
+    let (tell, told) = std::sync::mpsc::channel();
+    let lookup = Arc::clone(&versions).find_versions_in_background(
+        uri,
+        ItemKind::File,
+        Cancellation::new(),
+        move |version| tell.send(version.clone()).expect("the test listens"),
+    );
     let list = glib::MainContext::new().block_on(lookup);
 
     assert_eq!(list.expect("the lookup completes"), expected);
+    // Every version is told while the lookup runs, newest first, as listed.
+    assert_eq!(told.iter().collect::<Vec<_>>(), expected.versions);
 }
 
 /// Only real directories may connect a snapshot to a nested version.

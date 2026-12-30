@@ -42,6 +42,7 @@
 //! | Module | Responsibility | Ports |
 //! |---|---|---|
 //! | `browse` | Listing an archive folder | `archives.py` |
+//! | `kept_index` | What the compressed TAR browsed last holds | new |
 //! | `preview` | Opening one member as a private copy | `archives.py` |
 //! | `copies` | Copies of members taken out of a ZIP browsed as a folder | new (Explorer) |
 //! | `extract` | Checking and extracting a whole archive | `zip_extraction.py`, `winspace.py` |
@@ -50,6 +51,7 @@
 //! | `member_names` | Safe member names, previewable types, suggested folder names | `archives.py`, `zip_extraction.py` |
 //! | `source` | Opening archives: [`ArchiveOpener`] | `archives.py`, `native_opening.py` |
 //! | `gio_reader` | Reading archives on shares in place | `native_opening.py` |
+//! | `path_set` | Finding the members at or below many paths at once | new |
 //! | `password` | The password of a password-protected ZIP | new (Explorer) |
 //! | `zip` | The ZIP format, as Python's `zipfile` reads it | `zipfile` |
 //! | `seven_zip`, `tar` | The 7z and TAR formats, read into ZIP member records | new (Explorer) |
@@ -67,8 +69,10 @@ mod error;
 mod extract;
 mod gio_reader;
 mod iso;
+mod kept_index;
 mod member_names;
 mod password;
+mod path_set;
 mod pool;
 mod preview;
 mod progress;
@@ -98,11 +102,13 @@ pub use extract::{
     ExtractionOutput, ExtractionRequest, ExtractionSummary, GioExtractionOutput, OutputFile, ZipExtractor,
 };
 pub use gio_reader::GioArchiveReader;
+pub use kept_index::KeptIndex;
 pub use member_names::{
     is_safe_member as is_safe_member_name, is_supported_archive, reads_members_directly,
     suggested_folder_name,
 };
 pub use password::ArchivePassword;
 pub use preview::{remove_old_previews, remove_preview_copy, PreviewCopy, PREVIEW_LIFETIME, PREVIEW_NOTICE};
+pub(crate) use source::available_memory;
 pub use source::{ArchiveOpener, ArchiveStream, GioArchiveOpener};
 pub use zip::{Zip64Field, ZipFormatError};

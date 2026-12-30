@@ -293,7 +293,8 @@ impl FolderSearch<'_> {
         }
         let pattern = &self.search.pattern;
         let matches = |name: &str| pattern.matches_lowercase(name, "");
-        let Ok(members) = browser.matching_members(&entry.uri, &matches, &Cancellation::new()) else {
+        let cancel = Cancellation::of(self.cancellable);
+        let Ok(members) = browser.matching_members(&entry.uri, &matches, &cancel) else {
             return Vec::new();
         };
         let root = ArchiveLocation::root(&entry.uri);

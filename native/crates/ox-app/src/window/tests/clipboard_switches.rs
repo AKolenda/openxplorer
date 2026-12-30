@@ -92,9 +92,9 @@ fn turning_picture_paste_off_turns_paste_off_at_once() {
     wait_until("Paste to be disabled", || !is_enabled(&test, "paste"));
 }
 
-/// A picture read that started while picture paste was on and answers
-/// after the setting was turned off is dropped: the read the change started
-/// decides, so Paste stays off. The clipboard's owner never changed, so the
+/// A picture a paste asked for while picture paste was on, and which arrives
+/// after the setting was turned off, is dropped: nothing is written, and the
+/// read the change started decides, so Paste stays off. The clipboard's owner never changed, so the
 /// owner check alone would let the late answer through.
 ///
 /// parity: CLIP-015
@@ -114,7 +114,9 @@ fn a_picture_read_overtaken_by_turning_picture_paste_off_is_dropped() {
         .clipboard()
         .set_content(Some(&slow_owner))
         .expect("the test owns the clipboard");
-    wait_until("the window to read the picture", || progress.was_asked.get());
+    wait_until("Paste to be enabled", || is_enabled(&test, "paste"));
+    test.window.paste_from_keyboard();
+    wait_until("the paste to read the picture", || progress.was_asked.get());
 
     test.set_paste_pictures_as_files(false);
     assert!(
