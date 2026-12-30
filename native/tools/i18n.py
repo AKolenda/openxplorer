@@ -327,15 +327,16 @@ def mo_bytes(entries: list[tuple[str, str]]) -> bytes:
     originals_at = 28
     translations_at = originals_at + 8 * count
     strings_at = translations_at + 8 * count
-    tables = b''
-    strings = b''
+    tables = bytearray()
+    strings = bytearray()
     for column in (0, 1):
         for entry in entries:
             text = entry[column]
             tables += struct.pack('<II', len(text), strings_at + len(strings))
-            strings += text + b'\0'
+            strings += text
+            strings.append(0)
     header = struct.pack('<7I', 0x950412de, 0, count, originals_at, translations_at, 0, strings_at)
-    return header + tables + strings
+    return b''.join((header, tables, strings))
 
 
 def check() -> bool:
