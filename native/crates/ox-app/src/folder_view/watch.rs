@@ -91,6 +91,8 @@ struct Subscriber {
     waiting: Option<(Instant, Instant)>,
     /// Whether the folder is reported while it keeps changing.
     follows_changes: Option<Rc<dyn Fn() -> bool>>,
+    /// Whether nothing may be reported now ([`Watch::wait_while`]).
+    must_wait: Option<Rc<dyn Fn() -> bool>>,
     /// What the work of the reports takes.
     pace: Pace,
     /// Set once the folder turned out not to be watchable.
@@ -276,9 +278,16 @@ fn folder_changed(id: WatchId) {
 /// When the changes of watch `id` that wait are to be reported; `None`
 /// when none wait, or when that is decided once the work running ends.
 fn report_due(id: WatchId, now: Instant) -> Option<Instant> {
-    let follows_changes =
-        SUBSCRIBERS.with_borrow(|subscribers| subscribers.get(&id)?.follows_changes.clone());
+    let (follows_changes, must_wait) = SUBSCRIBERS.with_borrow(|subscribers| {
+        let subscriber = subscribers.get(&id)?;
+        subscriber.waiting?;
+        Some((subscriber.follows_changes.clone(), subscriber.must_wait.clone()))
+    })?;
     // The owner looks at its own state, so nothing is borrowed here.
+    if must_wait.is_some_and(|must_wait| must_wait()) {
+        // Asked again then.
+        return Some(now + CHANGE_DEBOUNCE);
+    }
     let follows_changes = follows_changes.is_some_and(|follows| follows());
     SUBSCRIBERS.with_borrow(|subscribers| {
         let subscriber = subscribers.get(&id)?;
@@ -473,6 +482,16 @@ impl Watch {
         });
     }
 
+    /// Reports no change as long as `must_wait` says so; what changed until
+    /// then is reported a moment after.
+    pub(crate) fn wait_while(&self, must_wait: impl Fn() -> bool + 'static) {
+        SUBSCRIBERS.with_borrow_mut(|subscribers| {
+            if let Some(subscriber) = subscribers.get_mut(&self.id) {
+                subscriber.must_wait = Some(Rc::new(must_wait));
+            }
+        });
+    }
+
     /// Counts work that showing the folder's changes takes, until the
     /// returned value is dropped: the longer it takes, the longer a folder
     /// that keeps changing rests after it.
@@ -568,6 +587,7 @@ pub(crate) fn watch_folder(uri: &str, on_change: impl Fn() + 'static) -> Watch {
         is_local: uri.starts_with("file:"),
         waiting: None,
         follows_changes: None,
+        must_wait: None,
         pace: Pace::default(),
         unwatched: Rc::clone(&unwatched),
         fallback: None,
@@ -746,6 +766,28 @@ mod tests {
         );
         is_shown.set(false);
         assert_eq!(due(&watch, start, 0, 980), settled, "a tab in the background");
+    }
+
+    /// Changes seen while the owner has the reports wait are reported once
+    /// it does not any more, also when no other change comes.
+    ///
+    /// parity: VIEW-055
+    #[gtk::test]
+    fn changes_wait_while_the_owner_says_so() {
+        let folder = tempfile::tempdir().expect("the test home has room for a folder");
+        let reports = Rc::new(Cell::new(0));
+        let counter = Rc::clone(&reports);
+        let watch = watch_folder(&file_uri(folder.path()), move || counter.set(counter.get() + 1));
+        watch.while_changing(|| true);
+        let waits = Rc::new(Cell::new(true));
+        let must_wait = Rc::clone(&waits);
+        watch.wait_while(move || must_wait.get());
+
+        folder_changed(watch.id());
+        wait_for(CHANGE_DEBOUNCE * 3);
+        assert_eq!(reports.get(), 0);
+        waits.set(false);
+        wait_until("the report", || reports.get() == 1);
     }
 
     /// Work lets the reports wait while it runs, even when it is dropped

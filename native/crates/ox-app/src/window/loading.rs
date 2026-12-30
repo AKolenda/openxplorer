@@ -369,6 +369,14 @@ impl BrowserWindow {
             false,
             move || window.imp().session.borrow().is_on_screen(id)
         ));
+        // Listing an item again that is written to would end its rename.
+        watch.wait_while(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[upgrade_or]
+            false,
+            move || window.imp().session.borrow().is_on_screen(id) && window.edits_a_name()
+        ));
         if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
             tab.watch = Some(watch);
         }

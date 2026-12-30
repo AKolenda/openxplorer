@@ -4,7 +4,10 @@
 //! hides an item (OPS-013) and the warnings under a name field while the
 //! user types (OPS-007), as Dolphin has them.
 
+use std::cell::Cell;
 use std::fs;
+use std::io::Write;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gtk::glib::translate::IntoGlib;
@@ -69,6 +72,50 @@ fn a_slow_second_click_on_the_selected_name_renames_it_in_place() {
 
     assert_eq!(after_double_click, None, "a double-click does not rename");
     assert_eq!(edited_name(&test).as_deref(), Some("Notes 2.txt"));
+}
+
+/// A name is edited to its end although programs write to the item and
+/// beside it all the time, which has the folder listed about once a second:
+/// it is listed again once the name is given.
+///
+/// parity: OPS-010, VIEW-055
+#[gtk::test]
+fn a_name_is_edited_to_its_end_while_the_item_is_written_to() {
+    let fixture = Fixture::standard();
+    fixture.write("Download.bin");
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    select_names(&test, &["Download.bin"]);
+    test.activate("rename", None);
+    let field = name_editor(&test);
+    field.set_text("Holi");
+    let (folder, written) = (fixture.path(""), Rc::new(Cell::new(0)));
+    let writes = Rc::clone(&written);
+    let writer = glib::timeout_add_local(Duration::from_millis(20), move || {
+        writes.set(writes.get() + 1);
+        for name in ["Download.bin", "Holiday.bin"] {
+            // Only the one there now.
+            if let Ok(mut file) = fs::File::options().append(true).open(folder.join(name)) {
+                file.write_all(b"more").expect("the download goes on");
+            }
+        }
+        fs::write(folder.join(format!("part {:04}", writes.get())), b"").expect("fixture file");
+        glib::ControlFlow::Continue
+    });
+
+    wait_until("a hundred writes", || written.get() > 100);
+    assert_eq!(edited_name(&test).as_deref(), Some("Holi"));
+    assert!(field.is_mapped() && fixture.path("Download.bin").exists());
+    field.set_text("Holiday.bin");
+    field.emit_activate();
+    wait_until("the rename", || fixture.path("Holiday.bin").exists());
+    let given = written.get();
+    wait_until("the folder to be listed while it changes", || {
+        let names = test.names();
+        names.contains(&"Holiday.bin".to_owned()) && names.contains(&format!("part {given:04}"))
+    });
+    writer.remove();
+    assert!(!is_renaming_in_place(&test));
 }
 
 /// How long to watch for a slow click's rename that must not start: twice
