@@ -20,7 +20,7 @@ use ox_core::update::{
     RUNTIME_INFO_ACTION,
 };
 
-use super::service::{running_identity, running_version, unknown_identity};
+use super::service::{read_program_ahead, running_identity, running_version, unknown_identity};
 use crate::config::APP_ID;
 
 /// The option that restarts the running instance into the installed build.
@@ -174,18 +174,21 @@ fn quit_running_instance() -> Result<(), InstanceError> {
 /// that instance runs this very file.
 fn require_current(mode: LaunchMode, is_service: bool) -> Result<(), InstanceError> {
     let guard = InstanceGuard::new(SessionBus::connect(APP_ID)?);
-    require_current_on(&guard, mode, is_service, this_identity)
+    require_current_on(&guard, mode, is_service, read_program_ahead, this_identity)
 }
 
 /// [`require_current`] on `guard`'s bus, reading this build's identity
-/// with `identity` when it is needed.
+/// with `identity` when it is needed. When no instance runs, this launch
+/// becomes the app, and `becomes_app` is called.
 fn require_current_on<B: InstanceBus>(
     guard: &InstanceGuard<B>,
     mode: LaunchMode,
     is_service: bool,
+    becomes_app: impl FnOnce(),
     identity: impl FnOnce() -> RuntimeIdentity,
 ) -> Result<(), InstanceError> {
     let Some(owner) = guard.bus().owner()? else {
+        becomes_app();
         return Ok(());
     };
     // The instance runs this very file, so this very build: a normal
@@ -375,6 +378,27 @@ mod tests {
         })
     }
 
+    /// For a launch that finds an instance running.
+    fn no_app() {
+        panic!("a launch that finds a running instance does not become the app");
+    }
+
+    /// Only the launch that becomes the app has the program read ahead: one
+    /// that hands over to a running instance needs little of it.
+    #[test]
+    fn only_the_launch_that_becomes_the_app_reads_the_program_ahead() {
+        let guard = instance_running(Some(this_file()));
+        let outcome = require_current_on(&guard, LaunchMode::Normal, false, no_app, same_build);
+        assert!(outcome.is_ok(), "{outcome:?}");
+
+        guard.bus().asked_to_quit.set(true);
+        let becomes_app = std::cell::Cell::new(false);
+        let begins = || becomes_app.set(true);
+        let outcome = require_current_on(&guard, LaunchMode::Normal, false, begins, same_build);
+        assert!(outcome.is_ok(), "{outcome:?}");
+        assert!(becomes_app.get(), "no instance runs any more");
+    }
+
     fn this_file() -> ExecutableFile {
         super::super::service::running_file().expect("the test binary can be looked at")
     }
@@ -392,7 +416,7 @@ mod tests {
         for running in [Some(other), None] {
             let guard = instance_running(running);
             let digest_read = std::cell::Cell::new(false);
-            let outcome = require_current_on(&guard, LaunchMode::Normal, false, || {
+            let outcome = require_current_on(&guard, LaunchMode::Normal, false, no_app, || {
                 digest_read.set(true);
                 same_build()
             });
@@ -401,7 +425,7 @@ mod tests {
         }
 
         let guard = instance_running(Some(this_file()));
-        let outcome = require_current_on(&guard, LaunchMode::Restart, false, same_build);
+        let outcome = require_current_on(&guard, LaunchMode::Restart, false, no_app, same_build);
         assert!(outcome.is_ok(), "{outcome:?}");
         assert!(
             guard.bus().asked_to_quit.get(),

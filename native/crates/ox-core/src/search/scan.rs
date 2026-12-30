@@ -366,6 +366,10 @@ impl SearchIndex {
     ) -> Result<usize, SearchError> {
         let generation = &scan.generation;
         let entries = entries_below(root, items)?;
+        if scan.had_entries {
+            // Before the write lock is taken: the disk may take a moment.
+            self.read_ahead();
+        }
         let mut connection = self.connect()?;
         let transaction = begin_immediate(&mut connection)?;
         // Safety rule "only the current scan writes": a scan that a newer
