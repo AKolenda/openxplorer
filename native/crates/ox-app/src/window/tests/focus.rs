@@ -573,6 +573,9 @@ const RING_PIXELS: usize = 40;
 /// keyboard: the widget it focused, which must draw its focus.
 fn tab_and_see_the_ring(test: &TestWindow, pointer: &mut Pointer, backward: bool) -> gtk::Widget {
     let window = test.window.upcast_ref::<gtk::Window>();
+    // Where the keyboard was moved a moment ago, the picture would still show
+    // the ring it left, and coming back to it would change nothing.
+    wait_for_frames(window, 2);
     let before = Picture::of(window);
     if backward {
         pointer.hold_key(gdk::Key::Shift_L);

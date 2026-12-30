@@ -56,6 +56,11 @@ impl FileNumber {
         })
     }
 
+    /// Its inode, which a listing of its folder names too.
+    pub(crate) fn inode(&self) -> u64 {
+        self.inode
+    }
+
     /// Whether the drive says when the file was made, without which its
     /// number may be another file's by now.
     pub(crate) fn has_age(&self) -> bool {

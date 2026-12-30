@@ -57,7 +57,7 @@ use super::folder_groups::FolderGroups;
 use super::place::{folders_around, place_key, Places};
 use super::progress::throttled;
 use super::recycle_bin::{
-    just_trashed_from, restore_found, restore_trashed_since, trashed_from, TrashedItem,
+    just_trashed_from, put_back_just_trashed, restore_found, restore_trashed_since, trashed_from, TrashedItem,
 };
 use super::results::{merge_results, ItemQuestions};
 use super::run_transfer::{
@@ -72,7 +72,7 @@ use crate::transfer::{
     NodeKind, Operation, Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals,
     MAX_ITEMS,
 };
-use crate::transfer::{ListedFiles, SourceChange, Unreadable};
+use crate::transfer::{FileNumber, ListedFiles, SourceChange, Unreadable};
 
 /// How often the items whose names were taken since the check are checked
 /// and tried again before the user is asked about each that is left.
@@ -1604,6 +1604,7 @@ pub(super) fn replace_through_recycle_bin(
 ) -> Result<(TransferOutcome, Replaced), OpsError> {
     let existing_uri = existing.uri();
     context.protection.check(&existing_uri)?;
+    let number = FileNumber::of(path);
     let since = unix_seconds_now();
     let trashed = gio_transfer_engine(context, |_| {}).run(
         Operation::Trash,
@@ -1632,12 +1633,19 @@ pub(super) fn replace_through_recycle_bin(
     let path = path.to_path_buf();
     let rollback = OperationContext::new(context.protection.clone());
     let paths = std::slice::from_ref(&path);
-    let restored = match there {
-        Some((there, started)) => just_trashed_from(&path, started, there)
-            .map(|item| restore_found(paths, &[Some(item)], &rollback)),
-        None => restore_trashed_since(paths, since, &rollback).ok(),
+    let found = || {
+        let restored = match there {
+            Some((there, started)) => just_trashed_from(&path, started, there)
+                .map(|item| restore_found(paths, &[Some(item)], &rollback)),
+            None => restore_trashed_since(paths, since, &rollback).ok(),
+        };
+        restored.is_some_and(|result| result.errors.is_empty())
     };
-    let is_back = restored.is_some_and(|result| result.errors.is_empty());
+    // Asked of the home Trash itself first, as the backend hears of what
+    // just came and went there a moment late.
+    let is_back = number
+        .and_then(|number| put_back_just_trashed(number, &path, &rollback))
+        .map_or_else(found, |back| back.is_ok());
     if !is_back {
         let message = crate::i18n::format_message(
             "{name}: The file it was to replace is in the Recycle Bin. Restore it from there.",
