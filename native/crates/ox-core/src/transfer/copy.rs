@@ -44,7 +44,7 @@
 use std::ffi::OsString;
 
 use super::cancellation::Cancellation;
-use super::date_step::once_changes_show;
+use super::date_step::wait_until_changes_show;
 use super::engine::{Accounting, Checkpoint, SharedAccounting};
 use super::error::TransferError;
 use super::guard::{nesting_error, MAX_DEPTH};
@@ -680,7 +680,7 @@ impl<'a> Copier<'a> {
 
     /// Copies the entry `child` into the folder `target` once; `made`
     /// receives the name it is copied under before anything is created.
-    /// Returns what `child` was when it was read, or `None` when the
+    /// Returns what `child` was before it was read, or `None` when the
     /// destination cannot store it and the user left it out (XFER-028).
     fn try_entry(
         &mut self,
@@ -690,15 +690,18 @@ impl<'a> Copier<'a> {
         made: &mut Option<OsString>,
     ) -> Result<Option<NodeInfo>, TransferError> {
         // XFER-017: inspected without following a symbolic link.
-        let mut info = child.info(Some(self.cancel))?;
-        if self.copied.is_some() {
-            info = once_changes_show(child, info, self.cancel)?;
-        }
+        let before = child.info(Some(self.cancel))?;
+        let has_waited = self.copied.is_some() && wait_until_changes_show(&before, self.cancel)?;
+        let info = if has_waited {
+            child.info(Some(self.cancel))?
+        } else {
+            before.clone()
+        };
         let Some(child_target) = self.place(child, info.kind, target, made)? else {
             return Ok(None);
         };
         self.copy_inspected(child, child_target.as_ref(), &info, depth)?;
-        Ok(Some(info))
+        Ok(Some(before))
     }
 
     /// The new place in the folder `target` of the entry `child`, of

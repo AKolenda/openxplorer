@@ -6,6 +6,7 @@
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -37,6 +38,10 @@ enum Event {
     /// An editor changes a photo in place at that moment, without changing
     /// its size, on a drive that keeps dates in steps of two seconds.
     EditedInPlace,
+    /// As [`Event::EditedInPlace`], but the photo was changed once before,
+    /// just when the step of its first date was over: both changes have one
+    /// date, being a moment apart.
+    EditedTwice,
     /// The drive cannot write out what it holds in memory (the USB stick
     /// was pulled after the copy was published).
     FlushFails,
@@ -57,6 +62,8 @@ struct OtherFilesystem {
     fat: bool,
     /// What reached the destination's drive and left the source, in order.
     log: std::sync::Mutex<Vec<String>>,
+    /// The first change of [`Event::EditedTwice`] is made.
+    is_edited: AtomicBool,
 }
 
 impl OtherFilesystem {
@@ -67,6 +74,7 @@ impl OtherFilesystem {
             cancel: fixture.cancel.clone(),
             fat: false,
             log: std::sync::Mutex::default(),
+            is_edited: AtomicBool::new(false),
         }
     }
 }
@@ -108,7 +116,7 @@ impl Provider for OtherFilesystem {
             write(&saved, "one, edited");
             fs::rename(&saved, self.source_folder.join("album").join("one.jpg")).unwrap();
         }
-        if self.event == Event::EditedInPlace {
+        if matches!(self.event, Event::EditedInPlace | Event::EditedTwice) {
             for photo in [
                 self.source_folder.join("album/one.jpg"),
                 self.source_folder.join("one.jpg"),
@@ -122,12 +130,22 @@ impl Provider for OtherFilesystem {
     }
 
     fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
+        let step_of = |date: SystemTime| {
+            let seconds = date.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
+            SystemTime::UNIX_EPOCH + Duration::from_secs(seconds / 2 * 2)
+        };
         let mut info = node.local_info(cancel)?;
-        if self.event == Event::EditedInPlace {
-            info.modified = info.modified.map(|modified| {
-                let seconds = modified.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
-                SystemTime::UNIX_EPOCH + Duration::from_secs(seconds / 2 * 2)
-            });
+        let is_photo =
+            node.local_path().starts_with(&self.source_folder) && node.local_path().ends_with("one.jpg");
+        if self.event == Event::EditedTwice && is_photo && !self.is_edited.load(Ordering::SeqCst) {
+            let is_over = step_of(info.modified.unwrap()) + Duration::from_secs(2) <= SystemTime::now();
+            if is_over && !self.is_edited.swap(true, Ordering::SeqCst) {
+                write(node.local_path(), "One");
+                info = node.local_info(cancel)?;
+            }
+        }
+        if matches!(self.event, Event::EditedInPlace | Event::EditedTwice) {
+            info.modified = info.modified.map(step_of);
         }
         Ok(info)
     }
@@ -353,6 +371,34 @@ fn a_change_a_drive_of_coarse_dates_hides_is_never_lost() {
             result.errors[0].contains("1 item changed during the move"),
             "{result:?}"
         );
+        fixture.assert_no_staging();
+    }
+}
+
+/// A photo changed right after the wait for its date, so that its new date
+/// hides the next change, is kept with the last one, whether the folder is
+/// copied one by one or several files at once.
+///
+/// parity: XFER-013
+#[test]
+fn a_change_after_the_wait_for_a_date_hides_no_other() {
+    for (photos, workers) in [(0, 1), (8, 16)] {
+        let fixture = Fixture::new();
+        let source = album(&fixture);
+        for index in 0..photos {
+            write(&source.join(format!("{index}.jpg")), "other");
+        }
+        let provider = Arc::new(OtherFilesystem::new(&fixture, Event::EditedTwice));
+        let mut engine = consenting(&fixture, provider.clone()).with_copy_workers(workers);
+
+        let result = fixture.run(&mut engine, &[&source], Request::Move(ConflictPolicy::Skip));
+
+        assert!(provider.is_edited.load(Ordering::SeqCst), "the test itself");
+        let kept = source.join("one.jpg");
+        let case = format!("{photos} others: {result:?}");
+        assert!(kept.exists(), "{case}");
+        assert_eq!(read(&kept), "ONE", "{case}");
+        assert!(result.errors[0].contains("changed during the move"), "{case}");
         fixture.assert_no_staging();
     }
 }

@@ -13,10 +13,13 @@ use std::time::{Duration, SystemTime};
 
 use super::cancellation::Cancellation;
 use super::error::TransferError;
-use super::node::{Node, NodeInfo, NodeKind};
+use super::node::{NodeInfo, NodeKind};
 
 /// The longest step: FAT's.
 const LONGEST_STEP: Duration = Duration::from_secs(2);
+/// How much later still a file can get a date of the step before: the system
+/// dates changes by its clock's last tick, which is up to 10 milliseconds old.
+const CLOCK_LAG: Duration = Duration::from_millis(20);
 /// How often a wait looks for the user's cancellation.
 const POLL: Duration = Duration::from_millis(50);
 
@@ -29,12 +32,16 @@ fn step_left(info: &NodeInfo, now: SystemTime) -> Option<Duration> {
     if since_epoch.subsec_nanos() != 0 {
         return None;
     }
-    let left = (modified + LONGEST_STEP).duration_since(now).ok()?;
+    let left = (modified + LONGEST_STEP + CLOCK_LAG).duration_since(now).ok()?;
     (!left.is_zero() && left <= 2 * LONGEST_STEP).then_some(left)
 }
 
 /// Waits until a change of the item `info` describes would show; whether it
 /// had to, so that `info` may be out of date.
+///
+/// The original is compared with this very `info` before it goes. One asked
+/// for after the wait may have a date whose step is not over again, when the
+/// item was changed meanwhile, and would hide the next change.
 ///
 /// # Errors
 ///
@@ -47,23 +54,6 @@ pub(super) fn wait_until_changes_show(info: &NodeInfo, cancel: &Cancellation) ->
         thread::sleep(left.min(POLL));
     }
     Ok(has_waited)
-}
-
-/// What `node`, which `info` described, is once a change of it would show.
-///
-/// # Errors
-///
-/// [`TransferError::Cancelled`], or the backend's when it asks again.
-pub(super) fn once_changes_show(
-    node: &dyn Node,
-    info: NodeInfo,
-    cancel: &Cancellation,
-) -> Result<NodeInfo, TransferError> {
-    if wait_until_changes_show(&info, cancel)? {
-        node.info(Some(cancel))
-    } else {
-        Ok(info)
-    }
 }
 
 #[cfg(test)]
@@ -84,7 +74,7 @@ mod tests {
             step_left(&info, now)
         };
 
-        let half = Some(Duration::from_millis(500));
+        let half = Some(Duration::from_millis(520));
         assert_eq!(left(NodeKind::File, 1_700_000_000_000), half);
         assert_eq!(left(NodeKind::File, 1_700_000_001_250), None, "a fine date");
         assert_eq!(left(NodeKind::File, 1_699_999_998_000), None, "an old date");
