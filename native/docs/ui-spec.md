@@ -156,6 +156,14 @@ and does not "improve" them away.
      another one the user did not name. Where neither the app nor the server
      can tell, a question comes first, and Cancel is its default. The only
      thing a setting could turn on is the loss of those files.
+   - What an archive made on Unix records as private stays private when it
+     comes out of it (ARC-018), in Pure Windows mode as well and with no
+     setting: an item gets the rights of any new one, less those of group and
+     others its record lacks, where Windows' Extract all gives every item the
+     rights of the folder it goes into. An archive the app makes or adds items
+     to is as private as they are (the owner's decision, 2026-12-30, for
+     safety). The only thing a setting could turn on is that others can read
+     private files.
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).
