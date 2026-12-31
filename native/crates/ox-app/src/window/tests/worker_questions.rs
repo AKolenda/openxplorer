@@ -92,7 +92,7 @@ fn move_by_copying_asks_in_front_of_the_progress_window() {
     let question = || {
         gtk::Window::list_toplevels()
             .into_iter()
-            .filter_map(|window| window.downcast::<crate::dialog::Dialog>().ok())
+            .filter_map(|window| window.downcast::<Dialog>().ok())
             .find(|dialog| dialog.is_visible() && dialog.title().as_deref() == Some("Move by copying?"))
     };
     wait_until("the question", || question().is_some());
@@ -637,7 +637,7 @@ fn a_destination_that_went_away_is_said_to_be_unavailable() {
     let message_box = || {
         gtk::Window::list_toplevels()
             .into_iter()
-            .filter_map(|window| window.downcast::<crate::dialog::Dialog>().ok())
+            .filter_map(|window| window.downcast::<Dialog>().ok())
             .find(|dialog| {
                 dialog.is_visible() && dialog.title().as_deref() == Some("Location is not available")
             })
