@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Small progressive enhancements. No analytics, external requests, or filesystem access. */
+/* Small progressive enhancements. No analytics or filesystem access. The only external
+   request is the download page's, to GitHub's public API for the newest release's files. */
 (function(){
  'use strict';
  function init(){
@@ -90,6 +91,16 @@
    for(const b of host.querySelectorAll('.demo-scenes button,[data-demo-command="reset"]'))b.disabled=phase==='playing';
    if(phase==='ready'&&host.dataset.pendingPlay==='true'){delete host.dataset.pendingPlay;sendDemo(host,'play');}
   });
+  const downloads=document.querySelector('[data-release-api]');
+  // Without an answer the links keep opening the release page on GitHub.
+  if(downloads)fetch(downloads.dataset.releaseApi,{headers:{Accept:'application/vnd.github+json'},credentials:'omit',referrerPolicy:'no-referrer'}).then(r=>{if(!r.ok)throw Error('GitHub answered '+r.status);return r.json();}).then(release=>{
+   for(const link of downloads.querySelectorAll('[data-release-asset]')){
+    const name=new RegExp(link.dataset.releaseAsset),asset=release.assets.find(a=>name.test(a.name));
+    if(asset?.browser_download_url.startsWith('https://github.com/'))link.href=asset.browser_download_url;
+   }
+   const version=downloads.querySelector('[data-release-version]');
+   version.textContent='Version '+release.tag_name.replace(/^v/,'')+' · '+new Date(release.published_at).toLocaleDateString('en-US',{dateStyle:'long'});
+  }).catch(()=>{});
   input?.addEventListener('input',search);
   dialog?.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeSearch();}});
   dialog?.addEventListener('cancel',e=>{e.preventDefault();closeSearch();});

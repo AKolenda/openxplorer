@@ -11,8 +11,10 @@ export const site = {
   repository: 'https://github.com/AKolenda/openxplorer',
   releases: 'https://github.com/AKolenda/openxplorer/releases',
 };
-/** GitHub redirects this to the newest release, so the button never goes stale. */
+/** GitHub redirects this to the newest release, so it never goes stale. */
 export const releaseUrl = `${site.releases}/latest`;
+/** The newest release's files, read by the download page in the visitor's browser. */
+export const releaseApiUrl = `${site.repository.replace('https://github.com/','https://api.github.com/repos/')}/releases/latest`;
 export const issuesUrl = `${site.repository}/issues`;
 
 export function pageMetadata(title:string,description:string,path:string):Metadata{

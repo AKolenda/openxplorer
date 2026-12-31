@@ -6,7 +6,7 @@ Publish a static site linked to its public source repository.
 
 Edit apps/web/lib/site.ts for public identity. The canonical project URL is https://openxplorer.app.
 
-The public source repository is https://github.com/AKolenda/openxplorer. Package calls to action link to https://github.com/AKolenda/openxplorer/releases. Source links lead to the repository. The website has no direct download links. Keep the repository public whenever the website links to it.
+The public source repository is https://github.com/AKolenda/openxplorer. The download page at /download/ links each package to its file in the newest GitHub release. Source links lead to the repository. The website hosts no packages. Keep the repository public whenever the website links to it.
 
 ## Prepare a local release
 
@@ -44,7 +44,7 @@ pnpm cf:deploy
 
 ## Automatic releases
 
-Changes merged into main run on GitHub-hosted Actions runners. The workflow checks the website and desktop, verifies native file transport, packages matching installer and source archives, and publishes a new version to GitHub Releases; existing release assets are not overwritten. A separate job checks and deploys the website to Cloudflare, so a failed or skipped package release does not hold the site back. The website's download button opens GitHub's latest release and names no version.
+Changes merged into main run on GitHub-hosted Actions runners. The workflow checks the website and desktop, verifies native file transport, packages matching installer and source archives, and publishes a new version to GitHub Releases; existing release assets are not overwritten. A separate job checks and deploys the website to Cloudflare, so a failed or skipped package release does not hold the site back. The website's download page asks GitHub's public API for the newest release's files when it opens, so it names no version; without an answer its links open the latest release on GitHub.
 
 Only `main` publishes a release or deploys the website. Cloudflare uses a dedicated secret in the `production` environment, which only `main` may deploy from; local OAuth credentials are not copied to CI. Repository configuration and recovery are documented in docs/RELEASE-WORKFLOW.md.
 

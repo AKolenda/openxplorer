@@ -10,7 +10,7 @@ There are no Node.js, pnpm or Python requirements for the application itself. Th
 
 ## Install OpenXplorer
 
-Close every old Winspace/OpenXplorer window and finish file operations. Download the .deb, then run these commands from that download directory as your normal user.
+Close every old Winspace/OpenXplorer window and finish file operations. Download the .deb from https://openxplorer.app/download/, then run these commands from that download directory as your normal user.
 
 ```sh
 sudo apt update
@@ -43,7 +43,7 @@ flatpak install --user https://openxplorer.app/openxplorer.flatpakref
 
 ## Run the AppImage
 
-Download OpenXplorer-<version>-x86_64.AppImage from GitHub Releases. Replace VERSION in the commands below with the version you downloaded. To add the app to your menu, use Gear Lever or AppImageLauncher.
+Download OpenXplorer-<version>-x86_64.AppImage from https://openxplorer.app/download/. Replace VERSION in the commands below with the version you downloaded. To add the app to your menu, use Gear Lever or AppImageLauncher.
 
 The AppImage uses your distribution’s GStreamer and GVfs packages. KDE Plasma and other desktops may lack the GVfs components for Windows shares. On Fedora, run sudo dnf install gvfs gvfs-smb gvfs-fuse and sign out and back in. The SMB backend opens shares and the FUSE bridge gives media players a local path to shared files.
 

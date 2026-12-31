@@ -34,7 +34,7 @@ const C=load(path.join(web,'components/site.tsx'));
 const asset=name=>fs.readFileSync(path.join(web,'public/assets',name),'utf8');
 const css=asset('site.css'),interactions=asset('interactions.js'),guideScript=asset('site.js');
 const docs=JSON.parse(fs.readFileSync(path.join(web,'lib/docs.json'),'utf8'));
-const routes={'/':'index.html','/source/':'source.html','/docs/':'docs-introduction.html'};
+const routes={'/':'index.html','/download/':'download.html','/source/':'source.html','/docs/':'docs-introduction.html'};
 for(const d of docs)routes['/docs/'+d.slug+'/']='docs-'+d.slug+'.html';
 function rewrite(html){return html.replace(/(href|src)="([^\"]+)"/g,(all,attr,url)=>{const [base,hash]=url.split('#');if(routes[base])return attr+'="'+routes[base]+(hash?'#'+hash:'')+'"';if(base.startsWith('/'))return attr+'="'+url.slice(1)+'"';return all;});}
 function page(name,component,title){
@@ -50,6 +50,7 @@ function page(name,component,title){
 }
 page('index.html',runtime.jsx(C.Home,{}),'Familiar by design. Built for Linux.');
 for(const d of docs)page('docs-'+d.slug+'.html',runtime.jsx(C.DocPage,{slug:d.slug}),d.title);
+page('download.html',runtime.jsx(C.DownloadPage,{}),'Download');
 page('source.html',runtime.jsx(C.SourcePage,{}),'Source code');
 fs.copyFileSync(path.join(root,'LICENSE'),path.join(out,'LICENSE.txt'));
 fs.writeFileSync(path.join(root,'test-results/presentation-transpile.json'),JSON.stringify({checkedComponentModules:checked,standalonePages:fs.readdirSync(out).filter(p=>p.endsWith('.html')).length,nextBuild:false,scope:'TypeScript CLI syntax checks with noCheck and offline presentational rendering; not React or Next runtime validation'},null,2));

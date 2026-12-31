@@ -71,7 +71,7 @@
         "id": "install",
         "title": "Install OpenXplorer",
         "paragraphs": [
-          "Close every old Winspace/OpenXplorer window and finish file operations. Download the .deb, then run these commands from that download directory as your normal user."
+          "Close every old Winspace/OpenXplorer window and finish file operations. Download the .deb from https://openxplorer.app/download/, then run these commands from that download directory as your normal user."
         ],
         "code": "sudo apt update\nsudo apt install ./openxplorer_2.0.23_all.deb\nopenxplorer --version\nopenxplorer",
         "callout": "This is a local unsigned package, not an APT repository. Installation does not change your default file manager, Downloads folder, browser preferences, or network mounts."
@@ -97,7 +97,7 @@
         "id": "appimage",
         "title": "Run the AppImage",
         "paragraphs": [
-          "Download OpenXplorer-<version>-x86_64.AppImage from GitHub Releases. Replace VERSION in the commands below with the version you downloaded. To add the app to your menu, use Gear Lever or AppImageLauncher.",
+          "Download OpenXplorer-<version>-x86_64.AppImage from https://openxplorer.app/download/. Replace VERSION in the commands below with the version you downloaded. To add the app to your menu, use Gear Lever or AppImageLauncher.",
           "The AppImage uses your distribution’s GStreamer and GVfs packages. KDE Plasma and other desktops may lack the GVfs components for Windows shares. On Fedora, run sudo dnf install gvfs gvfs-smb gvfs-fuse and sign out and back in. The SMB backend opens shares and the FUSE bridge gives media players a local path to shared files.",
           "Download a new AppImage to update manually. If your image includes embedded update information, you can also use a compatible AppImage manager. The matching .zsync file lets compatible managers download only the changed parts. It cannot make OpenXplorer your default file explorer, handle Show in folder or other apps' Open and Save dialogs, or delete a whole folder as administrator; install the .deb, .rpm, Arch package or Flatpak for those. It shares its settings and saved passwords with an installed package."
         ],
@@ -691,7 +691,7 @@
         "title": "Configure before publication",
         "paragraphs": [
           "Edit apps/web/lib/site.ts for public identity. The canonical project URL is https://openxplorer.app.",
-          "The public source repository is https://github.com/AKolenda/openxplorer. Package calls to action link to https://github.com/AKolenda/openxplorer/releases. Source links lead to the repository. The website has no direct download links. Keep the repository public whenever the website links to it."
+          "The public source repository is https://github.com/AKolenda/openxplorer. The download page at /download/ links each package to its file in the newest GitHub release. Source links lead to the repository. The website hosts no packages. Keep the repository public whenever the website links to it."
         ]
       },
       {
@@ -716,7 +716,7 @@
         "id": "automation",
         "title": "Automatic releases",
         "paragraphs": [
-          "Changes merged into main run on GitHub-hosted Actions runners. The workflow checks the website and desktop, verifies native file transport, packages matching installer and source archives, and publishes a new version to GitHub Releases; existing release assets are not overwritten. A separate job checks and deploys the website to Cloudflare, so a failed or skipped package release does not hold the site back. The website's download button opens GitHub's latest release and names no version.",
+          "Changes merged into main run on GitHub-hosted Actions runners. The workflow checks the website and desktop, verifies native file transport, packages matching installer and source archives, and publishes a new version to GitHub Releases; existing release assets are not overwritten. A separate job checks and deploys the website to Cloudflare, so a failed or skipped package release does not hold the site back. The website's download page asks GitHub's public API for the newest release's files when it opens, so it names no version; without an answer its links open the latest release on GitHub.",
           "Only `main` publishes a release or deploys the website. Cloudflare uses a dedicated secret in the `production` environment, which only `main` may deploy from; local OAuth credentials are not copied to CI. Repository configuration and recovery are documented in docs/RELEASE-WORKFLOW.md."
         ]
       },
