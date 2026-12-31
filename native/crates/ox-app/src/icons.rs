@@ -41,6 +41,7 @@ pub(crate) mod explorer_icons;
 pub(crate) mod file_icons;
 mod file_type;
 mod icon;
+pub(crate) mod system_icons;
 mod tint;
 pub(crate) mod user_glyphs;
 pub(crate) mod user_icons;
@@ -109,6 +110,71 @@ pub(crate) fn image(icon: Icon, size: i32) -> gtk::Image {
     image
 }
 
+const SIDEBAR_GLYPH: &str = "sidebar-glyph";
+
+/// Pins, expanders and eject buttons follow the same choice as sidebar rows.
+pub(crate) fn sidebar_image(icon: Icon, size: i32) -> gtk::Image {
+    let image = decorative_image();
+    image.add_css_class(GLYPH_CLASS);
+    image.add_css_class(SIDEBAR_GLYPH);
+    set_icon(&image, icon, size);
+    image
+}
+
+#[cfg(test)]
+/// A new image of the desktop icon-theme picture `name` at `size` logical
+/// pixels, centred in its allocation.
+pub(crate) fn themed_image(name: &'static str, size: i32) -> gtk::Image {
+    let image = decorative_image();
+    set_themed_icon(&image, name, size);
+    image
+}
+
+/// The smallest edge a desktop-theme picture is looked up at: Yaru draws
+/// its small places folders at 16 pixels as plain folders without their
+/// emblem, and puts the emblem in the larger sizes, so a small icon still
+/// looks up a detailed variant and shrinks it to its logical size.
+const THEMED_MIN_EDGE: i32 = 24;
+
+/// The edge `image` looks a themed picture of `size` logical pixels up at.
+const fn themed_lookup_size(size: i32) -> i32 {
+    if size < THEMED_MIN_EDGE {
+        THEMED_MIN_EDGE
+    } else {
+        size
+    }
+}
+
+/// The desktop-theme picture `name` looked up at the edge `size` is drawn
+/// at, for `image`'s display, direction and scale.
+fn themed_paintable(image: &gtk::Image, name: &'static str, size: i32) -> gtk::IconPaintable {
+    let display = image.display();
+    let theme = gtk::IconTheme::for_display(&display);
+    let themed = gio::ThemedIcon::new(name);
+    theme.lookup_by_gicon(
+        &themed,
+        themed_lookup_size(size),
+        image.scale_factor(),
+        image.direction(),
+        gtk::IconLookupFlags::PRELOAD,
+    )
+}
+
+/// Shows the desktop icon-theme picture `name` in `image` at `size`
+/// logical pixels.
+pub(crate) fn set_themed_icon(image: &gtk::Image, name: &'static str, size: i32) {
+    // An image showing a desktop-theme picture is no longer one of the
+    // bundled icons `redraw_scaled_images` brings back: leaving its older
+    // Fluent entry behind would paint that glyph over this picture on the
+    // next change of "Use system icons".
+    SCALED_IMAGES.with_borrow_mut(|images| images.forget(image));
+    image.remove_css_class(EXPLORER_CLASS);
+    let paintable = themed_paintable(image, name, size);
+    image.set_paintable(Some(&paintable));
+    image.set_pixel_size(size);
+    keep_loaded(image, name, themed_lookup_size(size));
+}
+
 /// A new image of `icon` at `size` logical pixels, as [`image`] makes,
 /// for a command of the command bar, a menu row, the View button or a
 /// pane button: Windows Explorer's own picture of the command from the
@@ -144,6 +210,18 @@ pub(crate) fn set_icon(image: &gtk::Image, icon: Icon, size: i32) {
     set_icon_at(image, icon, size, spot);
 }
 
+/// Shows `icon` in `image` at `size` logical pixels from the app's bundled
+/// Fluent icons alone, even while system icons are on: a sidebar keeping
+/// its own icons uses this instead of [`set_icon`].
+pub(crate) fn set_bundled_icon(image: &gtk::Image, icon: Icon, size: i32) {
+    SCALED_IMAGES.with_borrow_mut(|images| images.forget(image));
+    image.remove_css_class(EXPLORER_CLASS);
+    let name = icon.name();
+    image.set_icon_name(Some(name));
+    image.set_pixel_size(size);
+    keep_loaded(image, name, size);
+}
+
 /// Shows `icon` in `image` as [`set_icon`] does, as an image in `spot`,
 /// which it keeps: in a command or address bar spot, Windows Explorer's
 /// own picture from the folder the user chose, when there is one.
@@ -163,6 +241,19 @@ pub(crate) const EXPLORER_CLASS: &str = "explorer-icon";
 /// Explorer's own picture is shown instead when the chosen folder has it,
 /// its 16-pixel square at 16 pixels of the square (all of a smaller one).
 fn draw_icon(image: &gtk::Image, icon: Icon, size: i32, pixels: i32, spot: explorer_icons::Spot) {
+    if system_icons::enabled() {
+        image.remove_css_class(EXPLORER_CLASS);
+        let keep = system_icons::sidebar_keeps_original() && image.has_css_class(SIDEBAR_GLYPH);
+        let name = if !keep && gtk::IconTheme::for_display(&image.display()).has_icon(icon.system_name()) {
+            icon.system_name()
+        } else {
+            icon.name()
+        };
+        image.set_icon_name(Some(name));
+        image.set_pixel_size(pixels);
+        keep_loaded(image, name, pixels);
+        return;
+    }
     let em = size.min(16);
     if let Some(texture) = explorer_icons::texture_of(icon, spot, size, em, pixels, image.scale_factor()) {
         if !image.has_css_class(EXPLORER_CLASS) {
@@ -273,7 +364,7 @@ fn follow_accent(clip: &accent_clip::AccentClip, icon: Icon, size: i32, spot: ex
 
 /// Shows or hides every accent part as [`follow_accent`] says, forgetting
 /// those that are gone.
-fn show_accents() {
+pub(crate) fn show_accents() {
     let clips: Vec<_> = ACCENT_CLIPS.with_borrow_mut(|clips| {
         clips.retain(|(clip, _, _, _)| clip.upgrade().is_some());
         clips
@@ -288,7 +379,11 @@ fn show_accents() {
 
 /// Shows `clip`, the accent part of `icon` at `size`, or hides it.
 fn show_accent(clip: &accent_clip::AccentClip, icon: Icon, size: i32, spot: explorer_icons::Spot) {
-    clip.set_visible(user_glyphs::draws_from_font(icon, size) && !explorer_icons::draws(icon, spot));
+    clip.set_visible(
+        !system_icons::enabled()
+            && user_glyphs::draws_from_font(icon, size)
+            && !explorer_icons::draws(icon, spot),
+    );
 }
 
 /// `base`, an image of a 20-unit Fluent icon `size` pixels square, under
@@ -367,6 +462,14 @@ impl ScaledImages {
     /// The spot `image` was last shown in, plain for a new image.
     fn spot_of(&self, image: &gtk::Image) -> explorer_icons::Spot {
         self.shown_in(image).map(|(_, _, spot)| spot).unwrap_or_default()
+    }
+
+    /// Forgets `image`, which now shows a picture that is not a bundled
+    /// icon drawn from its entry.
+    fn forget(&mut self, image: &gtk::Image) {
+        if self.shown_in(image).is_some() {
+            self.images.remove(&(image.as_ptr() as usize));
+        }
     }
 }
 
@@ -510,6 +613,24 @@ fn refresh_kept(display: &gdk::Display) {
             icons.refresh(display);
         }
     });
+    if system_icons::enabled() {
+        redraw_scaled_images();
+        user_icons::redraw_art_images();
+    }
+}
+
+/// The icon name `image` shows, whether it holds an icon name or a
+/// desktop-theme picture looked up from one, for tests.
+#[cfg(test)]
+pub(crate) fn shown_icon_name(image: &gtk::Image) -> Option<String> {
+    image.icon_name().map(String::from).or_else(|| {
+        image
+            .paintable()?
+            .downcast::<gtk::IconPaintable>()
+            .ok()?
+            .icon_name()
+            .map(|name| name.to_string_lossy().into_owned())
+    })
 }
 
 /// Keeps `icon` at `size` loaded for good, at every scale `image`'s
@@ -709,6 +830,52 @@ mod tests {
         let kept = cached.upgrade().expect("the fresh icon is still loaded");
         assert_eq!(shown_folder(&theme, 1), kept, "the theme hands out the kept icon");
         drop(image);
+    }
+
+    /// A desktop-theme picture keeps its logical size, while it is looked
+    /// up at least [`THEMED_MIN_EDGE`] pixels so a theme with plain small
+    /// folders still shows the folder's emblem.
+    #[gtk::test]
+    fn small_themed_icons_keep_their_size_and_look_up_a_detailed_variant() {
+        assert_eq!(themed_lookup_size(16), 24);
+        assert_eq!(themed_lookup_size(24), 24);
+        assert_eq!(themed_lookup_size(48), 48);
+        let image = themed_image("folder", 16);
+        assert_eq!(image.pixel_size(), 16);
+        assert_eq!(shown_icon_name(&image).as_deref(), Some("folder"));
+        assert!(image.icon_name().is_none(), "drawn from the looked-up picture");
+        let paintable = image
+            .paintable()
+            .and_then(|paintable| paintable.downcast::<gtk::IconPaintable>().ok())
+            .expect("a theme picture");
+        assert_eq!(
+            paintable.icon_name().as_deref(),
+            Some(std::path::Path::new("folder"))
+        );
+    }
+
+    #[gtk::test]
+    fn system_icons_redraw_glyphs_and_commands_as_theme_names() {
+        let _off = system_icons::OffAtEnd;
+        let mut preferences = ox_core::settings::Preferences::default();
+        system_icons::follow_preferences(&preferences);
+        let glyph = image(Icon::ArrowRight, 12);
+        let command = command_image(Icon::Delete, 16);
+        assert_eq!(glyph.icon_name().as_deref(), Some(Icon::ArrowRight.name()));
+        assert_eq!(command.icon_name().as_deref(), Some(Icon::Delete.name()));
+
+        preferences.use_system_icons = true;
+        system_icons::follow_preferences(&preferences);
+        assert_eq!(glyph.icon_name().as_deref(), Some("go-next-symbolic"));
+        assert_eq!(command.icon_name().as_deref(), Some("user-trash-symbolic"));
+        let fresh = image(Icon::Home, 20);
+        assert_eq!(fresh.icon_name().as_deref(), Some("user-home"));
+
+        preferences.use_system_icons = false;
+        system_icons::follow_preferences(&preferences);
+        assert_eq!(glyph.icon_name().as_deref(), Some(Icon::ArrowRight.name()));
+        assert_eq!(command.icon_name().as_deref(), Some(Icon::Delete.name()));
+        assert_eq!(fresh.icon_name().as_deref(), Some(Icon::Home.name()));
     }
 
     #[gtk::test]

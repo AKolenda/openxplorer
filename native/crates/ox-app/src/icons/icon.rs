@@ -594,6 +594,133 @@ impl Icon {
         }
     }
 
+    /// The standard freedesktop icon name of this icon in the desktop's
+    /// icon theme, using symbolic names for commands and full-colour names
+    /// for places and file types. Every variant has one; a theme that lacks
+    /// it falls back to the bundled file, so this table can use names more
+    /// themes may add later.
+    #[expect(clippy::too_many_lines, reason = "one arm per bundled icon")]
+    pub(crate) const fn system_name(self) -> &'static str {
+        match self {
+            Icon::Add => "list-add-symbolic",
+            Icon::AddNetworkLocation24 | Icon::MapNetworkDrive24 | Icon::GlobeDesktop => {
+                "network-workgroup-symbolic"
+            }
+            Icon::Apps
+            | Icon::OpenWith
+            | Icon::ContentView
+            | Icon::ViewMedium
+            | Icon::Desktop16
+            | Icon::RectangleLandscape => "view-app-grid-symbolic",
+            Icon::AppsListDetail | Icon::TextBulletList | Icon::TextDescription | Icon::TextColumnTwo => {
+                "view-list-symbolic"
+            }
+            Icon::ArrowAutofitHeight => "view-continuous-symbolic",
+            Icon::ArrowClockwise | Icon::ArrowReset => "view-refresh-symbolic",
+            Icon::ArrowCounterclockwise => "document-revert-symbolic",
+            Icon::RotateLeft => "object-rotate-left-symbolic",
+            Icon::RotateRight => "object-rotate-right-symbolic",
+            Icon::SetAsBackground => "preferences-desktop-wallpaper-symbolic",
+            Icon::CopyAsPath | Icon::Link => "insert-link-symbolic",
+            Icon::OpenInNewWindow | Icon::WindowNew | Icon::WindowMultiple => "window-new-symbolic",
+            Icon::OpenInNewTab => "tab-new-symbolic",
+            Icon::Pin | Icon::PinFilled => "view-pin-symbolic",
+            Icon::Unpin | Icon::PinOff => "view-unpin-symbolic",
+            Icon::ShowMoreOptions | Icon::MoreHorizontal => "view-more-horizontal-symbolic",
+            Icon::ExpandUpRight => "open-menu-symbolic",
+            Icon::ViewExtraLarge => "zoom-in-symbolic",
+            Icon::ViewLarge => "zoom-original-symbolic",
+            Icon::ViewSmall | Icon::Grid => "view-grid-symbolic",
+            Icon::ExtractAll | Icon::FolderZip => "package-x-generic-symbolic",
+            Icon::ArrowEject => "media-eject-symbolic",
+            Icon::ArrowDownload | Icon::DownloadsColor20 => "folder-download",
+            Icon::ArrowLeft | Icon::ChevronLeft16 => "go-previous-symbolic",
+            Icon::ArrowRight | Icon::ChevronRight16 => "go-next-symbolic",
+            Icon::ArrowUp => "go-up-symbolic",
+            Icon::ArrowDown => "go-down-symbolic",
+            Icon::ArrowRedo => "edit-redo-symbolic",
+            Icon::ArrowSort => "view-sort-ascending-symbolic",
+            Icon::ArrowSwap => "view-sort-descending-symbolic",
+            Icon::ArrowUndo => "edit-undo-symbolic",
+            Icon::Bluetooth => "preferences-system-bluetooth",
+            Icon::Braces | Icon::Branch => "text-x-generic-symbolic",
+            Icon::CheckboxChecked => "checkbox-checked-symbolic",
+            Icon::Checkmark => "emblem-ok-symbolic",
+            Icon::ChevronDown | Icon::ChevronDown16 | Icon::CaretDown12Filled => "pan-down-symbolic",
+            Icon::CaretUp12Filled | Icon::ChevronUp16 => "pan-up-symbolic",
+            Icon::ChevronDoubleLeft16 => "go-first-symbolic",
+            Icon::ChevronDoubleRight16 => "go-last-symbolic",
+            Icon::CircleSmallFilled => "media-record-symbolic",
+            Icon::ClipboardPaste => "edit-paste-symbolic",
+            Icon::Clock | Icon::History => "document-open-recent-symbolic",
+            Icon::Cloud => "weather-cloudy-symbolic",
+            Icon::CodeColor20 | Icon::CodeColor24 => "text-x-script",
+            Icon::Copy | Icon::DocumentCopy => "edit-copy-symbolic",
+            Icon::Cut => "edit-cut-symbolic",
+            Icon::Delete => "user-trash-symbolic",
+            Icon::DeleteDismiss => "edit-clear-all-symbolic",
+            Icon::Desktop | Icon::DesktopColor20 => "user-desktop",
+            Icon::DisconnectNetworkDrive24 => "network-wired-disconnected-symbolic",
+            Icon::Dismiss | Icon::Dismiss16 => "window-close-symbolic",
+            Icon::DismissCircleFilled => "dialog-error-symbolic",
+            Icon::DismissCircleColor32 => "dialog-error",
+            Icon::Document | Icon::DocumentColor20 | Icon::DocumentColor32 | Icon::DocumentColor48 => {
+                "x-office-document"
+            }
+            Icon::DocumentAdd => "document-new-symbolic",
+            Icon::DocumentText
+            | Icon::DocumentTextColor20
+            | Icon::DocumentTextColor32
+            | Icon::DocumentTextColor48 => "text-x-generic",
+            Icon::Eye => "view-reveal-symbolic",
+            Icon::FileFolder | Icon::Folder => "folder",
+            Icon::FolderAdd => "folder-new-symbolic",
+            Icon::Filter | Icon::Search => "edit-find-symbolic",
+            Icon::HardDrive => "drive-harddisk",
+            Icon::HeadphonesColor20 | Icon::HeadphonesColor32 | Icon::HeadphonesColor48 => "audio-headphones",
+            Icon::Home | Icon::HomeColor20 => "user-home",
+            Icon::Image | Icon::ImageColor20 | Icon::ImageColor32 | Icon::ImageColor48 => "image-x-generic",
+            Icon::Info => "dialog-information",
+            Icon::InvertSelection24 | Icon::SelectAllOff | Icon::SelectNone24 => "edit-select-none",
+            Icon::Laptop | Icon::LaptopColor20 => "computer",
+            Icon::MailColor20 => "mail-message-new",
+            Icon::Markdown => "text-markdown",
+            Icon::Maximize => "window-maximize-symbolic",
+            Icon::MusicNote | Icon::MusicColor20 => "folder-music",
+            Icon::Open => "document-open-symbolic",
+            Icon::Options24 => "emblem-system-symbolic",
+            Icon::Organization | Icon::NetworkColor20 => "network-workgroup",
+            Icon::PaintBrush => "preferences-desktop-appearance-symbolic",
+            Icon::PanelLeft => "view-left-pane-symbolic",
+            Icon::PanelRight | Icon::PanelRightFilled => "view-right-pane-symbolic",
+            Icon::PanelRightGallery => "view-dual-symbolic",
+            Icon::Pause16 => "media-playback-pause-symbolic",
+            Icon::Phone => "phone-symbolic",
+            Icon::Play16 => "media-playback-start-symbolic",
+            Icon::Rename => "edit-rename",
+            Icon::SearchSettings => "preferences-system-search-symbolic",
+            Icon::SelectAll24 | Icon::SelectAllOn => "edit-select-all-symbolic",
+            Icon::Server => "network-server",
+            Icon::Settings => "system-settings-symbolic",
+            Icon::Share => "document-send-symbolic",
+            Icon::ShieldLock => "security-high-symbolic",
+            Icon::SquareMultiple => "window-restore-symbolic",
+            Icon::Star => "non-starred-symbolic",
+            Icon::StarFilled => "starred-symbolic",
+            Icon::Subtract => "window-minimize-symbolic",
+            Icon::Tag => "tag-symbolic",
+            Icon::Table | Icon::TableColor20 | Icon::TableColor32 | Icon::TableColor48 => {
+                "x-office-spreadsheet"
+            }
+            Icon::Video | Icon::VideoColor20 | Icon::VideoColor32 | Icon::VideoColor48 => "video-x-generic",
+            Icon::WarningColor32 => "dialog-warning",
+            Icon::WeatherMoon => "weather-clear-night-symbolic",
+            Icon::WeatherSunny => "weather-clear-symbolic",
+            Icon::WindowConsole => "utilities-terminal-symbolic",
+            Icon::Wrench => "document-properties-symbolic",
+        }
+    }
+
     /// The glyph of a standard folder, as Quick access shows it; `None` for
     /// the Public folder, which shows the folder art. Templates shares the
     /// Documents glyph, as `KnownFolder::glyph` in ox-core says.

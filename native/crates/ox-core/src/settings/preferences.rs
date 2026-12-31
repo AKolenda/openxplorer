@@ -811,6 +811,15 @@ pub struct Preferences {
     /// Stored only when there is one.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub gallery_folders: Vec<String>,
+    /// Draw the app's icons from the desktop's icon theme instead of its
+    /// bundled Fluent icons. Off by default; stored only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub use_system_icons: bool,
+    /// Keep the sidebar's own icons as the bundled Fluent icons while
+    /// [`Self::use_system_icons`] is on. Off by default, so the system
+    /// theme draws the sidebar too; stored only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub keep_sidebar_icons: bool,
     /// Draw folder, drive and place icons from the Windows icon files in
     /// [`Self::icon_files`] (LOOK-030). Off by default; stored only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -1257,6 +1266,8 @@ impl Default for Preferences {
             favorites: Vec::new(),
             home_folded: Vec::new(),
             gallery_folders: Vec::new(),
+            use_system_icons: false,
+            keep_sidebar_icons: false,
             use_icon_files: false,
             directory_file_icons: false,
             icon_files: Vec::new(),
@@ -1473,6 +1484,8 @@ impl Preferences {
         if let Some(folders) = &update.gallery_folders {
             self.gallery_folders = canonical_gallery_folders(folders);
         }
+        replace_if_some(&mut self.use_system_icons, update.use_system_icons);
+        replace_if_some(&mut self.keep_sidebar_icons, update.keep_sidebar_icons);
         replace_if_some(&mut self.use_icon_files, update.use_icon_files);
         replace_if_some(&mut self.directory_file_icons, update.directory_file_icons);
         if let Some(files) = &update.icon_files {
@@ -2122,6 +2135,10 @@ pub struct PreferencesUpdate {
     /// Replaces the folders added to Gallery; local folders only, up to
     /// 64, each once.
     pub gallery_folders: Option<Vec<String>>,
+    /// Use the desktop's icon theme instead of the bundled icons.
+    pub use_system_icons: Option<bool>,
+    /// Keep the sidebar's bundled Fluent icons while system icons are on.
+    pub keep_sidebar_icons: Option<bool>,
     /// Turn icons from Windows icon files on or off.
     pub use_icon_files: Option<bool>,
     /// See [`Preferences::directory_file_icons`].
@@ -2400,6 +2417,8 @@ impl PreferencesUpdate {
             favorites: values.get("favorites").and_then(read_keys),
             home_folded: values.get("homeFolded").and_then(read_keys),
             gallery_folders: values.get("galleryFolders").and_then(read_keys),
+            use_system_icons: flag("useSystemIcons"),
+            keep_sidebar_icons: flag("keepSidebarIcons"),
             use_icon_files: flag("useIconFiles"),
             directory_file_icons: flag("directoryFileIcons"),
             icon_files: values.get("iconFiles").and_then(read_keys),
@@ -3429,6 +3448,48 @@ mod tests {
             let update = PreferencesUpdate::from_json(&json!({ "systemWindowDecorations": invalid }))
                 .expect("invalid flags are ignored");
             assert_eq!(update.system_window_decorations, None);
+        }
+    }
+
+    /// System icons are off by default, stored only when on, and read back.
+    #[test]
+    fn system_icons_are_opt_in_and_round_trip() {
+        let mut preferences = Preferences::default();
+        assert!(!preferences.use_system_icons);
+        assert!(
+            !preferences.keep_sidebar_icons,
+            "the sidebar keeps system icons by default"
+        );
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert!(stored.get("useSystemIcons").is_none());
+        assert!(stored.get("keepSidebarIcons").is_none());
+        for on in [true, false] {
+            let update =
+                PreferencesUpdate::from_json(&json!({ "useSystemIcons": on })).expect("a boolean preference");
+            assert_eq!(update.use_system_icons, Some(on));
+            preferences.apply(&update);
+            let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+            let mut read = Preferences::default();
+            read.apply(&PreferencesUpdate::from_json(&stored).expect("read back"));
+            assert_eq!(read.use_system_icons, on);
+        }
+        for on in [true, false] {
+            let update = PreferencesUpdate::from_json(&json!({ "keepSidebarIcons": on }))
+                .expect("a boolean preference");
+            assert_eq!(update.keep_sidebar_icons, Some(on));
+            preferences.apply(&update);
+            let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+            let mut read = Preferences::default();
+            read.apply(&PreferencesUpdate::from_json(&stored).expect("read back"));
+            assert_eq!(read.keep_sidebar_icons, on);
+        }
+        for key in ["useSystemIcons", "keepSidebarIcons"] {
+            for invalid in [json!(null), json!(1), json!("true"), json!([]), json!({})] {
+                let update = PreferencesUpdate::from_json(&json!({ key: invalid }))
+                    .expect("invalid flags are ignored");
+                assert_eq!(update.use_system_icons, None);
+                assert_eq!(update.keep_sidebar_icons, None);
+            }
         }
     }
 

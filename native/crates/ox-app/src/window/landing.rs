@@ -236,6 +236,7 @@ impl Tile {
 /// A drive's tile: Local Disk, a drive, a device, or a volume to connect,
 /// in `shape`, the `order`th in This PC.
 fn drive_tile(row: &VolumeRow, shape: Shape, order: usize) -> Tile {
+    let art = row.art();
     let glyph = match row.kind {
         VolumeKind::Device => Icon::Phone,
         VolumeKind::Drive => Icon::HardDrive,
@@ -248,16 +249,19 @@ fn drive_tile(row: &VolumeRow, shape: Shape, order: usize) -> Tile {
     // The drive's picture from the user's Windows icon files, when they
     // chose some (LOOK-030): a fixed, removable or optical drive.
     let pixels = shape.icon_pixels();
-    let icon = match icons::user_icons::role_of(row.art()) {
-        Some(role) => icons::user_icons::role_image(role, glyph, pixels),
-        None => icons::image(glyph, pixels),
+    let icon = match art {
+        _ if icons::system_icons::enabled() => icons::ArtImage::new(art, pixels).upcast(),
+        _ => match icons::user_icons::role_of(art) {
+            Some(role) => icons::user_icons::role_image(role, glyph, pixels).upcast(),
+            None => icons::image(glyph, pixels).upcast(),
+        },
     };
     let (kind, filesystem) = drive_kind(row);
     let TileParts {
         child,
         lines,
         capacity,
-    } = this_pc_views::tile(icon.upcast_ref(), &row.label, &kind, key, shape);
+    } = this_pc_views::tile(&icon, &row.label, &kind, key, shape);
     let measured_uri = match &row.state {
         VolumeState::Mounted { uri, .. } => Some(uri.as_str()),
         VolumeState::Mountable { .. } => None,
