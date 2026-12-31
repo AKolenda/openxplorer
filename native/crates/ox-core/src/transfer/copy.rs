@@ -826,14 +826,22 @@ impl<'a> Copier<'a> {
                 journal.file_started(info, false);
             }
         }
-        match regular.filter(|_| copying.options.streams()) {
-            Some(info) => copy_checked(source, info, target, copying, cancel, &mut |step| {
+        // A link has no size of its own, and ends.
+        let size = regular.map_or(u64::MAX, |info| info.size);
+        super::endless::unless_endless(source, size, cancel, |cancel, count| {
+            let mut report = |step: FileStep| {
                 report(step, false);
-            }),
-            None => source.copy_file(target, cancel, &mut |written, total| {
-                report(FileStep::Writing { written, total }, false);
-            }),
-        }
+                if let FileStep::Writing { written, .. } = step {
+                    count(written);
+                }
+            };
+            match regular.filter(|_| copying.options.streams()) {
+                Some(info) => copy_checked(source, info, target, copying, cancel, &mut report),
+                None => source.copy_file(target, cancel, &mut |written, total| {
+                    report(FileStep::Writing { written, total });
+                }),
+            }
+        })
     }
 }
 

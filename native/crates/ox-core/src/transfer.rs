@@ -76,6 +76,7 @@ mod conflicts;
 mod containment;
 mod copy;
 mod deletion_progress;
+mod endless;
 mod engine;
 mod error;
 mod folder_links;
