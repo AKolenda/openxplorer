@@ -3,7 +3,9 @@
 //! else: the tab moves to the nearest folder above it that still exists
 //! and says so, as Dolphin does (NAV-039). app.js stayed on the "This
 //! location is unavailable" page, which a folder with no existing
-//! ancestor, and a first listing of a missing folder, still show.
+//! ancestor, and a first listing of a missing folder, still show, and an
+//! Open or Save dialog always: it must not answer with a folder its user
+//! did not choose.
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -50,23 +52,28 @@ impl BrowserWindow {
             self,
             async move {
                 match nearest_existing_folder(&removed).await {
-                    Some(folder) => window.move_tab_out_of_removed_folder(id, &removed, &folder),
-                    None => window.show_load_error(id, error),
+                    // A file dialog never answers with a folder its user did
+                    // not choose, so it stays and says what happened.
+                    Some(folder) if !window.is_picking() => {
+                        window.move_tab_out_of_removed_folder(id, &removed, &folder);
+                    }
+                    _ if window.still_shows(id, &removed) => window.show_load_error(id, error),
+                    _ => {}
                 }
             }
         ));
     }
 
+    /// Whether tab `id` is open and still at `uri`.
+    fn still_shows(&self, id: TabId, uri: &str) -> bool {
+        let session = self.imp().session.borrow();
+        session.tab(id).is_some_and(|tab| tab.uri() == uri)
+    }
+
     /// Moves tab `id` from the `removed` folder to `folder`, with the
     /// warning in the message line when the tab is in front.
     fn move_tab_out_of_removed_folder(&self, id: TabId, removed: &str, folder: &str) {
-        let still_there = self
-            .imp()
-            .session
-            .borrow()
-            .tab(id)
-            .is_some_and(|tab| tab.uri() == removed);
-        if !still_there {
+        if !self.still_shows(id, removed) {
             return;
         }
         if self.imp().session.borrow().is_active(id) {
