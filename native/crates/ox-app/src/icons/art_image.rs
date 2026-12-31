@@ -365,8 +365,8 @@ impl ArtImage {
     }
 
     /// Calls `hook` now and after every drawing, such as a Home tile
-    /// hiding its standard folder's glyph while a Windows icon file draws
-    /// the whole folder.
+    /// hiding its standard folder's glyph while a Windows icon file or
+    /// the desktop theme draws the whole folder.
     pub(crate) fn connect_drawn(&self, hook: impl Fn(&Self) + 'static) {
         hook(self);
         self.imp()
@@ -378,6 +378,12 @@ impl ArtImage {
     /// Whether the image shows a picture from a Windows icon file.
     pub(crate) fn shows_user_icon(&self) -> bool {
         self.imp().picture.has_css_class(USER_ICON_CLASS)
+    }
+
+    /// A complete folder picture already includes its identifying emblem.
+    /// Bundled fallbacks still need the separate glyph on Home.
+    pub(crate) fn shows_complete_folder(&self) -> bool {
+        self.shows_user_icon() || self.art().is_some_and(|art| self.theme_name(art).is_some())
     }
 
     /// The main picture, for tests.

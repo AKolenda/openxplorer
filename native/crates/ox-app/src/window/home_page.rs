@@ -635,8 +635,7 @@ fn folder_tile(place: &Place, locations: &LocationContext, compact: bool) -> Ite
             TILE_ICON,
         )
     } else {
-        // A standard folder is its own tile when Windows icon files draw
-        // it (LOOK-030); its glyph then steps aside.
+        // The desktop theme and Windows icon files draw a complete folder.
         let art = place.known_folder.map_or(Art::Folder, Art::StandardFolder);
         ArtImage::new(art, TILE_ICON)
     };
@@ -653,7 +652,7 @@ fn folder_tile(place: &Place, locations: &LocationContext, compact: bool) -> Ite
         art.connect_drawn(glib::clone!(
             #[weak]
             emblem,
-            move |art| emblem.set_visible(!art.shows_user_icon())
+            move |art| emblem.set_visible(!art.shows_complete_folder())
         ));
         icon.add_overlay(&emblem);
     }
