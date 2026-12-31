@@ -75,6 +75,7 @@ mod commit;
 mod conflicts;
 mod containment;
 mod copy;
+mod date_step;
 mod deletion_progress;
 mod endless;
 mod engine;

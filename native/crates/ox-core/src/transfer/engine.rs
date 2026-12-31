@@ -17,6 +17,7 @@ use super::cancellation::Cancellation;
 use super::commit::commit_replace;
 use super::conflicts::{Place, Placement};
 use super::containment::guard_destination;
+use super::date_step::wait_until_changes_show;
 use super::deletion_progress::delete_counting;
 use super::error::TransferError;
 use super::folder_links::{
@@ -1362,6 +1363,7 @@ impl TransferEngine {
     ) -> Result<(Option<String>, bool), TransferError> {
         self.refuse_linked_folders(selected.node.as_ref(), selected.kind, Blocked::Move, cancel)?;
         let mut copied = Vec::new();
+        wait_until_changes_show(&selected.info, cancel)?;
         let replaced = self.copy_item(
             placement,
             selected,

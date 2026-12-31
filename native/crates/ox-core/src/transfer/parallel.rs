@@ -36,6 +36,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::cancellation::Cancellation;
+use super::date_step::wait_until_changes_show;
 use super::error::TransferError;
 use super::node::{Node, NodeInfo, NodeKind};
 use super::options::Copying;
@@ -286,6 +287,8 @@ pub(crate) struct FileJob {
     pub(crate) source: Box<dyn Node>,
     /// Its new name in staging, which the write guard allowed.
     pub(crate) target: Box<dyn Node>,
+    /// Whether the original goes once it is copied.
+    pub(crate) is_moved: bool,
 }
 
 /// A file a worker has copied, or failed to.
@@ -550,6 +553,14 @@ fn copy_small_file(
 ) -> Result<Handled, TransferError> {
     cancel.wait_while_paused();
     cancel.check()?;
+    // A share's dates have fine steps, and each question to it takes time.
+    let before = if job.is_moved && !job.source.is_on_share() {
+        let before = job.source.info(Some(cancel))?;
+        wait_until_changes_show(&before, cancel)?;
+        Some(before)
+    } else {
+        None
+    };
     if !copying.options.streams() {
         let copied = job
             .source
@@ -557,7 +568,7 @@ fn copy_small_file(
                 cancel.wait_while_paused();
             })?;
         if let Some(info) = copied {
-            return Ok(Handled::Copied(info));
+            return Ok(Handled::Copied(before.unwrap_or(info)));
         }
     }
     // XFER-017: inspected without following a symbolic link.
@@ -581,7 +592,7 @@ fn copy_small_file(
             })
         }
     });
-    copied.map(|()| Handled::Copied(info))
+    copied.map(|()| Handled::Copied(before.unwrap_or(info)))
 }
 
 /// The error of a copy whose worker stopped unexpectedly (a panic).
