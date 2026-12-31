@@ -14,7 +14,7 @@
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
-use super::aes::{self, Authentication};
+use super::aes::{self, Authentication, Keys};
 use super::crypto::{self, Decrypting};
 use super::error::ZipFormatError;
 use super::member::{CompressionMethod, Encryption, ZipMember};
@@ -53,7 +53,8 @@ pub(crate) struct MemberReader<'a> {
 impl<'a> MemberReader<'a> {
     /// Checks `member`'s local header at file position `header_position`
     /// and starts decompressing its data, decrypting it with `password`
-    /// when it is encrypted. A read that fails after `cancel` was
+    /// when it is encrypted, or with the keys already derived from it, when
+    /// they are given and are this member's. A read that fails after `cancel` was
     /// cancelled reports the cancellation.
     ///
     /// # Errors
@@ -70,7 +71,7 @@ impl<'a> MemberReader<'a> {
         source: &'a mut S,
         member: &ZipMember,
         header_position: u64,
-        password: Option<&ArchivePassword>,
+        password: Option<(&ArchivePassword, Option<&Keys>)>,
         cancel: &Cancellation,
     ) -> Result<Self, ArchiveError> {
         Self::start(source, member, header_position, password, cancel)
@@ -82,7 +83,7 @@ impl<'a> MemberReader<'a> {
         source: &'a mut S,
         member: &ZipMember,
         header_position: u64,
-        password: Option<&ArchivePassword>,
+        password: Option<(&ArchivePassword, Option<&Keys>)>,
         cancel: &Cancellation,
     ) -> Result<Self, ArchiveError> {
         let encryption = member.encryption();
@@ -104,40 +105,37 @@ impl<'a> MemberReader<'a> {
         check_local_name(member, &raw_name, header.flags)?;
         check_no_overlap(member, &header)?;
         let mut authentication = None;
-        let decompressed =
-            match (password, member.method) {
-                (Some(password), CompressionMethod::Aes(method)) => {
-                    let stored = source.take(member.compressed_size);
-                    let opened = aes::open(stored, password.bytes(), method, member.compressed_size)
-                        .map_err(|error| match error.kind() {
-                            io::ErrorKind::UnexpectedEof => {
-                                ArchiveError::from(ZipFormatError::TruncatedHeader)
-                            }
-                            _ => ArchiveError::from(error),
-                        })?;
-                    let (plain, verdict) = opened.ok_or(ArchiveError::WrongPassword)?;
-                    authentication = Some(verdict);
-                    decompressor(member, CompressionMethod::from_number(method.method), plain)?
-                }
-                (Some(password), _) if encryption == Encryption::Traditional => {
-                    let mut encryption_header = [0u8; crypto::HEADER_LENGTH];
-                    read_encryption_header(source, &mut encryption_header)?;
-                    let keys = crypto::open_header(
-                        password.bytes(),
-                        &mut encryption_header,
-                        member.encryption_check_byte(),
-                    )
-                    .ok_or(ArchiveError::WrongPassword)?;
-                    // The member's compressed size counts the header.
-                    let data = source.take(
-                        member
-                            .compressed_size
-                            .saturating_sub(crypto::HEADER_LENGTH as u64),
-                    );
-                    decompressor(member, member.method, Decrypting::new(data, keys))?
-                }
-                _ => decompressor(member, member.method, source.take(member.compressed_size))?,
-            };
+        let decompressed = match (password, member.method) {
+            (Some((password, keys)), CompressionMethod::Aes(method)) => {
+                let stored = source.take(member.compressed_size);
+                let opened = aes::open(stored, password.bytes(), method, member.compressed_size, keys)
+                    .map_err(|error| match error.kind() {
+                        io::ErrorKind::UnexpectedEof => ArchiveError::from(ZipFormatError::TruncatedHeader),
+                        _ => ArchiveError::from(error),
+                    })?;
+                let (plain, verdict) = opened.ok_or(ArchiveError::WrongPassword)?;
+                authentication = Some(verdict);
+                decompressor(member, CompressionMethod::from_number(method.method), plain)?
+            }
+            (Some((password, _)), _) if encryption == Encryption::Traditional => {
+                let mut encryption_header = [0u8; crypto::HEADER_LENGTH];
+                read_encryption_header(source, &mut encryption_header)?;
+                let keys = crypto::open_header(
+                    password.bytes(),
+                    &mut encryption_header,
+                    member.encryption_check_byte(),
+                )
+                .ok_or(ArchiveError::WrongPassword)?;
+                // The member's compressed size counts the header.
+                let data = source.take(
+                    member
+                        .compressed_size
+                        .saturating_sub(crypto::HEADER_LENGTH as u64),
+                );
+                decompressor(member, member.method, Decrypting::new(data, keys))?
+            }
+            _ => decompressor(member, member.method, source.take(member.compressed_size))?,
+        };
         let records_crc = match member.method {
             CompressionMethod::Aes(method) => method.records_crc(),
             _ => true,

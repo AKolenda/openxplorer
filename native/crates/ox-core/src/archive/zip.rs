@@ -33,6 +33,7 @@ mod python_repr;
 mod reader;
 mod records;
 
+use std::collections::HashMap;
 use std::io::{Read, Seek};
 
 pub use error::{Zip64Field, ZipFormatError};
@@ -42,6 +43,7 @@ pub(crate) use member::{
 use reader::raw_data;
 pub(crate) use reader::MemberReader;
 
+use crate::archive::pool::OrderedPool;
 use crate::archive::{ArchiveError, ArchivePassword};
 use crate::transfer::Cancellation;
 use directory::read_directory;
@@ -57,6 +59,10 @@ pub(crate) struct ZipArchive<S> {
     /// The archive's own comment, as stored.
     comment: Vec<u8>,
     cancel: Cancellation,
+    /// The keys derived ahead ([`Self::derive_keys`]), by member, and the
+    /// password they come from.
+    keys: HashMap<usize, aes::Keys>,
+    keys_password: Option<ArchivePassword>,
 }
 
 impl<S: Read + Seek> ZipArchive<S> {
@@ -76,6 +82,8 @@ impl<S: Read + Seek> ZipArchive<S> {
             shift: directory.shift,
             comment: directory.comment,
             cancel: cancel.clone(),
+            keys: HashMap::new(),
+            keys_password: None,
         })
     }
 
@@ -109,7 +117,74 @@ impl<S: Read + Seek> ZipArchive<S> {
         let member = &self.members[index];
         let position = i128::from(member.header_offset) + self.shift;
         let header_position = u64::try_from(position).map_err(|_| ZipFormatError::BadHeaderSignature)?;
+        let password = password.map(|password| {
+            let is_theirs = self.keys_password.as_ref() == Some(password);
+            (password, self.keys.get(&index).filter(|_| is_theirs))
+        });
         MemberReader::open(&mut self.source, member, header_position, password, &self.cancel)
+    }
+
+    /// Whether [`Self::derive_keys`] found that its password opens the
+    /// member at `index`.
+    pub(crate) fn has_keys(&self, index: usize) -> bool {
+        self.keys.contains_key(&index)
+    }
+
+    /// Derives, on the workers of `pool`, the keys of the members at
+    /// `indexes` that are encrypted with AES, each of which takes 1,000
+    /// rounds, for [`Self::open_member`] to use with the same `password`.
+    /// Only those the password opens are kept: whatever is wrong with
+    /// another member, `open_member` says as if this had not been called.
+    ///
+    /// # Errors
+    ///
+    /// Only [`ArchiveError::Cancelled`].
+    pub(crate) fn derive_keys(
+        &mut self,
+        indexes: &[usize],
+        password: &ArchivePassword,
+        pool: &mut OrderedPool<Option<aes::Keys>>,
+    ) -> Result<(), ArchiveError> {
+        if self.keys_password.as_ref() != Some(password) {
+            self.keys.clear();
+            self.keys_password = Some(password.clone());
+        }
+        let mut derived = Vec::new();
+        for &index in indexes {
+            let member = &self.members[index];
+            let CompressionMethod::Aes(method) = member.method else {
+                continue;
+            };
+            // What `open_member` looks at besides the password.
+            let opens = member.encryption() == Encryption::Aes
+                && member.compressed_size >= method.overhead()
+                && matches!(
+                    CompressionMethod::from_number(method.method),
+                    CompressionMethod::Stored | CompressionMethod::Deflated | CompressionMethod::Bzip2
+                );
+            if !opens {
+                continue;
+            }
+            let Ok((salt, verifier)) = self
+                .open_raw(index)
+                .and_then(|mut data| Ok(aes::read_start(&mut data, method)?))
+            else {
+                continue;
+            };
+            let password = password.clone();
+            pool.submit(move || {
+                let keys = aes::Keys::derive(password.bytes(), &salt, method);
+                (keys.verifier() == verifier).then_some(keys)
+            });
+            derived.push(index);
+        }
+        for index in derived {
+            self.cancel.check()?;
+            if let Some(Ok(Some(keys))) = pool.next() {
+                self.keys.insert(index, keys);
+            }
+        }
+        Ok(())
     }
 
     /// The compressed bytes of the member at `index`, exactly as stored,

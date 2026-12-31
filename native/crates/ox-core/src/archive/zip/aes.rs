@@ -102,6 +102,15 @@ impl AesMethod {
         self.vendor_version != AE_2
     }
 
+    /// The bytes of each key for this strength.
+    fn key_length(self) -> usize {
+        match self.strength {
+            1 => 16,
+            2 => 24,
+            _ => 32,
+        }
+    }
+
     /// The bytes of the salt for this strength.
     fn salt_length(self) -> Option<usize> {
         match self.strength {
@@ -147,35 +156,72 @@ impl Keystream {
     }
 }
 
-/// The keys one password and salt give.
-struct Keys {
-    keystream: Keystream,
-    authentication: Hmac<Sha1>,
-    verifier: [u8; VERIFIER_LENGTH],
+/// The keys one password and salt give, which take 1,000 rounds to make:
+/// the encryption key, the authentication key and the verifier. They are
+/// overwritten when dropped.
+pub(in crate::archive) struct Keys {
+    salt: Vec<u8>,
+    derived: Vec<u8>,
 }
 
 impl Keys {
     /// Derives the keys from `password` and `salt` for `method`'s strength.
-    fn derive(password: &[u8], salt: &[u8], method: AesMethod) -> Self {
-        let key_length = match method.strength {
-            1 => 16,
-            2 => 24,
-            _ => 32,
-        };
-        let mut derived = vec![0u8; 2 * key_length + VERIFIER_LENGTH];
+    pub(in crate::archive) fn derive(password: &[u8], salt: &[u8], method: AesMethod) -> Self {
+        let mut derived = vec![0u8; 2 * method.key_length() + VERIFIER_LENGTH];
         pbkdf2::pbkdf2_hmac::<Sha1>(password, salt, KEY_DERIVATION_ROUNDS, &mut derived);
-        let keystream = Keystream::new(&derived[..key_length]);
-        let authentication = <Hmac<Sha1> as KeyInit>::new_from_slice(&derived[key_length..2 * key_length])
-            .expect("HMAC takes a key of any length");
-        let verifier = [derived[2 * key_length], derived[2 * key_length + 1]];
-        // No key stays in memory longer than its cipher needs it.
-        derived.fill(0);
-        std::hint::black_box(&derived);
         Self {
-            keystream,
-            authentication,
-            verifier,
+            salt: salt.to_vec(),
+            derived,
         }
+    }
+
+    /// The keys of a new member of `method`, with a new random salt.
+    ///
+    /// # Errors
+    ///
+    /// When the kernel's random source cannot be read.
+    pub(in crate::archive) fn of_new_member(password: &[u8], method: AesMethod) -> io::Result<Self> {
+        let mut salt = vec![0u8; method.salt_length().unwrap_or(16)];
+        crate::random::fill_random(&mut salt)?;
+        Ok(Self::derive(password, &salt, method))
+    }
+
+    /// The bytes of each of the two keys.
+    fn key_length(&self) -> usize {
+        (self.derived.len() - VERIFIER_LENGTH) / 2
+    }
+
+    /// Whether these are the keys of a member of `method` with `salt`.
+    fn are_for(&self, salt: &[u8], method: AesMethod) -> bool {
+        self.salt == salt && self.key_length() == method.key_length()
+    }
+
+    /// What a member these keys open has after its salt.
+    pub(in crate::archive) fn verifier(&self) -> &[u8] {
+        &self.derived[2 * self.key_length()..]
+    }
+
+    fn keystream(&self) -> Keystream {
+        Keystream::new(&self.derived[..self.key_length()])
+    }
+
+    fn authentication(&self) -> Hmac<Sha1> {
+        <Hmac<Sha1> as KeyInit>::new_from_slice(&self.derived[self.key_length()..2 * self.key_length()])
+            .expect("HMAC takes a key of any length")
+    }
+}
+
+impl std::fmt::Debug for Keys {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Keys(<redacted>)")
+    }
+}
+
+impl Drop for Keys {
+    fn drop(&mut self) {
+        // No key stays in memory longer than it is needed.
+        self.derived.fill(0);
+        std::hint::black_box(&self.derived);
     }
 }
 
@@ -200,9 +246,26 @@ impl Authentication {
     }
 }
 
+/// Reads the salt and the verifier a member of `method` starts with.
+///
+/// # Errors
+///
+/// The source's read error, or [`io::ErrorKind::UnexpectedEof`].
+pub(in crate::archive) fn read_start(
+    source: &mut impl Read,
+    method: AesMethod,
+) -> io::Result<(Vec<u8>, [u8; VERIFIER_LENGTH])> {
+    let mut salt = vec![0u8; method.salt_length().unwrap_or(16)];
+    source.read_exact(&mut salt)?;
+    let mut verifier = [0u8; VERIFIER_LENGTH];
+    source.read_exact(&mut verifier)?;
+    Ok((salt, verifier))
+}
+
 /// Starts decrypting an AES member: reads the salt and verifier from
 /// `source`, which holds the member's whole stored data, and checks the
-/// password. `None` when the password is wrong.
+/// password. `None` when the password is wrong. `known`, keys derived from
+/// `password` before, are used when they are this member's.
 ///
 /// # Errors
 ///
@@ -213,14 +276,17 @@ pub(in crate::archive) fn open<R: Read>(
     password: &[u8],
     method: AesMethod,
     stored_size: u64,
+    known: Option<&Keys>,
 ) -> io::Result<Option<(Decrypting<R>, Arc<Authentication>)>> {
-    let salt_length = method.salt_length().unwrap_or(16);
-    let mut salt = vec![0u8; salt_length];
-    source.read_exact(&mut salt)?;
-    let mut verifier = [0u8; VERIFIER_LENGTH];
-    source.read_exact(&mut verifier)?;
-    let keys = Keys::derive(password, &salt, method);
-    if keys.verifier != verifier {
+    let (salt, verifier) = read_start(&mut source, method)?;
+    let derived;
+    let keys = if let Some(known) = known.filter(|known| known.are_for(&salt, method)) {
+        known
+    } else {
+        derived = Keys::derive(password, &salt, method);
+        &derived
+    };
+    if keys.verifier() != verifier {
         return Ok(None);
     }
     let Some(remaining) = stored_size.checked_sub(method.overhead()) else {
@@ -230,8 +296,8 @@ pub(in crate::archive) fn open<R: Read>(
     let reader = Decrypting {
         source,
         remaining,
-        keystream: keys.keystream,
-        mac: Some(keys.authentication),
+        keystream: keys.keystream(),
+        mac: Some(keys.authentication()),
         authentication: Arc::clone(&authentication),
     };
     Ok(Some((reader, authentication)))
@@ -298,26 +364,18 @@ pub(in crate::archive) struct Encrypting {
 }
 
 impl Encrypting {
-    /// Starts a member of `method` in `output` with `password`, writing a
-    /// new random salt and the verifier.
+    /// Starts a member in `output` with `keys`, its own
+    /// ([`Keys::of_new_member`]), writing their salt and verifier.
     ///
     /// # Errors
     ///
-    /// When the kernel's random source cannot be read, or the output's
-    /// error.
-    pub(in crate::archive) fn start(
-        output: &mut impl Write,
-        password: &[u8],
-        method: AesMethod,
-    ) -> io::Result<Self> {
-        let mut salt = vec![0u8; method.salt_length().unwrap_or(16)];
-        crate::random::fill_random(&mut salt)?;
-        let keys = Keys::derive(password, &salt, method);
-        output.write_all(&salt)?;
-        output.write_all(&keys.verifier)?;
+    /// The output's error.
+    pub(in crate::archive) fn start(output: &mut impl Write, keys: &Keys) -> io::Result<Self> {
+        output.write_all(&keys.salt)?;
+        output.write_all(keys.verifier())?;
         Ok(Self {
-            keystream: keys.keystream,
-            mac: keys.authentication,
+            keystream: keys.keystream(),
+            mac: keys.authentication(),
             buffer: Vec::new(),
         })
     }
@@ -354,7 +412,8 @@ mod tests {
     fn encrypt(plain: &[u8], password: &[u8]) -> Vec<u8> {
         let method = AesMethod::written(0);
         let mut stored = Vec::new();
-        let mut encrypting = Encrypting::start(&mut stored, password, method).unwrap();
+        let mut encrypting =
+            Encrypting::start(&mut stored, &Keys::of_new_member(password, method).unwrap()).unwrap();
         encrypting.write_all(&mut stored, plain).unwrap();
         encrypting.finish(&mut stored).unwrap();
         stored
@@ -362,7 +421,17 @@ mod tests {
 
     fn decrypt(stored: &[u8], password: &[u8]) -> Option<(Vec<u8>, bool)> {
         let method = AesMethod::written(0);
-        let (mut reader, authentication) = open(stored, password, method, stored.len() as u64).unwrap()?;
+        decrypt_knowing(stored, password, method, None)
+    }
+
+    fn decrypt_knowing(
+        stored: &[u8],
+        password: &[u8],
+        method: AesMethod,
+        known: Option<&Keys>,
+    ) -> Option<(Vec<u8>, bool)> {
+        let (mut reader, authentication) =
+            open(stored, password, method, stored.len() as u64, known).unwrap()?;
         let mut plain = Vec::new();
         reader.read_to_end(&mut plain).unwrap();
         Some((plain, authentication.is_authentic()))
@@ -379,6 +448,38 @@ mod tests {
         assert_ne!(&stored[18..50], &plain[..32]);
         assert_eq!(decrypt(&stored, b"tidewater"), Some((plain, true)));
         assert_eq!(decrypt(&stored, b"tidewatex"), None);
+    }
+
+    /// Keys derived before are used for the member they were made for, and
+    /// for no other: its salt tells.
+    #[test]
+    fn keys_derived_before_open_only_their_own_member() {
+        let method = AesMethod::written(0);
+        let stored = encrypt(b"harbour charts", b"tidewater");
+        let salt = &stored[..16];
+        let plain = Some((b"harbour charts".to_vec(), true));
+
+        let own = Keys::derive(b"tidewater", salt, method);
+        // The password is not looked at again, so these were used.
+        assert_eq!(decrypt_knowing(&stored, b"another", method, Some(&own)), plain);
+        let of_another_member = Keys::derive(b"tidewater", &[7; 16], method);
+        assert_eq!(
+            decrypt_knowing(&stored, b"tidewater", method, Some(&of_another_member)),
+            plain
+        );
+        let of_another_strength = Keys::derive(
+            b"tidewater",
+            salt,
+            AesMethod {
+                strength: 1,
+                ..method
+            },
+        );
+        assert_eq!(
+            decrypt_knowing(&stored, b"tidewater", method, Some(&of_another_strength)),
+            plain
+        );
+        assert_eq!(format!("{own:?}"), "Keys(<redacted>)");
     }
 
     #[test]

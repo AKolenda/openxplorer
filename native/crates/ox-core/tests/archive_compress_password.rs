@@ -299,3 +299,62 @@ fn large_archives_made_with_a_password_come_back_whole() {
         }
     }
 }
+
+/// Every file of an archive is checked before anything is written, also one
+/// far into it with a password of its own, and with the right password for
+/// all, hundreds of files come back as they were.
+///
+/// parity: ARC-016
+#[test]
+fn one_file_with_another_password_stops_the_extraction_before_it_writes() {
+    let fixture = ExtractionFixture::new();
+    let sources = fixture.root.join("sources");
+    fs::create_dir(&sources).unwrap();
+    let uris = |range: std::ops::Range<usize>| -> Vec<String> {
+        range
+            .map(|index| {
+                let path = sources.join(format!("log {index}.txt"));
+                fs::write(&path, format!("the tide at {index}")).unwrap();
+                file_uri(&path)
+            })
+            .collect()
+    };
+    let compress = |uris: Vec<String>, password: &str| {
+        let request = CompressionRequest {
+            uris,
+            destination_uri: file_uri(&fixture.root),
+            archive_name: format!("{password}.zip"),
+        };
+        let created = ZipCompressor::new()
+            .with_password(ArchivePassword::from(password))
+            .compress(&request, &fixture.cancel)
+            .expect("compresses");
+        (created.uri, fixture.root.join(format!("{password}.zip")))
+    };
+    let (uri, path) = compress(uris(0..300), "tidewater");
+    let request = extraction(&fixture, &uri);
+    let extract = || {
+        fixture
+            .extractor()
+            .with_password(ArchivePassword::from("tidewater"))
+            .extract(&request, &fixture.cancel)
+    };
+
+    extract().expect("the right password");
+    let copy = fixture.destination.join("Harbor copy");
+    for index in 0..300 {
+        let data = fs::read_to_string(copy.join(format!("log {index}.txt"))).unwrap();
+        assert_eq!(data, format!("the tide at {index}"));
+    }
+    fs::remove_dir_all(&copy).unwrap();
+
+    // The salt of a file near the end is changed: the password no longer
+    // opens it.
+    let mut bytes = fs::read(&path).unwrap();
+    let name = b"log 280.txt";
+    let at = bytes.windows(name.len()).position(|part| part == name).unwrap();
+    bytes[at + name.len() + 11] ^= 1;
+    fs::write(&path, bytes).unwrap();
+    assert_eq!(extract().unwrap_err(), ArchiveError::WrongPassword);
+    fixture.assert_no_output();
+}
