@@ -55,6 +55,17 @@ pub trait WriteStream: Write {
     ///
     /// The backend's error, for example a full drive.
     fn finish(self: Box<Self>) -> Result<(), TransferError>;
+
+    /// Goes on `length` bytes further without writing them, so that they
+    /// read as zeros and take no room; `false`, with nothing done, where
+    /// the backend cannot, which is the default: the zeros are written.
+    ///
+    /// # Errors
+    ///
+    /// The backend's error.
+    fn leave_hole(&mut self, _length: u64) -> std::io::Result<bool> {
+        Ok(false)
+    }
 }
 
 /// What a [`StreamCopier`] moved.
@@ -73,6 +84,8 @@ pub(crate) struct StreamCopier<'a> {
     throttle: Option<&'a Throttle>,
     /// Whether the BLAKE3 digest of the bytes is computed.
     digest: bool,
+    /// Whether a block of zeros is left a hole in the copy.
+    leaves_holes: bool,
 }
 
 impl<'a> StreamCopier<'a> {
@@ -83,7 +96,17 @@ impl<'a> StreamCopier<'a> {
             cancel,
             throttle,
             digest,
+            leaves_holes: false,
         }
+    }
+
+    /// Leaves a hole in the copy for each block of zeros, when `original`
+    /// has holes. Every byte is still read, so the copy and its digest hold
+    /// what the original does; a file without holes, one set aside in full
+    /// among them, is written in full.
+    fn keeping_holes_of(mut self, original: &dyn Node) -> Self {
+        self.leaves_holes = original.has_holes();
+        self
     }
 
     /// Copies everything `reader` holds into `writer`. `progress`
@@ -95,7 +118,7 @@ impl<'a> StreamCopier<'a> {
     pub(crate) fn copy(
         &self,
         reader: &mut dyn Read,
-        writer: &mut dyn Write,
+        writer: &mut dyn WriteStream,
         progress: &mut dyn FnMut(u64),
     ) -> Result<Streamed, TransferError> {
         self.pass(reader, Some(writer), self.digest, progress)
@@ -123,7 +146,7 @@ impl<'a> StreamCopier<'a> {
     fn pass(
         &self,
         reader: &mut dyn Read,
-        mut writer: Option<&mut dyn Write>,
+        mut writer: Option<&mut dyn WriteStream>,
         digest: bool,
         progress: &mut dyn FnMut(u64),
     ) -> Result<Streamed, TransferError> {
@@ -143,7 +166,14 @@ impl<'a> StreamCopier<'a> {
                 hasher.update(block);
             }
             if let Some(writer) = writer.as_deref_mut() {
-                writer.write_all(block).map_err(|error| self.explain(error))?;
+                let is_hole = self.leaves_holes
+                    && crate::gio_node::is_empty(block)
+                    && writer
+                        .leave_hole(read as u64)
+                        .map_err(|error| self.explain(error))?;
+                if !is_hole {
+                    writer.write_all(block).map_err(|error| self.explain(error))?;
+                }
             }
             let block_size = read as u64;
             bytes += block_size;
@@ -219,7 +249,8 @@ pub(crate) fn copy_checked(
     let total = source_info.size;
     let copied = match open_streams(source, target, cancel)? {
         Some((mut reader, writer)) => {
-            let copier = StreamCopier::new(cancel, copying.throttle(), verify == CopyVerify::Full);
+            let copier = StreamCopier::new(cancel, copying.throttle(), verify == CopyVerify::Full)
+                .keeping_holes_of(source);
             let streamed = write_stream(&copier, &mut reader, writer, &mut |written| {
                 report(FileStep::Writing { written, total });
             })?;
@@ -297,7 +328,7 @@ pub(crate) fn copy_resumed(
         written: offset,
         total,
     });
-    let copier = StreamCopier::new(cancel, copying.throttle(), false);
+    let copier = StreamCopier::new(cancel, copying.throttle(), false).keeping_holes_of(source);
     let streamed = write_stream(&copier, &mut reader, writer, &mut |written| {
         report(FileStep::Writing {
             written: offset.saturating_add(written),
@@ -537,6 +568,12 @@ mod tests {
     use std::io::Cursor;
 
     use super::*;
+
+    impl WriteStream for Vec<u8> {
+        fn finish(self: Box<Self>) -> Result<(), TransferError> {
+            Ok(())
+        }
+    }
 
     /// A file of `size` bytes that is not all one value.
     fn pattern(size: usize) -> Vec<u8> {
