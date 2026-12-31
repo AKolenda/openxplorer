@@ -13,6 +13,8 @@ use rustix::fs::{Access, Gid, Mode, Uid};
 use rustix::io::Errno;
 use xattr::FileExt as _;
 
+/// The mode of the new file until it is finished.
+const PRIVATE_MODE: u32 = 0o600;
 /// The access list of a file, kept beside the user's own attributes.
 const ACCESS_LIST: &str = "system.posix_acl_access";
 
@@ -81,6 +83,11 @@ impl WholeFile {
                 Some(Gid::from_raw(self.metadata.gid())),
             )?;
         }
+        // The folder can make a new file one its owner may not write, which
+        // then takes no attributes.
+        if made.mode() & PRIVATE_MODE != PRIVATE_MODE {
+            rustix::fs::fchmod(output, Mode::from_raw_mode(PRIVATE_MODE))?;
+        }
         if let Ok(names) = self.file.list_xattr() {
             for name in names.filter(|name| name.as_bytes().starts_with(b"user.")) {
                 if let Some(value) = self.file.get_xattr(&name)? {
@@ -96,7 +103,7 @@ impl WholeFile {
             None => {}
         }
         // A drive without permissions gives every file the same ones.
-        if made.mode() != self.metadata.mode() {
+        if output.metadata()?.mode() != self.metadata.mode() {
             rustix::fs::fchmod(output, Mode::from_raw_mode(self.metadata.mode() & 0o7777))?;
         }
         output.sync_all()?;
@@ -185,6 +192,53 @@ mod tests {
         assert_eq!(left, 2, "nothing is left beside them");
     }
 
+    /// An access list with what the `owner` and a made-up `user` may do.
+    fn list(owner: u16, user: u16) -> Vec<u8> {
+        let mut list = 2_u32.to_le_bytes().to_vec();
+        // Whom each entry is for: the owner, the user, the group, the most
+        // both may do, and all others.
+        for (whom, rights, id) in [
+            (0x01_u16, owner, u32::MAX),
+            (0x02, user, 54_321),
+            (0x04, 7, u32::MAX),
+            (0x10, 7, u32::MAX),
+            (0x20, 0, u32::MAX),
+        ] {
+            list.extend(whom.to_le_bytes());
+            list.extend(rights.to_le_bytes());
+            list.extend(id.to_le_bytes());
+        }
+        list
+    }
+
+    /// In a folder that makes new files ones their owner may only read, the
+    /// changed file still gets the attributes and the mode of the old one.
+    ///
+    /// parity: PROP-004
+    #[test]
+    fn a_folder_that_makes_files_read_only_keeps_the_attributes() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("Example.desktop");
+        std::fs::write(&path, b"old").expect("a file");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).expect("the mode");
+        let is_kept = xattr::set(&path, "user.xdg.tags", b"Red").is_ok()
+            && xattr::set(folder.path(), "system.posix_acl_default", &list(4, 0)).is_ok();
+        if !is_kept {
+            eprintln!("skipped: {} keeps no attributes", folder.path().display());
+            return;
+        }
+
+        WholeFile::read(&path)
+            .expect("read")
+            .replace(b"new")
+            .expect("replaced");
+
+        let tags = xattr::get(&path, "user.xdg.tags").expect("read");
+        assert_eq!(tags.as_deref(), Some(&b"Red"[..]));
+        assert_eq!(std::fs::metadata(&path).expect("there").mode() & 0o777, 0o640);
+        assert_eq!(xattr::get(&path, ACCESS_LIST).expect("read"), None);
+    }
+
     /// In a folder that gives every new file an access list, a file without
     /// one gets none, so nobody else may change it, and a file with one keeps
     /// its own.
@@ -192,32 +246,15 @@ mod tests {
     /// parity: PROP-004
     #[test]
     fn a_replaced_file_lets_in_nobody_new() {
-        // The owner, a made-up user, the group, the most both may do, and all
-        // others, each with what they may do.
-        let list = |user: u16| {
-            let mut list = 2_u32.to_le_bytes().to_vec();
-            for (whom, rights, id) in [
-                (0x01_u16, 7_u16, u32::MAX),
-                (0x02, user, 54_321),
-                (0x04, 7, u32::MAX),
-                (0x10, 7, u32::MAX),
-                (0x20, 0, u32::MAX),
-            ] {
-                list.extend(whom.to_le_bytes());
-                list.extend(rights.to_le_bytes());
-                list.extend(id.to_le_bytes());
-            }
-            list
-        };
         let folder = tempfile::tempdir().expect("a folder");
-        for own in [None, Some(list(4))] {
+        for own in [None, Some(list(7, 4))] {
             let path = folder.path().join("Example.desktop");
             std::fs::write(&path, b"old").expect("a file");
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o770)).expect("the mode");
             if let Some(own) = &own {
                 xattr::set(&path, ACCESS_LIST, own).expect("its own access list");
             }
-            if xattr::set(folder.path(), "system.posix_acl_default", &list(7)).is_err() {
+            if xattr::set(folder.path(), "system.posix_acl_default", &list(7, 7)).is_err() {
                 eprintln!("skipped: {} keeps no access lists", folder.path().display());
                 return;
             }
