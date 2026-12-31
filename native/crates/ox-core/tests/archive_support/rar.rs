@@ -29,6 +29,8 @@ pub enum RarEntry {
     File(String, Vec<u8>),
     /// A symbolic link at this path to this target.
     Link(String, String),
+    /// A file or folder at this path with this Unix mode.
+    WithMode(String, u32),
 }
 
 impl RarEntry {
@@ -51,6 +53,8 @@ pub fn rar_bytes(entries: &[RarEntry]) -> Vec<u8> {
         let (name, data, flags, mode): (&str, &[u8], u16, u32) = match entry {
             RarEntry::Folder(name) => (name, &[], DIRECTORY, 0o040_755),
             RarEntry::File(name, data) => (name, data, 0, 0o100_644),
+            RarEntry::WithMode(name, mode) if *mode >> 12 == 0o4 => (name, &[], DIRECTORY, *mode),
+            RarEntry::WithMode(name, mode) => (name, b"recorded", 0, *mode),
             RarEntry::Link(name, target) => (name, target.as_bytes(), 0, 0o120_777),
         };
         let size = u32::try_from(data.len()).expect("a small member");

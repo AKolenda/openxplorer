@@ -435,16 +435,17 @@ fn a_fifo_named_like_an_archive_fails_instead_of_blocking() {
 }
 
 /// ARC-018: through the production GIO adapters, the archive's own
-/// permissions are never applied: an extracted file gets the mode any
-/// app's new file gets, 0666 less the umask, and a folder 0777 less the
-/// umask, as Windows' Extract all leaves files readable where the folder
-/// is. Each file keeps the modified time the archive records.
+/// permissions never give anything: an extracted file whose record allows
+/// everything gets the mode any app's new file gets, 0666 less the umask,
+/// and a folder 0777 less the umask, as Windows' Extract all leaves files
+/// readable where the folder is. Each file keeps the modified time the
+/// archive records.
 ///
 /// parity: ARC-013, ARC-018
 #[test]
 fn extraction_through_gio_never_applies_archive_permissions() {
     let fixture = ExtractionFixture::new();
-    let script = TestMember::with_unix_mode("bin/run.sh", file_type::REGULAR | 0o4755, b"#!/bin/sh\n");
+    let script = TestMember::with_unix_mode("bin/run.sh", file_type::REGULAR | 0o7777, b"#!/bin/sh\n");
     fixture.write_zip(&[script, TestMember::file("readme.txt", b"hello")]);
     let mut extractor = ZipExtractor::new(opener(), gio_factory(), Arc::new(GioExtractionOutput));
 
@@ -459,7 +460,8 @@ fn extraction_through_gio_never_applies_archive_permissions() {
     );
     let umask = process_umask();
     assert_eq!(mode_of(&folder.join("bin/run.sh")), 0o666 & !umask);
-    assert_eq!(mode_of(&folder.join("readme.txt")), 0o666 & !umask);
+    // Recorded as 0600, as Python writes members: that takes away.
+    assert_eq!(mode_of(&folder.join("readme.txt")), 0o600 & !umask);
     assert_eq!(mode_of(&folder.join("bin")), 0o777 & !umask);
     assert_eq!(mode_of(&folder), 0o777 & !umask);
     // Every test member is dated 2026-09-28 12:00 local time.

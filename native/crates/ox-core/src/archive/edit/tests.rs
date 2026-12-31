@@ -674,6 +674,7 @@ fn adding_many_items_finds_the_same_taken_name_as_asking_for_each() {
                 modified: None,
                 size: 0,
                 mode: None,
+                is_own_mode: false,
             }));
         }
         let before: Vec<String> = added.entries.iter().map(|entry| entry.name.clone()).collect();

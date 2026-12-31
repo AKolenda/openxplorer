@@ -604,7 +604,8 @@ fn lsar_members(
         };
         let permissions = number("XADPosixPermissions")
             .and_then(|mode| u32::try_from(mode & 0o7777).ok())
-            .unwrap_or(if is_directory { 0o755 } else { 0o644 });
+            // None recorded, as in a RAR made on Windows (ARC-018).
+            .unwrap_or(0);
         let mut name = name.to_owned();
         if is_directory && !name.ends_with('/') {
             name.push('/');

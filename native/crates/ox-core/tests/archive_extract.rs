@@ -249,6 +249,9 @@ fn invalid_folder_names_are_refused() {
 
 /// Ported from `v2.0.0:desktop/tests/test_zip_extract.py::ZipExtractTests::test_never_restores_executable_or_setuid_mode`.
 ///
+/// What an archive records never gives an extracted item anything; what it
+/// takes away is in `archive_private.rs`.
+///
 /// parity: ARC-013, ARC-018
 #[test]
 fn archive_permissions_are_never_applied() {
@@ -258,13 +261,16 @@ fn archive_permissions_are_never_applied() {
         file_type::REGULAR | 0o4755,
         b"#!/bin/sh\necho never run\n",
     );
-    fixture.write_zip(&[script]);
+    let open = TestMember::with_unix_mode("open.sh", file_type::REGULAR | 0o7777, b"echo never run\n");
+    fixture.write_zip(&[script, open]);
 
     fixture.extract("Unpacked").expect("the archive extracts");
 
     // A new file's and a new folder's modes, never the archive's.
     let folder = fixture.destination.join("Unpacked");
-    assert_eq!(mode_of(&folder.join("script.sh")), 0o666 & !process_umask());
+    let usual = 0o666 & !process_umask();
+    assert_eq!(mode_of(&folder.join("open.sh")), usual);
+    assert_eq!(mode_of(&folder.join("script.sh")), usual & 0o755);
     assert_eq!(mode_of(&folder), 0o777 & !process_umask());
 }
 

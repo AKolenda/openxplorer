@@ -17,7 +17,9 @@
 //!   damaged data or cancellation removes the staging folder (see
 //!   `staging`).
 //! - ARC-018: files are created new and owner-only through an
-//!   [`ExtractionOutput`]; archive permissions are never applied.
+//!   [`ExtractionOutput`]. The permissions the archive records only take
+//!   rights of group and others away from an item, so what is private in the
+//!   archive stays private; they never give any.
 //!
 //! | Module | Responsibility |
 //! |---|---|
@@ -39,6 +41,7 @@ mod unpack;
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 pub use lift::{lift_same_named_folder, lift_single_folder, private_extraction_name};
@@ -46,6 +49,7 @@ pub use limits::ExtractionLimits;
 pub use output::{ExtractionOutput, GioExtractionOutput, OutputFile};
 pub use plan::ExtractionSummary;
 
+use super::copies;
 use super::pool::OrderedPool;
 use super::progress::JobProgress;
 use super::source::{open_archive, open_archive_to_extract, ArchiveOpener, OpenedArchive};
@@ -330,6 +334,9 @@ impl ZipExtractor {
         {
             return Err(staging.discard(error.unless_cancelled(cancel)));
         }
+        if self.selection.is_some() {
+            remember_copied(&archive, &plan, destination.new_folder.as_ref());
+        }
         let files = plan.summary.file_count;
         let finished = JobProgress {
             files_total: unpack::count(files),
@@ -481,6 +488,24 @@ impl ZipExtractor {
             name: None,
         });
     }
+}
+
+/// Remembers the permissions `archive` records for the members of `plan`,
+/// when they were taken out into a `folder` of copies.
+fn remember_copied(archive: &OpenedArchive, plan: &ExtractionPlan, folder: &dyn Node) {
+    let is_copies = |path: &PathBuf| path.starts_with(copies::copies_root());
+    let Some(folder) = folder.path().filter(is_copies) else {
+        return;
+    };
+    let recorded = plan.members.iter().map(|member| {
+        let path = member
+            .segments
+            .iter()
+            .fold(folder.clone(), |path, name| path.join(name));
+        (path, archive.recorded_permissions(member.index))
+    });
+    let recorded = recorded.collect();
+    copies::remember_permissions(folder, recorded);
 }
 
 /// The URIs of `folder`'s descendants along `segments`: `folder/a`,

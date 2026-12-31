@@ -2,9 +2,9 @@
 //! Writing a `.tar` or a `.tar.xz` (ARC-023): POSIX ustar headers, a GNU
 //! long-name entry for paths over 100 bytes, sizes over 8 GiB in GNU's
 //! base-256 form, stored plain as `tar -c` writes it or compressed with
-//! gzip, bzip2 or XZ as `tar -cz`, `-cj` and `-cJ` do. Files are stored with mode 0644 and folders 0755,
-//! like the ZIP writer's fixed attributes; links and special files never
-//! reach it.
+//! gzip, bzip2 or XZ as `tar -cz`, `-cj` and `-cJ` do. Files and
+//! folders are stored with the mode they are given; links and special
+//! files never reach it.
 
 use std::io::{self, Read, Write};
 

@@ -105,6 +105,19 @@ pub(super) enum OpenedArchive {
 }
 
 impl OpenedArchive {
+    /// The Unix permissions the archive records for the member at `index`;
+    /// `None` where it records none, also as 0, so that nothing is taken
+    /// for a record that forbids everything. A ZIP records them only when it
+    /// was made on Unix or macOS: from any other system they mean nothing.
+    pub(super) fn recorded_permissions(&self, index: usize) -> Option<u32> {
+        let member = self.members().get(index)?;
+        if matches!(self, Self::Zip(_)) && !member.is_made_on_unix() {
+            return None;
+        }
+        let permissions = (member.external_attributes >> 16) & 0o7777;
+        (permissions & 0o777 != 0).then_some(permissions)
+    }
+
     /// Every member, in archive order.
     pub(super) fn members(&self) -> &[ZipMember] {
         match self {

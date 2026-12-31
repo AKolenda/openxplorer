@@ -70,13 +70,24 @@ impl Default for StorageRules {
 /// share, which makes them only with server extensions or mount options a
 /// file manager cannot see.
 pub fn stores_symbolic_links(kind: Option<&str>) -> bool {
-    let is_smb_mount = kind.is_some_and(|kind| {
+    StorageRules::of(kind).stores_links && !is_smb_mount(kind)
+}
+
+/// True when the file system GIO names `kind` stores Unix permissions, or
+/// is not known not to: Windows' file systems and a kernel mount of an SMB
+/// share show the same made-up ones for every item.
+pub(crate) fn stores_unix_modes(kind: Option<&str>) -> bool {
+    !StorageRules::of(kind).restricts_names && !is_smb_mount(kind)
+}
+
+/// True when GIO's `kind` is a kernel mount of an SMB share.
+fn is_smb_mount(kind: Option<&str>) -> bool {
+    kind.is_some_and(|kind| {
         matches!(
             kind.to_ascii_lowercase().as_str(),
             "cifs" | "smb3" | "smbfs" | "smb2"
         )
-    });
-    StorageRules::of(kind).stores_links && !is_smb_mount
+    })
 }
 
 /// The type of the file system that holds `path`, for its storage rules:
@@ -500,6 +511,21 @@ mod tests {
         assert!(!fat.stores_links && !exfat.stores_links && ntfs.stores_links && ext4.stores_links);
         assert!(stores_symbolic_links(Some("ext4")) && stores_symbolic_links(None));
         assert!(!stores_symbolic_links(Some("vfat")) && !stores_symbolic_links(Some("CIFS")));
+        for kind in [
+            "vfat", "msdos", "exfat", "ntfs", "ntfs3", "fuseblk", "cifs", "smb3",
+        ] {
+            assert!(!stores_unix_modes(Some(kind)), "{kind}");
+        }
+        for kind in [
+            Some("ext3/ext4"),
+            Some("btrfs"),
+            Some("tmpfs"),
+            Some("fuse"),
+            Some("nfs"),
+            None,
+        ] {
+            assert!(stores_unix_modes(kind), "{kind:?}");
+        }
         assert!(fat.check_file_size("big.iso", FAT_MAX_FILE_SIZE).is_ok());
         let refused = fat.check_file_size("big.iso", FAT_MAX_FILE_SIZE + 1).unwrap_err();
         assert_eq!(

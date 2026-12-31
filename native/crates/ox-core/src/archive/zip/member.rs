@@ -3,6 +3,7 @@
 //! fields of Python's `zipfile.ZipInfo` that the archive services use.
 
 use super::aes::{AesMethod, AES_METHOD};
+use super::names::is_unix_host;
 
 /// General purpose flag bit 0: the member is encrypted.
 const ENCRYPTED_FLAG: u16 = 1;
@@ -216,6 +217,12 @@ impl ZipMember {
     /// (`ZipInfo.is_dir`).
     pub(crate) fn is_directory(&self) -> bool {
         self.name.ends_with('/')
+    }
+
+    /// True for a member of a ZIP made on Unix or macOS, whose external
+    /// attributes hold a Unix mode.
+    pub(crate) fn is_made_on_unix(&self) -> bool {
+        is_unix_host(self.version_made_by)
     }
 
     /// True when the member is encrypted.
