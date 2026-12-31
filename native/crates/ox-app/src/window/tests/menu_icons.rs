@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The icon column of the right-click menus: every row's text starts at the same x, with an icon or not.
+//! The icon column of the right-click menus: what a place's Open draws,
+//! and that every row's text starts at the same x, with an icon or not.
 
 use std::collections::BTreeMap;
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 use ox_core::places::{NetworkKind, NetworkLocation};
-use ox_core::settings::ContextMenu;
+use ox_core::settings::{ContextMenu, Preferences};
 
 use super::context_menus::{choose_menu_style, position_of};
-use crate::icons::Icon;
+use crate::icons::{explorer_icons, Art, ArtImage, Icon, EXPLORER_CLASS};
 use crate::test_support::harness::{descendants, settle, skin, wait_until, Fixture, TestWindow};
 use crate::volumes::{MountControls, VolumeKind};
 use crate::window::menu_popover::{row_label, ItemCheck, MenuEntry, MenuItem, MenuPopover, MenuStyle};
@@ -102,6 +103,81 @@ fn text_starts(menu: &MenuPopover) -> BTreeMap<i32, Vec<String>> {
         starts.entry(at.x().round() as i32).or_default().push(name);
     }
     starts
+}
+
+/// A folder, a drive and a share open in the app, so their Open shows the
+/// app's colored folder, also with a folder of Windows Explorer's pictures
+/// chosen, whose open folder is an outline Windows does not draw there;
+/// the classic menu's Open is text alone.
+///
+/// parity: CMD-010, LOOK-034
+#[gtk::test]
+fn a_places_open_shows_the_apps_folder_with_and_without_an_icons_folder() {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            explorer_icons::follow_preferences(&Preferences::default());
+        }
+    }
+    let shown = |place: &PlaceMenu, style| {
+        let entries = finish_menu(
+            place.styled(PlaceFacts::default(), style).0,
+            style,
+            WindowAction::PlaceMoreOptions,
+        );
+        let opened = open(entries, style, false);
+        let row = opened.1.row("Open");
+        let arts: Vec<Option<Art>> = descendants::<ArtImage>(&row).iter().map(ArtImage::art).collect();
+        let pictures = descendants::<gtk::Image>(&row)
+            .iter()
+            .filter(|image| image.has_css_class(EXPLORER_CLASS))
+            .count();
+        close(opened);
+        (arts, pictures)
+    };
+    for (name, place) in &places() {
+        assert_eq!(
+            shown(place, MenuStyle::Compact),
+            (vec![Some(Art::Folder)], 0),
+            "{name}"
+        );
+        assert_eq!(shown(place, MenuStyle::Classic), (Vec::new(), 0), "{name}");
+    }
+
+    let _reset = Reset;
+    let chosen = tempfile::tempdir().expect("a temporary folder");
+    for look in [
+        "contrast-standard/theme-light",
+        "contrast-standard/theme-dark",
+        "contrast-white",
+        "contrast-black",
+    ] {
+        let dir = chosen.path().join(look);
+        std::fs::create_dir_all(&dir).expect("a look folder");
+        std::fs::write(
+            dir.join("windows.openfolder.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">\
+             <rect fill=\"#204060\" width=\"16\" height=\"16\"/></svg>",
+        )
+        .expect("a made-up picture");
+    }
+    explorer_icons::follow_preferences(&Preferences {
+        use_icon_files: true,
+        explorer_icons: Some(chosen.path().display().to_string()),
+        ..Preferences::default()
+    });
+    let spot = explorer_icons::Spot::Action(WindowAction::GoTo.name());
+    wait_until("the folder to be read", || {
+        explorer_icons::draws(Icon::Folder, spot)
+    });
+    for (name, place) in &places() {
+        assert_eq!(
+            shown(place, MenuStyle::Compact),
+            (vec![Some(Art::Folder)], 0),
+            "{name} with an icons folder"
+        );
+        assert_eq!(shown(place, MenuStyle::Classic), (Vec::new(), 0), "{name}");
+    }
 }
 
 /// In the classic menus every row's text starts 36 pixels in, beside an

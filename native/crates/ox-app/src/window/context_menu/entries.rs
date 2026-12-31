@@ -234,8 +234,8 @@ fn for_one_item(item: MenuItem, facts: &ItemFacts, needs_writable: bool) -> Menu
     )
 }
 
-/// Open, the command Enter and a double-click run. Only a folder's draws
-/// Windows Explorer's open folder picture.
+/// Open, the command Enter and a double-click run, with the app's own icon
+/// for a folder, which the app opens itself.
 fn open_item(facts: &ItemFacts) -> MenuEntry {
     let open = item(
         ox_core::i18n::gettext_static("Open"),
@@ -243,7 +243,7 @@ fn open_item(facts: &ItemFacts) -> MenuEntry {
         WindowAction::Open,
     );
     let open = if facts.shape == ItemShape::Folder {
-        open
+        open.opening_in_the_app()
     } else {
         open.without_action_picture()
     };
@@ -3033,6 +3033,22 @@ mod tests {
         assert_eq!(strip, ["Cut", "Copy", "Rename", "Share", "Delete"]);
         let unshared = labels(&item_menu(&file(), MenuStyle::Compact).entries);
         assert!(!unshared.contains(&"Share with".to_owned()), "{unshared:?}");
+    }
+
+    /// A folder's Open shows the app's folder; a file's, which another
+    /// program opens, does not.
+    ///
+    /// parity: CMD-010
+    #[test]
+    fn only_a_folders_open_shows_the_apps_folder() {
+        let art = |facts: &ItemFacts| {
+            let entries = item_menu(facts, MenuStyle::Compact).entries;
+            let open = items_of(&entries).next().expect("Open").clone();
+            assert_eq!(open.label, "Open");
+            open.art
+        };
+        assert_eq!(art(&folder()), Some(crate::icons::Art::Folder));
+        assert_eq!(art(&file()), None);
     }
 
     /// With Settings' "Compress to opens the Create archive dialog" on,

@@ -227,7 +227,7 @@ fn a_folder_without_the_pictures_keeps_the_apps_icons() {
 
 /// A menu row's action picks Windows' picture where its icon is shared:
 /// the group rows' and the navigation pane's chevrons become Expand and
-/// Collapse, Open on a folder the open folder; a row whose action has no
+/// Collapse, a folder in a menu of places the open folder; a row whose action has no
 /// picture of its own keeps its icon's.
 ///
 /// parity: LOOK-034
@@ -250,7 +250,8 @@ fn a_rows_action_picks_its_own_picture() {
         row("toggle-sidebar-section", Icon::ChevronDown16),
         Some("windows.collapse")
     );
-    assert_eq!(row("open", Icon::Folder), Some("windows.openfolder"));
+    assert_eq!(row("go-to", Icon::Folder), Some("windows.openfolder"));
+    assert_eq!(row("open", Icon::Folder), None, "Open draws the app's own folder");
     assert_eq!(row("open", Icon::Open), None, "a file's Open has no picture");
     assert_eq!(row("cut", Icon::Cut), Some("windows.cut"), "the icon's picture");
     assert_eq!(file_of(Icon::ChevronRight16, Spot::Command), None);

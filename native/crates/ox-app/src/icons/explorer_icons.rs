@@ -192,7 +192,7 @@ pub(crate) const fn file_of(icon: Icon, spot: Spot) -> Option<&'static str> {
 /// The picture Windows 11 File Explorer draws for the menu row of the
 /// window action `action` showing `icon`, where the icon alone cannot
 /// tell the command: the shared chevrons of Expand and Collapse, the
-/// folder of Open, the generic page of File name extensions.
+/// folder of a menu of places, the generic page of File name extensions.
 pub(crate) const fn action_file(action: &str, icon: Icon) -> Option<&'static str> {
     use const_str_eq as is;
     let expanding = matches!(icon, Icon::ChevronRight16);
@@ -211,8 +211,9 @@ pub(crate) const fn action_file(action: &str, icon: Icon) -> Option<&'static str
         } else {
             "windows.collapse"
         }
-    } else if (is(action, "open") || is(action, "go-to")) && matches!(icon, Icon::Folder) {
-        // A folder's Open, and a place's or pin's (`go-to`).
+    } else if is(action, "go-to") && matches!(icon, Icon::Folder) {
+        // A folder named in a menu of places, such as the address bar's
+        // hidden ones. An Open row draws the app's colored folder.
         "windows.openfolder"
     } else if is(action, "open-file-location") || is(action, "open-file-location-of") {
         // Windows' openfilelocation draws the Open with picture.
@@ -240,14 +241,13 @@ pub(crate) const fn action_file(action: &str, icon: Icon) -> Option<&'static str
 }
 
 /// The menu rows [`action_file`] draws, by their action and icon.
-pub(crate) const ACTION_ROWS: [(&str, Icon); 19] = [
+pub(crate) const ACTION_ROWS: [(&str, Icon); 18] = [
     ("collapse-group", Icon::ChevronRight16),
     ("expand-group", Icon::ChevronDown16),
     ("collapse-all-groups", Icon::ChevronRight16),
     ("expand-all-groups", Icon::ChevronDown16),
     ("toggle-sidebar-section", Icon::ChevronRight16),
     ("toggle-sidebar-section", Icon::ChevronDown16),
-    ("open", Icon::Folder),
     ("go-to", Icon::Folder),
     ("open-file-location", Icon::Folder),
     ("open-file-location-of", Icon::Folder),

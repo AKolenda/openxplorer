@@ -2437,6 +2437,7 @@ fn item_content(item: &MenuItem, check: CheckMark, marks: MarkColumn, glyphs: Gl
     });
     let glyph = swatch
         .or_else(|| application_icon.map(gtk::Image::upcast))
+        .or_else(|| item.art.map(|art| art_slot(art, ROW_ICON)))
         .or_else(|| {
             item.shows_glyph.then(|| {
                 // Windows' two-tone glyph, unless the row draws its glyph
@@ -2492,6 +2493,13 @@ fn item_content(item: &MenuItem, check: CheckMark, marks: MarkColumn, glyphs: Gl
         content.append(&chevron);
     }
     content
+}
+
+/// The file icon `art`, 16 pixels as in Details, in a column `edge` wide.
+fn art_slot(art: icons::Art, edge: i32) -> gtk::Widget {
+    let image = icons::ArtImage::new(art, ROW_GLYPH);
+    image.set_size_request(edge, edge);
+    image.upcast()
 }
 
 /// The edge of the small glyphs of Windows' window menu (Marlett's).
