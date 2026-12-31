@@ -2645,6 +2645,8 @@ mod tests {
             .test
             .settings_directory()
             .join(ox_core::integration::DIALOG_FOLDERS_FILE);
+        // A worker writes it, after the dialog answered.
+        wait_until("the memory to be written", || file.exists());
         fs::copy(
             &file,
             to.test
