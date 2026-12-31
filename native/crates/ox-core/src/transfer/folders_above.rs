@@ -7,7 +7,7 @@
 //! say that such a folder is a link, but the server numbers its files, and a
 //! folder with the number of one above it is that folder.
 
-use std::sync::{Mutex, PoisonError};
+use std::cell::RefCell;
 use std::time::SystemTime;
 
 use super::cancellation::Cancellation;
@@ -85,22 +85,62 @@ impl FoldersAbove {
             .iter()
             .filter_map(|(above, folder)| above.map(|above| (above, folder)))
             .filter(|(above, _)| above.identity == mark.identity);
-        // Something may have been written into the folder since it was asked
-        // about, such as the copy itself: both are asked again.
-        same_number.any(|(above, folder)| {
-            above.modified == mark.modified || {
-                let now = mark_of(folder.as_ref(), cancel);
-                now.is_some() && now == mark_of(node, cancel)
-            }
+        // Both are asked again, as either mark may be out of date: a folder
+        // that was moved keeps its number and its date, and another one may
+        // have its name now; or something was written into it, such as the
+        // copy itself.
+        same_number.any(|(_, folder)| {
+            let now = mark_of(folder.as_ref(), cancel);
+            now.is_some() && now == mark_of(node, cancel)
         })
     }
 }
 
-/// The marks of an item and of the folders above it, as last asked for, by
-/// the item's address. An item is walked up to four times in one operation,
-/// and each question takes round trips to the server. An old answer does no
-/// harm: a folder is only taken for another when it is that one now.
-static LAST_ASKED: Mutex<Option<(String, Vec<Option<FolderMark>>)>> = Mutex::new(None);
+/// The address of an item, and the marks of it and of the folders above it.
+type AskedMarks = (String, Vec<Option<FolderMark>>);
+
+/// What the operation this thread runs remembers: the marks last asked for.
+struct Remembered {
+    /// Nothing is remembered while no operation runs.
+    is_running: bool,
+    marks: Option<AskedMarks>,
+}
+
+impl Remembered {
+    const fn nothing(is_running: bool) -> Self {
+        Self {
+            is_running,
+            marks: None,
+        }
+    }
+}
+
+thread_local! {
+    static LAST_ASKED: RefCell<Remembered> = const { RefCell::new(Remembered::nothing(false)) };
+}
+
+/// While it lives, an operation on this thread: it walks through an item up
+/// to four times, and each question about the folders above it takes round
+/// trips to the server, so it remembers the answers. They end with it, as the
+/// folders may be others by the next one.
+pub(crate) struct OperationMarks {
+    /// What the operation this one is a part of remembers.
+    outer: Remembered,
+}
+
+impl OperationMarks {
+    pub(crate) fn begin() -> Self {
+        Self {
+            outer: LAST_ASKED.replace(Remembered::nothing(true)),
+        }
+    }
+}
+
+impl Drop for OperationMarks {
+    fn drop(&mut self) {
+        LAST_ASKED.with_borrow_mut(|last| std::mem::swap(last, &mut self.outer));
+    }
+}
 
 /// `item` and the folders above it on its share, with their marks. One that
 /// cannot be asked about has none.
@@ -112,16 +152,22 @@ fn item_and_above(item: Box<dyn Node>, cancel: &Cancellation) -> Vec<(Option<Fol
         folder = node.parent();
         nodes.push(node);
     }
-    // Never locked while a server is asked: another may be waited for.
-    let last = || LAST_ASKED.lock().unwrap_or_else(PoisonError::into_inner);
-    let known = last().take_if(|(asked, marks)| *asked == uri && marks.len() == nodes.len());
+    let known = LAST_ASKED.with_borrow(|last| {
+        let last = last.marks.as_ref();
+        last.filter(|(asked, marks)| *asked == uri && marks.len() == nodes.len())
+            .cloned()
+    });
     let marks = known.map_or_else(
         || nodes.iter().map(|node| mark_of(node.as_ref(), cancel)).collect(),
         |(_, marks)| marks,
     );
     // A folder that could not be asked about is asked about again.
     if marks.iter().all(Option::is_some) {
-        *last() = Some((uri, marks.clone()));
+        LAST_ASKED.with_borrow_mut(|last| {
+            if last.is_running {
+                last.marks = Some((uri, marks.clone()));
+            }
+        });
     }
     marks.into_iter().zip(nodes).collect()
 }

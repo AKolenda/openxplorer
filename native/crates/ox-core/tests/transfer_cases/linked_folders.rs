@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use ox_core::transfer::{
@@ -244,6 +245,84 @@ fn a_copy_does_not_go_round_in_circles_through_links_back_up() {
     let copy = fixture.destination_folder.join("ana");
     assert_eq!(list(&copy), ["Documents"], "{result:?}");
     assert_eq!(list(&copy.join("Documents")), ["notes.txt"]);
+}
+
+/// Moves the folder `data` into a new one of its name, as `archive`: it keeps
+/// its number and its date.
+fn rotate(data: &Path) {
+    let aside = data.with_file_name("aside");
+    let date = fs::metadata(data).unwrap().modified().unwrap();
+    fs::rename(data, &aside).unwrap();
+    fs::create_dir(data).unwrap();
+    fs::rename(&aside, data.join("archive")).unwrap();
+    assert_eq!(
+        fs::metadata(data.join("archive")).unwrap().modified().unwrap(),
+        date
+    );
+}
+
+/// A share on which another program moves `data` so once the copy of it has
+/// begun and before the copy lists it.
+struct Rotated {
+    data: PathBuf,
+}
+
+impl Provider for Rotated {
+    fn is_on_share(&self) -> bool {
+        true
+    }
+
+    fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
+        Share.info(node, cancel)
+    }
+
+    fn create_directory(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
+        node.local_create_directory(cancel)?;
+        if !self.data.join("archive").exists() {
+            rotate(&self.data);
+        }
+        Ok(())
+    }
+}
+
+/// A folder another program moved into a new one of its old name is no link
+/// back up, neither when it was moved since the last operation nor while one
+/// runs: all of it is checked and copied.
+///
+/// parity: XFER-017, XFER-020
+#[test]
+fn a_folder_moved_into_a_new_one_of_its_name_is_no_link() {
+    for is_moved_meanwhile in [false, true] {
+        let fixture = Fixture::new();
+        let data = fixture.source_folder.join("data");
+        fs::create_dir_all(data.join("old")).unwrap();
+        write(&data.join("old/file.txt"), "old");
+        let provider: Arc<dyn Provider> = if is_moved_meanwhile {
+            Arc::new(Rotated { data: data.clone() })
+        } else {
+            Arc::new(Share)
+        };
+        let checked = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&checked);
+        let mut engine = fixture.engine(provider).with_write_guard(move |uri| {
+            seen.lock().unwrap().push(uri.to_owned());
+            Ok(())
+        });
+
+        if !is_moved_meanwhile {
+            fixture.run(&mut engine, &[&data], Request::Copy(ConflictPolicy::Skip));
+            fs::remove_dir_all(fixture.destination_folder.join("data")).unwrap();
+            rotate(&data);
+            checked.lock().unwrap().clear();
+        }
+        let result = fixture.run(&mut engine, &[&data], Request::Copy(ConflictPolicy::Skip));
+
+        assert!(result.errors.is_empty(), "{is_moved_meanwhile}: {result:?}");
+        let copy = fixture.destination_folder.join("data/archive/old/file.txt");
+        assert_eq!(read(&copy), "old", "{is_moved_meanwhile}");
+        let checked = checked.lock().unwrap();
+        assert!(checked.iter().any(|uri| uri.ends_with("/archive/old/file.txt")));
+    }
 }
 
 /// Also when nobody can ask the server about its links: its listings show
