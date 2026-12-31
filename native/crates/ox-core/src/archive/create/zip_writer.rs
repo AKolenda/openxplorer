@@ -26,7 +26,8 @@ use flate2::write::DeflateEncoder;
 use flate2::Compression;
 
 use super::chunks::{deflate, read_part, Packing, Parts, DEFLATE_PART};
-use crate::archive::zip::aes::{AesMethod, Encrypting, AES_METHOD, AES_VERSION_NEEDED};
+use crate::archive::pool::OrderedPool;
+use crate::archive::zip::aes::{AesMethod, Encrypting, Keys, AES_METHOD, AES_VERSION_NEEDED};
 use crate::archive::{ArchiveError, ArchivePassword};
 use crate::transfer::Cancellation;
 
@@ -163,6 +164,41 @@ pub(in crate::archive) struct RawMember {
     pub(in crate::archive) version_made_by: u16,
 }
 
+/// The keys of the files to come, each its own, made side by side ahead of
+/// them: one takes 1,000 rounds, longer than packing a small file.
+struct KeysAhead {
+    password: ArchivePassword,
+    pool: OrderedPool<io::Result<Keys>>,
+    files: usize,
+}
+
+impl KeysAhead {
+    fn new(password: ArchivePassword) -> Self {
+        Self {
+            password,
+            pool: OrderedPool::new(usize::MAX),
+            files: 0,
+        }
+    }
+
+    /// The next file's keys. No more are made ahead than there were files,
+    /// so an archive of one file makes only its own.
+    ///
+    /// # Errors
+    ///
+    /// When the kernel's random source cannot be read.
+    fn next(&mut self) -> Result<Keys, ArchiveError> {
+        self.files += 1;
+        while self.pool.len() < self.files && !self.pool.is_full() {
+            let password = self.password.clone();
+            self.pool
+                .submit(move || Keys::of_new_member(password.bytes(), AesMethod::written(DEFLATED)));
+        }
+        let keys = self.pool.next().ok_or(ArchiveError::IncompleteWrite)?;
+        Ok(keys??)
+    }
+}
+
 /// Writes one ZIP archive to `W`, entry by entry.
 pub(in crate::archive) struct ZipWriter<W: Write> {
     output: CountingWriter<W>,
@@ -173,7 +209,7 @@ pub(in crate::archive) struct ZipWriter<W: Write> {
     /// `0xFFFF_FFFF`, the largest 32-bit field being the ZIP64 marker.
     zip64_threshold: u64,
     /// Encrypts every file with `WinZip` AES when set.
-    password: Option<ArchivePassword>,
+    keys: Option<Box<KeysAhead>>,
     /// The archive's own comment, as stored.
     comment: Vec<u8>,
 }
@@ -189,7 +225,7 @@ impl<W: Write> ZipWriter<W> {
             central: Vec::new(),
             level: Compression::default(),
             zip64_threshold: u64::from(MARKER_32),
-            password: None,
+            keys: None,
             comment: Vec::new(),
         }
     }
@@ -204,7 +240,7 @@ impl<W: Write> ZipWriter<W> {
     /// The same writer, encrypting every file with `WinZip` AES-256 under
     /// `password`.
     pub(in crate::archive) fn with_password(mut self, password: ArchivePassword) -> Self {
-        self.password = Some(password);
+        self.keys = Some(Box::new(KeysAhead::new(password)));
         self
     }
 
@@ -291,7 +327,7 @@ impl<W: Write> ZipWriter<W> {
         name: &str,
         (modified, expected_size): (DosTime, u64),
     ) -> Result<OpenFile, ArchiveError> {
-        let aes = self.password.is_some().then(|| AesMethod::written(DEFLATED));
+        let aes = self.keys.is_some().then(|| AesMethod::written(DEFLATED));
         let (version_needed, flags, method) = match aes {
             Some(_) => (AES_VERSION_NEEDED, FILE_FLAGS | ENCRYPTED_FLAG, AES_METHOD),
             None => (VERSION_NEEDED, FILE_FLAGS, DEFLATED),
@@ -316,9 +352,9 @@ impl<W: Write> ZipWriter<W> {
         let is_zip64 = self.needs_zip64(expected_size.saturating_add(expected_size / 64 + overhead));
         self.write_local_header(&record, is_zip64)?;
         let data_start = self.output.written;
-        let encrypting = match (&self.password, aes) {
-            (Some(password), Some(aes)) => Some(Encrypting::start(&mut self.output, password.bytes(), aes)?),
-            _ => None,
+        let encrypting = match &mut self.keys {
+            Some(keys) => Some(Encrypting::start(&mut self.output, &keys.next()?)?),
+            None => None,
         };
         Ok(OpenFile {
             record,
@@ -936,6 +972,106 @@ mod tests {
             read_back.extend_from_slice(&chunk[..count]);
         }
         assert_eq!(read_back, data);
+    }
+
+    /// An archive of `files` files, those from `other_from` on encrypted with
+    /// another password than the rest.
+    fn encrypted(files: usize, other_from: usize) -> Vec<u8> {
+        let cancel = Cancellation::new();
+        let mut writer =
+            ZipWriter::new(Cursor::new(Vec::new())).with_password(ArchivePassword::from("tidewater"));
+        for index in 0..files {
+            if index == other_from {
+                writer = writer.with_password(ArchivePassword::from("lighthouse"));
+            }
+            let data = format!("the tide at {index}");
+            writer
+                .add_file(
+                    &format!("{index}.txt"),
+                    (DosTime::EARLIEST, data.len() as u64),
+                    &mut data.as_bytes(),
+                    &cancel,
+                    &mut |_| {},
+                )
+                .unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
+
+    /// The data of the member at `index`, or why it cannot be read.
+    fn read(
+        archive: &mut ZipArchive<Cursor<Vec<u8>>>,
+        index: usize,
+        password: &str,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        let mut member = archive.open_member(index, Some(&ArchivePassword::from(password)))?;
+        let mut data = vec![0u8; 100];
+        let count = member.read_chunk(&mut data)?;
+        data.truncate(count);
+        Ok(data)
+    }
+
+    /// Keys derived ahead are kept for the files their password opens and
+    /// for nothing else: a file with another password or a changed salt is
+    /// refused as it always was, and another password uses none of them.
+    ///
+    /// parity: ARC-023
+    #[test]
+    fn keys_derived_ahead_open_what_their_password_opens_and_nothing_else() {
+        let mut bytes = encrypted(40, 30);
+        let cancel = Cancellation::new();
+        let start = {
+            // A salt is the first thing after the local header and name.
+            let archive = ZipArchive::open(Cursor::new(bytes.clone()), &cancel).unwrap();
+            usize::try_from(archive.members()[5].header_offset).unwrap() + 30 + "5.txt".len() + 11
+        };
+        bytes[start] ^= 1;
+        let mut archive = ZipArchive::open(Cursor::new(bytes), &cancel).unwrap();
+        let all: Vec<usize> = (0..40).collect();
+        let password = ArchivePassword::from("tidewater");
+
+        archive
+            .derive_keys(&all, &password, &mut OrderedPool::new(4))
+            .unwrap();
+
+        for index in 0..40 {
+            let is_right = index < 30 && index != 5;
+            assert_eq!(archive.has_keys(index), is_right, "{index}");
+            let expected = if is_right {
+                Ok(format!("the tide at {index}").into_bytes())
+            } else {
+                Err(ArchiveError::WrongPassword)
+            };
+            assert_eq!(read(&mut archive, index, "tidewater"), expected, "{index}");
+        }
+        assert_eq!(
+            read(&mut archive, 0, "lighthouse"),
+            Err(ArchiveError::WrongPassword)
+        );
+        assert_eq!(
+            read(&mut archive, 35, "lighthouse"),
+            Ok(b"the tide at 35".to_vec())
+        );
+
+        cancel.cancel();
+        let cancelled = archive.derive_keys(&all, &password, &mut OrderedPool::new(4));
+        assert_eq!(cancelled, Err(ArchiveError::Cancelled));
+    }
+
+    /// No two files share a salt, and so a key, though keys are made ahead.
+    #[test]
+    fn keys_made_ahead_are_each_used_once() {
+        let mut keys = KeysAhead::new(ArchivePassword::from("tidewater"));
+        let mut verifiers = std::collections::HashSet::new();
+        for _ in 0..50 {
+            let next = keys.next().unwrap();
+            let mut start = Vec::new();
+            Encrypting::start(&mut start, &next).unwrap();
+            assert!(verifiers.insert(start[..16].to_vec()), "a new salt");
+        }
+        let mut one = KeysAhead::new(ArchivePassword::from("tidewater"));
+        one.next().unwrap();
+        assert_eq!(one.pool.len(), 0, "one file makes only its own");
     }
 
     /// Reads back every member of `bytes` with the app's reader and
