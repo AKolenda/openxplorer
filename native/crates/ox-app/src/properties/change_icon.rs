@@ -143,6 +143,7 @@ pub(super) fn open(
         .valign(gtk::Align::Start)
         .css_classes(["properties-icon-grid"])
         .build();
+    crate::flow_box_keys::ignore_keys_before_layout(&grid);
     let caption = gtk::Label::builder()
         .label(ox_core::i18n::gettext("_Select an icon from the list below:"))
         .use_underline(true)

@@ -145,6 +145,10 @@ impl PrefixChange {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Controller {
     prefix: String,
+    /// How often the one letter of `prefix` was typed again to step through
+    /// its matches; a name that starts with a doubled letter, such as
+    /// `Aaron` or `1105`, is typed that way too.
+    repeats: usize,
     /// When the last character was typed or erased.
     last_key: Option<Duration>,
 }
@@ -159,6 +163,7 @@ impl Controller {
     /// Forgets the typed prefix.
     pub(crate) fn reset(&mut self) {
         self.prefix.clear();
+        self.repeats = 0;
         self.last_key = None;
     }
 
@@ -186,9 +191,15 @@ impl Controller {
             return None;
         }
         let change = self.change_for(key, now);
-        if change == PrefixChange::Extend {
-            self.append_character(key);
-        } else {
+        match change {
+            PrefixChange::Extend => {
+                self.keep_repeated_letters(key, rows);
+                self.append_character(key);
+            }
+            PrefixChange::Cycle => self.repeats += 1,
+            PrefixChange::StartOver => self.repeats = 0,
+        }
+        if change != PrefixChange::Extend {
             self.prefix.clear();
             self.prefix.push_str(key);
         }
@@ -214,6 +225,7 @@ impl Controller {
             return None;
         }
         self.prefix.pop();
+        self.repeats = 0;
         self.last_key = Some(now);
         let row = rows.find_prefix(&self.prefix, SearchStart::AtCurrent);
         Some(PrefixMatch {
@@ -232,6 +244,29 @@ impl Controller {
             PrefixChange::Cycle
         } else {
             PrefixChange::Extend
+        }
+    }
+
+    /// Puts the letters a repeat stepped with back into the prefix, now
+    /// that `key` follows them: `a`, `a`, `r` looks for "aar". Only when no
+    /// name of `rows` starts so, but one does with the letter once, were
+    /// the repeats steps alone, and `key` refines the single letter.
+    fn keep_repeated_letters<F, S>(&mut self, key: &str, rows: &Rows<F>)
+    where
+        F: Fn(u32) -> S,
+        S: AsRef<str>,
+    {
+        let repeats = std::mem::take(&mut self.repeats).min(MAX_PREFIX);
+        if repeats == 0 {
+            return;
+        }
+        let typed = self.prefix.repeat(repeats + 1);
+        let is_found = |prefix: &str| {
+            rows.find_prefix(&format!("{prefix}{key}"), SearchStart::AtCurrent)
+                .is_some()
+        };
+        if is_found(&typed) || !is_found(&self.prefix) {
+            self.prefix = typed;
         }
     }
 
@@ -364,6 +399,34 @@ mod tests {
             push(&mut controller, "S", Some(1), millis(100)),
             Some(cycled("S", Some(2)))
         );
+    }
+
+    /// Types `keys` quickly, each from the row the one before selected, and
+    /// answers the last one's match.
+    fn type_quickly(names: &[&str], keys: &str) -> PrefixMatch {
+        let mut controller = Controller::default();
+        let mut last = found("", None);
+        for (now, key) in (0..).zip(keys.chars()) {
+            let pushed = controller.push(&key.to_string(), &rows(names, last.row), millis(now * 100));
+            last = pushed.expect("a printable character");
+        }
+        last
+    }
+
+    /// parity: SEL-024
+    #[test]
+    fn a_name_that_starts_with_a_doubled_letter_is_found() {
+        let names = ["Aaron", "Abacus", "Alpha", "1050 rent", "1105 gas", "1115 water"];
+        assert_eq!(type_quickly(&names, "aar"), found("aar", Some(0)));
+        assert_eq!(type_quickly(&names, "110"), found("110", Some(4)));
+        assert_eq!(type_quickly(&names, "1115"), found("1115", Some(5)));
+        assert_eq!(type_quickly(&names, "aaz"), found("aaz", None));
+    }
+
+    /// parity: SEL-024
+    #[test]
+    fn a_letter_after_repeats_refines_the_single_letter_when_no_name_doubles_it() {
+        assert_eq!(type_quickly(&LIST, "sssh"), found("sh", Some(1)));
     }
 
     /// parity: SEL-023

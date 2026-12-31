@@ -29,6 +29,7 @@ mod devices;
 mod dialog;
 mod dialogs;
 mod disk_usage;
+mod flow_box_keys;
 mod folder_view;
 #[cfg(feature = "fuzzing")]
 #[doc(hidden)]

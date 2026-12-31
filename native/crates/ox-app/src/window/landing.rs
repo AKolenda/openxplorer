@@ -1011,6 +1011,7 @@ fn tile_group(page: &gtk::Box, group: Option<Group>, mut tiles: Vec<Tile>, layou
         .valign(gtk::Align::Start)
         .css_classes(["drive-tiles", layout.css_class()])
         .build();
+    crate::flow_box_keys::ignore_keys_before_layout(&flow);
     let title = group
         .as_ref()
         .map_or_else(|| Page::ThisPc.title().to_owned(), |group| group.title.clone());

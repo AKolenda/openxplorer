@@ -1627,6 +1627,7 @@ fn item_box(page: &gtk::Box, items: Vec<Item>, section: Section, rows: bool) -> 
             ["drive-tiles", "home-tiles"]
         })
         .build();
+    crate::flow_box_keys::ignore_keys_before_layout(&flow);
     for item in &items {
         flow.append(&item.child);
     }

@@ -1855,6 +1855,7 @@ fn choice_controls(fields: &gtk::Grid, row: &mut i32, request: &ChooserRequest) 
                     .max_children_per_line(u32::try_from(request.choices.len()).unwrap_or(1).max(1))
                     .hexpand(true)
                     .build();
+                crate::flow_box_keys::ignore_keys_before_layout(&boxes);
                 boxes.add_css_class("picker-check-boxes");
                 fields.attach(&boxes, 1, *row, 1, 1);
                 *row += 1;
