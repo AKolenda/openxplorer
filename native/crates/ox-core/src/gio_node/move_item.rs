@@ -70,6 +70,12 @@ impl GioNode {
             }
         }
         if !self.is_mtp() {
+            if overwrite == Overwrite::Never
+                && moves_into_a_folder_there(&target_file)
+                && target.exists(cancel)
+            {
+                return Err(name_taken(target));
+            }
             return self.move_with_gio(&target_file, cancel, overwrite);
         }
         // XFER-026: the engine replaces through reversible renames instead.
@@ -218,6 +224,16 @@ impl GioNode {
     }
 }
 
+/// Whether a move to `target` where a folder has that name moves the item
+/// into that folder instead of failing: `GVfs` does so on FTP, and reports
+/// success. A folder renamed to a taken name was then inside the other one,
+/// and Undo renamed that one.
+fn moves_into_a_folder_there(target: &gio::File) -> bool {
+    ["ftp", "ftps", "ftpis"]
+        .iter()
+        .any(|scheme| target.has_uri_scheme(scheme))
+}
+
 /// The refusal of a move or publication onto a name that is taken.
 fn name_taken(target: &dyn Node) -> TransferError {
     TransferError::Exists(crate::i18n::format_message(
@@ -258,4 +274,29 @@ fn native_move_unsupported() -> TransferError {
         "A native move is not supported here. Cross-filesystem/cross-share moves are \
          deliberately disabled. Copy, verify, then trash the source separately.",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every FTP address is asked first whether the name is taken; nothing
+    /// else pays for that question.
+    ///
+    /// parity: XFER-011
+    #[test]
+    fn a_taken_name_is_asked_about_first_on_ftp_only() {
+        let asks = |uri| moves_into_a_folder_there(&gio::File::for_uri(uri));
+        for uri in ["ftp://nas/a", "ftps://nas/a", "ftpis://nas/a"] {
+            assert!(asks(uri), "{uri}");
+        }
+        for uri in [
+            "smb://nas/share/a",
+            "sftp://nas/a",
+            "dav://nas/a",
+            "file:///srv/a",
+        ] {
+            assert!(!asks(uri), "{uri}");
+        }
+    }
 }
