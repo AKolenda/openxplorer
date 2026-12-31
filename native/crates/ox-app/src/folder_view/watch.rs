@@ -14,6 +14,10 @@
 //! the main thread keeps each watch's callback in `SUBSCRIBERS`. Dropping
 //! the `Watch` cancels a creation still in progress and ends the thread.
 //!
+//! A folder on a mounted share (NFS, CIFS, sshfs) gets no monitor of GIO's:
+//! a share that stops answering would hold the lock every other monitor of
+//! the app needs. [`share_watch`] watches it on its own.
+//!
 //! A location that cannot be watched (a backend without monitors, such
 //! as an SMB share through `GVfs`) is reported (VIEW-056): the watch then
 //! lists the folder again every so often instead ([`Watch::when_unwatched`]),
@@ -35,12 +39,15 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::marker::PhantomData;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
+use ox_core::share_watch::{self, ShareEvent};
 use ox_core::LOG_DOMAIN;
 
 /// Quiet time before a burst of change notifications triggers a refresh.
@@ -427,6 +434,8 @@ pub(crate) struct Watch {
     stop: gio::Cancellable,
     /// The monitor thread's own main context.
     monitor_context: glib::MainContext,
+    /// Ends the watch of a folder on a share.
+    share_stop: Arc<share_watch::Stop>,
     /// Set once the folder turned out not to be watchable.
     unwatched: Rc<Cell<bool>>,
     /// Main-thread-only rule: this `Rc` marker keeps the compiler from
@@ -512,6 +521,7 @@ impl Drop for Watch {
         // ends the monitor thread's wait for events.
         self.stop.cancel();
         self.monitor_context.wakeup();
+        self.share_stop.stop();
         let subscriber = SUBSCRIBERS.with_borrow_mut(|subscribers| subscribers.remove(&self.id));
         let timers = subscriber.map(|subscriber| [subscriber.debounce_timer, subscriber.fallback_timer]);
         for timer in timers.into_iter().flatten().flatten() {
@@ -525,6 +535,7 @@ struct MonitorThread {
     uri: String,
     id: WatchId,
     stop: gio::Cancellable,
+    share_stop: Arc<share_watch::Stop>,
     /// The thread's own context, which the monitor reports on.
     monitor_context: glib::MainContext,
     /// The GTK thread's context, which runs [`folder_changed`].
@@ -549,7 +560,17 @@ impl MonitorThread {
     /// Creates the monitor and forwards its changes to the GTK thread
     /// until the watch is dropped.
     fn monitor_until_stopped(&self) {
-        let folder = gio::File::for_uri(&self.uri);
+        let mut folder = gio::File::for_uri(&self.uri);
+        // Only a path of the kernel's: GVfs watches its own over D-Bus.
+        if let Some(path) = folder.is_native().then(|| folder.path()).flatten() {
+            match local_folder(&path) {
+                Some(real) => folder = gio::File::for_path(real),
+                None => return self.follow_share(&path),
+            }
+            if self.stop.is_cancelled() {
+                return;
+            }
+        }
         let flags = gio::FileMonitorFlags::WATCH_MOVES;
         let id = self.id;
         let Ok(monitor) = folder.monitor_directory(flags, Some(&self.stop)) else {
@@ -571,6 +592,27 @@ impl MonitorThread {
         }
         monitor.cancel();
     }
+
+    /// Forwards the changes of the folder at `path`, which is on a share.
+    fn follow_share(&self, path: &Path) {
+        let id = self.id;
+        share_watch::follow(path, &self.share_stop, |event| {
+            self.main_context.invoke(move || match event {
+                ShareEvent::Changed => folder_changed(id),
+                ShareEvent::Unmounted => folder_gone(id),
+                ShareEvent::Unwatched => monitor_failed(id),
+            });
+        });
+    }
+}
+
+/// The folder at `path` without links if it is on this computer.
+fn local_folder(path: &Path) -> Option<PathBuf> {
+    #[cfg(test)]
+    if tests::PRETENDED_SHARE.lock().unwrap().as_deref() == Some(path) {
+        return None;
+    }
+    share_watch::local_folder(path)
 }
 
 /// Calls `on_change` on the main thread after changes in `uri` settle.
@@ -600,6 +642,7 @@ pub(crate) fn watch_folder(uri: &str, on_change: impl Fn() + 'static) -> Watch {
         id,
         stop: gio::Cancellable::new(),
         monitor_context: glib::MainContext::new(),
+        share_stop: Arc::default(),
         unwatched,
         _main_thread_only: PhantomData,
     };
@@ -607,6 +650,7 @@ pub(crate) fn watch_folder(uri: &str, on_change: impl Fn() + 'static) -> Watch {
         uri: watch.uri.clone(),
         id,
         stop: watch.stop.clone(),
+        share_stop: Arc::clone(&watch.share_stop),
         monitor_context: watch.monitor_context.clone(),
         main_context: glib::MainContext::default(),
     };
@@ -626,11 +670,72 @@ mod tests {
     use std::collections::HashSet;
     use std::ffi::OsString;
     use std::fs;
+    use std::os::unix::fs::MetadataExt;
+    use std::sync::Mutex;
 
     use ox_core::location::file_uri;
 
     use super::*;
     use crate::test_support::harness::{wait_for, wait_until};
+
+    /// A folder taken for one on a share: a test cannot mount one.
+    pub(super) static PRETENDED_SHARE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+    /// The inotify queues of this process that watch `folder`.
+    fn queues_watching(folder: &Path) -> HashSet<OsString> {
+        let inode = fs::metadata(folder).expect("the folder is there").ino();
+        let watched = format!(" ino:{inode:x} ");
+        fs::read_dir("/proc/self/fdinfo")
+            .expect("Linux lists a process's descriptors")
+            .filter_map(Result::ok)
+            .filter(|descriptor| {
+                let facts = fs::read_to_string(descriptor.path()).unwrap_or_default();
+                facts
+                    .lines()
+                    .any(|line| line.starts_with("inotify ") && line.contains(&watched))
+            })
+            .map(|descriptor| descriptor.file_name())
+            .collect()
+    }
+
+    /// GIO adds a folder to its one queue under a lock that every monitor
+    /// of the process needs, and waits there for a share that stopped
+    /// answering. So a folder on a share is watched on its own, and is
+    /// watched all the same.
+    ///
+    /// parity: VIEW-055
+    #[gtk::test]
+    fn a_folder_on_a_share_shares_no_queue_with_a_local_one() {
+        let local = tempfile::tempdir().expect("a folder");
+        let share = tempfile::tempdir().expect("a folder");
+        *PRETENDED_SHARE.lock().unwrap() = Some(share.path().to_owned());
+        let changes = [Rc::new(Cell::new(0)), Rc::new(Cell::new(0))];
+        let watch = |folder: &Path, changes: &Rc<Cell<i32>>| {
+            let counter = Rc::clone(changes);
+            watch_folder(&file_uri(folder), move || counter.set(counter.get() + 1))
+        };
+        let local_watch = watch(local.path(), &changes[0]);
+        let share_watch = watch(share.path(), &changes[1]);
+        wait_until("both watches", || {
+            !queues_watching(local.path()).is_empty() && !queues_watching(share.path()).is_empty()
+        });
+
+        let (local_queues, share_queues) = (queues_watching(local.path()), queues_watching(share.path()));
+
+        assert!(
+            local_queues.is_disjoint(&share_queues),
+            "{local_queues:?} {share_queues:?}"
+        );
+        assert!(local_watch.is_live() && share_watch.is_live());
+        fs::write(share.path().join("Plan.txt"), "1").expect("a file on the share");
+        wait_until("the share's change", || changes[1].get() == 1);
+        assert_eq!(changes[0].get(), 0);
+        drop(share_watch);
+        wait_until("the share's queue to go", || {
+            queues_watching(share.path()).is_empty()
+        });
+        *PRETENDED_SHARE.lock().unwrap() = None;
+    }
 
     /// The ids of this process's monitor threads that are running now.
     fn monitor_threads() -> HashSet<OsString> {
