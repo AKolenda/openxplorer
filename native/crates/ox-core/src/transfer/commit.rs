@@ -219,7 +219,13 @@ impl Replacement<'_> {
             .map(|()| false);
         };
         let incoming = source.info(Some(self.cancel))?;
+        let is_same = incoming.identity.is_some() && incoming.identity == existing.identity;
         match (incoming.kind, existing.kind) {
+            // One folder seen in two places: merged into itself, each file
+            // would meet itself and go.
+            (NodeKind::Directory, NodeKind::Directory) if is_same => Err(TransferError::failed(
+                crate::i18n::gettext("An item cannot replace itself."),
+            )),
             (NodeKind::Directory, NodeKind::Directory) => {
                 self.merge(source, destination, modes, depth).map(|()| true)
             }
@@ -234,8 +240,7 @@ impl Replacement<'_> {
                 // changes nothing and still reports success, which would
                 // leave the source in place. The destination already holds
                 // the file, so only the source name goes, as the move asked.
-                let same_file = incoming.identity.is_some() && incoming.identity == existing.identity;
-                if same_file {
+                if is_same {
                     if !is_another_name(source, destination) {
                         return Err(TransferError::failed(crate::i18n::format_message(
                             "“{name}” and the file it would replace are the same file, so nothing was moved.",
@@ -296,10 +301,24 @@ impl Replacement<'_> {
 }
 
 /// True when `source` and `destination`, which are one file, are surely two
-/// names of it, so that one can go: they are in different folders of this
-/// computer. A link to a folder shows one name in two places, and on a server
-/// nobody can tell: deleting it there would delete the only one.
+/// names of it, so that one can go: the file has two names or more, and they
+/// are in different folders of this computer. One name shows in two places
+/// through a link to its folder, when the folder or its drive is mounted
+/// twice, and on a drive that ignores case; on a server nobody can tell.
+/// Deleting it there would delete the only one.
 fn is_another_name(source: &dyn Node, destination: &dyn Node) -> bool {
+    let folder_of = |node: &dyn Node| node.parent()?.info(None).ok()?.identity;
+    let folders = folder_of(source).zip(folder_of(destination));
+    if folders.is_none_or(|(source, destination)| source == destination) {
+        return false;
+    }
+    let has_more_names = |node: &dyn Node| {
+        let file = node.path().and_then(|path| path.symlink_metadata().ok());
+        file.is_some_and(|file| std::os::unix::fs::MetadataExt::nlink(&file) > 1)
+    };
+    if !has_more_names(source) {
+        return false;
+    }
     let real = |node: &dyn Node| {
         let path = node.path().filter(|_| !node.is_on_share())?;
         let is_mounted_share = crate::network::mounted_share_address(&path).is_some();

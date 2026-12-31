@@ -4,9 +4,12 @@
 //! `TransferTests` in `v2.0.0:desktop/tests/test_operations.py`.
 
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::sync::Arc;
 
-use ox_core::transfer::{Cancellation, ConflictPolicy, Node, NodeKind, TransferError, MAX_DEPTH};
+use ox_core::transfer::{
+    Cancellation, ConflictPolicy, ItemIdentity, Node, NodeInfo, NodeKind, TransferError, MAX_DEPTH,
+};
 
 use crate::transfer_support::{
     local::{self, LocalNode, Provider},
@@ -156,4 +159,88 @@ fn a_deep_move_merge_is_bounded_even_without_a_write_guard() {
     assert!(result.errors[0].contains("nesting"));
     assert_eq!(read(&source_nested.join("incoming")), "incoming");
     assert_eq!(read(&target_nested.join("original")), "original");
+}
+
+/// A drive that is mounted twice, at `source` and at `destination`: each item has the
+/// same number under both paths, folders included. Hard links stand for the
+/// one item that shows in both.
+struct MountedTwice;
+
+impl Provider for MountedTwice {
+    fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
+        let mut info = node.local_info(cancel)?;
+        let path = node
+            .local_path()
+            .to_string_lossy()
+            .replace("/destination", "/source");
+        if let Ok(item) = fs::symlink_metadata(&path) {
+            info.identity = Some(ItemIdentity {
+                device: item.dev(),
+                inode: item.ino(),
+            });
+        }
+        Ok(info)
+    }
+}
+
+/// A file or folder moved onto itself, seen in a second place, stays: taking
+/// one of its two addresses away would take the only one.
+///
+/// parity: XFER-009, OPS-028
+#[test]
+fn an_item_seen_in_two_places_is_never_removed_as_its_own_replacement() {
+    let fixture = Fixture::new();
+    let source = fixture.source_folder.join("plan.txt");
+    let folder = fixture.source_folder.join("Photos");
+    write(&source, "only one");
+    fs::create_dir(&folder).unwrap();
+    write(&folder.join("one.jpg"), "a picture");
+    fs::hard_link(&source, fixture.destination_folder.join("plan.txt")).unwrap();
+    fs::create_dir(fixture.destination_folder.join("Photos")).unwrap();
+    fs::hard_link(
+        folder.join("one.jpg"),
+        fixture.destination_folder.join("Photos/one.jpg"),
+    )
+    .unwrap();
+    let mut engine = fixture.engine(Arc::new(MountedTwice));
+
+    let result = fixture.run(
+        &mut engine,
+        &[&source, &folder],
+        Request::Move(ConflictPolicy::Replace),
+    );
+
+    assert!(result.done.is_empty(), "{result:?}");
+    assert_eq!(result.errors.len(), 2, "{result:?}");
+    assert_eq!(read(&source), "only one");
+    assert_eq!(read(&folder.join("one.jpg")), "a picture");
+}
+
+/// Two files a file system numbers alike are not two names of one: a file
+/// with one name only is never taken for a spare one.
+///
+/// parity: XFER-009
+#[test]
+fn a_file_with_one_name_is_never_a_second_name_of_another() {
+    /// Every file has the same number.
+    struct OneNumber;
+    impl Provider for OneNumber {
+        fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
+            let mut info = node.local_info(cancel)?;
+            if info.kind == NodeKind::File {
+                info.identity = Some(ItemIdentity { device: 1, inode: 1 });
+            }
+            Ok(info)
+        }
+    }
+    let fixture = Fixture::new();
+    let source = fixture.source_folder.join("plan.txt");
+    write(&source, "new");
+    write(&fixture.destination_folder.join("plan.txt"), "old");
+    let mut engine = fixture.engine(Arc::new(OneNumber));
+
+    fixture.run(&mut engine, &[&source], Request::Move(ConflictPolicy::Replace));
+
+    assert_eq!(read(&source), "new");
+    assert_eq!(read(&fixture.destination_folder.join("plan.txt")), "old");
 }
