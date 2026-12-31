@@ -26,7 +26,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::art::Art;
-use super::composition::{compose, compose_bundled, Badge, Corner, NetworkBar, Picture};
+use super::composition::{compose, Badge, Corner, NetworkBar, Picture};
 use super::emblem::{EmblemPieces, Emblems};
 
 /// The CSS name of the widget, for the skin's rules about icons.
@@ -49,6 +49,16 @@ struct DrawnHook(Box<dyn Fn(&ArtImage)>);
 impl std::fmt::Debug for DrawnHook {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("DrawnHook")
+    }
+}
+
+/// A composed icon is always a fallback when the desktop theme is on.
+/// Keep all its pieces together, including ZIP and disconnected badges.
+fn set_piece(image: &gtk::Image, icon: super::Icon, size: i32) {
+    if super::system_icons::enabled() {
+        super::set_bundled_icon(image, icon, size);
+    } else {
+        super::set_icon(image, icon, size);
     }
 }
 
@@ -103,7 +113,7 @@ impl BadgePieces {
 
     /// Shows `badge` in its corner, over its disc when it has one.
     fn show_badge(&self, badge: Badge) {
-        super::set_icon(&self.badge, badge.icon, badge.size);
+        set_piece(&self.badge, badge.icon, badge.size);
         self.badge.set_css_classes(&[badge.class]);
         self.badge.set_halign(corner_alignment(badge.corner));
         self.badge.set_margin_bottom(badge.raised_by);
@@ -334,17 +344,18 @@ impl ArtImage {
             image.set_css_classes(&[USER_ICON_CLASS]);
             self.show_network_bar(None, size);
             self.show_badge(None);
+        } else if let Some(name) = self.theme_name(art) {
+            let image = &self.imp().picture;
+            super::set_themed_icon(image, name, size);
+            image.set_css_classes(match art {
+                Art::TintedGlyph(_, tint @ super::Tint::Tag(_)) => tint.css_classes(),
+                _ => &[],
+            });
+            self.show_network_bar(None, size);
+            self.show_badge(None);
         } else {
-            let bundled = super::system_icons::enabled()
-                && ((self.imp().sidebar.get() && super::system_icons::sidebar_keeps_original())
-                    || !gtk::IconTheme::for_display(&self.display())
-                        .has_icon(super::system_icons::art_name(art)));
-            let composition = if bundled {
-                compose_bundled(art, size)
-            } else {
-                compose(art, size)
-            };
-            self.show_picture(&composition.picture, bundled);
+            let composition = compose(art, size);
+            self.show_picture(&composition.picture);
             self.show_network_bar(composition.network_bar, size);
             self.show_badge(composition.badge);
         }
@@ -411,13 +422,22 @@ impl ArtImage {
         self.imp().shown.get().map(|shown| shown.art)
     }
 
-    fn show_picture(&self, picture: &Picture, bundled: bool) {
-        let image = &self.imp().picture;
-        match picture.theme_name {
-            Some(name) => super::set_themed_icon(image, name, picture.size),
-            None if bundled => super::set_bundled_icon(image, picture.icon, picture.size),
-            None => super::set_icon(image, picture.icon, picture.size),
+    /// Only replace the whole composition when the desktop provides its icon.
+    fn theme_name(&self, art: Art) -> Option<&'static str> {
+        if !super::system_icons::enabled()
+            || (self.imp().sidebar.get() && super::system_icons::sidebar_keeps_original())
+        {
+            return None;
         }
+        let name = super::system_icons::art_name(art);
+        gtk::IconTheme::for_display(&self.display())
+            .has_icon(name)
+            .then_some(name)
+    }
+
+    fn show_picture(&self, picture: &Picture) {
+        let image = &self.imp().picture;
+        set_piece(image, picture.icon, picture.size);
         image.set_css_classes(picture.classes);
     }
 

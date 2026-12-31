@@ -64,8 +64,6 @@ pub(super) struct Picture {
     pub(super) size: i32,
     /// CSS classes that colour a glyph.
     pub(super) classes: &'static [&'static str],
-    /// A desktop icon-theme name shown instead of the bundled `icon`.
-    pub(super) theme_name: Option<&'static str>,
 }
 
 impl Picture {
@@ -77,22 +75,7 @@ impl Picture {
 
     /// `icon` at `size` pixels, a glyph coloured by the skin's `classes`.
     const fn coloured(icon: Icon, size: i32, classes: &'static [&'static str]) -> Self {
-        Self {
-            icon,
-            size,
-            classes,
-            theme_name: None,
-        }
-    }
-
-    /// A desktop icon-theme picture `name` at `size` pixels.
-    pub(super) const fn themed(name: &'static str, size: i32) -> Self {
-        Self {
-            icon: Icon::Cloud,
-            size,
-            classes: &[],
-            theme_name: Some(name),
-        }
+        Self { icon, size, classes }
     }
 }
 
@@ -168,18 +151,8 @@ const fn badge_size(size: i32) -> i32 {
     (size * 9 + 8) / 16
 }
 
-/// The pieces of `art` drawn `size` pixels high, from the desktop icon
-/// theme while system icons are on.
+/// The pieces of `art` drawn `size` pixels high.
 pub(super) fn compose(art: Art, size: i32) -> Composition {
-    if super::system_icons::enabled() {
-        return super::system_icons::compose(art, size);
-    }
-    compose_bundled(art, size)
-}
-
-/// The pieces of `art` drawn `size` pixels high from the app's own Fluent
-/// icons, even while system icons are on, for a sidebar keeping them.
-pub(super) fn compose_bundled(art: Art, size: i32) -> Composition {
     match art {
         Art::Glyph(icon) => plain(icon, size),
         Art::TintedGlyph(icon, tint) => Composition {

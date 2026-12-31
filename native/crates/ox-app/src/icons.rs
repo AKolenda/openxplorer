@@ -110,6 +110,17 @@ pub(crate) fn image(icon: Icon, size: i32) -> gtk::Image {
     image
 }
 
+const SIDEBAR_GLYPH: &str = "sidebar-glyph";
+
+/// Pins, expanders and eject buttons follow the same choice as sidebar rows.
+pub(crate) fn sidebar_image(icon: Icon, size: i32) -> gtk::Image {
+    let image = decorative_image();
+    image.add_css_class(GLYPH_CLASS);
+    image.add_css_class(SIDEBAR_GLYPH);
+    set_icon(&image, icon, size);
+    image
+}
+
 #[cfg(test)]
 /// A new image of the desktop icon-theme picture `name` at `size` logical
 /// pixels, centred in its allocation.
@@ -232,7 +243,8 @@ pub(crate) const EXPLORER_CLASS: &str = "explorer-icon";
 fn draw_icon(image: &gtk::Image, icon: Icon, size: i32, pixels: i32, spot: explorer_icons::Spot) {
     if system_icons::enabled() {
         image.remove_css_class(EXPLORER_CLASS);
-        let name = if gtk::IconTheme::for_display(&image.display()).has_icon(icon.system_name()) {
+        let keep = system_icons::sidebar_keeps_original() && image.has_css_class(SIDEBAR_GLYPH);
+        let name = if !keep && gtk::IconTheme::for_display(&image.display()).has_icon(icon.system_name()) {
             icon.system_name()
         } else {
             icon.name()
@@ -820,9 +832,6 @@ mod tests {
         drop(image);
     }
 
-    /// Changing "Use system icons" redraws every glyph and command image
-    /// already on screen as a desktop-theme name, and puts the bundled
-    /// Fluent names back when turned off.
     /// A desktop-theme picture keeps its logical size, while it is looked
     /// up at least [`THEMED_MIN_EDGE`] pixels so a theme with plain small
     /// folders still shows the folder's emblem.

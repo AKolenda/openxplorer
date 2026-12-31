@@ -18,7 +18,6 @@ use ox_core::places::KnownFolder;
 use ox_core::settings::Preferences;
 
 use super::art::{Art, Connection, Medium, NetworkArt, NetworkPlace};
-use super::composition::{Composition, Picture};
 use super::file_type::FileType;
 use super::tint::Tint;
 use super::Icon;
@@ -55,9 +54,9 @@ pub(crate) fn follow_preferences(preferences: &Preferences) {
     }
     if mode_changed {
         super::file_icons::count_new_generation();
-        super::redraw_scaled_images();
         super::show_accents();
     }
+    super::redraw_scaled_images();
     super::user_icons::redraw_art_images();
 }
 
@@ -158,22 +157,6 @@ pub(crate) const fn art_name(art: Art) -> &'static str {
         Art::ZipFolder | Art::ZipDocument => "application-x-zip",
         Art::File(file_type) => file_type_name(file_type),
         Art::Network(network) => network_name(network),
-    }
-}
-
-/// The pieces of `art` drawn from the desktop icon theme: one themed
-/// picture, with no Fluent badge or network bar.
-pub(super) const fn compose(art: Art, size: i32) -> Composition {
-    Composition {
-        picture: Picture {
-            classes: match art {
-                Art::TintedGlyph(_, tint @ Tint::Tag(_)) => tint.css_classes(),
-                _ => &[],
-            },
-            ..Picture::themed(art_name(art), size)
-        },
-        badge: None,
-        network_bar: None,
     }
 }
 
