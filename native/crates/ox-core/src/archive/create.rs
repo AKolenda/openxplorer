@@ -67,7 +67,6 @@ use super::worker::on_worker;
 use super::{ArchiveError, ArchivePassword};
 use crate::gio_node::GioNode;
 use crate::location::{is_smb_server, normalise_item, validate_name};
-use crate::permissions::process_umask;
 use crate::private_storage::KernelOpenFlags;
 use crate::random::{random_hex, NAME_BYTES};
 use crate::transfer::{
@@ -1039,19 +1038,42 @@ fn give_mode(archive: &dyn Node, created: Option<ItemIdentity>, withheld: u32) -
     Ok(())
 }
 
+/// The mode an ordinary new file gets.
+const ORDINARY_MODE: u32 = 0o666;
+
 /// The mode a new file in `folder` gets: asked of the system with a file
 /// that never has a name, as the folder may have rules of its own for new
-/// items (a default ACL); without such files, 0666 less the umask.
+/// items (a default ACL), which the umask says nothing of.
 fn new_file_mode(folder: &Path) -> u32 {
-    const ASKED: u32 = 0o666;
-    let probe = OpenOptions::new()
+    let unnamed = OpenOptions::new()
         .write(true)
-        .mode(ASKED)
+        .mode(ORDINARY_MODE)
         .kernel_flags(OFlags::TMPFILE)
-        .open(folder);
-    probe
-        .and_then(|file| file.metadata())
-        .map_or_else(|_| ASKED & !process_umask(), |metadata| metadata.mode() & 0o777)
+        .open(folder)
+        .and_then(|file| file.metadata());
+    unnamed.map_or_else(|_| named_file_mode(folder), |metadata| metadata.mode() & 0o777)
+}
+
+/// [`new_file_mode`] where there are no files without a name: asked with a
+/// hidden one that is removed at once. Where that fails too nobody can tell,
+/// and the archive stays the user's alone.
+fn named_file_mode(folder: &Path) -> u32 {
+    const PRIVATE_MODE: u32 = 0o600;
+    let Ok(name) = staging_name() else {
+        return PRIVATE_MODE;
+    };
+    let path = folder.join(name);
+    let made = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(ORDINARY_MODE)
+        .open(&path);
+    let Ok(file) = made else {
+        return PRIVATE_MODE;
+    };
+    let mode = file.metadata().map(|metadata| metadata.mode() & 0o777);
+    let _ = std::fs::remove_file(&path);
+    mode.unwrap_or(PRIVATE_MODE)
 }
 
 /// Gives the finished archive `file`, which only the user can access so
@@ -1121,6 +1143,43 @@ mod tests {
     use super::*;
     use crate::archive::{ArchiveBrowser, GioArchiveOpener};
     use crate::location::file_uri;
+    use crate::permissions::process_umask;
+
+    /// Where the system makes no files without a name, the archive still gets
+    /// the mode a new file has in its folder, also in one with rules of its
+    /// own, and where nothing can be made there nobody else is let in.
+    ///
+    /// parity: ARC-018
+    #[test]
+    fn a_folder_that_cannot_be_asked_quietly_is_asked_with_a_named_file() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let ordinary = |name: &str| {
+            std::fs::write(folder.path().join(name), b"").expect("a file");
+            let metadata = std::fs::metadata(folder.path().join(name)).expect("its mode");
+            metadata.mode() & 0o777
+        };
+        assert_eq!(named_file_mode(folder.path()), ordinary("plain"));
+
+        // The owner and the group may read and write, all others nothing.
+        let mut rules = 2_u32.to_le_bytes().to_vec();
+        for (whom, rights) in [(0x01_u16, 6_u16), (0x04, 6), (0x20, 0)] {
+            rules.extend(whom.to_le_bytes());
+            rules.extend(rights.to_le_bytes());
+            rules.extend(u32::MAX.to_le_bytes());
+        }
+        if xattr::set(folder.path(), "system.posix_acl_default", &rules).is_ok() {
+            assert_eq!(ordinary("ruled"), 0o660, "the test itself");
+            assert_eq!(named_file_mode(folder.path()), 0o660);
+            assert_eq!(new_file_mode(folder.path()), 0o660);
+        }
+        let left = std::fs::read_dir(folder.path()).expect("lists");
+        let hidden = left
+            .map(|item| item.expect("an item").file_name())
+            .filter(|name| name.to_string_lossy().starts_with('.'));
+        assert_eq!(hidden.count(), 0, "nothing is left");
+
+        assert_eq!(new_file_mode(&folder.path().join("missing")), 0o600);
+    }
 
     /// A folder `Photos` with two files and a dangling link, and a file
     /// beside it.
