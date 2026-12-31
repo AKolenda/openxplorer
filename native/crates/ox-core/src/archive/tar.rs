@@ -13,6 +13,7 @@
 //! plain TAR's data is passed over by seeking.
 
 mod header;
+mod xz;
 mod zstd;
 
 use std::cell::RefCell;
@@ -91,6 +92,12 @@ impl Read for SharedStream {
         // Not `Interrupted`, after which a reader tries again.
         self.1.check().map_err(io::Error::other)?;
         self.0.borrow_mut().read(buffer)
+    }
+}
+
+impl Seek for SharedStream {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.0.borrow_mut().seek(to)
     }
 }
 
@@ -327,7 +334,7 @@ impl TarArchive {
         let source = SharedStream(Rc::new(RefCell::new(source)), cancel.clone());
         let checks_end = limit.is_some() && matches!(compression, TarCompression::Gzip | TarCompression::Xz);
         let limit = limit.unwrap_or(0);
-        let mut reader = decoder(&source, compression);
+        let mut reader = decoder(&source, compression)?;
         // A plain TAR is read again from its file.
         let keeps = limit > 0 && compression != TarCompression::None;
         let kept = Rc::new(RefCell::new(keeps.then(Vec::new)));
@@ -439,7 +446,7 @@ impl TarArchive {
             return Ok(());
         }
         self.source.0.borrow_mut().seek(SeekFrom::Start(0))?;
-        self.reader = decoder(&self.source, self.compression);
+        self.reader = decoder(&self.source, self.compression)?;
         self.position = 0;
         Ok(())
     }
@@ -681,19 +688,26 @@ impl TarMemberReader<'_> {
 }
 
 /// A decoder over the archive from its current position.
-fn decoder(source: &SharedStream, compression: TarCompression) -> Box<dyn Read> {
+fn decoder(source: &SharedStream, compression: TarCompression) -> io::Result<Box<dyn Read>> {
     let source = source.clone();
-    match compression {
+    Ok(match compression {
         TarCompression::None => Box::new(source),
         TarCompression::Gzip => Box::new(GzipMembers::new(source)),
         TarCompression::Bzip2 => Box::new(bzip2::read::MultiBzDecoder::new(source)),
-        TarCompression::Xz => Box::new(lzma_rust2::XzReader::new_mem_limit(
-            source,
-            true,
-            super::MAX_DECODER_MEMORY_KIB,
-        )),
+        TarCompression::Xz => {
+            if let Some(blocks) = xz::XzBlocks::open(source.clone()) {
+                return Ok(Box::new(blocks));
+            }
+            // Its end was looked at.
+            source.0.borrow_mut().seek(SeekFrom::Start(0))?;
+            Box::new(lzma_rust2::XzReader::new_mem_limit(
+                source,
+                true,
+                super::MAX_DECODER_MEMORY_KIB,
+            ))
+        }
         TarCompression::Zstd => Box::new(ZstdFrames { source, frame: None }),
-    }
+    })
 }
 
 /// The member record of a TAR entry, or `None` for the archive's root
