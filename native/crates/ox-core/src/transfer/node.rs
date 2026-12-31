@@ -293,6 +293,13 @@ pub trait Node: Send + Sync {
         Ok(reader)
     }
 
+    /// True when this file is known to have parts that were never written
+    /// and take no room (holes), which its copy then keeps. The default
+    /// knows of none.
+    fn has_holes(&self) -> bool {
+        false
+    }
+
     /// True when a partial copy the engine wrote here can be continued in
     /// place ([`Node::append_stream`]): local files. Elsewhere an
     /// interrupted file is copied again whole.

@@ -118,6 +118,10 @@ impl WriteStream for Counting {
     fn finish(self: Box<Self>) -> Result<(), TransferError> {
         self.inner.finish()
     }
+
+    fn leave_hole(&mut self, length: u64) -> io::Result<bool> {
+        self.inner.leave_hole(length)
+    }
 }
 
 impl Node for Probe {
@@ -182,6 +186,9 @@ impl Node for Probe {
     }
     fn create_stream(&self, cancel: &Cancellation) -> Result<Box<dyn WriteStream>, TransferError> {
         self.inner.create_stream(cancel)
+    }
+    fn has_holes(&self) -> bool {
+        self.inner.has_holes()
     }
     fn resumes_partial_files(&self) -> bool {
         self.inner.resumes_partial_files()
@@ -625,4 +632,51 @@ fn discard_staging_keeps_a_folder_that_replaced_the_staging() {
     );
 
     assert!(owned.join("kept.txt").is_file(), "nothing of it is removed");
+}
+
+/// The copy of a disk image with holes, stopped part way, is continued from
+/// its checkpoint, inside a hole or after it, and keeps the holes still to
+/// come.
+///
+/// parity: OPS-021
+#[test]
+fn a_resumed_copy_of_a_file_with_holes_keeps_them() {
+    for stop_at in [20 * MIB, 60 * MIB] {
+        let scene = Scene::new();
+        let image = scene.fixture.source_folder.join("disk.img");
+        let has_holes = super::holes::make_image(&image, 120 * MIB, &[0, 30, 58, 90]);
+        if !has_holes || super::holes::clones(&scene.fixture.source_folder) {
+            return;
+        }
+        let destination = scene.destination_uri();
+        let sources = uris(&[&image]);
+        let crashed = catch_unwind(AssertUnwindSafe(|| {
+            let run = scene
+                .journals
+                .start(TransferMode::Copy, &destination, &sources)
+                .expect("a journal");
+            let mut engine = gio_engine()
+                .with_journal(Some(run.journal()))
+                .with_progress(move |progress| {
+                    let written = progress.bytes.map_or(0, |bytes| bytes.file_written);
+                    assert!(written < stop_at, "simulated crash");
+                });
+            let operation = Operation::Copy {
+                destination_folder: &destination,
+                policy: ConflictPolicy::Skip,
+            };
+            let _ = engine.run(operation, &sources, &scene.fixture.cancel);
+        }));
+        assert!(crashed.is_err(), "the copy crashed");
+        let transfer = scene.journals.collect().remove(0);
+        let (result, _) = scene.resume(transfer);
+
+        assert!(result.errors.is_empty(), "{result:?}");
+        let copy = scene.fixture.destination_folder.join("disk.img");
+        super::holes::assert_same_with_holes(&image, &copy);
+        let (offsets, _) = scene.appended();
+        assert_eq!(offsets.len(), 1, "continued, not copied again: {offsets:?}");
+        assert!(offsets[0] >= TAIL_BLOCK && offsets[0] <= stop_at, "{offsets:?}");
+        scene.fixture.assert_no_staging();
+    }
 }

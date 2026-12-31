@@ -15,6 +15,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
+use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -26,6 +27,7 @@ use rustix::io::Errno;
 use xattr::FileExt as _;
 
 use super::desktop_metadata;
+use super::holes::HoleCopy;
 use crate::transfer::{
     check_cancelled, Cancellation, ItemIdentity, NodeInfo, NodeKind, TransferError, MAX_DEPTH,
 };
@@ -200,6 +202,8 @@ pub(super) fn copy_small(
     // copy tries first.
     if info.size > 0 && rustix::fs::ioctl_ficlone(&output, &input).is_ok() {
         progress(info.size, info.size);
+    } else if let Some(copy) = HoleCopy::of(input.as_fd(), output.as_fd(), &stat)? {
+        copy.run(cancel, progress)?;
     } else if !copy_bytes(&input, &output, (info.size, limit), cancel, progress)? {
         // It grew past the limit: copied as the larger file it is now.
         drop(output);

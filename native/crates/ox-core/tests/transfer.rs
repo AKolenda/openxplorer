@@ -23,6 +23,7 @@
 //! | `gio_integration` | The engine over the production GIO adapter |
 //! | `gio_engine` | File names that are not valid UTF-8 through GIO |
 //! | `staging_cleanup` | Local staging cleanup through GIO |
+//! | `holes` | Files with holes, whose copies keep them |
 //! | `limits` | Free space, file size, names and links the destination cannot hold |
 //! | `copy_resume` | Resuming a copy the app never finished from its transfer journal |
 //! | `copy_verify` | Verified and speed-limited copies, with faults injected into what they write |
@@ -56,6 +57,8 @@ mod failures;
 mod gio_engine;
 #[path = "transfer_cases/gio_integration.rs"]
 mod gio_integration;
+#[path = "transfer_cases/holes.rs"]
+mod holes;
 #[path = "transfer_cases/limits.rs"]
 mod limits;
 #[path = "transfer_cases/modes.rs"]
