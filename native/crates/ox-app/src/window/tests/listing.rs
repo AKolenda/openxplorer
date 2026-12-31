@@ -11,7 +11,9 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::panes_layout::save_expandable_folders;
+use crate::folder_view::item::FileItem;
 use crate::locations::Page;
+use crate::test_support::file_entry;
 use crate::test_support::harness::{
     descendants, settle, wait_for, wait_for_frames, wait_until, Fixture, TestWindow, STANDARD_NAMES,
     WAIT_LIMIT,
@@ -822,4 +824,153 @@ fn a_folder_without_hidden_items_is_shown_unfiltered() {
     test.activate("back", None);
     test.wait_for_listing("the folder with a hidden file");
     assert_eq!(test.names(), STANDARD_NAMES);
+}
+
+/// Dragging the scroll bar far down draws the files there, in every view
+/// and also right after the view was shown first, when its first file took
+/// the keyboard before GTK had laid the view out.
+///
+/// parity: VIEW-001
+#[gtk::test]
+fn a_jump_down_a_long_list_draws_the_files_there() {
+    use crate::folder_view::grid::IconSize;
+
+    let fixture = Fixture::with_files(501);
+    for view in [
+        FolderView::Details,
+        FolderView::Icons(IconSize::EXTRA_LARGE),
+        FolderView::Icons(IconSize::LARGE),
+        FolderView::Icons(IconSize::SMALL),
+        FolderView::Tiles,
+        FolderView::Content,
+        FolderView::Compact,
+    ] {
+        // A new window: only a view's first layout went wrong.
+        let test = TestWindow::open(&fixture.uri());
+        test.window.show_view(view);
+        wait_for(Duration::from_millis(400));
+        let pane = test.window.folder_pane();
+        let (rows, adjustment) = if view == FolderView::Details {
+            let list = descendants::<gtk::ListView>(pane.details().column_view()).remove(0);
+            (list.upcast::<gtk::Widget>(), pane.details().vadjustment())
+        } else {
+            let icons = pane.icon_view();
+            (icons.grid().clone().upcast(), icons.scroll_adjustment())
+        };
+        adjustment.set_value(adjustment.upper() / 2.0);
+        wait_for_frames(&test.window, 6);
+        let first_drawn = std::iter::successors(rows.first_child(), WidgetExt::next_sibling)
+            .filter(|row| row.is_child_visible() && row.height() > 0)
+            .find_map(|row| pane.owners().position_holding(&pane.view_widget(), row));
+        assert!(
+            first_drawn.is_some_and(|position| position > 100),
+            "{view:?} draws the files in the middle: {first_drawn:?}"
+        );
+    }
+}
+
+/// Back to a folder left scrolled down with nothing selected gives its
+/// first file the keyboard, which GTK follows to the top, and puts the
+/// list back where it was: the files there are drawn, not a blank list.
+///
+/// parity: NAV-008
+#[gtk::test]
+fn back_draws_the_files_where_the_list_was_left() {
+    let fixture = Fixture::with_files(501);
+    let other = Fixture::with_files(LONG_FOLDER);
+    for view in ["details", "large"] {
+        let test = TestWindow::open(&fixture.uri());
+        test.activate("view", Some(view));
+        wait_for(Duration::from_millis(300));
+        let pane = test.window.folder_pane();
+        let adjustment = match pane.view() {
+            FolderView::Details => pane.details().vadjustment(),
+            _ => pane.icon_view().scroll_adjustment(),
+        };
+        adjustment.set_value(adjustment.upper() / 2.0);
+        wait_for_frames(&test.window, 4);
+        let left = pane.positions_shown();
+        assert!(left.iter().all(|position| *position > 50), "{view}: {left:?}");
+
+        // Whether the keyboard or the position came first varied.
+        for time in 1..=4 {
+            test.window.navigate(&other.uri()).expect("valid folder");
+            test.wait_for_listing("the other folder");
+            test.window.go_history(Direction::Backward);
+            test.wait_for_listing("the first folder again");
+            wait_for(Duration::from_millis(400));
+            let shown = pane.positions_shown();
+            assert!(
+                shown.iter().any(|position| left.contains(position)),
+                "{view}, time {time}: left at {left:?}, drawn {shown:?}"
+            );
+        }
+    }
+}
+
+/// A folder gone back to is put where it was left while its files still
+/// come in: the rest of them, told while the list is at its top, has the
+/// top kept too, and the two never undo each other's position without end,
+/// which froze the app.
+///
+/// parity: NAV-008, VIEW-001
+#[gtk::test]
+fn files_that_come_in_while_a_position_is_put_back_do_not_freeze_the_list() {
+    let test = TestWindow::open(&Fixture::standard().uri());
+    let pane = test.window.folder_pane();
+    for view in ["details", "large"] {
+        test.activate("view", Some(view));
+        wait_for(Duration::from_millis(200));
+        let items: Vec<FileItem> = (0..500)
+            .map(|number| FileItem::new(file_entry(&format!("file {number:04}.txt"))))
+            .collect();
+        let store = gtk::gio::ListStore::new::<FileItem>();
+        store.append(&items[0]);
+        pane.model().set_store(Some(&store));
+        wait_for_frames(&test.window, 4);
+
+        pane.restore_scroll_position(3000.0);
+        store.splice(1, 0, &items[1..]);
+
+        wait_until("the list to be where it was left", || {
+            (pane.scroll_position() - 3000.0).abs() < 1.0
+        });
+        wait_for_frames(&test.window, 6);
+        assert!(
+            !pane.positions_shown().is_empty(),
+            "{view}: the files there are drawn"
+        );
+    }
+}
+
+/// Two positions put back in quick succession, as when Back is pressed twice:
+/// the list ends at the second one, however its files come in, although the
+/// first still watches the layouts.
+///
+/// parity: NAV-008, VIEW-001
+#[gtk::test]
+fn a_position_put_back_right_after_another_is_kept_while_the_files_come_in() {
+    let test = TestWindow::open(&Fixture::standard().uri());
+    let pane = test.window.folder_pane();
+    test.activate("view", Some("details"));
+    wait_for(Duration::from_millis(200));
+    let items: Vec<FileItem> = (0..700)
+        .map(|number| FileItem::new(file_entry(&format!("file {number:04}.txt"))))
+        .collect();
+    let store = gtk::gio::ListStore::new::<FileItem>();
+    store.extend_from_slice(&items[..60]);
+    pane.model().set_store(Some(&store));
+    wait_for_frames(&test.window, 4);
+
+    pane.restore_scroll_position(500.0);
+    wait_for_frames(&test.window, 1);
+    pane.restore_scroll_position(12_000.0);
+    for end in [200, 350, 700] {
+        wait_for_frames(&test.window, 2);
+        store.extend_from_slice(&items[store.n_items() as usize..end]);
+    }
+
+    wait_until("the list to be where the second one says", || {
+        (pane.scroll_position() - 12_000.0).abs() < 1.0
+    });
 }

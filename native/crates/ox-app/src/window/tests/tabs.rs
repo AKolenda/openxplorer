@@ -13,6 +13,7 @@ use crate::test_support::harness::{
     STANDARD_NAMES,
 };
 use crate::window::address_bar::AddressMode;
+use crate::window::folder_pane::FolderView;
 use crate::window::session::{PaneSide, TabId, TabPlacement};
 use ox_core::network::NetworkError;
 
@@ -153,6 +154,56 @@ fn switching_back_to_a_tab_restores_its_scroll_position() {
     wait_until("the second tab's focused item again", || {
         pane().focused_position() == Some(1)
     });
+}
+
+/// A tab left scrolled far down, with nothing selected and the keyboard on
+/// its first file, draws the files it was left at when it is gone back to,
+/// not a blank list, in every view.
+///
+/// parity: TAB-008
+#[gtk::test]
+fn a_tab_gone_back_to_draws_the_files_where_it_was_left() {
+    let fixture = Fixture::with_files(501);
+    let other = Fixture::standard();
+    for view in [
+        "details",
+        "extra-large",
+        "large",
+        "medium",
+        "small",
+        "tiles",
+        "content",
+    ] {
+        let test = TestWindow::open(&fixture.uri());
+        test.activate("view", Some(view));
+        wait_for(std::time::Duration::from_millis(300));
+        let first = tab_ids(&test)[0];
+        let pane = test.window.folder_pane();
+        pane.focus_view();
+        let adjustment = match pane.view() {
+            FolderView::Details => pane.details().vadjustment(),
+            _ => pane.icon_view().scroll_adjustment(),
+        };
+        for step in 1..=10 {
+            adjustment.set_value(adjustment.upper() * f64::from(step) / 15.0);
+            wait_for_frames(&test.window, 1);
+        }
+        wait_for_frames(&test.window, 4);
+        let left = pane.positions_shown();
+        assert!(left.iter().all(|position| *position > 100), "{view}: {left:?}");
+
+        for time in 1..=3 {
+            test.window.add_tab(&other.uri()).expect("valid folder");
+            test.wait_for_listing("the other tab");
+            test.activate_tab(first);
+            wait_for(std::time::Duration::from_millis(400));
+            let shown = test.window.folder_pane().positions_shown();
+            assert!(
+                left.iter().all(|position| shown.contains(position)),
+                "{view}, time {time}: left at {left:?}, drawn {shown:?}"
+            );
+        }
+    }
 }
 
 /// The rows of the pane on screen that show an item, top to bottom.
