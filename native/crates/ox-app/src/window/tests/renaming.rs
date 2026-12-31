@@ -490,7 +490,9 @@ fn a_right_to_left_message_box_keeps_its_words_clear_of_the_icon() {
             gtk::Widget::set_default_direction(gtk::TextDirection::Ltr);
         }
     }
-    let test = TestWindow::open(&Fixture::standard().uri());
+    // Kept to the end: the window leaves a folder that is deleted.
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
     let _left_to_right = LeftToRight;
     // Each edge's distance from the icon and the words, start edge first:
     // left to right the left, right to left the right.

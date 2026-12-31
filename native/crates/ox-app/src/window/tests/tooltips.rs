@@ -71,7 +71,9 @@ fn navigation_pane_rows_show_a_tooltip_only_when_their_name_is_cut_short() {
 /// parity: PROP-001, ACC-001
 #[gtk::test]
 fn the_details_button_says_it_shows_or_hides_the_details_pane() {
-    let test = TestWindow::open(&Fixture::standard().uri());
+    // Kept to the end: the window leaves a folder that is deleted.
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
     let button = descendants::<gtk::ToggleButton>(test.window.command_bar())
         .into_iter()
         .find(|button| button.has_css_class("details-toggle"))
