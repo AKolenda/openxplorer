@@ -296,6 +296,10 @@ impl Node for LocalNode {
         self.provider.replace_native(self, target, cancel)
     }
 
+    fn replaces_by_deleting(&self) -> bool {
+        self.provider.replaces_by_deleting(self)
+    }
+
     fn delete(&self) -> Result<(), TransferError> {
         self.provider.delete(self)
     }

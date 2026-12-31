@@ -119,6 +119,11 @@ pub trait Provider: Send + Sync + 'static {
         }
     }
 
+    /// [`Node::replaces_by_deleting`]: false by default.
+    fn replaces_by_deleting(&self, node: &LocalNode) -> bool {
+        self.base().is_some_and(|base| base.replaces_by_deleting(node))
+    }
+
     /// [`Node::delete`]: [`LocalNode::local_delete`] by default.
     fn delete(&self, node: &LocalNode) -> Result<(), TransferError> {
         match self.base() {

@@ -23,6 +23,8 @@
 //!   waiting, and stopping midway would leave the public name empty.
 
 use std::fs::File;
+use std::thread;
+use std::time::Duration;
 
 use super::cancellation::Cancellation;
 use super::error::TransferError;
@@ -36,6 +38,15 @@ use super::node::{Node, NodeKind, WriteGuard};
 
 /// Attempts to find a free backup name before giving up.
 const BACKUP_NAME_ATTEMPTS: usize = 100;
+
+/// How long to wait before each further question to a server, or try to give
+/// a replaced file its name back there: the connection that broke is often
+/// back at once.
+const RESTORE_DELAYS: [Duration; 3] = [
+    Duration::from_millis(300),
+    Duration::from_secs(1),
+    Duration::from_secs(3),
+];
 
 /// A staged local folder, opened before publishing, and its final mode.
 struct StagedFolder {
@@ -266,8 +277,13 @@ impl Replacement<'_> {
     /// move, or reversibly (XFER-010) where the backend cannot do it in one
     /// step.
     fn overwrite(&self, source: &dyn Node, destination: &dyn Node) -> Result<(), TransferError> {
+        if destination.replaces_by_deleting() {
+            return replace_via_backup(source, destination, self.cancel, Reports::Trusted);
+        }
         match source.replace_native(destination, Some(self.cancel)) {
-            Err(TransferError::ReplaceUnsupported(_)) => replace_via_backup(source, destination, self.cancel),
+            Err(TransferError::ReplaceUnsupported(_)) => {
+                replace_via_backup(source, destination, self.cancel, Reports::Checked)
+            }
             other => other,
         }
     }
@@ -291,8 +307,26 @@ pub(crate) fn is_same_file(
     Ok(destination.info(Some(cancel))?.identity == Some(source_identity))
 }
 
-/// XFER-010: replaces a file on backends such as MTP using reversible
-/// renames.
+/// Whether a success the backend reports for a rename is proof of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reports {
+    /// A server's answer is.
+    Trusted,
+    /// A device's is not: both names are looked up after relisting.
+    Checked,
+}
+
+impl Reports {
+    fn verify(self, source: &dyn Node, destination: &dyn Node) -> Result<(), TransferError> {
+        match self {
+            Reports::Trusted => Ok(()),
+            Reports::Checked => verify_installation(source, destination),
+        }
+    }
+}
+
+/// XFER-010: replaces a file on backends such as MTP, and on servers whose
+/// own replace deletes the old file first, using reversible renames.
 ///
 /// The old destination is kept under an unguessable sibling name until the
 /// completed incoming file is installed. If installing fails, the old name
@@ -301,6 +335,7 @@ fn replace_via_backup(
     source: &dyn Node,
     destination: &dyn Node,
     cancel: &Cancellation,
+    reports: Reports,
 ) -> Result<(), TransferError> {
     let parent = destination
         .parent()
@@ -309,15 +344,20 @@ fn replace_via_backup(
     let backup = backup.as_ref();
     // Last chance to stop: from here on, the renames run to completion.
     cancel.check()?;
-    move_aside(destination, backup)?;
+    move_aside(destination, backup, reports)?;
     // Once the old file is aside, finish the tiny install step even if the
     // user cancels meanwhile: stopping here would leave the public name empty.
     let installed = source
         .move_native(destination, None)
-        .and_then(|()| verify_installation(source, destination));
+        .and_then(|()| reports.verify(source, destination));
     if let Err(install_error) = installed {
-        restore_backup(backup, destination)?;
-        return Err(install_error);
+        // A server can finish a rename whose answer was lost.
+        let is_installed = reports == Reports::Trusted
+            && AsideOutcome::once_told(source, destination, reports) == AsideOutcome::Finished;
+        if !is_installed {
+            restore_backup(backup, destination, reports)?;
+            return Err(install_error);
+        }
     }
     // Only now, with the new file installed, is the old one discarded, as the
     // user's Replace asked. A failure leaves it, and the message says where.
@@ -330,16 +370,16 @@ fn replace_via_backup(
 /// cancellation because a device can finish a rename after the client
 /// stopped waiting for it; a failure is checked against what actually
 /// happened, so the original never stays under the hidden backup name.
-fn move_aside(destination: &dyn Node, backup: &dyn Node) -> Result<(), TransferError> {
+fn move_aside(destination: &dyn Node, backup: &dyn Node, reports: Reports) -> Result<(), TransferError> {
     let moved = destination
         .move_native(backup, None)
-        .and_then(|()| verify_installation(destination, backup));
+        .and_then(|()| reports.verify(destination, backup));
     let Err(aside_error) = moved else {
         return Ok(());
     };
-    match AsideOutcome::of(destination, backup) {
+    match AsideOutcome::once_told(destination, backup, reports) {
         // The device finished the rename after all: put the original back.
-        AsideOutcome::Finished => restore_backup(backup, destination)?,
+        AsideOutcome::Finished => restore_backup(backup, destination, reports)?,
         AsideOutcome::NotMoved => {}
         // The backup name was taken meanwhile; the original was not moved.
         AsideOutcome::Unknown if matches!(aside_error, TransferError::Exists(_)) => {}
@@ -371,14 +411,49 @@ impl AsideOutcome {
             _ => AsideOutcome::Unknown,
         }
     }
+
+    /// [`Self::of`], asked again for a moment while a server that lost the
+    /// connection cannot tell.
+    fn once_told(destination: &dyn Node, backup: &dyn Node, reports: Reports) -> Self {
+        let mut outcome = Self::of(destination, backup);
+        if reports == Reports::Trusted {
+            for delay in RESTORE_DELAYS {
+                if outcome != AsideOutcome::Unknown {
+                    break;
+                }
+                thread::sleep(delay);
+                outcome = Self::of(destination, backup);
+            }
+        }
+        outcome
+    }
 }
 
 /// Rollback uses the same non-overwriting move and explicit verification as
 /// installation. Never claim restoration solely from a backend success code.
-fn restore_backup(backup: &dyn Node, destination: &dyn Node) -> Result<(), TransferError> {
-    backup
-        .move_native(destination, None)
-        .and_then(|()| verify_installation(backup, destination))
+fn restore_backup(backup: &dyn Node, destination: &dyn Node, reports: Reports) -> Result<(), TransferError> {
+    let restore = || {
+        backup
+            .move_native(destination, None)
+            .and_then(|()| reports.verify(backup, destination))
+    };
+    let mut restored = restore();
+    if reports == Reports::Trusted {
+        for delay in RESTORE_DELAYS {
+            // Another program's file under the name stays.
+            let is_settled = matches!(restored, Ok(()) | Err(TransferError::Exists(_)))
+                || AsideOutcome::of(backup, destination) == AsideOutcome::Finished;
+            if is_settled {
+                break;
+            }
+            thread::sleep(delay);
+            restored = restore();
+        }
+        if restored.is_err() && AsideOutcome::of(backup, destination) == AsideOutcome::Finished {
+            return Ok(());
+        }
+    }
+    restored
         .map_err(|error| {
             TransferError::RecoveryRequired(crate::i18n::format_message("Replacement failed and restoration could not be verified. Check the original at {uri} and restore it manually before retrying. {error}", &[("uri", &backup.uri()), ("error", &(error).to_string())]))
         })

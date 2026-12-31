@@ -68,6 +68,8 @@ mod operations;
 mod parallel;
 #[path = "transfer_cases/replace.rs"]
 mod replace;
+#[path = "transfer_cases/replace_on_server.rs"]
+mod replace_on_server;
 #[path = "transfer_cases/same_device.rs"]
 mod same_device;
 #[path = "transfer_cases/skipped_moves.rs"]
