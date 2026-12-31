@@ -8,6 +8,7 @@
 
 use super::cancellation::Cancellation;
 use super::error::TransferError;
+use super::folders_above::{FolderMark, FoldersAbove};
 use super::names::child_node;
 use super::node::{Node, NodeKind, WriteGuard};
 
@@ -102,7 +103,13 @@ pub(crate) fn check_write_tree_reading(
         let destination = destination.map(Node::uri);
         return crate::gio_node::check_tree(&preflight, path, source_kind, destination);
     }
-    preflight.check_tree(source, source_kind, destination, 0)
+    preflight.check_tree(
+        source,
+        (source_kind, None),
+        destination,
+        0,
+        &mut FoldersAbove::default(),
+    )
 }
 
 /// What a walk does with a part of the source it cannot inspect or list.
@@ -130,15 +137,18 @@ pub(crate) struct WritePreflight<'a> {
 }
 
 impl WritePreflight<'_> {
-    /// Checks `source` (at nesting `depth`, of `source_kind` when already
-    /// known), its counterpart in the destination, and everything below
-    /// them.
+    /// Checks `source` (at nesting `depth`, of the kind and mark in `known`
+    /// when already known), its counterpart in the destination, and
+    /// everything below them. A link that leads back to a folder in `above`
+    /// is checked as itself: what it shows is not below `source`, and
+    /// walking it would never end.
     fn check_tree(
         &self,
         source: &dyn Node,
-        source_kind: Option<NodeKind>,
+        known: (Option<NodeKind>, Option<FolderMark>),
         destination: Option<&dyn Node>,
         depth: usize,
+        above: &mut FoldersAbove,
     ) -> Result<(), TransferError> {
         self.cancel.check()?;
         if depth > MAX_DEPTH {
@@ -152,17 +162,23 @@ impl WritePreflight<'_> {
         }
         // Inspected without following links: a link to a protected folder is
         // checked as the link itself, and its target is never walked.
-        let kind = match source_kind {
-            Some(kind) => kind,
-            None => match self.readable(source.info(Some(self.cancel)))? {
-                Some(info) => info.kind,
+        let (kind, mark) = match known {
+            (Some(kind), mark) => (kind, mark),
+            (None, _) => match self.readable(source.info(Some(self.cancel)))? {
+                Some(info) => (info.kind, info.folder_mark()),
                 None => return Ok(()),
             },
         };
-        if kind != NodeKind::Directory {
+        if kind != NodeKind::Directory || (depth > 0 && above.has(source, mark, self.cancel)) {
             return Ok(());
         }
+        if depth == 0 {
+            *above = FoldersAbove::of(source);
+        } else {
+            above.enter(source, mark);
+        }
         let Some(children) = self.readable(source.planning_children(self.cancel))? else {
+            above.leave();
             return Ok(());
         };
         for child in children {
@@ -174,15 +190,17 @@ impl WritePreflight<'_> {
             // Before a move or deletion everything but a listed file, which
             // has nothing below it to check, is inspected afresh.
             let kind = child.facts.map(|(kind, _)| kind);
-            let known =
+            let known_kind =
                 kind.filter(|kind| self.source_change == SourceChange::Kept || *kind == NodeKind::File);
             self.check_tree(
                 child.node.as_ref(),
-                known,
+                (known_kind, child.mark),
                 child_destination.as_deref(),
                 depth + 1,
+                above,
             )?;
         }
+        above.leave();
         Ok(())
     }
 

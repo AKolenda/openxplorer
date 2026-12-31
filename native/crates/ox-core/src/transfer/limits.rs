@@ -15,6 +15,7 @@ use std::path::Path;
 
 use super::cancellation::Cancellation;
 use super::error::TransferError;
+use super::folders_above::{FolderMark, FoldersAbove};
 use super::guard::MAX_DEPTH;
 use super::names::child_node;
 use super::node::{Node, NodeFactory, NodeKind};
@@ -434,23 +435,27 @@ fn measure(
 ) -> Result<TreeTotals, TransferError> {
     match node.walks_by_path() {
         Some(path) => crate::gio_node::measure_tree(&path, cancel, on_folder),
-        None => tree_size(node, None, cancel, 0, on_folder),
+        None => tree_size(node, None, cancel, 0, on_folder, &mut FoldersAbove::default()),
     }
 }
 
 /// The bytes and the number of the files in `node`'s tree, links not
-/// followed. `on_folder` is called before each folder is listed.
+/// followed. `on_folder` is called before each folder is listed. A link
+/// that leads back to a folder in `above` is not copied and counts nothing.
 fn tree_size(
     node: &dyn Node,
-    listed: Option<(NodeKind, u64)>,
+    listed: Option<ListedFacts>,
     cancel: &Cancellation,
     depth: usize,
     on_folder: &mut dyn FnMut(),
+    above: &mut FoldersAbove,
 ) -> Result<TreeTotals, TransferError> {
     cancel.check()?;
-    let Some((kind, size)) =
-        listed.or_else(|| node.info(Some(cancel)).ok().map(|info| (info.kind, info.size)))
-    else {
+    let asked = || {
+        let info = node.info(Some(cancel)).ok()?;
+        Some((info.kind, info.size, info.folder_mark()))
+    };
+    let Some((kind, size, mark)) = listed.or_else(asked) else {
         cancel.check()?;
         return Ok(TreeTotals::default());
     };
@@ -459,27 +464,32 @@ fn tree_size(
             bytes: size,
             files: 1,
         }),
-        NodeKind::Directory if depth < MAX_DEPTH => {
+        NodeKind::Directory if depth < MAX_DEPTH && (depth == 0 || !above.has(node, mark, cancel)) => {
             on_folder();
             let Ok(children) = node.planning_children(cancel) else {
                 cancel.check()?;
                 return Ok(TreeTotals::default());
             };
+            if depth == 0 {
+                *above = FoldersAbove::of(node);
+            } else {
+                above.enter(node, mark);
+            }
             let mut total = TreeTotals::default();
             for child in children {
-                total = total.plus(tree_size(
-                    child.node.as_ref(),
-                    child.facts,
-                    cancel,
-                    depth + 1,
-                    on_folder,
-                )?);
+                let listed = child.facts.map(|(kind, size)| (kind, size, child.mark));
+                let tree = tree_size(child.node.as_ref(), listed, cancel, depth + 1, on_folder, above)?;
+                total = total.plus(tree);
             }
+            above.leave();
             Ok(total)
         }
         _ => Ok(TreeTotals::default()),
     }
 }
+
+/// What a listing said of an item: its kind, size and mark.
+type ListedFacts = (NodeKind, u64, Option<FolderMark>);
 
 #[cfg(test)]
 mod tests {

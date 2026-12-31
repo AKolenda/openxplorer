@@ -3,12 +3,12 @@
 //! server shows them as folders, so nothing may be emptied through one.
 
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{symlink, MetadataExt};
 use std::sync::{Arc, Mutex};
 
 use ox_core::transfer::{
-    Cancellation, ConflictPolicy, FailureAnswer, FolderLinks, Node, NodeInfo, NodeKind, TransferEngine,
-    TransferError, UncertainLinks,
+    Cancellation, ConflictPolicy, FailureAnswer, FolderLinks, ItemIdentity, Node, NodeInfo, NodeKind,
+    TransferEngine, TransferError, UncertainLinks,
 };
 
 use crate::transfer_support::{
@@ -27,7 +27,14 @@ impl Provider for Share {
     fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
         let mut info = node.local_info(cancel)?;
         if node.local_path().is_dir() {
+            // The server numbers what the link leads to, not the link.
+            let folder = fs::metadata(node.local_path())?;
             info.kind = NodeKind::Directory;
+            info.modified = folder.modified().ok();
+            info.identity = Some(ItemIdentity {
+                device: folder.dev(),
+                inode: folder.ino(),
+            });
         }
         Ok(info)
     }
@@ -199,7 +206,66 @@ fn real_folders_are_deleted_as_before() {
     }
 }
 
-/// Without a password or a guest's way in, nobody can tell: the user is
+/// `home/ana` with a file and two links back up: to itself and to the drive.
+fn home_with_links_back_up(fixture: &Fixture) -> std::path::PathBuf {
+    let home = fixture.source_folder.join("home/ana");
+    fs::create_dir_all(home.join("Documents")).unwrap();
+    write(&home.join("Documents/notes.txt"), "notes");
+    write(&fixture.source_folder.join("other.txt"), "precious");
+    symlink(".", home.join("self")).unwrap();
+    symlink("../../..", home.join("Documents/drive")).unwrap();
+    home
+}
+
+/// The server shows `self/self/self/…` without end. The copy asks about each
+/// such link by itself, copies the rest and never leaves the item.
+///
+/// parity: XFER-017, OPS-047
+#[test]
+fn a_copy_does_not_go_round_in_circles_through_links_back_up() {
+    let fixture = Fixture::new();
+    let home = home_with_links_back_up(&fixture);
+    let (engine, questions) = engine(&fixture, Arc::default());
+    let checked = Arc::new(Mutex::new(0));
+    let seen = Arc::clone(&checked);
+    let mut engine = engine.with_write_guard(move |_| {
+        let mut seen = seen.lock().unwrap();
+        *seen += 1;
+        assert!(*seen < 100, "the check goes round in circles");
+        Ok(())
+    });
+
+    let result = fixture.run(&mut engine, &[&home], Request::Copy(ConflictPolicy::Skip));
+
+    let mut questions = questions.lock().unwrap().clone();
+    questions.sort();
+    let text = "is a link on the server that leads back to a folder it is in. Copying it would never end.";
+    assert_eq!(questions, [format!("“drive” {text}"), format!("“self” {text}")]);
+    let copy = fixture.destination_folder.join("ana");
+    assert_eq!(list(&copy), ["Documents"], "{result:?}");
+    assert_eq!(list(&copy.join("Documents")), ["notes.txt"]);
+}
+
+/// Also when nobody can ask the server about its links: its listings show
+/// this kind.
+///
+/// parity: XFER-015
+#[test]
+fn a_folder_with_a_link_back_up_is_never_deleted() {
+    let fixture = Fixture::new();
+    let home = home_with_links_back_up(&fixture);
+    let (engine, questions) = engine(&fixture, Arc::default());
+    let mut engine = engine.with_folder_links(None);
+
+    let result = fixture.run(&mut engine, &[&home], Request::Delete);
+
+    assert!(result.done.is_empty(), "{result:?}");
+    assert!(questions.lock().unwrap()[0].contains("so nothing was deleted"));
+    assert_eq!(read(&fixture.source_folder.join("other.txt")), "precious");
+    assert_eq!(read(&home.join("Documents/notes.txt")), "notes");
+}
+
+/// Without a password nobody can tell: the user is
 /// asked before anything is touched, once for the operation, and No ends it.
 ///
 /// parity: XFER-015

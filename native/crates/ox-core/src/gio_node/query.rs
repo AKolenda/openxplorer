@@ -134,13 +134,20 @@ impl GioNode {
         if let Some(items) = self.list_local(Facts::KindAndSize, Some(cancel))? {
             return Ok(items
                 .into_iter()
-                .map(|(node, facts)| ListedChild { node, facts })
+                .map(|(node, facts)| ListedChild {
+                    node,
+                    facts,
+                    mark: None,
+                })
                 .collect());
         }
         self.require_directory(Some(cancel))?;
         enumerate(
             &self.file,
-            "standard::name,standard::type,standard::size",
+            concat!(
+                "standard::name,standard::type,standard::size,",
+                "time::modified,time::modified-usec,unix::device,unix::inode",
+            ),
             Some(cancel),
             |file, info| {
                 let known = info.has_attribute("standard::type")
@@ -150,6 +157,7 @@ impl GioNode {
                 ListedChild {
                     node: Box::new(Self::from_file(file)),
                     facts: known.then(|| (node_kind(info.file_type()), byte_count(info.size()))),
+                    mark: known.then(|| node_info(info).folder_mark()).flatten(),
                 }
             },
         )

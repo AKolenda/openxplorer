@@ -15,6 +15,7 @@ use std::fmt;
 
 use super::cancellation::Cancellation;
 use super::error::TransferError;
+use super::folders_above::FoldersAbove;
 use super::guard::{nesting_error, MAX_DEPTH};
 use super::node::{Node, NodeKind};
 
@@ -135,46 +136,85 @@ pub(crate) fn refuse_linked_folders(
     if let Some(twin) = links.and_then(|links| links.twin(&address, cancel)) {
         return Err(twin_refusal(&source.display_name(), &twin, blocked));
     }
-    let top = source.uri();
-    let mut pending = vec![(None, 0)];
-    while let Some((folder, depth)) = pending.pop() {
-        cancel.check()?;
+    let mut search = LinkSearch {
+        links,
+        blocked,
+        emptied,
+        cancel,
+        top: source.uri(),
+        address,
+        above: FoldersAbove::of(source),
+        is_uncertain: false,
+    };
+    search.look_through(source, 0)?;
+    if search.is_uncertain {
+        // Asked about once, for the whole item.
+        return consent.ask(&source.display_name(), blocked, cancel);
+    }
+    Ok(())
+}
+
+/// Looks for a link in the tree of one item.
+struct LinkSearch<'a> {
+    /// Whom to ask, until the server says nothing.
+    links: Option<&'a dyn FolderLinks>,
+    blocked: Blocked,
+    emptied: Emptied,
+    cancel: &'a Cancellation,
+    /// The item, as its files are read, and its address on its share.
+    top: String,
+    address: String,
+    above: FoldersAbove,
+    /// Nobody can tell of a folder that holds something.
+    is_uncertain: bool,
+}
+
+impl LinkSearch<'_> {
+    /// Refuses the folder `folder`, at nesting `depth`, when it or one in it
+    /// is a link.
+    fn look_through(&mut self, folder: &dyn Node, depth: usize) -> Result<(), TransferError> {
+        self.cancel.check()?;
         if depth > MAX_DEPTH {
             return Err(nesting_error());
         }
-        let folder: &dyn Node = folder.as_deref().unwrap_or(source);
         let uri = folder.uri();
-        let address = uri
-            .strip_prefix(top.as_str())
-            .map(|below| format!("{address}{below}"));
-        let leads_elsewhere = links
-            .zip(address)
-            .and_then(|(links, address)| links.leads_elsewhere(&address, cancel));
+        let below = uri.strip_prefix(self.top.as_str());
+        let address = below.map(|below| format!("{}{below}", self.address));
+        let links = self.links.zip(address);
+        let leads_elsewhere = links.and_then(|(links, address)| links.leads_elsewhere(&address, self.cancel));
         if leads_elsewhere == Some(true) {
-            return Err(refusal(&folder.display_name(), blocked));
+            return Err(refusal(&folder.display_name(), self.blocked));
         }
-        let children = folder.planning_children(cancel)?;
+        let children = folder.planning_children(self.cancel)?;
         if leads_elsewhere.is_none() {
-            cancel.check()?;
-            if !children.is_empty() {
-                // Asked about once, for the whole item.
-                return consent.ask(&source.display_name(), blocked, cancel);
-            }
+            self.cancel.check()?;
+            self.links = None;
+            self.is_uncertain |= !children.is_empty();
         }
-        if emptied == Emptied::TopFolder {
+        if self.emptied == Emptied::TopFolder {
             return Ok(());
         }
         for child in children {
-            let kind = match child.facts {
-                Some((kind, _)) => kind,
-                None => child.node.info(Some(cancel))?.kind,
+            let (kind, mark) = if let Some((kind, _)) = child.facts {
+                (kind, child.mark)
+            } else {
+                let info = child.node.info(Some(self.cancel))?;
+                (info.kind, info.folder_mark())
             };
-            if kind == NodeKind::Directory {
-                pending.push((Some(child.node), depth + 1));
+            if kind != NodeKind::Directory {
+                continue;
             }
+            // The listings alone show a link that leads back up.
+            let child = child.node.as_ref();
+            if self.above.has(child, mark, self.cancel) {
+                return Err(refusal(&child.display_name(), self.blocked));
+            }
+            self.above.enter(child, mark);
+            self.look_through(child, depth + 1)?;
+            self.above.leave();
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// The `smb://` address of `source`, on a share: also of a folder on this
