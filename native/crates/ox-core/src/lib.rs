@@ -80,6 +80,7 @@ pub mod transfer;
 pub mod typed_addresses;
 pub mod update;
 pub mod versions;
+pub mod whole_file;
 pub mod windows_glyphs;
 pub mod windows_icons;
 
