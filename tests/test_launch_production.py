@@ -81,17 +81,18 @@ def main():
             names = ['openxplorer_9.8.7_all.deb','openxplorer-9.8.7-1.fc45.x86_64.rpm',
                      'openxplorer-9.8.7-1.opensuse_tumbleweed.x86_64.rpm',
                      'openxplorer-9.8.7-1-x86_64.pkg.tar.zst','OpenXplorer-9.8.7-x86_64.AppImage']
-            assets = [{'name':name,'browser_download_url':files+name} for name in
+            assets = [{'name':name,'size':12_906_536,'browser_download_url':files+name} for name in
                       ['OpenXplorer-9.8.7-x86_64.AppImage.zsync','openxplorer-9.8.7-source.zip',*names]]
             page.route(api,lambda route:route.fulfill(
-                json={'tag_name':'v9.8.7','published_at':'2026-01-02T12:00:00Z','assets':assets},
+                json={'tag_name':'v9.8.7','assets':assets},
                 headers={'Access-Control-Allow-Origin':'*'}))
             page.goto(base+'/download/')
-            page.get_by_text('Version 9.8.7').wait_for()
+            page.get_by_role('heading',name='OpenXplorer 9.8.7').wait_for()
             hrefs = 'links=>links.map(link=>link.href)'
             cards = page.locator('[data-release-asset]')
             check('Download page links each package to its file on GitHub',
                   cards.evaluate_all(hrefs)==[files+name for name in names])
+            check('Download page shows the size of each package',page.get_by_text('12.9 MB').count()==5)
             for width in [320,390,768]:
                 page.set_viewport_size({'width':width,'height':844})
                 check(f'{width}px download page has no page overflow',page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
