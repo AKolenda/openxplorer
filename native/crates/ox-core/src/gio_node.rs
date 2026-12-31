@@ -366,6 +366,12 @@ impl Node for GioNode {
         self.move_item(target, cancel, move_item::Overwrite::Replace)
     }
 
+    /// What `GVfs` does on SMB and SFTP, whose servers may refuse to rename
+    /// over a file.
+    fn replaces_by_deleting(&self) -> bool {
+        self.file.has_uri_scheme("smb") || self.file.has_uri_scheme("sftp")
+    }
+
     fn delete(&self) -> Result<(), TransferError> {
         if self.local_path().is_some_and(|path| local::remove(&path)) {
             return Ok(());

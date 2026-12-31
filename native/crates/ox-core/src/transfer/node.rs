@@ -382,6 +382,13 @@ pub trait Node: Send + Sync {
     /// in one step; the engine then replaces through reversible renames.
     fn replace_native(&self, target: &dyn Node, cancel: Option<&Cancellation>) -> Result<(), TransferError>;
 
+    /// True where [`Self::replace_native`] deletes the existing file before
+    /// it renames this one: a connection lost between the two leaves neither
+    /// under the name. The engine then replaces through reversible renames.
+    fn replaces_by_deleting(&self) -> bool {
+        false
+    }
+
     /// Deletes one file, one link or one empty folder. Only ever called on
     /// staging the engine created, a replacement backup it owns, or a
     /// source item a move has just copied (XFER-013).
