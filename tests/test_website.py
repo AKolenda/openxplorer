@@ -35,7 +35,7 @@ class Links(HTMLParser):
   if tag=='img':self.images.append(a)
 files=sorted(D.glob('*.html'))
 parsed={p.name:Links(p.read_text()) for p in files};count=0
-check('All 12 standalone site and guide pages exist',len(files)==12)
+check('All 13 standalone site and guide pages exist',len(files)==13)
 for p in files:
  for href in parsed[p.name].links:
   u=urlsplit(href)
