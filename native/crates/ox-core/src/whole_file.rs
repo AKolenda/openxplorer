@@ -10,6 +10,7 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{Access, Gid, Mode, Uid};
+use rustix::io::Errno;
 use xattr::FileExt as _;
 
 /// The access list of a file, kept beside the user's own attributes.
@@ -55,8 +56,8 @@ impl WholeFile {
     }
 
     /// Puts `bytes` in the place of the file: written beside it, then
-    /// renamed over it in one step, with its permissions, owner and extended
-    /// attributes. On any error the file stays as it was and nothing is left
+    /// renamed over it in one step, with its permissions, owner, access list
+    /// and extended attributes. On any error the file stays as it was and nothing is left
     /// beside it.
     ///
     /// # Errors
@@ -81,11 +82,18 @@ impl WholeFile {
             )?;
         }
         if let Ok(names) = self.file.list_xattr() {
-            for name in names.filter(|name| name.as_bytes().starts_with(b"user.") || name == ACCESS_LIST) {
+            for name in names.filter(|name| name.as_bytes().starts_with(b"user.")) {
                 if let Some(value) = self.file.get_xattr(&name)? {
                     output.set_xattr(&name, &value)?;
                 }
             }
+        }
+        // A folder can give every new file in it an access list, which would
+        // let in whom the old file did not.
+        match access_list(&self.file)? {
+            Some(list) => output.set_xattr(ACCESS_LIST, &list)?,
+            None if access_list(output)?.is_some() => output.remove_xattr(ACCESS_LIST)?,
+            None => {}
         }
         // A drive without permissions gives every file the same ones.
         if made.mode() != self.metadata.mode() {
@@ -97,6 +105,21 @@ impl WholeFile {
         }
         temporary.persist(&self.path).map_err(|error| error.error)?;
         Ok(())
+    }
+}
+
+/// The access list of `file`; `None` when it has only a mode, as everywhere on
+/// a drive without access lists.
+fn access_list(file: &File) -> std::io::Result<Option<Vec<u8>>> {
+    match file.get_xattr(ACCESS_LIST) {
+        Err(error)
+            if [Errno::NOTSUP, Errno::OPNOTSUPP, Errno::NOSYS]
+                .iter()
+                .any(|errno| error.raw_os_error() == Some(errno.raw_os_error())) =>
+        {
+            Ok(None)
+        }
+        list => list,
     }
 }
 
@@ -160,5 +183,55 @@ mod tests {
         }
         let left = std::fs::read_dir(folder.path()).expect("lists").count();
         assert_eq!(left, 2, "nothing is left beside them");
+    }
+
+    /// In a folder that gives every new file an access list, a file without
+    /// one gets none, so nobody else may change it, and a file with one keeps
+    /// its own.
+    ///
+    /// parity: PROP-004
+    #[test]
+    fn a_replaced_file_lets_in_nobody_new() {
+        // The owner, a made-up user, the group, the most both may do, and all
+        // others, each with what they may do.
+        let list = |user: u16| {
+            let mut list = 2_u32.to_le_bytes().to_vec();
+            for (whom, rights, id) in [
+                (0x01_u16, 7_u16, u32::MAX),
+                (0x02, user, 54_321),
+                (0x04, 7, u32::MAX),
+                (0x10, 7, u32::MAX),
+                (0x20, 0, u32::MAX),
+            ] {
+                list.extend(whom.to_le_bytes());
+                list.extend(rights.to_le_bytes());
+                list.extend(id.to_le_bytes());
+            }
+            list
+        };
+        let folder = tempfile::tempdir().expect("a folder");
+        for own in [None, Some(list(4))] {
+            let path = folder.path().join("Example.desktop");
+            std::fs::write(&path, b"old").expect("a file");
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o770)).expect("the mode");
+            if let Some(own) = &own {
+                xattr::set(&path, ACCESS_LIST, own).expect("its own access list");
+            }
+            if xattr::set(folder.path(), "system.posix_acl_default", &list(7)).is_err() {
+                eprintln!("skipped: {} keeps no access lists", folder.path().display());
+                return;
+            }
+
+            WholeFile::read(&path)
+                .expect("read")
+                .replace(b"new")
+                .expect("replaced");
+
+            assert_eq!(xattr::get(&path, ACCESS_LIST).expect("read"), own);
+            assert_eq!(std::fs::metadata(&path).expect("there").mode() & 0o777, 0o770);
+            assert_eq!(std::fs::read(&path).expect("read"), b"new");
+            std::fs::remove_file(&path).expect("removed");
+            xattr::remove(folder.path(), "system.posix_acl_default").expect("removed");
+        }
     }
 }
