@@ -125,7 +125,7 @@ pub use shadow_copies::SmbShadowCopies;
 pub use sign_out::{
     begin_sign_out, finish_sign_out, SignOutRegistry, SignOutReport, SignOutRequest, SigningOut,
 };
-pub use usershare::{validate_share_name, Usershare, UsershareError, Usershares};
+pub use usershare::{is_same_share_name, validate_share_name, Usershare, UsershareError, Usershares};
 pub use visited::{is_at_or_inside, session_network_root, VisitedNetwork};
 pub use volumes::{
     eject_location, mount_to_remove, mount_volume, safely_remove_location, unmount_location, volume_id,

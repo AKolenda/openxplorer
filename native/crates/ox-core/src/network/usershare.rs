@@ -17,6 +17,10 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// Has Samba's command take what follows for what it is, though it starts
+/// with a dash.
+const NO_MORE_OPTIONS: &str = "--";
+
 /// Characters Samba refuses in a share name (`validate_net_name`).
 const FORBIDDEN_NAME_CHARACTERS: &str = "%<>*?|/\\+=;:\",";
 /// The longest share name Samba accepts.
@@ -144,11 +148,10 @@ impl Usershares {
     /// reason.
     pub fn share(&self, share: &Usershare) -> Result<(), UsershareError> {
         validate_share_name(&share.name)?;
-        // Samba compares share names without case.
         let is_taken = self
             .list()?
             .into_iter()
-            .any(|known| known.name.to_lowercase() == share.name.to_lowercase() && known.path != share.path);
+            .any(|known| is_same_share_name(&known.name, &share.name) && known.path != share.path);
         if is_taken {
             return Err(UsershareError::NameInUse);
         }
@@ -162,9 +165,10 @@ impl Usershares {
         } else {
             "guest_ok=n"
         };
-        let args: [&OsStr; 7] = [
+        let args: [&OsStr; 8] = [
             "usershare".as_ref(),
             "add".as_ref(),
+            NO_MORE_OPTIONS.as_ref(),
             share.name.as_ref(),
             share.path.as_os_str(),
             share.comment.as_ref(),
@@ -182,7 +186,7 @@ impl Usershares {
     ///
     /// [`UsershareError::Refused`] with Samba's reason.
     pub fn unshare(&self, name: &str) -> Result<(), UsershareError> {
-        self.run(["usershare", "delete", name])
+        self.run(["usershare", "delete", NO_MORE_OPTIONS, name])
             .map(drop)
             .map_err(|error| error.into_error(UsershareError::Refused))
     }
@@ -215,6 +219,12 @@ impl Usershares {
         };
         Err(RunError::Said(said))
     }
+}
+
+/// Whether Samba takes `one` and `other` for the same share: it compares
+/// share names without case.
+pub fn is_same_share_name(one: &str, other: &str) -> bool {
+    one.to_lowercase() == other.to_lowercase()
 }
 
 /// Checks a share name as Samba does.
@@ -324,8 +334,8 @@ mod tests {
         assert_eq!(
             recorded[3..],
             [
-                "usershare add Projects /home/anna/Projects Team files Everyone:R guest_ok=y",
-                "usershare delete Projects",
+                "usershare add -- Projects /home/anna/Projects Team files Everyone:R guest_ok=y",
+                "usershare delete -- Projects",
             ]
         );
         assert_eq!(
@@ -334,6 +344,32 @@ mod tests {
                 ..expected
             }),
             Err(UsershareError::InvalidName)
+        );
+    }
+
+    /// A comment or a name that starts with a dash is what it says, never an
+    /// option of Samba's command.
+    ///
+    /// parity: NET-035
+    #[test]
+    fn a_dash_starts_a_comment_or_a_name_not_an_option() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let net = fake_net(folder.path(), "", "");
+        net.share(&Usershare {
+            name: "-team".into(),
+            path: "/home/anna/Projects".into(),
+            comment: "--help".into(),
+            allows_guests: false,
+            is_read_only: true,
+        })
+        .expect("shared");
+        net.unshare("-team").expect("unshared");
+        assert_eq!(
+            calls(folder.path())[1..],
+            [
+                "usershare add -- -team /home/anna/Projects --help Everyone:R guest_ok=n",
+                "usershare delete -- -team",
+            ]
         );
     }
 
