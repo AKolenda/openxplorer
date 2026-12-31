@@ -20,7 +20,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::integration::Sandbox;
-use ox_core::network::{Usershare, UsershareError, Usershares};
+use ox_core::network::{is_same_share_name, Usershare, UsershareError, Usershares};
 
 use super::window::{group, paragraph, push_button, ApplyFuture, Pending, PropertiesWindow, Rows};
 use crate::dialog::check_row;
@@ -361,14 +361,15 @@ fn open_advanced_sharing(parent: &PropertiesWindow, sharing: &Rc<SharingState>) 
 }
 
 /// Makes Samba's share of the folder `wanted`: shares it (renaming drops
-/// the old share), or stops sharing it for `None`.
+/// the old share), or stops sharing it for `None`. Another case of the same
+/// name is the same share to Samba, so there is no old one to drop.
 fn change_share(
     usershares: &Usershares,
     wanted: Option<&Usershare>,
     shared_as: Option<String>,
 ) -> Result<(), UsershareError> {
     let renamed = match (wanted, &shared_as) {
-        (Some(share), Some(old)) => &share.name != old,
+        (Some(share), Some(old)) => !is_same_share_name(&share.name, old),
         (None, Some(_)) => true,
         _ => false,
     };
@@ -455,7 +456,7 @@ mod tests {
         dialog.apply_button().emit_clicked();
         let calls = || fs::read_to_string(temporary.path().join("calls")).unwrap_or_default();
         wait_until("the share is changed", || calls().contains("usershare add"));
-        assert!(calls().contains("usershare add Projects /srv/Projects Team Everyone:F guest_ok=n"));
+        assert!(calls().contains("usershare add -- Projects /srv/Projects Team Everyone:F guest_ok=n"));
         // Apply greys every button while the change runs: the change is
         // made once OK can be pressed again.
         wait_until("the change to be made", || {
@@ -471,5 +472,29 @@ mod tests {
             "the change is made once"
         );
         window.destroy();
+    }
+
+    /// Another case of a share's name is the same share to Samba: dropping
+    /// the old name would end the sharing. Any other new name drops it.
+    ///
+    /// parity: NET-035
+    #[test]
+    fn a_new_case_of_the_share_name_keeps_the_folder_shared() {
+        let listing = "[Projects]\npath=/srv/Projects\ncomment=Team\nusershare_acl=Everyone:R,\nguest_ok=n";
+        for (name, drops) in [("PROJECTS", false), ("Team", true)] {
+            let temporary = tempfile::tempdir().expect("a temporary folder");
+            let net = fake_net(temporary.path(), listing);
+            let wanted = Usershare {
+                name: name.into(),
+                path: "/srv/Projects".into(),
+                comment: "Team".into(),
+                allows_guests: false,
+                is_read_only: true,
+            };
+            change_share(&net, Some(&wanted), Some("Projects".into())).expect("changed");
+            let calls = fs::read_to_string(temporary.path().join("calls")).expect("the calls");
+            assert!(calls.contains(&format!("usershare add -- {name} /srv/Projects")));
+            assert_eq!(calls.contains("usershare delete"), drops, "{calls}");
+        }
     }
 }
