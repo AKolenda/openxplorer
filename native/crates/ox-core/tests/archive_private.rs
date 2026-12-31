@@ -252,6 +252,12 @@ fn a_rar_keeps_private_items_private() {
     fs::write(&fixture.archive, rar_bytes(&entries)).expect("the RAR");
 
     check_all(&fixture, "rar");
+
+    fs::write(&fixture.archive, UNIX_RAR5).expect("the RAR5");
+    let mut extractor = ZipExtractor::new(opener(), gio_factory(), Arc::new(GioExtractionOutput));
+    fixture.extract_with(&mut extractor, "RAR5").expect("extracts");
+    assert_eq!(mode_of(&fixture.destination.join("RAR5/a.txt")), 0o600);
+    assert_eq!(mode_of(&fixture.destination.join("RAR5/docs")), 0o700);
 }
 
 /// An ISO image records modes with Rock Ridge, and none without.
@@ -287,6 +293,124 @@ fn an_iso_image_keeps_private_items_private() {
             "{rock_ridge}"
         );
     }
+}
+
+/// A RAR5 made on Windows of the file `a.txt` and the folder `docs`.
+const WINDOWS_RAR5: &[u8] = b"Rar!\x1a\x07\x01\x00\xc5\x1a32\x03\x01\x00\x00z\x9e\xf0n\x12\x02\x02\x04\x04\x04 c\xf3\xf3\xad\x00\x00\x05a.txtdata6*\xcc\xfc\x0d\x02\x02\x00\x01\x00\x10\x00\x00\x04docs\x19\xb2:5\x03\x05\x00\x00";
+
+/// The same made on Unix, the file with 0600 and the folder with 0700.
+const UNIX_RAR5: &[u8] = b"Rar!\x1a\x07\x01\x00\xc5\x1a32\x03\x01\x00\x002\xe75\x8b\x14\x02\x02\x04\x04\x04\x80\x83\x02c\xf3\xf3\xad\x00\x01\x05a.txtdataG\xa6\x1e\x15\x0f\x02\x02\x00\x01\x00\xc0\x83\x01\x00\x01\x04docs\x19\xb2:5\x03\x05\x00\x00";
+
+/// A new file and folder get all their usual rights from an archive that
+/// records none for them, also where the group may write by default, and an
+/// item beside them keeps to its own record.
+///
+/// parity: ARC-018, ARC-022, ARC-023, ARC-024
+#[test]
+fn an_item_without_recorded_permissions_gets_the_usual_ones() {
+    const IS_INSIDE: &str = "OX_TEST_GROUP_MAY_WRITE";
+    if std::env::var_os(IS_INSIDE).is_none() {
+        // The umask is the whole process's: this test alone runs in another.
+        let output = Command::new("sh")
+            .args(["-c", "umask 0002; exec \"$0\" \"$@\""])
+            .arg(std::env::current_exe().expect("this test"))
+            .args([
+                "--exact",
+                "an_item_without_recorded_permissions_gets_the_usual_ones",
+            ])
+            .env(IS_INSIDE, "1")
+            .output()
+            .expect("runs");
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success() && said.contains("1 passed"), "{said}");
+        return;
+    }
+
+    let recorded = file_type::REGULAR | 0o644;
+    let plain = [SevenEntry::file("a.txt", b"data"), SevenEntry::folder("docs")];
+    let mut mixed = plain.to_vec();
+    mixed.push(SevenEntry {
+        unix_mode: Some(recorded),
+        ..SevenEntry::file("recorded.txt", b"data")
+    });
+    let mut archives = vec![
+        ("7z", seven_zip_bytes(&plain, false)),
+        ("7z", seven_zip_bytes(&mixed, false)),
+        (
+            "tar",
+            tar_with_modes(&[("a.txt", b'0', b""), ("docs/", b'5', b"")]),
+        ),
+        (
+            "tar",
+            tar_with_modes(&[
+                ("a.txt", b'0', b"0000000"),
+                ("docs/", b'5', b"unknown"),
+                // The other way to write a number: 0644 in base 256.
+                ("recorded.txt", b'0', b"\x80\0\0\0\0\0\x01\xa4"),
+            ]),
+        ),
+        ("zip", {
+            let mut bytes = zip_bytes(&[
+                TestMember::with_unix_mode("a.txt", 0, b"data"),
+                TestMember::with_unix_mode("docs/", 0, b""),
+                TestMember::with_unix_mode("recorded.txt", recorded, b"data"),
+            ]);
+            // Made on Unix but for the first, which is from Windows.
+            let first = bytes.windows(4).position(|at| at == b"PK\x01\x02");
+            bytes[first.expect("a header") + 5] = 0;
+            bytes
+        }),
+    ];
+    if glib::find_program_in_path("bsdtar").is_some() || glib::find_program_in_path("unar").is_some() {
+        let file = RarEntry::FromWindows("a.txt".to_owned(), false);
+        let folder = RarEntry::FromWindows("docs".to_owned(), true);
+        archives.push(("rar", rar_bytes(&[file, folder])));
+        archives.push(("rar", WINDOWS_RAR5.to_vec()));
+    }
+
+    for (ending, bytes) in archives {
+        let mut fixture = ExtractionFixture::new();
+        fixture.archive = fixture.root.join(format!("sample.{ending}"));
+        fs::write(&fixture.archive, bytes).expect("the archive");
+        ZipExtractor::new(opener(), gio_factory(), Arc::new(GioExtractionOutput))
+            .extract(
+                &ExtractionRequest {
+                    archive_uri: fixture.archive_uri(),
+                    destination_uri: file_uri(&fixture.destination),
+                    folder_name: "Unpacked".to_owned(),
+                },
+                &fixture.cancel,
+            )
+            .unwrap_or_else(|error| panic!("{ending}: {error}"));
+
+        let folder = fixture.destination.join("Unpacked");
+        assert_eq!(mode_of(&folder.join("a.txt")), 0o664, "{ending}");
+        assert_eq!(mode_of(&folder.join("docs")), 0o775, "{ending}");
+        if folder.join("recorded.txt").exists() {
+            assert_eq!(mode_of(&folder.join("recorded.txt")), 0o644, "{ending}");
+        }
+    }
+}
+
+/// A TAR of empty items, each with its name, its type and the bytes of its
+/// mode field as they are.
+fn tar_with_modes(items: &[(&str, u8, &[u8])]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for (name, kind, mode) in items {
+        let mut block = [0; 512];
+        block[..name.len()].copy_from_slice(name.as_bytes());
+        block[100..100 + mode.len()].copy_from_slice(mode);
+        block[124..135].copy_from_slice(b"00000000000");
+        block[136..147].copy_from_slice(b"15000000000");
+        block[148..156].copy_from_slice(b"        ");
+        block[156] = *kind;
+        block[257..265].copy_from_slice(b"ustar\x0000");
+        let sum: u32 = block.iter().map(|&byte| u32::from(byte)).sum();
+        block[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+        bytes.extend(block);
+    }
+    bytes.extend([0; 1024]);
+    bytes
 }
 
 /// While an extraction runs, nobody else can look into the folder it is

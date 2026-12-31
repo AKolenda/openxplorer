@@ -102,7 +102,7 @@ pub(super) fn parse(block: &[u8; BLOCK]) -> Result<Header, BadHeader> {
     Ok(Header {
         kind,
         name,
-        mode: u32::try_from(octal(&block[100..108]).unwrap_or(0) & 0o7777).unwrap_or(0),
+        mode: u32::try_from(number(&block[100..108]).unwrap_or(0) & 0o7777).unwrap_or(0),
         size: number(&block[124..136]).ok_or(BadHeader)?,
         modified: number(&block[136..148]).unwrap_or(0),
         link: text(&block[157..257]),

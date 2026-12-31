@@ -47,8 +47,8 @@ const UNIX_EXTENSION: u32 = 0x8000;
 /// Windows' attribute of a link or other reparse point.
 const REPARSE_POINT: u32 = 0x400;
 /// Unix file types, as a ZIP records them in its external attributes.
-const REGULAR_FILE: u32 = 0o100_644;
-const DIRECTORY: u32 = 0o040_755;
+const REGULAR_FILE: u32 = 0o100_000;
+const DIRECTORY: u32 = 0o040_000;
 const SYMBOLIC_LINK: u32 = 0o120_777;
 /// Hundreds of nanoseconds from 1601-01-01 to 1970-01-01.
 const NT_UNIX_EPOCH: u64 = 116_444_736_000_000_000;
@@ -495,8 +495,9 @@ fn members(headers: &Headers) -> (Vec<ZipMember>, Vec<usize>) {
         .unzip()
 }
 
-/// The Unix type and mode of `file`, as a ZIP records them: the mode 7-Zip
-/// and p7zip store beside the attributes, or one from the attributes.
+/// The Unix type and mode of `file`, as a ZIP records them: those 7-Zip
+/// and p7zip store beside the attributes on Unix, or else the type alone, as
+/// no permissions are recorded then (ARC-018).
 fn file_type(file: &header::FileRecord) -> u32 {
     let attributes = file.attributes.unwrap_or(0);
     if attributes & UNIX_EXTENSION != 0 && attributes >> 16 != 0 {
