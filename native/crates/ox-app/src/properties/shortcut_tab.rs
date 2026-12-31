@@ -17,6 +17,7 @@
 //! Comment, icon or shortcut key, so a link shows Target alone.
 
 use std::cell::RefCell;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -574,9 +575,12 @@ struct LauncherChange {
 /// permissions, owner and attributes, so a full disk or a crash leaves the
 /// old one whole. Returns whether it was changed.
 fn write_launcher(path: &Path, kind: &ShortcutKind, change: &LauncherChange) -> Result<bool, String> {
-    // Checked first: a pipe that took the name would be waited on below.
-    read_launcher(path).ok_or_else(|| failure(path))?;
-    let mut file = WholeFile::read(path).map_err(|error| error.to_string())?;
+    // Bounded by itself: what has the name now may be another file than the
+    // tab was filled from.
+    let mut file = WholeFile::read(path, LAUNCHER_SIZE_LIMIT).map_err(|error| match error.kind() {
+        ErrorKind::InvalidInput | ErrorKind::FileTooLarge => failure(path),
+        _ => error.to_string(),
+    })?;
     let keys = launcher_from(std::mem::take(&mut file.bytes)).ok_or_else(|| failure(path))?;
     let before = keys.to_data();
     let set = |key: &str, value: &str| {
@@ -763,6 +767,31 @@ mod tests {
         let mode = std::fs::metadata(&path).expect("there").permissions().mode();
         assert_eq!(mode & 0o777, 0o750);
         assert_eq!(std::fs::read_dir(folder.path()).expect("listed").count(), 2);
+    }
+
+    /// A launcher that grew beyond the limit, or gave way to a pipe, while
+    /// Properties was open is not read, and stays.
+    #[test]
+    fn a_huge_file_or_a_pipe_in_the_place_of_a_launcher_is_refused() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let path = folder.path().join("Example.desktop");
+        let mut text = String::from("[Desktop Entry]\nType=Application\nExec=true\n");
+        let size = usize::try_from(LAUNCHER_SIZE_LIMIT).expect("a size");
+        text.extend(std::iter::repeat_n('#', size));
+        std::fs::write(&path, &text).expect("a launcher");
+        let change = LauncherChange {
+            comment: Some("New".into()),
+            ..LauncherChange::default()
+        };
+        let write = || write_launcher(&path, &ShortcutKind::Application, &change);
+
+        assert_eq!(write(), Err(failure(&path)));
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), text);
+
+        std::fs::remove_file(&path).expect("removed");
+        let made = std::process::Command::new("mkfifo").arg(&path).status();
+        assert!(made.expect("mkfifo runs").success());
+        assert_eq!(write(), Err(failure(&path)));
     }
 
     /// A file that took the link's name while Properties was open stays.

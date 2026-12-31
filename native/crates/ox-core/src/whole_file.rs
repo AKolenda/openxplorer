@@ -3,15 +3,17 @@
 //! written beside it and takes its place in one step, with everything that
 //! belongs to the file kept ([`WholeFile`]).
 
-use std::fs::{File, Metadata};
+use std::fs::{File, Metadata, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{Access, Gid, Mode, Uid};
+use rustix::fs::{Access, Gid, Mode, OFlags, Uid};
 use rustix::io::Errno;
 use xattr::FileExt as _;
+
+use crate::private_storage::KernelOpenFlags as _;
 
 /// The mode of the new file until it is finished.
 const PRIVATE_MODE: u32 = 0o600;
@@ -31,15 +33,26 @@ pub struct WholeFile {
 
 impl WholeFile {
     /// Reads the file at `path`, a link's target for a link, to be changed
-    /// and put back with [`Self::replace`].
+    /// and put back with [`Self::replace`]. Never waits for a pipe, and
+    /// never reads more than `limit` bytes, however the file grows.
     ///
     /// # Errors
     ///
     /// [`ErrorKind::PermissionDenied`] for a file this user may not write,
-    /// and any error of reading it.
-    pub fn read(path: &Path) -> std::io::Result<Self> {
+    /// [`ErrorKind::InvalidInput`] for what is no file,
+    /// [`ErrorKind::FileTooLarge`] for one over `limit`, and any error of
+    /// reading it.
+    pub fn read(path: &Path, limit: u64) -> std::io::Result<Self> {
         let path = path.canonicalize()?;
-        let mut file = File::open(&path)?;
+        // Opening some devices does something, so none is opened; what takes
+        // the name after this look is refused below.
+        if !path.metadata()?.is_file() {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        let file = OpenOptions::new()
+            .read(true)
+            .kernel_flags(OFlags::NONBLOCK)
+            .open(&path)?;
         let metadata = file.metadata()?;
         if !metadata.is_file() {
             return Err(ErrorKind::InvalidInput.into());
@@ -48,7 +61,10 @@ impl WholeFile {
         // file's own is asked here.
         rustix::fs::access(&path, Access::WRITE_OK)?;
         let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
+        (&file).take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+        if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > limit {
+            return Err(ErrorKind::FileTooLarge.into());
+        }
         Ok(Self {
             path,
             file,
@@ -149,6 +165,8 @@ mod tests {
 
     use super::*;
 
+    const LIMIT: u64 = 1024;
+
     /// The changed file keeps its permissions and attributes, a link stays a
     /// link to it, and one changed meanwhile or not writable is left alone.
     ///
@@ -166,7 +184,7 @@ mod tests {
         set_mode(0o750);
         let is_tagged = xattr::set(&path, "user.xdg.tags", b"Red").is_ok();
 
-        let file = WholeFile::read(&link).expect("read");
+        let file = WholeFile::read(&link, LIMIT).expect("read");
         file.replace(b"new").expect("replaced");
         assert_eq!(std::fs::read(&path).expect("read"), b"new");
         assert!(link.is_symlink());
@@ -176,7 +194,7 @@ mod tests {
             assert_eq!(tags.as_deref(), Some(&b"Red"[..]));
         }
 
-        let file = WholeFile::read(&path).expect("read");
+        let file = WholeFile::read(&path, LIMIT).expect("read");
         std::fs::write(&path, b"changed by another program").expect("written");
         let error = file.replace(b"lost").expect_err("refused");
         assert_eq!(error.kind(), ErrorKind::ResourceBusy);
@@ -185,7 +203,7 @@ mod tests {
         // Root may write everywhere, so it is not refused.
         if !rustix::process::geteuid().is_root() {
             set_mode(0o444);
-            let error = WholeFile::read(&path).expect_err("read-only");
+            let error = WholeFile::read(&path, LIMIT).expect_err("read-only");
             assert_eq!(error.kind(), ErrorKind::PermissionDenied);
         }
         let left = std::fs::read_dir(folder.path()).expect("lists").count();
@@ -228,7 +246,7 @@ mod tests {
             return;
         }
 
-        WholeFile::read(&path)
+        WholeFile::read(&path, LIMIT)
             .expect("read")
             .replace(b"new")
             .expect("replaced");
@@ -259,7 +277,7 @@ mod tests {
                 return;
             }
 
-            WholeFile::read(&path)
+            WholeFile::read(&path, LIMIT)
                 .expect("read")
                 .replace(b"new")
                 .expect("replaced");
@@ -270,5 +288,38 @@ mod tests {
             std::fs::remove_file(&path).expect("removed");
             xattr::remove(folder.path(), "system.posix_acl_default").expect("removed");
         }
+    }
+
+    /// What is read is bounded by itself, not by what the file was when
+    /// somebody looked at it before: one that grew, one that says nothing of
+    /// its size, and a pipe, which would be waited for.
+    ///
+    /// parity: PROP-004
+    #[test]
+    fn a_file_is_never_read_beyond_the_limit() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("Example.desktop");
+        std::fs::write(&path, b"12345").expect("a file");
+        let read = |path: &Path, limit| WholeFile::read(path, limit).map(|file| file.bytes.len());
+
+        assert_eq!(read(&path, 5).expect("read"), 5);
+        assert_eq!(
+            read(&path, 4).expect_err("refused").kind(),
+            ErrorKind::FileTooLarge
+        );
+        // The name of this process: 0 bytes, it says.
+        let name = Path::new("/proc/self/comm");
+        assert_eq!(name.metadata().expect("procfs").len(), 0);
+        assert_eq!(
+            read(name, 1).expect_err("refused").kind(),
+            ErrorKind::FileTooLarge
+        );
+
+        let pipe = folder.path().join("Pipe.desktop");
+        rustix::fs::mkfifoat(rustix::fs::CWD, &pipe, Mode::RUSR | Mode::WUSR).expect("a pipe");
+        assert_eq!(
+            read(&pipe, 5).expect_err("refused").kind(),
+            ErrorKind::InvalidInput
+        );
     }
 }
