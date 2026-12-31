@@ -252,6 +252,10 @@ msgstr "Powrót do plików"
 msgid "Search settings"
 msgstr "Wyszukaj ustawienia"
 
+#: crates/ox-app/src/window/settings_column.rs
+msgid "Search has moved here."
+msgstr "Wyszukiwanie przeniesiono tutaj."
+
 #: crates/ox-app/resources/ui/settings-page.ui
 msgid "Settings categories"
 msgstr "Kategorie ustawień"
@@ -3921,12 +3925,20 @@ msgid "In a pop-up window"
 msgstr "W wyskakującym oknie"
 
 #: crates/ox-app/src/settings_page/archives.rs
+msgid "In split view"
+msgstr "W widoku podzielonym"
+
+#: crates/ox-app/src/settings_page/archives.rs
 msgid "Like a folder (default)"
 msgstr "Jak folder (domyślnie)"
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab."
 msgstr "Jak folder otwiera plik ZIP na karcie, tak jak Eksplorator Windows: przeglądaj go za pomocą paska adresu oraz przycisków Wstecz i W górę, kopiuj lub przeciągaj z niego pliki i używaj polecenia Wyodrębnij wszystkie z paska. W wyskakującym oknie pokazuje go nad kartą."
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. In split view opens it like a folder in the other pane, splitting the tab if it isn't, so you can drag files across to the folder it is in."
+msgstr "Opcja Jak folder otwiera plik ZIP w karcie, tak jak w Eksploratorze plików systemu Windows: możesz przeglądać jego zawartość za pomocą paska adresu oraz przycisków Wstecz i W górę, kopiować lub przeciągać pliki na zewnątrz, a także użyć polecenia Wyodrębnij wszystkie na pasku poleceń. Opcja W wyskakującym oknie wyświetla zawartość ZIP nad kartą. Opcja W widoku podzielonym otwiera ZIP jak folder w drugim okienku, w razie potrzeby dzieląc kartę, aby można było przeciągać pliki do folderu zawierającego archiwum."
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Open archives as folders"
@@ -3943,6 +3955,10 @@ msgstr "kompresuj spakuj zip 7z tar archiwum okno podmenu menu utwórz dodatkowe
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "open zip files zip open folder window pop-up compressed explorer browse double click"
 msgstr "otwórz pliki zip zip otwórz folder okno wyskakujące skompresowany eksplorator przeglądaj dwukrotne kliknięcie"
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "open zip files zip open folder window pop-up compressed explorer browse double click split"
+msgstr "otwórz pliki zip zip otwieranie folder okno wyskakujące skompresowane eksplorator przeglądanie dwuklik widok podzielony"
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "password protect encrypt aes zip 7z 7-zip compress archive secure lock"
@@ -4161,6 +4177,10 @@ msgid "Apply now"
 msgstr "Zastosuj teraz"
 
 #: crates/ox-app/src/settings_page/default_apps.rs
+msgid "Block the app while its Open/Save dialog is open (like Windows)"
+msgstr "Blokuj aplikację, gdy jej okno dialogowe Otwórz lub Zapisz jest otwarte (jak w systemie Windows)"
+
+#: crates/ox-app/src/settings_page/default_apps.rs
 msgid "Brave's and other apps' Show in folder opens OpenXplorer. Per-user, starts at login."
 msgstr "Pokaż w folderze w przeglądarce Brave i innych aplikacjach otwiera OpenXplorer. Dla każdego użytkownika, uruchamiane przy logowaniu."
 
@@ -4315,6 +4335,10 @@ msgstr "Super+E otwiera OpenXplorer"
 #: crates/ox-app/src/settings_page/default_apps.rs
 msgid "Test"
 msgstr "Testuj"
+
+#: crates/ox-app/src/settings_page/default_apps.rs
+msgid "The app that opened the dialog waits until you close it, as in Windows, and the dialog moves with that app's window. Off, the dialog is a separate window and the app stays usable. This works only on GNOME."
+msgstr "Aplikacja, która otworzyła okno dialogowe, czeka na jego zamknięcie, jak w systemie Windows. Okno dialogowe przesuwa się wraz z oknem aplikacji. Po wyłączeniu tej opcji okno dialogowe jest osobnym oknem, a z aplikacji nadal można korzystać. Działa tylko w środowisku GNOME."
 
 #: crates/ox-app/src/settings_page/default_apps.rs
 msgid "Turn off OpenXplorer's Open and Save dialogs"
@@ -4933,6 +4957,10 @@ msgstr "Pokazuj stan i gałąź Git w repozytoriach"
 msgid "Show check boxes only while Ctrl is held"
 msgstr "Pokazuj pola wyboru tylko przy wciśniętym klawiszu Ctrl"
 
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show full-size folder thumbnails"
+msgstr "Pokazuj miniatury folderów w pełnym rozmiarze"
+
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Show hidden files, folders, and drives"
 msgstr "Pokaż ukryte pliki, foldery i dyski"
@@ -4944,6 +4972,10 @@ msgstr "Pokazuj podglądy"
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show the number of items in folders"
 msgstr "Pokazuj liczbę elementów w folderach"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show the whole picture or video frame on the front of each folder in Tiles and Medium icons or larger."
+msgstr "W widokach Kafelki oraz Średnie ikony lub większe pokazuj na froncie każdego folderu całe zdjęcie lub całą klatkę filmu."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show thumbnails in network folders"
@@ -5068,6 +5100,10 @@ msgstr "git repozytorium gałąź stan zmodyfikowany nieśledzony przygotowany z
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "hover preload folders navigation speed network smb"
 msgstr "wskazanie najechanie wstępne wczytywanie folderów nawigacja szybkość sieć smb"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "larger folder thumbnails preview cover photo album image flap"
+msgstr "większe miniatury folderów podgląd okładka zdjęcie album obraz klapka"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "lock emblem overlay read-only readonly permissions write protected icon badge windows"
@@ -7128,6 +7164,10 @@ msgstr "Wybierz miejsce docelowe i utwórz archiwum"
 msgid "Smaller"
 msgstr "Mniejszy"
 
+#: crates/ox-app/src/window/compress_dialog.rs crates/ox-core/src/location/normalise.rs
+msgid "This name contains characters that can't be read. Rename it, then try again."
+msgstr "Ta nazwa zawiera znaki, których nie można odczytać. Zmień nazwę i spróbuj ponownie."
+
 #: crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/mounting.rs
 msgid "Continue"
 msgstr "Kontynuuj"
@@ -8151,6 +8191,38 @@ msgstr "Folder docelowy jest podfolderem folderu źródłowego."
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
 msgid "The disk is write-protected."
 msgstr "Dysk jest chroniony przed zapisem."
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The file could not be copied."
+msgstr "Nie można było skopiować pliku."
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The file could not be deleted."
+msgstr "Nie można było usunąć pliku."
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The file could not be moved."
+msgstr "Nie można było przenieść pliku."
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The file could not be renamed."
+msgstr "Nie można było zmienić nazwy pliku."
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The folder could not be copied."
+msgstr "Nie można było skopiować folderu."
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The folder could not be deleted."
+msgstr "Nie można było usunąć folderu."
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The folder could not be moved."
+msgstr "Nie można było przenieść folderu."
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The folder could not be renamed."
+msgstr "Nie można było zmienić nazwy folderu."
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
 msgid "There is not enough space on {drive}."
@@ -10099,6 +10171,10 @@ msgstr "Miejsca"
 #: crates/ox-app/src/window/sidebar_toggle.rs
 msgid "Places (F9 shows the navigation pane)"
 msgstr "Miejsca (F9 pokazuje okienko nawigacji)"
+
+#: crates/ox-app/src/window/split_view.rs
+msgid "Close this pane"
+msgstr "Zamknij to okienko"
 
 #: crates/ox-app/src/window/star_prompt.rs
 msgid "Enjoying OpenXplorer?"
@@ -13080,6 +13156,16 @@ msgstr "Cofnij przywracanie"
 msgid "An item named “{name}” is already in “{folder}”, so Undo left it in “{left_in}”."
 msgstr "Element o nazwie „{name}” już znajduje się w folderze „{folder}”, więc cofnięcie pozostawiło go w folderze „{left_in}”."
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/undo_apply.rs
+msgid "Undo left “{name}” in “{folder}”, because an item in it could not go back first."
+msgstr "Cofnięcie pozostawiło „{name}” w folderze „{folder}”, ponieważ nie udało się najpierw przenieść jednego z zawartych w nim elementów z powrotem do poprzedniego miejsca."
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/undo_apply.rs
+msgid "Undo left “{name}” in “{folder}”, because it was changed or replaced since."
+msgstr "Cofnięcie pozostawiło „{name}” w folderze „{folder}”, ponieważ od czasu operacji element ten został zmieniony lub zastąpiony."
+
 #: crates/ox-core/src/ops/unfinished.rs
 msgid "Discard staging is not available after an interrupted move: its staging may hold the only copy of an item. Inspect the folder instead."
 msgstr "Odrzucenie danych przejściowych nie jest dostępne po przerwanym przenoszeniu: mogą one zawierać jedyną kopię elementu. Zamiast tego sprawdź folder."
@@ -14328,6 +14414,10 @@ msgid "7z archives open like folders, as ZIP and TAR archives do: browse them, o
 msgstr "Archiwa 7z otwierają się jak foldery, tak jak archiwa ZIP i TAR: można je przeglądać, otwierać znajdujące się w nich pliki i wyodrębniać je poleceniem Wyodrębnij wszystkie lub Wyodrębnij tutaj. Każde podmenu otwiera się, gdy wskaźnik zatrzyma się na jego wierszu, a podmenu, dla którego brakuje miejsca obok menu, otwiera się nad nim. Okno Właściwości pomija rozszerzenie ukrywane przez okno, nadmiarowe karty przewijają się za pomocą przycisków strzałek, a przy wyłączonym przełączniku Kosza dla polecenia Zamień polecenie Zamień zastępuje stary plik tak jak w systemie Windows 11. Na błędnie wpisany adres odpowiada okno komunikatu, nowe pliki otrzymują zwykłe uprawnienia, okienko podglądu pokazuje tekst plików RTF, a przy dużych rozmiarach tekstu kolumny i okienko nawigacji rosną wraz z tekstem. Opcja Otwórz ponownie moje karty zachowuje otwarte karty po zakończeniu sesji, rozmiary dysków są zgodne w widoku Ten komputer i we Właściwościach, okno skrótów klawiaturowych używa nazw klawiszy z systemu Windows, a czytniki zawartości ekranu otrzymują nazwy wyświetlane w oknie."
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "A folder now keeps its new view when you open or duplicate it right after changing the view. Before, it could go back to the old view or columns, most likely on a slow disk. The Polish translation is complete."
+msgstr "Folder zachowuje teraz nowy widok, gdy otworzysz go lub zduplikujesz zaraz po zmianie widoku. Wcześniej mógł powrócić do starego widoku lub układu kolumn, zwłaszcza na wolnym dysku. Polskie tłumaczenie jest kompletne."
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "A name being renamed in place no longer closes when you use its own right-click menu, such as Paste or Select All, or switch to another window. Item check boxes are off by default, so a selected item is only highlighted, as in Windows; View > Item check boxes turns them back on. A search word found only in a name's extension no longer matches, so pd no longer finds every PDF."
 msgstr "Nazwa edytowana w miejscu nie zamyka się już, gdy używasz jej własnego menu kontekstowego, na przykład Wklej lub Zaznacz wszystko, ani gdy przełączasz się do innego okna. Pola wyboru elementów są domyślnie wyłączone, więc zaznaczony element jest tylko wyróżniony, jak w systemie Windows; polecenie Widok > Pola wyboru elementów włącza je z powrotem. Wyszukiwane słowo znalezione tylko w rozszerzeniu nazwy nie daje już dopasowania, więc „pd” nie znajduje już każdego pliku PDF."
 
@@ -14546,6 +14636,10 @@ msgstr "Wersja zapoznawcza jest niekompletna i działa obok bieżącego OpenXplo
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Two folders side by side in split panes"
 msgstr "Dwa foldery obok siebie w podzielonych okienkach"
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Undo is safer: after a move or copy in which files replaced each other, it puts each file back where it came from, or says why it can't. If a name is taken while a copy or move runs, OpenXplorer now asks about it instead of skipping the item. Dragging a file right after a tooltip showed no longer crashes the app, and files whose names contain unreadable characters now open. Pictures inside a ZIP file show as thumbnails and previews. Settings now opens in the browsing window, with Back, Forward, the address bar and the search box."
+msgstr "Cofanie jest bezpieczniejsze: po przenoszeniu lub kopiowaniu, podczas którego pliki zastępowały się nawzajem, przywraca każdy plik do jego poprzedniego miejsca lub informuje, dlaczego nie jest to możliwe. Jeśli podczas kopiowania lub przenoszenia nazwa zostanie zajęta, OpenXplorer pyta teraz, co zrobić, zamiast pomijać element. Przeciąganie pliku zaraz po wyświetleniu podpowiedzi nie powoduje już awarii aplikacji, a pliki, których nazwy zawierają nieczytelne znaki, można teraz otworzyć. Obrazy w pliku ZIP są wyświetlane jako miniatury i podglądy. Ustawienia otwierają się teraz w oknie przeglądania, z przyciskami Wstecz i Dalej, paskiem adresu oraz polem wyszukiwania."
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "When you copy a folder with many small files to or from an SMB share, OpenXplorer now adjusts how many files it copies at once. Ctrl+C also prepares the selected paths in the background so Paste can get started sooner."
