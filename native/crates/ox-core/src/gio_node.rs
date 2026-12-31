@@ -16,6 +16,7 @@
 //! | `local_delete` | Deletion relative to pinned folder descriptors |
 //! | `local_tree` | Checking and measuring a local tree before it changes (XFER-020, XFER-028) |
 //! | `remote_delete` | Deletion by path on shares and phones |
+//! | `holes` | Files with holes copied with their holes |
 //! | `into_admin` | Copies into `admin://` that never let root open the source |
 //! | `kernel_copy` | Large local files copied by the kernel in reported steps (OPS-021) |
 //! | `share_copy` | Files copied to and from SMB shares with few requests |
@@ -31,6 +32,7 @@
 //! regression-tested with simulated devices, not hardware.
 
 mod desktop_metadata;
+mod holes;
 mod host_trash;
 mod into_admin;
 mod kernel_copy;
@@ -44,6 +46,7 @@ mod removal;
 mod share_copy;
 mod streams;
 
+pub(crate) use holes::is_empty;
 pub(crate) use local::confirm_written;
 pub(crate) use local_delete::FolderDeletion;
 pub(crate) use local_tree::{check_tree, measure_tree};
@@ -318,6 +321,15 @@ impl Node for GioNode {
 
     fn read_stream_at(&self, offset: u64, cancel: &Cancellation) -> Result<ReadStream, TransferError> {
         self.open_for_reading_at(offset, cancel)
+    }
+
+    fn has_holes(&self) -> bool {
+        self.local_path().is_some_and(|path| {
+            rustix::fs::lstat(path).is_ok_and(|stat| {
+                rustix::fs::FileType::from_raw_mode(stat.st_mode) == rustix::fs::FileType::RegularFile
+                    && holes::takes_less_room(&stat)
+            })
+        })
     }
 
     fn resumes_partial_files(&self) -> bool {

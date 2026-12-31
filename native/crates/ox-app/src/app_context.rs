@@ -102,6 +102,7 @@ mod imp {
     use gtk::subclass::prelude::*;
     use gtk::{gio, glib};
     use ox_core::folder_locations::FolderRelocation;
+    use ox_core::network::SmbShadowCopies;
     use ox_core::ops::UndoJournal;
     use ox_core::places::Place;
     use ox_core::versions::PreviousVersions;
@@ -142,6 +143,8 @@ mod imp {
         /// The previous-versions service, whose read-only rule every file
         /// operation's worker asks, hence shared across threads.
         pub(super) previous_versions: OnceCell<Arc<PreviousVersions>>,
+        /// Signs in to SMB servers for what `GVfs` does not say.
+        pub(super) shadow_copies: OnceCell<Arc<SmbShadowCopies>>,
         /// The search cache and its index service.
         pub(super) search_cache: SearchCache,
         /// The searches saved to the sidebar, as last read (SRCH-038).
@@ -269,9 +272,11 @@ impl AppContext {
         let context: Self = glib::Object::new();
         let imp = context.imp();
         imp.skin.set(skin).expect("a new AppContext has no skin yet");
-        let shadow_copies = SmbShadowCopies::new(imp.network.credential_store());
-        let versions =
-            PreviousVersions::new(settings.directory()).with_shadow_copies(Arc::new(shadow_copies));
+        let shadow_copies = Arc::new(SmbShadowCopies::new(imp.network.credential_store()));
+        imp.shadow_copies
+            .set(Arc::clone(&shadow_copies))
+            .expect("a new AppContext has no shadow copies yet");
+        let versions = PreviousVersions::new(settings.directory()).with_shadow_copies(shadow_copies);
         imp.previous_versions
             .set(Arc::new(versions))
             .expect("a new AppContext has no previous-versions service yet");
@@ -710,16 +715,19 @@ impl AppContext {
     /// is on, now and whenever the settings change (LOOK-030).
     fn follow_icon_files(&self) {
         crate::icons::user_icons::remember_standard_folders(&self.known_folders());
+        crate::icons::system_icons::follow_preferences(&self.settings_data().preferences);
         crate::icons::user_icons::follow_preferences(&self.settings_data().preferences);
         crate::icons::user_glyphs::follow_preferences(&self.settings_data().preferences);
         crate::icons::explorer_icons::follow_preferences(&self.settings_data().preferences);
         let context = self.downgrade();
         self.connect_places_changed(move || {
             if let Some(context) = context.upgrade() {
+                let preferences = &context.settings_data().preferences;
+                crate::icons::system_icons::follow_preferences(preferences);
                 crate::icons::user_icons::remember_standard_folders(&context.known_folders());
-                crate::icons::user_icons::follow_preferences(&context.settings_data().preferences);
-                crate::icons::user_glyphs::follow_preferences(&context.settings_data().preferences);
-                crate::icons::explorer_icons::follow_preferences(&context.settings_data().preferences);
+                crate::icons::user_icons::follow_preferences(preferences);
+                crate::icons::user_glyphs::follow_preferences(preferences);
+                crate::icons::explorer_icons::follow_preferences(preferences);
             }
         });
     }

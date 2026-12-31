@@ -214,8 +214,8 @@ jobs:
 
   website:
     # The website deploys on its own, so a failed package release (or one that
-    # is not due) never leaves the site behind. Its download button opens
-    # GitHub's latest release, so it needs no release to exist first. Only
+    # is not due) never leaves the site behind. Its download page looks
+    # up GitHub's latest release, so it needs no release to exist first. Only
     # main deploys.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04

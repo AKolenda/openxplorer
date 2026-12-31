@@ -18,13 +18,16 @@
 //! between the two files, as between different file systems, the file
 //! is left to GIO's copy, which then streams it with its own progress.
 //! So is any file that is not a large regular file: a link, a special
-//! file, a small file.
+//! file, a small file. A file with holes keeps them ([`super::holes`]),
+//! between two file systems too.
 
+use std::os::fd::AsFd;
 use std::path::Path;
 
 use rustix::fs::{FileType, Mode, OFlags};
 use rustix::io::Errno;
 
+use super::holes::HoleCopy;
 use crate::transfer::{Cancellation, TransferError};
 
 /// The most one call copies, and so the bytes between two reports.
@@ -72,6 +75,11 @@ pub(super) fn copy_in_steps(
     };
     if rustix::fs::ioctl_ficlone(&output, &input).is_ok() {
         progress(size, size);
+        return Ok(true);
+    }
+    if let Some(copy) = HoleCopy::of(input.as_fd(), output.as_fd(), &stat)? {
+        copy.run(cancel, progress)?;
+        written_out(&output, cancel)?;
         return Ok(true);
     }
     // As GIO's copy: the size the file had when its copy began, no more,
@@ -127,7 +135,7 @@ fn written_out(output: &rustix::fd::OwnedFd, cancel: &Cancellation) -> Result<()
 /// True for the errors of a kernel that cannot copy between the two
 /// files, as GIO reads them before it falls back to streaming: different
 /// file systems, a file system or kernel without the call.
-fn kernel_cannot_copy(error: Errno) -> bool {
+pub(super) fn kernel_cannot_copy(error: Errno) -> bool {
     matches!(
         error,
         Errno::XDEV | Errno::NOSYS | Errno::OPNOTSUPP | Errno::INVAL

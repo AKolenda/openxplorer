@@ -40,7 +40,7 @@ use super::date_step::wait_until_changes_show;
 use super::error::TransferError;
 use super::node::{Node, NodeInfo, NodeKind};
 use super::options::Copying;
-use super::stream_copy::copy_checked;
+use super::stream_copy::{copy_checked, FileStep};
 
 /// The most files copied at once. More gains little on a fast SSD and
 /// would crowd a slower one.
@@ -576,22 +576,22 @@ fn copy_small_file(
     if info.kind != NodeKind::File || info.size > SMALL_FILE {
         return Ok(Handled::Serial);
     }
-    let copied = if copying.options.streams() {
-        copy_checked(
-            job.source.as_ref(),
-            &info,
-            job.target.as_ref(),
-            copying,
-            cancel,
-            &mut |_| {
-                cancel.wait_while_paused();
-            },
-        )
-    } else {
-        job.source.copy_file(job.target.as_ref(), cancel, &mut |_, _| {
+    let copied = super::endless::unless_endless(job.source.as_ref(), info.size, cancel, |own, count| {
+        let mut report = |step: FileStep| {
             cancel.wait_while_paused();
-        })
-    };
+            if let FileStep::Writing { written, .. } = step {
+                count(written);
+            }
+        };
+        let (source, target) = (job.source.as_ref(), job.target.as_ref());
+        if copying.options.streams() {
+            copy_checked(source, &info, target, copying, own, &mut report)
+        } else {
+            source.copy_file(target, own, &mut |written, total| {
+                report(FileStep::Writing { written, total });
+            })
+        }
+    });
     copied.map(|()| Handled::Copied(before.unwrap_or(info)))
 }
 

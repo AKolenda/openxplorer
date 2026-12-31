@@ -56,6 +56,34 @@ pub(in crate::window) enum DriveMayHaveChanged {
 /// it is read-only.
 const SHARE_REST: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// How long an answer about a folder's file system is waited for. A share
+/// that takes longer is asked again when it has listed the folder.
+const FILE_SYSTEM_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Whether the file system of `folder` is read-only; `None` if it does not
+/// say. A path is asked about on a thread of its own, not on one of the few
+/// that GIO shares out: each folder opened on a mounted share that stopped
+/// answering would keep one of them, and the tenth would leave none for
+/// the file operations.
+async fn is_on_read_only_file_system(folder: gtk::gio::File) -> Option<bool> {
+    let attribute = gtk::gio::FILE_ATTRIBUTE_FILESYSTEM_READONLY;
+    if folder.is_native() {
+        let uri = folder.uri();
+        let asked = uri.clone();
+        crate::bounded_io::look_for(&uri, FILE_SYSTEM_WAIT, move || {
+            let info =
+                gtk::gio::File::for_uri(&asked).query_filesystem_info(attribute, gtk::gio::Cancellable::NONE);
+            info.ok().map(|info| info.boolean(attribute))
+        })
+        .await
+        .flatten()
+    } else {
+        // GVfs answers these over D-Bus, which takes no thread.
+        let asked = folder.query_filesystem_info_future(attribute, gtk::glib::Priority::DEFAULT);
+        asked.await.ok().map(|info| info.boolean(attribute))
+    }
+}
+
 /// A command whose enabled state these rules decide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FileCommand {
@@ -632,19 +660,12 @@ impl BrowserWindow {
                         return;
                     }
                 }
-                let Ok(info) = folder
-                    .query_filesystem_info_future(
-                        gtk::gio::FILE_ATTRIBUTE_FILESYSTEM_READONLY,
-                        gtk::glib::Priority::DEFAULT,
-                    )
-                    .await
-                else {
+                let Some(read_only) = is_on_read_only_file_system(folder).await else {
                     return;
                 };
                 if window.imp().read_only_asked.get() != generation {
                     return;
                 }
-                let read_only = info.boolean(gtk::gio::FILE_ATTRIBUTE_FILESYSTEM_READONLY);
                 if let Some(share) = smb_share_of(&uri) {
                     let writable = (!read_only).then(|| share.to_owned());
                     window.imp().writable_share.replace(writable);
@@ -704,6 +725,27 @@ impl BrowserWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A share that stopped answering keeps the thread that asks it, so
+    /// that is never one of GIO's, which the file operations need.
+    #[gtk::test]
+    fn a_folders_file_system_is_asked_on_a_thread_of_its_own() {
+        let folder = tempfile::tempdir().expect("the test home has room for a folder");
+        let ask = || {
+            let file = gtk::gio::File::for_path(folder.path());
+            let asked = gtk::glib::future_with_timeout(
+                std::time::Duration::from_secs(5),
+                is_on_read_only_file_system(file),
+            );
+            gtk::glib::MainContext::default().block_on(asked)
+        };
+        assert_eq!(ask(), Ok(Some(false)), "a folder that answers");
+
+        // Every look through `bounded_io`, each on its own thread, hangs.
+        let _stalled = crate::bounded_io::stall::stall(folder.path());
+
+        assert!(ask().is_err(), "another thread asked");
+    }
 
     /// Facts for a writable folder with `count` plain items selected and
     /// nothing running.

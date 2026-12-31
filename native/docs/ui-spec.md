@@ -150,6 +150,12 @@ and does not "improve" them away.
      treats a preview the user can make taller or shorter as common-sense
      quality of life, not a difference to switch off (the owner's decision,
      2026-12-08). Until it is moved the preview is as tall as Windows' is.
+   - A folder on an SMB share that is a link on the server, or holds one, is
+     neither permanently deleted nor moved by copying (XFER-015), with no
+     setting: the server follows the link, so emptying the folder would empty
+     another one the user did not name. Where neither the app nor the server
+     can tell, a question comes first, and Cancel is its default. The only
+     thing a setting could turn on is the loss of those files.
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).

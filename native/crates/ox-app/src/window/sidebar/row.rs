@@ -63,7 +63,7 @@ fn row_icon(icon: Art, chosen_size: u32) -> ArtImage {
         .ok()
         .filter(|chosen| *chosen > 0)
         .unwrap_or(size);
-    let image = ArtImage::new(icon, size);
+    let image = ArtImage::new_sidebar(icon, size);
     image.add_css_class(class);
     image
 }
@@ -166,7 +166,7 @@ fn row_content(entry: &SidebarEntry, look: RowLook, collapsed: bool) -> gtk::Box
     content.append(&icon);
     content.append(&name_and_capacity(entry, look.capacity_bars));
     if entry.pinned {
-        let pin = icons::image(Icon::PinFilled, PIN_SIZE);
+        let pin = icons::sidebar_image(Icon::PinFilled, PIN_SIZE);
         pin.add_css_class("pin");
         content.append(&pin);
     }
@@ -185,7 +185,7 @@ fn row_content(entry: &SidebarEntry, look: RowLook, collapsed: bool) -> gtk::Box
 /// drive that can only be unmounted.
 fn eject_button(eject: &EjectButton) -> gtk::Button {
     let button = gtk::Button::builder()
-        .child(&icons::image(Icon::ArrowEject, EJECT_SIZE))
+        .child(&icons::sidebar_image(Icon::ArrowEject, EJECT_SIZE))
         .tooltip_text(eject.label)
         .valign(gtk::Align::Center)
         .css_classes(["side-eject"])
@@ -241,7 +241,7 @@ fn row_chevron(expander: &RowExpander, name: &str) -> gtk::Button {
             ox_core::i18n::format_message("Expand {section}", &[("section", name)]),
         )
     };
-    button.set_child(Some(&icons::image(glyph, EXPANDER_SIZE)));
+    button.set_child(Some(&icons::sidebar_image(glyph, EXPANDER_SIZE)));
     // Windows' chevrons show no tooltip; screen readers hear the label.
     button.update_property(&[gtk::accessible::Property::Label(&label)]);
     button
@@ -262,7 +262,7 @@ fn draw_chevron(chevron: &gtk::Button, section: Section, expanded: bool) {
             ox_core::i18n::format_message("Expand {section}", &[("section", name)]),
         )
     };
-    chevron.set_child(Some(&icons::image(glyph, EXPANDER_SIZE)));
+    chevron.set_child(Some(&icons::sidebar_image(glyph, EXPANDER_SIZE)));
     // Windows' chevrons show no tooltip; screen readers hear the label.
     chevron.update_property(&[gtk::accessible::Property::Label(&label)]);
 }

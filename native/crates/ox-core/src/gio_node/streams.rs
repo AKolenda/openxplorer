@@ -21,6 +21,7 @@ use std::os::fd::AsFd;
 use gio::prelude::*;
 use rustix::fs::{Advice, Mode, OFlags};
 
+use super::holes::keeps_holes;
 use super::GioNode;
 use crate::transfer::{Cancellation, Node, ReadStream, TransferError, WriteStream};
 
@@ -116,7 +117,7 @@ impl GioNode {
         }
         file.set_len(offset)?;
         file.seek(SeekFrom::Start(offset))?;
-        Ok(Box::new(LocalWriter(file)))
+        Ok(Box::new(LocalWriter::new(file, offset)))
     }
 
     /// See [`Node::create_stream`].
@@ -132,7 +133,7 @@ impl GioNode {
             // XFER-002: exclusive, so an existing item is never reused.
             let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
             let file = rustix::fs::open(&path, flags, Mode::RUSR | Mode::WUSR)?;
-            return Ok(Box::new(LocalWriter(File::from(file))));
+            return Ok(Box::new(LocalWriter::new(File::from(file), 0)));
         }
         // `create` never replaces an existing item.
         let stream = self
@@ -209,22 +210,54 @@ impl Read for GioReader {
 }
 
 /// A new local file.
-struct LocalWriter(File);
+struct LocalWriter {
+    file: File,
+    /// How long it is, which is where it is written.
+    length: u64,
+    /// Whether its file system keeps holes.
+    keeps_holes: bool,
+}
+
+impl LocalWriter {
+    /// Writes `file` on from its end, at `length`.
+    fn new(file: File, length: u64) -> Self {
+        Self {
+            keeps_holes: keeps_holes(&file),
+            file,
+            length,
+        }
+    }
+}
 
 impl Write for LocalWriter {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-        self.0.write(buffer)
+        let written = self.file.write(buffer)?;
+        self.length += written as u64;
+        Ok(written)
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.0.flush()
+        self.file.flush()
     }
 }
 
 impl WriteStream for LocalWriter {
     fn finish(mut self: Box<Self>) -> Result<(), TransferError> {
-        self.0.flush()?;
+        self.file.flush()?;
         Ok(())
+    }
+
+    fn leave_hole(&mut self, length: u64) -> io::Result<bool> {
+        if !self.keeps_holes {
+            return Ok(false);
+        }
+        // Made longer at once, not when it is next written, so its length
+        // says how much of it is right.
+        let end = self.length + length;
+        self.file.set_len(end)?;
+        self.file.seek(SeekFrom::Start(end))?;
+        self.length = end;
+        Ok(true)
     }
 }
 

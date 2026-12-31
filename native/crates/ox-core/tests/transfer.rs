@@ -6,6 +6,7 @@
 //! | Case file | What it covers |
 //! |---|---|
 //! | `operations` | Copy, move and delete on local files |
+//! | `endless` | Files on a share that never end |
 //! | `containment` | Refusing to place a folder inside itself |
 //! | `conflicts` | Skip, Keep both and moves into the item's own folder |
 //! | `replace` | Replace: overwriting files and merging folders |
@@ -23,7 +24,9 @@
 //! | `gio_integration` | The engine over the production GIO adapter |
 //! | `gio_engine` | File names that are not valid UTF-8 through GIO |
 //! | `staging_cleanup` | Local staging cleanup through GIO |
+//! | `holes` | Files with holes, whose copies keep them |
 //! | `limits` | Free space, file size, names and links the destination cannot hold |
+//! | `linked_folders` | Folders on a share that are links on the server |
 //! | `copy_resume` | Resuming a copy the app never finished from its transfer journal |
 //! | `copy_verify` | Verified and speed-limited copies, with faults injected into what they write |
 //! | `parallel` | A folder's small files copied several at a time, the same as one at a time |
@@ -48,6 +51,8 @@ mod device_replace;
 mod devices;
 #[path = "transfer_cases/elevation.rs"]
 mod elevation;
+#[path = "transfer_cases/endless.rs"]
+mod endless;
 #[path = "transfer_cases/error_names.rs"]
 mod error_names;
 #[path = "transfer_cases/failures.rs"]
@@ -56,8 +61,12 @@ mod failures;
 mod gio_engine;
 #[path = "transfer_cases/gio_integration.rs"]
 mod gio_integration;
+#[path = "transfer_cases/holes.rs"]
+mod holes;
 #[path = "transfer_cases/limits.rs"]
 mod limits;
+#[path = "transfer_cases/linked_folders.rs"]
+mod linked_folders;
 #[path = "transfer_cases/modes.rs"]
 mod modes;
 #[path = "transfer_cases/mtp_adapter.rs"]

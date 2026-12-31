@@ -329,6 +329,10 @@ impl Node for LocalNode {
         self.provider.has_sibling_staging()
     }
 
+    fn is_on_share(&self) -> bool {
+        self.provider.is_on_share()
+    }
+
     fn native_copy_keeps_name(&self, target_folder: &dyn Node) -> bool {
         self.provider.native_copy_keeps_name(self, target_folder)
     }

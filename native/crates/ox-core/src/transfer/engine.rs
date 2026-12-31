@@ -20,6 +20,9 @@ use super::containment::guard_destination;
 use super::date_step::wait_until_changes_show;
 use super::deletion_progress::delete_counting;
 use super::error::TransferError;
+use super::folder_links::{
+    refuse_linked_folders, Blocked, Emptied, FolderLinks, LinkConsent, UncertainLinks,
+};
 use super::gone_drive::DestinationDrive;
 use super::guard::{check_write_tree, check_write_tree_reading, SourceChange, Unreadable};
 use super::item_failure::{FailedItem, FailureAnswer, FailureCause, ItemFailures};
@@ -86,6 +89,11 @@ pub struct TransferEngine {
     /// Records what the copies and moves of this engine do, so one the
     /// app never finished can be resumed.
     journal: Option<TransferJournal>,
+    /// Tells links an SMB server follows from real folders, before one is
+    /// emptied.
+    folder_links: Option<Arc<dyn FolderLinks>>,
+    /// Whether to go on where nobody can tell them.
+    link_consent: LinkConsent,
     /// The item an interrupted run was copying, which this engine's runs
     /// continue.
     resume: Option<ResumePoint>,
@@ -254,6 +262,8 @@ impl TransferEngine {
             deleted_below: 0,
             copying: Copying::default(),
             journal: None,
+            folder_links: None,
+            link_consent: LinkConsent::default(),
             resume: None,
             trashed: TrashedFiles::default(),
             removed_inside: false,
@@ -266,6 +276,27 @@ impl TransferEngine {
     #[must_use]
     pub fn with_journal(mut self, journal: Option<TransferJournal>) -> Self {
         self.journal = journal;
+        self
+    }
+
+    /// Asks `links` about every folder of an item on an SMB share before the
+    /// item is permanently deleted, or moved by copying it; a link the
+    /// server follows keeps the whole item (XFER-015).
+    #[must_use]
+    pub fn with_folder_links(mut self, links: Option<Arc<dyn FolderLinks>>) -> Self {
+        self.folder_links = links;
+        self
+    }
+
+    /// XFER-015: asks, the first time in this engine's operation, whether to
+    /// empty a folder on a share although nobody can tell whether it is or
+    /// holds a link to another one. Without it such a folder is left alone.
+    #[must_use]
+    pub fn with_link_question(
+        mut self,
+        question: impl FnMut(&UncertainLinks) -> bool + Send + 'static,
+    ) -> Self {
+        self.link_consent = LinkConsent::with_question(Box::new(question));
         self
     }
 
@@ -1082,7 +1113,10 @@ impl TransferEngine {
             // delete. The backend re-checks every item with the write guard.
             // The item is bound to what was selected, where the backend
             // can tell (`delete_selected_tree`).
-            Removal::PermanentDelete => self.delete_reporting(batch, index, selected),
+            Removal::PermanentDelete => {
+                self.refuse_linked_folders(source, selected.kind, Blocked::Deletion, cancel)?;
+                self.delete_reporting(batch, index, selected)
+            }
         }
     }
 
@@ -1235,6 +1269,16 @@ impl TransferEngine {
         let replaced;
         if placement.mode == TransferMode::Move {
             state.moved_from.remember(source);
+            // XFER-015: merged into a folder that is there, it is emptied
+            // file by file.
+            let is_merged = placement.policy == ConflictPolicy::Replace
+                && selected.kind == NodeKind::Directory
+                && destination
+                    .info(Some(batch.cancel))
+                    .is_ok_and(|info| info.kind == NodeKind::Directory);
+            if is_merged {
+                self.refuse_linked_folders(source, selected.kind, Blocked::Move, batch.cancel)?;
+            }
             let moved = self.move_item(
                 source,
                 destination,
@@ -1317,6 +1361,7 @@ impl TransferEngine {
         staging: &mut ItemStaging,
         result: &mut TransferResult,
     ) -> Result<(Option<String>, bool), TransferError> {
+        self.refuse_linked_folders(selected.node.as_ref(), selected.kind, Blocked::Move, cancel)?;
         let mut copied = Vec::new();
         wait_until_changes_show(&selected.info, cancel)?;
         let replaced = self.copy_item(
@@ -1470,6 +1515,19 @@ impl TransferEngine {
             result.recovery.push(message.clone());
             result.errors.push(message);
         }
+    }
+
+    /// XFER-015: refuses an item on a share that is, or holds, a link the
+    /// server follows ([`super::folder_links`]).
+    fn refuse_linked_folders(
+        &mut self,
+        source: &dyn Node,
+        kind: NodeKind,
+        blocked: Blocked,
+        cancel: &Cancellation,
+    ) -> Result<(), TransferError> {
+        let (links, consent) = (self.folder_links.as_deref(), &mut self.link_consent);
+        refuse_linked_folders(links, consent, source, kind, (blocked, Emptied::Tree), cancel)
     }
 
     /// The write guard, when the app installed one.

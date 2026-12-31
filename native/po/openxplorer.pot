@@ -4577,6 +4577,10 @@ msgid "Document icon"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Draws files, folders, drives, places, navigation rows and commands with your desktop's icon theme (for example Yaru) instead of OpenXplorer's own icons. Off, OpenXplorer keeps its own icons. While on, the choices in File icons and Icons from Windows icon files do not change the icons; turn this off to use them again."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid "Ending, such as .iso"
 msgstr ""
 
@@ -4606,6 +4610,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid "Keep custom folder icons in the folder"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Keep original icons in the sidebar"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
@@ -4655,11 +4663,19 @@ msgid "This picture cannot be used as an icon."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Use system icons"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid "Video icon"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid "Videos that show no preview."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "While Use system icons is on, the navigation pane keeps OpenXplorer's own Fluent icons, which are quicker to recognise, while files, folders and the rest of the window use your desktop's icon theme. Off, the desktop theme draws the sidebar too."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
@@ -4708,6 +4724,14 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid "folder icon custom directory .directory dolphin kde desktop entry keep in folder portable"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "sidebar navigation pane icons fluent original keep system theme yaru places desktop downloads documents pictures music videos"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "system icons desktop theme yaru adwaita breeze gtk gnome nautilus native look folder file drive places symbolic"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -8680,6 +8704,28 @@ msgstr ""
 msgid "The picture could not be opened."
 msgstr ""
 
+#: crates/ox-app/src/window/file_ops/uncertain_links_dialog.rs
+msgid "Delete anyway"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/uncertain_links_dialog.rs
+msgid "Links to other folders?"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/uncertain_links_dialog.rs
+msgid "Move anyway"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/uncertain_links_dialog.rs
+msgid "OpenXplorer can’t tell whether “{name}”, or a folder in it, is a link to another folder on the server. If one is, moving it also takes the files out of that other folder."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/uncertain_links_dialog.rs
+msgid "OpenXplorer can’t tell whether “{name}”, or a folder in it, is a link to another folder on the server. If one is, the files in that other folder are deleted too."
+msgstr ""
+
 #: crates/ox-app/src/window/file_ops/unfinished.rs
 msgid "Discard"
 msgstr ""
@@ -9567,6 +9613,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/picker.rs
 msgid "Save as _type:"
+msgstr ""
+
+#: crates/ox-app/src/window/picker.rs crates/ox-core/src/system_error.rs
+msgid "The filename or extension is too long."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -12106,16 +12156,16 @@ msgstr ""
 msgid "Filesystem roots cannot be changed as items."
 msgstr ""
 
+#: crates/ox-core/src/gio_node/holes.rs crates/ox-core/src/gio_node/kernel_copy.rs crates/ox-core/src/gio_node/share_copy.rs crates/ox-core/src/transfer/stream_copy.rs
+msgid "The original changed while it was copied, so the copy was not kept. Nothing was published."
+msgstr ""
+
 #: crates/ox-core/src/gio_node/into_admin.rs
 msgid "Items are moved into an administrator location by copying them and then removing the originals."
 msgstr ""
 
 #: crates/ox-core/src/gio_node/into_admin.rs
 msgid "Only files, folders and links can be copied as administrator."
-msgstr ""
-
-#: crates/ox-core/src/gio_node/kernel_copy.rs crates/ox-core/src/gio_node/share_copy.rs crates/ox-core/src/transfer/stream_copy.rs
-msgid "The original changed while it was copied, so the copy was not kept. Nothing was published."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -14105,10 +14155,6 @@ msgid "The file size exceeds the limit allowed and cannot be saved."
 msgstr ""
 
 #: crates/ox-core/src/system_error.rs
-msgid "The filename or extension is too long."
-msgstr ""
-
-#: crates/ox-core/src/system_error.rs
 msgid "The filename, directory name, or volume label syntax is incorrect."
 msgstr ""
 
@@ -14272,6 +14318,11 @@ msgstr ""
 msgid "This item type cannot be replaced automatically."
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/commit.rs
+msgid "“{name}” and the file it would replace are the same file, so nothing was moved."
+msgstr ""
+
 #: crates/ox-core/src/transfer/conflicts.rs
 msgid "An item cannot replace itself."
 msgstr ""
@@ -14298,6 +14349,11 @@ msgstr ""
 
 #: crates/ox-core/src/transfer/copy.rs
 msgid "The destination resolves inside the source through an alias. Copy stopped."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/endless.rs
+msgid "“{name}” has no end: the server keeps sending data. It was not copied."
 msgstr ""
 
 #: crates/ox-core/src/transfer/engine.rs
@@ -14330,6 +14386,31 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/transfer/engine.rs
 msgid "{uri} already exists, so the items can't be merged into it as administrator."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/folder_links.rs
+msgid "“{name}” and “{other}” are the same folder on the server: one of them is a link. Deleting one would delete the files in both, so nothing was deleted. Remove the link on the server itself."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/folder_links.rs
+msgid "“{name}” and “{other}” are the same folder on the server: one of them is a link. Moving one would take the files out of both, so nothing was moved. You can copy it instead."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/folder_links.rs
+msgid "“{name}” is a link to another folder on the server. Deleting it here would delete the files in that folder, so nothing was deleted. Remove the link on the server itself."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/folder_links.rs
+msgid "“{name}” is a link to another folder on the server. Moving it would take the files out of that folder, so nothing was moved. You can copy it instead."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/folder_links.rs
+msgid "“{name}” was left as it is: OpenXplorer can’t tell whether it, or a folder in it, is a link to another folder on the server."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

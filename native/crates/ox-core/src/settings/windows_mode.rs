@@ -148,6 +148,8 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("folderTreeAndTerminalInViewMenu", folder_tree_and_terminal_in_view_menu, false, "Show Folder tree and Terminal in the View menu"),
     like_windows!("moreSortAndColumnItems", more_sort_and_column_items, false, "Show more items in the Sort and column menus"),
     like_windows!("addressHistoryButton", address_history_button, false, "Show the address bar's history button"),
+    like_windows!("keepSidebarIcons", keep_sidebar_icons, false, "Keep original icons in the sidebar"),
+    like_windows!("useSystemIcons", use_system_icons, false, "Use system icons"),
     like_windows!("columnHeaderStyle", column_header_style, ColumnHeaderStyle::Windows, "Column header style"),
     like_windows!("iconSpacing", icon_spacing, IconSpacing::Windows, "Icon grid spacing"),
     like_windows!("columnTitleLine", column_title_line, false, "Show a line under column titles"),

@@ -92,6 +92,7 @@ The standalone HTML renderer loads the tour from `designs/tour/` and inlines scr
 | `/` | Hero with a CSS guided tour, screenshots, SMB / drag / search features, open-source links |
 | `/docs/introduction/` | Guide entry point, real screenshot and the tour of the native app |
 | `/docs/[slug]/` | Topic navigation left, article center, same-page navigation right |
+| `/download/` | Packages of the newest release, linked straight to their files on GitHub |
 | `/source/` | Public source repository and license information |
 | `/tour/index.html` | Standalone click-through tour of native app pictures with sample files |
 | `/docs-markdown/[slug].md` | Generated guide Markdown used by documentation tooling |
@@ -100,8 +101,10 @@ The standalone HTML renderer loads the tour from `designs/tour/` and inlines scr
 
 `lib/site.ts` contains the application name, release version, public source repository,
 GitHub Releases URL, and canonical `https://openxplorer.app` URL.
-Package buttons lead to GitHub Releases; source links lead to the public repository.
-The website has no direct download links or hosted release binaries.
+The download page links each package to its file in the newest GitHub release, which
+`interactions.js` looks up with GitHub's public API; without an answer the links open the
+latest release's page. The website hosts no release binaries. Source links lead to the
+public repository.
 
 `lib/docs.json` is the canonical documentation source. Each section can contain paragraphs, a list, code, a callout, a real screenshot or the tour of the native app. Run from the root:
 

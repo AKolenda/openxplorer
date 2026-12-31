@@ -92,6 +92,7 @@ mod running;
 mod shortcuts;
 mod template_menu;
 mod transfer;
+mod uncertain_links_dialog;
 mod unfinished;
 mod unstorable_dialog;
 mod worker_question;

@@ -48,7 +48,7 @@ def main():
             page = browser.new_page(viewport={'width':1440,'height':1000},reduced_motion='reduce')
             page.set_default_timeout(8000)
             page.on('pageerror',lambda error:errors.append(str(error)))
-            for path, canonical in [('/','/'),('/source/','/source/'),
+            for path, canonical in [('/','/'),('/download/','/download/'),('/source/','/source/'),
                                     ('/docs/interface/','/docs/interface/'),('/docs/','/docs/introduction/')]:
                 response = page.goto(base+path)
                 page.wait_for_timeout(150)
@@ -65,9 +65,9 @@ def main():
                   page.locator('.tour-frame img').get_attribute('fetchpriority')=='high')
             check('Header links to the public repository',page.locator('.header-nav a[href="https://github.com/AKolenda/openxplorer"]').count()==1)
             download=page.locator('.hero .button.primary')
-            check('Download button opens the latest release',
+            check('Download button opens the download page',
                   download.inner_text().strip()=='Download' and
-                  download.get_attribute('href')=='https://github.com/AKolenda/openxplorer/releases/latest')
+                  download.get_attribute('href')=='/download/')
             check('Native file dragging links to its compatibility guide',page.locator('.details a[href="/docs/interface/#file-drag-drop"]').count()==1)
             check('Homepage runs no embedded explorer',page.locator('iframe').count()==0)
             for width in [320,390,768,959]:
@@ -76,6 +76,33 @@ def main():
                 check(f'{width}px homepage has no page overflow',page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
                 check(f'{width}px download call to action fits',download.evaluate('(e)=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth}'))
             page.set_viewport_size({'width':1440,'height':1000})
+            api = 'https://api.github.com/repos/AKolenda/openxplorer/releases/latest'
+            files = 'https://github.com/AKolenda/openxplorer/releases/download/v9.8.7/'
+            names = ['openxplorer_9.8.7_all.deb','openxplorer-9.8.7-1.fc45.x86_64.rpm',
+                     'openxplorer-9.8.7-1.opensuse_tumbleweed.x86_64.rpm',
+                     'openxplorer-9.8.7-1-x86_64.pkg.tar.zst','OpenXplorer-9.8.7-x86_64.AppImage']
+            assets = [{'name':name,'size':12_906_536,'browser_download_url':files+name} for name in
+                      ['OpenXplorer-9.8.7-x86_64.AppImage.zsync','openxplorer-9.8.7-source.zip',*names]]
+            page.route(api,lambda route:route.fulfill(
+                json={'tag_name':'v9.8.7','assets':assets},
+                headers={'Access-Control-Allow-Origin':'*'}))
+            page.goto(base+'/download/')
+            page.get_by_role('heading',name='OpenXplorer 9.8.7').wait_for()
+            hrefs = 'links=>links.map(link=>link.href)'
+            cards = page.locator('[data-release-asset]')
+            check('Download page links each package to its file on GitHub',
+                  cards.evaluate_all(hrefs)==[files+name for name in names])
+            check('Download page shows the size of each package',page.get_by_text('12.9 MB').count()==5)
+            for width in [320,390,768]:
+                page.set_viewport_size({'width':width,'height':844})
+                check(f'{width}px download page has no page overflow',page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
+            page.set_viewport_size({'width':1440,'height':1000})
+            page.unroute(api)
+            page.route(api,lambda route:route.fulfill(status=403,json={},headers={'Access-Control-Allow-Origin':'*'}))
+            page.goto(base+'/download/')
+            page.wait_for_timeout(200)
+            check('Download page opens the latest release when GitHub does not answer',
+                  set(cards.evaluate_all(hrefs))=={'https://github.com/AKolenda/openxplorer/releases/latest'})
             page.goto(base+'/docs/introduction/')
             page.wait_for_timeout(200)
             page.locator('[data-search-open]').first.click()
@@ -134,7 +161,7 @@ def main():
     check('Website export contains no release downloads',not (OUT/'downloads').exists())
     ns = '{http://www.sitemaps.org/schemas/sitemap/0.9}'
     urls = ElementTree.fromstring((OUT/'sitemap.xml').read_text()).findall(ns+'url/'+ns+'loc')
-    check('Sitemap includes ten guides plus home and source',len(urls)==12)
+    check('Sitemap includes ten guides plus home, download and source',len(urls)==13)
     check('Sitemap contains only confirmed first-party pages',all(url.text.startswith('https://openxplorer.app/') and '/concepts/' not in url.text for url in urls))
     result = ROOT/'test-results/launch-production.json'
     result.parent.mkdir(exist_ok=True)

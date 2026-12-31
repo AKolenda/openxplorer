@@ -50,8 +50,8 @@ use crate::gio_node::GioNode;
 use crate::location::TRASH_URI;
 use crate::transfer::item_label;
 use crate::transfer::{
-    Cancellation, FileNumber, ItemCount, Node, Progress, ProgressScope, SourceChange, TransferMode,
-    TransferResult, TrashedFile, TrashedFiles,
+    Blocked, Cancellation, Emptied, FileNumber, ItemCount, Node, Progress, ProgressScope, SourceChange,
+    TransferMode, TransferResult, TrashedFile, TrashedFiles,
 };
 
 /// How often Undo of Move to Trash lists the Recycle Bin again when an
@@ -779,6 +779,13 @@ fn delete_items_blocking(
         };
         if questions
             .run(&mut result, asked, || {
+                if let Some((path, _)) = &item.kept {
+                    // The Recycle Bin of a mounted share is on its server.
+                    let stored = GioNode::new(&crate::location::file_uri(path));
+                    if stored.info(None).is_ok() {
+                        context.refuse_linked_folders(&stored, Blocked::Deletion, Emptied::Tree)?;
+                    }
+                }
                 delete_item(item, &mut store, &context.cancel)
             })
             .is_some()
