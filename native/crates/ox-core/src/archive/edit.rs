@@ -123,6 +123,9 @@ pub struct EditedArchive {
     pub changed: Vec<String>,
     /// What an added folder held that the archive cannot hold.
     pub left_out: Vec<LeftOutItem>,
+    /// Whether the archive holds something else now: not after a rename to
+    /// the same name, nor when nothing of the added items could go in.
+    pub is_changed: bool,
     /// Where the previous archive remains when it could not be removed
     /// after the new one replaced it.
     pub previous_left_at: Option<String>,
@@ -271,6 +274,7 @@ impl ArchiveEditor {
                 uri,
                 changed: plan.changed,
                 left_out: Vec::new(),
+                is_changed: false,
                 previous_left_at: None,
             });
         }
@@ -300,6 +304,7 @@ impl ArchiveEditor {
         );
         Ok(EditedArchive {
             uri,
+            is_changed: !matches!(edit, ArchiveEdit::AddItems { .. }) || !plan.changed.is_empty(),
             changed: plan.changed,
             left_out: plan.added.map(|added| added.left_out).unwrap_or_default(),
             previous_left_at,

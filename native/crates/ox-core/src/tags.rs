@@ -279,21 +279,39 @@ pub fn read_colours(path: &Path) -> Result<ColourTags, TagError> {
 /// [`TagError::Unsupported`] when its file system keeps no extended
 /// attributes, else why the attribute could not be read or written.
 pub fn set_colour(path: &Path, colour: TagColour, on: bool) -> Result<ColourTags, TagError> {
+    write_colour(path, colour, on).map(|(tags, _)| tags)
+}
+
+/// [`set_colour`]; returns whether anything was written, which it is not for
+/// a file that has the colour, or lacks it, already.
+///
+/// # Errors
+///
+/// As [`set_colour`].
+pub fn change_colour(path: &Path, colour: TagColour, on: bool) -> Result<bool, TagError> {
+    write_colour(path, colour, on).map(|(_, has_written)| has_written)
+}
+
+/// Writes `colour` as [`set_colour`] does: the colours after, and whether
+/// anything was written.
+fn write_colour(path: &Path, colour: TagColour, on: bool) -> Result<(ColourTags, bool), TagError> {
+    let mut has_written = false;
     let before = read_tags(path)?;
     let after = with_colour(before.clone(), colour, on);
     if after != before {
         if after.is_empty() {
             match xattr::remove(path, TAGS_ATTRIBUTE) {
-                Ok(()) => {}
+                Ok(()) => has_written = true,
                 // Already gone: nothing to take off.
                 Err(error) if error.raw_os_error() == Some(rustix::io::Errno::NODATA.raw_os_error()) => {}
                 Err(error) => return Err(error.into()),
             }
         } else {
             xattr::set(path, TAGS_ATTRIBUTE, after.join(",").as_bytes())?;
+            has_written = true;
         }
     }
-    Ok(ColourTags::of_tags(&after))
+    Ok((ColourTags::of_tags(&after), has_written))
 }
 
 /// The colours of the item at `uri` while colour tags are on and it is on

@@ -37,6 +37,12 @@ const LISTING_MIN_ITEMS: usize = 32;
 /// did not reach are asked about one by one.
 const CHILDREN_READ_PER_ITEM: usize = 64;
 
+#[cfg(test)]
+thread_local! {
+    /// The children this thread's listings read.
+    static CHILDREN_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// One selected item, as the confirmation names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeleteItem {
@@ -220,6 +226,48 @@ fn plan_with(
     Ok(plan)
 }
 
+/// The items at `uris` without those that are gone for certain, so nobody
+/// is asked about deleting an item that is not there. One whose folder
+/// cannot be asked, as on a share that does not answer, counts as there.
+pub async fn items_still_there(uris: Vec<String>) -> Vec<String> {
+    let unasked = uris.clone();
+    on_worker(move || Ok(still_there_blocking(uris)))
+        .await
+        .unwrap_or(unasked)
+}
+
+/// [`items_still_there`] on the calling thread. Many items of one folder
+/// are looked up in one listing of it, as each question to a share takes
+/// a moment. It reads no more of a big folder than [`selected_answers`]
+/// does; items it did not come to are asked about one by one.
+fn still_there_blocking(uris: Vec<String>) -> Vec<String> {
+    let mut per_folder: HashMap<String, HashSet<String>> = HashMap::new();
+    for uri in &uris {
+        per_folder
+            .entry(trash_scope(uri))
+            .or_default()
+            .insert(uri.clone());
+    }
+    let cancel = Cancellation::new();
+    let listed: HashSet<String> = per_folder
+        .into_iter()
+        .filter(|(_, wanted)| wanted.len() >= LISTING_MIN_ITEMS)
+        .flat_map(|(folder, wanted)| {
+            let there = |_: &gio::FileInfo| Some(true);
+            children_answers(&folder, "standard::name", &wanted, &cancel, there).unwrap_or_default()
+        })
+        .map(|(child, _)| child)
+        .collect();
+    let is_gone = |uri: &String| {
+        GioNode::new(uri)
+            .info(None)
+            .is_err_and(|error| error.is_not_found())
+    };
+    uris.into_iter()
+        .filter(|uri| listed.contains(uri) || !is_gone(uri))
+        .collect()
+}
+
 /// The folder whose Trash an item goes to: its parent, or the item itself
 /// when it has none (`trashScope` in `app.js`).
 fn trash_scope(uri: &str) -> String {
@@ -253,10 +301,36 @@ fn children_have_trash(
     wanted: &HashSet<String>,
     cancel: &Cancellation,
 ) -> Result<HashMap<String, bool>, OpsError> {
+    children_answers(
+        folder_uri,
+        "standard::name,access::can-trash",
+        wanted,
+        cancel,
+        |info| {
+            info.has_attribute("access::can-trash")
+                .then(|| info.boolean("access::can-trash"))
+        },
+    )
+}
+
+/// What `answer` says of the `wanted` children of the folder at
+/// `folder_uri`, by URI, from one listing of its `attributes` read by
+/// [`selected_answers`]; nothing of a folder that cannot be listed.
+///
+/// # Errors
+///
+/// [`OpsError::Cancelled`], also when the user cancels during the listing.
+fn children_answers(
+    folder_uri: &str,
+    attributes: &str,
+    wanted: &HashSet<String>,
+    cancel: &Cancellation,
+    answer: impl Fn(&gio::FileInfo) -> Option<bool>,
+) -> Result<HashMap<String, bool>, OpsError> {
     let folder = gio::File::for_uri(folder_uri);
     let listing = unless_cancelled(cancel, || {
         folder.enumerate_children(
-            "standard::name,access::can-trash",
+            attributes,
             gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
             Some(cancel.cancellable()),
         )
@@ -267,10 +341,9 @@ fn children_have_trash(
     let answers = selected_answers(wanted, cancel, || {
         match listing.next_file(Some(cancel.cancellable())) {
             Ok(Some(info)) => {
-                let answer = info
-                    .has_attribute("access::can-trash")
-                    .then(|| info.boolean("access::can-trash"));
-                Some((listing.child(&info).uri().to_string(), answer))
+                #[cfg(test)]
+                CHILDREN_READ.set(CHILDREN_READ.get() + 1);
+                Some((listing.child(&info).uri().to_string(), answer(&info)))
             }
             // What the listing read before it failed stays valid.
             Ok(None) | Err(_) => None,
@@ -873,5 +946,34 @@ mod tests {
         assert_eq!(trash_scope("file:///home/user/a.txt"), "file:///home/user");
         assert_eq!(trash_scope("smb://nas/share/a"), "smb://nas/share");
         assert_eq!(trash_scope("file:///"), "file:///");
+    }
+
+    /// Looking up which copies are still there reads only so much of a big
+    /// folder, and asks about the others one by one.
+    ///
+    /// parity: OPS-029
+    #[test]
+    fn looking_up_a_few_items_never_reads_all_of_a_big_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let selected = LISTING_MIN_ITEMS;
+        let bound = selected * CHILDREN_READ_PER_ITEM;
+        for number in 0..bound + 500 {
+            std::fs::write(folder.path().join(format!("other {number}")), b"").unwrap();
+        }
+        let mut uris = Vec::new();
+        for number in 0..selected {
+            let path = folder.path().join(format!("copy {number}"));
+            std::fs::write(&path, b"").unwrap();
+            uris.push(crate::location::file_uri(&path));
+        }
+        std::fs::remove_file(folder.path().join("copy 3")).unwrap();
+        CHILDREN_READ.set(0);
+
+        let there = still_there_blocking(uris.clone());
+
+        uris.remove(3);
+        assert_eq!(there, uris);
+        let read = CHILDREN_READ.get();
+        assert!(read > 0 && read <= bound, "{read} children read");
     }
 }

@@ -8412,6 +8412,23 @@ msgid "Wait for the operation using these files or folders to finish."
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/journal.rs
+msgid "Formatting erased everything on the drive, so there is nothing to bring back."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/journal.rs
+msgid "Permanently deleted items are gone for good, so they can't come back."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/journal.rs
+msgid "The old properties were not saved, so Undo can't bring them back. You can change them again in Properties."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/journal.rs
+msgid "Undo can't take back the changes inside “{name}”."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/journal.rs
 msgid "Undo copy"
 msgstr ""
 
@@ -8420,7 +8437,16 @@ msgid "Undo copy?"
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/journal.rs
+msgid "Undo doesn't work for rotated pictures, because the files were saved again. Rotate them the other way instead."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/journal.rs
 msgid "Undo the rest anyway?"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/journal.rs
+msgid "Use Undo again to go on with the step before that: “{step}”."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

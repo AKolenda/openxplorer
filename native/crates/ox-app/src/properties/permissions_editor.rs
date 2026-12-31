@@ -394,10 +394,8 @@ impl EditorChange {
             return Err(refusal.to_string());
         }
         let button = self.button.upgrade();
-        let opener = button
-            .as_ref()
-            .and_then(PropertiesWindow::of)
-            .and_then(|window| window.opener());
+        let properties = button.as_ref().and_then(PropertiesWindow::of);
+        let opener = properties.as_ref().and_then(PropertiesWindow::opener);
         // No drive is formatted while the items change, nor are they
         // changed while one is (DEV-012).
         let _writing = match &opener {
@@ -410,14 +408,21 @@ impl EditorChange {
         let request = self.controls.request();
         let mut result = Ok(());
         self.applied.set(None);
+        // One that stops inside a folder may have changed some items there.
+        let mut has_changed = false;
         for uri in uris {
-            result = apply_in_background(uri, request, Cancellation::new()).await;
+            let applied = apply_in_background(uri, request, Cancellation::new()).await;
+            has_changed |= applied.has_changed;
+            result = applied.result;
             if result.is_err() {
                 break;
             }
         }
         if result.is_ok() {
             self.applied.set(Some(request));
+        }
+        if let Some(window) = properties.filter(|_| has_changed) {
+            window.note_properties_changed();
         }
         let rereads: Vec<_> = self.rereads.borrow().iter().map(|reread| reread()).collect();
         for reread in rereads {

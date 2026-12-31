@@ -22,7 +22,7 @@ use super::item_dialogs::texts;
 use crate::test_support::harness::{capture, descendants, wait_until, Fixture, TestWindow};
 
 /// A window on `fixture` that opens ZIPs like folders.
-fn opening_zips_as_folders(fixture: &Fixture) -> TestWindow {
+pub(super) fn opening_zips_as_folders(fixture: &Fixture) -> TestWindow {
     let test = TestWindow::open(&fixture.uri());
     let choose = PreferencesUpdate {
         zip_opening: Some(ZipOpening::Folder),
@@ -37,7 +37,7 @@ fn opening_zips_as_folders(fixture: &Fixture) -> TestWindow {
 }
 
 /// Opens `Bundle.zip` from the folder and waits for its listing.
-fn open_bundle(test: &TestWindow, fixture: &Fixture) -> ArchiveLocation {
+pub(super) fn open_bundle(test: &TestWindow, fixture: &Fixture) -> ArchiveLocation {
     let root = ArchiveLocation::root(&fixture.uri_of("Bundle.zip"));
     test.select_named("Bundle.zip");
     test.activate("open", None);

@@ -131,7 +131,8 @@ pub use create::{
     CreatedFolderWithItems, CreatedItem,
 };
 pub use delete_plan::{
-    permanent_delete_confirmation, plan_delete, DeleteConfirmation, DeleteItem, DeletePlan, DeleteSubject,
+    items_still_there, permanent_delete_confirmation, plan_delete, DeleteConfirmation, DeleteItem,
+    DeletePlan, DeleteSubject,
 };
 pub use duplicate::duplicate_items;
 pub use error::OpsError;
@@ -179,7 +180,7 @@ pub use templates::{
     list_templates, BuiltinTemplate, NewDocument, Template, TemplateId, TemplateList, MAX_TEMPLATE_BYTES,
     MAX_USER_TEMPLATES,
 };
-pub use undo::{ExpectedItem, MovedItem, Operation, RenamedPair, UndoRecord};
+pub use undo::{ExpectedItem, FinalChange, MovedItem, Operation, RenamedPair, UndoRecord};
 pub use undo_apply::{removed_by_undo, reverse, reverse_deleting, undo, Reversal};
 pub use unfinished::{
     clean_up_resumed, collect_unfinished_transfers, discard_unfinished, forget_unfinished, items_to_resume,

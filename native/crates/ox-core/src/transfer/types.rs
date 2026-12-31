@@ -263,6 +263,9 @@ pub struct TransferResult {
     /// The files of `done` that went to the Trash, where that is certain: how
     /// Undo finds them there.
     pub trashed: TrashedFiles,
+    /// A permanent delete that failed or was cancelled removed something
+    /// inside a folder that is not in `done`.
+    pub removed_inside: bool,
 }
 
 /// An item left alone because its name is taken where it was to go.

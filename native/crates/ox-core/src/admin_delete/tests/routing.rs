@@ -80,7 +80,7 @@ fn an_admin_location_is_deleted_by_its_own_path_with_its_escapes_read() {
     let elevation = FakeElevation::reporting(vec![Record::Deleted(PathBuf::from("/etc/a folder"))]);
     let folder = gio::File::for_uri("admin:///etc/a%20folder");
 
-    let result = delete_tree(&folder, SELECTED, &Cancellation::new(), None);
+    let result = delete_tree(&folder, SELECTED, &Cancellation::new(), None, None);
 
     assert_eq!(result, Ok(()));
     assert_eq!(
@@ -128,6 +128,7 @@ fn a_long_list_of_items_left_behind_is_named_in_part_and_counted() {
         SELECTED,
         &Cancellation::new(),
         None,
+        None,
     );
 
     let listed: Vec<String> = (0..5)
@@ -168,6 +169,7 @@ fn items_the_walk_left_behind_are_named_in_the_failure() {
         SELECTED,
         &Cancellation::new(),
         None,
+        None,
     );
 
     // The whole message, not a substring of it: one that quietly lost
@@ -206,6 +208,7 @@ fn a_protected_item_is_refused_before_anything_is_elevated() {
         SELECTED,
         &Cancellation::new(),
         Some(&guard),
+        None,
     );
 
     assert_eq!(result, Err(TransferError::failed("Protected snapshot.")));

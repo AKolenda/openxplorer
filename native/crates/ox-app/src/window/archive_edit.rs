@@ -3,7 +3,8 @@
 //! Explorer changes a "Compressed (zipped) Folder": New ▸ Folder, Paste
 //! and dropped items copy in, Rename (F2) renames in place, and Delete
 //! removes members after asking, always, since what leaves an archive
-//! goes to no Recycle Bin and no Undo brings it back.
+//! goes to no Recycle Bin and no Undo brings it back. Undo after any of
+//! these says so, and never reverses an older operation instead.
 //!
 //! Windows does this for ZIP files; the app does it for TAR (plain,
 //! gzip, bzip2, XZ) and 7z archives as well, the owner's decision (rule
@@ -18,7 +19,7 @@ use gtk::subclass::prelude::*;
 use ox_core::archive::{can_edit_archive, ArchiveEdit, ArchiveEditor, ArchiveError, EditedArchive};
 use ox_core::entry::EntryKind;
 use ox_core::location::ArchiveLocation;
-use ox_core::ops::{permanent_delete_confirmation, DeleteSubject};
+use ox_core::ops::{permanent_delete_confirmation, DeleteSubject, FinalChange};
 use ox_core::transfer::Cancellation;
 
 use super::transfer_panel::TransferKind;
@@ -251,6 +252,13 @@ impl BrowserWindow {
             .await;
         self.finish_archive_operation();
         self.update_file_commands();
+        // Undo cannot take the change back, and must not take an older step
+        // for it: it stops here and says so.
+        if result.as_ref().is_ok_and(|edited| edited.is_changed) {
+            self.context().record_final(FinalChange::InArchive {
+                archive_uri: inside.archive_uri.clone(),
+            });
+        }
         Some(result)
     }
 

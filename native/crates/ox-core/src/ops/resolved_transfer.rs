@@ -69,8 +69,8 @@ use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, require_item_uri, ItemKind};
 use crate::transfer::{
     written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, ItemMark, Landed, Node,
-    NodeKind, Operation, Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals,
-    MAX_ITEMS,
+    NodeKind, Operation, Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TrashedFiles,
+    TreeTotals, MAX_ITEMS,
 };
 use crate::transfer::{FileNumber, ListedFiles, SourceChange, Unreadable};
 
@@ -777,11 +777,12 @@ impl<'a> Run<'a> {
         match (replaced, own) {
             // Also when neither item is at the place now: Undo brings this
             // transfer's own back from the Recycle Bin.
-            (Replaced::ByIncoming | Replaced::ByNone, Some(own)) => {
+            (Replaced::ByIncoming(_) | Replaced::ByNone, Some(own)) => {
                 self.keep_replaced(&own, path, there.as_ref());
             }
-            (Replaced::ByIncoming, None) => self.kept.push(Kept {
+            (Replaced::ByIncoming(file), None) => self.kept.push(Kept {
                 path,
+                file,
                 trashed: None,
                 landed_before: self.landed.len(),
             }),
@@ -958,6 +959,7 @@ impl<'a> Run<'a> {
         }
         self.kept.push(Kept {
             path,
+            file: TrashedFiles::default(),
             trashed,
             landed_before: self.landed.len(),
         });
@@ -1202,6 +1204,10 @@ impl<'a> Run<'a> {
             .filter(|kept| kept.trashed.is_none())
             .map(|kept| kept.path.clone())
             .collect();
+        let mut replaced_files = TrashedFiles::default();
+        for kept in self.kept.iter().filter(|kept| kept.trashed.is_none()) {
+            replaced_files.extend(kept.file.clone());
+        }
         if replaced.is_empty() && remade.is_none() && overwritten.is_empty() && steps.len() < 2 {
             return steps.into_iter().next();
         }
@@ -1214,6 +1220,7 @@ impl<'a> Run<'a> {
             },
             steps,
             replaced,
+            replaced_files,
             replaced_since: self.started,
             overwritten,
         })
@@ -1224,6 +1231,8 @@ impl<'a> Run<'a> {
 struct Kept {
     /// Where it was.
     path: PathBuf,
+    /// Which file it is, where that is certain.
+    file: TrashedFiles,
     /// Its address in the Recycle Bin, known when another item went there
     /// from the same place, or an item of this transfer was there.
     trashed: Option<TrashedItem>,
@@ -1577,12 +1586,13 @@ fn note_mark(landed: &mut Landed) {
 }
 
 /// What became of an existing item that was to be replaced.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Replaced {
     /// It is in its place, as before.
     Not,
-    /// It is in the Recycle Bin and the incoming item in its place.
-    ByIncoming,
+    /// It is in the Recycle Bin and the incoming item in its place. With
+    /// which file it is there, where that is certain.
+    ByIncoming(TrashedFiles),
     /// It is in the Recycle Bin, but the incoming item did not arrive, and
     /// something kept the item from coming back.
     ByNone,
@@ -1633,7 +1643,7 @@ pub(super) fn replace_through_recycle_bin(
     }
     let placed = place();
     if placed.as_ref().is_ok_and(arrived) {
-        return placed.map(|part| (part, Replaced::ByIncoming));
+        return placed.map(|part| (part, Replaced::ByIncoming(trashed.trashed)));
     }
     // The incoming item did not take the name: the replaced item comes
     // back from the Recycle Bin, also when the user cancelled the copy,

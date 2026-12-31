@@ -789,7 +789,9 @@ fn delete_items_blocking(
             break;
         }
     }
-    if !result.done.is_empty() {
+    if result.done.is_empty() {
+        result.removed_inside = store.has_removed();
+    } else {
         forget_removed_items();
     }
     result

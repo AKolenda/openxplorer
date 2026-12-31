@@ -88,13 +88,13 @@ pub fn check_listable(name: &str) -> io::Result<()> {
 /// Adds `name` to the `.hidden` list at `list` for `hide`, or removes every
 /// line that is exactly `name` for not `hide`. Nothing is written when the
 /// list already says so, and a list that would be left empty is removed
-/// only if the app is what emptied it.
+/// only if the app is what emptied it. Returns whether anything was written.
 ///
 /// # Errors
 ///
 /// The error of reading or writing the list, or of a name that cannot be
 /// listed (one holding a line break).
-pub fn set_listed(list: &Path, name: &str, hide: bool) -> io::Result<()> {
+pub fn set_listed(list: &Path, name: &str, hide: bool) -> io::Result<bool> {
     set_all_listed(list, &[name], hide)
 }
 
@@ -104,7 +104,7 @@ pub fn set_listed(list: &Path, name: &str, hide: bool) -> io::Result<()> {
 /// # Errors
 ///
 /// As [`set_listed`]; one name that cannot be listed refuses them all.
-pub fn set_all_listed(list: &Path, names: &[&str], hide: bool) -> io::Result<()> {
+pub fn set_all_listed(list: &Path, names: &[&str], hide: bool) -> io::Result<bool> {
     for name in names {
         check_listable(name)?;
     }
@@ -119,26 +119,27 @@ pub fn set_all_listed(list: &Path, names: &[&str], hide: bool) -> io::Result<()>
         let mut listed: HashSet<&str> = text.lines().collect();
         let added: Vec<&str> = names.iter().copied().filter(|name| listed.insert(name)).collect();
         if added.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         text.lines().chain(added).collect()
     } else {
         let removed: HashSet<&str> = names.iter().copied().collect();
         let kept: Vec<&str> = text.lines().filter(|line| !removed.contains(line)).collect();
         if kept.len() == text.lines().count() {
-            return Ok(());
+            return Ok(false);
         }
         kept
     };
     if kept.iter().all(|line| line.trim().is_empty()) {
-        return fs::remove_file(list).or_else(|error| match error.kind() {
-            io::ErrorKind::NotFound => Ok(()),
-            _ => Err(error),
-        });
+        return match fs::remove_file(list) {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        };
     }
     let mut new_text = kept.join("\n");
     new_text.push('\n');
-    write_replacing(list, &new_text)
+    write_replacing(list, &new_text).map(|()| true)
 }
 
 /// The folders whose list this app is changing, by device and inode, so
@@ -338,5 +339,26 @@ mod tests {
             !lists.lists("smb://server/share/a.txt", "a.txt"),
             "not on this computer"
         );
+    }
+
+    /// Only a list that was written counts as a change.
+    ///
+    /// parity: PROP-004, OPS-029
+    #[test]
+    fn a_list_that_says_so_already_is_not_written() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let list = folder.path().join(HIDDEN_LIST);
+        for (names, hide, is_written) in [
+            (&["a.txt"][..], false, false),
+            (&["a.txt"], true, true),
+            (&["a.txt"], true, false),
+            (&["a.txt", "b.txt"], true, true),
+            (&["c.txt"], false, false),
+            (&["a.txt", "b.txt"], false, true),
+        ] {
+            let written = set_all_listed(&list, names, hide).expect("the list is read");
+            assert_eq!(written, is_written, "{names:?}, {hide}");
+        }
+        assert!(!list.exists());
     }
 }

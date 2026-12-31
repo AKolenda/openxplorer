@@ -6,7 +6,11 @@
 //! undo manager does, so Undo in any window reverses the newest operation
 //! of any window. A step is taken from the journal before its reversal
 //! runs, so two windows can never take the same one; a reversal refused
-//! before it changed anything goes back. Each reversal runs as the
+//! before it changed anything goes back, and Cancel leaves what was not
+//! reversed as the next step, beside what was, which the other command
+//! takes back. A change nothing can take back, as a permanent delete
+//! or one inside an archive, is a step too: Undo stops at it and says so, and only the next Undo goes on with the step before it.
+//! Each reversal runs as the
 //! window's one operation, with the transfer panel and Cancel, and reuses
 //! the safety rules of the operation that reverses it (see
 //! [`ox_core::ops::undo`]). The commands are labelled with the operation
@@ -20,12 +24,16 @@
 //! that brings items back from the Recycle Bin onto names that are taken
 //! again asks "Replace or Skip Files", as Restore there does (OPS-041).
 
+use std::collections::HashSet;
+
 use ox_core::ops::{
-    changed_copies_except, merge_results, plan_delete, removed_by_undo, reverse_deleting,
-    trashed_items_for_taken_names, JournalDirection, JournalEntry, OperationContext, OpsError, Reversal,
-    TrashedItems, UndoRecord, STOPPED_TITLE,
+    changed_copies_except, items_still_there, merge_results, plan_delete, removed_by_undo, reverse_deleting,
+    trashed_items_for_taken_names, FinalChange, JournalDirection, JournalEntry, OperationContext, OpsError,
+    Reversal, TransferOutcome, TrashedItems, UndoRecord, STOPPED_TITLE,
 };
 use ox_core::transfer::{Cancellation, TransferResult};
+
+use gtk::subclass::prelude::*;
 
 use super::FileCommand;
 use crate::dialog::{self, Dialog};
@@ -53,9 +61,31 @@ enum OverwrittenAnswer {
 struct Reversed {
     reversal: Reversal,
     select: Vec<String>,
-    /// The user cancelled at the question about a taken name before
-    /// anything came back.
-    cancelled_at_question: bool,
+}
+
+/// One step for what a cancelled Undo of a delete left in both of its
+/// parts, `first` and `then`.
+fn left_of_both(first: Option<UndoRecord>, then: Option<UndoRecord>) -> Option<UndoRecord> {
+    match (first, then) {
+        (
+            Some(UndoRecord::Trash {
+                mut original_paths,
+                trashed_since,
+                files,
+            }),
+            Some(UndoRecord::Trash {
+                original_paths: more, ..
+            }),
+        ) => {
+            original_paths.extend(more);
+            Some(UndoRecord::Trash {
+                original_paths,
+                trashed_since,
+                files,
+            })
+        }
+        (first, then) => first.or(then),
+    }
 }
 
 /// One record that takes back both `first` and `then`, the reversals of
@@ -73,6 +103,7 @@ fn joined(first: Option<UndoRecord>, then: Option<UndoRecord>) -> Option<UndoRec
                 operation,
                 mut steps,
                 replaced,
+                replaced_files,
                 replaced_since,
                 overwritten,
             }),
@@ -82,6 +113,7 @@ fn joined(first: Option<UndoRecord>, then: Option<UndoRecord>) -> Option<UndoRec
                 operation,
                 steps,
                 replaced,
+                replaced_files,
                 replaced_since,
                 overwritten,
             })
@@ -90,6 +122,7 @@ fn joined(first: Option<UndoRecord>, then: Option<UndoRecord>) -> Option<UndoRec
             operation: then.operation(),
             steps: vec![first, then],
             replaced: Vec::new(),
+            replaced_files: ox_core::transfer::TrashedFiles::default(),
             replaced_since: 0,
             overwritten: Vec::new(),
         }),
@@ -108,6 +141,9 @@ impl BrowserWindow {
     /// Undo or Redo: reverses the newest step in `direction`.
     pub(crate) async fn walk_journal(&self, direction: JournalDirection) {
         if !self.allows(command_for(direction)) {
+            return;
+        }
+        if self.stops_at_a_final_change(direction).await {
             return;
         }
         let Some(step) = self.context().take_journal_step(direction) else {
@@ -151,15 +187,15 @@ impl BrowserWindow {
         let outcome = self.reverse_step(&step, &delete_permanently, &context).await;
         self.end_operation();
         match outcome {
-            // Cancelled at the question before anything came back: the step
-            // stays to undo.
-            Ok(reversed) if reversed.cancelled_at_question => {
-                self.context().put_back_journal_step(direction, step);
-                self.reload_selecting(Vec::new());
-            }
-            Ok(Reversed { reversal, select, .. }) => {
+            Ok(Reversed { reversal, select }) => {
+                let operation = step.operation;
+                // Cancelled: what was not reversed stays the next step.
+                if let Some(record) = reversal.remaining {
+                    self.context()
+                        .put_back_journal_step(direction, JournalEntry { record, ..step });
+                }
                 self.context()
-                    .record_reversal(direction, step.operation, reversal.inverse);
+                    .record_reversal(direction, operation, reversal.inverse);
                 // Each failure was asked about while the reversal ran:
                 // nothing more is said, as in Windows Explorer.
                 self.reload_selecting(select);
@@ -195,16 +231,9 @@ impl BrowserWindow {
             let progress = self.progress_reporter(&context.cancel);
             let reversal = reverse_deleting(&step.record, delete_permanently, context, progress).await?;
             let select = reversal.result.done.clone();
-            return Ok(Reversed {
-                reversal,
-                select,
-                cancelled_at_question: false,
-            });
+            return Ok(Reversed { reversal, select });
         };
-        let mut earlier = Reversal {
-            result: TransferResult::default(),
-            inverse: None,
-        };
+        let mut earlier = Reversal::default();
         if let Some(gone) = gone {
             // Each is looked up again, as the Recycle Bin may list an item
             // late: one there now comes back and Redo takes it too; each
@@ -212,10 +241,39 @@ impl BrowserWindow {
             let progress = self.progress_reporter(&context.cancel);
             earlier = reverse_deleting(&gone, &[], context, progress).await?;
         }
+        // What stays to undo when the user cancels: the items not back.
+        let waiting = |restored: &TransferResult| {
+            let UndoRecord::Trash {
+                original_paths: deleted,
+                trashed_since,
+                files,
+            } = &step.record
+            else {
+                return None;
+            };
+            let left: HashSet<_> = items
+                .iter()
+                .filter(|item| !restored.done.contains(&item.uri))
+                .map(|item| &item.original_path)
+                .collect();
+            let left: Vec<_> = deleted
+                .iter()
+                .filter(|path| left.contains(path))
+                .cloned()
+                .collect();
+            (!left.is_empty()).then_some(UndoRecord::Trash {
+                original_paths: left,
+                trashed_since: *trashed_since,
+                files: files.clone(),
+            })
+        };
         if earlier.result.cancelled || items.is_empty() {
             let select = earlier.result.done.clone();
+            if earlier.result.cancelled {
+                earlier.remaining =
+                    left_of_both(earlier.remaining.take(), waiting(&TransferResult::default()));
+            }
             return Ok(Reversed {
-                cancelled_at_question: earlier.result.cancelled && select.is_empty(),
                 reversal: earlier,
                 select,
             });
@@ -223,20 +281,87 @@ impl BrowserWindow {
         // Each is restored only while its address still holds the item
         // found, as Undo of a delete onto a free name checks too.
         let uris: Vec<String> = items.iter().map(|item| item.uri.clone()).collect();
-        let items = items.into_iter().map(Into::into).collect();
-        let restored = self.restore_asking(&uris, None, items, context).await?;
+        let items = items.iter().cloned().map(Into::into).collect();
+        let restored = match self.restore_asking(&uris, None, items, context).await {
+            // Cancelled before the first one came back; the items above did.
+            Err(error) if error.is_cancelled() => TransferOutcome {
+                result: TransferResult {
+                    cancelled: true,
+                    ..TransferResult::default()
+                },
+                ..TransferOutcome::default()
+            },
+            outcome => outcome?,
+        };
+        let remaining = if restored.result.cancelled || context.cancel.is_cancelled() {
+            left_of_both(earlier.remaining, waiting(&restored.result))
+        } else {
+            None
+        };
         let mut select = earlier.result.done.clone();
         select.extend(restored.created);
         let mut result = earlier.result;
         merge_results(&mut result, restored.result);
         Ok(Reversed {
-            cancelled_at_question: result.cancelled && select.is_empty(),
             reversal: Reversal {
                 result,
                 inverse: joined(earlier.inverse, restored.undo),
+                remaining,
             },
             select,
         })
+    }
+
+    /// Whether nothing can take back the next step: says so, with OK alone,
+    /// and does nothing else, as for a Replace that only overwrote files.
+    /// The step is used up then, so the next Undo goes on with the one
+    /// before it, which the message names.
+    async fn stops_at_a_final_change(&self, direction: JournalDirection) -> bool {
+        let Some((step, change, before)) = self.context().final_change_ahead(direction) else {
+            return false;
+        };
+        let mut said = self.final_change_text(&change);
+        if let Some(before) = before {
+            said.push(' ');
+            said.push_str(&ox_core::i18n::format_message(
+                "Use Undo again to go on with the step before that: “{step}”.",
+                &[("step", &before)],
+            ));
+        }
+        let dialog = Dialog::message_box(self, &step.label(direction), &said);
+        dialog.add_button(&ox_core::i18n::gettext("OK"), ButtonStyle::Accent);
+        dialog.open();
+        dialog.next_response().await;
+        dialog.finish();
+        self.context().forget_journal_step(&step);
+        true
+    }
+
+    /// What Undo says of `change`.
+    fn final_change_text(&self, change: &FinalChange) -> String {
+        match change {
+            FinalChange::InArchive { archive_uri } => {
+                let name = self.imp().locations.borrow().base_name(archive_uri);
+                ox_core::i18n::format_message(
+                    "Undo can't take back the changes inside “{name}”.",
+                    &[("name", &name)],
+                )
+            }
+            FinalChange::Deleted => ox_core::i18n::gettext(
+                "Permanently deleted items are gone for good, so they can't come back.",
+            ),
+            FinalChange::Formatted => ox_core::i18n::gettext(
+                "Formatting erased everything on the drive, so there is nothing to bring back.",
+            ),
+            FinalChange::Properties => ox_core::i18n::gettext(
+                "The old properties were not saved, so Undo can't bring them back. You can change \
+                     them again in Properties.",
+            ),
+            FinalChange::Rotated => ox_core::i18n::gettext(
+                "Undo doesn't work for rotated pictures, because the files were saved again. Rotate them \
+                     the other way instead.",
+            ),
+        }
     }
 
     /// Says that Undo of `step` can't bring back the files its Replace
@@ -304,13 +429,14 @@ impl BrowserWindow {
         let plan = plan_delete(&super::delete::named_items(removed), &Cancellation::new())
             .await
             .ok()?;
-        if plan.to_delete.is_empty() {
+        // One that is gone counts as one without a Recycle Bin, but there is
+        // nothing to delete: the Undo itself says it could not be found.
+        let to_delete = items_still_there(plan.to_delete).await;
+        if to_delete.is_empty() {
             return Some(Vec::new());
         }
-        let items = super::delete::named_items(plan.to_delete.clone());
-        self.confirms_permanent_delete(&items)
-            .await
-            .then_some(plan.to_delete)
+        let items = super::delete::named_items(to_delete.clone());
+        self.confirms_permanent_delete(&items).await.then_some(to_delete)
     }
 
     /// True when Undo may move the copies of `step` to the Trash: none
@@ -396,7 +522,8 @@ mod tests {
         let replaced = UndoRecord::Replace {
             operation: Operation::Restore,
             steps: vec![restore(&[asked])],
-            replaced: vec!["/tmp/example/asked.txt".into()],
+            replaced: vec![std::path::PathBuf::from("/tmp/example/asked.txt")],
+            replaced_files: ox_core::transfer::TrashedFiles::default(),
             replaced_since: 7,
             overwritten: Vec::new(),
         };
@@ -405,7 +532,8 @@ mod tests {
             Some(UndoRecord::Replace {
                 operation: Operation::Restore,
                 steps: vec![restore(&[late]), restore(&[asked])],
-                replaced: vec!["/tmp/example/asked.txt".into()],
+                replaced: vec![std::path::PathBuf::from("/tmp/example/asked.txt")],
+                replaced_files: ox_core::transfer::TrashedFiles::default(),
                 replaced_since: 7,
                 overwritten: Vec::new(),
             })

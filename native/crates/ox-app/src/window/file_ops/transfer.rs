@@ -267,6 +267,7 @@ impl BrowserWindow {
                         operation: Operation::Rename,
                         steps: Vec::new(),
                         replaced: Vec::new(),
+                        replaced_files: ox_core::transfer::TrashedFiles::default(),
                         replaced_since: 0,
                         overwritten: Vec::new(),
                     }

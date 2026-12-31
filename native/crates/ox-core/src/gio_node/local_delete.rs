@@ -30,6 +30,7 @@
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use rustix::fd::{AsFd, BorrowedFd, OwnedFd};
 use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags, Stat};
@@ -44,7 +45,8 @@ use crate::transfer::{
 /// Permanently deletes the local item at `path` and everything inside it.
 /// When the caller found it to be something other than a folder (`kind`),
 /// nothing inside it is touched: a folder that has taken its place since
-/// is removed only while it is empty.
+/// is removed only while it is empty. `removed` is set once anything is
+/// gone, also when the deletion then fails.
 ///
 /// # Errors
 ///
@@ -55,6 +57,7 @@ pub(super) fn delete_tree(
     kind: Option<NodeKind>,
     cancel: &Cancellation,
     guard: Option<&WriteGuard>,
+    removed: Option<&AtomicBool>,
 ) -> Result<(), TransferError> {
     cancel.check()?;
     refuse_mounts_in(path)?;
@@ -66,6 +69,7 @@ pub(super) fn delete_tree(
         enter_root: kind.is_none_or(|kind| kind == NodeKind::Directory),
         root_identity: None,
         drive: None,
+        removed,
     };
     deletion.delete_path(path)
 }
@@ -94,6 +98,8 @@ pub(crate) struct FolderDeletion {
     drive: Mount,
     /// The mount points when the folder was opened, if they could be read.
     mount_points: Option<std::collections::HashSet<PathBuf>>,
+    /// Whether anything in it was deleted.
+    removed: AtomicBool,
 }
 
 impl FolderDeletion {
@@ -112,7 +118,14 @@ impl FolderDeletion {
             pinned,
             drive,
             mount_points: crate::sizes::mounts::read_mount_points().ok(),
+            removed: AtomicBool::new(false),
         })
+    }
+
+    /// Whether [`Self::delete`] deleted anything, also inside an item it
+    /// could not delete whole.
+    pub(crate) fn has_removed(&self) -> bool {
+        self.removed.load(Ordering::Relaxed)
     }
 
     /// Permanently deletes `name`, one component directly in the folder,
@@ -151,6 +164,7 @@ impl FolderDeletion {
             enter_root: true,
             root_identity: None,
             drive: Some(self.drive),
+            removed: Some(&self.removed),
         };
         deletion.delete_at(self.pinned.as_fd(), name, &path, 0, FileType::Unknown)
     }
@@ -191,6 +205,7 @@ pub(super) fn delete_staging(path: &Path, created: Option<ItemIdentity>) -> Resu
         enter_root: true,
         root_identity: created,
         drive: None,
+        removed: None,
     };
     deletion.delete_path(path)
 }
@@ -247,9 +262,20 @@ struct Deletion<'a> {
     /// The mount of the folder that holds the item, once it is opened;
     /// nothing on another mount is deleted.
     drive: Option<Mount>,
+    /// Set once anything is gone.
+    removed: Option<&'a AtomicBool>,
 }
 
 impl Deletion<'_> {
+    /// Removes `name` in `parent`, and notes that something is gone.
+    fn unlink(&self, parent: BorrowedFd<'_>, name: &OsStr, flags: AtFlags) -> Result<(), Errno> {
+        fs::unlinkat(parent, name, flags)?;
+        if let Some(removed) = self.removed {
+            removed.store(true, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
     /// Deletes the item at the absolute `path`.
     fn delete_path(&mut self, path: &Path) -> Result<(), TransferError> {
         let parent = path.parent().ok_or_else(|| {
@@ -286,7 +312,7 @@ impl Deletion<'_> {
         // here and treated as the folder it is.
         if depth > 0 && !matches!(listed, FileType::Directory | FileType::Unknown) {
             check_cancelled(self.cancel)?;
-            match fs::unlinkat(parent, name, AtFlags::empty()) {
+            match self.unlink(parent, name, AtFlags::empty()) {
                 Err(Errno::ISDIR | Errno::PERM) => {}
                 removed => return Ok(removed?),
             }
@@ -305,7 +331,7 @@ impl Deletion<'_> {
                 // inside it: a folder that took its place goes only while
                 // it is empty.
                 check_cancelled(self.cancel)?;
-                fs::unlinkat(parent, name, AtFlags::REMOVEDIR)?;
+                self.unlink(parent, name, AtFlags::REMOVEDIR)?;
                 return Ok(());
             }
             return self.delete_folder(parent, name, path, &seen, depth);
@@ -313,7 +339,7 @@ impl Deletion<'_> {
         // unlinkat removes a link itself. If the name raced into a folder,
         // it fails rather than traversing or recursively removing it.
         check_cancelled(self.cancel)?;
-        fs::unlinkat(parent, name, AtFlags::empty())?;
+        self.unlink(parent, name, AtFlags::empty())?;
         Ok(())
     }
 
@@ -375,7 +401,7 @@ impl Deletion<'_> {
         }
         check_cancelled(self.cancel)?;
         require_still_named(parent, name, &opened)?;
-        fs::unlinkat(parent, name, AtFlags::REMOVEDIR)?;
+        self.unlink(parent, name, AtFlags::REMOVEDIR)?;
         Ok(())
     }
 
@@ -533,8 +559,8 @@ mod tests {
         let empty = root.path().join("empty");
         std::fs::create_dir(&empty).expect("create the folder");
 
-        let full_deleted = delete_tree(&full, Some(NodeKind::File), &Cancellation::new(), None);
-        let empty_deleted = delete_tree(&empty, Some(NodeKind::File), &Cancellation::new(), None);
+        let full_deleted = delete_tree(&full, Some(NodeKind::File), &Cancellation::new(), None, None);
+        let empty_deleted = delete_tree(&empty, Some(NodeKind::File), &Cancellation::new(), None, None);
 
         assert!(full_deleted.is_err());
         assert_eq!(std::fs::read(full.join("kept")).expect("read"), b"kept");
@@ -576,7 +602,7 @@ mod tests {
             Ok(())
         };
 
-        let result = delete_tree(&folder, None, &Cancellation::new(), Some(&guard));
+        let result = delete_tree(&folder, None, &Cancellation::new(), Some(&guard), None);
 
         assert_eq!(result, Ok(()));
         assert!(!folder.exists());
@@ -587,5 +613,37 @@ mod tests {
                 "only the pinned folder descriptor should remain open while deleting children"
             );
         }
+    }
+
+    /// A Recycle Bin item that lost what is in it but could not go itself
+    /// did lose something, and one that is not there did not.
+    ///
+    /// parity: OPS-029, OPS-042
+    #[test]
+    fn a_folder_says_whether_anything_in_it_was_deleted() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = temporary_folder();
+        let root = root.path();
+        let files = root.join("files");
+        std::fs::create_dir_all(files.join("item")).expect("a folder");
+        std::fs::write(files.join("item/a.txt"), b"goes").expect("a file");
+        let mode = |mode| {
+            std::fs::set_permissions(&files, std::fs::Permissions::from_mode(mode)).expect("the mode");
+        };
+        mode(0o555);
+        if std::fs::write(files.join("probe"), b"").is_ok() {
+            eprintln!("skipped: this user may write every folder");
+            return;
+        }
+        let deletion = FolderDeletion::open(&files).expect("opened");
+
+        let missing = deletion.delete(OsStr::new("missing"), &Cancellation::new());
+        assert!(missing.is_err() && !deletion.has_removed());
+        let item = deletion.delete(OsStr::new("item"), &Cancellation::new());
+
+        mode(0o755);
+        assert!(item.is_err() && !files.join("item/a.txt").exists());
+        assert!(deletion.has_removed());
     }
 }

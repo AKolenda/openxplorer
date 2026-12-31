@@ -876,6 +876,7 @@ fn read_only_waits_for_ok_and_cancel_discards_it() {
     window.ok_button().emit_clicked();
     wait_until("OK to close", || window.is_closed());
     assert_eq!(mode_of(&path), 0o444, "every write permission is taken away");
+    super::undo_cancelled::undo_stops_and_says(&test, super::undo_cancelled::PROPERTIES, None);
 }
 
 /// A folder's Read-only cycles through unchanged, ticked and cleared, and
@@ -915,6 +916,89 @@ fn a_folders_read_only_reaches_the_files_inside_only() {
     );
     wait_until("Apply to grey", || !window.apply_button().is_sensitive());
     assert!(!window.is_closed(), "Apply keeps the window open");
+}
+
+/// A change of a folder's properties that fails before anything is written,
+/// as when the folder is gone by then, is no change: Redo stays.
+///
+/// parity: PROP-003, OPS-031
+#[gtk::test]
+fn a_folders_read_only_that_writes_nothing_keeps_redo() {
+    use ox_core::ops::{JournalDirection, Operation, UndoRecord};
+
+    let fixture = Fixture::standard();
+    fs::create_dir(fixture.path("Album")).expect("a folder");
+    fs::write(fixture.path("Album/photo.png"), b"p").expect("a file");
+    let test = TestWindow::open(&fixture.uri());
+    let undone = UndoRecord::Rename {
+        original_uri: fixture.uri_of("Plan.txt"),
+        renamed_uri: fixture.uri_of("Notes 2.txt"),
+    };
+    test.context
+        .record_reversal(JournalDirection::Undo, Operation::Rename, Some(undone));
+    test.select_named("Album");
+    test.activate("properties", None);
+    let window = test.wait_for_properties("Album Properties");
+    let read_only = check(&general(&window), "Read-only (Only applies to files in folder)");
+    read_only.set_active(true);
+    fs::rename(fixture.path("Album"), fixture.path("Elsewhere")).expect("another program moves it");
+
+    press(&window, "Apply");
+    answer_attribute_changes(
+        &window,
+        "Apply changes to this folder, subfolders and files",
+        "OK",
+    );
+    wait_until("the buttons back", || window.ok_button().is_sensitive());
+
+    assert!(
+        super::file_ops_support::is_enabled(&test, "redo"),
+        "nothing was changed"
+    );
+}
+
+/// Hidden chosen for an item another program has listed in the folder's
+/// `.hidden` meanwhile writes nothing, for one item as for several, and Redo
+/// stays.
+///
+/// parity: PROP-004, OPS-031
+#[gtk::test]
+fn hidden_that_another_program_chose_meanwhile_keeps_redo() {
+    use ox_core::ops::{JournalDirection, Operation, UndoRecord};
+
+    for names in [&["Notes 2.txt"][..], &["Notes 2.txt", "Notes 10.txt"]] {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        let undone = UndoRecord::Rename {
+            original_uri: fixture.uri_of("Plan.txt"),
+            renamed_uri: fixture.uri_of("Album"),
+        };
+        test.context
+            .record_reversal(JournalDirection::Undo, Operation::Rename, Some(undone));
+        super::file_ops_support::select_names(&test, names);
+        test.activate("properties", None);
+        let window = if names.len() == 1 {
+            test.wait_for_properties("Notes 2 Properties")
+        } else {
+            test.wait_for_properties("Notes 2.txt, Notes 10.txt Properties")
+        };
+        let hidden = check(&window, "Hidden");
+        wait_until("the items read", || hidden.is_sensitive());
+        while !hidden.is_active() || hidden.is_inconsistent() {
+            hidden.set_active(!hidden.is_active());
+        }
+        fs::write(fixture.path(".hidden"), "Notes 2.txt\nNotes 10.txt\n").expect("another program");
+
+        press(&window, "Apply");
+        wait_until("the change to end", || {
+            window.ok_button().is_sensitive() && !window.apply_button().is_sensitive()
+        });
+
+        assert!(
+            super::file_ops_support::is_enabled(&test, "redo"),
+            "{names:?}: nothing was written"
+        );
+    }
 }
 
 /// A folder's Read-only asks first, as Windows does: "this folder only"
@@ -1252,6 +1336,7 @@ fn hidden_lists_the_name_without_renaming() {
     });
     assert!(hidden_list_names(fixture.root(), "Other.txt"));
     window.close();
+    super::undo_cancelled::undo_stops_and_says(&test, super::undo_cancelled::PROPERTIES, None);
 }
 
 /// The name renames the item on OK, refusing a taken name in a message
@@ -1525,6 +1610,7 @@ fn the_security_tab_reads_and_changes_the_linux_permissions() {
     check(&advanced, "Set group ID").set_active(true);
     advanced.ok_button().emit_clicked();
     wait_until("the special bit", || mode_of(&path) == 0o2674);
+    super::undo_cancelled::undo_stops_and_says(&test, super::undo_cancelled::PROPERTIES, None);
 }
 
 /// An item in the Recycle Bin has Properties too, as in Windows 11: one

@@ -75,7 +75,7 @@ use super::undo::{Operation, UndoRecord};
 use crate::entry::{entry_from_info, ATTRIBUTES};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, ItemKind};
-use crate::transfer::{is_same_file, Cancellation, Node, SourceChange, TransferMode};
+use crate::transfer::{is_same_file, Cancellation, Node, SourceChange, TransferMode, TrashedFiles};
 
 /// The plan of restoring the Recycle Bin items `uris`: each item goes
 /// into the folder it was deleted from, and each one whose original name
@@ -326,6 +326,8 @@ pub struct RestoreSoFar {
     outcome: TransferOutcome,
     /// The local paths of the replaced items, now in the Recycle Bin.
     replaced: Vec<PathBuf>,
+    /// Which files they are, where that is certain.
+    replaced_files: TrashedFiles,
     /// Each Recycle Bin item restored so far, with the URI it went to.
     placed: Vec<(String, String)>,
     /// Where restored items overwrote files that are gone.
@@ -352,11 +354,19 @@ impl Default for RestoreSoFar {
 }
 
 impl RestoreSoFar {
+    /// Takes the item restored as number `at` off the list: another one took
+    /// its place.
+    fn no_longer_restored(&mut self, at: usize) {
+        let (earlier, _) = self.placed.remove(at);
+        self.outcome.result.done.retain(|done| *done != earlier);
+    }
+
     /// A restore that starts now.
     pub fn new() -> Self {
         Self {
             outcome: TransferOutcome::default(),
             replaced: Vec::new(),
+            replaced_files: TrashedFiles::default(),
             overwritten: Vec::new(),
             placed: Vec::new(),
             started: unix_seconds_now(),
@@ -445,6 +455,7 @@ impl RestoreSoFar {
                 operation: Operation::Restore,
                 steps: vec![restored],
                 replaced: self.replaced,
+                replaced_files: self.replaced_files,
                 replaced_since: self.started,
                 overwritten,
             }
@@ -987,10 +998,7 @@ fn replace(
             // An item this restore already put there is overwritten: it
             // is gone, and no longer restored.
             match restored_there {
-                Some(at) => {
-                    let (earlier, _) = so_far.placed.remove(at);
-                    so_far.outcome.result.done.retain(|done| *done != earlier);
-                }
+                Some(at) => so_far.no_longer_restored(at),
                 // A file that was there before the restore is gone.
                 None if !so_far.overwritten.contains(&restored) => so_far.overwritten.push(restored.clone()),
                 None => {}
@@ -1033,12 +1041,13 @@ fn replace(
             if replaced != Replaced::Not {
                 match restored_there {
                     // Back in the Recycle Bin, it is no longer restored.
-                    Some(at) => {
-                        let (earlier, _) = so_far.placed.remove(at);
-                        so_far.outcome.result.done.retain(|done| *done != earlier);
+                    Some(at) => so_far.no_longer_restored(at),
+                    None => {
+                        if let Replaced::ByIncoming(file) = replaced {
+                            so_far.replaced.push(path);
+                            so_far.replaced_files.extend(file);
+                        }
                     }
-                    None if replaced == Replaced::ByIncoming => so_far.replaced.push(path),
-                    None => {}
                 }
             }
             if arrived(&part) {

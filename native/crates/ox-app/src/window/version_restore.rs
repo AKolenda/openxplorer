@@ -85,7 +85,7 @@ impl BrowserWindow {
 
     /// Copies the version at `source` into `destination` with Keep both,
     /// then says how it went.
-    fn restore_copy(&self, source: String, destination: String) {
+    pub(super) fn restore_copy(&self, source: String, destination: String) {
         // One operation at a time (OPS-024).
         if self.is_writing_files() {
             self.show_message(ox_core::i18n::gettext_static(OPERATION_RUNNING));
@@ -125,7 +125,12 @@ impl BrowserWindow {
                 window.finish_archive_operation();
                 window.reload_tabs_showing(&destination);
                 match outcome {
-                    Ok(_) => {}
+                    // A copy like any other: Undo takes it away.
+                    Ok(outcome) => {
+                        if let Some(record) = outcome.undo {
+                            window.context().record_operation(record);
+                        }
+                    }
                     Err(error) if error.is_cancelled() => {}
                     Err(error) => window
                         .show_result_dialog(ox_core::i18n::gettext_static(STOPPED_TITLE), &error.to_string()),

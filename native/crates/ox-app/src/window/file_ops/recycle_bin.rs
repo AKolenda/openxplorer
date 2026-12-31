@@ -278,6 +278,9 @@ impl BrowserWindow {
         let progress = self.progress_reporter(&context.cancel);
         let outcome = delete_from_recycle_bin_reporting(deletable, &context, progress).await;
         self.end_operation();
+        if let Ok(result) = &outcome {
+            self.note_permanent_delete(result);
+        }
         let finished = outcome.map(|_| FinishedOperation {
             undo: None,
             select_after: Vec::new(),
@@ -325,6 +328,9 @@ impl BrowserWindow {
             None => empty_recycle_bin_reporting(&context, progress).await,
         };
         self.end_operation();
+        if let Ok(result) = &outcome {
+            self.note_permanent_delete(result);
+        }
         let finished = outcome.map(|_| FinishedOperation {
             undo: None,
             select_after: Vec::new(),
