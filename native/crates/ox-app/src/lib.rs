@@ -48,6 +48,7 @@ mod operation_session;
 mod photo_rotate;
 mod picture_guard;
 mod places;
+mod popover_redraw;
 mod progress_ring;
 mod properties;
 mod resize_edges;

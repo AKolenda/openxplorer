@@ -7,7 +7,6 @@
 //! application's GTK settings change, never GNOME's.
 
 use std::cell::Cell;
-use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
@@ -63,8 +62,6 @@ pub(super) struct Providers {
     /// The GTK settings of the display the skin is installed on, whose
     /// dark variant follows the palette; `None` when detached.
     settings: Option<gtk::Settings>,
-    /// The appearance of the palette, which GTK's built-in theme follows.
-    drawn: Rc<Cell<Appearance>>,
     /// The colour tokens of the drawn [`Appearance`].
     palette: gtk::CssProvider,
     /// Font sizes and heights for the text size.
@@ -86,7 +83,7 @@ impl Providers {
         settings.set_gtk_theme_name(Some(BUILTIN_THEME));
         let providers = Self::starting(Some(settings.clone()), appearance);
         draw_builtin_variant(&settings, appearance);
-        keep_builtin_variant(&settings, &providers.drawn);
+        keep_builtin_variant(&settings);
         add_to_display(display, &provider_with(stylesheets::RULES), Layer::Rules);
         add_to_display(display, &provider_with(&icons::tint_stylesheet()), Layer::Rules);
         add_to_display(display, &providers.text_size, Layer::TextSize);
@@ -111,7 +108,6 @@ impl Providers {
     fn starting(settings: Option<gtk::Settings>, appearance: Appearance) -> Self {
         Self {
             settings,
-            drawn: Rc::new(Cell::new(appearance)),
             palette: provider_with(stylesheets::palette(appearance)),
             text_size: provider_with(&css_for_text_size(TextSize::DEFAULT)),
             accent: provider_with(""),
@@ -133,7 +129,6 @@ impl Providers {
     pub(super) fn draw_palette(&self, appearance: Appearance) {
         self.palette.load_from_string(stylesheets::palette(appearance));
         self.count_color_change();
-        self.drawn.set(appearance);
         // GTK's built-in theme draws whatever the skin leaves unstyled, so
         // it switches variant too. These are the settings of the skin's own
         // display in this application; GNOME's are never changed.
@@ -183,41 +178,57 @@ impl Providers {
 /// GTK's own theme, which the skin draws over.
 const BUILTIN_THEME: &str = "Default";
 
-/// GTK's setting of the colour scheme it draws in, since GTK 4.20, which
-/// also follows the desktop until the application chooses one.
+/// GTK's setting of the desktop's colour scheme, since GTK 4.20.
 const BUILTIN_SCHEME: &str = "gtk-interface-color-scheme";
 
 /// Draws GTK's own theme in the variant of `appearance`. GTK parses its
-/// whole theme again each time it is told, twice since 4.20, even when
-/// nothing changes, so it is not told what it draws already.
+/// whole theme again each time it is told, even when nothing changes, so
+/// it is not told what it draws already.
+///
+/// What it draws is what it was told last, not the desktop's scheme: GTK
+/// starts in that scheme, but forgets it as soon as the application names
+/// a theme, as [`Providers::install`] does, and is then light on a dark
+/// desktop too. [`keep_builtin_variant`] keeps this true afterwards.
 fn draw_builtin_variant(settings: &gtk::Settings, appearance: Appearance) {
-    if builtin_variant(settings) != appearance {
-        settings.set_gtk_application_prefer_dark_theme(appearance == Appearance::Dark);
+    if told_variant(settings) != appearance {
+        tell_variant(settings, appearance);
     }
 }
 
-/// Keeps GTK's own theme in the appearance `drawn` when the desktop's
-/// colour scheme, which GTK follows while the application has not chosen
-/// one ([`draw_builtin_variant`]), changes to the other.
-fn keep_builtin_variant(settings: &gtk::Settings, drawn: &Rc<Cell<Appearance>>) {
+/// Keeps GTK's own theme in the variant it was told when the desktop's
+/// colour scheme changes to the other: GTK 4.20 and newer then draw the
+/// desktop's, whatever the application asked for.
+fn keep_builtin_variant(settings: &gtk::Settings) {
     if settings.find_property(BUILTIN_SCHEME).is_none() {
         return;
     }
-    let drawn = Rc::downgrade(drawn);
-    settings.connect_notify_local(Some(BUILTIN_SCHEME), move |settings, _| {
-        if let Some(drawn) = drawn.upgrade() {
-            draw_builtin_variant(settings, drawn.get());
+    settings.connect_notify_local(Some(BUILTIN_SCHEME), |settings, _| {
+        let told = told_variant(settings);
+        if desktop_scheme(settings) != told {
+            tell_variant(settings, told);
         }
     });
 }
 
-/// The variant GTK draws its own theme in now.
-fn builtin_variant(settings: &gtk::Settings) -> Appearance {
-    let scheme_is_dark = settings.find_property(BUILTIN_SCHEME).is_some() && {
-        let scheme = settings.property_value(BUILTIN_SCHEME);
-        glib::EnumValue::from_value(&scheme).is_some_and(|(_, value)| value.nick() == "dark")
-    };
-    if scheme_is_dark || settings.is_gtk_application_prefer_dark_theme() {
+/// The variant GTK was told to draw its own theme in.
+fn told_variant(settings: &gtk::Settings) -> Appearance {
+    if settings.is_gtk_application_prefer_dark_theme() {
+        Appearance::Dark
+    } else {
+        Appearance::Light
+    }
+}
+
+/// Tells GTK to draw its own theme in the variant of `appearance`.
+fn tell_variant(settings: &gtk::Settings, appearance: Appearance) {
+    settings.set_gtk_application_prefer_dark_theme(appearance == Appearance::Dark);
+}
+
+/// The desktop's colour scheme as GTK 4.20 and newer read it.
+fn desktop_scheme(settings: &gtk::Settings) -> Appearance {
+    let scheme = settings.property_value(BUILTIN_SCHEME);
+    let is_dark = glib::EnumValue::from_value(&scheme).is_some_and(|(_, value)| value.nick() == "dark");
+    if is_dark {
         Appearance::Dark
     } else {
         Appearance::Light
@@ -281,6 +292,55 @@ fn add_to_display(display: &gdk::Display, provider: &gtk::CssProvider, layer: La
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::harness::ThemeGuard;
+
+    /// GTK's own widgets are drawn in the application's appearance on a
+    /// desktop of the other colour scheme, and stay so when the desktop's
+    /// scheme changes: on a dark desktop, GTK 4.20 and newer drew the name
+    /// typed in a rename black on the dark window.
+    ///
+    /// parity: LOOK-006
+    #[gtk::test]
+    fn gtks_own_theme_keeps_the_appearance_whatever_the_desktops_scheme() {
+        let _theme = ThemeGuard::keep();
+        let settings = gtk::Settings::default().expect("GTK tests run on a private display");
+        let Some(property) = settings.find_property(BUILTIN_SCHEME) else {
+            return; // GTK before 4.20 does not follow the desktop.
+        };
+        let schemes = glib::EnumClass::with_type(property.value_type()).expect("an enumeration");
+        let set_desktop = |nick: &str| {
+            let scheme = schemes.to_value_by_nick(nick).expect("a scheme GTK knows");
+            settings.set_property_from_value(BUILTIN_SCHEME, &scheme);
+        };
+        // An entry no rule of the skin colours, and a new one each time: one
+        // in no window keeps the colour it was first asked for.
+        let text_is_light = || gtk::Entry::new().color().red() > 0.5;
+        let before = settings.property_value(BUILTIN_SCHEME);
+
+        for (appearance, is_dark) in [(Appearance::Dark, true), (Appearance::Light, false)] {
+            // As the skin is installed: the desktop's scheme is known, then
+            // the theme is named.
+            settings.set_gtk_application_prefer_dark_theme(false);
+            set_desktop("dark");
+            settings.set_gtk_theme_name(Some(BUILTIN_THEME));
+            draw_builtin_variant(&settings, appearance);
+            assert_eq!(text_is_light(), is_dark, "{appearance:?} on a dark desktop");
+            keep_builtin_variant(&settings);
+            set_desktop("light");
+            assert_eq!(
+                text_is_light(),
+                is_dark,
+                "{appearance:?} once the desktop is light"
+            );
+            set_desktop("dark");
+            assert_eq!(
+                text_is_light(),
+                is_dark,
+                "{appearance:?} once the desktop is dark"
+            );
+        }
+        settings.set_property_from_value(BUILTIN_SCHEME, &before);
+    }
 
     /// A detached skin draws on no display, so drawing its palette leaves
     /// the dark variant of the display's GTK settings as it was.

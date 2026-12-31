@@ -69,6 +69,7 @@ impl AddressBar {
             .css_classes(["ox-menu"])
             .build();
         crate::tooltip_guard::release_tooltip_on_close(&popover);
+        crate::popover_redraw::redraw_after_resize(&popover);
         popover.set_parent(self);
         imp.suggestion_list.set(list).expect("add_suggestions runs once");
         imp.suggestion_popover
