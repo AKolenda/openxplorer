@@ -47,10 +47,20 @@ impl Block {
         self.unpadded.next_multiple_of(4)
     }
 
-    /// The memory it takes: its data, the decoder's window, which reaches
-    /// back over no more than the block, and what it unpacks to.
+    /// The packed and unpacked data, the decoder's window and its buffers.
     fn memory(self) -> u64 {
-        self.packed().saturating_add(self.unpacked.saturating_mul(2))
+        // lzma-rust2 0.27's LzDecoder::grow_slow starts at 64 KiB and
+        // doubles as output is produced, up to the declared dictionary.
+        // Allow for filter read-ahead and the extra byte checked by unpack.
+        let window = self
+            .unpacked
+            .saturating_add(64 * 1024)
+            .saturating_mul(2)
+            .min(u64::from(MAX_DECODER_MEMORY_KIB) * 1024);
+        self.packed()
+            .saturating_add(self.unpacked)
+            .saturating_add(window)
+            .saturating_add(256 * 1024)
     }
 }
 
@@ -112,7 +122,10 @@ impl<S: Read + Seek> XzBlocks<S> {
                 return Ok(());
             }
             self.blocks.next();
-            let mut stream = Vec::new();
+            // Reserve both buffers at their known sizes to avoid doubling
+            // them as they fill. The header, single-entry index and footer
+            // together take at most 48 bytes.
+            let mut stream = Vec::with_capacity(usize::try_from(block.packed() + 48).expect("bounded block"));
             stream.extend_from_slice(&self.header);
             self.source.seek(SeekFrom::Start(block.start))?;
             (&mut self.source).take(block.packed()).read_to_end(&mut stream)?;
@@ -153,7 +166,7 @@ fn stopped(_: ArchiveError) -> io::Error {
 
 /// Unpacks `stream`, which holds one block of `size` bytes.
 fn unpack(stream: &[u8], size: u64) -> Unpacked {
-    let mut data = Vec::new();
+    let mut data = Vec::with_capacity(usize::try_from(size + 1).expect("bounded block"));
     // To the end, where the checksum and the sizes are checked; a byte more
     // than the index lists is already too much.
     let read = lzma_rust2::XzReader::new_mem_limit(stream, false, MAX_DECODER_MEMORY_KIB)
