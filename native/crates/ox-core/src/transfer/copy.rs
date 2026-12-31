@@ -44,6 +44,7 @@
 use std::ffi::OsString;
 
 use super::cancellation::Cancellation;
+use super::date_step::once_changes_show;
 use super::engine::{Accounting, Checkpoint, SharedAccounting};
 use super::error::TransferError;
 use super::guard::{nesting_error, MAX_DEPTH};
@@ -455,6 +456,7 @@ impl<'a> Copier<'a> {
                     index,
                     source: child,
                     target: child_target,
+                    is_moved: self.copied.is_some(),
                 }),
                 Ok(None) => {}
                 Err(error) => {
@@ -688,7 +690,10 @@ impl<'a> Copier<'a> {
         made: &mut Option<OsString>,
     ) -> Result<Option<NodeInfo>, TransferError> {
         // XFER-017: inspected without following a symbolic link.
-        let info = child.info(Some(self.cancel))?;
+        let mut info = child.info(Some(self.cancel))?;
+        if self.copied.is_some() {
+            info = once_changes_show(child, info, self.cancel)?;
+        }
         let Some(child_target) = self.place(child, info.kind, target, made)? else {
             return Ok(None);
         };

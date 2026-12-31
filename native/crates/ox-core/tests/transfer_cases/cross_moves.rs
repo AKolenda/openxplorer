@@ -7,10 +7,11 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use ox_core::transfer::{
-    Cancellation, ConflictPolicy, FilesystemInfo, ItemIdentity, Node, TransferEngine, TransferError,
-    UnstorableAnswer,
+    Cancellation, ConflictPolicy, FilesystemInfo, ItemIdentity, Node, NodeInfo, TransferEngine,
+    TransferError, UnstorableAnswer,
 };
 
 use crate::transfer_support::{
@@ -33,6 +34,9 @@ enum Event {
     /// new file and renaming it over the name, after the copy was built and
     /// before the source is removed.
     SavedOver,
+    /// An editor changes a photo in place at that moment, without changing
+    /// its size, on a drive that keeps dates in steps of two seconds.
+    EditedInPlace,
     /// The drive cannot write out what it holds in memory (the USB stick
     /// was pulled after the copy was published).
     FlushFails,
@@ -104,7 +108,28 @@ impl Provider for OtherFilesystem {
             write(&saved, "one, edited");
             fs::rename(&saved, self.source_folder.join("album").join("one.jpg")).unwrap();
         }
+        if self.event == Event::EditedInPlace {
+            for photo in [
+                self.source_folder.join("album/one.jpg"),
+                self.source_folder.join("one.jpg"),
+            ] {
+                if photo.exists() {
+                    write(&photo, "ONE");
+                }
+            }
+        }
         node.local_move_native(target, cancel)
+    }
+
+    fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
+        let mut info = node.local_info(cancel)?;
+        if self.event == Event::EditedInPlace {
+            info.modified = info.modified.map(|modified| {
+                let seconds = modified.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
+                SystemTime::UNIX_EPOCH + Duration::from_secs(seconds / 2 * 2)
+            });
+        }
+        Ok(info)
     }
 
     fn delete(&self, node: &LocalNode) -> Result<(), TransferError> {
@@ -292,6 +317,44 @@ fn a_file_saved_over_after_its_copy_is_kept_with_its_new_content() {
     );
     assert_eq!(result.errors, [notice]);
     fixture.assert_no_staging();
+}
+
+/// A photo saved a moment ago and changed again during the move is kept,
+/// also where the drive gives both the same date: it is read only once a
+/// change gets another one. Alone and in a folder.
+///
+/// parity: XFER-013
+#[test]
+fn a_change_a_drive_of_coarse_dates_hides_is_never_lost() {
+    for is_alone in [false, true] {
+        let fixture = Fixture::new();
+        let source = if is_alone {
+            let photo = fixture.source_folder.join("one.jpg");
+            write(&photo, "one");
+            photo
+        } else {
+            album(&fixture)
+        };
+        let provider = OtherFilesystem::new(&fixture, Event::EditedInPlace);
+        let mut engine = consenting(&fixture, Arc::new(provider));
+
+        let result = fixture.run(&mut engine, &[&source], Request::Move(ConflictPolicy::Skip));
+
+        let (kept, copy) = if is_alone {
+            (source.clone(), fixture.destination_folder.join("one.jpg"))
+        } else {
+            let copy = fixture.destination_folder.join("album/one.jpg");
+            (source.join("one.jpg"), copy)
+        };
+        assert!(kept.exists(), "alone {is_alone}: {result:?}");
+        assert_eq!(read(&kept), "ONE", "alone {is_alone}");
+        assert_eq!(read(&copy), "one", "alone {is_alone}");
+        assert!(
+            result.errors[0].contains("1 item changed during the move"),
+            "{result:?}"
+        );
+        fixture.assert_no_staging();
+    }
 }
 
 /// A move that leaves out an entry it cannot copy moves the rest and keeps

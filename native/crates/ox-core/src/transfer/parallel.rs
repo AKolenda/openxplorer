@@ -36,6 +36,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::cancellation::Cancellation;
+use super::date_step::wait_until_changes_show;
 use super::error::TransferError;
 use super::node::{Node, NodeInfo, NodeKind};
 use super::options::Copying;
@@ -286,6 +287,8 @@ pub(crate) struct FileJob {
     pub(crate) source: Box<dyn Node>,
     /// Its new name in staging, which the write guard allowed.
     pub(crate) target: Box<dyn Node>,
+    /// Whether the original goes once it is copied.
+    pub(crate) is_moved: bool,
 }
 
 /// A file a worker has copied, or failed to.
@@ -550,6 +553,10 @@ fn copy_small_file(
 ) -> Result<Handled, TransferError> {
     cancel.wait_while_paused();
     cancel.check()?;
+    // A share's dates have fine steps, and each question to it takes time.
+    if job.is_moved && !job.source.is_on_share() {
+        wait_until_changes_show(&job.source.info(Some(cancel))?, cancel)?;
+    }
     if !copying.options.streams() {
         let copied = job
             .source
