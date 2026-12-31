@@ -16,7 +16,9 @@
 //!   checked whenever it is opened, and again at the very moment it is
 //!   replaced (the rename exchanges the two names, then checks what it
 //!   took out, and puts it back when another program changed it), so a
-//!   change made meanwhile is never lost.
+//!   change made meanwhile is never lost. Two running copies of the app
+//!   take turns at that moment, by a lock on the folder: each putting back
+//!   what the other had just put in place lost one of the two changes.
 //! - Members a ZIP keeps are copied as they are stored, never
 //!   decompressed and compressed again: their method, data and CRC-32
 //!   stay byte for byte. A TAR or a 7z, compressed as a whole, is written
@@ -39,9 +41,10 @@ use std::io::{self, BufWriter, Read, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use gio::prelude::*;
-use rustix::fs::{renameat_with, OFlags, RenameFlags, CWD};
+use rustix::fs::{flock, renameat_with, FlockOperation, OFlags, RenameFlags, CWD};
 
 use super::create::chunks::Packing;
 use super::create::seven_zip_writer::SevenZipWriter;
@@ -63,6 +66,10 @@ use crate::transfer::{Cancellation, Progress, ProgressScope, TransferError, Writ
 /// Staging files are `.openxplorer-edit-<32 hex digits>.part`.
 const STAGING_PREFIX: &str = ".openxplorer-edit-";
 const STAGING_SUFFIX: &str = ".part";
+/// How long another running copy of the app may take to put its archive in
+/// place before this one goes on. It takes a moment, unless it hangs.
+const TURN_LIMIT: Duration = Duration::from_secs(2);
+const TURN_POLL: Duration = Duration::from_millis(5);
 /// The archive endings the editor writes; `.tar.zst`, RAR and ISO stay
 /// read-only.
 const EDITABLE_ENDINGS: [&str; 10] = [
@@ -292,7 +299,7 @@ impl ArchiveEditor {
         if let Err(error) = written.and_then(|()| Ok(cancel.check()?)) {
             return Err(staging.discard(error.unless_cancelled(cancel)));
         }
-        let previous_left_at = publish(&staging, &path, original)?;
+        let previous_left_at = publish(&staging, &path, original, cancel)?;
         sync_folder(&folder);
         let files_total = plan.file_count();
         let finished = JobProgress {
@@ -1176,10 +1183,41 @@ impl Staging {
     }
 }
 
+/// Waits until no other running copy of the app replaces an archive in the
+/// folder of `path`, and has the others wait until the returned folder is
+/// dropped. `None` where a folder cannot be locked, or not in time: the
+/// archive is then replaced as before, as a lock is only between copies of
+/// the app. A Cancel ends the wait at once.
+fn take_turn(path: &Path, cancel: &Cancellation) -> Option<File> {
+    let folder = File::open(path.parent()?).ok()?;
+    let end = Instant::now() + TURN_LIMIT;
+    loop {
+        match flock(&folder, FlockOperation::NonBlockingLockExclusive) {
+            Ok(()) => return Some(folder),
+            Err(rustix::io::Errno::WOULDBLOCK | rustix::io::Errno::INTR)
+                if Instant::now() < end && !cancel.is_cancelled() =>
+            {
+                std::thread::sleep(TURN_POLL);
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
 /// Replaces the archive at `path` with the finished staging file, only
 /// while it is still the file `original` describes. Returns where the
-/// previous archive remains when it could not be removed.
-fn publish(staging: &Staging, path: &Path, original: Fingerprint) -> Result<Option<String>, ArchiveError> {
+/// previous archive remains when it could not be removed. A Cancel until
+/// then, also while another copy of the app has its turn, keeps the archive.
+fn publish(
+    staging: &Staging,
+    path: &Path,
+    original: Fingerprint,
+    cancel: &Cancellation,
+) -> Result<Option<String>, ArchiveError> {
+    let _turn = take_turn(path, cancel);
+    if let Err(error) = cancel.check() {
+        return Err(staging.discard(error.into()));
+    }
     match renameat_with(CWD, &staging.path, CWD, path, RenameFlags::EXCHANGE) {
         Ok(()) => {
             // The staging name now holds what was under the archive's name.
