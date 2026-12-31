@@ -10,7 +10,10 @@
 //! switching to another window keep the rename going. The name is checked with the Python Rename
 //! dialog's rules and messages (`validateName`, then the backend's); a
 //! refusal, such as a taken name, shows in the toast and editing goes on,
-//! so the typed name is not lost. While the rename runs the field is
+//! so the typed name is not lost. Leaving the field with a name that was
+//! refused already ends the rename with the old name, so the same message
+//! never comes back at a click; Enter tries the name again. Cancel after a
+//! rename the system refused ends it too. While the rename runs the field is
 //! disabled, so a second commit cannot start it again. A name that would
 //! hide the item asks first ([`super::hide_confirm`]). No to the question
 //! about a changed extension ([`super::extension_confirm`]) ends the
@@ -32,6 +35,7 @@
 //! Windows' "Rename File" question, which offers the first free numbered
 //! name ([`super::rename_conflict`]).
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use gtk::prelude::*;
@@ -40,6 +44,7 @@ use gtk::{gdk, glib};
 use ox_core::entry::Entry;
 use ox_core::ops::{rename_item, OpsError, RenamedItem};
 
+use super::failure_dialog::RenameAnswer;
 use super::name_balloon::refuse_forbidden_characters;
 use super::names::check_typed_name;
 use super::numbered_rename::numbered_batch_for;
@@ -72,6 +77,10 @@ struct RenameTarget {
     /// Every selected item in the order shown, the edited one included,
     /// when several are renamed together; `None` for one item.
     several: Option<Rc<[Entry]>>,
+    /// The text of the field when the rename was last refused and the field
+    /// came back: leaving it with that text ends the rename instead of
+    /// asking the same again.
+    refused: Rc<RefCell<Option<String>>>,
 }
 
 /// How many places Tab or Shift+Tab move the rename on from the item
@@ -137,6 +146,7 @@ impl BrowserWindow {
             has_no_extension: has_no_extension(entry),
             several: several.map(Rc::from),
             hidden_extension: hidden_extension.clone(),
+            refused: Rc::default(),
         };
         self.connect_name_editor(cell, &editor, &target);
         // Added last, its key handler runs before the field's other ones.
@@ -160,6 +170,7 @@ impl BrowserWindow {
     }
 
     /// Enter and leaving the field commit; Escape cancels.
+    /// Leaving it with a name that was just refused ends the rename.
     fn connect_name_editor(&self, cell: &FileCell, editor: &gtk::Entry, target: &RenameTarget) {
         editor.connect_activate(glib::clone!(
             #[weak(rename_to = window)]
@@ -200,7 +211,7 @@ impl BrowserWindow {
                         // in Explorer.
                         let focus = editor.root().and_then(|root| root.focus());
                         if !focus.is_some_and(|focus| focus.is_ancestor(&editor)) {
-                            window.commit_name(&cell, &editor, &target);
+                            window.leave_name(&cell, &editor, &target);
                         }
                     }
                 ));
@@ -299,6 +310,30 @@ impl BrowserWindow {
         ));
     }
 
+    /// The keyboard left the field: the rename to the name typed, as with
+    /// Enter, or, for a name refused already, the old name back.
+    fn leave_name(&self, cell: &FileCell, editor: &gtk::Entry, target: &RenameTarget) {
+        let was_refused = target.refused.borrow().as_deref() == Some(editor.text().as_str());
+        if was_refused && editor.is_sensitive() && editor.parent().is_some() {
+            // The keyboard stays where the user took it.
+            cell.hide_name_editor();
+        } else {
+            self.commit_name(cell, editor, target);
+        }
+    }
+
+    /// Gives the field back for another try after its name was refused.
+    fn keep_editing(&self, editor: &gtk::Entry, target: &RenameTarget) {
+        self.take_rename_next();
+        target.refused.replace(Some(editor.text().into()));
+        editor.set_sensitive(true);
+        // Taking the keyboard selects the name, so not when it has it.
+        let focus = editor.root().and_then(|root| root.focus());
+        if !focus.is_some_and(|focus| focus.is_ancestor(editor)) {
+            editor.grab_focus();
+        }
+    }
+
     /// Renames the item to the name typed in `editor`: nothing for the
     /// same name, the toast for a refused one, else the rename.
     fn commit_name(&self, cell: &FileCell, editor: &gtk::Entry, target: &RenameTarget) {
@@ -335,7 +370,7 @@ impl BrowserWindow {
         let name = match check_typed_name(&typed) {
             Ok(name) => name.to_owned(),
             Err(invalid) => {
-                self.take_rename_next();
+                self.keep_editing(editor, target);
                 self.show_message(&invalid.to_string());
                 return;
             }
@@ -377,8 +412,9 @@ impl BrowserWindow {
         ));
     }
 
-    /// Renames the item to `name`; on a refusal the field comes back for
-    /// another try.
+    /// Renames the item to `name`. A name that cannot be used gives the
+    /// field back for another try; Cancel after a rename the system refused
+    /// ends the rename with the old name.
     async fn run_rename_in_place(
         &self,
         cell: &FileCell,
@@ -396,9 +432,7 @@ impl BrowserWindow {
         // A name the backend refuses anyway is refused before anything is
         // asked, with the message that says why (more than 255 bytes).
         if let Err(error) = ox_core::location::validate_name(name) {
-            self.take_rename_next();
-            editor.set_sensitive(true);
-            editor.grab_focus();
+            self.keep_editing(editor, target);
             self.show_message(&error.to_string());
             return;
         }
@@ -413,9 +447,7 @@ impl BrowserWindow {
             return;
         }
         if !self.confirm_hiding_rename(&target.name, name).await {
-            self.take_rename_next();
-            editor.set_sensitive(true);
-            editor.grab_focus();
+            self.keep_editing(editor, target);
             return;
         }
         // A member of an archive is renamed inside it (ARC-030).
@@ -427,8 +459,7 @@ impl BrowserWindow {
                     self.reload_archive_selecting(vec![uri]);
                 }
                 Err(message) => {
-                    editor.set_sensitive(true);
-                    editor.grab_focus();
+                    self.keep_editing(editor, target);
                     self.show_message(&message);
                 }
             }
@@ -440,11 +471,20 @@ impl BrowserWindow {
         // A refused rename asks to try again, as Windows does; Try Again
         // renames to the same name once more.
         while let Err(error) = &renamed {
-            if !self
+            match self
                 .ask_to_rename_again(&target.uri, &target.name, target.is_folder, error)
                 .await
             {
-                break;
+                RenameAnswer::TryAgain => {}
+                RenameAnswer::Cancel => {
+                    self.take_rename_next();
+                    self.close_name_editor(cell);
+                    return;
+                }
+                RenameAnswer::NotAsked => {
+                    self.keep_editing(editor, target);
+                    return;
+                }
             }
             let Some(again) = self.admitted_rename(cell, &target.uri, name).await else {
                 return;
@@ -458,10 +498,6 @@ impl BrowserWindow {
                 Some(next) => self.finish_rename_and_continue(&renamed, next),
                 None => self.finish_rename_in_place(&renamed),
             }
-        } else {
-            self.take_rename_next();
-            editor.set_sensitive(true);
-            editor.grab_focus();
         }
     }
 
@@ -490,9 +526,7 @@ impl BrowserWindow {
                     None
                 }
                 MergeAnswer::KeepEditing => {
-                    self.take_rename_next();
-                    editor.set_sensitive(true);
-                    editor.grab_focus();
+                    self.keep_editing(editor, target);
                     None
                 }
                 MergeAnswer::NotAsked => Some(Err(OpsError::Exists(refusal))),
@@ -501,9 +535,7 @@ impl BrowserWindow {
         match self.ask_about_taken_name(&target.uri, name).await {
             TakenNameAnswer::Rename(numbered) => self.admitted_rename(cell, &target.uri, &numbered).await,
             TakenNameAnswer::KeepEditing => {
-                self.take_rename_next();
-                editor.set_sensitive(true);
-                editor.grab_focus();
+                self.keep_editing(editor, target);
                 None
             }
             TakenNameAnswer::NotAsked => Some(Err(OpsError::Exists(refusal))),
@@ -556,8 +588,7 @@ impl BrowserWindow {
         let base = match batch.base_name() {
             Ok(base) => base,
             Err(error) => {
-                editor.set_sensitive(true);
-                editor.grab_focus();
+                self.keep_editing(editor, target);
                 self.show_message(&error.to_string());
                 return;
             }
@@ -565,8 +596,7 @@ impl BrowserWindow {
         if !self.confirm_numbered_extension(&batch, &base).await
             || !self.confirm_hiding_rename(&target.name, &base).await
         {
-            editor.set_sensitive(true);
-            editor.grab_focus();
+            self.keep_editing(editor, target);
             return;
         }
         // Before the folder is listed again, which rebinds the cell.

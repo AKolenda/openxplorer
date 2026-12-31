@@ -1104,10 +1104,11 @@ fn an_erased_name_keeps_the_old_name() {
 /// A rename the system refuses asks in Windows' words, as Windows'
 /// "File Access Denied" does, with Try Again and Cancel, never in a toast
 /// with the system's text: Try Again renames once the folder may be
-/// written, Cancel keeps the field for another name. Tests run as a
-/// normal user: root writes anywhere.
+/// written, Cancel ends the rename with the old name, and a click after it
+/// brings no message back. Tests run as a normal user: root writes
+/// anywhere.
 ///
-/// parity: OPS-047
+/// parity: OPS-047, OPS-010
 #[gtk::test]
 fn a_refused_rename_in_place_asks_to_try_again_in_windows_words() {
     use std::os::unix::fs::PermissionsExt;
@@ -1146,13 +1147,93 @@ fn a_refused_rename_in_place_asks_to_try_again_in_windows_words() {
     assert_eq!(dialog.button_labels(), ["Try Again", "Cancel"]);
     assert_eq!(test.window.shown_message(), "", "no toast");
     dialog.press("Cancel");
-    wait_until("the field to come back", || field.is_sensitive());
-    assert!(is_renaming_in_place(&test), "editing goes on");
+    wait_until("the rename to end", || !is_renaming_in_place(&test));
     assert!(fixture.path("Notes 2.txt").is_file(), "nothing renamed");
+    select_names(&test, &["Notes 10.txt"]);
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));
+    assert!(dialog_over(&test).is_none(), "nothing is asked again");
 
+    select_names(&test, &["Notes 2.txt"]);
+    test.activate("rename", None);
+    let field = name_editor(&test);
+    field.set_text("Plan");
     field.emit_activate();
     let dialog = open_dialog(&test);
     fs::set_permissions(fixture.path(""), fs::Permissions::from_mode(0o755)).expect("mode");
     dialog.press("Try Again");
+    wait_until("the rename", || fixture.path("Plan.txt").is_file());
+}
+
+/// Whatever refused a name, leaving the field with that very name ends the
+/// rename: the old name is back and the message or question does not come
+/// again. Enter tries it once more, and leaving with another name renames.
+///
+/// parity: OPS-010, OPS-008, OPS-049
+#[gtk::test]
+fn leaving_the_field_with_a_refused_name_ends_the_rename() {
+    let fixture = Fixture::standard();
+    fs::create_dir(fixture.path("Folder.txt")).expect("a folder of the name typed");
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    let too_long = "N".repeat(260);
+    // The name typed and the answer to the question it asks, if any.
+    let refused = [
+        ("Notes 10.txt", Some("No")),
+        (".Notes 2.txt", Some("Cancel")),
+        ("Folder.txt", None),
+        ("..", None),
+        (too_long.as_str(), None),
+    ];
+    for (typed, answer) in refused {
+        // Refused by Enter, then again by Enter; or first by leaving.
+        for by_leaving in [false, true] {
+            select_names(&test, &["Notes 2.txt"]);
+            test.activate("rename", None);
+            let field = name_editor(&test);
+            field.set_text(typed);
+            for _ in 0..if by_leaving { 1 } else { 2 } {
+                test.window.show_message("");
+                if by_leaving {
+                    test.window.folder_pane().focus_view();
+                } else {
+                    field.emit_activate();
+                }
+                if let Some(answer) = answer {
+                    open_dialog(&test).press(answer);
+                    wait_for_no_dialog(&test);
+                } else {
+                    wait_until(&format!("the refusal of {typed}"), || {
+                        !test.window.shown_message().is_empty()
+                    });
+                }
+                wait_until("the field to come back", || field.is_sensitive());
+                assert!(is_renaming_in_place(&test), "{typed}: another try");
+                assert_eq!(field.text(), typed);
+                assert!(field.has_css_class("rename-field"));
+                wait_until("the keyboard in the field", || {
+                    let focus = gtk::prelude::GtkWindowExt::focus(&test.window);
+                    focus.is_some_and(|focus| focus.is_ancestor(&field))
+                });
+            }
+            test.window.show_message("");
+
+            test.window.folder_pane().focus_view();
+            wait_until("the rename to end", || !is_renaming_in_place(&test));
+            crate::test_support::harness::wait_for(std::time::Duration::from_millis(200));
+            assert!(dialog_over(&test).is_none(), "{typed}: no question again");
+            assert_eq!(test.window.shown_message(), "", "{typed}: no message again");
+            assert!(test.names().contains(&"Notes 2.txt".to_owned()));
+            assert!(fixture.path("Notes 2.txt").is_file(), "{typed}");
+        }
+    }
+
+    // Another name typed after a refusal is renamed to by leaving.
+    select_names(&test, &["Notes 2.txt"]);
+    test.activate("rename", None);
+    let field = name_editor(&test);
+    field.set_text("..");
+    field.emit_activate();
+    field.set_text("Plan.txt");
+    test.window.folder_pane().focus_view();
     wait_until("the rename", || fixture.path("Plan.txt").is_file());
 }
