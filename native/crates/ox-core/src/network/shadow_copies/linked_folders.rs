@@ -11,6 +11,11 @@
 //! folder right beside it is in the right folder, but has the same number
 //! as its neighbour.
 //!
+//! Finding such a neighbour takes the whole listing of the folder both are
+//! in, which many selected folders share ([`Neighbours`]). It is used for a
+//! folder only when that folder, asked again right then, is still the one
+//! listed there.
+//!
 //! The listings are read over a connection of this app's own, with the
 //! account saved for the server, exactly as the shadow copies are asked
 //! for (see [`super`]): the same sign-in rules, and a thread of its own
@@ -20,6 +25,7 @@
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use smb::{Directory, FileIdBothDirectoryInformation, Resource};
 
@@ -41,6 +47,9 @@ const ENTRIES_LOOKED_AT: usize = 16;
 struct FolderNumbers {
     own: u64,
     parent: u64,
+    /// When the folder itself was created, as its server says: a number is
+    /// given again once its folder is gone.
+    created: u64,
 }
 
 /// What a connection is asked, by paths in its share, and where the answer
@@ -48,10 +57,72 @@ struct FolderNumbers {
 enum Question {
     /// The numbers of the folder at the path.
     Numbers(String, Sender<Option<FolderNumbers>>),
-    /// Another folder in the folder at the path with the number of the one
-    /// that has the name.
-    Twin(String, String, Sender<Option<String>>),
+    /// The folders in the folder at the path.
+    Folders(String, Sender<Option<Vec<ListedFolder>>>),
 }
+
+/// A folder as the listing of the one it is in shows it.
+#[derive(Debug, Clone)]
+struct ListedFolder {
+    name: String,
+    number: u64,
+    created: u64,
+}
+
+/// How much longer than it took to read a listing is used, and the least it
+/// is: reading it again and again then takes little of a long operation.
+const LISTING_USES: u32 = 20;
+const SHORTEST_USE: Duration = Duration::from_secs(2);
+
+/// The folders in one folder, by their numbers, to find the ones that are
+/// the same folder.
+struct Neighbours {
+    /// The server, share and path of the folder they are in.
+    place: Place,
+    by_number: HashMap<u64, Vec<ListedFolder>>,
+    /// When it is read again at the latest.
+    until: Instant,
+}
+
+impl Neighbours {
+    fn new(place: Place, folders: Vec<ListedFolder>, until: Instant) -> Self {
+        let mut by_number: HashMap<u64, Vec<ListedFolder>> = HashMap::new();
+        for folder in folders {
+            if folder.number != 0 && !matches!(folder.name.as_str(), "." | "..") {
+                by_number.entry(folder.number).or_default().push(folder);
+            }
+        }
+        Self {
+            place,
+            by_number,
+            until,
+        }
+    }
+
+    /// Whether the folder called `name`, which has the numbers `now`, is the
+    /// one listed here by that name. A link that took its name since, also
+    /// one to a folder that got the number of the one it replaced, is not.
+    fn still_shows(&self, name: &str, now: FolderNumbers) -> bool {
+        let mut same = self.by_number.get(&now.own).into_iter().flatten();
+        same.any(|folder| is_same_name(&folder.name, name) && folder.created == now.created)
+    }
+
+    /// The name of another folder here with the number `number` of the one
+    /// called `name`.
+    fn twin(&self, name: &str, number: u64) -> Option<String> {
+        let mut same = self.by_number.get(&number)?.iter();
+        same.find(|folder| !is_same_name(&folder.name, name))
+            .map(|folder| folder.name.clone())
+    }
+}
+
+/// Servers compare names without regard to case.
+fn is_same_name(one: &str, other: &str) -> bool {
+    one == other || one.to_lowercase() == other.to_lowercase()
+}
+
+/// A folder on a server: its server, share and path.
+type Place = (ServerKey, String, String);
 
 /// The connection to each share, by server and share; `None` for one that
 /// cannot be asked.
@@ -85,7 +156,9 @@ pub struct SmbFolderLinks {
     accounts: Arc<SmbShadowCopies>,
     connections: Mutex<Connections>,
     /// The numbers answered so far, by server, share and path.
-    known: Mutex<HashMap<(ServerKey, String, String), Option<FolderNumbers>>>,
+    known: Mutex<HashMap<Place, Option<FolderNumbers>>>,
+    /// The folder listed last, in which the next item is likely too.
+    neighbours: Mutex<Option<Neighbours>>,
 }
 
 impl std::fmt::Debug for SmbFolderLinks {
@@ -101,6 +174,7 @@ impl SmbFolderLinks {
             accounts,
             connections: Mutex::default(),
             known: Mutex::default(),
+            neighbours: Mutex::default(),
         }
     }
 
@@ -136,11 +210,7 @@ impl SmbFolderLinks {
     /// The numbers of the folder at `target`, or `None` when its server
     /// cannot say.
     fn numbers(&self, target: &SmbTarget, cancel: &Cancellation) -> Option<FolderNumbers> {
-        let place = (
-            target.key.clone(),
-            target.share.to_lowercase(),
-            target.path.clone(),
-        );
+        let place = place_of(target, &target.path);
         if let Some(known) = locked(&self.known).get(&place) {
             return *known;
         }
@@ -149,6 +219,43 @@ impl SmbFolderLinks {
         locked(&self.known).insert(place, numbers);
         numbers
     }
+
+    /// [`Self::twin`] of the folder called `name` in `holder`, as `target`.
+    ///
+    /// # Errors
+    ///
+    /// [`NoAnswer`] when the server cannot say.
+    fn twin_of(
+        &self,
+        target: &SmbTarget,
+        (holder, name): (&str, &str),
+        cancel: &Cancellation,
+    ) -> Result<Option<String>, NoAnswer> {
+        // Asked again, whatever was answered before: what has the name now
+        // is about to be emptied.
+        locked(&self.known).remove(&place_of(target, &target.path));
+        let now = self.numbers(target, cancel).ok_or(NoAnswer)?;
+        let place = place_of(target, holder);
+        let mut neighbours = locked(&self.neighbours);
+        let is_usable = |kept: &Neighbours| {
+            kept.place == place && Instant::now() < kept.until && kept.still_shows(name, now)
+        };
+        if !neighbours.as_ref().is_some_and(is_usable) {
+            *neighbours = None;
+            let started = Instant::now();
+            let question = |answer| Question::Folders(holder.to_owned(), answer);
+            let folders = self.ask(target, question, cancel)?.ok_or(NoAnswer)?;
+            let read = Instant::now();
+            let until = read + SHORTEST_USE.max((read - started) * LISTING_USES);
+            *neighbours = Some(Neighbours::new(place, folders, until));
+        }
+        Ok(neighbours.as_ref().and_then(|kept| kept.twin(name, now.own)))
+    }
+}
+
+/// The folder at `path` in the share of `target`.
+fn place_of(target: &SmbTarget, path: &str) -> Place {
+    (target.key.clone(), target.share.to_lowercase(), path.to_owned())
 }
 
 impl FolderLinks for SmbFolderLinks {
@@ -170,8 +277,12 @@ impl FolderLinks for SmbFolderLinks {
         if name.is_empty() {
             return None;
         }
-        let question = |answer| Question::Twin(holder.to_owned(), name.to_owned(), answer);
-        self.ask(&folder, question, cancel).ok().flatten()
+        let twin = self.twin_of(&folder, (holder, name), cancel);
+        twin.unwrap_or_else(|NoAnswer| {
+            // Nor is it said then that the folder is a real one.
+            locked(&self.known).insert(place_of(&folder, &folder.path), None);
+            None
+        })
     }
 }
 
@@ -179,18 +290,6 @@ impl FolderLinks for SmbFolderLinks {
 /// really in another folder; `None` for a server that numbers nothing.
 fn is_link(holder: FolderNumbers, folder: FolderNumbers) -> Option<bool> {
     (holder.own != 0 && folder.parent != 0).then_some(holder.own != folder.parent)
-}
-
-/// The name of another of `folders` with the number of the one called
-/// `name`; servers compare names without regard to case.
-fn twin_among(folders: &[(String, u64)], name: &str) -> Option<String> {
-    let is_named = |folder: &str| folder.to_lowercase() == name.to_lowercase();
-    let (_, number) = folders.iter().find(|(folder, _)| is_named(folder))?;
-    let is_twin = |folder: &str, other: u64| {
-        other == *number && other != 0 && !matches!(folder, "." | "..") && !is_named(folder)
-    };
-    let twin = folders.iter().find(|(folder, other)| is_twin(folder, *other));
-    twin.map(|(folder, _)| folder.clone())
 }
 
 /// What arrives on `answered`; `None` when nothing does in time.
@@ -288,8 +387,8 @@ fn answer_questions(client: &Client, share: &UncPath, asked: &Receiver<Question>
             Question::Numbers(folder, answer) => {
                 let _ = answer.send(list_numbers(client, share, &folder));
             }
-            Question::Twin(folder, name, answer) => {
-                let _ = answer.send(find_twin(client, share, &folder, &name));
+            Question::Folders(folder, answer) => {
+                let _ = answer.send(list_folders(client, share, &folder));
             }
         }
     }
@@ -316,7 +415,7 @@ fn list_numbers(client: &Client, share: &UncPath, path: &str) -> Option<FolderNu
         // Servers list both first.
         for entry in entries.take(ENTRIES_LOOKED_AT).map_while(Result::ok) {
             match entry.file_name.to_string().as_str() {
-                "." => own = Some(entry.file_id),
+                "." => own = Some((entry.file_id, *entry.creation_time)),
                 ".." => parent = Some(entry.file_id),
                 _ => {}
             }
@@ -326,30 +425,39 @@ fn list_numbers(client: &Client, share: &UncPath, path: &str) -> Option<FolderNu
         }
     }
     let _ = directory.close();
-    let (own, parent) = own.zip(parent)?;
-    Some(FolderNumbers { own, parent })
+    let ((own, created), parent) = own.zip(parent)?;
+    Some(FolderNumbers { own, parent, created })
 }
 
-/// Another folder in `folder` with the number of the one called `name`.
-fn find_twin(client: &Client, share: &UncPath, folder: &str, name: &str) -> Option<String> {
+/// The folders in `folder`; `None` when it cannot be listed to its end.
+fn list_folders(client: &Client, share: &UncPath, folder: &str) -> Option<Vec<ListedFolder>> {
     let directory = open_folder(client, share, folder)?;
-    let mut folders = Vec::new();
-    if let Ok(entries) = directory.query::<FileIdBothDirectoryInformation>("*") {
-        for entry in entries.map_while(Result::ok) {
-            if entry.file_attributes.directory() {
-                folders.push((entry.file_name.to_string(), entry.file_id));
-            }
-        }
-    }
+    let listed = directory
+        .query::<FileIdBothDirectoryInformation>("*")
+        .and_then(|entries| {
+            entries
+                .filter(|entry| {
+                    entry
+                        .as_ref()
+                        .map_or(true, |entry| entry.file_attributes.directory())
+                })
+                .map(|entry| {
+                    entry.map(|entry| ListedFolder {
+                        name: entry.file_name.to_string(),
+                        number: entry.file_id,
+                        created: *entry.creation_time,
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()
+        });
     let _ = directory.close();
-    twin_among(&folders, name)
+    listed.ok()
 }
 
 #[cfg(test)]
 mod tests {
     use std::net::TcpListener;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
 
     use super::super::tests::gvfs_password;
     use super::super::CredentialStore;
@@ -429,7 +537,11 @@ mod tests {
     /// parity: XFER-015
     #[test]
     fn a_folder_that_is_really_in_another_one_is_a_link() {
-        let numbers = |own, parent| FolderNumbers { own, parent };
+        let numbers = |own, parent| FolderNumbers {
+            own,
+            parent,
+            created: 1,
+        };
         let holder = numbers(17, 2);
 
         assert_eq!(is_link(holder, numbers(18, 17)), Some(false));
@@ -447,20 +559,140 @@ mod tests {
         assert_eq!(is_link(numbers(0, 0), numbers(18, 17)), None);
     }
 
+    /// A server with one folder: what is in it, by name, as (number, time
+    /// created), and how often that was listed.
+    struct OneFolder {
+        folders: Mutex<Vec<(&'static str, u64, u64)>>,
+        listed: AtomicUsize,
+    }
+
+    /// What asks `server`, connected already.
+    fn connected_to(server: &Arc<OneFolder>) -> SmbFolderLinks {
+        let accounts = signed_in_at("smb://127.0.0.1:445/share");
+        let (questions, asked) = channel();
+        let answering = Arc::clone(server);
+        std::thread::spawn(move || {
+            for question in asked {
+                let folders = locked(&answering.folders).clone();
+                match question {
+                    Question::Numbers(path, answer) => {
+                        let found = folders.iter().find(|(name, ..)| path == format!("Team\\{name}"));
+                        let numbers = found.map(|(_, own, created)| FolderNumbers {
+                            own: *own,
+                            parent: 5,
+                            created: *created,
+                        });
+                        let _ = answer.send(numbers);
+                    }
+                    Question::Folders(_, answer) => {
+                        answering.listed.fetch_add(1, Ordering::SeqCst);
+                        let listed = folders.iter().map(|(name, number, created)| ListedFolder {
+                            name: (*name).to_owned(),
+                            number: *number,
+                            created: *created,
+                        });
+                        let _ = answer.send(Some(listed.collect()));
+                    }
+                }
+            }
+        });
+        let key = SmbTarget::of("smb://127.0.0.1/share").expect("a share").key;
+        let connection = Connection {
+            questions: Some(questions),
+            stalled: Arc::default(),
+            key: key.clone(),
+            end: Arc::default(),
+        };
+        let links = SmbFolderLinks::new(accounts);
+        locked(&links.connections).insert((key, "share".to_owned()), Some(connection));
+        links
+    }
+
+    fn twin(links: &SmbFolderLinks, name: &str) -> Option<String> {
+        links.twin(
+            &format!("smb://127.0.0.1/share/Team/{name}"),
+            &Cancellation::new(),
+        )
+    }
+
     /// parity: XFER-015
     #[test]
     fn a_link_beside_its_folder_has_the_same_number() {
-        let folders = [
-            (".".to_owned(), 5),
-            ("Plans".to_owned(), 18),
-            ("latest".to_owned(), 18),
-            ("Photos".to_owned(), 19),
-            ("here".to_owned(), 5),
+        let folders = vec![
+            (".", 5, 1),
+            ("Plans", 18, 2),
+            ("latest", 18, 2),
+            ("Photos", 19, 3),
+            ("here", 5, 1),
+            ("one", 0, 4),
+            ("other", 0, 4),
         ];
+        let server = Arc::new(OneFolder {
+            folders: Mutex::new(folders),
+            listed: AtomicUsize::new(0),
+        });
+        let links = connected_to(&server);
 
-        assert_eq!(twin_among(&folders, "latest").as_deref(), Some("Plans"));
-        assert_eq!(twin_among(&folders, "Photos"), None);
-        assert_eq!(twin_among(&folders, "here"), None, "told by its `..`");
-        assert_eq!(twin_among(&[("a".into(), 0), ("b".into(), 0)], "a"), None);
+        assert_eq!(twin(&links, "latest").as_deref(), Some("Plans"));
+        assert_eq!(twin(&links, "Plans").as_deref(), Some("latest"));
+        assert_eq!(twin(&links, "Photos"), None);
+        assert_eq!(twin(&links, "here"), None, "told by its `..`");
+        assert_eq!(twin(&links, "one"), None, "a server that numbers nothing");
+    }
+
+    /// Many folders of one place take one listing of it, but each is asked
+    /// about itself: one that became a link after the listing, or a link to
+    /// a new folder that got its number, is found.
+    ///
+    /// parity: XFER-015
+    #[test]
+    fn many_folders_share_one_listing_and_a_new_link_among_them_is_found() {
+        let names: Vec<&'static str> = (0..200)
+            .map(|index| &*Box::leak(format!("Folder {index}").into_boxed_str()))
+            .collect();
+        let number = |index: usize| 100 + index as u64;
+        let folders = names.iter().enumerate();
+        let server = Arc::new(OneFolder {
+            folders: Mutex::new(folders.map(|(index, name)| (*name, number(index), 1)).collect()),
+            listed: AtomicUsize::new(0),
+        });
+        let links = connected_to(&server);
+        let listed = || server.listed.load(Ordering::SeqCst);
+
+        for name in &names[..100] {
+            assert_eq!(twin(&links, name), None);
+        }
+        assert_eq!(listed(), 1);
+
+        // Folder 150 is a link to the one beside it now.
+        locked(&server.folders)[150] = (names[150], number(151), 1);
+        assert_eq!(twin(&links, names[150]).as_deref(), Some(names[151]));
+        assert_eq!(listed(), 2);
+
+        // Folder 160 went, a new folder got its number, and a link to that
+        // one its name.
+        locked(&server.folders)[160] = (names[160], number(160), 9);
+        locked(&server.folders).push(("New", number(160), 9));
+        assert_eq!(twin(&links, names[160]).as_deref(), Some("New"));
+        assert_eq!(listed(), 3);
+        assert_eq!(twin(&links, names[170]), None);
+        assert_eq!(listed(), 3);
+    }
+
+    /// A folder that cannot be listed to its end says nothing about what is
+    /// in it, so nobody can tell whether the item is a link.
+    ///
+    /// parity: XFER-015
+    #[test]
+    fn without_a_listing_nobody_can_tell() {
+        let server = Arc::new(OneFolder {
+            folders: Mutex::new(vec![(".", 5, 1)]),
+            listed: AtomicUsize::new(0),
+        });
+        let links = connected_to(&server);
+        let uri = "smb://127.0.0.1/share/Team/gone";
+
+        assert_eq!(links.twin(uri, &Cancellation::new()), None);
+        assert_eq!(links.leads_elsewhere(uri, &Cancellation::new()), None);
     }
 }
