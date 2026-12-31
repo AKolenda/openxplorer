@@ -11,9 +11,9 @@
 //!
 //! The fields are held until OK or Apply ([`ShortcutEdits`]). A new Target
 //! points the link at it: a new link is made beside it and renamed over it,
-//! so the link is never missing. A launcher's changed keys are written
-//! into the same file, which keeps its other keys, its translations, its
-//! comments and its permission to run. Linux links have no Start in,
+//! so the link is never missing. A launcher with changed keys takes the
+//! old one's place in one step and keeps its other keys, its translations,
+//! its comments and its permission to run. Linux links have no Start in,
 //! Comment, icon or shortcut key, so a link shows Target alone.
 
 use std::cell::RefCell;
@@ -29,6 +29,7 @@ use super::window::{
     Rows,
 };
 use crate::icons::{Art, ArtImage};
+use ox_core::whole_file::WholeFile;
 
 /// The group of a launcher's keys.
 const DESKTOP_ENTRY: &str = "Desktop Entry";
@@ -120,6 +121,11 @@ fn read_launcher(path: &Path) -> Option<glib::KeyFile> {
     }
     let mut bytes = Vec::new();
     file.take(LAUNCHER_SIZE_LIMIT).read_to_end(&mut bytes).ok()?;
+    launcher_from(bytes)
+}
+
+/// The keys of the launcher that holds `bytes`.
+fn launcher_from(bytes: Vec<u8>) -> Option<glib::KeyFile> {
     let keys = glib::KeyFile::new();
     keys.load_from_bytes(
         &glib::Bytes::from_owned(bytes),
@@ -459,8 +465,8 @@ impl ShortcutEdits {
         // Kept until the write ends, also when the window closes or the wait
         // for it is given up: Undo stops at a change that lands late, too.
         let window = self.window.upgrade();
-        let note = move |(has_written, _): &(bool, Result<(), String>)| {
-            if let Some(window) = window.filter(|_| *has_written) {
+        let note = move |saved: &Result<bool, String>| {
+            if let Some(window) = window.filter(|_| *saved == Ok(true)) {
                 window.note_properties_changed();
             }
         };
@@ -469,10 +475,7 @@ impl ShortcutEdits {
                 return Err(ox_core::i18n::gettext("Type the target the shortcut opens."));
             }
             let save = move || match kind {
-                ShortcutKind::Link => match repoint_link(&path, &target) {
-                    Ok(has_written) => (has_written, Ok(())),
-                    Err(error) => (false, Err(error)),
-                },
+                ShortcutKind::Link => repoint_link(&path, &target),
                 ShortcutKind::Application | ShortcutKind::Address => {
                     let change = LauncherChange {
                         target: (target != facts.target.trim()).then_some(target),
@@ -482,8 +485,7 @@ impl ShortcutEdits {
                     write_launcher(&path, &kind, &change)
                 }
             };
-            let (_, saved) = saved_within(SAVE_WAIT, save, note).await?;
-            saved
+            saved_within(SAVE_WAIT, save, note).await?.map(drop)
         })
     }
 }
@@ -532,7 +534,8 @@ impl Pending for ShownEdits {
 }
 
 /// Points the link at `path` to `target`: a new link beside it, renamed
-/// over it, so the link is never missing. Returns whether it did: another
+/// over it, so the link is never missing. Another item that took the
+/// link's name since is left as it is. Returns whether it did: another
 /// program may have pointed it there already.
 fn repoint_link(path: &Path, target: &str) -> Result<bool, String> {
     if std::fs::read_link(path).is_ok_and(|now| now == Path::new(target)) {
@@ -545,6 +548,11 @@ fn repoint_link(path: &Path, target: &str) -> Result<bool, String> {
     temporary_name.push(format!(".ox-{}", std::process::id()));
     let temporary = folder.join(temporary_name);
     std::os::unix::fs::symlink(target, &temporary).map_err(|error| error.to_string())?;
+    // Last of all: the item under the name is gone after the rename.
+    if !path.is_symlink() {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(failure(path));
+    }
     std::fs::rename(&temporary, path).map_err(|error| {
         let _ = std::fs::remove_file(&temporary);
         error.to_string()
@@ -561,16 +569,15 @@ struct LauncherChange {
 }
 
 /// Writes `change` into the launcher at `path`, read again first so the
-/// keys another program changed meanwhile are kept. The same file is
-/// rewritten, so it keeps its permissions and anything the desktop records
-/// about it, such as whether it may run. Returns whether it was changed,
-/// also when the writing failed halfway.
-fn write_launcher(path: &Path, kind: &ShortcutKind, change: &LauncherChange) -> (bool, Result<(), String>) {
-    use std::io::Write;
-
-    let Some(keys) = read_launcher(path) else {
-        return (false, Err(failure(path)));
-    };
+/// keys another program changed meanwhile are kept. The changed launcher is
+/// written beside the old one and takes its place in one step, with its
+/// permissions, owner and attributes, so a full disk or a crash leaves the
+/// old one whole. Returns whether it was changed.
+fn write_launcher(path: &Path, kind: &ShortcutKind, change: &LauncherChange) -> Result<bool, String> {
+    // Checked first: a pipe that took the name would be waited on below.
+    read_launcher(path).ok_or_else(|| failure(path))?;
+    let mut file = WholeFile::read(path).map_err(|error| error.to_string())?;
+    let keys = launcher_from(std::mem::take(&mut file.bytes)).ok_or_else(|| failure(path))?;
     let before = keys.to_data();
     let set = |key: &str, value: &str| {
         if value.is_empty() {
@@ -590,16 +597,11 @@ fn write_launcher(path: &Path, kind: &ShortcutKind, change: &LauncherChange) -> 
     }
     let after = keys.to_data();
     if after == before {
-        return (false, Ok(()));
+        return Ok(false);
     }
-    // Emptied as it is opened, so it is changed from here on.
-    match std::fs::File::create(path) {
-        Ok(mut file) => {
-            let written = file.write_all(after.as_bytes());
-            (true, written.map_err(|error| error.to_string()))
-        }
-        Err(error) => (false, Err(error.to_string())),
-    }
+    file.replace(after.as_bytes())
+        .map_err(|error| error.to_string())?;
+    Ok(true)
 }
 
 /// The message for a shortcut that could not be read.
@@ -697,7 +699,7 @@ mod tests {
         assert_eq!(ShortcutKind::of(&gio::File::for_path(&garbage).uri()), None);
     }
 
-    /// A changed key is written in place; the others, the comments and
+    /// A changed key is written; the others, the comments and
     /// the translations stay, and an emptied key is removed.
     #[test]
     fn a_launcher_keeps_what_was_not_changed() {
@@ -716,9 +718,9 @@ mod tests {
         };
 
         let written = write_launcher(&path, &ShortcutKind::Application, &change);
-        assert_eq!(written, (true, Ok(())));
+        assert_eq!(written, Ok(true));
         let again = write_launcher(&path, &ShortcutKind::Application, &change);
-        assert_eq!(again, (false, Ok(())), "it says so already");
+        assert_eq!(again, Ok(false), "it says so already");
 
         let written = std::fs::read_to_string(&path).expect("the launcher");
         assert!(written.contains("Exec=true --new\n"), "{written}");
@@ -726,6 +728,54 @@ mod tests {
         assert!(written.contains("Comment=Old\n"), "{written}");
         assert!(written.contains("Name[fr]=Exemple\n"), "{written}");
         assert!(written.contains("# Fictional\n"), "{written}");
+    }
+
+    /// The old launcher is never cut short: a program that has it open still
+    /// reads all of it, and the new one keeps its permissions. A launcher
+    /// reached through a link is changed where it is.
+    #[test]
+    fn a_changed_launcher_takes_the_place_of_the_whole_old_one() {
+        use std::io::Read;
+        use std::os::unix::fs::PermissionsExt;
+
+        let old = "[Desktop Entry]\nType=Application\nName=Example\nExec=true\n";
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let path = folder.path().join("Example.desktop");
+        std::fs::write(&path, old).expect("a launcher");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o750)).expect("permissions");
+        let link = folder.path().join("Link.desktop");
+        std::os::unix::fs::symlink("Example.desktop", &link).expect("a link");
+        let mut open = std::fs::File::open(&path).expect("open");
+        let change = LauncherChange {
+            comment: Some("New".into()),
+            ..LauncherChange::default()
+        };
+
+        write_launcher(&link, &ShortcutKind::Application, &change).expect("written");
+
+        let mut kept = String::new();
+        open.read_to_string(&mut kept).expect("read");
+        assert_eq!(kept, old);
+        assert!(link.is_symlink());
+        assert!(std::fs::read_to_string(&path)
+            .expect("read")
+            .contains("Comment=New\n"));
+        let mode = std::fs::metadata(&path).expect("there").permissions().mode();
+        assert_eq!(mode & 0o777, 0o750);
+        assert_eq!(std::fs::read_dir(folder.path()).expect("listed").count(), 2);
+    }
+
+    /// A file that took the link's name while Properties was open stays.
+    #[test]
+    fn a_file_in_the_place_of_a_link_is_never_replaced() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let path = folder.path().join("link");
+        std::fs::write(&path, "a file").expect("a file");
+
+        assert_eq!(repoint_link(&path, "second"), Err(failure(&path)));
+
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "a file");
+        assert_eq!(std::fs::read_dir(folder.path()).expect("listed").count(), 1);
     }
 
     /// A link is pointed elsewhere by a new link renamed over it, and a
