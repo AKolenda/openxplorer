@@ -43,7 +43,7 @@
    const menu=target.closest('[data-menu-toggle]');if(menu){const nav=document.querySelector('[data-mobile-nav]');nav.hidden=!nav.hidden;menu.setAttribute('aria-expanded',String(!nav.hidden));}
    if(target.closest('[data-mobile-nav] a'))closeMobileMenu(false);
    if(!target.closest('.header'))closeMobileMenu(false);
-   const code=target.closest('[data-copy-code]');if(code)void copy(code.closest('.code-block').querySelector('code').textContent);
+   const code=target.closest('[data-copy-code]');if(code)void copy(code.closest('.code-block,.copy-line').querySelector('code').textContent);
    const md=target.closest('[data-copy-markdown]');if(md){const text=window.__OX_MARKDOWN__?.[md.dataset.copyMarkdown];if(text)void copy(text);else toast('Markdown unavailable. Use the .md download below.');}
    const hash=target.closest('a[href^="#"]');if(hash){const dest=document.getElementById(hash.getAttribute('href').slice(1));if(dest){dest.classList.remove('search-highlight');void dest.offsetWidth;dest.classList.add('search-highlight');}}
   });
@@ -96,10 +96,11 @@
   if(downloads)fetch(downloads.dataset.releaseApi,{headers:{Accept:'application/vnd.github+json'},credentials:'omit',referrerPolicy:'no-referrer'}).then(r=>{if(!r.ok)throw Error('GitHub answered '+r.status);return r.json();}).then(release=>{
    for(const link of downloads.querySelectorAll('[data-release-asset]')){
     const name=new RegExp(link.dataset.releaseAsset),asset=release.assets.find(a=>name.test(a.name));
-    if(asset?.browser_download_url.startsWith('https://github.com/'))link.href=asset.browser_download_url;
+    if(!asset?.browser_download_url.startsWith('https://github.com/'))continue;
+    link.href=asset.browser_download_url;
+    link.parentElement.querySelector('[data-release-size]').textContent=', '+(asset.size/1e6).toFixed(1)+' MB';
    }
-   const version=downloads.querySelector('[data-release-version]');
-   version.textContent='Version '+release.tag_name.replace(/^v/,'')+' · '+new Date(release.published_at).toLocaleDateString('en-US',{dateStyle:'long'});
+   downloads.querySelector('[data-release-version]').textContent=' '+release.tag_name.replace(/^v/,'');
   }).catch(()=>{});
   input?.addEventListener('input',search);
   dialog?.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeSearch();}});

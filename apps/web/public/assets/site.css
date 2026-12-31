@@ -161,23 +161,20 @@ h2 { font-size: 38px; line-height: 1.17; letter-spacing: -1.3px; font-weight: 60
 .not-found p { font-size: 18px; color: var(--muted); margin: 0 0 24px; }
 .not-found a { color: var(--blue); font-size: 18px; }
 
-/* Download page: every card is a file of the newest GitHub release. */
-.download-page { max-width: 800px; }
-.download-page header { margin-bottom: 48px; }
-.download-page header p { margin: 16px 0 0; font-size: 16px; color: var(--blue); }
-.download-page section { margin-bottom: 40px; }
-.download-page h2 { font-size: 20px; letter-spacing: -.35px; padding-bottom: 12px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
-.download-page section > p { font-size: 15px; line-height: 1.7; color: var(--muted); margin: 14px 0 0; }
-.download-page .code-block { margin: 0; }
-.download-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.download-card { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; text-decoration: none; }
-.download-card:hover { border-color: var(--blue); background: var(--blue-soft); }
-.download-card > span { flex: 1; min-width: 0; }
-.download-card strong { display: block; font-size: 16px; font-weight: 650; }
-.download-card small { display: block; font-size: 14px; color: var(--muted); margin-top: 4px; }
-.download-card > svg:last-child { color: var(--blue); }
-.download-more { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 24px; font-size: 15px; color: var(--muted); margin: 0; }
-.download-more a { color: var(--blue); }
+/* Download page: the .deb first, every other package in one list. */
+.download-hero { background: var(--blue); color: #fff; }
+.download-hero .wrap { padding-block: 84px 76px; }
+.download-hero h1 { margin-bottom: 34px; }
+.download-hero .button { font-size: 20px; min-height: 66px; padding: 18px 30px; }
+.download-hero p { margin: 20px 0 0; font-size: 16px; line-height: 1.7; color: #dfe7ff; }
+.download-other { display: grid; grid-template-columns: 1fr 2fr; gap: 60px; padding-block: 56px 80px; }
+.download-other h2 { font-size: 28px; letter-spacing: -.8px; padding-top: 12px; }
+.download-other ul { list-style: none; margin: 0; padding: 0; }
+.download-other li { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; padding: 17px 0; border-bottom: 1px solid var(--line); font-size: 18px; }
+.download-other li > a { color: var(--blue); font-weight: 600; }
+.download-other li > span { font-size: 15px; color: var(--muted); text-align: right; }
+.download-other code { display: block; margin-top: 8px; font-size: 14px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; }
+.download-other button { display: flex; align-items: center; gap: 6px; font-size: 15px; color: var(--blue); }
 
 /* Documentation: topics left, article center, same-page navigation right. */
 .docs-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr) 210px; gap: 48px; align-items: start; }
@@ -383,7 +380,8 @@ h2 { font-size: 38px; line-height: 1.17; letter-spacing: -1.3px; font-weight: 60
   .footer { padding-block: 30px; gap: 18px; flex-wrap: wrap; }
   .footer p { margin: 0; flex-basis: 100%; order: 2; }
   .page { padding-block: 48px 60px; }
-  .download-cards { grid-template-columns: 1fr; }
+  .download-hero .wrap { padding-block: 48px; }
+  .download-other { grid-template-columns: 1fr; gap: 14px; padding-block: 40px 52px; }
   .doc-article > header h1 { font-size: 36px; letter-spacing: -1px; }
   .doc-article > header p { font-size: 17px; }
   .doc-article section h2 { font-size: 23px; }
@@ -391,6 +389,8 @@ h2 { font-size: 38px; line-height: 1.17; letter-spacing: -1.3px; font-weight: 60
 }
 @media (max-width: 480px) {
   .hero h1 { font-size: 43px; letter-spacing: -1.7px; }
+  /* Keeps the version, added once GitHub answers, on the same line. */
+  .download-hero h1 { font-size: min(38px, 9.6vw); letter-spacing: -1.5px; }
   .hero-actions { align-items: flex-start; flex-direction: column; gap: 18px; }
   .tour-board { padding: 46px 10px 18px; }
   .tour-cursor b { font-size: 11px; }
