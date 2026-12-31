@@ -258,6 +258,19 @@ impl Picker {
             text.to_owned()
         }
     }
+
+    /// [`Self::named`] for a name to save under, without the spaces typed
+    /// after its extension. The name shown without the extension it hides
+    /// is not typed: a space at its end is part of the whole name.
+    fn named_to_save(&self, text: &str) -> String {
+        let hidden = self.hidden_extension.borrow();
+        let is_as_shown = hidden.as_ref().is_some_and(|(shown, _)| shown == text);
+        self.named(if is_as_shown {
+            text
+        } else {
+            without_spaces_after_extension(text)
+        })
+    }
 }
 
 /// How the dialog names `path` to the user: a folder of a share by its
@@ -1256,9 +1269,7 @@ impl BrowserWindow {
         let Some(name_box) = &picker.name else {
             return Ok(Vec::new());
         };
-        // The name with the extension File name hides, while it hides one.
-        let text = name_box.text();
-        let typed = picker.named(without_spaces_after_extension(&text));
+        let typed = picker.named_to_save(&name_box.text());
         // Enter with no name does what the Save button, off then, does.
         if typed.trim().is_empty() {
             return Ok(Vec::new());
@@ -6337,6 +6348,44 @@ mod tests {
                 let (response, uris) = Portal::finish(&answer);
                 assert_eq!(response, RESPONSE_SUCCESS);
                 assert_eq!(uris, [fixture.uri_of(saved)], "{typed:?}");
+            }
+        }
+    }
+
+    /// A space before the extension File name hides is part of the name, also
+    /// where what shows then looks like a name with another extension: Save
+    /// answers with the very file that was suggested or selected.
+    ///
+    /// parity: INT-032, VIEW-069
+    #[gtk::test]
+    fn a_space_before_a_hidden_extension_stays_in_the_name() {
+        for is_selected in [false, true] {
+            for name in ["report.txt .pdf", "report .pdf"] {
+                let fixture = Fixture::empty();
+                if is_selected {
+                    fixture.write(name);
+                }
+                let portal = Portal::hiding_extensions();
+                let suggested = if is_selected { "other.pdf" } else { name };
+                let answer = dialog_on(
+                    &portal,
+                    &fixture,
+                    "SaveFile",
+                    vec![("current_name", suggested.to_variant())],
+                );
+                if is_selected {
+                    portal.test.select_named(name);
+                }
+                let field = name_box(&portal.test.window);
+                assert_eq!(field.text(), name.trim_end_matches(".pdf"));
+                enter(&field);
+                if is_selected {
+                    let question = replace_question(&portal.test);
+                    press_in(&question, "Yes");
+                }
+                let (response, uris) = Portal::finish(&answer);
+                assert_eq!(response, RESPONSE_SUCCESS);
+                assert_eq!(uris, [fixture.uri_of(name)], "selected: {is_selected}");
             }
         }
     }
