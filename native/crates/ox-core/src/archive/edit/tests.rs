@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use super::*;
 use crate::archive::path_set::tests::{member, some_names};
+use crate::archive::source::open_archive;
 use crate::archive::{CompressionRequest, GioArchiveOpener, ZipCompressor};
 use crate::location::file_uri;
 

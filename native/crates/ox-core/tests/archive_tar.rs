@@ -8,9 +8,12 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use ox_core::archive::{ArchiveBrowser, ArchiveError};
+use ox_core::archive::{
+    ArchiveBrowser, ArchiveEdit, ArchiveEditor, ArchiveError, CompressionRequest, ExtractionLimits,
+    ZipCompressor,
+};
 
-use archive_support::{file_uri, opener, ExtractionFixture};
+use archive_support::{file_uri, incompressible_bytes, opener, ExtractionFixture};
 
 /// Writes `path` with Python's `tarfile` in `mode` (`w:gz`, `w:xz`,
 /// `w:bz2`, `w`): a folder `Docs` with `Guide.txt`, and with `link` a
@@ -122,11 +125,142 @@ fn a_tar_bomb_is_refused_before_anything_is_written() {
     let packed = fs::metadata(&fixture.archive).expect("written").len();
     assert!(packed * 1000 < 64 * 1024 * 1024, "{packed} bytes is no bomb");
 
-    let refused = fixture.extract("Unpacked");
+    // Smaller than the archives that may do harm, to keep the test quick.
+    let limits = ExtractionLimits {
+        ratio_free_bytes: 32 * 1024 * 1024,
+        ..ExtractionLimits::default()
+    };
+    let refused = fixture.extract_with(&mut fixture.extractor().with_limits(limits), "Unpacked");
 
     assert_eq!(refused.unwrap_err(), ArchiveError::MemberTooLarge);
     fixture.assert_no_output();
     let cancel = ox_core::transfer::Cancellation::new();
-    let inspected = fixture.extractor().inspect(&fixture.archive_uri(), &cancel);
+    let inspected = fixture
+        .extractor()
+        .with_limits(limits)
+        .inspect(&fixture.archive_uri(), &cancel);
     assert_eq!(inspected.unwrap_err(), ArchiveError::MemberTooLarge);
+}
+
+/// A gzip or XZ compressed TAR whose data was damaged can still unpack to
+/// a whole TAR, with wrong contents; only the checksum at its end says so.
+/// It is refused instead of extracted, opened or changed, as `tar` reports
+/// it and as a damaged ZIP is.
+///
+/// parity: ARC-022, ARC-030
+#[test]
+fn a_tar_with_a_wrong_checksum_gives_no_contents() {
+    for ending in ["tar.gz", "tar.xz"] {
+        let fixture = ExtractionFixture::new();
+        let archive = fixture.archive.with_file_name(format!("Docs.{ending}"));
+        let source = fixture.archive.with_file_name("photo.txt");
+        fs::write(&source, incompressible_bytes(200_000)).expect("a source file");
+        let request = CompressionRequest {
+            uris: vec![file_uri(&source)],
+            destination_uri: file_uri(archive.parent().expect("a folder")),
+            archive_name: format!("Docs.{ending}"),
+        };
+        let cancel = ox_core::transfer::Cancellation::new();
+        ZipCompressor::new()
+            .compress(&request, &cancel)
+            .expect("compresses");
+        let mut bytes = fs::read(&archive).expect("the archive");
+        let middle = bytes.len() / 2;
+        bytes[middle] ^= 0x10;
+        fs::write(&archive, &bytes).expect("damaged");
+        let browser = ArchiveBrowser::new(opener(), fixture.destination.join("previews"));
+        let uri = file_uri(&archive);
+        assert!(browser.list(&uri, "", &cancel).is_ok(), "{ending} still lists");
+
+        let extracted = fixture.extractor().extract(
+            &ox_core::archive::ExtractionRequest {
+                archive_uri: uri.clone(),
+                destination_uri: fixture.destination_uri(),
+                folder_name: "Unpacked".to_owned(),
+            },
+            &cancel,
+        );
+        let opened = browser.preview_member(&uri, "photo.txt", &cancel);
+        let edit = ArchiveEdit::CreateFolder {
+            folder: String::new(),
+            name: "New folder".to_owned(),
+        };
+        let edited = ArchiveEditor::new().edit(&uri, &edit, &cancel);
+
+        assert_eq!(extracted, Err(ArchiveError::DamagedArchive), "{ending}");
+        assert!(!fixture.destination.join("Unpacked").exists());
+        assert_eq!(opened.unwrap_err(), ArchiveError::DamagedArchive, "{ending}");
+        assert_eq!(edited, Err(ArchiveError::DamagedArchive), "{ending}");
+        assert_eq!(
+            fs::read(&archive).expect("still there"),
+            bytes,
+            "{ending} is unchanged"
+        );
+    }
+}
+
+/// Gzip files joined together are one stream, and zeros after the last, as
+/// a tape pads it, are no damage.
+///
+/// parity: ARC-022
+#[test]
+fn a_gzip_tar_of_several_members_with_padding_extracts() {
+    let script = "import gzip, io, sys, tarfile\n\
+                  data = io.BytesIO()\n\
+                  with tarfile.open(fileobj=data, mode='w') as archive:\n\
+                  \x20   member = tarfile.TarInfo('a.txt'); member.size = 5\n\
+                  \x20   archive.addfile(member, io.BytesIO(b'hello'))\n\
+                  data = data.getvalue()\n\
+                  parts = [gzip.compress(data[:700]), gzip.compress(data[700:]), bytes(512)]\n\
+                  open(sys.argv[1], 'wb').write(b''.join(parts))\n";
+    let fixture = ExtractionFixture::new();
+    let written = Command::new("python3")
+        .args(["-c", script])
+        .arg(&fixture.archive)
+        .status()
+        .expect("Python 3 is required to write reference archives");
+    assert!(written.success());
+
+    fixture.extract("Unpacked").expect("extracts");
+
+    let extracted = fs::read(fixture.destination.join("Unpacked/a.txt"));
+    assert_eq!(extracted.expect("the file"), b"hello");
+}
+
+/// What follows a TAR's end is read only to reach the checksum, and only so
+/// far: a small archive cannot keep the app unpacking padding without end.
+///
+/// parity: ARC-017, ARC-022
+#[test]
+fn padding_without_end_after_a_tar_is_refused() {
+    let script = "import gzip, io, lzma, sys, tarfile\n\
+                  data = io.BytesIO()\n\
+                  with tarfile.open(fileobj=data, mode='w') as archive:\n\
+                  \x20   member = tarfile.TarInfo('a.txt'); member.size = 5\n\
+                  \x20   archive.addfile(member, io.BytesIO(b'hello'))\n\
+                  kinds = {'gz': gzip.open, 'xz': lzma.open}\n\
+                  with kinds[sys.argv[2]](sys.argv[1], 'wb') as out:\n\
+                  \x20   out.write(data.getvalue())\n\
+                  \x20   for _ in range(int(sys.argv[3])): out.write(bytes(1 << 20))\n";
+    for kind in ["gz", "xz"] {
+        for (padding, is_refused) in [("4", false), ("300", true)] {
+            let fixture = ExtractionFixture::new();
+            let written = Command::new("python3")
+                .args(["-c", script])
+                .arg(&fixture.archive)
+                .args([kind, padding])
+                .status()
+                .expect("Python 3 is required to write reference archives");
+            assert!(written.success());
+
+            let extracted = fixture.extract("Unpacked");
+
+            if is_refused {
+                assert_eq!(extracted.unwrap_err(), ArchiveError::ArchiveTooLarge, "{kind}");
+                fixture.assert_no_output();
+            } else {
+                extracted.expect("extracts");
+            }
+        }
+    }
 }

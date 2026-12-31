@@ -31,6 +31,8 @@ pub(crate) struct StagedName {
     /// Each staged spelling and what replaces it, in the order they are
     /// replaced.
     replacements: Vec<(String, String)>,
+    /// Another path that leads to the staging, and the staging's own.
+    alias: Option<(String, String)>,
 }
 
 impl StagedName {
@@ -48,6 +50,7 @@ impl StagedName {
                 .into_iter()
                 .map(|staged| (staged, real.to_owned()))
                 .collect(),
+            alias: None,
         }
     }
 
@@ -62,7 +65,14 @@ impl StagedName {
                 .into_iter()
                 .map(|name| (name.to_owned(), folder.to_owned()))
                 .collect(),
+            alias: None,
         }
+    }
+
+    /// Also puts the staging, at `path`, in place of `alias`, another path
+    /// that leads to it.
+    pub(crate) fn also_at(&mut self, alias: String, path: String) {
+        self.alias = Some((alias, path));
     }
 
     /// The staging's own name.
@@ -72,10 +82,14 @@ impl StagedName {
 
     /// `message` with the real name in place of the staging.
     pub(crate) fn reword(&self, message: &str) -> String {
+        let message = match &self.alias {
+            Some((alias, path)) => message.replace(alias, path),
+            None => message.to_owned(),
+        };
         let message = self
             .left_out
             .iter()
-            .fold(message.to_owned(), |message, name| leave_out(&message, name));
+            .fold(message, |message, name| leave_out(&message, name));
         self.replacements
             .iter()
             .fold(message, |message, (staged, real)| message.replace(staged, real))

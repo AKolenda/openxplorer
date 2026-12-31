@@ -28,7 +28,7 @@ use gio::prelude::*;
 
 use super::browse::ArchiveBrowser;
 use super::member_names::{is_previewable, is_safe_member};
-use super::source::{open_archive, MemberData};
+use super::source::{open_archive_checked, MemberData};
 use super::worker::on_worker;
 use super::zip::{CompressionMethod, MemberFileType, ZipMember};
 use super::ArchiveError;
@@ -92,6 +92,19 @@ impl ArchiveBrowser {
         member: &str,
         cancel: &Cancellation,
     ) -> Result<PreviewCopy, ArchiveError> {
+        // A Cancel comes out of a read as an error of the read.
+        self.copy_for_preview(uri, member, cancel)
+            .map_err(|error| error.unless_cancelled(cancel))
+    }
+
+    /// [`Self::preview_member`], with a Cancel as the read it ended reports
+    /// it.
+    fn copy_for_preview(
+        &self,
+        uri: &str,
+        member: &str,
+        cancel: &Cancellation,
+    ) -> Result<PreviewCopy, ArchiveError> {
         if !is_safe_member(member) || member.ends_with('/') {
             return Err(ArchiveError::NotARegularMember);
         }
@@ -99,7 +112,7 @@ impl ArchiveBrowser {
         if !is_previewable(file_name) {
             return Err(ArchiveError::UnsafePreviewType);
         }
-        let mut archive = open_archive(&self.opener, uri, cancel)?;
+        let mut archive = open_archive_checked(&self.opener, uri, cancel)?;
         let index = unique_member(archive.members(), member)?;
         check_previewable(&archive.members()[index])?;
         // A missing or wrong password stops here, before any folder exists.
@@ -136,10 +149,22 @@ impl ArchiveBrowser {
         limit: u64,
         cancel: &Cancellation,
     ) -> Result<Vec<u8>, ArchiveError> {
+        self.read_into_memory(uri, member, limit, cancel)
+            .map_err(|error| error.unless_cancelled(cancel))
+    }
+
+    /// [`Self::read_member`], with a Cancel as the read it ended reports it.
+    fn read_into_memory(
+        &self,
+        uri: &str,
+        member: &str,
+        limit: u64,
+        cancel: &Cancellation,
+    ) -> Result<Vec<u8>, ArchiveError> {
         if !is_safe_member(member) || member.ends_with('/') {
             return Err(ArchiveError::NotARegularMember);
         }
-        let mut archive = open_archive(&self.opener, uri, cancel)?;
+        let mut archive = open_archive_checked(&self.opener, uri, cancel)?;
         let index = unique_member(archive.members(), member)?;
         check_previewable(&archive.members()[index])?;
         let declared_size = archive.members()[index].size;

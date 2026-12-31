@@ -311,23 +311,38 @@ pub(super) fn open_archive(
     uri: &str,
     cancel: &Cancellation,
 ) -> Result<OpenedArchive, ArchiveError> {
-    open_archive_keeping(opener, uri, 0, cancel)
+    open_archive_keeping(opener, uri, None, cancel)
 }
 
-/// [`open_archive`] for a caller that goes on to read every member: a
+/// [`open_archive`] for a caller that goes on to use the contents: a gzip
+/// or XZ compressed TAR is checked to its end first, so that damaged data
+/// is never taken for a member's.
+///
+/// # Errors
+///
+/// As [`open_archive`], and a damaged archive's wrong checksum.
+pub(super) fn open_archive_checked(
+    opener: &Arc<dyn ArchiveOpener>,
+    uri: &str,
+    cancel: &Cancellation,
+) -> Result<OpenedArchive, ArchiveError> {
+    open_archive_keeping(opener, uri, Some(0), cancel)
+}
+
+/// [`open_archive_checked`] for a caller that goes on to read every member: a
 /// compressed TAR is kept in memory as it is unpacked for its headers,
 /// where it fits, rather than unpacked twice.
 ///
 /// # Errors
 ///
-/// As [`open_archive`].
+/// As [`open_archive_checked`].
 pub(super) fn open_archive_to_extract(
     opener: &Arc<dyn ArchiveOpener>,
     uri: &str,
     cancel: &Cancellation,
 ) -> Result<OpenedArchive, ArchiveError> {
     let limit = MAX_KEPT_BYTES.min(available_memory() / 8);
-    open_archive_keeping(opener, uri, usize::try_from(limit).unwrap_or(0), cancel)
+    open_archive_keeping(opener, uri, Some(usize::try_from(limit).unwrap_or(0)), cancel)
 }
 
 /// The memory the system could give programs now, in bytes; 0 where it
@@ -341,18 +356,23 @@ pub(crate) fn available_memory() -> u64 {
     read().unwrap_or(0).saturating_mul(1024)
 }
 
-/// [`open_archive`], keeping up to `limit` bytes of an unpacked TAR.
+/// [`open_archive`], keeping up to `limit` bytes of an unpacked TAR and
+/// checking it to its end with a limit.
 fn open_archive_keeping(
     opener: &Arc<dyn ArchiveOpener>,
     uri: &str,
-    limit: usize,
+    limit: Option<usize>,
     cancel: &Cancellation,
 ) -> Result<OpenedArchive, ArchiveError> {
-    read_archive(opener, uri, opener.open(uri, cancel)?, limit, cancel)
+    opener
+        .open(uri, cancel)
+        .and_then(|stream| read_archive(opener, uri, stream, limit, cancel))
+        .map_err(|error| error.unless_cancelled(cancel))
 }
 
 /// Reads the members of the archive `stream`, which `opener` opened at
-/// `uri`, keeping up to `limit` bytes of an unpacked TAR.
+/// `uri`, keeping up to `limit` bytes of an unpacked TAR and checking it to
+/// its end with a limit.
 ///
 /// # Errors
 ///
@@ -361,7 +381,7 @@ pub(super) fn read_archive(
     opener: &Arc<dyn ArchiveOpener>,
     uri: &str,
     mut stream: Box<dyn ArchiveStream>,
-    limit: usize,
+    limit: Option<usize>,
     cancel: &Cancellation,
 ) -> Result<OpenedArchive, ArchiveError> {
     let start = first_bytes(&mut stream)?;

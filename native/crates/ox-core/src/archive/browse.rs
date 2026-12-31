@@ -145,6 +145,18 @@ impl ArchiveBrowser {
         prefix: &str,
         cancel: &Cancellation,
     ) -> Result<ArchiveListing, ArchiveError> {
+        // A Cancel comes out of a read as an error of the read.
+        self.list_folder(uri, prefix, cancel)
+            .map_err(|error| error.unless_cancelled(cancel))
+    }
+
+    /// [`Self::list`], with a Cancel as the read it ended reports it.
+    fn list_folder(
+        &self,
+        uri: &str,
+        prefix: &str,
+        cancel: &Cancellation,
+    ) -> Result<ArchiveListing, ArchiveError> {
         let prefix = folder_prefix(prefix)?;
         let Some(kept) = self.kept.as_ref().filter(|_| is_on_local_drive(uri)) else {
             let archive = open_archive(&self.opener, uri, cancel)?;
@@ -154,7 +166,7 @@ impl ArchiveBrowser {
             return listing(&index.members, Some(&index.link_targets), prefix, uri, cancel);
         }
         let stream = DigestedStream::new(self.opener.open(uri, cancel)?);
-        let archive = read_archive(&self.opener, uri, Box::new(stream.clone()), 0, cancel)?;
+        let archive = read_archive(&self.opener, uri, Box::new(stream.clone()), None, cancel)?;
         let listing = listing(archive.members(), archive.link_targets(), prefix, uri, cancel)?;
         match &archive {
             OpenedArchive::Tar(tar) if tar.compression() != TarCompression::None => {

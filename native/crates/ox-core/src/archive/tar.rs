@@ -17,7 +17,7 @@ mod zstd;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -40,6 +40,15 @@ const MAX_NAME_BYTES: usize = 32 * 1024 * 1024;
 const REGULAR_FILE: u32 = 0o100_000;
 const DIRECTORY: u32 = 0o040_000;
 const SYMBOLIC_LINK: u32 = 0o120_000;
+
+/// The most decompressed bytes after a TAR's end that are read to reach the
+/// checksum of the stream. They are no member's, so no limit of an extraction
+/// counts them: padding, a few MiB at the most, or in a crafted archive
+/// anything.
+const MAX_TRAILER: u64 = 256 * 1024 * 1024;
+
+/// The first byte of every gzip member.
+const GZIP_FIRST_BYTE: u8 = 0x1f;
 
 /// How the TAR stream is compressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,12 +80,16 @@ impl TarCompression {
     }
 }
 
-/// The archive's bytes, shared by the decoders read from it in turn.
+/// The archive's bytes, shared by the decoders read from it in turn. Every
+/// read looks for a Cancel: a decoder may go through any number of empty
+/// members or frames of its format before it gives a byte back.
 #[derive(Clone)]
-struct SharedStream(Rc<RefCell<Box<dyn ArchiveStream>>>);
+struct SharedStream(Rc<RefCell<Box<dyn ArchiveStream>>>, Cancellation);
 
 impl Read for SharedStream {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        // Not `Interrupted`, after which a reader tries again.
+        self.1.check().map_err(io::Error::other)?;
         self.0.borrow_mut().read(buffer)
     }
 }
@@ -98,6 +111,40 @@ impl SharedStream {
         let end = stream.seek(SeekFrom::End(0))?;
         stream.seek(SeekFrom::Start(position))?;
         Ok(position >= end)
+    }
+}
+
+/// A gzip stream of one member or more, as `pigz` or files joined together
+/// make it. What follows the last member and is no other one, such as the
+/// padding of a tape, is passed over, as `gzip` does.
+struct GzipMembers {
+    member: Option<flate2::bufread::GzDecoder<BufReader<SharedStream>>>,
+}
+
+impl GzipMembers {
+    fn new(source: SharedStream) -> Self {
+        Self {
+            member: Some(flate2::bufread::GzDecoder::new(BufReader::new(source))),
+        }
+    }
+}
+
+impl Read for GzipMembers {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        while let Some(member) = &mut self.member {
+            // The member's CRC-32 and size are checked as it ends.
+            let count = member.read(buffer)?;
+            if count > 0 || buffer.is_empty() {
+                return Ok(count);
+            }
+            if let Some(ended) = self.member.take() {
+                let mut rest = ended.into_inner();
+                if rest.fill_buf()?.first() == Some(&GZIP_FIRST_BYTE) {
+                    self.member = Some(flate2::bufread::GzDecoder::new(rest));
+                }
+            }
+        }
+        Ok(0)
     }
 }
 
@@ -240,7 +287,7 @@ impl TarArchive {
         max_members: usize,
         cancel: &Cancellation,
     ) -> Result<Self, ArchiveError> {
-        Self::open_with(source, compression, max_members, (0, false), cancel)
+        Self::open_with(source, compression, max_members, (None, false), cancel)
     }
 
     /// [`Self::open`] for an archive in a file, whose data is passed over
@@ -249,6 +296,11 @@ impl TarArchive {
     /// that goes on to read every member: reading the headers decompresses
     /// the whole archive, and the members would decompress it once more.
     ///
+    /// With a limit, even 0, a gzip or XZ stream is read to its end, where
+    /// its checksum is: damaged data can still unpack to a whole TAR, with
+    /// wrong contents. Without one, for a listing, a damaged archive still
+    /// shows what its headers name. Bzip2 checks each block as it unpacks.
+    ///
     /// # Errors
     ///
     /// As [`Self::open`].
@@ -256,23 +308,25 @@ impl TarArchive {
         source: Box<dyn ArchiveStream>,
         compression: TarCompression,
         max_members: usize,
-        limit: usize,
+        limit: Option<usize>,
         cancel: &Cancellation,
     ) -> Result<Self, ArchiveError> {
         let seeks = compression == TarCompression::None;
         Self::open_with(source, compression, max_members, (limit, seeks), cancel)
     }
 
-    /// [`Self::open`], keeping up to `limit` decompressed bytes, and
-    /// passing over data by seeking when `seeks`.
+    /// [`Self::open`], keeping up to `limit` decompressed bytes and
+    /// checking the stream's end with one, and passing over data by seeking when `seeks`.
     fn open_with(
         source: Box<dyn ArchiveStream>,
         compression: TarCompression,
         max_members: usize,
-        (limit, seeks): (usize, bool),
+        (limit, seeks): (Option<usize>, bool),
         cancel: &Cancellation,
     ) -> Result<Self, ArchiveError> {
-        let source = SharedStream(Rc::new(RefCell::new(source)));
+        let source = SharedStream(Rc::new(RefCell::new(source)), cancel.clone());
+        let checks_end = limit.is_some() && matches!(compression, TarCompression::Gzip | TarCompression::Xz);
+        let limit = limit.unwrap_or(0);
         let mut reader = decoder(&source, compression);
         // A plain TAR is read again from its file.
         let keeps = limit > 0 && compression != TarCompression::None;
@@ -301,7 +355,12 @@ impl TarArchive {
         };
         archive.read_headers(max_members)?;
         archive.share_compressed_size()?;
-        if let Some(bytes) = kept.borrow_mut().take() {
+        // Taken first, so that what follows the TAR is not kept.
+        let bytes = kept.borrow_mut().take();
+        if checks_end {
+            archive.read_to_end_within(MAX_TRAILER)?;
+        }
+        if let Some(bytes) = bytes {
             archive.kept = Some(Arc::new(bytes));
             archive.restart()?;
         }
@@ -419,6 +478,16 @@ impl TarArchive {
     ///
     /// The source's error at its end, or [`ArchiveError::Cancelled`].
     pub(crate) fn read_to_end(&mut self) -> Result<(), ArchiveError> {
+        self.read_to_end_within(u64::MAX)
+    }
+
+    /// [`Self::read_to_end`], giving up after `most` more bytes.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read_to_end`], and [`ArchiveError::ArchiveTooLarge`].
+    fn read_to_end_within(&mut self, most: u64) -> Result<(), ArchiveError> {
+        let end = self.position.saturating_add(most);
         let mut buffer = vec![0u8; 64 * 1024];
         loop {
             self.cancel.check()?;
@@ -427,6 +496,9 @@ impl TarArchive {
                 return Ok(());
             }
             self.position += read as u64;
+            if self.position > end {
+                return Err(ArchiveError::ArchiveTooLarge);
+            }
         }
     }
 
@@ -613,7 +685,7 @@ fn decoder(source: &SharedStream, compression: TarCompression) -> Box<dyn Read> 
     let source = source.clone();
     match compression {
         TarCompression::None => Box::new(source),
-        TarCompression::Gzip => Box::new(flate2::read::MultiGzDecoder::new(source)),
+        TarCompression::Gzip => Box::new(GzipMembers::new(source)),
         TarCompression::Bzip2 => Box::new(bzip2::read::MultiBzDecoder::new(source)),
         TarCompression::Xz => Box::new(lzma_rust2::XzReader::new_mem_limit(
             source,
@@ -680,7 +752,10 @@ fn padded(size: u64) -> Result<u64, ArchiveError> {
 /// Distinguishes damaged data from a decoder's memory limit.
 fn damaged(error: io::Error) -> ArchiveError {
     match error.kind() {
-        io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData => ArchiveError::DamagedArchive,
+        // The gzip decoder calls a wrong checksum invalid input.
+        io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput => {
+            ArchiveError::DamagedArchive
+        }
         io::ErrorKind::OutOfMemory => ArchiveError::DecoderMemoryLimit,
         _ => error.into(),
     }
@@ -885,5 +960,69 @@ pub(super) mod tests {
             1,
             "a tiny member rounds up"
         );
+    }
+
+    /// An archive in memory that is cancelled once `at` was read, and counts
+    /// what is read of it afterwards.
+    struct CancelledAt {
+        bytes: Cursor<Vec<u8>>,
+        at: u64,
+        cancel: Cancellation,
+        read_after: Rc<std::cell::Cell<usize>>,
+    }
+
+    impl Read for CancelledAt {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let count = self.bytes.read(buffer)?;
+            if self.cancel.is_cancelled() {
+                self.read_after.set(self.read_after.get() + count);
+            } else if self.bytes.position() > self.at {
+                self.cancel.cancel();
+            }
+            Ok(count)
+        }
+    }
+
+    impl Seek for CancelledAt {
+        fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+            self.bytes.seek(to)
+        }
+    }
+
+    /// Any number of empty members or frames may follow a compressed TAR. They
+    /// unpack to nothing, so one read goes through them all: Cancel still ends
+    /// it at once, in every format.
+    ///
+    /// parity: ARC-017, ARC-022
+    #[test]
+    fn cancel_ends_the_reading_of_empty_members() {
+        let tar = tar_of(&[("a.txt", b'0', b"hello")]);
+        let bzipped = |data: &[u8]| {
+            let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::fast());
+            encoder.write_all(data).unwrap();
+            encoder.finish().unwrap()
+        };
+        for (compression, mut bytes, empty) in [
+            (TarCompression::Gzip, gzipped(&tar), gzipped(&[])),
+            (TarCompression::Bzip2, bzipped(&tar), bzipped(&[])),
+        ] {
+            let at = bytes.len() as u64 + 20_000;
+            for _ in 0..40_000 {
+                bytes.extend_from_slice(&empty);
+            }
+            let cancel = Cancellation::new();
+            let read_after = Rc::default();
+            let source = CancelledAt {
+                bytes: Cursor::new(bytes),
+                at,
+                cancel: cancel.clone(),
+                read_after: Rc::clone(&read_after),
+            };
+            let opened = TarArchive::open_keeping(Box::new(source), compression, 100, Some(0), &cancel)
+                .and_then(|mut archive| archive.read_to_end());
+
+            assert!(opened.is_err() && cancel.is_cancelled(), "{compression:?}");
+            assert_eq!(read_after.get(), 0, "{compression:?}: read on after the Cancel");
+        }
     }
 }

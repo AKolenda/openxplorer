@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
 
 use gio::prelude::*;
+use rustix::fs::{Mode, OFlags};
 use rustix::io::Errno;
 
 use crate::transfer::{Cancellation, Node, TransferError};
@@ -44,6 +45,19 @@ pub trait ExtractionOutput: Send + Sync {
         // `symlink(2)` through GIO, which fails on an existing name.
         gio::File::for_uri(&link.uri()).make_symbolic_link(target, Some(cancel.cancellable()))?;
         Ok(())
+    }
+
+    /// Creates an empty file called `name` in the local folder `folder`,
+    /// which is open, to learn which names it keeps apart. It never replaces
+    /// an existing item, and stays in that very folder, whatever another
+    /// program puts under the folder's name meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// The system's error, for a name that is taken [`Errno::EXIST`].
+    fn create_probe(&self, folder: &File, name: &str) -> Result<(), Errno> {
+        let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        rustix::fs::openat(folder, name, flags, Mode::RUSR | Mode::WUSR).map(drop)
     }
 }
 
