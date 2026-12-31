@@ -14,7 +14,8 @@
 //! The listings are read over a connection of this app's own, with the
 //! account saved for the server, exactly as the shadow copies are asked
 //! for (see [`super`]): the same sign-in rules, and a thread of its own
-//! that is left behind when the server does not answer.
+//! that is left behind when the server does not answer. While one left
+//! behind still runs, the server is asked nothing more.
 
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -24,8 +25,9 @@ use smb::{Directory, FileIdBothDirectoryInformation, Resource};
 
 use super::{
     catch_unwind, client_config, locked, mpsc, resolve, saved_account, sign_in, take_turn, Arc,
-    AssertUnwindSafe, Cancellation, Client, FileAccessMask, FileCreateArgs, Instant, ServerKey, SignInTurn,
-    SmbShadowCopies, SmbTarget, UncPath, CANCEL_POLL, LOG_DOMAIN, LOOKUP_DEADLINE, STALL_GRACE,
+    AssertUnwindSafe, Cancellation, Client, EndsExchange, ExchangeEnd, FileAccessMask, FileCreateArgs,
+    Instant, ServerKey, SignInTurn, SmbShadowCopies, SmbTarget, StalledExchanges, UncPath, CANCEL_POLL,
+    LOG_DOMAIN, LOOKUP_DEADLINE, STALL_GRACE,
 };
 use crate::location::{is_smb_server, parent_location};
 use crate::transfer::FolderLinks;
@@ -51,9 +53,27 @@ enum Question {
     Twin(String, String, Sender<Option<String>>),
 }
 
-/// Where the questions about each share go, by server and share; `None` for
-/// one that cannot be asked. A connection ends when it is dropped.
-type Connections = HashMap<(ServerKey, String), Option<Sender<Question>>>;
+/// The connection to each share, by server and share; `None` for one that
+/// cannot be asked.
+type Connections = HashMap<(ServerKey, String), Option<Connection>>;
+
+/// Where the questions about one share go. Its thread ends once this is
+/// dropped, but signing off, or a question it still waits on, can hold it:
+/// until then it counts as stalled ([`StalledExchanges`]).
+struct Connection {
+    /// `None` only while it is dropped.
+    questions: Option<Sender<Question>>,
+    stalled: Arc<StalledExchanges<ServerKey>>,
+    key: ServerKey,
+    end: Arc<Mutex<ExchangeEnd>>,
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.questions = None;
+        self.stalled.abandon(&self.key, &self.end);
+    }
+}
 
 /// Nobody answers for a share.
 struct NoAnswer;
@@ -100,10 +120,12 @@ impl SmbFolderLinks {
         let slot = connections
             .entry((target.key.clone(), target.share.to_lowercase()))
             .or_insert_with(|| self.accounts.connect(target, cancel));
-        let questions = slot.as_ref().ok_or(NoAnswer)?;
+        let connection = slot.as_ref().ok_or(NoAnswer)?;
         let (answer, answered) = channel();
-        let asked = questions.send(ask(answer));
-        let said = asked.ok().and_then(|()| wait_for_answer(&answered, cancel));
+        let asked = connection.questions.as_ref().map(|to| to.send(ask(answer)));
+        let said = asked
+            .and_then(Result::ok)
+            .and_then(|()| wait_for_answer(&answered, cancel));
         if said.is_none() {
             glib::g_debug!(LOG_DOMAIN, "Links on {} cannot be told", target.share);
             *slot = None;
@@ -186,8 +208,9 @@ fn wait_for_answer<T>(answered: &Receiver<T>, cancel: &Cancellation) -> Option<T
 
 impl SmbShadowCopies {
     /// Connects the share of `target` on a thread that answers questions
-    /// until the sender is dropped; `None` when nobody can sign in.
-    fn connect(&self, target: &SmbTarget, cancel: &Cancellation) -> Option<Sender<Question>> {
+    /// until the connection is dropped; `None` when nobody can sign in, or
+    /// a thread left behind still waits for the server.
+    fn connect(&self, target: &SmbTarget, cancel: &Cancellation) -> Option<Connection> {
         let (account, generation) = saved_account(&self.store, target).ok()??;
         let refusal = Self::refusal_key(&target.key, &account);
         if locked(&self.refused).contains(&refusal)
@@ -200,6 +223,17 @@ impl SmbShadowCopies {
         let (refused, store) = (Arc::clone(&self.refused), Arc::clone(&self.store));
         let (questions, asked) = channel();
         let (ready, connected) = channel();
+        let connection = Connection {
+            questions: Some(questions),
+            stalled: Arc::clone(&self.stalled),
+            key: target.key.clone(),
+            end: Arc::default(),
+        };
+        let ends = EndsExchange {
+            stalled: Arc::clone(&connection.stalled),
+            key: connection.key.clone(),
+            end: Arc::clone(&connection.end),
+        };
         let (target, cancel_sign_in) = (target.clone(), cancel.clone());
         let serve = move || {
             let Ok(server) = resolve(target.key.host(), target.key.port()) else {
@@ -237,10 +271,13 @@ impl SmbShadowCopies {
         std::thread::Builder::new()
             .name("ox-folder-links".to_owned())
             // The SMB client is young; a panic in it only ends the answers.
-            .spawn(move || drop(catch_unwind(AssertUnwindSafe(serve))))
+            .spawn(move || {
+                let _ends = ends;
+                drop(catch_unwind(AssertUnwindSafe(serve)));
+            })
             .ok()?;
         wait_for_answer(&connected, cancel)?;
-        Some(questions)
+        Some(connection)
     }
 }
 
@@ -310,7 +347,84 @@ fn find_twin(client: &Client, share: &UncPath, folder: &str, name: &str) -> Opti
 
 #[cfg(test)]
 mod tests {
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use super::super::tests::gvfs_password;
+    use super::super::CredentialStore;
     use super::*;
+    use crate::network::test_support::MemoryKeyring;
+
+    /// A server that takes every connection and never says a word: its
+    /// address and how many connections it took.
+    fn silent_server() -> (String, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+        let port = listener.local_addr().expect("its address").port();
+        let taken = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&taken);
+        std::thread::spawn(move || {
+            let mut kept = Vec::new();
+            for connection in listener.incoming() {
+                count.fetch_add(1, Ordering::SeqCst);
+                kept.push(connection);
+            }
+        });
+        (format!("smb://127.0.0.1:{port}/share"), taken)
+    }
+
+    /// What asks the server at `uri`, with a password saved for it.
+    fn signed_in_at(uri: &str) -> Arc<SmbShadowCopies> {
+        let keyring = Arc::new(MemoryKeyring::default());
+        let port = SmbTarget::of(uri).expect("a share").key.port().to_string();
+        gvfs_password(
+            &keyring,
+            &[
+                ("server", "127.0.0.1"),
+                ("port", &port),
+                ("protocol", "smb"),
+                ("user", "ann"),
+            ],
+            "secret",
+        );
+        Arc::new(SmbShadowCopies::new(Arc::new(CredentialStore::new(keyring))))
+    }
+
+    /// Each operation asks anew, but not a server that still holds the
+    /// thread an earlier one stopped waiting for: the threads and sockets
+    /// left behind stay few however often a delete is tried again.
+    ///
+    /// parity: XFER-015, NET-014
+    #[test]
+    fn a_server_that_stopped_answering_is_not_asked_by_the_next_operation() {
+        let (uri, taken) = silent_server();
+        let accounts = signed_in_at(&uri);
+        let folder = format!("{uri}/Plans");
+        let given_up = |links: &SmbFolderLinks| {
+            let cancel = Cancellation::new();
+            let stop = cancel.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                stop.cancel();
+            });
+            assert_eq!(links.twin(&folder, &cancel), None);
+        };
+
+        // Each thread keeps the passwords' store while it runs.
+        let threads = || Arc::strong_count(&accounts.store) - 1;
+
+        given_up(&SmbFolderLinks::new(Arc::clone(&accounts)));
+        assert_eq!(
+            (threads(), taken.load(Ordering::SeqCst)),
+            (1, 1),
+            "the test itself"
+        );
+        for _ in 0..3 {
+            given_up(&SmbFolderLinks::new(Arc::clone(&accounts)));
+        }
+
+        assert_eq!((threads(), taken.load(Ordering::SeqCst)), (1, 1));
+    }
 
     /// parity: XFER-015
     #[test]

@@ -913,7 +913,7 @@ mod tests {
     use crate::network::test_support::MemoryKeyring;
     use crate::network::{Keyring, KeyringCollection, NewSecret, SessionCredentials};
 
-    fn gvfs_password(keyring: &MemoryKeyring, attributes: &[(&str, &str)], password: &str) {
+    pub(super) fn gvfs_password(keyring: &MemoryKeyring, attributes: &[(&str, &str)], password: &str) {
         let mut stored = SecretAttributes::for_schema("org.gnome.keyring.NetworkPassword");
         for (name, value) in attributes {
             stored = stored.with(name, value);
