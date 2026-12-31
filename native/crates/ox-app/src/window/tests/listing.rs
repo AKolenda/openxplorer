@@ -916,7 +916,9 @@ fn back_draws_the_files_where_the_list_was_left() {
 /// parity: NAV-008, VIEW-001
 #[gtk::test]
 fn files_that_come_in_while_a_position_is_put_back_do_not_freeze_the_list() {
-    let test = TestWindow::open(&Fixture::standard().uri());
+    // Kept to the end: the window leaves a folder that is deleted.
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
     let pane = test.window.folder_pane();
     for view in ["details", "large"] {
         test.activate("view", Some(view));
@@ -950,7 +952,9 @@ fn files_that_come_in_while_a_position_is_put_back_do_not_freeze_the_list() {
 /// parity: NAV-008, VIEW-001
 #[gtk::test]
 fn a_position_put_back_right_after_another_is_kept_while_the_files_come_in() {
-    let test = TestWindow::open(&Fixture::standard().uri());
+    // Kept to the end: the window leaves a folder that is deleted.
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
     let pane = test.window.folder_pane();
     test.activate("view", Some("details"));
     wait_for(Duration::from_millis(200));

@@ -270,7 +270,9 @@ fn a_drive_with_thousands_of_folders_lists_the_first_thousand() {
 #[gtk::test]
 fn the_tree_opens_to_the_current_folder_only_with_the_option_on() {
     let stick = stick_fixture();
-    let test = TestWindow::open(&Fixture::standard().uri());
+    // Kept to the end: the window leaves a folder that is deleted.
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
     stick_at(&test, &stick.uri());
     let inner = file_uri(&stick.path("Alpha/Inner"));
 
@@ -278,7 +280,8 @@ fn the_tree_opens_to_the_current_folder_only_with_the_option_on() {
     test.wait_for_listing("Inner");
     wait_for(Duration::from_millis(500));
     let closed = rows_under(&test, "STICK");
-    test.activate("go-to", Some(&Fixture::standard().uri()));
+    let other = Fixture::standard();
+    test.activate("go-to", Some(&other.uri()));
     test.activate("folder-tree-option", Some("expand-to-current"));
     test.activate("go-to", Some(&inner));
     wait_until("the tree down to Inner", || {
