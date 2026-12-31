@@ -12,8 +12,9 @@ use std::sync::Arc;
 
 use gtk::subclass::prelude::*;
 use ox_core::location::is_cloud_location;
+use ox_core::network::SmbFolderLinks;
 use ox_core::ops::WriteProtection;
-use ox_core::transfer::TransferError;
+use ox_core::transfer::{FolderLinks, TransferError};
 use ox_core::versions::PreviousVersions;
 
 use super::AppContext;
@@ -25,6 +26,13 @@ impl AppContext {
             .previous_versions
             .get()
             .expect("AppContext::new creates the previous-versions service")
+    }
+
+    /// Tells links an SMB server follows from real folders, for one file
+    /// operation (XFER-015).
+    pub(crate) fn folder_links(&self) -> Option<Arc<dyn FolderLinks>> {
+        let accounts = self.imp().shadow_copies.get()?;
+        Some(Arc::new(SmbFolderLinks::new(Arc::clone(accounts))))
     }
 
     /// The protection every file operation runs with: previous versions

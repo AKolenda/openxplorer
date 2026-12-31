@@ -39,6 +39,11 @@ pub trait Provider: Send + Sync + 'static {
         self.base().is_some_and(Provider::has_sibling_staging)
     }
 
+    /// [`Node::is_on_share`]: `false` by default.
+    fn is_on_share(&self) -> bool {
+        self.base().is_some_and(Provider::is_on_share)
+    }
+
     /// [`Node::native_copy_keeps_name`]: `false` by default.
     fn native_copy_keeps_name(&self, node: &LocalNode, target_folder: &dyn Node) -> bool {
         self.base()

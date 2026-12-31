@@ -124,7 +124,8 @@ pub use conflicts::{
     scan_name_conflicts, ConflictScan, ItemFacts, NameConflict, PlannedItem, PlannedKind, PreparedCopy,
 };
 pub use context::{
-    FailureAsker, MoveByCopyingAsker, OperationContext, ReplacedFiles, UnstorableAsker, WriteProtection,
+    FailureAsker, MoveByCopyingAsker, OperationContext, ReplacedFiles, UncertainLinksAsker, UnstorableAsker,
+    WriteProtection,
 };
 pub use create::{
     create_folder_path, create_folder_with_items, create_item, create_numbered_folder, CreatedFolderPath,

@@ -10,13 +10,15 @@
 //! loop keeps running while the caller awaits the result.
 
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use super::error::OpsError;
 use crate::transfer::{
-    check_write_tree, check_write_tree_reading, Cancellation, CopyOptions, FailedItem, FailureAnswer,
-    MoveByCopyingItem, Node, NodeKind, ResumePoint, SourceChange, TransferEngine, TransferError,
-    TransferJournal, Unreadable, UnstorableAnswer, UnstorableItem, WriteGuard,
+    check_write_tree, check_write_tree_reading, refuse_linked_folders, Blocked, Cancellation, CopyOptions,
+    Emptied, FailedItem, FailureAnswer, FolderLinks, LinkConsent, MoveByCopyingItem, Node, NodeKind,
+    ResumePoint, SourceChange, TransferEngine, TransferError, TransferJournal, UncertainLinks, Unreadable,
+    UnstorableAnswer, UnstorableItem, WriteGuard,
 };
 
 /// Locations that must never change, such as previous versions
@@ -224,6 +226,40 @@ impl fmt::Debug for MoveByCopyingAsker {
     }
 }
 
+/// Asks the user, from the operation's worker thread, whether to empty a
+/// folder on a share although nobody can tell whether it is or holds a link
+/// (XFER-015), and waits for the answer. A Yes counts for the operation.
+#[derive(Clone)]
+pub struct UncertainLinksAsker {
+    ask: Arc<dyn Fn(&UncertainLinks) -> bool + Send + Sync>,
+    agreed: Arc<AtomicBool>,
+}
+
+impl UncertainLinksAsker {
+    /// An asker that answers with `ask`.
+    pub fn new(ask: impl Fn(&UncertainLinks) -> bool + Send + Sync + 'static) -> Self {
+        Self {
+            ask: Arc::new(ask),
+            agreed: Arc::default(),
+        }
+    }
+
+    /// Asks about `folder` and waits for the answer.
+    pub fn ask(&self, folder: &UncertainLinks) -> bool {
+        let agreed = self.agreed.load(Ordering::SeqCst) || (self.ask)(folder);
+        self.agreed.store(agreed, Ordering::SeqCst);
+        agreed
+    }
+}
+
+impl fmt::Debug for UncertainLinksAsker {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("UncertainLinksAsker")
+            .finish_non_exhaustive()
+    }
+}
+
 /// What Replace does with the file it replaces.
 ///
 /// The app's own choice is the default: the replaced file goes to the
@@ -268,6 +304,12 @@ pub struct OperationContext {
     /// Records what a copy or move does, so one the app never finished
     /// can be resumed; without it nothing is recorded.
     pub journal: Option<TransferJournal>,
+    /// Tells links an SMB server follows from real folders, before a folder
+    /// there is emptied; without it such a link is taken for a folder.
+    pub folder_links: Option<Arc<dyn FolderLinks>>,
+    /// Asks whether to empty a folder on a share where nobody can tell such
+    /// links; without it the folder is left alone.
+    pub uncertain_links: Option<UncertainLinksAsker>,
     /// The item an interrupted copy or move was copying, which this one
     /// resumes.
     pub resume: Option<ResumePoint>,
@@ -285,6 +327,8 @@ impl OperationContext {
             replaced_files: ReplacedFiles::default(),
             copy_options: CopyOptions::default(),
             journal: None,
+            folder_links: None,
+            uncertain_links: None,
             resume: None,
         }
     }
@@ -297,12 +341,16 @@ impl OperationContext {
             .install(engine)
             .with_copy_options(self.copy_options)
             .with_journal(self.journal.clone())
+            .with_folder_links(self.folder_links.clone())
             .with_resume(self.resume.clone());
         if let Some(asker) = self.unstorable.clone() {
             engine = engine.with_unstorable_question(move |item: &UnstorableItem| asker.ask(item));
         }
         if let Some(asker) = self.move_by_copying.clone() {
             engine = engine.with_move_by_copying_question(move |item: &MoveByCopyingItem| asker.ask(item));
+        }
+        if let Some(asker) = self.uncertain_links.clone() {
+            engine = engine.with_link_question(move |folder: &UncertainLinks| asker.ask(folder));
         }
         if let Some(asker) = self.item_failure.clone() {
             // Continue is only ever answered in that question (OPS-047).
@@ -313,6 +361,33 @@ impl OperationContext {
                 .with_elevated_item(crate::admin_copy::elevated_item);
         }
         engine
+    }
+
+    /// XFER-015: refuses to empty the folder `folder` where it is, or holds,
+    /// a link its server follows, as the engine does before it empties one.
+    pub(crate) fn refuse_linked_folders(
+        &self,
+        folder: &dyn Node,
+        blocked: Blocked,
+        emptied: Emptied,
+    ) -> Result<(), OpsError> {
+        let mut consent = self
+            .uncertain_links
+            .clone()
+            .map_or_else(LinkConsent::default, |asker| {
+                LinkConsent::with_question(Box::new(move |folder: &UncertainLinks| asker.ask(folder)))
+            });
+        let kind = folder.info(Some(&self.cancel))?.kind;
+        let links = self.folder_links.as_deref();
+        refuse_linked_folders(
+            links,
+            &mut consent,
+            folder,
+            kind,
+            (blocked, emptied),
+            &self.cancel,
+        )?;
+        Ok(())
     }
 
     /// The GIO cancellable behind [`OperationContext::cancel`], for GIO

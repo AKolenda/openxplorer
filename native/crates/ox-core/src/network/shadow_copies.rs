@@ -24,6 +24,8 @@
 //! a new lookup of that server waits [`STALL_GRACE`] for it to end, then
 //! reports that the server did not answer instead of starting another.
 
+pub(crate) mod linked_folders;
+
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -534,6 +536,23 @@ fn qualified_user(domain: &str, user: &str) -> String {
     }
 }
 
+/// How the client talks to the server of `target`.
+fn client_config(target: &SmbTarget) -> ClientConfig {
+    ClientConfig {
+        // A DFS referral would send the account to another server (NET-014).
+        dfs: false,
+        connection: ConnectionConfig {
+            port: Some(target.key.port()),
+            timeout: Some(REQUEST_TIMEOUT),
+            // Only an SMB2 negotiation sets the timeout before the
+            // server's first reply is read.
+            smb2_only_negotiate: true,
+            ..ConnectionConfig::default()
+        },
+        ..ClientConfig::default()
+    }
+}
+
 /// Signs in to the share of `target` at the address `server` and asks for
 /// the shadow copies of its item, giving the answer to `report` before the
 /// client is dropped. After a failure the connection is stopped first, so
@@ -548,20 +567,7 @@ fn enumerate(
     cancel: &Cancellation,
     report: impl FnOnce(&Result<ShadowCopies, ShadowCopyError>),
 ) {
-    let config = ClientConfig {
-        // A DFS referral would send the account to another server (NET-014).
-        dfs: false,
-        connection: ConnectionConfig {
-            port: Some(target.key.port()),
-            timeout: Some(REQUEST_TIMEOUT),
-            // Only an SMB2 negotiation sets the timeout before the
-            // server's first reply is read.
-            smb2_only_negotiate: true,
-            ..ConnectionConfig::default()
-        },
-        ..ClientConfig::default()
-    };
-    let client = Client::new(config);
+    let client = Client::new(client_config(target));
     let outcome = enumerate_with(&client, server, target, account, turn, cancel);
     // A turn not given back at sign-in (a failure before it) is given back
     // now, before anything that could wait.
@@ -579,14 +585,16 @@ fn enumerate(
     }
 }
 
-fn enumerate_with(
+/// Connects the share of `target` at the address `server` with `account`,
+/// once it is its turn.
+fn sign_in(
     client: &Client,
     server: &str,
     target: &SmbTarget,
     account: &Account,
     turn: &mut SignInTurn<'_>,
     cancel: &Cancellation,
-) -> Result<ShadowCopies, ShadowCopyError> {
+) -> Result<UncPath, ShadowCopyError> {
     check_cancelled(cancel)?;
     let share = UncPath::new(server)
         .and_then(|server| server.with_share(&target.share))
@@ -602,6 +610,18 @@ fn enumerate_with(
         .map_err(classify_sign_in);
     turn.finish(&signed_in);
     signed_in?;
+    Ok(share)
+}
+
+fn enumerate_with(
+    client: &Client,
+    server: &str,
+    target: &SmbTarget,
+    account: &Account,
+    turn: &mut SignInTurn<'_>,
+    cancel: &Cancellation,
+) -> Result<ShadowCopies, ShadowCopyError> {
+    let share = sign_in(client, server, target, account, turn, cancel)?;
     check_cancelled(cancel)?;
     let item = share.with_path(&target.path);
     let access = FileAccessMask::new()
@@ -893,7 +913,7 @@ mod tests {
     use crate::network::test_support::MemoryKeyring;
     use crate::network::{Keyring, KeyringCollection, NewSecret, SessionCredentials};
 
-    fn gvfs_password(keyring: &MemoryKeyring, attributes: &[(&str, &str)], password: &str) {
+    pub(super) fn gvfs_password(keyring: &MemoryKeyring, attributes: &[(&str, &str)], password: &str) {
         let mut stored = SecretAttributes::for_schema("org.gnome.keyring.NetworkPassword");
         for (name, value) in attributes {
             stored = stored.with(name, value);

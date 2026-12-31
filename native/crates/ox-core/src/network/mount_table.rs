@@ -9,8 +9,9 @@
 
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use gio::prelude::*;
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 
 use crate::location::{normalise, require_share, split_location, unquote_lossy, LocationError};
@@ -225,6 +226,41 @@ pub fn resolve_smb_path(uri: &str, mounts: &[MountEntry]) -> Result<Option<PathB
         }
     }
     Ok(best.map(|(_, local)| local))
+}
+
+/// The `smb://` address of the item at `path` on this computer, when a share
+/// is mounted there: by the kernel, or in the `GVfs` export.
+pub(crate) fn mounted_share_address(path: &Path) -> Option<String> {
+    let export = glib::user_runtime_dir().join("gvfs");
+    if path.starts_with(&export) {
+        return super::fuse_export_location(path, &export)
+            .filter(|uri| crate::location::is_smb_location(uri));
+    }
+    // The table cannot be unreadable where anything is mounted.
+    address_among(path, &read_mount_table().ok()?)
+}
+
+/// [`mounted_share_address`] among the kernel's `mounts`.
+fn address_among(path: &Path, mounts: &[MountEntry]) -> Option<String> {
+    // The folder's own path may lead through links on this computer.
+    let real = path
+        .parent()
+        .and_then(|parent| parent.canonicalize().ok())
+        .zip(path.file_name())
+        .map_or_else(|| path.to_path_buf(), |(parent, name)| parent.join(name));
+    // The last of two mounts on one folder covers the other.
+    let mount = mounts
+        .iter()
+        .filter(|mount| real.starts_with(&mount.path))
+        .max_by_key(|mount| Path::new(&mount.path).components().count())?;
+    let root = mount.remote_root()?;
+    let below = real.strip_prefix(&mount.path).ok()?;
+    let address = below
+        .components()
+        .fold(gio::File::for_uri(&root), |folder, name| {
+            folder.child(name.as_os_str())
+        });
+    Some(address.uri().into())
 }
 
 /// `mount_path` followed by the `below` components, as `os.path.join`.

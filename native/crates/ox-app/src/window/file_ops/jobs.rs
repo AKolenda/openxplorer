@@ -95,6 +95,8 @@ impl BrowserWindow {
         let mut context = OperationContext::new(self.context().write_protection());
         context.unstorable = Some(self.unstorable_asker());
         context.move_by_copying = Some(self.move_by_copying_asker());
+        context.folder_links = self.context().folder_links();
+        context.uncertain_links = Some(self.uncertain_links_asker());
         context.item_failure = Some(self.failure_asker(&context.cancel));
         context.replaced_files = self.replaced_files();
         context.copy_options = self.copy_options();

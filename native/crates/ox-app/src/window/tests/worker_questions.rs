@@ -6,8 +6,8 @@ use std::thread;
 
 use gtk::prelude::*;
 use ox_core::transfer::{
-    Cancellation, FailedItem, FailureAnswer, FailureCause, MoveByCopyingItem, TransferMode, UnstorableAnswer,
-    UnstorableItem, UnstorableReason,
+    Cancellation, FailedItem, FailureAnswer, FailureCause, MoveByCopyingItem, TransferMode, UncertainLinks,
+    UnstorableAnswer, UnstorableItem, UnstorableReason,
 };
 
 use super::file_ops_support::{dialog_over, open_dialog, wait_for_no_dialog};
@@ -671,4 +671,55 @@ fn a_destination_that_went_away_is_said_to_be_unavailable() {
     wait_until("the worker to get its answer", || worker.is_finished());
     worker.join().expect("the worker finishes");
     test.window.end_operation();
+}
+
+/// Nobody can tell links on a server from folders: Cancel has the focus, so
+/// a reflexive Enter empties nothing, and a Yes counts for the operation.
+///
+/// parity: XFER-015
+#[gtk::test]
+fn a_folder_that_may_be_a_link_is_left_alone_by_default() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    for (moves, go_on) in [(false, "Delete anyway"), (true, "Move anyway")] {
+        let folder = UncertainLinks {
+            name: "Plans".into(),
+            moves,
+        };
+        for (button, agrees) in [("Cancel", false), (go_on, true)] {
+            let asker = test.window.uncertain_links_asker();
+            let (first, question) = (asker.clone(), folder.clone());
+            let answer = answer_on_worker(&test, move || first.ask(&question), button);
+            assert_eq!(answer, agrees, "{button}");
+            if agrees {
+                assert!(asker.ask(&folder), "not asked again");
+            }
+        }
+    }
+
+    let asker = test.window.uncertain_links_asker();
+    let folder = UncertainLinks {
+        name: "Plans".into(),
+        moves: false,
+    };
+    let worker = thread::spawn(move || asker.ask(&folder));
+    let question = || {
+        gtk::Window::list_toplevels()
+            .into_iter()
+            .filter_map(|window| window.downcast::<crate::dialog::Dialog>().ok())
+            .find(|dialog| {
+                dialog.is_visible() && dialog.title().as_deref() == Some("Links to other folders?")
+            })
+    };
+    wait_until("the question", || question().is_some());
+    let dialog = question().expect("the question");
+    let focused = gtk::prelude::GtkWindowExt::focus(&dialog).and_downcast::<gtk::Button>();
+    assert_eq!(
+        focused.and_then(|button| button.label()).as_deref(),
+        Some("Cancel")
+    );
+    assert!(dialog.default_widget().is_none(), "Enter goes to the focus");
+    dialog.close();
+    wait_until("the answer", || worker.is_finished());
+    assert!(!worker.join().expect("the worker"));
 }
