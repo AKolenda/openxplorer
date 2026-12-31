@@ -13,7 +13,9 @@ use super::context_menus::{choose_menu_style, position_of};
 use crate::icons::{explorer_icons, Art, ArtImage, Icon, EXPLORER_CLASS};
 use crate::test_support::harness::{descendants, settle, skin, wait_until, Fixture, TestWindow};
 use crate::volumes::{MountControls, VolumeKind};
-use crate::window::menu_popover::{row_label, ItemCheck, MenuEntry, MenuItem, MenuPopover, MenuStyle};
+use crate::window::menu_popover::{
+    capitals_margin, row_label, ItemCheck, MenuEntry, MenuItem, MenuPopover, MenuStyle,
+};
 use crate::window::place_menus::{finish_menu, PlaceFacts, PlaceMenu};
 use crate::window::window_action::WindowAction;
 
@@ -267,7 +269,69 @@ fn the_classic_menus_text_starts_at_one_x_with_or_without_an_icon() {
     }
 }
 
-/// The same in the menus the window opens: a file's, a folder's, the
+/// The text moves by what its font needs: up in a font whose capitals stand
+/// low in the line, as Segoe UI's do, where a fixed margin left them two
+/// pixels below the icon.
+///
+/// parity: LOOK-019
+#[test]
+fn a_fonts_line_decides_how_far_the_text_moves() {
+    // Capitals 9 high in a line of 14, 3 below its top, and of 16, 5 below.
+    assert_eq!(capitals_margin(3, 9, 14, false), 0);
+    assert_eq!(capitals_margin(5, 9, 16, false), -2);
+    assert_eq!(capitals_margin(3, 9, 16, false), 2);
+    assert_eq!(capitals_margin(3, 9, 16, true), 0, "a pixel higher in Windows 10");
+}
+
+/// How far below the middle of `row`'s icon the middle of its capitals is.
+fn capitals_below_icon(row: &gtk::ListBoxRow) -> f32 {
+    let origin = gtk::graphene::Point::zero();
+    let label = descendants::<gtk::Label>(row).remove(0);
+    let (_, text_y) = label.layout_offsets();
+    let (ink, _) = label.create_pango_layout(Some("H")).pixel_extents();
+    let text = label.compute_point(row, &origin).expect("the text").y();
+    let image = descendants::<gtk::Image>(row).remove(0);
+    let icon = image.compute_point(row, &origin).expect("the icon").y();
+    #[expect(clippy::cast_precision_loss, reason = "a row is small")]
+    let below = |edge: i32, height: i32| edge as f32 + height as f32 / 2.0;
+    text + below(text_y + ink.y(), ink.height()) - icon - below(0, image.height())
+}
+
+/// The icon of a classic menu's row is level with its text's capitals, as
+/// in Windows, in any font and at a larger text size.
+///
+/// parity: LOOK-019
+#[gtk::test]
+fn the_classic_menus_icons_are_level_with_the_capitals() {
+    let display = gdk::Display::default().expect("a display");
+    for windows_10 in [false, true] {
+        for font in ["Noto Sans", "Liberation Sans", "DejaVu Serif", "Inter"] {
+            for size in [12, 15, 24] {
+                let fonts = gtk::CssProvider::new();
+                fonts.load_from_string(&format!(
+                    "popover.ox-menu.legacy list > row label {{ font: {size}px \"{font}\"; }}"
+                ));
+                gtk::style_context_add_provider_for_display(&display, &fonts, u32::MAX);
+                let entries = vec![
+                    MenuItem::new("Open in Terminal", Icon::Copy, WindowAction::OpenInTerminal).into(),
+                    MenuItem::new("Share", Icon::Share, WindowAction::Share).into(),
+                ];
+                let opened = open(entries, MenuStyle::Classic, windows_10);
+                for row in opened.1.rows() {
+                    let below = capitals_below_icon(&row);
+                    assert!(
+                        below.abs() <= 1.0,
+                        "{font}, {size}px, Windows 10 {windows_10}: {below} below the icon"
+                    );
+                }
+                close(opened);
+                gtk::style_context_remove_provider_for_display(&display, &fonts);
+            }
+        }
+    }
+}
+
+/// Every text starts at the same x in the menus the window opens too: a file's, a folder's, the
 /// blank space's and a navigation pane row's.
 ///
 /// parity: LOOK-019

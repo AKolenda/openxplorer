@@ -136,9 +136,6 @@ popover.ox-menu.legacy list > separator {
    request GTK would otherwise share with its margin, so every text starts
    36px in, beside an icon or not. */
 popover.ox-menu.legacy list > row .legacy-glyph { min-width: 16px; margin-right: 10px; }
-/* The text 1px lower than GTK centres it, where Segoe UI sits in
-   Windows' row: its capitals 8px below the row's top. */
-popover.ox-menu.legacy list > row label { margin-top: 2px; }
 popover.ox-menu.legacy list > row .submenu-arrow { color: @ox_legacy_menu_text; margin-left: 0; }
 popover.ox-menu.legacy list > row:disabled .submenu-arrow { color: @ox_legacy_menu_text_disabled; }
 popover.ox-menu.legacy list > row .legacy-arrow-slot { min-width: 16px; margin-left: 49px; margin-right: 4px; }
@@ -186,8 +183,6 @@ popover.ox-menu.legacy.win10 list > separator {
   background-color: @ox_win10_menu_separator;
 }
 popover.ox-menu.legacy.win10 list > row .legacy-glyph { margin-right: 9px; }
-/* Segoe UI's capitals 6px below the row's top, as in Windows 10's row. */
-popover.ox-menu.legacy.win10 list > row label { margin-top: 0; margin-bottom: 1px; }
 popover.ox-menu.legacy.win10 list > row .shortcut { color: @ox_win10_menu_text; padding-left: 24px; }
 popover.ox-menu.legacy.win10 list > row:disabled .shortcut { color: @ox_win10_menu_text_disabled; }
 popover.ox-menu.legacy.win10 list > row .submenu-arrow { color: @ox_win10_menu_text; }
