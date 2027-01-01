@@ -4,13 +4,23 @@
 //! other `LiveTests` of `v2.0.0:desktop/tests/test_v05.py` run against the public
 //! API in `tests/search_live.rs`.
 
+use std::collections::HashSet;
 use std::fs;
-use std::time::Instant;
+use std::path::PathBuf;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 use super::changes::ChangedItem;
-use super::fixtures::{found_names, LocalRoot};
+use super::error::SearchError;
+use super::fixtures::{found_names, root_state, wait_until, LocalRoot};
+use super::index::SearchIndex;
 use super::limits::ServiceLimits;
-use super::root::{RootStatus, UpdateMode};
+use super::reader::{FolderReader, GioFolderReader};
+use super::root::{Caching, HiddenItems, RootStatus, UpdateMode};
+use super::scan::ListedItem;
+use super::service::{IndexService, IndexSettings};
+use super::watch::stall;
+use crate::location::file_uri;
 
 /// Ported from `v2.0.0:desktop/tests/test_v05.py::LiveTests::test_watch_limit_fallback_is_reported`
 /// (the service half; the watch half is in `watch.rs`).
@@ -259,4 +269,229 @@ fn a_cached_search_narrows_to_a_colour_tag() {
         .collect();
     tags::set_enabled(before);
     assert_eq!(shown, ["report blue.txt"]);
+}
+
+/// Reads folders as the app does, but one below a folder that does not
+/// answer waits, as on a mounted share whose server is gone. Notes every
+/// two folders read at once.
+#[derive(Clone, Default)]
+struct StallingReader {
+    shared: Arc<(Mutex<Reads>, Condvar)>,
+}
+
+#[derive(Default)]
+struct Reads {
+    silent: HashSet<String>,
+    /// The folders being read now, those that do not answer included.
+    now: Vec<String>,
+    most_at_once: usize,
+    /// How many folders were read while another of the same root was.
+    beside_their_own: usize,
+}
+
+impl StallingReader {
+    fn silence(&self, folder: &str) {
+        self.shared.0.lock().unwrap().silent.insert(folder.to_owned());
+    }
+
+    fn answer(&self) {
+        self.shared.0.lock().unwrap().silent.clear();
+        self.shared.1.notify_all();
+    }
+
+    fn look<T>(&self, look: impl FnOnce(&Reads) -> T) -> T {
+        look(&self.shared.0.lock().unwrap())
+    }
+}
+
+impl FolderReader for StallingReader {
+    fn read_folder(
+        &self,
+        folder: &str,
+        hidden_items: HiddenItems,
+        cancellable: &gio::Cancellable,
+        receive: &mut dyn FnMut(Vec<ListedItem>) -> Result<(), SearchError>,
+    ) -> Result<(), SearchError> {
+        let (reads, answered) = &*self.shared;
+        {
+            let mut reads = reads.lock().unwrap();
+            reads.beside_their_own += usize::from(reads.now.iter().any(|other| other == folder));
+            reads.now.push(folder.to_owned());
+            reads.most_at_once = reads.most_at_once.max(reads.now.len());
+            let _reads = answered
+                .wait_while(reads, |reads| reads.silent.contains(folder))
+                .unwrap();
+        }
+        // Long enough for another thread, if there is one, to begin too.
+        std::thread::sleep(Duration::from_millis(20));
+        let read = GioFolderReader.read_folder(folder, hidden_items, cancellable, receive);
+        let mut reads = reads.lock().unwrap();
+        let position = reads.now.iter().position(|other| other == folder).unwrap();
+        reads.now.remove(position);
+        read
+    }
+}
+
+/// Two indexed folders, `share` chosen first, with a file each.
+struct TwoRoots {
+    base: tempfile::TempDir,
+    index: SearchIndex,
+    reader: StallingReader,
+    limits: ServiceLimits,
+}
+
+impl TwoRoots {
+    fn new() -> Self {
+        let base = tempfile::tempdir().unwrap();
+        let index = SearchIndex::open(&base.path().join("index")).unwrap();
+        for name in ["share", "documents"] {
+            let folder = base.path().join(name);
+            fs::create_dir(&folder).unwrap();
+            fs::write(folder.join(format!("first in {name}.txt")), "x").unwrap();
+            let uri = file_uri(&folder);
+            index
+                .configure(&uri, Caching::Enabled, name, HiddenItems::Skip)
+                .unwrap();
+        }
+        Self {
+            base,
+            index,
+            reader: StallingReader::default(),
+            limits: ServiceLimits {
+                held_up_after: Duration::from_millis(200),
+                ..ServiceLimits::default()
+            },
+        }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.base.path().join(name)
+    }
+
+    fn uri(&self, name: &str) -> String {
+        file_uri(&self.path(name))
+    }
+
+    /// Starts the service, the share's scan first.
+    fn start(&self) -> IndexService {
+        let reader = Box::new(self.reader.clone());
+        let service =
+            IndexService::start_with_limits(self.index.clone(), reader, Box::new(|| {}), self.limits)
+                .unwrap();
+        service.refresh(&self.uri("share")).unwrap();
+        service
+    }
+
+    fn is_ready(&self, name: &str) -> bool {
+        root_state(&self.index, &self.uri(name)).status == RootStatus::Ready
+    }
+}
+
+/// Ticks `service` until `done` holds.
+fn tick_until(service: &IndexService, what: &str, done: impl Fn() -> bool) {
+    wait_until(what, || service.tick(&IndexSettings::default()).unwrap(), done);
+}
+
+/// An indexed folder whose share does not answer used to hold up the one
+/// thread that reads, so a search found nothing new in any folder.
+///
+/// parity: SRCH-028, SRCH-030
+#[test]
+fn a_folder_that_does_not_answer_holds_up_no_other() {
+    let roots = TwoRoots::new();
+    roots.reader.silence(&roots.uri("share"));
+    let service = roots.start();
+
+    tick_until(&service, "the other folder is indexed", || {
+        roots.is_ready("documents")
+    });
+    fs::write(roots.path("documents").join("second in documents.txt"), "x").unwrap();
+    tick_until(&service, "its new file is found", || {
+        found_names(&roots.index, "second in documents").len() == 1
+    });
+    assert!(!roots.is_ready("share"));
+
+    fs::write(roots.path("share").join("second in share.txt"), "x").unwrap();
+    roots.reader.answer();
+    tick_until(&service, "the share is indexed once it answers", || {
+        roots.is_ready("share") && found_names(&roots.index, "in share").len() == 2
+    });
+    assert_eq!(roots.reader.look(|reads| reads.beside_their_own), 0);
+    service.shut_down();
+}
+
+/// Folders are still read one at a time, as long as they answer, and again
+/// once one that did not has answered.
+///
+/// parity: SRCH-025
+#[test]
+fn folders_that_answer_are_read_one_at_a_time() {
+    let roots = TwoRoots::new();
+    let service = roots.start();
+    let changed = [roots.uri("share"), roots.uri("documents")];
+    let is_idle = || {
+        let state = service.shared.state();
+        state.updates.is_empty() && state.scans.is_empty() && state.dirty.is_empty()
+    };
+    tick_until(&service, "both are indexed", || {
+        roots.is_ready("share") && roots.is_ready("documents") && is_idle()
+    });
+    assert_eq!(roots.reader.look(|reads| reads.most_at_once), 1);
+
+    roots.reader.silence(&changed[0]);
+    for folder in &changed {
+        service.folder_changed(folder).unwrap();
+    }
+    tick_until(&service, "both are read", || {
+        roots.reader.look(|reads| reads.most_at_once) == 2
+    });
+    roots.reader.answer();
+    tick_until(&service, "neither is read any more", is_idle);
+    roots.reader.shared.0.lock().unwrap().most_at_once = 0;
+
+    for _ in 0..5 {
+        for folder in &changed {
+            service.folder_changed(folder).unwrap();
+        }
+        tick_until(&service, "both are read again", is_idle);
+    }
+    assert_eq!(roots.reader.look(|reads| reads.most_at_once), 1);
+    service.shut_down();
+}
+
+/// A folder is opened to be watched before its contents are read. One that
+/// does not answer then must leave the service's state free: every tick,
+/// and every change the app reports after a file operation, needs it.
+///
+/// parity: SRCH-028
+#[test]
+fn a_folder_that_does_not_open_leaves_the_state_free() {
+    let roots = TwoRoots::new();
+    let stalled = stall::stall(&roots.uri("share"));
+    let service = roots.start();
+    wait_until(
+        "the share's scan runs",
+        || {},
+        || root_state(&roots.index, &roots.uri("share")).status == RootStatus::Indexing,
+    );
+    std::thread::sleep(Duration::from_millis(100));
+
+    let (sender, answered) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            service.folder_changed(&roots.uri("documents")).unwrap();
+            service.tick(&IndexSettings::default()).unwrap();
+            sender.send(()).unwrap();
+        });
+        let answer = answered.recv_timeout(Duration::from_secs(5));
+        if answer.is_err() {
+            drop(stalled);
+            panic!("the state is locked");
+        }
+        tick_until(&service, "the other folder is indexed", || {
+            roots.is_ready("documents")
+        });
+        drop(stalled);
+    });
+    service.shut_down();
 }
