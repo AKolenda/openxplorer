@@ -1400,8 +1400,11 @@ mod tests {
 
         // Its description, with the same place and second, stays.
         let kept = glib::user_data_dir().join("Trash/files/Asked about.txt");
-        std::fs::remove_file(&kept).unwrap();
-        std::fs::write(&kept, b"another").unwrap();
+        // Put in its place at once: a backend asked while nothing is there
+        // lists nothing, and the listing is rightly repeated.
+        let another = glib::user_data_dir().join("another");
+        std::fs::write(&another, b"another").unwrap();
+        std::fs::rename(&another, &kept).unwrap();
 
         assert!(!items[0].is_there(None, &cancel));
         // Nor by Undo once the name is free again, which lists no more often
