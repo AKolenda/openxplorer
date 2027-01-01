@@ -115,6 +115,40 @@ impl Drop for BindMount {
     }
 }
 
+/// A FUSE file system on a folder in the test's own mount namespace whose
+/// driver quit, as sshfs leaves its mount point when it crashes: every look
+/// at it fails with "Transport endpoint is not connected".
+pub(crate) struct CrashedMount(std::path::PathBuf);
+
+impl CrashedMount {
+    /// Mounts one on `target`; call only where
+    /// [`in_private_mount_namespace`] returned `true`. `None`, saying so,
+    /// where FUSE is not available.
+    pub(crate) fn new(target: &Path) -> Option<Self> {
+        use std::os::fd::AsRawFd;
+
+        // This process is the driver while it has the device open.
+        let device = std::fs::File::options().read(true).write(true).open("/dev/fuse");
+        let mounted = device.is_ok_and(|device| {
+            let options = format!("fd={},rootmode=40000,user_id=0,group_id=0", device.as_raw_fd());
+            let options = std::ffi::CString::new(options).expect("no zero byte");
+            let flags = rustix::mount::MountFlags::empty();
+            rustix::mount::mount("harbour", target, "fuse", flags, options.as_c_str()).is_ok()
+        });
+        if !mounted {
+            eprintln!("FUSE is not available here");
+            return None;
+        }
+        Some(Self(target.to_path_buf()))
+    }
+}
+
+impl Drop for CrashedMount {
+    fn drop(&mut self) {
+        let _ = Command::new("umount").arg("-l").arg(&self.0).status();
+    }
+}
+
 /// A staging item on a simulated phone (`GVfs` MTP) or share (SMB), or the
 /// folder holding it. Only what staging cleanup asks is answered.
 ///

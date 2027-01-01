@@ -75,7 +75,7 @@ pub fn local_folder(path: &Path) -> Option<PathBuf> {
 
 /// Whether all of `mounts` on the way to `path`, which has no links, are
 /// on this computer. An automount point is not: looking at it mounts.
-fn is_local(path: &Path, mounts: &[Mount]) -> bool {
+pub(crate) fn is_local(path: &Path, mounts: &[Mount]) -> bool {
     let is_remote = |mount: &Mount| {
         let filesystem = mount.filesystem_type.as_str();
         is_network_filesystem(filesystem) || filesystem == "autofs"
