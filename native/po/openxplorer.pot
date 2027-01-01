@@ -14485,6 +14485,21 @@ msgid "{name} is too large for the destination file system, which only supports 
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/mounts.rs
+msgid "A drive or share is mounted at {path}, inside the item being moved. Nothing was moved. Unmount it first."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/mounts.rs
+msgid "A drive or share was mounted at {path} during the move. Nothing on it was removed."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/mounts.rs
+msgid "{path} is where a drive or share is mounted, so it was not moved. Unmount it first."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/transfer/names.rs
 msgid "Could not reserve a temporary replacement name. {error}"
 msgstr ""

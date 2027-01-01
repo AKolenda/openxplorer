@@ -488,6 +488,26 @@ pub trait Node: Send + Sync {
         Ok(())
     }
 
+    /// Where a drive or share is mounted at this item or, first in path
+    /// order, inside it, from this computer's mount table alone: nothing on
+    /// the drive or share is asked, so one that does not answer holds
+    /// nothing up. `None` where the backend has no mounts, and when the
+    /// table cannot be read.
+    fn mounted_inside(&self) -> Option<PathBuf> {
+        None
+    }
+
+    /// Whether this item, or what is mounted at it, is on the same drive,
+    /// share or bind mount as `folder`. Always where the backend has no
+    /// mounts.
+    ///
+    /// # Errors
+    ///
+    /// The system's, when it cannot tell.
+    fn is_on_drive_of(&self, _folder: &dyn Node) -> Result<bool, TransferError> {
+        Ok(true)
+    }
+
     /// How many items a permanent delete of this folder removes below it,
     /// links not followed and never entered, so the progress window counts
     /// them down as Windows' "Discovering items" lets it (OPS-021). `None`

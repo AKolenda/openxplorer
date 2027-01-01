@@ -68,11 +68,13 @@ use super::undo::{ExpectedItem, MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, require_item_uri, ItemKind};
 use crate::transfer::{
+    refuse_mounts_in_move, Blocked, Emptied, FileNumber, ListedFiles, SourceChange, Unreadable,
+};
+use crate::transfer::{
     written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, ItemMark, Landed, Node,
     NodeKind, Operation, Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TrashedFiles,
     TreeTotals, MAX_ITEMS,
 };
-use crate::transfer::{Blocked, Emptied, FileNumber, ListedFiles, SourceChange, Unreadable};
 
 /// How often the items whose names were taken since the check are checked
 /// and tried again before the user is asked about each that is left.
@@ -267,6 +269,20 @@ fn preflight(scan: &ConflictScan, context: &OperationContext) -> Result<(), OpsE
     } else {
         SourceChange::Kept
     };
+    // XFER-015: and one that is a drive or share would be emptied for
+    // everybody who uses it. A mount further inside moves or is refused
+    // with the item it is in.
+    if scan.mode == TransferMode::Move {
+        for uri in &scan.merged_folders {
+            let folder = GioNode::new(uri);
+            if folder
+                .path()
+                .is_some_and(|path| folder.mounted_inside() == Some(path))
+            {
+                refuse_mounts_in_move(&folder, NodeKind::Directory)?;
+            }
+        }
+    }
     let destination = GioNode::new(&scan.destination_folder);
     let merged_folders = folder_keys(&scan.merged_folders);
     let sources: Vec<GioNode> = scan.selection.iter().map(|uri| GioNode::new(uri)).collect();

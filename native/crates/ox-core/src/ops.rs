@@ -88,6 +88,8 @@ mod error;
 mod folder_groups;
 mod journal;
 mod links;
+#[cfg(test)]
+mod mounted_moves_tests;
 mod new_from_template;
 mod numbered_rename;
 mod opendocument;

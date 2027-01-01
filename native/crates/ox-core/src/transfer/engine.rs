@@ -31,6 +31,7 @@ use super::item_mark::{ItemMark, TrashedFiles};
 use super::journal::{ResumePoint, TransferJournal};
 use super::labels::{completed_label, item_label, CHECKING_SPACE_LABEL};
 use super::limits::{FreeSpace, Incoming, StorageRules, TreeTotals};
+use super::mounts::refuse_mounts_in_move;
 use super::move_by_copying::{MoveByCopying, MoveByCopyingItem};
 use super::names::child_node;
 use super::node::{Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
@@ -1280,6 +1281,7 @@ impl TransferEngine {
                     .info(Some(batch.cancel))
                     .is_ok_and(|info| info.kind == NodeKind::Directory);
             if is_merged {
+                refuse_mounts_in_move(source, selected.kind)?;
                 self.refuse_linked_folders(source, selected.kind, Blocked::Move, batch.cancel)?;
             }
             let moved = self.move_item(
@@ -1289,6 +1291,10 @@ impl TransferEngine {
                 batch.cancel,
                 self.merge_check(placement),
             );
+            // Before the user is asked about a move that cannot be made.
+            if matches!(moved, Err(TransferError::NotSupported(_))) {
+                refuse_mounts_in_move(source, selected.kind)?;
+            }
             match moved {
                 // XFER-013: the backend cannot move here (another filesystem,
                 // share or device). Once the user agreed, the item is copied
