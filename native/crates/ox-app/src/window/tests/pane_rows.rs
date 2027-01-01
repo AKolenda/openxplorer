@@ -100,7 +100,12 @@ fn described(sidebar: &Sidebar) -> Vec<String> {
 /// does; then the location's is highlighted again first.
 fn check_against_a_new_pane(test: &TestWindow, after: &str, highlight_moved: &dyn Fn() -> bool) {
     let sidebar = test.window.sidebar();
-    let bars = |sidebar: &Sidebar| descendants::<gtk::ProgressBar>(sidebar.list()).len();
+    // Which rows have one, not only how many: each drive's arrives by itself.
+    let bars = |sidebar: &Sidebar| -> Vec<bool> {
+        let rows = children(sidebar.list()).filter(ObjectExt::is::<gtk::ListBoxRow>);
+        rows.map(|row| !descendants::<gtk::ProgressBar>(&row).is_empty())
+            .collect()
+    };
     let new = RefCell::new(sidebar.made_anew());
     wait_until(&format!("the drives' capacities after {after}"), || {
         // What was changed before can arrive while this waits.
@@ -113,7 +118,8 @@ fn check_against_a_new_pane(test: &TestWindow, after: &str, highlight_moved: &dy
             .preferences
             .more_navigation_pane_items
             && sidebar.labels().contains(&"Local Disk".to_owned());
-        bars(sidebar) == bars(&new.borrow()) && (bars(sidebar) > 0 || !measures)
+        let shown = bars(sidebar);
+        shown == bars(&new.borrow()) && (shown.contains(&true) || !measures)
     });
     if let Some(uri) = test.window.current_uri().filter(|_| highlight_moved()) {
         sidebar.select(&uri);
