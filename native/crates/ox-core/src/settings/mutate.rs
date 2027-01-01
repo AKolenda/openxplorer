@@ -155,8 +155,8 @@ pub(super) fn pin_many(
     place_dragged(&mut order, &dragged, before.as_deref());
     // Safety rule "validate before changing": every fallible step is above
     // this line; nothing below can fail.
-    settings.pins = pins;
-    settings.quick_order = order;
+    settings.pins = pins.into();
+    settings.quick_order = order.into();
     settings.hidden_quick.retain(|uri| !contains_uri(&dragged, uri));
     Ok(dragged)
 }

@@ -725,11 +725,13 @@ mod tests {
             pins: vec![Bookmark {
                 uri: "file:///srv/work".into(),
                 label: "Work".into(),
-            }],
+            }]
+            .into(),
             shares: vec![Bookmark {
                 uri: "smb://nas/media".into(),
                 label: "Media".into(),
-            }],
+            }]
+            .into(),
             ..SettingsData::default()
         };
         let volumes = [
@@ -775,7 +777,8 @@ mod tests {
             pins: vec![Bookmark {
                 uri: "file:///home/demo/Projects".into(),
                 label: "Projects".into(),
-            }],
+            }]
+            .into(),
             ..SettingsData::default()
         };
         let places = compose(PlaceSources {
@@ -992,7 +995,8 @@ mod tests {
             shares: vec![Bookmark {
                 uri: "smb://studio-nas/projects".into(),
                 label: "Studio NAS (Z:)".into(),
-            }],
+            }]
+            .into(),
             ..SettingsData::default()
         };
         let entries = entries_for(&settings, &[]);
@@ -1025,7 +1029,8 @@ mod tests {
                     uri: "smb://studio-nas/media".into(),
                     label: "Media (archive)".into(),
                 },
-            ],
+            ]
+            .into(),
             ..SettingsData::default()
         };
         let with_letters = entries_for(&settings, &[]);
@@ -1101,7 +1106,7 @@ mod tests {
             },
         ];
         let settings = SettingsData {
-            hidden_quick: vec!["file:///home/demo/Music".into()],
+            hidden_quick: vec!["file:///home/demo/Music".into()].into(),
             ..SettingsData::default()
         };
         let cifs_mount = StableMount {

@@ -1923,7 +1923,7 @@ pub(super) fn render(
     files_body.append(&favorites);
     page.append(&files_body);
     list_favorites(page, &favorites, &preferences.favorites);
-    list_recent(page, &recent, preferences.favorites.clone());
+    list_recent(page, &recent, preferences.favorites.to_vec());
     watch_recent_files(page);
 
     for section in Section::ALL {
@@ -2122,7 +2122,7 @@ fn watch_recent_files(page: &gtk::Box) {
             let favorites = page
                 .root()
                 .and_downcast::<BrowserWindow>()
-                .map(|window| window.context().settings_data().preferences.favorites)
+                .map(|window| window.context().settings_data().preferences.favorites.to_vec())
                 .unwrap_or_default();
             list_recent(&page, &list, favorites);
         }

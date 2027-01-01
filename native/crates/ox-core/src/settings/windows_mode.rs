@@ -656,7 +656,7 @@ mod tests {
                 ("folderTree.shown".to_owned(), json!("bad")),
             ])),
             column_header_style: ColumnHeaderStyle::Windows,
-            favorites: vec!["file:///srv/media".to_owned()],
+            favorites: vec!["file:///srv/media".to_owned()].into(),
             ..Preferences::default()
         };
         let off = after(&on, &turn_off(&on));

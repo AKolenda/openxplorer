@@ -42,6 +42,7 @@ mod preferences;
 mod python_conversions;
 mod read;
 mod save;
+mod shared_list;
 mod shortcuts;
 mod stored_location;
 #[cfg(test)]
@@ -72,6 +73,7 @@ pub use preferences::{
     PreferencesUpdate, WindowSize, DEFAULT_TEXT_SIZE, DETAILS_PANE_WIDTHS, DETAILS_PREVIEW_HEIGHTS,
     NETWORK_INTERVALS, SIDEBAR_ICON_SIZES, SIDEBAR_WIDTHS, TEXT_SIZES, WINDOW_HEIGHTS, WINDOW_WIDTHS,
 };
+pub use shared_list::SharedList;
 pub use shortcuts::{
     is_shortcut_command, is_shortcut_key, CustomShortcuts, MAX_CUSTOM_SHORTCUTS, MAX_KEYS_PER_COMMAND,
 };
@@ -330,7 +332,7 @@ impl Settings {
             let Some(key) = favorite_key(uri) else {
                 return Ok(data.preferences.clone());
             };
-            let mut favorites = data.preferences.favorites.clone();
+            let mut favorites = data.preferences.favorites.to_vec();
             favorites.retain(|kept| favorite_key(kept).as_ref() != Some(&key));
             if favorite {
                 favorites.push(key);

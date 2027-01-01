@@ -168,7 +168,7 @@ fn a_favorite_file_is_listed_opened_and_removed() {
     });
     assert_eq!(
         test.context.settings_data().preferences.favorites,
-        std::slice::from_ref(&notes)
+        [notes.as_str()]
     );
     let labels = home_page::menu_labels(body(&test), "Notes 2");
     assert!(labels.contains(&"Open file location".to_owned()), "{labels:?}");

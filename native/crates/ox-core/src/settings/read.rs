@@ -102,17 +102,17 @@ pub(super) fn read_sections(source: &Value, settings: &mut SettingsData) -> Resu
             "Settings must be a JSON object.",
         )));
     };
-    settings.pins = read_bookmarks(entry_section(sections, "pins", MAX_BOOKMARKS)?, normalise);
-    settings.shares = read_bookmarks(entry_section(sections, "shares", MAX_BOOKMARKS)?, require_share);
+    settings.pins = read_bookmarks(entry_section(sections, "pins", MAX_BOOKMARKS)?, normalise).into();
+    settings.shares = read_bookmarks(entry_section(sections, "shares", MAX_BOOKMARKS)?, require_share).into();
     settings.recent = entry_section(sections, "recent", MAX_RECENT)?
         .iter()
         .filter_map(read_recent)
         .collect();
     let hidden = location_section(sections, "hiddenQuick", MAX_HIDDEN)?;
     // Hidden entries are not deduplicated, matching the Python reader.
-    settings.hidden_quick = normalised(&hidden);
+    settings.hidden_quick = normalised(&hidden).into();
     let order = location_section(sections, "quickOrder", MAX_ORDER)?;
-    settings.quick_order = normalised_without_duplicates(&order);
+    settings.quick_order = normalised_without_duplicates(&order).into();
     if let Some(preferences) = sections.get("preferences") {
         let mut update = PreferencesUpdate::from_json(preferences)?;
         forget_the_old_default_menu(preferences, &mut update);

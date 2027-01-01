@@ -245,7 +245,7 @@ impl BrowserWindow {
     /// widths and has every window show them.
     pub(super) fn reset_layout(&self) {
         let mut update = Preference::DefaultLayout.into_update();
-        let mut folders = self.context().settings_data().preferences.folder_views;
+        let mut folders = self.context().settings_data().preferences.folder_views.to_vec();
         for folder in &mut folders {
             folder.properties.column_widths = Some(ox_core::settings::ColumnWidths::default());
         }
