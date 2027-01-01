@@ -36,7 +36,7 @@ use gtk::prelude::*;
 use ox_core::entry::Entry;
 use ox_core::format;
 use ox_core::location::LocationContext;
-use ox_core::permissions::hidden_list::{hidden_list_for, is_listed, set_listed};
+use ox_core::permissions::hidden_list::{hidden_list_for, set_listed};
 use ox_core::permissions::{apply_outside_in_background, ModeChange, PermissionRequest};
 use ox_core::transfer::Cancellation;
 use ox_core::versions::PreviousVersions;
@@ -537,9 +537,7 @@ impl GeneralEdits {
         super::window::wrap_check_label(&read_only);
         super::window::wrap_check_label(&hidden);
         let hidden_list = hidden_list_for(&entry.uri);
-        let listed = hidden_list
-            .as_deref()
-            .is_some_and(|list| is_listed(list, &entry.name));
+        let listed = properties.is_listed_hidden;
         hidden.set_active(entry.name.starts_with('.') || listed);
         hidden.set_sensitive(rights.can_rename);
         let edits = Rc::new(Self {

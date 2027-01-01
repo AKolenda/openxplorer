@@ -102,6 +102,7 @@ pub(crate) use metadata::mount_at;
 pub(crate) use restore::RestoreRequest;
 pub(crate) use selection_view::open_selection_properties;
 pub(crate) use sharing_panel::system_usershares;
+pub(crate) use shortcut_tab::ItemLook;
 pub(crate) use size_scan_strip::{progress_text, RunEnd, RunPosition, SizeScanStrip};
 pub(crate) use snapshot_banner::SnapshotBanner;
 #[cfg(test)]
