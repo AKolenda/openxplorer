@@ -38,11 +38,14 @@ impl std::fmt::Debug for Answer {
 /// The stand-in. It makes every file's thumbnail at once, but for those
 /// named "Silent", which it takes and says nothing of, those named
 /// "Second", of which it says nothing the first time, and those named
-/// "Bad", which end it. It starts again at once, its handles over.
+/// "Bad", which end it, or "Early", which end it before it even replied.
+/// It starts again at once, its handles over.
 struct StandIn {
     connection: gio::DBusConnection,
     registration: Option<gio::RegistrationId>,
     owner: Rc<RefCell<Option<gio::OwnerId>>>,
+    /// The handle it gave last.
+    handles: Rc<Cell<u32>>,
     /// The names of the files asked for, in order.
     asked: Rc<RefCell<Vec<String>>>,
     /// The files it says nothing of, with their handles.
@@ -59,6 +62,13 @@ fn own_name(connection: &gio::DBusConnection) -> gio::OwnerId {
         |_, _| {},
         |_, _| {},
     )
+}
+
+/// Ends the service and starts the next one, its handles over.
+fn restart(connection: &gio::DBusConnection, owner: &RefCell<Option<gio::OwnerId>>, handles: &Cell<u32>) {
+    gio::bus_unown_name(owner.take().expect("it runs"));
+    handles.set(0);
+    owner.replace(Some(own_name(connection)));
 }
 
 fn say(connection: &gio::DBusConnection, signal: &str, handle: u32) {
@@ -85,16 +95,12 @@ impl StandIn {
         let silent = Rc::new(RefCell::new(HashMap::new()));
         let taken_back = Rc::new(RefCell::new(Vec::new()));
         let owner = Rc::new(RefCell::new(None));
-        let handles = Cell::new(0_u32);
+        let handles = Rc::new(Cell::new(0_u32));
         let registration = connection
             .register_object(OBJECT_PATH, &interface)
             .method_call({
-                let (asked, silent, taken_back, owner) = (
-                    asked.clone(),
-                    silent.clone(),
-                    taken_back.clone(),
-                    Rc::clone(&owner),
-                );
+                let (asked, silent, taken_back) = (asked.clone(), silent.clone(), taken_back.clone());
+                let (owner, handles) = (Rc::clone(&owner), Rc::clone(&handles));
                 move |connection, _, _, _, method, parameters, invocation| match method {
                     "GetSupported" => invocation.return_value(Some(
                         &(vec!["file", "file"], vec!["video/mp4", "image/png"]).to_variant(),
@@ -115,13 +121,19 @@ impl StandIn {
                             .to_owned();
                         let is_first = !asked.borrow().contains(&name);
                         asked.borrow_mut().push(name.clone());
+                        if name.starts_with("Early") {
+                            restart(&connection, &owner, &handles);
+                            invocation.return_dbus_error(
+                                "org.freedesktop.DBus.Error.NoReply",
+                                "it left without replying",
+                            );
+                            return;
+                        }
                         handles.set(handles.get() + 1);
                         let handle = handles.get();
                         invocation.return_value(Some(&(handle,).to_variant()));
                         if name.starts_with("Bad") {
-                            gio::bus_unown_name(owner.take().expect("it runs"));
-                            handles.set(0);
-                            owner.replace(Some(own_name(&connection)));
+                            restart(&connection, &owner, &handles);
                         } else if name.starts_with("Silent") || is_first && name.starts_with("Second") {
                             silent.borrow_mut().insert(name, handle);
                         } else {
@@ -138,6 +150,7 @@ impl StandIn {
             connection,
             registration: Some(registration),
             owner,
+            handles,
             asked,
             silent,
             taken_back,
@@ -282,6 +295,65 @@ fn a_service_that_always_ends_is_no_longer_asked() {
     assert_eq!(stand_in.times_asked("Good.mp4"), 0);
 }
 
+/// So is one that ends before it even took a request, and one that cannot
+/// be started at all.
+///
+/// parity: VIEW-057
+#[gtk::test]
+fn a_service_that_never_takes_a_request_is_no_longer_asked() {
+    for is_there in [true, false] {
+        let stand_in = StandIn::start();
+        let service = stand_in.service();
+        if !is_there {
+            gio::bus_unown_name(stand_in.owner.take().expect("it runs"));
+        }
+        let context = glib::MainContext::default();
+        for number in 0..MOST_LOSSES / u32::from(TIMES_ASKED) {
+            assert_eq!(service.outcomes.borrow().losses, number * u32::from(TIMES_ASKED));
+            let early = video(&format!("Early-{number}.mp4"));
+            let answer = context.block_on(service.ask(&early, ThumbnailFlavor::Normal));
+            assert!(matches!(answer, Answer::Lost), "{answer:?}");
+        }
+        assert_eq!(service.outcomes.borrow().losses, MOST_LOSSES);
+
+        let good = context.block_on(service.ask(&video("Good.mp4"), ThumbnailFlavor::Normal));
+        assert!(matches!(good, Answer::Lost), "{good:?}");
+        assert_eq!(stand_in.times_asked("Good.mp4"), 0);
+    }
+}
+
+/// A request given up after the service ended takes back nothing from the
+/// next one, where its handle is another file's.
+///
+/// parity: VIEW-057
+#[gtk::test]
+fn a_request_of_a_service_that_ended_takes_no_other_back() {
+    let stand_in = StandIn::start();
+    SHORTER_PATIENCE.set(Some(SLOT_TIME * 2));
+    let service = stand_in.service();
+    let late = ask(&service, video("Silent-old.mp4"));
+    run_until(|| late.borrow().is_some());
+    assert!(matches!(*late.borrow(), Some(Answer::Late(_))));
+    SHORTER_PATIENCE.set(None);
+    restart(&stand_in.connection, &stand_in.owner, &stand_in.handles);
+    run_until(|| service.outcomes.borrow().ended == 1);
+    let next = ask(&service, video("Silent-new.mp4"));
+    run_until(|| service.outcomes.borrow().waiting.contains_key(&1));
+
+    // As when the app made the thumbnail itself meanwhile.
+    drop(late.take());
+
+    stand_in.finish("Silent-new.mp4");
+    run_until(|| next.borrow().is_some());
+    assert!(
+        matches!(*next.borrow(), Some(Answer::Done(true))),
+        "{:?}",
+        next.borrow()
+    );
+    assert_eq!(stand_in.times_asked("Silent-new.mp4"), 1);
+    assert!(stand_in.taken_back.borrow().is_empty());
+}
+
 /// What the service said before it ended is not taken for the answer about
 /// another file, whose handle has the same number in the next one.
 ///
@@ -294,8 +366,7 @@ fn an_answer_of_a_service_that_ended_is_not_another_files() {
     say(&stand_in.connection, "Ready", 1);
     say(&stand_in.connection, "Finished", 1);
     run_until(|| service.outcomes.borrow().finished.contains_key(&1));
-    gio::bus_unown_name(stand_in.owner.take().expect("it runs"));
-    stand_in.owner.replace(Some(own_name(&stand_in.connection)));
+    restart(&stand_in.connection, &stand_in.owner, &stand_in.handles);
     run_until(|| service.outcomes.borrow().ended == 1);
 
     let answer = ask(&service, video("Silent.mp4"));

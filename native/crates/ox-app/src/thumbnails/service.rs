@@ -108,8 +108,12 @@ struct Outcomes {
     /// How many times the service ended in this run; the next one starts
     /// its handles over.
     ended: u32,
-    /// How many of those times it was still making a thumbnail.
+    /// How many of those times a request was lost with it, and how many
+    /// calls it never answered though it did not end, as when it cannot be
+    /// started.
     losses: u32,
+    /// The `Queue` calls it has not answered yet.
+    queueing: u32,
     /// When it last said anything, of any file, for this app or another.
     heard: Option<Instant>,
     /// How many requests it answered after they gave their slots back.
@@ -298,6 +302,7 @@ impl Service {
         )
             .to_variant();
         let ended = self.outcomes.borrow().ended;
+        let queueing = Queueing::new(&self.outcomes);
         let reply = self
             .connection
             .call_future(
@@ -311,7 +316,14 @@ impl Service {
                 CALL_TIMEOUT_MS,
             )
             .await;
-        let (handle,) = reply.ok()?.get::<(u32,)>()?;
+        drop(queueing);
+        let handle = reply.ok().and_then(|reply| reply.get::<(u32,)>());
+        let Some((handle,)) = handle else {
+            let mut outcomes = self.outcomes.borrow_mut();
+            // Its end was counted already ([`subscribe_to_end`]).
+            outcomes.losses += u32::from(outcomes.ended == ended);
+            return None;
+        };
         // It may have ended between its reply and now.
         if self.outcomes.borrow().ended != ended {
             return None;
@@ -320,6 +332,7 @@ impl Service {
             connection: self.connection.clone(),
             outcomes: Rc::clone(&self.outcomes),
             handle,
+            ended,
             done: false,
         };
         let (sender, receiver) = async_channel::bounded(1);
@@ -347,12 +360,31 @@ fn patience() -> Duration {
     PATIENCE
 }
 
+/// A `Queue` call under way, counted in [`Outcomes::queueing`].
+struct Queueing(Rc<RefCell<Outcomes>>);
+
+impl Queueing {
+    fn new(outcomes: &Rc<RefCell<Outcomes>>) -> Self {
+        outcomes.borrow_mut().queueing += 1;
+        Self(Rc::clone(outcomes))
+    }
+}
+
+impl Drop for Queueing {
+    fn drop(&mut self) {
+        self.0.borrow_mut().queueing -= 1;
+    }
+}
+
 /// A request in the service's queue; dropped before it finished, it is
 /// taken out again.
 struct Queued {
     connection: gio::DBusConnection,
     outcomes: Rc<RefCell<Outcomes>>,
     handle: u32,
+    /// [`Outcomes::ended`] when it was queued: in a later process the same
+    /// handle is another request's.
+    ended: u32,
     done: bool,
 }
 
@@ -364,7 +396,7 @@ impl Queued {
 
 impl Drop for Queued {
     fn drop(&mut self) {
-        if self.done {
+        if self.done || self.outcomes.borrow().ended != self.ended {
             return;
         }
         self.outcomes.borrow_mut().waiting.remove(&self.handle);
@@ -451,7 +483,9 @@ fn subscribe_to_end(
                 let mut outcomes = outcomes.borrow_mut();
                 *outcomes = Outcomes {
                     ended: outcomes.ended.wrapping_add(1),
-                    losses: outcomes.losses + u32::from(!outcomes.waiting.is_empty()),
+                    losses: outcomes.losses
+                        + u32::from(outcomes.queueing > 0 || !outcomes.waiting.is_empty()),
+                    queueing: outcomes.queueing,
                     slow: outcomes.slow,
                     ..Outcomes::default()
                 };
