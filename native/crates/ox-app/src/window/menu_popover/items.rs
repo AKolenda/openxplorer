@@ -123,6 +123,8 @@ pub(in crate::window) struct MenuItem {
     /// ([`ox_core::integration::ApplicationInfo::icon`]), which replaces
     /// the glyph.
     pub application_icon: Option<String>,
+    /// The file icon it shows instead of its glyph.
+    pub art: Option<crate::icons::Art>,
     /// The entries of the submenu it opens beside the menu, such as a
     /// Templates subfolder's in the New menu (OPS-003); empty for an item
     /// that runs its action.
@@ -176,6 +178,7 @@ impl MenuItem {
             emphasised: false,
             disabled_reason: None,
             application_icon: None,
+            art: None,
             submenu: Vec::new(),
             glyph_look: GlyphLook::default(),
             dot_mark: false,
@@ -361,6 +364,18 @@ impl MenuItem {
         Self {
             disabled_reason: Some(reason),
             ..self.disabled_when(true)
+        }
+    }
+
+    /// The Open row of a folder, drive or share, which the app opens
+    /// itself, showing the app's own colored folder, its launcher icon, as
+    /// Windows shows File Explorer's icon there: also with a folder of
+    /// Windows Explorer's pictures chosen, whose open folder is an outline
+    /// Windows does not draw on Open.
+    pub(in crate::window) fn opening_in_the_app(self) -> Self {
+        Self {
+            art: Some(crate::icons::Art::Folder),
+            ..self
         }
     }
 

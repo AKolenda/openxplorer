@@ -97,6 +97,18 @@ pub(super) enum PlaceMenu {
     },
 }
 
+/// Open on the folder, drive or share at `uri`, which the app opens itself.
+pub(super) fn open_place_item(uri: &str) -> MenuEntry {
+    MenuItem::with_text_target(
+        ox_core::i18n::gettext_static("Open"),
+        Icon::Folder,
+        WindowAction::GoTo,
+        uri,
+    )
+    .opening_in_the_app()
+    .into()
+}
+
 /// An item that runs `action` with the place `target`.
 fn item(label: &str, glyph: Icon, action: WindowAction, target: &str) -> MenuEntry {
     let item = MenuItem {
@@ -276,6 +288,7 @@ fn drive_menu(
         WindowAction::GoTo,
         uri,
     )
+    .opening_in_the_app()
     .with_shortcut("Enter");
     let mut entries: Vec<MenuEntry> = vec![
         open.into(),
@@ -381,6 +394,7 @@ fn quick_access_pin_menu(
         MenuStyle::Compact => {
             let entries = vec![
                 target("Open", Icon::Folder, WindowAction::GoTo)
+                    .opening_in_the_app()
                     .with_shortcut("Enter")
                     .into(),
                 target("Open in new tab", Icon::OpenInNewTab, WindowAction::OpenTab).into(),
@@ -423,12 +437,7 @@ fn quick_access_pin_menu(
 fn network_entries(location: &NetworkLocation, facts: PlaceFacts) -> Vec<MenuEntry> {
     let uri = location.uri.as_str();
     let mut entries = vec![
-        item(
-            ox_core::i18n::gettext_static("Open"),
-            Icon::Folder,
-            WindowAction::GoTo,
-            uri,
-        ),
+        open_place_item(uri),
         item(
             ox_core::i18n::gettext_static("Open in new tab"),
             Icon::OpenInNewTab,
@@ -720,12 +729,7 @@ impl PlaceMenu {
             }
             PlaceMenu::SavedShare { uri, mount } => {
                 let mut entries = vec![
-                    item(
-                        ox_core::i18n::gettext_static("Open"),
-                        Icon::Folder,
-                        WindowAction::GoTo,
-                        uri,
-                    ),
+                    open_place_item(uri),
                     item(
                         ox_core::i18n::gettext_static("Open in new tab"),
                         Icon::OpenInNewTab,

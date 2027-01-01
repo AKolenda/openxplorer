@@ -30,7 +30,7 @@ use crate::locations::Page;
 use crate::window::cache_folder::cache_item;
 use crate::window::command_bar::{disconnect_network_drive, NetworkDrive};
 use crate::window::menu_popover::{ItemCheck, MenuEntry, MenuItem, MenuStyle};
-use crate::window::place_menus::{facts_in, finish_menu, PlaceFacts, PlaceMenu};
+use crate::window::place_menus::{facts_in, finish_menu, open_place_item, PlaceFacts, PlaceMenu};
 use crate::window::saved_search::saved_search_menu;
 use crate::window::window_action::WindowAction;
 use crate::window::BrowserWindow;
@@ -45,13 +45,7 @@ use super::{HiddenRow, Sidebar};
 pub(in crate::window) fn pin_menu(uri: &str, facts: PlaceFacts, editable: bool) -> Vec<MenuEntry> {
     let own = facts.own_commands;
     let mut entries: Vec<MenuEntry> = vec![
-        MenuItem::with_text_target(
-            &ox_core::i18n::gettext("Open"),
-            Icon::Folder,
-            WindowAction::GoTo,
-            uri,
-        )
-        .into(),
+        open_place_item(uri),
         MenuItem::with_text_target(
             &ox_core::i18n::gettext("Open in new tab"),
             Icon::OpenInNewTab,

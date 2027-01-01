@@ -2437,6 +2437,7 @@ fn item_content(item: &MenuItem, check: CheckMark, marks: MarkColumn, glyphs: Gl
     });
     let glyph = swatch
         .or_else(|| application_icon.map(gtk::Image::upcast))
+        .or_else(|| item.art.map(|art| art_slot(art, ROW_ICON)))
         .or_else(|| {
             item.shows_glyph.then(|| {
                 // Windows' two-tone glyph, unless the row draws its glyph
@@ -2494,6 +2495,13 @@ fn item_content(item: &MenuItem, check: CheckMark, marks: MarkColumn, glyphs: Gl
     content
 }
 
+/// The file icon `art`, 16 pixels as in Details, in a column `edge` wide.
+fn art_slot(art: icons::Art, edge: i32) -> gtk::Widget {
+    let image = icons::ArtImage::new(art, ROW_GLYPH);
+    image.set_size_request(edge, edge);
+    image.upcast()
+}
+
 /// The edge of the small glyphs of Windows' window menu (Marlett's).
 const SYSTEM_MENU_GLYPH: i32 = 10;
 
@@ -2546,6 +2554,35 @@ fn small_glyph_slot(icon: Icon, size: i32, class: &str, edge: i32) -> gtk::Widge
     ));
     slot.add_overlay(&image);
     slot.upcast()
+}
+
+/// The margin above (or, negative, below) a legacy menu's text that puts
+/// its capitals where Windows' menu draws them, whatever the font: half a
+/// pixel below the middle of Windows 11's row, where the icon is centered,
+/// and half a pixel above it in Windows 10's. GTK centers the line, which is
+/// `line` pixels high, and halves the margin; the capitals' ink is
+/// `capitals` high, from `top` on.
+pub(super) const fn capitals_margin(top: i32, capitals: i32, line: i32, windows_10: bool) -> i32 {
+    let below_the_middle = 2 * top + capitals - line;
+    let wanted = if windows_10 { -1 } else { 1 };
+    wanted - below_the_middle
+}
+
+/// Keeps `label`'s capitals level with its row's icon, as
+/// [`capitals_margin`] says for its font.
+fn level_capitals(label: &gtk::Label) {
+    let level = |label: &gtk::Label| {
+        let menu = label.ancestor(MenuPopover::static_type());
+        let windows_10 = menu.is_some_and(|menu| menu.has_css_class("win10"));
+        let (ink, line) = label.create_pango_layout(Some("H")).pixel_extents();
+        let margin = capitals_margin(ink.y() - line.y(), ink.height(), line.height(), windows_10);
+        // Setting the same margin again queues no new layout.
+        label.set_margin_top(margin.max(0));
+        label.set_margin_bottom((-margin).max(0));
+    };
+    // The font is known once the menu holds the label.
+    label.connect_root_notify(level);
+    label.connect_map(level);
 }
 
 /// A legacy menu's row, as Windows 11 lays out its Win32 menu: one 16px
@@ -2618,6 +2655,7 @@ fn legacy_item_content(item: &MenuItem, check: CheckMark, look: RowLook) -> gtk:
         attributes.insert(underline);
     }
     label.set_attributes(Some(&attributes));
+    level_capitals(&label);
     content.append(&label);
     let has_shortcut = if let Some(shortcut) = shown_shortcut(item) {
         let shortcut = gtk::Label::builder()
@@ -2631,6 +2669,7 @@ fn legacy_item_content(item: &MenuItem, check: CheckMark, look: RowLook) -> gtk:
             bold.insert(gtk::pango::AttrInt::new_weight(gtk::pango::Weight::Bold));
             shortcut.set_attributes(Some(&bold));
         }
+        level_capitals(&shortcut);
         content.append(&shortcut);
         true
     } else {
