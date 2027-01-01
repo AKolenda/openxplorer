@@ -1335,6 +1335,10 @@ fn hidden_lists_the_name_without_renaming() {
         !hidden_list_names(fixture.root(), "Notes 2.txt")
     });
     assert!(hidden_list_names(fixture.root(), "Other.txt"));
+    // Undo hears of it only once the worker that wrote the list has ended.
+    wait_until("Apply to end", || {
+        check(&general(&window), "Hidden").is_sensitive()
+    });
     window.close();
     super::undo_cancelled::undo_stops_and_says(&test, super::undo_cancelled::PROPERTIES, None);
 }
