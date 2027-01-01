@@ -11,7 +11,8 @@ use std::sync::{Arc, Mutex};
 
 use super::*;
 use crate::location::file_uri;
-use crate::test_support::{in_private_mount_namespace, temporary_folder, BindMount};
+use crate::mounted_shares::is_being_asked;
+use crate::test_support::{in_private_mount_namespace, temporary_folder, BindMount, SilentShare};
 use crate::transfer::{Cancellation, ConflictPolicy, FailedItem, FailureAnswer, TransferMode};
 
 /// The folder "Projects" with the mount point "Share" in it, another
@@ -84,6 +85,15 @@ impl Bed {
                 FailureAnswer::Skip
             })),
             ..OperationContext::default()
+        }
+    }
+
+    /// [`Self::context`] with the app's check for previous versions, which
+    /// looks through every folder that is moved or deleted.
+    fn checking_context(&self) -> OperationContext {
+        OperationContext {
+            protection: WriteProtection::new(|_: &str| Ok(())),
+            ..self.context()
         }
     }
 
@@ -549,4 +559,173 @@ fn undo_of_a_copy_leaves_the_share_alone() {
     assert!(!bed.path("Stick/Projects").exists(), "{:?}", bed.names("Stick"));
     assert_eq!(bed.tree("share"), before);
     assert_eq!(bed.tree("home/Projects/Share"), before);
+}
+
+/// What the mount table alone refuses is refused at once: a share that
+/// does not answer is not asked, neither by the count before a permanent
+/// delete, nor by the measure and the checks before a move to another
+/// drive, nor when the mount point itself is selected. The other items go.
+///
+/// parity: XFER-013, XFER-015
+#[test]
+fn a_silent_share_does_not_hold_what_is_refused() {
+    in_own_mounts!("a_silent_share_does_not_hold_what_is_refused");
+    let bed = Bed::new();
+    let Some(_share) = SilentShare::new(&bed.path("home/Projects/Share")) else {
+        return;
+    };
+    fs::write(bed.path("home/Old.txt"), "old").unwrap();
+    let inside = bed.path("home/Projects/Share").display().to_string();
+
+    for (mode, item, more) in [
+        (TransferMode::Delete, "home/Projects", "home/Old.txt"),
+        (TransferMode::Move, "home/Projects", "home/Notes.txt"),
+        (
+            TransferMode::Delete,
+            "home/Projects/Share",
+            "home/Projects/Plan.txt",
+        ),
+        (
+            TransferMode::Trash,
+            "home/Projects/Share",
+            "home/Projects/Zoo/List.txt",
+        ),
+        (TransferMode::Move, "home/Projects/Share", "home/Projects/Zoo"),
+    ] {
+        let request = TransferRequest {
+            mode,
+            uris: [item, more].map(|name| file_uri(&bed.path(name))).to_vec(),
+            destination_folder: (mode == TransferMode::Move).then(|| file_uri(&bed.path("Stick"))),
+            policy: ConflictPolicy::Skip,
+        };
+
+        let outcome = block_on(run_transfer(&request, &bed.checking_context(), |_| {})).unwrap();
+
+        let (_, error) = bed.skipped.lock().unwrap().pop().expect("it was refused");
+        assert!(
+            error.contains(&inside) && error.contains("Unmount it first."),
+            "{mode:?} {item}: {error}"
+        );
+        assert_eq!(
+            outcome.result.done,
+            [file_uri(&bed.path(more))],
+            "{mode:?} {item}"
+        );
+        assert!(!bed.path(more).exists());
+        assert!(!is_being_asked(&bed.path("home/Projects")), "{mode:?} {item}");
+    }
+    assert!(bed.path("home/Projects").exists());
+}
+
+/// The app's paste plans a move first, and that asks a share no more than
+/// the move.
+///
+/// parity: XFER-013, XFER-015
+#[test]
+fn a_silent_share_does_not_hold_a_paste() {
+    in_own_mounts!("a_silent_share_does_not_hold_a_paste");
+    let bed = Bed::new();
+    let Some(_share) = SilentShare::new(&bed.path("home/Projects/Share")) else {
+        return;
+    };
+    let uris = ["home/Projects", "home/Notes.txt"].map(|name| file_uri(&bed.path(name)));
+    let scan = block_on(scan_name_conflicts(
+        TransferMode::Move,
+        &uris,
+        &file_uri(&bed.path("Stick")),
+        &Cancellation::new(),
+    ))
+    .unwrap();
+
+    let outcome = block_on(run_resolved_transfer(&scan, &[], &bed.checking_context(), |_| {})).unwrap();
+
+    assert_eq!(outcome.result.done, uris[1..]);
+    assert_eq!(bed.names("Stick"), ["Notes.txt"]);
+    assert_eq!(
+        bed.skipped.lock().unwrap()[0].1,
+        bed.inside_refusal("home/Projects/Share")
+    );
+    assert!(!is_being_asked(&bed.path("home/Projects")));
+}
+
+/// What only renames the folder works with a share in it that does not
+/// answer, or whose program is gone: a move on one drive, its Undo, Rename
+/// and the Recycle Bin. Nothing on the share is changed by any of them.
+///
+/// parity: XFER-011, XFER-020
+#[test]
+fn a_folder_is_renamed_around_a_dead_share() {
+    in_own_mounts!("a_folder_is_renamed_around_a_dead_share");
+    for is_silent in [true, false] {
+        let bed = Bed::new();
+        fs::create_dir(bed.path("home/Archive")).unwrap();
+        let Some(mut share) = SilentShare::new(&bed.path("home/Projects/Share")) else {
+            return;
+        };
+        if !is_silent {
+            share.crash();
+        }
+        let context = bed.checking_context();
+
+        let moved = bed.transfer_in(
+            &context,
+            TransferMode::Move,
+            &["home/Projects"],
+            "home/Archive",
+            ConflictPolicy::Skip,
+        );
+        assert!(bed.path("home/Archive/Projects/Plan.txt").exists());
+        block_on(reverse(&moved.undo.expect("it can be undone"), &context, |_| {})).unwrap();
+        assert!(bed.path("home/Projects/Plan.txt").exists());
+
+        block_on(rename_item(
+            &file_uri(&bed.path("home/Projects")),
+            "Plans",
+            &context,
+        ))
+        .unwrap();
+        assert!(bed.path("home/Plans/Plan.txt").exists());
+
+        let request = TransferRequest {
+            mode: TransferMode::Trash,
+            uris: vec![file_uri(&bed.path("home/Plans"))],
+            destination_folder: None,
+            policy: ConflictPolicy::Skip,
+        };
+        let recycled = block_on(run_transfer(&request, &context, |_| {})).unwrap();
+        assert_eq!(recycled.result.done.len(), 1, "{:?}", recycled.result);
+        assert!(!bed.path("home/Plans").exists());
+        assert!(bed.skipped.lock().unwrap().is_empty());
+    }
+}
+
+/// The check for previous versions still goes into a share that answers.
+///
+/// parity: XFER-020
+#[test]
+fn a_share_that_answers_is_still_checked() {
+    in_own_mounts!("a_share_that_answers_is_still_checked");
+    let bed = Bed::new();
+    let _share = bed.mount_the_share();
+    let context = OperationContext {
+        protection: WriteProtection::new(|uri: &str| {
+            if uri.ends_with("/Client/Letter.txt") {
+                return Err(crate::transfer::TransferError::failed("protected"));
+            }
+            Ok(())
+        }),
+        ..bed.context()
+    };
+    fs::create_dir(bed.path("home/Archive")).unwrap();
+
+    bed.transfer_in(
+        &context,
+        TransferMode::Move,
+        &["home/Projects"],
+        "home/Archive",
+        ConflictPolicy::Skip,
+    );
+
+    assert!(bed.path("home/Projects/Plan.txt").exists());
+    assert_eq!(bed.skipped.lock().unwrap().pop().unwrap().1, "protected");
 }

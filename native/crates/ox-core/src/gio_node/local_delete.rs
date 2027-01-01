@@ -36,10 +36,11 @@ use rustix::fd::{AsFd, BorrowedFd, OwnedFd};
 use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags, Stat};
 use rustix::io::Errno;
 
+use crate::mounted_shares::MountPoints;
 use crate::safe_walk::{identity_of, mount_of, require_same_item, require_still_named, Mount};
 use crate::transfer::{
-    check_cancelled, keep_without_modes, nesting_error, Cancellation, ItemIdentity, NodeKind, TransferError,
-    WriteGuard, MAX_DEPTH, PRIVATE_DIRECTORY_MODE, STAGING_LEVELS,
+    check_cancelled, keep_without_modes, mount_refusal, nesting_error, Blocked, Cancellation, ItemIdentity,
+    NodeKind, TransferError, WriteGuard, MAX_DEPTH, PRIVATE_DIRECTORY_MODE, STAGING_LEVELS,
 };
 
 /// Permanently deletes the local item at `path` and everything inside it.
@@ -450,8 +451,7 @@ impl Deletion<'_> {
 /// checks still keep the deletion on its drive.
 fn refuse_mounts_in(path: &Path) -> Result<(), TransferError> {
     match mounted_inside(path) {
-        Some(mount_point) if mount_point == path => Err(mount_point_refusal(path)),
-        Some(mount_point) => Err(mount_inside_refusal(&mount_point)),
+        Some(mount_point) => Err(mount_refusal(path, &mount_point, Blocked::Deletion)),
         None => Ok(()),
     }
 }
@@ -460,15 +460,8 @@ fn refuse_mounts_in(path: &Path) -> Result<(), TransferError> {
 /// inside it, as the user sees the path: with the links above `path` as
 /// they are. `None` also when the table cannot be read.
 pub(super) fn mounted_inside(path: &Path) -> Option<PathBuf> {
-    let mount_points = crate::sizes::mounts::read_mount_points().ok()?;
-    let item = resolved_item_path(path)?;
-    let mount_point = first_mount_in(&item, &mount_points)?;
-    let inside = mount_point.strip_prefix(&item).unwrap_or(mount_point);
-    Some(if inside.as_os_str().is_empty() {
-        path.to_path_buf()
-    } else {
-        path.join(inside)
-    })
+    let places = MountPoints::read().within(path);
+    places.into_iter().next().map(|place| place.path)
 }
 
 /// Whether the item at `one` and the folder at `other` are on the same
@@ -481,14 +474,6 @@ pub(super) fn mounted_inside(path: &Path) -> Option<PathBuf> {
 pub(super) fn are_on_one_drive(one: &Path, other: &Path) -> Result<bool, TransferError> {
     let one = mount_of(fs::CWD, one, AtFlags::SYMLINK_NOFOLLOW)?;
     Ok(one.is_same_as(mount_of(fs::CWD, other, AtFlags::empty())?))
-}
-
-/// `path` with the symbolic links of its folder resolved, as the mount
-/// table names mount points. The item itself is not followed: a link is
-/// deleted as a link.
-fn resolved_item_path(path: &Path) -> Option<PathBuf> {
-    let folder = std::fs::canonicalize(path.parent()?).ok()?;
-    Some(folder.join(path.file_name()?))
 }
 
 /// The mount point that is `item` itself, or else the first one inside it
@@ -506,19 +491,12 @@ fn first_mount_in<'m>(
 /// The refusal to delete an item because the mount table shows a mount
 /// at `path` inside it, before anything was deleted.
 fn mount_inside_refusal(path: &Path) -> TransferError {
-    TransferError::failed(crate::i18n::format_message(
-        "A drive or share is mounted at {path}, inside the item being deleted. Nothing was \
-         deleted. Unmount it first.",
-        &[("path", &path.display().to_string())],
-    ))
+    mount_refusal(Path::new(""), path, Blocked::Deletion)
 }
 
 /// The refusal to delete a mount point.
 fn mount_point_refusal(path: &Path) -> TransferError {
-    TransferError::failed(crate::i18n::format_message(
-        "{path} is where a drive or share is mounted, so it was not deleted. Unmount it first.",
-        &[("path", &path.display().to_string())],
-    ))
+    mount_refusal(path, path, Blocked::Deletion)
 }
 
 /// The refusal to enter the mount point at `path` inside the deleted item.
