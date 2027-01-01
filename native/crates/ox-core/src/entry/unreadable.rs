@@ -250,7 +250,7 @@ mod tests {
     /// parity: VIEW-047
     #[test]
     fn an_item_that_cannot_be_read_does_not_hide_the_others() {
-        let too_long = "Harbour plan with a long name.pdf";
+        let too_long = "Harbour plan with a long name.txt";
         for count in [0, 3, 70, 300] {
             let folder = DeepFolder::new();
             (0..count).for_each(|index| folder.add_file(&format!("Plan {index}.txt")));
@@ -265,7 +265,7 @@ mod tests {
             assert_eq!(rows.len(), count + 3, "{:?}", names(&rows));
             let row = rows.iter().find(|row| row.name == too_long).expect("its row");
             assert_eq!((row.kind, row.is_dir), (EntryKind::File, false));
-            assert_eq!(row.type_label, "PDF Document");
+            assert_eq!(row.type_label, "Text Document");
             assert!(row.serialized_icon.is_some());
             assert!(rows
                 .iter()
