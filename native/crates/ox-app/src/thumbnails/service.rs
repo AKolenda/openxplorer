@@ -5,14 +5,25 @@
 //! (videos, documents, fonts, pictures) into the shared cache, so the
 //! app needs no thumbnailer of its own for them. A request the view no
 //! longer needs is taken back out of the service's queue (`Dequeue`).
+//!
+//! A file may end the service, or keep it busy for ever, so its answer is
+//! never counted on ([`Service::ask`]): a request holds its slot for a
+//! moment only, one the service took with it as it ended is made once
+//! more, and one not answered in time is left to the app's own ways of
+//! making a thumbnail, while a late answer is still taken.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::pin::Pin;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::entry::ThumbnailFlavor;
+
+use super::{making, PreviewRequest, Slots};
 
 const BUS_NAME: &str = "org.freedesktop.thumbnails.Thumbnailer1";
 const OBJECT_PATH: &str = "/org/freedesktop/thumbnails/Thumbnailer1";
@@ -24,6 +35,28 @@ const MAX_UNCLAIMED: usize = 64;
 /// How long the service may take to answer a call, in milliseconds.
 const CALL_TIMEOUT_MS: i32 = 10_000;
 
+/// How long a request keeps its slot: far longer than the service takes
+/// for a file it can read, yet a few it never finishes hold up the folder's
+/// other thumbnails no longer than this. Past it the request goes on
+/// waiting without one; the service works through its own queue.
+#[cfg(not(test))]
+const SLOT_TIME: Duration = Duration::from_secs(1);
+#[cfg(test)]
+const SLOT_TIME: Duration = Duration::from_millis(50);
+
+/// How long the service has for a file before the app makes the thumbnail
+/// itself, as long as it gives the desktop's own thumbnailers.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// How many times a file is asked of the service when it ends without
+/// answering: once more, as another file may have ended it.
+const TIMES_ASKED: u8 = 2;
+
+/// How many times the service may end over its requests in one run: one
+/// that ends over every file is not started again and again, and the app
+/// makes the rest itself.
+const MOST_LOSSES: u32 = 20;
+
 /// Whether the session has the service, once asked.
 #[derive(Debug, Clone)]
 enum Availability {
@@ -34,6 +67,24 @@ enum Availability {
 
 thread_local! {
     static SERVICE: RefCell<Availability> = const { RefCell::new(Availability::Unknown) };
+    /// How many times the service ended without answering for a file
+    /// version: only the files it was making then, so a few at most.
+    static UNANSWERED: RefCell<HashMap<(String, Option<u64>), u8>> = RefCell::new(HashMap::new());
+    /// The files asked once more go one at a time, so one that ends the
+    /// service again takes no other with it.
+    static ASKING_AGAIN: Rc<Slots> = Rc::new(Slots::new(1));
+}
+
+/// What the service said of a file.
+pub(super) enum Answer {
+    /// It is done: whether it made the thumbnail.
+    Done(bool),
+    /// It ended without an answer each time it was asked, or ends too
+    /// often to be asked at all.
+    Lost,
+    /// Nothing yet: its answer, should it still come (`None` when the
+    /// service ends first). Dropped, the request is taken back.
+    Late(Pin<Box<dyn Future<Output = Option<bool>>>>),
 }
 
 /// The outcome of one queued request, by its handle.
@@ -45,6 +96,11 @@ struct Outcomes {
     waiting: HashMap<u32, async_channel::Sender<bool>>,
     /// Requests that finished before their caller waited for them.
     finished: HashMap<u32, bool>,
+    /// How many times the service ended in this run; the next one starts
+    /// its handles over.
+    ended: u32,
+    /// How many of those times it was still making a thumbnail.
+    losses: u32,
 }
 
 /// The service, with the types it supports.
@@ -122,9 +178,10 @@ impl Service {
                 |(flavors,)| flavors.into_iter().collect(),
             );
         let outcomes = Rc::new(RefCell::new(Outcomes::default()));
-        let signals = ["Ready", "Error", "Finished"]
+        let mut signals: Vec<_> = ["Ready", "Error", "Finished"]
             .map(|signal| subscribe(&connection, signal, &outcomes))
             .into();
+        signals.push(subscribe_to_end(&connection, &outcomes));
         Some(Self {
             connection,
             supported,
@@ -145,10 +202,45 @@ impl Service {
         self.flavors.contains(flavor.as_str())
     }
 
+    /// Asks for `request`'s thumbnail in `flavor`, in a slot held for
+    /// [`SLOT_TIME`] at most, and once more when the service ended before
+    /// it answered.
+    pub(super) async fn ask(self: &Rc<Self>, request: &PreviewRequest, flavor: ThumbnailFlavor) -> Answer {
+        let file = (request.uri.clone(), request.modified);
+        loop {
+            let unanswered = UNANSWERED.with_borrow(|files| files.get(&file).copied().unwrap_or(0));
+            if unanswered >= TIMES_ASKED || self.outcomes.borrow().losses >= MOST_LOSSES {
+                return Answer::Lost;
+            }
+            let slots = if unanswered == 0 {
+                making(request)
+            } else {
+                ASKING_AGAIN.with(Rc::clone)
+            };
+            let slot = slots.take_in_turn(&request.on_screen).await;
+            let service = Rc::clone(self);
+            let (uri, content_type) = (request.uri.clone(), request.content_type.clone());
+            let mut made = Box::pin(async move { service.make(&uri, &content_type, flavor).await });
+            let mut answer = glib::future_with_timeout(SLOT_TIME, &mut made).await;
+            drop(slot);
+            if answer.is_err() {
+                answer = glib::future_with_timeout(patience().saturating_sub(SLOT_TIME), &mut made).await;
+            }
+            match answer {
+                Ok(Some(made)) => return Answer::Done(made),
+                Ok(None) => {
+                    UNANSWERED.with_borrow_mut(|files| *files.entry(file.clone()).or_default() += 1);
+                }
+                Err(_) => return Answer::Late(made),
+            }
+        }
+    }
+
     /// Asks for the thumbnail of `uri` in `flavor` and waits until the
-    /// service is done; `true` when it made one. Dropping the future
-    /// takes the request back out of the queue.
-    pub(super) async fn make(&self, uri: &str, content_type: &str, flavor: ThumbnailFlavor) -> bool {
+    /// service is done: whether it made one, or `None` when it ended, or
+    /// could not be reached, before it said so. Dropping the future takes
+    /// the request back out of the queue.
+    async fn make(&self, uri: &str, content_type: &str, flavor: ThumbnailFlavor) -> Option<bool> {
         super::trace::event("service", uri);
         let arguments = (
             vec![uri.to_owned()],
@@ -158,6 +250,7 @@ impl Service {
             0_u32,
         )
             .to_variant();
+        let ended = self.outcomes.borrow().ended;
         let reply = self
             .connection
             .call_future(
@@ -171,9 +264,11 @@ impl Service {
                 CALL_TIMEOUT_MS,
             )
             .await;
-        let Some((handle,)) = reply.ok().and_then(|reply| reply.get::<(u32,)>()) else {
-            return false;
-        };
+        let (handle,) = reply.ok()?.get::<(u32,)>()?;
+        // It may have ended between its reply and now.
+        if self.outcomes.borrow().ended != ended {
+            return None;
+        }
         let queued = Queued {
             connection: self.connection.clone(),
             outcomes: Rc::clone(&self.outcomes),
@@ -184,13 +279,25 @@ impl Service {
         {
             let mut outcomes = self.outcomes.borrow_mut();
             if let Some(made) = outcomes.finished.remove(&handle) {
-                return queued.finish(made);
+                queued.finish();
+                return Some(made);
             }
             outcomes.waiting.insert(handle, sender);
         }
-        let made = receiver.recv().await.unwrap_or(false);
-        queued.finish(made)
+        // The sender is dropped when the service ends.
+        let made = receiver.recv().await.ok();
+        queued.finish();
+        made
     }
+}
+
+/// How long the service has for a file ([`PATIENCE`]).
+fn patience() -> Duration {
+    #[cfg(test)]
+    if let Some(shorter) = tests::SHORTER_PATIENCE.get() {
+        return shorter;
+    }
+    PATIENCE
 }
 
 /// A request in the service's queue; dropped before it finished, it is
@@ -203,9 +310,8 @@ struct Queued {
 }
 
 impl Queued {
-    fn finish(mut self, made: bool) -> bool {
+    fn finish(mut self) {
         self.done = true;
-        made
     }
 }
 
@@ -275,3 +381,35 @@ fn subscribe(
         },
     )
 }
+
+/// Follows the end of the service's process: what was asked of it is lost
+/// with it, and the callers waiting are told so.
+fn subscribe_to_end(
+    connection: &gio::DBusConnection,
+    outcomes: &Rc<RefCell<Outcomes>>,
+) -> gio::SignalSubscription {
+    let outcomes = Rc::downgrade(outcomes);
+    connection.subscribe_to_signal(
+        Some("org.freedesktop.DBus"),
+        Some("org.freedesktop.DBus"),
+        Some("NameOwnerChanged"),
+        Some("/org/freedesktop/DBus"),
+        Some(BUS_NAME),
+        gio::DBusSignalFlags::NONE,
+        move |message| {
+            let owners = message.parameters.get::<(String, String, String)>();
+            let had_owner = owners.is_some_and(|(_, old, _)| !old.is_empty());
+            if let Some(outcomes) = outcomes.upgrade().filter(|_| had_owner) {
+                let mut outcomes = outcomes.borrow_mut();
+                *outcomes = Outcomes {
+                    ended: outcomes.ended.wrapping_add(1),
+                    losses: outcomes.losses + u32::from(!outcomes.waiting.is_empty()),
+                    ..Outcomes::default()
+                };
+            }
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests;
