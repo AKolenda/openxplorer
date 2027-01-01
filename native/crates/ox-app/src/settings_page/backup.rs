@@ -108,6 +108,15 @@ fn choose_export_file(page: &SettingsPage) {
 
 /// Saves the settings as they are now into `file`, replacing it.
 pub(super) fn export_to(page: &SettingsPage, file: gio::File) {
+    // The defaults, shown while the file cannot be read, must not take the
+    // place of an earlier export that still has the user's settings.
+    if let Some(problem) = page.context().unreadable_settings() {
+        page.report(&ox_core::i18n::format_message(
+            "Could not export settings to {name}: {error}",
+            &[("name", &shown_name(&file)), ("error", &problem)],
+        ));
+        return;
+    }
     let text = backup::export_text(&page.context().settings_data());
     let page = page.downgrade();
     glib::spawn_future_local(async move {

@@ -133,7 +133,7 @@ fn publish(temporary: &Path, target: &Path, backup: Option<&Path>) -> Result<(),
 ///
 /// The new name is first reserved with an empty private file, so the
 /// rename can only replace that placeholder, never another file.
-fn move_aside(path: &Path) -> Result<Option<PathBuf>, StorageError> {
+pub(crate) fn move_aside(path: &Path) -> Result<Option<PathBuf>, StorageError> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let prefix = format!("{name}.unreadable-{}-", unix_seconds());
     let backup = reserve_unique_name(parent_directory(path), &prefix)?;

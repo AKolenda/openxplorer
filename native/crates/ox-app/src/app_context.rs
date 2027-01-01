@@ -460,7 +460,13 @@ impl AppContext {
             .expect("the test sets the integration before using it");
     }
 
-    /// Why the settings fell back to defaults at startup, if they did.
+    /// Why the settings shown are the defaults and not the user's, if they
+    /// are.
+    pub(crate) fn unreadable_settings(&self) -> Option<String> {
+        self.settings().unreadable()
+    }
+
+    /// What the user should be told about the settings file, if anything.
     pub(crate) fn settings_warning(&self) -> Option<String> {
         self.settings().warning()
     }

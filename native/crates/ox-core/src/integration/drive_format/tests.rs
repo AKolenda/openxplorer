@@ -88,6 +88,8 @@ struct Answers {
     id_type: Option<&'static str>,
     /// Another drive is at `/dev/sdb1` once the first was read.
     replaced: bool,
+    /// Another drive is at `/dev/sdb1` once the first was unmounted.
+    replaced_after_unmount: bool,
 }
 
 /// A fake UDisks on its own connection; it records each call as
@@ -144,6 +146,7 @@ impl FakeUdisks {
             let (reads, swapping) = (Rc::clone(&reads), Rc::clone(&answers));
             let heard = Rc::clone(&calls);
             let answering = Rc::clone(&answers);
+            let earlier = Rc::clone(&calls);
             connection
                 .register_object(SDB1, &drive.lookup_interface(interface).expect("the interface"))
                 .method_call(move |_, _, _, interface, method, parameters, invocation| {
@@ -171,7 +174,12 @@ impl FakeUdisks {
                     }
                 })
                 .property(move |_, _, _, _, property| {
-                    let swapped = swapping.replaced && reads.get() > 0;
+                    let is_unmounted = || {
+                        let earlier = earlier.borrow();
+                        earlier.iter().any(|call| call.starts_with("Filesystem.Unmount"))
+                    };
+                    let swapped = (swapping.replaced && reads.get() > 0)
+                        || (swapping.replaced_after_unmount && is_unmounted());
                     if property == "ReadOnly" {
                         return swapping.read_only.to_variant();
                     }
@@ -435,6 +443,29 @@ fn a_drive_swapped_in_at_the_same_device_is_not_formatted() {
 
     assert!(matches!(formatted, Err(FormatError::NotFound)), "{formatted:?}");
     assert!(calls.is_empty(), "nothing unmounted or formatted: {calls:?}");
+}
+
+/// Nor is one that came to the same device while the first was unmounted,
+/// which may wait for a password.
+///
+/// parity: DEV-012
+#[test]
+fn a_drive_swapped_in_during_the_unmount_is_not_formatted() {
+    let answers = Answers {
+        replaced_after_unmount: true,
+        ..Answers::default()
+    };
+    let (formatted, calls) = with_udisks(answers, |connection, fake| async move {
+        let name = fake.name();
+        let facts = drive_facts(&connection, &name, "/dev/sdb1")
+            .await
+            .expect("the drive");
+        let formatted = format_drive(&connection, &name, &facts, &request(FileSystem::ExFat, true)).await;
+        (formatted, fake.drive_calls())
+    });
+
+    assert!(matches!(formatted, Err(FormatError::NotFound)), "{formatted:?}");
+    assert_eq!(calls.len(), 1, "only the Unmount: {calls:?}");
 }
 
 /// parity: DEV-012

@@ -83,7 +83,9 @@ impl OrganizerRules {
         self.save().map_err(SaveError::Storage)
     }
 
-    /// Writes the rules privately and atomically.
+    /// Writes the rules privately and atomically. A file with rules this
+    /// app cannot read, damaged or of a newer version, is kept beside the
+    /// new one as `organizer-rules.json.unreadable-…`, as the settings are.
     fn save(&self) -> Result<(), StorageError> {
         let text = serde_json::to_string_pretty(&Written {
             version: FORMAT_VERSION,
@@ -91,8 +93,26 @@ impl OrganizerRules {
         })
         .unwrap_or_default();
         private_directory(crate::private_storage::parent_directory(&self.path))?;
+        if !holds_only_known_rules(&self.path) {
+            crate::settings::move_aside(&self.path)?;
+        }
         replace_file_atomically(&self.path, TEMPORARY_PREFIX, text.as_bytes())
     }
+}
+
+/// Whether nothing is lost when the file at `path` is written anew: it is
+/// missing, or each of its rules can be read.
+fn holds_only_known_rules(path: &Path) -> bool {
+    if std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound) {
+        return true;
+    }
+    let Ok(Some(file)) = private_file_if_present(path, PrivateFileOptions::default()) else {
+        return false;
+    };
+    let stored = read_limited_text(file, path, MAX_FILE_BYTES)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Read>(&text).ok());
+    stored.is_some_and(|stored| read(path).is_some_and(|rules| rules.len() == stored.rules.len()))
 }
 
 /// Why rules could not be saved.
@@ -212,6 +232,30 @@ mod tests {
         assert!(matches!(invalid, Err(SaveError::Rule(_))));
         assert!(matches!(too_many, Err(SaveError::Rule(_))));
         assert_eq!(OrganizerRules::open(folder.path()).rules(), [rule("a")]);
+    }
+
+    #[test]
+    fn a_file_with_rules_that_cannot_be_read_is_kept_aside() {
+        for text in [
+            r#"{"rules": [{"id": "one", "#,
+            r#"{"rules": [{"id": "one", "of": "a newer version"}]}"#,
+        ] {
+            let directory = tempfile::tempdir().expect("a settings folder");
+            let path = directory.path().join(ORGANIZER_RULES_FILE);
+            std::fs::write(&path, text).expect("a damaged file");
+
+            let mut rules = OrganizerRules::open(directory.path());
+            rules.replace(Vec::new()).expect("saved");
+            rules.replace(Vec::new()).expect("saved again");
+
+            let kept: Vec<String> = std::fs::read_dir(directory.path())
+                .expect("a folder")
+                .map(|entry| entry.expect("an entry").path())
+                .filter(|other| *other != path)
+                .map(|other| std::fs::read_to_string(other).expect("the old file"))
+                .collect();
+            assert_eq!(kept, [text], "the old rules are still there, once");
+        }
     }
 
     #[test]

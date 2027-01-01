@@ -15,8 +15,10 @@
 //! "Replace or Skip Files", as a paste is ([`BrowserWindow::restore_over_original`]).
 //! The setting is off by default.
 
-use gtk::glib;
+use gtk::gio::prelude::*;
 use gtk::subclass::prelude::*;
+use gtk::{gio, glib};
+use ox_core::entry::enumerate_folder;
 use ox_core::location::parent_location;
 use ox_core::ops::{run_transfer, starting_label, OperationContext, TransferRequest, STOPPED_TITLE};
 use ox_core::transfer::{ConflictPolicy, TransferMode};
@@ -69,15 +71,43 @@ impl BrowserWindow {
             self.ask_restore_destination(request);
             return;
         };
-        let incoming = IncomingItems {
-            mode: TransferMode::Copy,
-            uris: vec![request.version_uri.clone()],
-            destination_folder: folder,
-        };
+        // A version of the very folder snapshots are kept of is the snapshot
+        // itself, named "daily.0" or "snapshot": what is in it goes back
+        // into the folder. Copied under its name, it would end up beside
+        // the folder, which would stay as it is.
+        let is_snapshot_itself =
+            gio::File::for_uri(&request.version_uri).basename() != gio::File::for_uri(original).basename();
+        let version = request.version_uri.clone();
+        let original = original.to_owned();
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
             self,
             async move {
+                let (uris, destination_folder) = if is_snapshot_itself {
+                    let mut uris = Vec::new();
+                    let listed = enumerate_folder(&version, |entries| {
+                        uris.extend(entries.into_iter().map(|entry| entry.uri));
+                    })
+                    .await;
+                    if let Err(error) = listed {
+                        window.show_result_dialog(
+                            ox_core::i18n::gettext_static(STOPPED_TITLE),
+                            &error.to_string(),
+                        );
+                        return;
+                    }
+                    (uris, original)
+                } else {
+                    (vec![version], folder)
+                };
+                if uris.is_empty() {
+                    return;
+                }
+                let incoming = IncomingItems {
+                    mode: TransferMode::Copy,
+                    uris,
+                    destination_folder,
+                };
                 window.transfer_with_conflicts(incoming).await;
             }
         ));

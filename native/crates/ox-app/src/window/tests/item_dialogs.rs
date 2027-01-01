@@ -2853,6 +2853,34 @@ fn restore_over_the_original_asks_before_replacing_the_live_item() {
     );
 }
 
+/// A version of the folder the snapshots are of is the snapshot itself.
+/// Restored over the original, what is in it goes back into the folder; no
+/// folder named after the snapshot appears beside it.
+///
+/// parity: PROP-020
+#[gtk::test]
+fn restore_over_the_original_puts_a_whole_folder_back() {
+    let fixture = fixture_with_snapshot();
+    let test = TestWindow::open(&fixture.uri());
+    let version = fixture.path("Documents").join(".snapshot").join(SNAPSHOT_NAME);
+    fs::write(version.join("lost.txt"), b"deleted since").expect("a file only the version has");
+    let request = RestoreRequest {
+        version_uri: ox_core::location::file_uri(&version),
+        label: SNAPSHOT_NAME.to_owned(),
+        name: "Documents".to_owned(),
+    };
+
+    test.window
+        .restore_over_original(&request, &fixture.uri_of("Documents"));
+    super::file_ops_support::answer_conflicts(&test, super::file_ops_support::ConflictAnswer::Replace);
+
+    wait_until("the version back in place", || {
+        fs::read(fixture.path("Documents/plan.txt")).is_ok_and(|bytes| bytes == b"earlier plan")
+            && fixture.path("Documents/lost.txt").exists()
+    });
+    assert!(!fixture.path(SNAPSHOT_NAME).exists(), "nothing beside it");
+}
+
 /// `ShowItemProperties` opens the item's folder in a new tab with the
 /// item selected, and the item's Properties.
 ///

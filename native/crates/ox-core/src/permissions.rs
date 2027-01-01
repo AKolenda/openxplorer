@@ -303,9 +303,10 @@ impl PermissionRequest {
 ///
 /// [`ModeChange::Bits`] is applied to the mode the item has now; a
 /// recursive one then gives what is inside the item's resulting bits.
-/// [`ModeChange::ReadOnlyFiles`] skips snapshot collections and other file
-/// systems inside the folder, as the folder count does (PROP-028), and goes
-/// on past an item it cannot change.
+/// Snapshot collections and other file systems inside the folder are left
+/// alone, as the folder count skips them (PROP-028): old versions, backups
+/// and another drive are not part of what the user looks at.
+/// [`ModeChange::ReadOnlyFiles`] goes on past an item it cannot change.
 ///
 /// # Errors
 ///
@@ -326,7 +327,7 @@ pub struct Applied {
     pub result: Result<(), EntryError>,
 }
 
-/// [`apply`], except that a recursive Read-only change also skips the
+/// [`apply`], except that a recursive change also skips the
 /// folders `protected` holds: configured and discovered snapshot and backup
 /// collections, which are never changed in place (PROP-024).
 ///
@@ -397,7 +398,7 @@ struct Walk<'a> {
     device: Option<u32>,
     /// Go on past items that cannot be changed (Read-only).
     keep_going: bool,
-    /// The snapshot and backup collections Read-only leaves alone.
+    /// The snapshot and backup collections a change leaves alone.
     protected: Option<&'a ProtectedLocations>,
     /// The items that could not be changed, by their path from `top`.
     failures: Vec<String>,
@@ -435,7 +436,7 @@ impl Walk<'_> {
     /// Read-only change reaches: a snapshot or backup collection, or
     /// another file system.
     fn is_excluded(&self, child: &gio::File, info: &gio::FileInfo) -> bool {
-        if !self.keep_going || info.file_type() != gio::FileType::Directory {
+        if info.file_type() != gio::FileType::Directory {
             return false;
         }
         let name = info.name();
@@ -479,15 +480,16 @@ impl Walk<'_> {
             return Ok(());
         }
         let is_folder = kind == gio::FileType::Directory;
-        set_ownership(file, info, request, cancel, self.has_changed)?;
+        let not_kept = set_ownership(file, info, request, cancel, self.has_changed)?;
         let mode = info.attribute_uint32("unix::mode") & PERMISSION_BITS;
         let wanted = if is_top {
             request.mode.for_item(mode, is_folder)
         } else {
             request.mode.for_content(mode, is_folder)
         };
+        let wanted = if is_folder { wanted } else { wanted & !not_kept };
         let set_mode = |has_changed: &mut bool| -> Result<(), EntryError> {
-            if wanted != mode {
+            if must_write_mode(mode, wanted, not_kept != 0) {
                 file.set_attribute_uint32(
                     "unix::mode",
                     wanted,
@@ -540,7 +542,21 @@ impl Walk<'_> {
     }
 }
 
-/// Sets the group and owner the request names, where they differ. The
+/// The setuid and setgid bits, both of which the kernel takes away when a file
+/// gets another owner or group.
+const SETUID: u32 = 0o4000;
+const SETGID: u32 = 0o2000;
+
+/// Whether an item with the bits `mode` has to be given `wanted`: where they
+/// differ, or where the new owner or group took bits the item keeps.
+fn must_write_mode(mode: u32, wanted: u32, has_new_owner: bool) -> bool {
+    wanted != mode || (has_new_owner && wanted & (SETUID | SETGID) != 0)
+}
+
+/// Sets the group and owner the request names, where they differ, noting
+/// it in `has_changed`, and returns the special bits a file must not keep: one
+/// that ran with its owner's rights must not run with the new owner's, and the
+/// same for its group. The
 /// group goes first: a user who may not change the owner may still change
 /// the group.
 fn set_ownership(
@@ -549,8 +565,12 @@ fn set_ownership(
     request: &PermissionRequest,
     cancel: &Cancellation,
     has_changed: &mut bool,
-) -> Result<(), EntryError> {
-    for (attribute, wanted) in [("unix::gid", request.group), ("unix::uid", request.owner)] {
+) -> Result<u32, EntryError> {
+    let mut not_kept = 0;
+    for (attribute, wanted, special) in [
+        ("unix::gid", request.group, SETGID),
+        ("unix::uid", request.owner, SETUID),
+    ] {
         let Some(wanted) = wanted else {
             continue;
         };
@@ -564,18 +584,9 @@ fn set_ownership(
             Some(cancel.cancellable()),
         )?;
         *has_changed = true;
+        not_kept |= special;
     }
-    Ok(())
-}
-
-/// [`apply`] on a GIO worker thread, for the main loop to await, with
-/// whether anything was written.
-pub async fn apply_in_background(uri: String, request: PermissionRequest, cancel: Cancellation) -> Applied {
-    match gio::spawn_blocking(move || apply_within(&uri, &request, &cancel, None)).await {
-        Ok(applied) => applied,
-        // A panicking change is a bug; it surfaces where it is awaited.
-        Err(panic) => std::panic::resume_unwind(panic),
-    }
+    Ok(not_kept)
 }
 
 /// [`apply_outside`] on a GIO worker thread, for the main loop to await, with
@@ -898,6 +909,83 @@ mod tests {
             0o664,
             "what is inside gets the folder's bits, without x for a plain file"
         );
+    }
+
+    /// Any change to all that is inside a folder leaves old versions and
+    /// backups as they were.
+    ///
+    /// parity: PROP-024
+    #[test]
+    fn a_change_to_everything_inside_leaves_snapshots_and_backups_alone() {
+        let root = tempfile::tempdir().expect("a folder");
+        let folder = root.path().join("Projects");
+        for inside in ["plans", ".snapshots/1", "Backups/monday"] {
+            fs::create_dir_all(folder.join(inside)).expect("folders");
+            let file = folder.join(inside).join("plan.txt");
+            fs::write(&file, b"plan").expect("a file");
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).expect("mode");
+        }
+        fs::create_dir_all(root.path().join("Live")).expect("the live folder");
+        let settings = tempfile::tempdir().expect("settings");
+        let versions = crate::versions::PreviousVersions::new(settings.path());
+        versions
+            .configure(
+                &file_uri(&root.path().join("Live")),
+                &file_uri(&folder.join("Backups")),
+                crate::versions::SnapshotLayout::Direct,
+            )
+            .expect("a backup collection");
+        let request = PermissionRequest {
+            mode: ModeChange::Simple(PermissionChange {
+                others: Some(Access::None),
+                ..PermissionChange::default()
+            }),
+            owner: None,
+            group: None,
+            recursive: true,
+        };
+
+        apply_outside(
+            &file_uri(&folder),
+            &request,
+            &Cancellation::new(),
+            &versions.protected_locations(),
+        )
+        .expect("changed");
+
+        let mode = |inside: &str| mode_of(&folder.join(inside).join("plan.txt"));
+        assert_eq!(mode("plans"), 0o640);
+        assert_eq!(mode(".snapshots/1"), 0o644, "an old version");
+        assert_eq!(mode("Backups/monday"), 0o644, "a backup");
+    }
+
+    /// The kernel drops setuid and setgid with the old owner or group: a bit
+    /// the item is to keep is written again, and the one that stood for what
+    /// changed is not, so no program runs with a new owner's rights.
+    #[test]
+    fn a_program_keeps_only_the_special_bit_that_still_means_the_same() {
+        assert!(must_write_mode(0o4755, 0o4755, true));
+        assert!(!must_write_mode(0o755, 0o755, true));
+        assert!(!must_write_mode(0o4755, 0o4755, false));
+
+        // Any other group the user is in; with one group there is none.
+        let groups = rustix::process::getgroups().expect("the groups");
+        let own = rustix::process::getegid();
+        let Some(other) = groups.into_iter().find(|group| *group != own) else {
+            return;
+        };
+        let folder = tempfile::tempdir().expect("a folder");
+        let program = folder.path().join("tool");
+        fs::write(&program, b"a program").expect("a file");
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o6755)).expect("mode");
+        let request = PermissionRequest {
+            mode: ModeChange::Simple(PermissionChange::default()),
+            owner: None,
+            group: Some(other.as_raw()),
+            recursive: false,
+        };
+        apply(&file_uri(&program), &request, &Cancellation::new()).expect("changed");
+        assert_eq!(mode_of(&program), 0o4755, "the owner's bit, not the group's");
     }
 
     /// Read-only reaches neither a snapshot collection nor another file

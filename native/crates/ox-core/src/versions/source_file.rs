@@ -85,9 +85,27 @@ impl SourceFile {
         // have left anything half-changed.
         let _serialised = self.update_lock.lock().unwrap_or_else(PoisonError::into_inner);
         let mut sources = self.read();
+        let holds_others = self.holds_others_than(sources.len());
         change(&mut sources)?;
+        if holds_others {
+            // Damaged, or of a newer version: kept beside the new file, as
+            // the settings are, instead of being lost with this change.
+            crate::settings::move_aside(&self.path)?;
+        }
         self.save(&sources)?;
         Ok(sources)
+    }
+
+    /// Whether the file is there and holds more than the `known` sources
+    /// read from it.
+    fn holds_others_than(&self, known: usize) -> bool {
+        match read_saved_text(&self.path) {
+            Ok(text) => !matches!(
+                serde_json::from_str(&text),
+                Ok(serde_json::Value::Array(saved)) if saved.len() == known
+            ),
+            Err(error) => !error.is_not_found(),
+        }
     }
 
     /// Saves `sources` atomically in a private file, so readers see the
@@ -135,6 +153,31 @@ mod tests {
         let live = format!("/srv/{name}");
         let collection = format!("/srv/history/{name}");
         SnapshotSource::new(&live, &collection, SnapshotLayout::Direct).expect("a valid source")
+    }
+
+    /// A file that cannot be read whole is kept when one source changes.
+    #[test]
+    fn a_damaged_file_is_kept_aside() {
+        let directory = tempfile::tempdir().expect("a settings folder");
+        let file = SourceFile::new(directory.path());
+        fs::write(&file.path, "[{\"live\": \"/srv/projects\", ").expect("a damaged file");
+
+        for name in ["one", "two"] {
+            file.update(|sources| {
+                sources.push(source(name));
+                Ok(())
+            })
+            .expect("saved");
+        }
+
+        assert_eq!(file.read().len(), 2);
+        let kept: Vec<String> = names_in(directory.path())
+            .into_iter()
+            .filter(|name| name.contains(".unreadable-"))
+            .collect();
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        let text = fs::read_to_string(directory.path().join(&kept[0])).expect("the old file");
+        assert!(text.contains("/srv/projects"));
     }
 
     /// The names in `directory`, sorted.
