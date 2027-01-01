@@ -14282,6 +14282,10 @@ msgstr ""
 msgid "A file and folder have the same name. Rename or remove one of them, then try again."
 msgstr ""
 
+#: crates/ox-core/src/transfer/commit.rs crates/ox-core/src/transfer/conflicts.rs
+msgid "An item cannot replace itself."
+msgstr ""
+
 #: crates/ox-core/src/transfer/commit.rs
 msgid "Could not reserve a temporary replacement name."
 msgstr ""
@@ -14321,10 +14325,6 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/transfer/commit.rs
 msgid "“{name}” and the file it would replace are the same file, so nothing was moved."
-msgstr ""
-
-#: crates/ox-core/src/transfer/conflicts.rs
-msgid "An item cannot replace itself."
 msgstr ""
 
 #: crates/ox-core/src/transfer/conflicts.rs

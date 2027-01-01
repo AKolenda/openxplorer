@@ -18,7 +18,8 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::MetadataExt;
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use super::context::{on_worker, unless_cancelled};
@@ -339,8 +340,8 @@ fn scan_blocking(
     };
     // The folder's own local path, with every link resolved, so the items
     // already in it are recognised under any of its addresses.
-    let destination_path = resolved_path(&folder);
-    if !takes_items(is_folder, kind, destination_path.as_deref()) {
+    let destination_place = FolderPlace::of(&folder);
+    if !takes_items(is_folder, kind, destination_place.is_some()) {
         return Err(OpsError::failed(crate::i18n::gettext(
             "Open a destination folder before pasting.",
         )));
@@ -359,7 +360,7 @@ fn scan_blocking(
     for (index, uri) in items.into_iter().enumerate() {
         let is_own = |parent: &str| {
             same_location(parent, &destination)
-                || is_folder_at(parent, destination_path.as_deref(), &mut asked)
+                || is_folder_at(parent, destination_place.as_ref(), &mut asked)
         };
         let own_folder = match parents {
             Some(parents) => parents[index].as_deref().is_some_and(is_own),
@@ -392,31 +393,60 @@ fn scan_blocking(
 
 /// True when a paste may go into a destination that is a folder (`is_folder`,
 /// asked following links) of `kind`, whose own local path, every link
-/// resolved, is `path`. A link takes items only where its own path resolves:
+/// resolved, is known (`has_path`). A link takes items only where its own path resolves:
 /// an address that does not — a share's symbolic link, which no identity
 /// check can compare — may be the item's own folder under another name, and
 /// the merge planned into it would then remove it.
-fn takes_items(is_folder: bool, kind: NodeKind, path: Option<&Path>) -> bool {
-    is_folder && (kind != NodeKind::Symlink || path.is_some())
+fn takes_items(is_folder: bool, kind: NodeKind, has_path: bool) -> bool {
+    is_folder && (kind != NodeKind::Symlink || has_path)
 }
 
-/// The local path of `node` with every link resolved. `None` for a location
-/// without one (a share, a phone), which is only ever compared by address.
-fn resolved_path(node: &GioNode) -> Option<PathBuf> {
-    std::fs::canonicalize(node.path()?).ok()
+/// Which local folder one is, whatever address it is opened by.
+#[derive(Debug)]
+struct FolderPlace {
+    /// Its own path, every link resolved.
+    path: PathBuf,
+    /// Its drive and its number there: one folder has several paths when it
+    /// or its drive is mounted twice, or its drive ignores case.
+    number: Option<(u64, u64)>,
 }
 
-/// True when the folder at `uri` is `path`, a local folder's own path with
-/// every link resolved: a folder and its symbolic links are one folder.
-/// `asked` keeps the answer of each folder, so a paste of many items from
-/// one folder resolves that folder once.
-fn is_folder_at(uri: &str, path: Option<&Path>, asked: &mut HashMap<String, bool>) -> bool {
-    let Some(path) = path else {
+impl FolderPlace {
+    /// `None` for a location without a local path (a share, a phone), which
+    /// is only ever compared by address.
+    fn of(node: &GioNode) -> Option<Self> {
+        let path = std::fs::canonicalize(node.path()?).ok()?;
+        let folder = std::fs::metadata(&path).ok();
+        // Some file systems number nothing.
+        let number = folder.map(|folder| (folder.dev(), folder.ino()));
+        Some(Self {
+            path,
+            number: number.filter(|(_, number)| *number != 0),
+        })
+    }
+
+    fn is_same(&self, other: &Self) -> bool {
+        self.path == other.path || (self.number.is_some() && self.number == other.number)
+    }
+}
+
+/// True when `one` and `other` are one local folder.
+fn are_one_folder(one: &GioNode, other: &GioNode) -> bool {
+    let places = FolderPlace::of(one).zip(FolderPlace::of(other));
+    places.is_some_and(|(one, other)| one.is_same(&other))
+}
+
+/// True when the folder at `uri` is the local folder at `place`: a folder and
+/// its symbolic links are one folder. `asked` keeps the answer of each
+/// folder, so a paste of many items from one folder resolves that folder
+/// once.
+fn is_folder_at(uri: &str, place: Option<&FolderPlace>, asked: &mut HashMap<String, bool>) -> bool {
+    let Some(place) = place else {
         return false;
     };
     *asked
         .entry(uri.to_owned())
-        .or_insert_with(|| resolved_path(&GioNode::new(uri)).as_deref() == Some(path))
+        .or_insert_with(|| FolderPlace::of(&GioNode::new(uri)).is_some_and(|folder| folder.is_same(place)))
 }
 
 /// GIO leaves characters such as `:` and `+` unescaped. Match the
@@ -487,6 +517,19 @@ impl Scanner<'_> {
         // The folder copied into itself or a folder inside it is left to
         // the engine, which refuses it with its own message.
         let inside_itself = existing.uri() == source.uri() || is_inside(&existing.uri(), &source.uri());
+        // The very folder, seen in two places: as an item in its own folder,
+        // it is copied beside itself, and a move has nothing to do.
+        if incoming.is_folder && present.is_folder && !inside_itself && are_one_folder(source, &existing) {
+            if self.scan.mode == TransferMode::Copy {
+                self.scan.items.push(PlannedItem {
+                    uri: source_uri,
+                    destination_folder: folder_uri,
+                    name: None,
+                    kind: PlannedKind::OwnFolderCopy,
+                });
+            }
+            return Ok(());
+        }
         if incoming.is_folder && present.is_folder && depth < MAX_DEPTH && !inside_itself {
             let mut children = unless_cancelled(cancel, || source.children(Some(cancel)))??;
             children.sort_by_cached_key(|child| child.display_name().to_lowercase());
@@ -597,16 +640,32 @@ mod tests {
         }
     }
 
+    /// A folder mounted twice, or on a drive that ignores case, is one folder
+    /// under any of its paths; a number no file system gave tells nothing.
+    ///
+    /// parity: OPS-027
+    #[test]
+    fn a_folder_is_the_same_one_under_another_path() {
+        let place = |path: &str, number| FolderPlace {
+            path: PathBuf::from(path),
+            number,
+        };
+        let photos = place("/srv/Photos", Some((7, 42)));
+
+        assert!(photos.is_same(&place("/mnt/Photos", Some((7, 42)))));
+        assert!(!photos.is_same(&place("/mnt/Photos", Some((8, 42)))));
+        assert!(!place("/srv/Photos", None).is_same(&place("/mnt/Photos", None)));
+        assert!(place("/srv/Photos", None).is_same(&place("/srv/Photos", None)));
+    }
+
     /// A link is a destination only where its own path resolves, so the
     /// items already in it are recognised under any of its addresses.
     #[test]
     fn a_link_destination_needs_its_own_path() {
-        let path = Path::new("/home/anna/Arcade");
-
-        assert!(takes_items(true, NodeKind::Directory, None));
-        assert!(takes_items(true, NodeKind::Symlink, Some(path)));
-        assert!(!takes_items(true, NodeKind::Symlink, None));
-        assert!(!takes_items(false, NodeKind::Directory, Some(path)));
+        assert!(takes_items(true, NodeKind::Directory, false));
+        assert!(takes_items(true, NodeKind::Symlink, true));
+        assert!(!takes_items(true, NodeKind::Symlink, false));
+        assert!(!takes_items(false, NodeKind::Directory, true));
     }
 
     /// parity: OPS-028
