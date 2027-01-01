@@ -5,6 +5,9 @@
 //! Rules enforced here:
 //! - XFER-017: items are inspected without following symbolic links; links
 //!   are copied as links and never traversed, so link loops are harmless.
+//! - On an SMB share, whose server follows its own links and shows them as
+//!   folders, a link that leads back to a folder it is in is refused by
+//!   itself ([`FoldersAbove`]).
 //! - XFER-018: sockets, devices, FIFOs and other special files are refused.
 //! - OPS-047: an entry inside a folder that cannot be copied (unreadable,
 //!   denied, a special file) is asked about by itself, as Windows Explorer
@@ -47,6 +50,7 @@ use super::cancellation::Cancellation;
 use super::date_step::wait_until_changes_show;
 use super::engine::{Accounting, Checkpoint, SharedAccounting};
 use super::error::TransferError;
+use super::folders_above::FoldersAbove;
 use super::guard::{nesting_error, MAX_DEPTH};
 use super::item_failure::{EntryDecision, ItemFailures};
 use super::journal::{ResumableFile, TransferJournal};
@@ -95,6 +99,8 @@ pub(crate) struct Copier<'a> {
     guard: Option<(&'a WriteGuard, String, String)>,
     /// The names from the top item down to the entry being copied.
     entry_path: Vec<String>,
+    /// The folders of the source the copy is in, once it is in one.
+    above: Option<FoldersAbove>,
     /// Set when a safety rule stopped the copy (the nesting limit, an
     /// alias of the destination inside the source): the whole item fails,
     /// whatever entry it was found in.
@@ -135,6 +141,7 @@ impl<'a> Copier<'a> {
             accounting: None,
             guard: None,
             entry_path: Vec::new(),
+            above: None,
             stopped: false,
             workers: Workers::Fixed(1),
             pool: None,
@@ -301,6 +308,16 @@ impl<'a> Copier<'a> {
         info: &NodeInfo,
         depth: usize,
     ) -> Result<(), TransferError> {
+        let mark = info.folder_mark();
+        let cancel = self.cancel;
+        let leads_back = |above: &mut FoldersAbove| above.has(source, mark, cancel);
+        if self.above.as_mut().is_some_and(leads_back) {
+            return Err(TransferError::failed(crate::i18n::format_message(
+                "“{name}” is a link on the server that leads back to a folder it is in. Copying it would \
+                 never end.",
+                &[("name", &source.display_name())],
+            )));
+        }
         target.create_directory(Some(self.cancel))?;
         if let Some(path) = path_for_unix_modes(target) {
             let final_mode = self.published_mode(info, target)?;
@@ -315,7 +332,15 @@ impl<'a> Copier<'a> {
                 .record(target.uri(), ModeTarget::Admin(target.uri()), final_mode);
             secure_local_staging(target)?;
         }
-        self.copy_children(source, target, depth + 1)
+        let Some(above) = &mut self.above else {
+            return self.copy_children(source, target, depth + 1);
+        };
+        above.enter(source, mark);
+        let copied = self.copy_children(source, target, depth + 1);
+        if let Some(above) = &mut self.above {
+            above.leave();
+        }
+        copied
     }
 
     /// The mode the staged local folder `target` gets when it is published:
@@ -341,6 +366,9 @@ impl<'a> Copier<'a> {
         target: &dyn Node,
         depth: usize,
     ) -> Result<(), TransferError> {
+        if self.above.is_none() {
+            self.above = Some(FoldersAbove::of(source));
+        }
         // XFER-028: on a drive that renames names it cannot store, or
         // folds case, two entries can take one name; one at a time, the
         // second finds it taken and is asked about.

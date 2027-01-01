@@ -114,7 +114,7 @@ impl ListedFiles {
             .into_values()
             .filter(|(_, items)| items.len() >= MANY_ITEMS)
         {
-            for ListedChild { node, facts } in folder.planning_children(cancel).unwrap_or_default() {
+            for ListedChild { node, facts, .. } in folder.planning_children(cancel).unwrap_or_default() {
                 let Some((NodeKind::File, size)) = facts else {
                     continue;
                 };

@@ -14352,6 +14352,11 @@ msgid "The destination resolves inside the source through an alias. Copy stopped
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/copy.rs
+msgid "“{name}” is a link on the server that leads back to a folder it is in. Copying it would never end."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/transfer/endless.rs
 msgid "“{name}” has no end: the server keeps sending data. It was not copied."
 msgstr ""

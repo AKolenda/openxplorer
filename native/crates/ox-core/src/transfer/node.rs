@@ -15,6 +15,7 @@ use std::time::SystemTime;
 
 use super::cancellation::Cancellation;
 use super::error::TransferError;
+use super::folders_above::FolderMark;
 use super::limits::FilesystemInfo;
 use super::staging::clean_staging;
 use super::stream_copy::{ReadStream, WriteStream};
@@ -100,6 +101,8 @@ pub struct ListedChild {
     pub node: Box<dyn Node>,
     /// Its kind and size, if the listing supplied both.
     pub facts: Option<(NodeKind, u64)>,
+    /// What tells a folder on a share from others, if the listing said.
+    pub mark: Option<FolderMark>,
 }
 
 /// One file or folder in some backend. Mirrors the Python `Node` protocol in
@@ -188,7 +191,11 @@ pub trait Node: Send + Sync {
         Ok(self
             .children(Some(cancel))?
             .into_iter()
-            .map(|node| ListedChild { node, facts: None })
+            .map(|node| ListedChild {
+                node,
+                facts: None,
+                mark: None,
+            })
             .collect())
     }
 

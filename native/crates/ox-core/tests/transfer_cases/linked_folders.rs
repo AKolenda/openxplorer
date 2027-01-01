@@ -3,12 +3,13 @@
 //! server shows them as folders, so nothing may be emptied through one.
 
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{symlink, MetadataExt};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use ox_core::transfer::{
-    Cancellation, ConflictPolicy, FailureAnswer, FolderLinks, Node, NodeInfo, NodeKind, TransferEngine,
-    TransferError, UncertainLinks,
+    Cancellation, ConflictPolicy, FailureAnswer, FolderLinks, ItemIdentity, Node, NodeInfo, NodeKind,
+    TransferEngine, TransferError, UncertainLinks,
 };
 
 use crate::transfer_support::{
@@ -27,7 +28,14 @@ impl Provider for Share {
     fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
         let mut info = node.local_info(cancel)?;
         if node.local_path().is_dir() {
+            // The server numbers what the link leads to, not the link.
+            let folder = fs::metadata(node.local_path())?;
             info.kind = NodeKind::Directory;
+            info.modified = folder.modified().ok();
+            info.identity = Some(ItemIdentity {
+                device: folder.dev(),
+                inode: folder.ino(),
+            });
         }
         Ok(info)
     }
@@ -199,7 +207,144 @@ fn real_folders_are_deleted_as_before() {
     }
 }
 
-/// Without a password or a guest's way in, nobody can tell: the user is
+/// `home/ana` with a file and two links back up: to itself and to the drive.
+fn home_with_links_back_up(fixture: &Fixture) -> std::path::PathBuf {
+    let home = fixture.source_folder.join("home/ana");
+    fs::create_dir_all(home.join("Documents")).unwrap();
+    write(&home.join("Documents/notes.txt"), "notes");
+    write(&fixture.source_folder.join("other.txt"), "precious");
+    symlink(".", home.join("self")).unwrap();
+    symlink("../../..", home.join("Documents/drive")).unwrap();
+    home
+}
+
+/// The server shows `self/self/self/…` without end. The copy asks about each
+/// such link by itself, copies the rest and never leaves the item.
+///
+/// parity: XFER-017, OPS-047
+#[test]
+fn a_copy_does_not_go_round_in_circles_through_links_back_up() {
+    let fixture = Fixture::new();
+    let home = home_with_links_back_up(&fixture);
+    let (engine, questions) = engine(&fixture, Arc::default());
+    let checked = Arc::new(Mutex::new(0));
+    let seen = Arc::clone(&checked);
+    let mut engine = engine.with_write_guard(move |_| {
+        let mut seen = seen.lock().unwrap();
+        *seen += 1;
+        assert!(*seen < 100, "the check goes round in circles");
+        Ok(())
+    });
+
+    let result = fixture.run(&mut engine, &[&home], Request::Copy(ConflictPolicy::Skip));
+
+    let mut questions = questions.lock().unwrap().clone();
+    questions.sort();
+    let text = "is a link on the server that leads back to a folder it is in. Copying it would never end.";
+    assert_eq!(questions, [format!("“drive” {text}"), format!("“self” {text}")]);
+    let copy = fixture.destination_folder.join("ana");
+    assert_eq!(list(&copy), ["Documents"], "{result:?}");
+    assert_eq!(list(&copy.join("Documents")), ["notes.txt"]);
+}
+
+/// Moves the folder `data` into a new one of its name, as `archive`: it keeps
+/// its number and its date.
+fn rotate(data: &Path) {
+    let aside = data.with_file_name("aside");
+    let date = fs::metadata(data).unwrap().modified().unwrap();
+    fs::rename(data, &aside).unwrap();
+    fs::create_dir(data).unwrap();
+    fs::rename(&aside, data.join("archive")).unwrap();
+    assert_eq!(
+        fs::metadata(data.join("archive")).unwrap().modified().unwrap(),
+        date
+    );
+}
+
+/// A share on which another program moves `data` so once the copy of it has
+/// begun and before the copy lists it.
+struct Rotated {
+    data: PathBuf,
+}
+
+impl Provider for Rotated {
+    fn is_on_share(&self) -> bool {
+        true
+    }
+
+    fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
+        Share.info(node, cancel)
+    }
+
+    fn create_directory(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
+        node.local_create_directory(cancel)?;
+        if !self.data.join("archive").exists() {
+            rotate(&self.data);
+        }
+        Ok(())
+    }
+}
+
+/// A folder another program moved into a new one of its old name is no link
+/// back up, neither when it was moved since the last operation nor while one
+/// runs: all of it is checked and copied.
+///
+/// parity: XFER-017, XFER-020
+#[test]
+fn a_folder_moved_into_a_new_one_of_its_name_is_no_link() {
+    for is_moved_meanwhile in [false, true] {
+        let fixture = Fixture::new();
+        let data = fixture.source_folder.join("data");
+        fs::create_dir_all(data.join("old")).unwrap();
+        write(&data.join("old/file.txt"), "old");
+        let provider: Arc<dyn Provider> = if is_moved_meanwhile {
+            Arc::new(Rotated { data: data.clone() })
+        } else {
+            Arc::new(Share)
+        };
+        let checked = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&checked);
+        let mut engine = fixture.engine(provider).with_write_guard(move |uri| {
+            seen.lock().unwrap().push(uri.to_owned());
+            Ok(())
+        });
+
+        if !is_moved_meanwhile {
+            fixture.run(&mut engine, &[&data], Request::Copy(ConflictPolicy::Skip));
+            fs::remove_dir_all(fixture.destination_folder.join("data")).unwrap();
+            rotate(&data);
+            checked.lock().unwrap().clear();
+        }
+        let result = fixture.run(&mut engine, &[&data], Request::Copy(ConflictPolicy::Skip));
+
+        assert!(result.errors.is_empty(), "{is_moved_meanwhile}: {result:?}");
+        let copy = fixture.destination_folder.join("data/archive/old/file.txt");
+        assert_eq!(read(&copy), "old", "{is_moved_meanwhile}");
+        let checked = checked.lock().unwrap();
+        assert!(checked.iter().any(|uri| uri.ends_with("/archive/old/file.txt")));
+    }
+}
+
+/// Also when nobody can ask the server about its links: its listings show
+/// this kind.
+///
+/// parity: XFER-015
+#[test]
+fn a_folder_with_a_link_back_up_is_never_deleted() {
+    let fixture = Fixture::new();
+    let home = home_with_links_back_up(&fixture);
+    let (engine, questions) = engine(&fixture, Arc::default());
+    let mut engine = engine.with_folder_links(None);
+
+    let result = fixture.run(&mut engine, &[&home], Request::Delete);
+
+    assert!(result.done.is_empty(), "{result:?}");
+    assert!(questions.lock().unwrap()[0].contains("so nothing was deleted"));
+    assert_eq!(read(&fixture.source_folder.join("other.txt")), "precious");
+    assert_eq!(read(&home.join("Documents/notes.txt")), "notes");
+}
+
+/// Without a password nobody can tell: the user is
 /// asked before anything is touched, once for the operation, and No ends it.
 ///
 /// parity: XFER-015
