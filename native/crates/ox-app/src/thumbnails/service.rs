@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
@@ -35,17 +35,22 @@ const MAX_UNCLAIMED: usize = 64;
 /// How long the service may take to answer a call, in milliseconds.
 const CALL_TIMEOUT_MS: i32 = 10_000;
 
-/// How long a request keeps its slot: far longer than the service takes
-/// for a file it can read, yet a few it never finishes hold up the folder's
-/// other thumbnails no longer than this. Past it the request goes on
-/// waiting without one; the service works through its own queue.
+/// How long a request keeps its slot while the service says nothing, of
+/// any file: a few files it never finishes hold up the folder's other
+/// thumbnails no longer than this. Past it the request goes on waiting
+/// without one. Doubled each time the service does answer after all, up to
+/// [`MOST_SLOT_TIME`]: a slow one is not handed the whole folder at once.
 #[cfg(not(test))]
 const SLOT_TIME: Duration = Duration::from_secs(1);
 #[cfg(test)]
 const SLOT_TIME: Duration = Duration::from_millis(50);
 
-/// How long the service has for a file before the app makes the thumbnail
-/// itself, as long as it gives the desktop's own thumbnailers.
+/// The longest a request of a slow service keeps its slot in silence.
+const MOST_SLOT_TIME: Duration = Duration::from_secs(8);
+
+/// How long the service may say nothing, of any file, before the app makes
+/// the thumbnail itself: as long as it gives the desktop's own
+/// thumbnailers. A busy service, which goes on answering, is waited for.
 const PATIENCE: Duration = Duration::from_secs(30);
 
 /// How many times a file is asked of the service when it ends without
@@ -82,10 +87,14 @@ pub(super) enum Answer {
     /// It ended without an answer each time it was asked, or ends too
     /// often to be asked at all.
     Lost,
-    /// Nothing yet: its answer, should it still come (`None` when the
-    /// service ends first). Dropped, the request is taken back.
-    Late(Pin<Box<dyn Future<Output = Option<bool>>>>),
+    /// Nothing yet, and nothing of any other file either: its answer,
+    /// should it still come. Dropped, the request is taken back.
+    Late(Made),
 }
+
+/// Whether the service made a thumbnail, once it says so; `None` when it
+/// ends first.
+type Made = Pin<Box<dyn Future<Output = Option<bool>>>>;
 
 /// The outcome of one queued request, by its handle.
 #[derive(Debug, Default)]
@@ -101,6 +110,19 @@ struct Outcomes {
     ended: u32,
     /// How many of those times it was still making a thumbnail.
     losses: u32,
+    /// When it last said anything, of any file, for this app or another.
+    heard: Option<Instant>,
+    /// How many requests it answered after they gave their slots back.
+    slow: u32,
+}
+
+impl Outcomes {
+    /// How long a request keeps its slot in silence.
+    fn slot_time(&self) -> Duration {
+        SLOT_TIME
+            .saturating_mul(1 << self.slow.min(5))
+            .min(MOST_SLOT_TIME)
+    }
 }
 
 /// The service, with the types it supports.
@@ -178,7 +200,7 @@ impl Service {
                 |(flavors,)| flavors.into_iter().collect(),
             );
         let outcomes = Rc::new(RefCell::new(Outcomes::default()));
-        let mut signals: Vec<_> = ["Ready", "Error", "Finished"]
+        let mut signals: Vec<_> = ["Started", "Ready", "Error", "Finished"]
             .map(|signal| subscribe(&connection, signal, &outcomes))
             .into();
         signals.push(subscribe_to_end(&connection, &outcomes));
@@ -202,9 +224,9 @@ impl Service {
         self.flavors.contains(flavor.as_str())
     }
 
-    /// Asks for `request`'s thumbnail in `flavor`, in a slot held for
-    /// [`SLOT_TIME`] at most, and once more when the service ended before
-    /// it answered.
+    /// Asks for `request`'s thumbnail in `flavor`, in a slot given back
+    /// when the service falls silent ([`SLOT_TIME`]), and once more when it
+    /// ended before it answered.
     pub(super) async fn ask(self: &Rc<Self>, request: &PreviewRequest, flavor: ThumbnailFlavor) -> Answer {
         let file = (request.uri.clone(), request.modified);
         loop {
@@ -220,18 +242,45 @@ impl Service {
             let slot = slots.take_in_turn(&request.on_screen).await;
             let service = Rc::clone(self);
             let (uri, content_type) = (request.uri.clone(), request.content_type.clone());
-            let mut made = Box::pin(async move { service.make(&uri, &content_type, flavor).await });
-            let mut answer = glib::future_with_timeout(SLOT_TIME, &mut made).await;
+            let mut made: Made = Box::pin(async move { service.make(&uri, &content_type, flavor).await });
+            let asked = Instant::now();
+            let mut answer = self.unless_silent(&mut made, asked, Outcomes::slot_time).await;
             drop(slot);
-            if answer.is_err() {
-                answer = glib::future_with_timeout(patience().saturating_sub(SLOT_TIME), &mut made).await;
+            if answer.is_none() {
+                answer = self.unless_silent(&mut made, asked, |_| patience()).await;
+                if matches!(answer, Some(Some(_))) {
+                    self.outcomes.borrow_mut().slow += 1;
+                }
             }
             match answer {
-                Ok(Some(made)) => return Answer::Done(made),
-                Ok(None) => {
+                Some(Some(made)) => return Answer::Done(made),
+                Some(None) => {
                     UNANSWERED.with_borrow_mut(|files| *files.entry(file.clone()).or_default() += 1);
                 }
-                Err(_) => return Answer::Late(made),
+                None => return Answer::Late(made),
+            }
+        }
+    }
+
+    /// The answer `made` of a file `asked` for at that time, or `None` once
+    /// the service said nothing, of any file, for as long as `limit`.
+    async fn unless_silent(
+        &self,
+        made: &mut Made,
+        asked: Instant,
+        limit: impl Fn(&Outcomes) -> Duration,
+    ) -> Option<Option<bool>> {
+        loop {
+            let left = {
+                let outcomes = self.outcomes.borrow();
+                let since = outcomes.heard.map_or(asked, |heard| heard.max(asked));
+                limit(&outcomes).saturating_sub(since.elapsed())
+            };
+            if left.is_zero() {
+                return None;
+            }
+            if let Ok(answer) = glib::future_with_timeout(left, &mut *made).await {
+                return Some(answer);
             }
         }
     }
@@ -359,6 +408,7 @@ fn subscribe(
                 return;
             };
             let mut outcomes = outcomes.borrow_mut();
+            outcomes.heard = Some(Instant::now());
             match signal {
                 "Ready" => {
                     outcomes.ready.insert(handle);
@@ -404,6 +454,7 @@ fn subscribe_to_end(
                 *outcomes = Outcomes {
                     ended: outcomes.ended.wrapping_add(1),
                     losses: outcomes.losses + u32::from(!outcomes.waiting.is_empty()),
+                    slow: outcomes.slow,
                     ..Outcomes::default()
                 };
             }

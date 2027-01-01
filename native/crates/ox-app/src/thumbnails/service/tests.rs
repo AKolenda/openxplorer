@@ -21,6 +21,8 @@ thread_local! {
     /// How long a test has the service keep a file, when not as long as
     /// the app does.
     pub(super) static SHORTER_PATIENCE: Cell<Option<Duration>> = const { Cell::new(None) };
+    /// The requests a test began; none outlives it.
+    static ASKED: RefCell<Vec<glib::JoinHandle<()>>> = const { RefCell::new(Vec::new()) };
 }
 
 impl std::fmt::Debug for Answer {
@@ -164,6 +166,9 @@ impl StandIn {
 
 impl Drop for StandIn {
     fn drop(&mut self) {
+        for asked in ASKED.take() {
+            asked.abort();
+        }
         if let Some(registration) = self.registration.take() {
             let _ = self.connection.unregister_object(registration);
         }
@@ -196,10 +201,11 @@ fn video(name: &str) -> PreviewRequest {
 fn ask(service: &Rc<Service>, request: PreviewRequest) -> Rc<RefCell<Option<Answer>>> {
     let answer = Rc::new(RefCell::new(None));
     let (service, answered) = (Rc::clone(service), Rc::clone(&answer));
-    glib::spawn_future_local(async move {
+    let asked = glib::spawn_future_local(async move {
         let answer = service.ask(&request, ThumbnailFlavor::Normal).await;
         answered.replace(Some(answer));
     });
+    ASKED.with_borrow_mut(|all| all.push(asked));
     answer
 }
 
@@ -261,9 +267,9 @@ fn a_service_that_always_ends_is_no_longer_asked() {
     let context = glib::MainContext::default();
     // One it is busy with each time, so that none of its ends is missed.
     for number in 0..MOST_LOSSES {
-        let busy = ask(&service, video(&format!("Silent {number}.mp4")));
+        let busy = ask(&service, video(&format!("Silent-{number}.mp4")));
         run_until(|| !service.outcomes.borrow().waiting.is_empty());
-        let bad = ask(&service, video(&format!("Bad {number}.mp4")));
+        let bad = ask(&service, video(&format!("Bad-{number}.mp4")));
         run_until(|| bad.borrow().is_some() || service.outcomes.borrow().losses >= MOST_LOSSES);
         drop(busy);
         if service.outcomes.borrow().losses >= MOST_LOSSES {
@@ -310,7 +316,7 @@ fn files_the_service_never_finishes_hold_no_slots() {
     let stand_in = StandIn::start();
     let service = stand_in.service();
     let silent: Vec<_> = (0..super::super::MAKING_AT_MOST)
-        .map(|number| ask(&service, video(&format!("Silent {number}.mp4"))))
+        .map(|number| ask(&service, video(&format!("Silent-{number}.mp4"))))
         .collect();
     let good = ask(&service, video("Good.mp4"));
     run_until(|| good.borrow().is_some());
@@ -319,6 +325,63 @@ fn files_the_service_never_finishes_hold_no_slots() {
         silent.iter().all(|answer| answer.borrow().is_none()),
         "they still wait, and are not given up"
     );
+}
+
+/// A service that is only busy is waited for, however long the files
+/// before this one take: it goes on answering them. The app makes the
+/// thumbnail itself once nothing comes at all.
+///
+/// parity: VIEW-057
+#[gtk::test]
+fn a_busy_service_is_waited_for() {
+    let stand_in = StandIn::start();
+    SHORTER_PATIENCE.set(Some(SLOT_TIME * 2));
+    let service = stand_in.service();
+    assert!(service.outcomes.borrow().heard.is_none());
+    say(&stand_in.connection, "Started", 1_000);
+    run_until(|| service.outcomes.borrow().heard.is_some());
+
+    // As if it said something at every moment of the next hour.
+    let busy = Instant::now() + Duration::from_secs(3600);
+    service.outcomes.borrow_mut().heard = Some(busy);
+    let answer = ask(&service, video("Silent.mp4"));
+    let waited = Rc::new(Cell::new(false));
+    let over = Rc::clone(&waited);
+    glib::timeout_add_local_once(SLOT_TIME * 8, move || over.set(true));
+    run_until(|| waited.get());
+    assert!(answer.borrow().is_none(), "it has its turn to come");
+
+    service.outcomes.borrow_mut().heard = None;
+    run_until(|| answer.borrow().is_some());
+    assert!(matches!(*answer.borrow(), Some(Answer::Late(_))));
+}
+
+/// A service that answers after all, once slots were given back, is slow
+/// rather than stuck: the next requests keep theirs for longer, so it is
+/// not handed a whole folder at once.
+///
+/// parity: VIEW-057
+#[gtk::test]
+fn a_slow_service_is_not_handed_everything_at_once() {
+    let stand_in = StandIn::start();
+    let service = stand_in.service();
+    assert_eq!(service.outcomes.borrow().slot_time(), SLOT_TIME);
+    let files: Vec<_> = (0..=super::super::MAKING_AT_MOST)
+        .map(|number| ask(&service, video(&format!("Silent-{number}.mp4"))))
+        .collect();
+    // The last one is asked in a slot given back.
+    let last = format!("Silent-{}.mp4", super::super::MAKING_AT_MOST);
+    run_until(|| stand_in.times_asked(&last) == 1);
+    stand_in.finish("Silent-0.mp4");
+    run_until(|| files[0].borrow().is_some());
+    assert!(matches!(*files[0].borrow(), Some(Answer::Done(true))));
+    assert_eq!(service.outcomes.borrow().slot_time(), SLOT_TIME * 2);
+
+    let slowest = Outcomes {
+        slow: u32::MAX,
+        ..Outcomes::default()
+    };
+    assert!(slowest.slot_time() <= MOST_SLOT_TIME);
 }
 
 /// A file the service takes too long over is made by the app itself, and
