@@ -1305,6 +1305,11 @@ mod tests {
         if files == TrashedFiles::default() {
             return; // An overlay, as in a container, does not tell files apart.
         }
+        // A backend that first looks at an item while its description is away,
+        // as below, never learns where it came from.
+        let cancel = Cancellation::new();
+        let listed = || find_trashed_since(&paths, 0, &TrashedFiles::default(), &cancel).unwrap();
+        while listed().contains(&None) {}
         assert!(files.from(&paths[1]).is_some());
         assert_eq!(find_noted(&paths[1], &files), None);
         assert!(find_noted(&paths[0], &files).is_some());
