@@ -342,7 +342,7 @@ fn a_busy_service_is_waited_for() {
     run_until(|| service.outcomes.borrow().heard.is_some());
 
     // As if it said something at every moment of the next hour.
-    let busy = Instant::now() + Duration::from_secs(3600);
+    let busy = Instant::now() + Duration::from_hours(1);
     service.outcomes.borrow_mut().heard = Some(busy);
     let answer = ask(&service, video("Silent.mp4"));
     let waited = Rc::new(Cell::new(false));
@@ -381,7 +381,7 @@ fn a_slow_service_is_not_handed_everything_at_once() {
         slow: u32::MAX,
         ..Outcomes::default()
     };
-    assert!(slowest.slot_time() <= MOST_SLOT_TIME);
+    assert_eq!(slowest.slot_time(), SLOT_TIME * 8);
 }
 
 /// A file the service takes too long over is made by the app itself, and

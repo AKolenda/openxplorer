@@ -38,15 +38,15 @@ const CALL_TIMEOUT_MS: i32 = 10_000;
 /// How long a request keeps its slot while the service says nothing, of
 /// any file: a few files it never finishes hold up the folder's other
 /// thumbnails no longer than this. Past it the request goes on waiting
-/// without one. Doubled each time the service does answer after all, up to
-/// [`MOST_SLOT_TIME`]: a slow one is not handed the whole folder at once.
+/// without one. Doubled each time the service does answer after all, at most
+/// [`MOST_DOUBLINGS`] times: a slow one is not handed the whole folder at once.
 #[cfg(not(test))]
 const SLOT_TIME: Duration = Duration::from_secs(1);
 #[cfg(test)]
 const SLOT_TIME: Duration = Duration::from_millis(50);
 
-/// The longest a request of a slow service keeps its slot in silence.
-const MOST_SLOT_TIME: Duration = Duration::from_secs(8);
+/// How often [`SLOT_TIME`] is doubled for a slow service: to 8 seconds.
+const MOST_DOUBLINGS: u32 = 3;
 
 /// How long the service may say nothing, of any file, before the app makes
 /// the thumbnail itself: as long as it gives the desktop's own
@@ -119,9 +119,7 @@ struct Outcomes {
 impl Outcomes {
     /// How long a request keeps its slot in silence.
     fn slot_time(&self) -> Duration {
-        SLOT_TIME
-            .saturating_mul(1 << self.slow.min(5))
-            .min(MOST_SLOT_TIME)
+        SLOT_TIME * (1 << self.slow.min(MOST_DOUBLINGS))
     }
 }
 
