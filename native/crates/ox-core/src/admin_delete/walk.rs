@@ -439,7 +439,7 @@ impl Walk<'_> {
 /// Whether `seen` is the item `expected` describes. GIO reports a device
 /// number in 32 bits (`unix::device`), so only the low 32 bits of each
 /// device number are compared; the inode is compared whole.
-pub(super) fn is_the_item(expected: ItemIdentity, seen: &Stat) -> bool {
+pub(crate) fn is_the_item(expected: ItemIdentity, seen: &Stat) -> bool {
     let low = u64::from(u32::MAX);
     expected.device & low == seen.st_dev & low && expected.inode == seen.st_ino
 }

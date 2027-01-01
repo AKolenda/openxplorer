@@ -22,9 +22,10 @@
 //!   interruptible: a device can finish a rename after the client stopped
 //!   waiting, and stopping midway would leave the public name empty.
 
+use std::cell::Cell;
 use std::fs::File;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use super::cancellation::Cancellation;
 use super::error::TransferError;
@@ -34,7 +35,7 @@ use super::modes::{
     PRIVATE_DIRECTORY_MODE,
 };
 use super::names::{backup_name, child_node};
-use super::node::{Node, NodeKind, WriteGuard};
+use super::node::{Node, NodeInfo, NodeKind, WriteGuard};
 
 /// Attempts to find a free backup name before giving up.
 const BACKUP_NAME_ATTEMPTS: usize = 100;
@@ -148,6 +149,55 @@ fn move_with_owner_access(
     source.publish(destination, Some(cancel))
 }
 
+/// The file the user agreed to replace, as the question showed it. While the
+/// question is open, or a big copy runs, another program can save a new version
+/// there, which the user never saw and which would be gone for good.
+#[derive(Debug, Default)]
+pub(crate) struct AskedAbout(Cell<Option<FileFacts>>);
+
+/// A file's size and its date in seconds since the Unix epoch, as far as they
+/// are known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileFacts {
+    size: u64,
+    modified: u64,
+}
+
+impl AskedAbout {
+    /// A file of `size` bytes and the date `modified`; one of which either is
+    /// not known is not compared.
+    pub(crate) fn file(size: Option<u64>, modified: Option<u64>) -> Self {
+        let facts = size
+            .zip(modified)
+            .map(|(size, modified)| FileFacts { size, modified });
+        Self(Cell::new(facts))
+    }
+
+    /// Whether the file `now` describes is not the one asked about any more.
+    /// It is from then on: the user is told, and may go on.
+    pub(crate) fn has_changed(&self, now: &NodeInfo) -> bool {
+        let modified = now.modified.and_then(|time| time.duration_since(UNIX_EPOCH).ok());
+        let Some((asked, modified)) = self.0.get().zip(modified) else {
+            return false;
+        };
+        let now = FileFacts {
+            size: now.size,
+            modified: modified.as_secs(),
+        };
+        self.0.set(Some(now));
+        asked != now
+    }
+}
+
+/// The refusal to replace the file `name`, which is not what the question
+/// showed any more.
+pub(crate) fn changed_since_asked(name: &str) -> TransferError {
+    TransferError::failed(crate::i18n::format_message(
+        "“{name}” was not replaced, because it has changed since you were asked. Look at it, then try again.",
+        &[("name", name)],
+    ))
+}
+
 /// Commits one completed item using Windows-like Replace semantics.
 ///
 /// `modes` is `Some` for staged copies (their folders get final modes when
@@ -166,7 +216,8 @@ fn move_with_owner_access(
 /// Returns whether an item of that name was there when the commit ran,
 /// and was overwritten or merged into; `false` when the name was free,
 /// as when another program removed the item after the conflict was
-/// found, and the item was published as for any copy.
+/// found, and the item was published as for any copy. A file that is not the
+/// one `asked` about any more stays.
 pub(crate) fn commit_replace(
     source: &dyn Node,
     destination: &dyn Node,
@@ -174,11 +225,13 @@ pub(crate) fn commit_replace(
     guard: Option<&WriteGuard>,
     modes: Option<&mut DirectoryModes>,
     merge_check: Option<&WriteGuard>,
+    asked: &AskedAbout,
 ) -> Result<bool, TransferError> {
     Replacement {
         cancel,
         guard,
         merge_check,
+        asked,
     }
     .replace(source, destination, modes, 0)
 }
@@ -191,6 +244,8 @@ struct Replacement<'a> {
     /// Asked about every existing folder before a merge writes into it,
     /// when the item is written as administrator (OPS-047).
     merge_check: Option<&'a WriteGuard>,
+    /// The file the user agreed to replace.
+    asked: &'a AskedAbout,
 }
 
 impl Replacement<'_> {
@@ -248,6 +303,10 @@ impl Replacement<'_> {
                         )));
                     }
                     return source.delete().map(|()| true);
+                }
+                // Last of all: what is there is gone afterwards.
+                if depth == 0 && self.asked.has_changed(&existing) {
+                    return Err(changed_since_asked(&destination.display_name()));
                 }
                 self.overwrite(source, destination).map(|()| true)
             }

@@ -18,15 +18,16 @@ mod snapshots;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use ox_core::clipboard::{ClipboardFiles, ClipboardMode};
 use ox_core::location::LocationContext;
 use ox_core::ops::{
     changed_copies, reverse, run_answered_items, run_free_items, run_resolved_transfer, scan_name_conflicts,
-    ConflictScan, OperationContext, OpsError, PlannedKind, PreparedCopy, ReplacedFiles, Resolution,
-    UndoRecord,
+    ConflictScan, FailureAsker, OperationContext, OpsError, PlannedKind, PreparedCopy, ReplacedFiles,
+    Resolution, UndoRecord,
 };
-use ox_core::transfer::{Cancellation, TransferMode, MAX_ITEMS};
+use ox_core::transfer::{Cancellation, FailedItem, FailureAnswer, TransferMode, MAX_ITEMS};
 
 use folders::Folders;
 use ops_support::{block_on, file_uri};
@@ -899,6 +900,58 @@ fn replace_overwrites_without_the_recycle_bin_when_chosen() {
     };
     assert!(steps.is_empty() && replaced.is_empty(), "{:?}", outcome.undo);
     assert_eq!(overwritten, &[file_uri(&dst.join("report.png"))]);
+}
+
+/// A new version saved while the question is open is not overwritten unseen:
+/// the user is told, and Try Again then replaces it. The one that did not
+/// change is replaced at once. The same for a copy and a move.
+///
+/// parity: OPS-028
+#[test]
+fn a_file_that_changed_since_the_question_is_not_overwritten_unseen() {
+    require_private_trash();
+    for mode in [TransferMode::Copy, TransferMode::Move] {
+        for answer in [FailureAnswer::Skip, FailureAnswer::Retry] {
+            let folders = Folders::new();
+            let (src, dst) = (folders.source(), folders.destination());
+            for name in ["plan.txt", "report.txt"] {
+                write(&src.join(name), b"incoming");
+                write(&dst.join(name), b"existing");
+            }
+            let scan = scan(mode, &src, &["plan.txt", "report.txt"], &dst);
+            let asked = Arc::new(Mutex::new(Vec::new()));
+            let said = Arc::clone(&asked);
+            let context = OperationContext {
+                item_failure: Some(FailureAsker::new(move |item: &FailedItem| {
+                    said.lock().unwrap().push(item.error.clone());
+                    answer
+                })),
+                ..overwriting()
+            };
+
+            // While the question is open.
+            write(&dst.join("report.new"), b"written an hour long");
+            fs::rename(dst.join("report.new"), dst.join("report.txt")).unwrap();
+            let answers = [Resolution::Replace; 2];
+            let outcome = block_on(run_resolved_transfer(&scan, &answers, &context, |_| {})).unwrap();
+
+            let case = format!("{mode:?} {answer:?}: {outcome:?}");
+            let refusal = "“report.txt” was not replaced, because it has changed since you were asked. \
+                           Look at it, then try again.";
+            assert_eq!(*asked.lock().unwrap(), [refusal], "{case}");
+            assert_eq!(fs::read(dst.join("plan.txt")).unwrap(), b"incoming", "{case}");
+            let is_replaced = answer == FailureAnswer::Retry;
+            let there: &[u8] = if is_replaced {
+                b"incoming"
+            } else {
+                b"written an hour long"
+            };
+            assert_eq!(fs::read(dst.join("report.txt")).unwrap(), there, "{case}");
+            let is_kept = mode == TransferMode::Copy || !is_replaced;
+            assert_eq!(src.join("report.txt").exists(), is_kept, "{case}");
+            assert!(staging_left_in(&dst).is_empty(), "{case}");
+        }
+    }
 }
 
 /// A conflict whose file another program removed after the check and

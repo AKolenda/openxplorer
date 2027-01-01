@@ -132,8 +132,8 @@ pub use create::{
     CreatedFolderWithItems, CreatedItem,
 };
 pub use delete_plan::{
-    items_still_there, permanent_delete_confirmation, plan_delete, DeleteConfirmation, DeleteItem,
-    DeletePlan, DeleteSubject,
+    items_still_there, note_chosen_items, permanent_delete_confirmation, plan_delete, DeleteConfirmation,
+    DeleteItem, DeletePlan, DeleteSubject,
 };
 pub use duplicate::duplicate_items;
 pub use error::OpsError;

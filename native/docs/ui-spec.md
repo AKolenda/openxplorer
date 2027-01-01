@@ -164,6 +164,11 @@ and does not "improve" them away.
      to is as private as they are (the owner's decision, 2026-12-30, for
      safety). The only thing a setting could turn on is that others can read
      private files.
+   - An item that another program put in the place of the one a delete
+     question was about is not deleted, and a file that changed while "Replace
+     or Skip Files" was open is not overwritten until the user tries again
+     (XFER-015, OPS-028), in Pure Windows mode as well, with no setting: the
+     user never saw what would be gone for good.
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).

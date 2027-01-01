@@ -75,7 +75,10 @@ use super::undo::{Operation, UndoRecord};
 use crate::entry::{entry_from_info, ATTRIBUTES};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, ItemKind};
-use crate::transfer::{is_same_file, Cancellation, Node, SourceChange, TransferMode, TrashedFiles};
+use crate::transfer::{
+    changed_since_asked, is_same_file, AskedAbout, Cancellation, Node, SourceChange, TransferMode,
+    TrashedFiles,
+};
 
 /// The plan of restoring the Recycle Bin items `uris`: each item goes
 /// into the folder it was deleted from, and each one whose original name
@@ -991,8 +994,9 @@ fn replace(
     if overwrites {
         // A failure changed nothing, so it is asked about in the progress
         // window (OPS-047) and Try Again restores it over again.
+        let shown = asked_about(conflict, restored_there.is_some());
         let overwritten = questions.run(&mut so_far.outcome.result, asked, || {
-            restore_over(item, &existing, &so_far.found, finder, context)
+            restore_over(item, (&existing, &shown), &so_far.found, finder, context)
         });
         if let Some(restored) = overwritten {
             // An item this restore already put there is overwritten: it
@@ -1070,6 +1074,15 @@ fn replace(
     }
 }
 
+/// The file in the way of `conflict` as the question showed it; one this
+/// restore put there itself (`is_own`) is known.
+fn asked_about(conflict: &NameConflict, is_own: bool) -> AskedAbout {
+    if is_own {
+        return AskedAbout::default();
+    }
+    AskedAbout::file(conflict.existing.size, conflict.existing.modified)
+}
+
 /// Restores the item of `item` over the file `existing`, which is gone
 /// afterwards, as Windows overwrites it ([`ReplacedFiles::Overwrite`]),
 /// and returns the restored item's URI.
@@ -1086,10 +1099,11 @@ fn replace(
 /// # Errors
 ///
 /// The write protection, cancellation, the Recycle Bin not keeping the
-/// item as a local file, or a failed rename; nothing was replaced then.
+/// item as a local file, a file in the way that is not the one `shown` in the
+/// question any more, or a failed rename; nothing was replaced then.
 fn restore_over(
     item: &PlannedItem,
-    existing: &GioNode,
+    (existing, shown): (&GioNode, &AskedAbout),
     expected: &Expected,
     finder: &mut StoreFinder,
     context: &OperationContext,
@@ -1111,6 +1125,9 @@ fn restore_over(
         .check_tree(&source, existing, &context.cancel, SourceChange::Kept)?;
     context.cancel.check()?;
     let is_same = is_same_file(&source, existing, &context.cancel)?;
+    if shown.has_changed(&existing.info(Some(&context.cancel))?) {
+        return Err(changed_since_asked(&existing.display_name()).into());
+    }
     // Last of all: the file in the way is gone afterwards.
     unchanged(expected, &item.uri, found.as_ref(), finder, &context.cancel)?;
     if is_same {

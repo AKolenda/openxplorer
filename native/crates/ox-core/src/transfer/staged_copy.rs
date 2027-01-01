@@ -40,7 +40,7 @@
 use std::ffi::{OsStr, OsString};
 
 use super::cancellation::Cancellation;
-use super::commit::{commit_replace, publish_staged, verify_installation};
+use super::commit::{commit_replace, publish_staged, verify_installation, AskedAbout};
 use super::copy::Copier;
 use super::engine::SharedAccounting;
 use super::error::TransferError;
@@ -163,6 +163,8 @@ pub(crate) struct StagedCopy<'a> {
     /// Asked about every existing folder a Replace merges into, when the
     /// item is written as administrator (OPS-047).
     pub(crate) merge_check: Option<&'a WriteGuard>,
+    /// The file the user agreed to replace, with Replace.
+    pub(crate) asked: &'a AskedAbout,
     /// What the destination cannot store, and the user's answers about it
     /// (XFER-028).
     pub(crate) unstorable: &'a mut Unstorable,
@@ -544,6 +546,7 @@ impl StagedCopy<'_> {
                 self.guard,
                 Some(modes),
                 self.merge_check,
+                self.asked,
             )
         } else {
             publish_staged(stage.item(), self.destination, modes, self.cancel).map(|()| false)

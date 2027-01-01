@@ -32,10 +32,10 @@ use gtk::{gio, glib};
 use ox_core::entry::{entry_from_info, Entry, EntryKind, ATTRIBUTES};
 use ox_core::i18n::{format_message, gettext};
 use ox_core::ops::{
-    permanent_delete_confirmation, plan_delete, DeleteConfirmation, DeleteItem, DeleteSubject,
-    TransferRequest,
+    note_chosen_items, permanent_delete_confirmation, plan_delete, DeleteConfirmation, DeleteItem,
+    DeleteSubject, TransferRequest,
 };
-use ox_core::transfer::{Cancellation, ConflictPolicy, TransferMode};
+use ox_core::transfer::{Cancellation, ChosenItems, ConflictPolicy, TransferMode};
 
 use super::FileCommand;
 use crate::dialog::Dialog;
@@ -181,6 +181,11 @@ fn item_details(item: &DeleteItem, entry: Option<&Entry>) -> gtk::Box {
     row
 }
 
+/// What `items` are now, to delete only these.
+async fn noted(items: &[DeleteItem]) -> ChosenItems {
+    note_chosen_items(items.iter().map(|item| item.uri.clone()).collect()).await
+}
+
 /// A Trash or delete request for `uris`.
 fn removal(mode: TransferMode, uris: Vec<String>) -> TransferRequest {
     TransferRequest {
@@ -267,7 +272,8 @@ impl BrowserWindow {
     /// operation never follows a link, and checks the folder's write
     /// protection, as any deletion does.
     pub(crate) async fn delete_shortcut(&self, uri: String) {
-        self.run_deletion(&removal(TransferMode::Delete, vec![uri]), None)
+        let chosen = note_chosen_items(vec![uri.clone()]).await;
+        self.run_deletion(&removal(TransferMode::Delete, vec![uri]), chosen, None)
             .await;
     }
 
@@ -275,10 +281,11 @@ impl BrowserWindow {
     /// Shift+Delete's confirmation (SIDE-028).
     pub(crate) async fn delete_permanently_at(&self, uri: &str) {
         let items = named_items(vec![uri.to_owned()]);
+        let chosen = noted(&items).await;
         if !self.confirms_permanent_delete(&items).await {
             return;
         }
-        self.run_deletion(&removal(TransferMode::Delete, vec![uri.to_owned()]), None)
+        self.run_deletion(&removal(TransferMode::Delete, vec![uri.to_owned()]), chosen, None)
             .await;
     }
 
@@ -286,6 +293,8 @@ impl BrowserWindow {
     /// it where the folder has none; `next` is selected afterwards.
     async fn trash_items(&self, items: &[DeleteItem], next: Option<&str>) {
         // Only a cancellation fails the plan, and nothing cancels it here.
+        // Before anything is asked: what is deleted is what the user sees.
+        let chosen = noted(items).await;
         let Ok(plan) = plan_delete(items, &Cancellation::new()).await else {
             return;
         };
@@ -307,11 +316,11 @@ impl BrowserWindow {
             return;
         }
         if !plan.to_trash.is_empty() {
-            self.run_deletion(&removal(TransferMode::Trash, plan.to_trash), next)
+            self.run_deletion(&removal(TransferMode::Trash, plan.to_trash), chosen.clone(), next)
                 .await;
         }
         if !plan.to_delete.is_empty() {
-            self.run_deletion(&removal(TransferMode::Delete, plan.to_delete), next)
+            self.run_deletion(&removal(TransferMode::Delete, plan.to_delete), chosen, next)
                 .await;
         }
     }
@@ -355,11 +364,12 @@ impl BrowserWindow {
         }
         let items = self.items_to_delete();
         let next = self.uri_after_selection();
+        let chosen = noted(&items).await;
         if !self.confirms_permanent_delete(&items).await {
             return;
         }
         let uris = items.into_iter().map(|item| item.uri).collect();
-        self.run_deletion(&removal(TransferMode::Delete, uris), next.as_deref())
+        self.run_deletion(&removal(TransferMode::Delete, uris), chosen, next.as_deref())
             .await;
     }
 

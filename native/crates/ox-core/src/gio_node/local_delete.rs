@@ -36,16 +36,18 @@ use rustix::fd::{AsFd, BorrowedFd, OwnedFd};
 use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags, Stat};
 use rustix::io::Errno;
 
+use crate::admin_delete::is_the_item;
 use crate::safe_walk::{identity_of, mount_of, require_same_item, require_still_named, Mount};
 use crate::transfer::{
-    check_cancelled, keep_without_modes, nesting_error, Cancellation, ItemIdentity, NodeKind, TransferError,
-    WriteGuard, MAX_DEPTH, PRIVATE_DIRECTORY_MODE, STAGING_LEVELS,
+    check_cancelled, keep_without_modes, keeps_inodes, nesting_error, not_the_chosen_item, Cancellation,
+    ItemIdentity, NodeKind, TransferError, WriteGuard, MAX_DEPTH, PRIVATE_DIRECTORY_MODE, STAGING_LEVELS,
 };
 
 /// Permanently deletes the local item at `path` and everything inside it.
 /// When the caller found it to be something other than a folder (`kind`),
 /// nothing inside it is touched: a folder that has taken its place since
-/// is removed only while it is empty. `removed` is set once anything is
+/// is removed only while it is empty. `selected` is the item that was found
+/// there: another one is left alone, where the drive tells them apart. `removed` is set once anything is
 /// gone, also when the deletion then fails.
 ///
 /// # Errors
@@ -55,6 +57,7 @@ use crate::transfer::{
 pub(super) fn delete_tree(
     path: &Path,
     kind: Option<NodeKind>,
+    selected: Option<ItemIdentity>,
     cancel: &Cancellation,
     guard: Option<&WriteGuard>,
     removed: Option<&AtomicBool>,
@@ -68,6 +71,7 @@ pub(super) fn delete_tree(
         folders: FolderAccess::AsFound,
         enter_root: kind.is_none_or(|kind| kind == NodeKind::Directory),
         root_identity: None,
+        selected: selected.filter(|_| path.parent().and_then(keeps_inodes).unwrap_or(false)),
         drive: None,
         removed,
     };
@@ -163,6 +167,7 @@ impl FolderDeletion {
             folders: FolderAccess::MadePrivate,
             enter_root: true,
             root_identity: None,
+            selected: None,
             drive: Some(self.drive),
             removed: Some(&self.removed),
         };
@@ -204,6 +209,7 @@ pub(super) fn delete_staging(path: &Path, created: Option<ItemIdentity>) -> Resu
         folders: FolderAccess::MadePrivate,
         enter_root: true,
         root_identity: created,
+        selected: None,
         drive: None,
         removed: None,
     };
@@ -259,6 +265,8 @@ struct Deletion<'a> {
     enter_root: bool,
     /// The identity the deleted item itself must have, when known.
     root_identity: Option<ItemIdentity>,
+    /// The item the user chose, when known: no other is deleted.
+    selected: Option<ItemIdentity>,
     /// The mount of the folder that holds the item, once it is opened;
     /// nothing on another mount is deleted.
     drive: Option<Mount>,
@@ -322,6 +330,12 @@ impl Deletion<'_> {
             // XFER-002: cleanup refuses a folder moved in under the staging
             // name; only the folder the engine created is removed.
             self.require_root_identity(&seen)?;
+            if self
+                .selected
+                .is_some_and(|selected| !is_the_item(selected, &seen))
+            {
+                return Err(not_the_chosen_item(&name.to_string_lossy()));
+            }
             // A file can be a mount point too (a bind mount of a file).
             self.require_same_drive(parent, name, path, depth)?;
         }
@@ -559,8 +573,22 @@ mod tests {
         let empty = root.path().join("empty");
         std::fs::create_dir(&empty).expect("create the folder");
 
-        let full_deleted = delete_tree(&full, Some(NodeKind::File), &Cancellation::new(), None, None);
-        let empty_deleted = delete_tree(&empty, Some(NodeKind::File), &Cancellation::new(), None, None);
+        let full_deleted = delete_tree(
+            &full,
+            Some(NodeKind::File),
+            None,
+            &Cancellation::new(),
+            None,
+            None,
+        );
+        let empty_deleted = delete_tree(
+            &empty,
+            Some(NodeKind::File),
+            None,
+            &Cancellation::new(),
+            None,
+            None,
+        );
 
         assert!(full_deleted.is_err());
         assert_eq!(std::fs::read(full.join("kept")).expect("read"), b"kept");
@@ -602,7 +630,7 @@ mod tests {
             Ok(())
         };
 
-        let result = delete_tree(&folder, None, &Cancellation::new(), Some(&guard), None);
+        let result = delete_tree(&folder, None, None, &Cancellation::new(), Some(&guard), None);
 
         assert_eq!(result, Ok(()));
         assert!(!folder.exists());
