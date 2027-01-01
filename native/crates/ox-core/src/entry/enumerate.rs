@@ -17,6 +17,7 @@
 
 use std::borrow::Cow;
 use std::collections::{HashSet, VecDeque};
+use std::ffi::OsString;
 use std::future::poll_fn;
 use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::task::{Poll, Waker};
@@ -25,7 +26,8 @@ use std::time::{Duration, Instant};
 use futures_util::future::{select, Either};
 use gio::prelude::*;
 
-use super::local_rows::LocalRows;
+use super::away::{leading_away, Asked};
+use super::local_rows::{LocalRows, ROWS_CHECKED};
 use super::{entry_from_info, Entry, EntryError, ATTRIBUTES};
 
 /// Rows in the first batch, shown before the rest of the folder is read.
@@ -429,6 +431,23 @@ fn read_folder(
             }
         };
     let container = enumerator.container();
+    let away = if container.is_native() {
+        leading_away(&container)
+    } else {
+        Vec::new()
+    };
+    let apart: HashSet<OsString> = away.iter().map(|item| item.name.clone()).collect();
+    let others = (!apart.is_empty()).then(|| LocalRows::one_by_one(&container, &apart));
+    if let Some(others) = others.flatten() {
+        // Nothing was read from it, so nothing can go wrong in closing it.
+        let _ = enumerator.close(gio::Cancellable::NONE);
+        let asked = Asked::about(uri, away);
+        if let Some(last) = read_beside_shares(&container, others, &apart, asked, cancellable, mailbox, gate)
+        {
+            send(mailbox, last);
+        }
+        return;
+    }
     let spelling = FolderSpelling::new(uri, &container);
     let mut batch_size = FIRST_BATCH_SIZE;
     // The names listed, where GIO's errors are about single items.
@@ -455,7 +474,8 @@ fn read_folder(
                     if gate.take().is_some_and(|gate| gate.recv().is_err()) {
                         break None;
                     }
-                    let local = first_rows.and_then(|listed| LocalRows::open(&container, &listed));
+                    let local =
+                        first_rows.and_then(|listed| LocalRows::open(&container, &listed, &HashSet::new()));
                     if let Some(local) = local {
                         break match local.read_all(cancellable, true, |rows| send(mailbox, Read::Rows(rows)))
                         {
@@ -499,6 +519,39 @@ fn read_folder(
         }
         send(mailbox, last);
     }
+}
+
+/// Reads `folder`, which holds items that lead to shares, the ones `asked`
+/// about and named in `apart`: the `others` as [`read_folder`] does, though
+/// by name, as GIO's enumerator cannot leave an item out, and last those, as
+/// their shares answer. What ends the listing; `None` once it was dropped.
+fn read_beside_shares(
+    folder: &gio::File,
+    mut others: LocalRows,
+    apart: &HashSet<OsString>,
+    asked: Asked,
+    cancellable: &gio::Cancellable,
+    mailbox: &Mutex<Mailbox>,
+    gate: Option<mpsc::Receiver<()>>,
+) -> Option<Read> {
+    let listed = match others.read_first(ROWS_CHECKED, cancellable) {
+        Ok(listed) => listed,
+        Err(error) => return Some(Read::Failed(error.into())),
+    };
+    if !listed.is_empty() {
+        if !send(mailbox, Read::Rows(listed.clone())) {
+            return None;
+        }
+        gate.is_none_or(|gate| gate.recv().is_ok()).then_some(())?;
+    }
+    if !others.is_empty() {
+        let rest = LocalRows::open(folder, &listed, apart).unwrap_or(others);
+        if let Err(error) = rest.read_all(cancellable, true, |rows| send(mailbox, Read::Rows(rows))) {
+            return Some(Read::Failed(error.into()));
+        }
+    }
+    asked.rows(|rows| send(mailbox, Read::Rows(rows)));
+    Some(Read::End)
 }
 
 /// How many times as long as delivering a batch took the listing waits

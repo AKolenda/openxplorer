@@ -553,6 +553,9 @@ impl DetailsPane {
 /// After it, with "Keep custom folder icons in the folder" on, the icon
 /// the folder's `.directory` names, as the file list draws it.
 async fn folder_picture(uri: &str) -> Option<String> {
+    if ox_core::entry::is_silent(uri) {
+        return None;
+    }
     let own = gio::File::for_uri(uri)
         .query_info_future(CUSTOM_ICON, gio::FileQueryInfoFlags::NONE, glib::Priority::LOW)
         .await

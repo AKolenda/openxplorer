@@ -85,6 +85,8 @@ impl WatchId {
 
 /// The change callback of one watch and its pending debounce timer.
 struct Subscriber {
+    /// The folder watched.
+    uri: String,
     on_change: Rc<dyn Fn()>,
     /// Runs `on_change` once the changes have been quiet for
     /// [`Subscriber::quiet_time`], or have waited long enough; restarted
@@ -606,6 +608,27 @@ impl MonitorThread {
     }
 }
 
+/// Has a watched folder listed again once a share answers that was silent
+/// while the folder holding an item of it was listed.
+fn hear_answers() {
+    static HEARS: std::sync::Once = std::sync::Once::new();
+    HEARS.call_once(|| {
+        ox_core::entry::when_answered(|folder| {
+            glib::MainContext::default().invoke(move || folder_answered(&folder));
+        });
+    });
+}
+
+/// On the main thread: the row of an item of the folder at `uri`, listed
+/// without its share's answer, is known now.
+fn folder_answered(uri: &str) {
+    let watches: Vec<WatchId> = SUBSCRIBERS.with_borrow(|subscribers| {
+        let of_folder = subscribers.iter().filter(|(_, subscriber)| subscriber.uri == uri);
+        of_folder.map(|(id, _)| *id).collect()
+    });
+    watches.into_iter().for_each(folder_changed);
+}
+
 /// The folder at `path` without links if it is on this computer.
 fn local_folder(path: &Path) -> Option<PathBuf> {
     #[cfg(test)]
@@ -623,6 +646,7 @@ pub(crate) fn watch_folder(uri: &str, on_change: impl Fn() + 'static) -> Watch {
     let id = WatchId::next();
     let unwatched = Rc::new(Cell::new(false));
     let subscriber = Subscriber {
+        uri: uri.to_owned(),
         on_change: Rc::new(on_change),
         debounce_timer: None,
         refreshed: None,
@@ -637,6 +661,7 @@ pub(crate) fn watch_folder(uri: &str, on_change: impl Fn() + 'static) -> Watch {
         on_gone: None,
     };
     SUBSCRIBERS.with_borrow_mut(|subscribers| subscribers.insert(id, subscriber));
+    hear_answers();
     let watch = Watch {
         uri: uri.to_owned(),
         id,
@@ -735,6 +760,32 @@ mod tests {
             queues_watching(share.path()).is_empty()
         });
         *PRETENDED_SHARE.lock().unwrap() = None;
+    }
+
+    /// The answer of a share that was silent when a folder was listed has
+    /// every view of that folder list it again, and no other.
+    ///
+    /// parity: VIEW-055
+    #[gtk::test]
+    fn an_answer_refreshes_the_folder_it_is_for() {
+        let folders = [(); 2].map(|()| tempfile::tempdir().expect("a folder"));
+        let changes = [(); 3].map(|()| Rc::new(Cell::new(0)));
+        let watch = |folder: &tempfile::TempDir, changes: &Rc<Cell<i32>>| {
+            let counter = Rc::clone(changes);
+            watch_folder(&file_uri(folder.path()), move || counter.set(counter.get() + 1))
+        };
+        let _watches = [
+            watch(&folders[0], &changes[0]),
+            watch(&folders[0], &changes[1]),
+            watch(&folders[1], &changes[2]),
+        ];
+
+        folder_answered(&file_uri(folders[0].path()));
+
+        wait_until("both views of the folder", || {
+            changes[0].get() == 1 && changes[1].get() == 1
+        });
+        assert_eq!(changes[2].get(), 0);
     }
 
     /// The ids of this process's monitor threads that are running now.
