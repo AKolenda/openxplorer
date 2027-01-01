@@ -343,8 +343,11 @@ pub(crate) enum Icon {
     Play16,
     /// `pin_16_regular`: pins and the Quick access headings.
     Pin,
-    /// `pin_16_filled`: the pin beside a pinned folder in the navigation pane
-    /// and on Home's Quick access tiles, filled as Windows 11 draws it.
+    /// The app's own small pin, which inks its whole 11-pixel square: beside
+    /// a pinned folder in the navigation pane.
+    PinSmall,
+    /// `pin_16_filled`: the pin on Home's Quick access tiles, filled as
+    /// Windows 11 draws it.
     PinFilled,
     /// `rectangle_landscape_20_regular`: View > Extra large icons and Large icons.
     RectangleLandscape,
@@ -555,6 +558,7 @@ impl Icon {
             Icon::Play16 => "ox-play-16-symbolic",
             Icon::Pin => "ox-pin-16-symbolic",
             Icon::Unpin | Icon::PinOff => "ox-pin-off-20-symbolic",
+            Icon::PinSmall => "ox-pin-11-filled-symbolic",
             Icon::PinFilled => "ox-pin-16-filled-symbolic",
             Icon::Filter => "ox-filter-20-symbolic",
             Icon::RectangleLandscape => "ox-rectangle-landscape-20-symbolic",
@@ -624,7 +628,7 @@ impl Icon {
             Icon::CopyAsPath | Icon::Link => "insert-link-symbolic",
             Icon::OpenInNewWindow | Icon::WindowNew | Icon::WindowMultiple => "window-new-symbolic",
             Icon::OpenInNewTab => "tab-new-symbolic",
-            Icon::Pin | Icon::PinFilled => "view-pin-symbolic",
+            Icon::Pin | Icon::PinSmall | Icon::PinFilled => "view-pin-symbolic",
             Icon::Unpin | Icon::PinOff => "view-unpin-symbolic",
             Icon::ShowMoreOptions | Icon::MoreHorizontal => "view-more-horizontal-symbolic",
             Icon::ExpandUpRight => "open-menu-symbolic",
@@ -779,7 +783,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 144] = [
+pub(crate) const ALL_ICONS: [Icon; 145] = [
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -885,6 +889,7 @@ pub(crate) const ALL_ICONS: [Icon; 144] = [
     Icon::Phone,
     Icon::Play16,
     Icon::Pin,
+    Icon::PinSmall,
     Icon::PinFilled,
     Icon::RectangleLandscape,
     Icon::Rename,

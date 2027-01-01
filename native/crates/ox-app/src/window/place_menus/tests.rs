@@ -657,7 +657,7 @@ fn fstab_network_mount_menu_offers_disconnect_when_unmountable() {
         MenuEntry::Divider => "-".to_owned(),
     };
     let unmountable = PlaceFacts {
-        can_unmount: true,
+        removal: Some(Removal::Disconnect),
         ..PlaceFacts::default()
     };
     let with_disconnect: Vec<String> = mount.entries(unmountable).iter().map(label).collect();
@@ -670,4 +670,213 @@ fn fstab_network_mount_menu_offers_disconnect_when_unmountable() {
         !without_disconnect.contains(&"Disconnect".to_owned()),
         "{without_disconnect:?}"
     );
+}
+
+/// The labels of `place`'s row in the navigation pane in `style`, a line as
+/// `-`, after its strip.
+fn row_labels(place: &PlaceMenu, facts: PlaceFacts, style: MenuStyle, takes_items: bool) -> Vec<String> {
+    let item = |label: &str, action| MenuItem::with_text_target(label, Icon::Copy, action, "");
+    let row = TreeRow {
+        expander: Some(item("Expand", WindowAction::ToggleFolder)),
+        strip: vec![
+            item("Copy", WindowAction::CopyFolder),
+            item("Paste", WindowAction::PasteIntoFolder),
+            item("Rename", WindowAction::RenameDrive),
+        ],
+        new: takes_items.then(|| item("New", WindowAction::NewIn)),
+    };
+    let (entries, strip) = tree_row_menu(place, row, facts, style).expect("a drive");
+    let strip = strip.into_iter().map(|item| item.label);
+    let entries = entries.into_iter().map(|entry| match entry {
+        MenuEntry::Item(item) => item.label,
+        MenuEntry::Divider => "-".to_owned(),
+    });
+    strip.chain(entries).collect()
+}
+
+/// A USB stick that can be ejected and formatted.
+fn usb_stick() -> PlaceMenu {
+    PlaceMenu::Drive {
+        uri: "file:///media/demo/USB".into(),
+        kind: VolumeKind::Drive,
+        controls: MountControls {
+            can_eject: true,
+            can_format: true,
+            can_open_in_disks: true,
+            ..MountControls::FIXED
+        },
+    }
+}
+
+/// In the navigation pane a network drive's menu and a local drive's are
+/// Windows 11's (measured on build 26200.9974), without what the app has no
+/// counterpart of: `BitLocker`, Scan with Microsoft Defender, Give access to
+/// and Pin to Start.
+///
+/// parity: SIDE-033, CMD-041
+#[test]
+fn a_drives_and_a_network_drives_rows_have_windows_order() {
+    let network = PlaceMenu::Network(NetworkLocation {
+        uri: "file:///mnt/nas".into(),
+        label: "nas".into(),
+        is_saved: false,
+        is_connected: true,
+        kind: NetworkKind::Mount,
+    });
+    let usb = usb_stick();
+    let windows_only = PlaceFacts {
+        own_commands: false,
+        removal: Some(Removal::Disconnect),
+        ..PlaceFacts::default()
+    };
+    assert_eq!(
+        row_labels(&network, windows_only, MenuStyle::Compact, true),
+        [
+            "Copy",
+            "Paste",
+            "Rename",
+            "Expand",
+            "-",
+            "Open in new tab",
+            "Open in new window",
+            "Disconnect",
+            "Pin to Quick access",
+            "New",
+            "Properties"
+        ]
+    );
+    assert_eq!(
+        row_labels(&network, windows_only, MenuStyle::Classic, true),
+        [
+            "Expand",
+            "-",
+            "Pin to Quick access",
+            "Restore previous versions",
+            "Open in new tab",
+            "Open in new window",
+            "Disconnect",
+            "-",
+            "Open in Terminal",
+            "-",
+            "Copy",
+            "Paste",
+            "-",
+            "Rename",
+            "-",
+            "New",
+            "-",
+            "Properties"
+        ]
+    );
+    assert_eq!(
+        row_labels(&usb, windows_only, MenuStyle::Compact, true)[3..],
+        [
+            "Expand",
+            "-",
+            "Open in new tab",
+            "Open in new window",
+            "Format…",
+            "Eject",
+            "Pin to Quick access",
+            "New",
+            "Properties"
+        ]
+    );
+    assert_eq!(
+        row_labels(&usb, windows_only, MenuStyle::Classic, false)[..10],
+        [
+            "Expand",
+            "-",
+            "Pin to Quick access",
+            "-",
+            "Open in new tab",
+            "Open in new window",
+            "Restore previous versions",
+            "Format…",
+            "Eject",
+            "-"
+        ]
+    );
+}
+
+/// The app's own commands follow Open in Terminal, in a group of their own.
+///
+/// parity: SIDE-033, CMD-041
+#[test]
+fn the_apps_own_commands_have_a_group_of_their_own_in_a_drives_row() {
+    let usb = usb_stick();
+    let own = PlaceFacts {
+        caching: Some(Caching::Disabled),
+        disk_usage: true,
+        ..PlaceFacts::default()
+    };
+    let with_own = row_labels(&usb, own, MenuStyle::Classic, false);
+    let terminal = with_own.iter().position(|label| label == "Open in Terminal");
+    assert_eq!(
+        with_own[terminal.expect("a terminal") + 1..][..5],
+        [
+            "-",
+            "Cache this folder for search",
+            "Open in Disks",
+            "Analyze disk usage…",
+            "-"
+        ]
+    );
+}
+
+/// A saved share that is not connected has nothing that needs the
+/// connection: no Disconnect, New, Restore previous versions or Properties.
+/// Removing it from the pane stands where Windows has Disconnect, and a
+/// computer has a menu of its own.
+///
+/// parity: SIDE-033, CMD-041
+#[test]
+fn a_saved_share_that_is_not_connected_offers_what_works() {
+    let windows_only = PlaceFacts {
+        own_commands: false,
+        ..PlaceFacts::default()
+    };
+    let row = || TreeRow {
+        expander: None,
+        strip: Vec::new(),
+        new: None,
+    };
+    let saved = PlaceMenu::Network(studio_nas_mapped_drive());
+    let labels_in = |style| {
+        let (entries, strip) = tree_row_menu(&saved, row(), windows_only, style).expect("a share");
+        assert!(strip.is_empty());
+        entries
+            .into_iter()
+            .map(|entry| match entry {
+                MenuEntry::Item(item) => item.label,
+                MenuEntry::Divider => "-".to_owned(),
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        labels_in(MenuStyle::Compact),
+        [
+            "Open",
+            "-",
+            "Open in new tab",
+            "Open in new window",
+            "Remove saved location",
+            "Pin to Quick access"
+        ]
+    );
+    assert_eq!(
+        labels_in(MenuStyle::Classic),
+        [
+            "Open",
+            "-",
+            "Pin to Quick access",
+            "Open in new tab",
+            "Open in new window",
+            "Remove saved location",
+            "-",
+            "Open in Terminal"
+        ]
+    );
+    let server = PlaceMenu::Network(studio_nas_server());
+    assert!(tree_row_menu(&server, row(), windows_only, MenuStyle::Compact).is_none());
 }

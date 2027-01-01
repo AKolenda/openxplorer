@@ -51,6 +51,13 @@ no third-party drawing as their source, and are under the project's licence
 (AGPL-3.0-only). Each file here is its drawing in `native/icon-sources/`,
 byte for byte. They too await the owner's acceptance.
 
+**Not Fluent either:** `ox-pin-11-filled-symbolic.svg`, the pin beside a
+pinned folder in the navigation pane, is an original shape made for
+OpenXplorer on an 11-pixel grid, the size Windows 11's pin has there; Fluent
+has no pin of that size. It has no third-party drawing as its source, is
+under the project's licence (AGPL-3.0-only), and is its drawing in
+`native/icon-sources/`, byte for byte. It awaits the owner's acceptance.
+
 The files use the `hicolor/scalable/<context>/` layout of a GTK icon theme and
 are compiled into the application as a GResource (`icons.gresource.xml`, built
 by `build.rs`). Every name starts with `ox-`, so no desktop icon theme can
@@ -175,6 +182,7 @@ it.
 | `emblems/ox-circle-small-20-filled-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/circle_small_20_filled.svg` | 2c66febb23b8b5f7233500418e110ecb83c3b3afccefd6f86cc784f99a184bfa |
 | `emblems/ox-dismiss-circle-16-filled-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/dismiss_circle_16_filled.svg` | 9e28ebc2b04e1a528968f227ba83d5a54ea2657305ef0cafd44440a93917a3bf |
 | `emblems/ox-folder-zip-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/folder_zip_20_regular.svg` | 7fa45a1da754ab612939a3806d6a5079642c0a2d897db59da2f9be5034e8870c |
+| `emblems/ox-pin-11-filled-symbolic.svg` | OpenXplorer, original | `native/icon-sources/pin-filled.svg` | 0a57477b815ec62889da20a2eecf14fb7c108cb40babaac3f67c049a1fee0d04 |
 | `emblems/ox-pin-16-filled-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/pin_16_filled.svg` | 1e9fc8cf55a9d40372e95d7a2bab6299606163497649eae2c337820504173ec7 |
 | `emblems/ox-pin-16-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/pin_16_regular.svg` | 4294f30fef80b1ad90e746cb161321be97ff3ea40b4316812619624aab6a12a2 |
 | `mimetypes/ox-code-20-color.svg` | Fluent UI System Icons 1.1.343 | `icons/code_20_color.svg` | 67ccde98fd9e13659526f6a1bc34b9da75aeec62f383c245982fec2485a2f354 |

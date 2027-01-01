@@ -710,6 +710,34 @@ fn hidden_sections_and_places_are_listed_dimmed_and_shown_again() {
     assert!(preferences.hidden_sidebar_places.is_empty());
 }
 
+/// A drive's row lists Expand where This PC's tile has Open, as Windows
+/// 11's navigation pane does; Local Disk has no New, as only an
+/// administrator adds to its root.
+///
+/// parity: SIDE-033
+#[gtk::test]
+fn a_drives_row_offers_expand_in_place_of_open() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let menu = test.window.sidebar().right_click_row("Local Disk");
+    let labels = menu.items_labels();
+    assert_eq!(
+        labels[..3],
+        ["Expand", "Open in new tab", "Open in new window"],
+        "{labels:?}"
+    );
+    assert!(!labels.contains(&"New".to_owned()), "{labels:?}");
+    menu.popup();
+    menu.click_row("Expand");
+    let sidebar = test.window.sidebar();
+    wait_until("the drive to expand", || {
+        let menu = sidebar.right_click_row("Local Disk");
+        let expanded = menu.items_labels()[0] == "Collapse";
+        menu.popdown();
+        expanded
+    });
+}
+
 /// This PC's menu, as Windows 11's navigation pane lists it: Collapse
 /// (Expand while collapsed), Open in new tab, Open in new window, Add a
 /// network location, Map network drive…, Disconnect network drive, then

@@ -22,7 +22,7 @@ use crate::window::sidebar::entries::RowLevel;
 
 /// A USB stick mounted at `uri`, as the volume monitor would list it,
 /// and the places drawn again.
-fn stick_at(test: &TestWindow, uri: &str) {
+pub(super) fn stick_at(test: &TestWindow, uri: &str) {
     test.window.imp().volumes.replace(vec![VolumeRow {
         label: "STICK".to_owned(),
         kind: VolumeKind::Drive,
@@ -43,7 +43,7 @@ fn stick_at(test: &TestWindow, uri: &str) {
 
 /// A stick with the folders Alpha (holding Inner), Beta (empty) and a
 /// hidden one, and two files, as the fixture's "Example projects".
-fn stick_fixture() -> Fixture {
+pub(super) fn stick_fixture() -> Fixture {
     let fixture = Fixture::empty();
     fs::create_dir_all(fixture.path("Alpha/Inner")).expect("fixture folders");
     fs::create_dir(fixture.path("Beta")).expect("fixture folder");
@@ -70,7 +70,7 @@ fn rows_under(test: &TestWindow, parent: &str) -> Vec<(String, RowLevel, bool)> 
 }
 
 /// The chevron of the row labelled `label`.
-fn chevron_of(test: &TestWindow, label: &str) -> Option<gtk::Button> {
+pub(super) fn chevron_of(test: &TestWindow, label: &str) -> Option<gtk::Button> {
     let sidebar = test.window.sidebar();
     let index = sidebar.labels().iter().position(|shown| shown == label)?;
     let row = sidebar.list().row_at_index(i32::try_from(index).ok()?)?;

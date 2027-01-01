@@ -127,6 +127,7 @@ mod listing_state;
 mod live_search;
 mod loading;
 mod location_view;
+mod menu_hover;
 mod menu_popover;
 mod mount_first;
 mod mounting;
