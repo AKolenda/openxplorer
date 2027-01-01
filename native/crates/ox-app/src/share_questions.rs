@@ -240,7 +240,9 @@ mod tests {
         share.turn(true);
         wait_until("all the answers", || ANSWERS.with_borrow(Vec::len) == 60);
         assert_eq!(share.asked(), 11);
-        assert_eq!(answers()[..50], [Some(1); 50]);
+        // The share's threads answer at the same time, in any order.
+        let to_all_who_asked = answers().iter().filter(|answer| **answer == Some(1)).count();
+        assert_eq!(to_all_who_asked, 50);
         assert_eq!(Questions::last(&NUMBERS, "file:///mnt/nas"), Some(1));
 
         ask(&share, 1, "file:///mnt/nas");
