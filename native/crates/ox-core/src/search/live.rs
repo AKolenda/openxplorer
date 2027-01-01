@@ -50,7 +50,7 @@ use super::pattern::NamePattern;
 use super::policy::IndexScope;
 use super::root::HiddenItems;
 use crate::archive::ArchiveBrowser;
-use crate::entry::{Asked, Entry};
+use crate::entry::{has_answered, Asked, Entry};
 use crate::integration::ChooserListing;
 use crate::location::normalise_item;
 
@@ -191,13 +191,17 @@ fn walk_with_mounts(
         }]),
     };
     let may_share = walk.tree == SearchTree::Local;
-    if walk.read_here(reader, may_share)? == Progress::Unfinished
-        && read_ahead(&mut walk, reader)? == Progress::Unfinished
-    {
-        walk.read_here(reader, false)?;
+    loop {
+        if walk.read_here(reader, may_share)? == Progress::Unfinished
+            && read_ahead(&mut walk, reader)? == Progress::Unfinished
+        {
+            walk.read_here(reader, false)?;
+        }
+        walk.take_answers(reader)?;
+        if walk.pending.is_empty() || walk.matched > search.limit {
+            return Ok(walk.end());
+        }
     }
-    walk.take_answers(reader)?;
-    Ok(walk.end())
 }
 
 /// How far a walk came.
@@ -220,8 +224,9 @@ struct Walk<'a> {
     /// When matches were last handed over.
     handed_over: Instant,
     matched: usize,
-    /// What the shares were asked about, folder by folder.
-    asked: Vec<Asked>,
+    /// What the shares were asked about, folder by folder, and how deep
+    /// these are.
+    asked: Vec<(Asked, usize)>,
     /// The folders to read, the next one first.
     pending: VecDeque<PendingFolder>,
 }
@@ -260,8 +265,13 @@ impl Walk<'_> {
                     .filter(|folder| self.enters(&folder.uri)),
             );
         }
-        if !found.away.is_empty() {
-            self.asked.push(Asked::about(&folder.uri, found.away));
+        let mut away = found.away;
+        if folder.depth < MAX_DEPTH {
+            away.extend(found.shares.into_iter().filter(|share| self.enters(&share.uri())));
+        }
+        if !away.is_empty() {
+            let asked = Asked::about(&folder.uri, away);
+            self.asked.push((asked, folder.depth));
         }
         for entry in found.matches {
             if !self.keep(entry) {
@@ -341,15 +351,29 @@ impl Walk<'_> {
     }
 
     /// Keeps the matches among the items that lead to shares, as these
-    /// answer, and those of a silent one by what is known of them.
+    /// answer, and those of a silent one by what is known of them. Waiting
+    /// folders are added where the walk enters a share that answered: the
+    /// scope admits one mounted below a folder searched through a link.
     fn take_answers(&mut self, reader: FolderSearch<'_>) -> Result<(), SearchError> {
-        for asked in mem::take(&mut self.asked) {
+        for (asked, depth) in mem::take(&mut self.asked) {
             check_cancelled(reader.cancellable)?;
             if self.matched > self.search.limit {
                 break;
             }
             self.hand_over();
             asked.rows(|rows| {
+                let enters = |row: &&Entry| {
+                    reader.is_folder_to_enter(row)
+                        && depth < MAX_DEPTH
+                        && has_answered(&row.uri)
+                        && self.enters(&row.uri)
+                };
+                let folders = rows.iter().filter(enters).map(|row| PendingFolder {
+                    uri: row.uri.clone(),
+                    depth: depth + 1,
+                });
+                let folders: Vec<PendingFolder> = folders.collect();
+                self.pending.extend(folders);
                 let mut matching = rows.into_iter().filter(|row| reader.matches_by_name(row));
                 !reader.cancellable.is_cancelled() && matching.all(|row| self.keep(row))
             });
@@ -731,6 +755,8 @@ mod tests {
             fs::write(root.join(file), "x").unwrap();
         }
         symlink(&share, root.join("Letters/Elsewhere")).unwrap();
+        let way = tempfile::tempdir().unwrap();
+        symlink(&root, way.path().join("Home")).unwrap();
         let Some(mount) = SilentMount::new(&share) else {
             return;
         };
@@ -747,6 +773,11 @@ mod tests {
             photos.newest_folders_first = true;
             let letters = names_found(&search_of(&root.join("Letters"), ".txt", 500)).0;
             assert_eq!(letters, ["A.txt", "B.txt", "C.txt"]);
+            // Through a link the walk may enter the share, once it answers,
+            // whether its name matches or not.
+            let linked = |text: &str| names_found(&search_of(&way.path().join("Home"), text, 500)).0;
+            assert_eq!(linked("har"), by_name);
+            assert_eq!(linked("notes"), ["Harvest notes", "notes.txt"]);
             (by_name, names_found(&photos).0)
         };
         let expected = [

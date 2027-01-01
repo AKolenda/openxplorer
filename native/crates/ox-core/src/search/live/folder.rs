@@ -49,6 +49,9 @@ pub(super) struct Found {
     pub folders: Vec<Subfolder>,
     /// The items that lead to a share and may match, going by their names.
     pub away: Vec<Away>,
+    /// The mount points of shares whose names do not match, which the walk
+    /// may enter.
+    pub shares: Vec<Away>,
 }
 
 /// A folder in the one that was read.
@@ -101,17 +104,6 @@ fn names_of(away: &[Away]) -> HashSet<OsString> {
     away.iter().map(|item| item.name.clone()).collect()
 }
 
-/// Passes the items on that the walk asks the shares about.
-fn pass_on(away: Vec<Away>, report: &mut dyn FnMut(Found) -> Reading) -> Reading {
-    if away.is_empty() {
-        return Reading::GoOn;
-    }
-    report(Found {
-        away,
-        ..Found::default()
-    })
-}
-
 /// Reads folders for one search. Every thread of a walk shares it.
 #[derive(Clone, Copy)]
 pub(super) struct FolderSearch<'a> {
@@ -147,7 +139,11 @@ impl FolderSearch<'_> {
             let leads_away =
                 named.iter().any(may_be_link) || place.mounted.shares_in(&place.real(&path)).next().is_some();
             let away = if leads_away {
-                place.mounted.leading_away(&file, |name| self.may_match(name))
+                let real = place.real(&path);
+                let is_share = |name: &OsStr| place.mounted.shares_in(&real).any(|share| share == name);
+                place
+                    .mounted
+                    .leading_away(&file, |name| self.may_match(name) || is_share(name))
             } else {
                 Vec::new()
             };
@@ -155,7 +151,7 @@ impl FolderSearch<'_> {
             named.retain(|item| !apart.contains(item.name.as_os_str()));
             let entries = named.iter().filter(|item| item.needs_entry).count();
             if !apart.is_empty() || entries <= named.len() / FEWEST_NAMES_PER_MATCH {
-                if pass_on(away, report) == Reading::Stop {
+                if self.pass_on(away, report) == Reading::Stop {
                     return Ok(());
                 }
                 // Its names were read, so what fails is an item.
@@ -167,8 +163,7 @@ impl FolderSearch<'_> {
             return self.read_whole(uri, &file, report);
         }
         let apart = names_of(&away);
-        let matching = away.into_iter().filter(|item| self.may_match(&item.name));
-        if pass_on(matching.collect(), report) == Reading::Stop {
+        if self.pass_on(away, report) == Reading::Stop {
             return Ok(());
         }
         self.read_one_by_one(&file, &apart, false, report)
@@ -187,11 +182,33 @@ impl FolderSearch<'_> {
         }
     }
 
+    /// Passes on those of `away` that the walk may ask the shares about.
+    fn pass_on(self, away: Vec<Away>, report: &mut dyn FnMut(Found) -> Reading) -> Reading {
+        let (away, mut shares): (Vec<Away>, Vec<Away>) =
+            away.into_iter().partition(|item| self.may_match(&item.name));
+        shares.retain(|item| item.is_mount_point() && self.enters_folders() && !self.skips(&item.name));
+        if away.is_empty() && shares.is_empty() {
+            return Reading::GoOn;
+        }
+        report(Found {
+            away,
+            shares,
+            ..Found::default()
+        })
+    }
+
+    /// Whether the search leaves the item `name` out as hidden.
+    fn skips(self, name: &OsStr) -> bool {
+        self.search.hidden_items == HiddenItems::Skip && name.as_encoded_bytes().starts_with(b".")
+    }
+
     /// Whether an item that leads to a share may match, going by its name.
     fn may_match(self, name: &OsStr) -> bool {
+        if self.skips(name) {
+            return false;
+        }
         let name = glib::filename_display_name(name);
-        let is_skipped = self.search.hidden_items == HiddenItems::Skip && name.starts_with('.');
-        !is_skipped && self.search.pattern.matches_lowercase(&name.to_lowercase(), "")
+        self.search.pattern.matches_lowercase(&name.to_lowercase(), "")
     }
 
     /// Whether `entry`, which a share described, matches. Its text is not
@@ -419,8 +436,7 @@ impl FolderSearch<'_> {
             return;
         }
         let entry = self.tree.entry(spelling, child, info);
-        let is_real_folder = entry.kind == EntryKind::Directory && !entry.is_symlink && !entry.is_virtual;
-        if is_real_folder && self.enters_folders() {
+        if self.is_folder_to_enter(&entry) {
             found.folders.push(Subfolder {
                 uri: entry.uri.clone(),
                 modified: entry.modified,
@@ -431,6 +447,12 @@ impl FolderSearch<'_> {
             found.matches.push(entry);
         }
         found.matches.extend(members);
+    }
+
+    /// Whether the walk may enter `entry`: a real folder.
+    pub(super) fn is_folder_to_enter(self, entry: &Entry) -> bool {
+        let is_real_folder = entry.kind == EntryKind::Directory && !entry.is_symlink && !entry.is_virtual;
+        is_real_folder && self.enters_folders()
     }
 
     /// Whether the walk enters any folder below the searched one.

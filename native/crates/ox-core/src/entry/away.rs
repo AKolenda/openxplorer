@@ -29,7 +29,6 @@ use std::time::{Duration, Instant};
 use gio::prelude::*;
 use rustix::fs::FileType;
 
-use super::enumerate::list_shortcuts_own_facts;
 use super::{entry_from_info, unreadable, Entry, ATTRIBUTES};
 use crate::search::{mount_holding, read_numbered_mounts, Mount};
 use crate::share_watch::is_local;
@@ -93,6 +92,17 @@ pub(crate) struct Away {
 /// a share; none when the folder itself is on one. Looks at no share.
 pub(super) fn leading_away(folder: &gio::File) -> Vec<Away> {
     Mounted::now().leading_away(folder, |_| true)
+}
+
+impl Away {
+    /// Whether it is the mount point of a share, not a link to one.
+    pub(crate) fn is_mount_point(&self) -> bool {
+        self.identity.link.is_none()
+    }
+
+    pub(crate) fn uri(&self) -> String {
+        gio::File::for_path(&self.path).uri().into()
+    }
 }
 
 /// What is mounted at one time.
@@ -400,6 +410,15 @@ pub fn is_silent(uri: &str) -> bool {
     silent_for(uri).is_some()
 }
 
+/// Whether the share that the item at the address `uri` leads to answered
+/// the last question about it.
+pub(crate) fn has_answered(uri: &str) -> bool {
+    let path = gio::File::for_uri(uri).path();
+    let desk = desk();
+    let known = path.and_then(|path| desk.known.get(&path));
+    known.is_some_and(|known| known.asked.is_none() && known.answer.is_some())
+}
+
 /// Counts one less for `share`.
 fn leave(counts: &mut HashMap<Share, usize>, share: &Share) {
     if let Some(count) = counts.get_mut(share) {
@@ -564,15 +583,15 @@ fn ask_shares(mut question: Question) {
     }
 }
 
-/// The item at `path` as GIO's enumerator describes it. Waits for the share
-/// it leads to.
+/// The item at `path` as GIO's enumerator describes it: a link with its
+/// target's facts, which a listing and a search show differently. Waits for
+/// the share it leads to.
 fn look_at(path: &Path) -> Answer {
     let item = gio::File::for_path(path);
     match item.query_info(ATTRIBUTES, gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE) {
         Ok(info) => {
             let mut row = entry_from_info(&item, &info);
             super::info::read_colour_tags(&mut row, &item);
-            list_shortcuts_own_facts(&mut row, &item);
             Answer::Row(Box::new(row))
         }
         Err(error) if error.matches(gio::IOErrorEnum::NotFound) => Answer::Gone,
