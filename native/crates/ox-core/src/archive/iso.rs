@@ -65,9 +65,6 @@ const FILE_TYPE_MASK: u32 = 0o170_000;
 const REGULAR_FILE: u32 = 0o100_000;
 const DIRECTORY: u32 = 0o040_000;
 const SYMBOLIC_LINK: u32 = 0o120_000;
-/// The modes given when the image records none.
-const FILE_MODE: u32 = 0o644;
-const DIRECTORY_MODE: u32 = 0o755;
 /// The method of an interleaved file, which is refused when opened.
 const INTERLEAVED: CompressionMethod = CompressionMethod::Other(u16::MAX);
 
@@ -555,6 +552,7 @@ fn member_of(
     length: u64,
 ) -> ZipMember {
     let (name, original_name) = name;
+    // Left at 0 when the image records none (ARC-018).
     let permissions = rock_ridge.mode.map(|mode| mode & 0o7777);
     let recorded_type = rock_ridge.mode.map(|mode| mode & FILE_TYPE_MASK);
     let file_type = if is_directory {
@@ -567,7 +565,6 @@ fn member_of(
             .filter(|kind| *kind != 0 && *kind != DIRECTORY)
             .unwrap_or(REGULAR_FILE)
     };
-    let default_mode = if is_directory { DIRECTORY_MODE } else { FILE_MODE };
     let size = if file_type == REGULAR_FILE { length } else { 0 };
     ZipMember {
         name,
@@ -583,7 +580,7 @@ fn member_of(
         size,
         header_offset: 0,
         data_limit: 0,
-        external_attributes: (file_type | permissions.unwrap_or(default_mode)) << 16,
+        external_attributes: (file_type | permissions.unwrap_or(0)) << 16,
         version_made_by: 0,
         modified: record
             .recorded

@@ -76,6 +76,16 @@ fn cp437_char(byte: u8) -> char {
     }
 }
 
+/// The hosts of "version made by" whose external attributes hold a Unix
+/// mode.
+const UNIX_HOST: u16 = 3;
+const MACOS_HOST: u16 = 19;
+
+/// Whether a ZIP made by `version_made_by` was made on Unix or macOS.
+pub(super) fn is_unix_host(version_made_by: u16) -> bool {
+    matches!(version_made_by >> 8, UNIX_HOST | MACOS_HOST)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

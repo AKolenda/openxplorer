@@ -141,7 +141,15 @@ impl<'a> Unpacking<'a> {
                         .create_link(link.as_ref(), target, self.cancel)?;
                     self.files_done += 1;
                 }
-                _ => {}
+                // ARC-018: before anything of it is published; the user can
+                // still write into it.
+                (PathKind::Folder, _) => {
+                    if let Some(recorded) = archive.recorded_permissions(member.index) {
+                        let folder = folders.file(&member.segments);
+                        self.extractor.output.restrict_folder(folder.as_ref(), recorded)?;
+                    }
+                }
+                (PathKind::Link, None) => {}
             }
         }
         Ok(())
@@ -160,6 +168,7 @@ impl<'a> Unpacking<'a> {
         let member = &archive.members()[index];
         let (name, size) = (member.name.clone(), member.size);
         let modified = member.modified.to_unix_seconds();
+        let recorded = archive.recorded_permissions(index);
         if size > BESIDE_BYTES {
             return Ok(false);
         }
@@ -187,7 +196,7 @@ impl<'a> Unpacking<'a> {
                 write_blocks(
                     read,
                     (output.as_ref(), file.as_ref()),
-                    (size, modified),
+                    (size, modified, recorded),
                     &cancel,
                     &mut |count| {
                         written.add(count);
@@ -241,6 +250,7 @@ impl<'a> Unpacking<'a> {
         let member = &archive.members()[index];
         let (name, declared_size) = (member.name.clone(), member.size);
         let modified = member.modified.to_unix_seconds();
+        let recorded = archive.recorded_permissions(index);
         let mut source = archive.open_member(index, self.extractor.password.as_ref())?;
         let output = Arc::clone(&self.extractor.output);
         let cancel = self.cancel;
@@ -251,7 +261,7 @@ impl<'a> Unpacking<'a> {
         write_blocks(
             &mut |block| source.read_chunk(block),
             (output.as_ref(), file),
-            (declared_size, modified),
+            (declared_size, modified, recorded),
             cancel,
             &mut |count| {
                 self.written.add(count);
@@ -294,7 +304,8 @@ impl<'a> Unpacking<'a> {
 }
 
 /// Writes what `read` yields into the new file `file`, created through
-/// `output`, and closes it with the time `modified`; `check` is told the
+/// `output`, and closes it with the time `modified` and without the rights
+/// the permissions `recorded` lack; `check` is told the
 /// size of each block before it is written, and may refuse it.
 ///
 /// # Errors
@@ -305,11 +316,14 @@ impl<'a> Unpacking<'a> {
 fn write_blocks(
     read: &mut dyn FnMut(&mut [u8]) -> Result<usize, ArchiveError>,
     (output, file): (&dyn ExtractionOutput, &dyn Node),
-    (declared_size, modified): (u64, Option<u64>),
+    (declared_size, modified, recorded): (u64, Option<u64>, Option<u32>),
     cancel: &Cancellation,
     check: &mut dyn FnMut(usize) -> Result<(), ArchiveError>,
 ) -> Result<(), ArchiveError> {
     let mut output = output.create(file, cancel)?;
+    if let Some(recorded) = recorded {
+        output.restrict(recorded);
+    }
     // Room for one byte more than a small file holds, so it takes one
     // block; what is over is refused by `check`.
     let size = usize::try_from(declared_size.saturating_add(1)).unwrap_or(BLOCK_BYTES);

@@ -35,10 +35,10 @@
 //!   new name that an item already has refuses the edit.
 
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, Read, Write};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -46,6 +46,7 @@ use std::time::{Duration, Instant};
 use gio::prelude::*;
 use rustix::fs::{flock, renameat_with, FlockOperation, OFlags, RenameFlags, CWD};
 
+use super::copies::Origin;
 use super::create::chunks::Packing;
 use super::create::seven_zip_writer::SevenZipWriter;
 use super::create::tar_writer::TarWriter;
@@ -57,7 +58,7 @@ use super::source::{open_archive_checked, ArchiveOpener, ArchiveStream, MemberDa
 use super::tar::{TarCompression, TarOwner};
 use super::worker::on_worker;
 use super::zip::{CompressionMethod, Encryption, MemberFileType, SevenZipCoding, ZipMember};
-use super::ArchiveError;
+use super::{create, ArchiveError};
 use crate::location::{file_uri, normalise_item, validate_name};
 use crate::private_storage::KernelOpenFlags;
 use crate::random::{random_hex, NAME_BYTES};
@@ -285,6 +286,7 @@ impl ArchiveEditor {
                 previous_left_at: None,
             });
         }
+        let mode = original.mode & !plan.withheld();
         let (staging, output) = Staging::create(&folder, cancel)?;
         // A Cancel at any point before the archive is replaced keeps it:
         // it is checked after the writing, after the file reaches the
@@ -292,7 +294,7 @@ impl ArchiveEditor {
         let written = self
             .write(&mut archive, format, &plan, &output, (&name, cancel))
             .and_then(|()| Ok(cancel.check()?))
-            .and_then(|()| staging.finish(original.mode))
+            .and_then(|()| staging.finish(mode))
             .and_then(|()| Ok(cancel.check()?));
         // The archive's file is closed before it is replaced.
         drop(archive);
@@ -398,7 +400,9 @@ impl ArchiveEditor {
                 Output::Folder { name, modified } => sink.folder(name, *modified, FOLDER_MODE)?,
                 Output::Added(index) => {
                     let added = plan.added.as_ref().ok_or(ArchiveError::MemberMissing)?;
-                    add_external(&mut sink, &added.entries[*index], cancel, &mut report)?;
+                    let added = &added.entries[*index];
+                    let mode = plan.permissions(added, matches!(sink, Sink::Zip(_)));
+                    add_external(&mut sink, (added, mode), cancel, &mut report)?;
                 }
             }
             job.bytes_done += size;
@@ -626,11 +630,51 @@ struct EditPlan {
     changed: Vec<String>,
     /// The items being added, named as they go in the archive.
     added: Option<CompressionPlan>,
+    /// Where each added item at the top is, by its name in the archive
+    /// without a slash.
+    added_from: HashMap<String, PathBuf>,
     /// The edit changes nothing, as a rename to the same name.
     is_unchanged: bool,
 }
 
 impl EditPlan {
+    /// The permissions to record for `entry`, an added item: its own, but
+    /// for one taken out of another archive those that archive recorded.
+    /// Items moved or copied from one archive into another keep them,
+    /// though the copies in between have only some (ARC-018). `None` for
+    /// those of a new item; a ZIP (`is_zip`) takes no made-up ones.
+    fn permissions(&self, entry: &PlannedEntry, is_zip: bool) -> Option<u32> {
+        match self.origin(entry) {
+            Origin::Recorded(Some(permissions)) => Some(permissions),
+            Origin::Recorded(None) if is_zip => None,
+            Origin::NoCopy if is_zip => entry.own_mode(),
+            Origin::Recorded(None) | Origin::NoCopy | Origin::Forgotten => entry.mode,
+        }
+    }
+
+    /// The rights the added items withhold from the archive
+    /// ([`create::withheld_by`]).
+    fn withheld(&self) -> u32 {
+        let entries = self.added.iter().flat_map(|added| &added.entries);
+        create::withheld_by(entries.map(|entry| (self.permissions(entry, true), entry.source.is_none())))
+    }
+
+    /// What is known of `entry`, an added item, in the archive it was taken
+    /// out of, if it was.
+    fn origin(&self, entry: &PlannedEntry) -> Origin {
+        let name = entry.name.trim_end_matches('/');
+        let ends = name.match_indices('/').map(|(slash, _)| slash);
+        let found = ends
+            .chain([name.len()])
+            .find_map(|end| Some((end, self.added_from.get(&name[..end])?)));
+        let Some((end, from)) = found else {
+            return Origin::NoCopy;
+        };
+        let inside = name[end..].split('/').filter(|segment| !segment.is_empty());
+        let path = inside.fold(from.clone(), |path, segment| path.join(segment));
+        Origin::of(&path)
+    }
+
     fn file_count(&self) -> u64 {
         let files = self
             .outputs
@@ -750,8 +794,14 @@ fn plan_edit(
         }
         ArchiveEdit::RenameMember { member, new_name } => plan_rename(members, member, new_name),
         ArchiveEdit::DeleteMembers { members: targets } => plan_delete(members, targets, now),
-        ArchiveEdit::AddItems { folder, .. } => {
+        ArchiveEdit::AddItems { uris, folder } => {
             let folder = folder_path(folder)?;
+            let paths = uris.iter().filter_map(|uri| local_path(uri));
+            let added_from = paths.filter_map(|path| {
+                let name = path.file_name()?.to_str()?;
+                Some((format!("{folder}{name}"), path.clone()))
+            });
+            let added_from = added_from.collect();
             let mut added = added.unwrap_or_default();
             // The items themselves, without what is inside them.
             let tops: Vec<&str> = added
@@ -775,6 +825,7 @@ fn plan_edit(
                 outputs,
                 changed,
                 added: Some(added),
+                added_from,
                 is_unchanged: false,
             })
         }
@@ -931,7 +982,7 @@ impl Sink {
     /// Adds the folder `name`.
     fn folder(&mut self, name: &str, modified: u64, mode: u32) -> Result<(), ArchiveError> {
         match self {
-            Self::Zip(writer) => writer.add_folder(name, DosTime::from_unix_seconds(Some(modified))),
+            Self::Zip(writer) => writer.add_folder(name, DosTime::from_unix_seconds(Some(modified)), mode),
             Self::Tar(writer) => writer.add_folder(name, modified, mode),
             Self::SevenZip(writer) => {
                 writer.add_folder(name, (modified, mode));
@@ -952,7 +1003,8 @@ impl Sink {
         match self {
             Self::Zip(writer) => writer.add_file(
                 name,
-                (DosTime::from_unix_seconds(Some(modified)), size),
+                (DosTime::from_unix_seconds(Some(modified)), mode),
+                size,
                 content,
                 cancel,
                 progress,
@@ -1070,26 +1122,29 @@ fn exact_modified(archive: &OpenedArchive, index: usize, member: &ZipMember) -> 
     }
 }
 
-/// Adds an item from outside the archive.
+/// Adds an item from outside the archive with the permissions `mode`;
+/// those of a new item without any.
 fn add_external(
     sink: &mut Sink,
-    entry: &PlannedEntry,
+    (entry, mode): (&PlannedEntry, Option<u32>),
     cancel: &Cancellation,
     progress: &mut dyn FnMut(u64),
 ) -> Result<(), ArchiveError> {
     let modified = entry.modified.unwrap_or(0);
-    let Some(source) = &entry.source else {
-        return sink.folder(&entry.name, modified, entry.mode.unwrap_or(FOLDER_MODE));
-    };
-    let mut content = open_source(source, cancel)?;
-    let mode = entry.mode.unwrap_or(FILE_MODE);
-    sink.file(
-        &entry.name,
-        (modified, mode, entry.size),
-        &mut content,
-        cancel,
-        progress,
-    )
+    match &entry.source {
+        None => sink.folder(&entry.name, modified, mode.unwrap_or(FOLDER_MODE))?,
+        Some(source) => {
+            let mut content = open_source(source, cancel)?;
+            sink.file(
+                &entry.name,
+                (modified, mode.unwrap_or(FILE_MODE), entry.size),
+                &mut content,
+                cancel,
+                progress,
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// A member's data as a reader, keeping the archive's own error.
@@ -1153,11 +1208,11 @@ impl Staging {
         Ok(file)
     }
 
-    /// Gives the finished staging file the archive's permissions and
-    /// writes it to the disk.
+    /// Gives the finished staging file the mode `mode` and writes it to the
+    /// disk.
     fn finish(&self, mode: u32) -> Result<(), ArchiveError> {
         let file = self.open_own()?;
-        file.set_permissions(std::fs::Permissions::from_mode(mode))?;
+        create::set_archive_mode(&file, mode)?;
         file.sync_all()?;
         Ok(())
     }

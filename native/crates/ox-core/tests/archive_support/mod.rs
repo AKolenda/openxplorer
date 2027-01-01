@@ -27,7 +27,7 @@ use std::sync::{Arc, Mutex};
 use gio::prelude::*;
 use ox_core::archive::{
     ArchiveError, ArchiveOpener, ArchiveStream, ExtractedFolder, ExtractionOutput, ExtractionRequest,
-    GioArchiveOpener, OutputFile, ZipExtractor,
+    GioArchiveOpener, GioExtractionOutput, OutputFile, ZipExtractor,
 };
 use ox_core::gio_node::GioNode;
 use ox_core::transfer::{Cancellation, Node, NodeFactory, Progress, TransferError};
@@ -215,7 +215,15 @@ impl ExtractionOutput for LocalFileOutput {
             file: created,
             behaviour: self.behaviour,
             created_mode: self.created_mode,
+            recorded: None,
         }))
+    }
+
+    fn restrict_folder(&self, folder: &dyn Node, recorded: u32) -> Result<(), TransferError> {
+        if self.created_mode == CreatedMode::Unchanged {
+            return Ok(());
+        }
+        GioExtractionOutput.restrict_folder(folder, recorded)
     }
 }
 
@@ -224,6 +232,7 @@ struct LocalOutputFile {
     file: fs::File,
     behaviour: WriteBehaviour,
     created_mode: CreatedMode,
+    recorded: Option<u32>,
 }
 
 impl OutputFile for LocalOutputFile {
@@ -244,11 +253,15 @@ impl OutputFile for LocalOutputFile {
         }
     }
 
+    fn restrict(&mut self, recorded: u32) {
+        self.recorded = Some(recorded);
+    }
+
     fn close(self: Box<Self>, modified: Option<u64>) -> Result<(), TransferError> {
         self.file.sync_all()?;
         if self.created_mode == CreatedMode::OwnerOnly {
-            self.file
-                .set_permissions(fs::Permissions::from_mode(0o666 & !process_umask()))?;
+            let mode = 0o666 & !process_umask() & (self.recorded.unwrap_or(0o777) | 0o700);
+            self.file.set_permissions(fs::Permissions::from_mode(mode))?;
         }
         if let Some(seconds) = modified {
             self.file

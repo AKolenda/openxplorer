@@ -9,11 +9,15 @@
 //! over files it extracts to its temporary folder. Copies are left for
 //! the paste or drop to read and are removed a day later
 //! ([`remove_old_copies`]), when the app next starts or copies, with
-//! what an extraction stopped by a crash left there.
+//! what an extraction stopped by a crash left there. What the archive
+//! records about their permissions is remembered beside them, for copies
+//! that go into another archive.
 
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use super::extract::is_staging_name;
@@ -69,6 +73,57 @@ pub fn copied_member(folder: &Path, member: &str) -> PathBuf {
         .split('/')
         .filter(|segment| !segment.is_empty())
         .fold(folder.to_path_buf(), |path, segment| path.join(segment))
+}
+
+/// The folders of copies whose permissions are remembered: the last ones
+/// made, which the clipboard and a drag can still hand over.
+const REMEMBERED_FOLDERS: usize = 4;
+
+/// The permissions an archive records for the items in one folder of
+/// copies, by their paths; none for an item it records none for.
+type CopiedPermissions = HashMap<PathBuf, Option<u32>>;
+
+/// What the archives of the last folders of copies record, newest last.
+static RECORDED: Mutex<VecDeque<(PathBuf, CopiedPermissions)>> = Mutex::new(VecDeque::new());
+
+/// Remembers what the archive records for the copies made in `folder`. The
+/// copies themselves never get all of it (ARC-018), so another archive they
+/// go into takes it from here.
+pub(super) fn remember_permissions(folder: PathBuf, permissions: CopiedPermissions) {
+    let mut recorded = RECORDED.lock().unwrap_or_else(PoisonError::into_inner);
+    recorded.push_back((folder, permissions));
+    while recorded.len() > REMEMBERED_FOLDERS {
+        recorded.pop_front();
+    }
+}
+
+/// What is known of the permissions of the item at `path` in the archive it
+/// was taken out of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Origin {
+    /// It is no copy taken out of an archive.
+    NoCopy,
+    /// It is one, of which the archive recorded these, or none.
+    Recorded(Option<u32>),
+    /// It is one an earlier run of the app made, or an old one: its own
+    /// mode still lacks what the archive did not allow.
+    Forgotten,
+}
+
+impl Origin {
+    /// That of the item at `path`.
+    pub(super) fn of(path: &Path) -> Self {
+        if !path.starts_with(copies_root()) {
+            return Self::NoCopy;
+        }
+        let recorded = RECORDED.lock().unwrap_or_else(PoisonError::into_inner);
+        recorded
+            .iter()
+            .rev()
+            .find(|(folder, _)| path.starts_with(folder))
+            .and_then(|(_, permissions)| permissions.get(path))
+            .map_or(Self::Forgotten, |permissions| Self::Recorded(*permissions))
+    }
 }
 
 /// Removes the copies in `root` older than `lifetime`, and the staging

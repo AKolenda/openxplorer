@@ -15,7 +15,8 @@ const LONG_BLOCK: u16 = 0x8000;
 const DIRECTORY: u16 = 0x00e0;
 /// The method "store".
 const STORED: u8 = 0x30;
-/// The host system whose attributes are Unix modes.
+/// The host systems: Windows, and the one whose attributes are Unix modes.
+const WINDOWS: u8 = 2;
 const UNIX: u8 = 3;
 /// 2026-12-08 06:00:00 as an MS-DOS date and time.
 const MODIFIED: u32 = (46 << 25) | (12 << 21) | (8 << 16) | (6 << 11);
@@ -29,6 +30,10 @@ pub enum RarEntry {
     File(String, Vec<u8>),
     /// A symbolic link at this path to this target.
     Link(String, String),
+    /// A file or folder at this path with this Unix mode.
+    WithMode(String, u32),
+    /// A file, or with `true` a folder, made on Windows at this path.
+    FromWindows(String, bool),
 }
 
 impl RarEntry {
@@ -48,22 +53,27 @@ pub fn rar_bytes(entries: &[RarEntry]) -> Vec<u8> {
     let mut bytes = MARKER.to_vec();
     bytes.extend(block(MAIN_HEADER, 0, &[0; 6]));
     for entry in entries {
-        let (name, data, flags, mode): (&str, &[u8], u16, u32) = match entry {
+        let (name, data, flags, attributes): (&str, &[u8], u16, u32) = match entry {
             RarEntry::Folder(name) => (name, &[], DIRECTORY, 0o040_755),
             RarEntry::File(name, data) => (name, data, 0, 0o100_644),
+            RarEntry::WithMode(name, mode) if *mode >> 12 == 0o4 => (name, &[], DIRECTORY, *mode),
+            RarEntry::WithMode(name, mode) => (name, b"recorded", 0, *mode),
             RarEntry::Link(name, target) => (name, target.as_bytes(), 0, 0o120_777),
+            RarEntry::FromWindows(name, true) => (name, &[], DIRECTORY, 0x10),
+            RarEntry::FromWindows(name, false) => (name, b"data", 0, 0x20),
         };
+        let is_from_windows = matches!(entry, RarEntry::FromWindows(..));
         let size = u32::try_from(data.len()).expect("a small member");
         let mut fields = Vec::new();
         fields.extend_from_slice(&size.to_le_bytes());
         fields.extend_from_slice(&size.to_le_bytes());
-        fields.push(UNIX);
+        fields.push(if is_from_windows { WINDOWS } else { UNIX });
         fields.extend_from_slice(&crc32fast::hash(data).to_le_bytes());
         fields.extend_from_slice(&MODIFIED.to_le_bytes());
         fields.push(20);
         fields.push(STORED);
         fields.extend_from_slice(&u16::try_from(name.len()).expect("a short name").to_le_bytes());
-        fields.extend_from_slice(&mode.to_le_bytes());
+        fields.extend_from_slice(&attributes.to_le_bytes());
         fields.extend_from_slice(name.as_bytes());
         bytes.extend(block(FILE_HEADER, LONG_BLOCK | flags, &fields));
         bytes.extend_from_slice(data);

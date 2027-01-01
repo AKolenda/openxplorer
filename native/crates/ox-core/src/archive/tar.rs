@@ -379,6 +379,14 @@ impl TarArchive {
         &self.members
     }
 
+    /// Takes no member's permissions for recorded: what wrote this TAR made
+    /// them up (ARC-018).
+    pub(crate) fn forget_permissions(&mut self) {
+        for member in &mut self.members {
+            member.external_attributes &= !(0o7777 << 16);
+        }
+    }
+
     /// The targets of the symbolic links among the members, by index.
     pub(crate) fn link_targets(&self) -> &HashMap<usize, String> {
         &self.link_targets

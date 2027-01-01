@@ -25,6 +25,8 @@
 //! `prlimit` and `nice` when this computer has them. Without either
 //! program, opening a RAR says which package to install.
 
+mod made_on;
+
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -149,6 +151,7 @@ impl RarArchive {
         match tool.ok_or(ArchiveError::RarToolMissing)? {
             Tool::Bsdtar(bsdtar) => {
                 let failure = Failure::default();
+                let source = Arc::clone(&opener);
                 let stream = Converted::new(bsdtar, opener, uri.to_owned(), cancel.clone(), failure.clone());
                 // A RAR cut short or failing its checks still makes a
                 // well-formed TAR, and `bsdtar` says so only by how it
@@ -159,6 +162,9 @@ impl RarArchive {
                 // ARC-017: each member costs its share of the RAR, so the
                 // ratio limits apply as they do to a compressed TAR.
                 tar.share_packed_size(packed);
+                if made_on::is_all_from_windows(source.open(uri, cancel)?, cancel)? {
+                    tar.forget_permissions();
+                }
                 Ok(Self::Converted { tar, failure })
             }
             Tool::Unar { lsar, unar } => Ok(Self::Unar(UnarArchive::open(
@@ -602,9 +608,12 @@ fn lsar_members(
         } else {
             REGULAR_FILE
         };
+        // `lsar` gives those of a RAR5 made on Unix only as its attributes.
         let permissions = number("XADPosixPermissions")
+            .or_else(|| number("RAR5Attributes").filter(|_| number("RAR5OS") == Some(1)))
             .and_then(|mode| u32::try_from(mode & 0o7777).ok())
-            .unwrap_or(if is_directory { 0o755 } else { 0o644 });
+            // None recorded, as in a RAR made on Windows (ARC-018).
+            .unwrap_or(0);
         let mut name = name.to_owned();
         if is_directory && !name.ends_with('/') {
             name.push('/');

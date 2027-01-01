@@ -12,9 +12,9 @@
 //!   exclusively, so only a folder this extraction created is ever removed.
 //! - On local disks it is owner-only (`0700`) while it is built. Just
 //!   before it is published it gets the mode any new folder gets, 0777
-//!   less the umask, as the folders inside it have, so the extracted
-//!   files are as readable as other new files where the archive is
-//!   unpacked. The archive's own modes are never applied.
+//!   less the umask, so the extracted files are as readable as other new
+//!   files where the archive is unpacked, except those the archive records
+//!   as private: they have their final modes by then.
 //! - A local one stays open while it is built, and everything in it is
 //!   created through the open folder, never by the folder's path.
 //! - It is published by a rename that never replaces an existing item.
@@ -386,6 +386,10 @@ mod tests {
             GioExtractionOutput.create_probe(folder, name)?;
             self.swap();
             Ok(())
+        }
+
+        fn restrict_folder(&self, folder: &dyn Node, recorded: u32) -> Result<(), TransferError> {
+            GioExtractionOutput.restrict_folder(folder, recorded)
         }
     }
 
