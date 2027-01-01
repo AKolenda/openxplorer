@@ -171,6 +171,7 @@ impl BrowserWindow {
                         ox_core::i18n::gettext_static("The window closed.").to_owned(),
                     ));
                 };
+                let start = window.operation_start();
                 let (copies, note) = window
                     .copy_out_of_zip(locations)
                     .await
@@ -179,6 +180,7 @@ impl BrowserWindow {
                 if let Some(note) = note {
                     window.show_message(&note);
                 }
+                window.await_items(&copies, start);
                 Ok(copies)
             })
         });

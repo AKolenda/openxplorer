@@ -106,6 +106,7 @@ pub(super) use clipboard::{ClipboardContent, ClipboardKind};
 pub(super) use jobs::MAX_JOBS;
 pub(crate) use name_balloon::{allow_linux_name_characters, refuse_forbidden_characters};
 pub(crate) use names::trim_typed_name;
+pub(super) use running::OperationStart;
 pub(super) use shortcuts::file_key_bindings;
 pub(super) use transfer::IncomingItems;
 

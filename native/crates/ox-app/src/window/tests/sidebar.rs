@@ -1292,3 +1292,33 @@ fn fstab_mount_appears_once_in_sidebar_and_under_network_locations_on_this_pc() 
     menu.popdown();
     assert!(labels.contains(&"Disconnect".to_owned()), "{labels:?}");
 }
+
+/// With the keyboard on a row of the navigation pane, the keys that
+/// delete, cut or rename leave the file selected in the list alone: they
+/// are about the row the user sees focused.
+///
+/// parity: SIDE-001
+#[gtk::test]
+fn keys_in_the_navigation_pane_never_reach_the_selected_file() {
+    use gtk::gdk::{Key, ModifierType};
+
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.select_named("Notes 2.txt");
+    let row = test.window.sidebar().list().row_at_index(1).expect("a row");
+    assert!(row.grab_focus());
+
+    for (key, modifiers) in [
+        (Key::Delete, ModifierType::empty()),
+        (Key::Delete, ModifierType::SHIFT_MASK),
+        (Key::F2, ModifierType::empty()),
+        (Key::x, ModifierType::CONTROL_MASK),
+    ] {
+        super::file_ops_support::press_shortcut_where_focused(&test, key, modifiers);
+        crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));
+
+        assert!(fixture.path("Notes 2.txt").exists(), "{key:?} {modifiers:?}");
+        assert!(super::file_ops_support::dialog_over(&test).is_none(), "{key:?}");
+        assert!(!super::file_ops_support::is_renaming_in_place(&test), "{key:?}");
+    }
+}

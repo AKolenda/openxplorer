@@ -714,6 +714,9 @@ impl BrowserWindow {
             .tab(id)
             .is_some_and(|tab| tab.waits_to_mount);
         let may_mount = run.mount_retry == MountRetry::Allowed && !waits_to_mount;
+        if run.mode == LoadMode::Reload {
+            self.keep_selection_of_open_menu(id);
+        }
         match result {
             // In one change: the details pane would else show nothing for a
             // moment, and stop what it plays, when a selected item changed.
@@ -914,6 +917,23 @@ impl BrowserWindow {
         if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
             tab.error = Some(error);
             tab.watch = None;
+        }
+    }
+
+    /// Has tab `id`, listed again to show what an operation left, keep its
+    /// selection instead while a menu is open on it.
+    fn keep_selection_of_open_menu(&self, id: TabId) {
+        let is_active = self.imp().session.borrow().is_active(id);
+        if !is_active || !self.has_open_menu() {
+            return;
+        }
+        let selected = self.folder_pane().model().selected_uris();
+        if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
+            if std::mem::take(&mut tab.yields_to_new_selection) {
+                tab.selected = selected;
+                tab.reveals_selection = false;
+                tab.renames_selection = false;
+            }
         }
     }
 

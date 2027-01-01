@@ -118,8 +118,19 @@ impl BrowserWindow {
                 return;
             }
         };
+        let start = self.operation_start();
         let name = ox_core::i18n::gettext_static(NEW_FOLDER_NAME);
-        self.rename_created(create_numbered_folder(&folder, name, &context).await);
+        #[cfg(test)]
+        crate::test_support::held::wait_while_held(&crate::test_support::held::lookup_key(&folder)).await;
+        match create_numbered_folder(&folder, name, &context).await {
+            // The user went to another folder or chose something else: what
+            // is shown and selected is left alone.
+            Ok(created) if self.is_in_use_since(&start) => {
+                self.context().record_operation(created.undo_record());
+                self.mark_changed(&folder);
+            }
+            created => self.rename_created(created),
+        }
     }
 
     /// New folder with selection (Ctrl+Alt+N): makes a new folder here,
@@ -158,6 +169,7 @@ impl BrowserWindow {
         let outcome = create_folder_with_items(&folder, base_name, &uris, &context, progress).await;
         drop(mark);
         self.end_operation();
+        let start = self.running_operation_start();
 
         let changed = changed_folders([folder.as_str()], uris.iter().map(String::as_str));
         self.context().search_cache().folders_written(changed);
@@ -169,7 +181,7 @@ impl BrowserWindow {
                 }
                 if created.folder_removed {
                     if self.shows_in_front(origin, &folder) {
-                        self.reload_selecting(Vec::new());
+                        self.show_result(Vec::new(), &start);
                     } else {
                         self.mark_changed(&folder);
                     }
@@ -194,7 +206,7 @@ impl BrowserWindow {
             }
             Err(error) => {
                 if self.shows_in_front(origin, &folder) {
-                    self.reload_selecting(Vec::new());
+                    self.show_result(Vec::new(), &start);
                 }
                 if !error.is_cancelled() {
                     self.show_message(&error.to_string());
