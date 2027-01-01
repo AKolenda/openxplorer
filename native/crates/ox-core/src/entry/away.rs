@@ -41,8 +41,8 @@ const FIRST_WAIT: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 
 /// How long it waits for one whose row it has from before, or whose share
 /// is silent already.
 const NEXT_WAIT: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 300 });
-/// How long an answer stands for the next listing: the one that is made
-/// because the answer came does not ask again.
+/// How long an answer stands for the listing that is made because it came.
+/// Every other listing asks anew.
 const FRESH: Duration = Duration::from_secs(2);
 /// The most threads that wait for one share.
 const THREADS_PER_SHARE: usize = 4;
@@ -51,6 +51,9 @@ const MOST_THREADS: usize = 32;
 /// About how many items are remembered: beyond it, those without an open
 /// question are let go.
 const MOST_KNOWN: usize = 4096;
+/// The most questions open for one share; more items wait for room, or go
+/// without an answer when the share is silent.
+const MOST_OPEN: usize = 1024;
 /// How many items a listing waits for before it lets answers gather
 /// ([`GATHER`]), rather than look through them all for each one.
 const MANY: usize = 64;
@@ -61,6 +64,10 @@ const MOST_LINKS: usize = 40;
 /// A mount: where it is, and its number, which a new one there does not
 /// share.
 type Share = (PathBuf, u64);
+
+/// Stands for the share of an item that may lead to one: its way was too
+/// long to follow.
+const UNKNOWN_SHARE: Share = (PathBuf::new(), 0);
 
 /// What an item was when it was asked about: one that changed since is
 /// another, whose answer is not this one's.
@@ -111,8 +118,14 @@ pub(super) fn leading_away(folder: &gio::File) -> Vec<Away> {
         .filter(|mount| mount.path.parent() == Some(&real) && !is_local(&mount.path, &mounts))
         .filter_map(|mount| mount.path.file_name().map(OsStr::to_owned))
         .collect();
+    let items: Vec<(OsString, FileType)> = unreadable::items_in(&listed).collect();
+    let may_be_links = [FileType::Symlink, FileType::Unknown];
+    let links = items
+        .iter()
+        .filter(|(_, kind)| may_be_links.contains(kind))
+        .count();
     let shares = mounts.iter().map(|mount| mount.path.as_path());
-    let mut trail = Trail::new(shares.filter(|path| !is_local(path, &mounts)));
+    let mut trail = Trail::new(shares.filter(|path| !is_local(path, &mounts)), links);
     let away = |(name, kind): (OsString, FileType)| {
         let path = real.join(&name);
         // Some file systems do not say in the folder what an item is.
@@ -124,7 +137,11 @@ pub(super) fn leading_away(folder: &gio::File) -> Vec<Away> {
         let (share, link) = if mounted.contains(&name) {
             (share_at(&path)?, None)
         } else if is_link() {
-            let share = share_at(&trail.share_reached(&path)?)?;
+            let share = match trail.of(&real, &name) {
+                Way::Here => return None,
+                Way::Share(place) => share_at(&place).unwrap_or(UNKNOWN_SHARE),
+                Way::Unknown => UNKNOWN_SHARE,
+            };
             let facts = std::fs::symlink_metadata(&path).ok()?;
             (share, Some((facts.ino(), facts.ctime(), facts.ctime_nsec())))
         } else {
@@ -137,87 +154,113 @@ pub(super) fn leading_away(folder: &gio::File) -> Vec<Away> {
             identity: Identity { share, link },
         })
     };
-    unreadable::items_in(&listed).filter_map(away).collect()
+    items.into_iter().filter_map(away).collect()
 }
 
-/// Where a path leads once its links are followed.
-#[derive(Debug, Clone)]
-enum Place {
-    /// On this computer, without links.
-    Here(PathBuf),
-    /// On a share, mounted here or above.
+/// Where a link leads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Way {
+    /// It stays on this computer, or ends nowhere.
+    Here,
+    /// To a share, mounted at this place.
     Share(PathBuf),
+    /// Too long to follow.
+    Unknown,
 }
 
 /// Follows links by what they say. Nothing on a share is looked at: a way
 /// ends where it gets to one.
+///
+/// What links say may come from anyone, as from an archive, so a way is
+/// followed without recursion and only so far. Steps are counted in about
+/// a tenth of a microsecond: [`MOST_STEPS`] for one link, and
+/// [`STEPS_PER_LINK`] for each link of the folder on average.
 struct Trail<'a> {
     /// Where the shares are mounted.
     shares: HashSet<&'a Path>,
-    /// Where the folders on the way lead, as most links of a folder go the
-    /// same way.
-    folders: HashMap<PathBuf, Place>,
-    /// How many links were followed for this item.
-    links: usize,
+    /// Places on this computer that are no links, as most links of a folder
+    /// go the same way.
+    plain: HashSet<PathBuf>,
+    /// The steps left for the folder.
+    steps: usize,
 }
 
+/// What `readlink` says of an item that is there and no link (`EINVAL`).
+const NOT_A_LINK: i32 = rustix::io::Errno::INVAL.raw_os_error();
+/// The steps of a link's way: many times those of an ordinary link, and a
+/// few milliseconds at most.
+const MOST_STEPS: usize = 10_000;
+/// The steps a folder's links may take on average, which is less than GIO
+/// takes for each, and those that are free, for a folder with few links.
+const STEPS_PER_LINK: usize = 200;
+const FREE_STEPS: usize = 100_000;
+
 impl<'a> Trail<'a> {
-    fn new(shares: impl Iterator<Item = &'a Path>) -> Self {
+    /// For a folder with `links` links, with `shares` mounted.
+    fn new(shares: impl Iterator<Item = &'a Path>, links: usize) -> Self {
         Self {
             shares: shares.collect(),
-            folders: HashMap::new(),
-            links: 0,
+            plain: HashSet::new(),
+            steps: links.saturating_mul(STEPS_PER_LINK).saturating_add(FREE_STEPS),
         }
     }
 
-    /// The first place on a share on the way the link at `path` leads;
-    /// `None` when it stays on this computer.
-    fn share_reached(&mut self, path: &Path) -> Option<PathBuf> {
-        self.links = 0;
-        match self.follow(path) {
-            Place::Here(_) => None,
-            Place::Share(path) => Some(path),
-        }
-    }
-
-    /// Where the absolute `path` leads.
-    fn follow(&mut self, path: &Path) -> Place {
-        let (Some(folder), Some(last)) = (path.parent(), path.components().next_back()) else {
-            return Place::Here(PathBuf::from("/"));
-        };
-        let folder = match self.follow_folder(folder) {
-            Place::Here(folder) => folder,
-            share @ Place::Share(_) => return share,
-        };
-        let Component::Normal(name) = last else {
-            let above = folder.parent().map(Path::to_path_buf);
-            return Place::Here(above.unwrap_or(folder));
-        };
-        let at = folder.join(name);
-        if self.shares.contains(at.as_path()) {
-            return Place::Share(at);
-        }
-        match std::fs::read_link(&at) {
-            // The kernel gives such a link up as well.
-            Ok(_) if self.links >= MOST_LINKS => Place::Here(at),
-            Ok(target) => {
-                self.links += 1;
-                self.follow(&folder.join(target))
+    /// Where the link `name` leads in `folder`, which has no links itself.
+    fn of(&mut self, folder: &Path, name: &OsStr) -> Way {
+        let before = self.steps;
+        let mut at = folder.to_path_buf();
+        // The names still to go, the next one last.
+        let mut left = vec![name.to_owned()];
+        let mut links = 0;
+        while let Some(part) = left.pop() {
+            match Path::new(&part).components().next() {
+                Some(Component::RootDir) => at = PathBuf::from("/"),
+                Some(Component::ParentDir) => {
+                    at.pop();
+                }
+                Some(Component::Normal(name)) => at.push(name),
+                _ => {}
             }
-            Err(_) => Place::Here(at),
+            // Looking a place up takes longer the longer its path is.
+            let length = at.as_os_str().len();
+            let mut cost = 1 + length / 256;
+            let mut target = None;
+            if matches!(Path::new(&part).components().next(), Some(Component::Normal(_))) {
+                if self.shares.contains(at.as_path()) {
+                    return Way::Share(at);
+                }
+                if !self.plain.contains(&at) {
+                    cost += 10 + length / 8;
+                    target = match std::fs::read_link(&at) {
+                        Ok(target) => Some(target),
+                        Err(error) if error.raw_os_error() == Some(NOT_A_LINK) => {
+                            self.plain.insert(at.clone());
+                            None
+                        }
+                        // Nothing is there, or it may not be looked at: the
+                        // system gets no further either.
+                        Err(_) => return Way::Here,
+                    };
+                }
+            }
+            if let Some(target) = target {
+                links += 1;
+                // The kernel gives such a link up as well.
+                if links > MOST_LINKS {
+                    return Way::Here;
+                }
+                at.pop();
+                let parts = target.components().rev();
+                let known = left.len();
+                left.extend(parts.map(|part| part.as_os_str().to_owned()));
+                cost += left.len() - known;
+            }
+            self.steps = self.steps.saturating_sub(cost);
+            if self.steps == 0 || before - self.steps > MOST_STEPS {
+                return Way::Unknown;
+            }
         }
-    }
-
-    /// [`Self::follow`] for a folder, kept for the next item.
-    fn follow_folder(&mut self, folder: &Path) -> Place {
-        if let Some(place) = self.folders.get(folder) {
-            return place.clone();
-        }
-        let place = self.follow(folder);
-        if self.links < MOST_LINKS {
-            self.folders.insert(folder.to_path_buf(), place.clone());
-        }
-        place
+        Way::Here
     }
 }
 
@@ -248,10 +291,16 @@ struct Known {
     asked: Option<Instant>,
     /// The folders listed without the answer, by their addresses.
     listed_in: BTreeSet<String>,
+    /// The folders that are listed again because the answer came, for which
+    /// it stands.
+    told: BTreeSet<String>,
+    /// The folders listed while the question was open already: the answer
+    /// may be older than they are, so it is asked once more for them.
+    again: BTreeSet<String>,
 }
 
 /// A question that waits for a thread.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Question {
     path: PathBuf,
     identity: Identity,
@@ -265,6 +314,8 @@ struct Desk {
     /// How many threads ask each share now.
     busy: HashMap<Share, usize>,
     threads: usize,
+    /// How many questions are open for each share.
+    open: HashMap<Share, usize>,
     /// When each share answered last.
     heard: HashMap<Share, Instant>,
 }
@@ -305,6 +356,16 @@ pub fn is_silent(uri: &str) -> bool {
     silent_for(uri).is_some()
 }
 
+/// Counts one less for `share`.
+fn leave(counts: &mut HashMap<Share, usize>, share: &Share) {
+    if let Some(count) = counts.get_mut(share) {
+        *count -= 1;
+        if *count == 0 {
+            counts.remove(share);
+        }
+    }
+}
+
 impl Desk {
     /// The next question a thread may ask: a share that holds its threads
     /// keeps its own questions waiting, and no other's.
@@ -319,35 +380,42 @@ impl Desk {
         Some(question)
     }
 
-    /// A thread is done with `share`.
-    fn leave(&mut self, share: &Share) {
-        if let Some(busy) = self.busy.get_mut(share) {
-            *busy -= 1;
-            if *busy == 0 {
-                self.busy.remove(share);
+    /// Asks about `item` for the folder at the address `folder`, unless its
+    /// answer is what has the folder listed again, or the question is open:
+    /// then it is asked once more when that is answered. Without room for
+    /// another question the item is not known.
+    fn ask(&mut self, item: &Away, folder: &str) {
+        let share = &item.identity.share;
+        if let Some(known) = self.known.get_mut(&item.path) {
+            if known.identity == item.identity {
+                let stands = matches!(&known.answer, Some((_, came)) if came.elapsed() < FRESH);
+                if known.asked.is_some() {
+                    known.again.insert(folder.to_owned());
+                    return;
+                }
+                if known.told.remove(folder) && stands {
+                    return;
+                }
+            } else if let Some(old) = self.known.remove(&item.path).filter(|old| old.asked.is_some()) {
+                // What was asked about an item that is no more counts no
+                // longer.
+                leave(&mut self.open, &old.identity.share);
             }
         }
-    }
-
-    /// Asks about `item` unless its last answer still stands or a question
-    /// is open.
-    fn ask(&mut self, item: &Away) {
+        if self.open.get(share).is_some_and(|open| *open >= MOST_OPEN) {
+            self.known.remove(&item.path);
+            return;
+        }
         let known = self.known.entry(item.path.clone()).or_insert_with(|| Known {
             identity: item.identity.clone(),
             answer: None,
             asked: None,
             listed_in: BTreeSet::new(),
+            told: BTreeSet::new(),
+            again: BTreeSet::new(),
         });
-        if known.identity != item.identity {
-            known.identity = item.identity.clone();
-            known.answer = None;
-            known.asked = None;
-        }
-        let stands = matches!(&known.answer, Some((_, came)) if came.elapsed() < FRESH);
-        if stands || known.asked.is_some() {
-            return;
-        }
         known.asked = Some(Instant::now());
+        *self.open.entry(share.clone()).or_default() += 1;
         self.waiting.push_back(Question {
             path: item.path.clone(),
             identity: item.identity.clone(),
@@ -356,7 +424,7 @@ impl Desk {
 
     /// Notes the answer to `question`; the folders to list again for it.
     fn note(&mut self, question: &Question, answer: Answer) -> BTreeSet<String> {
-        self.leave(&question.identity.share);
+        leave(&mut self.busy, &question.identity.share);
         self.heard.insert(question.identity.share.clone(), Instant::now());
         let Some(known) = self.known.get_mut(&question.path) else {
             return BTreeSet::new();
@@ -366,9 +434,17 @@ impl Desk {
         }
         let is_news = known.answer.as_ref().is_none_or(|(last, _)| *last != answer);
         known.answer = Some((answer, Instant::now()));
-        known.asked = None;
         let folders = std::mem::take(&mut known.listed_in);
+        if known.again.is_empty() {
+            known.asked = None;
+            leave(&mut self.open, &question.identity.share);
+        } else {
+            known.listed_in = std::mem::take(&mut known.again);
+            known.asked = Some(Instant::now());
+            self.waiting.push_back(question.clone());
+        }
         if is_news {
+            known.told.extend(folders.iter().cloned());
             folders
         } else {
             BTreeSet::new()
@@ -415,7 +491,7 @@ fn start_threads(desk: &mut Desk) {
         if started.is_err() {
             // It waits for the next listing; this one goes without.
             desk.threads -= 1;
-            desk.leave(&identity.share);
+            leave(&mut desk.busy, &identity.share);
             desk.waiting.push_front(Question { path, identity });
             return;
         }
@@ -503,7 +579,7 @@ impl<'a> Asked<'a> {
         let mut desk = desk();
         desk.tidy();
         for item in &items {
-            desk.ask(item);
+            desk.ask(item, folder);
         }
         start_threads(&mut desk);
         drop(desk);
@@ -521,22 +597,28 @@ impl<'a> Asked<'a> {
             let mut silent = Vec::new();
             let mut wait: Option<Duration> = None;
             for item in &self.items {
-                // Let go since, by another listing.
+                // There was no room before, or another listing let it go.
                 if !desk.known.contains_key(&item.path) {
-                    desk.ask(item);
+                    desk.ask(item, self.folder);
                 }
             }
             start_threads(&mut desk);
             let Desk { known, heard, .. } = &mut *desk;
             self.items.retain(|item| {
-                let Some(known) = known
-                    .get_mut(&item.path)
-                    .filter(|known| known.identity == item.identity)
-                else {
+                let is_silent = silent_shares.contains(&item.identity.share);
+                let Some(known) = known.get_mut(&item.path) else {
+                    // Room comes as the share answers, if it does.
+                    wait = Some(wait.map_or(NEXT_WAIT, |wait| wait.min(NEXT_WAIT)));
+                    if is_silent {
+                        silent.push(item.clone());
+                    }
+                    return !is_silent;
+                };
+                if known.identity != item.identity {
                     // Another listing found it changed meanwhile.
                     silent.push(item.clone());
                     return false;
-                };
+                }
                 let Some(asked) = known.asked else {
                     match &known.answer {
                         Some((answer, _)) => rows.extend(answer.clone().into_row()),
@@ -544,7 +626,7 @@ impl<'a> Asked<'a> {
                     }
                     return false;
                 };
-                let waits_briefly = known.answer.is_some() || silent_shares.contains(&item.identity.share);
+                let waits_briefly = known.answer.is_some() || is_silent;
                 let until = if waits_briefly {
                     asked + NEXT_WAIT
                 } else {
@@ -770,61 +852,112 @@ mod tests {
         }
     }
 
+    const FOLDER: &str = "file:///home/harbour";
+
     fn gone(desk: &mut Desk, question: &Question) -> usize {
         desk.note(question, Answer::Gone).len()
     }
 
     /// A share that holds all the threads it may leaves the others theirs,
-    /// and an item is asked about once until it is answered.
+    /// and neither many items nor many listings of them ask it more.
     #[test]
     fn a_share_keeps_no_other_waiting() {
         let mut desk = Desk::default();
         for _ in 0..50 {
-            for index in 0..200 {
-                desk.ask(&item(&format!("Map {index}"), "/mnt/silent"));
+            for index in 0..MOST_OPEN + 200 {
+                desk.ask(&item(&format!("Map {index}"), "/mnt/silent"), FOLDER);
             }
         }
-        desk.ask(&item("Letter", "/mnt/healthy"));
-        assert_eq!(desk.waiting.len(), 201);
+        desk.ask(&item("Letter", "/mnt/healthy"), FOLDER);
+        assert_eq!(desk.waiting.len(), MOST_OPEN + 1);
+        assert_eq!(desk.known.len(), MOST_OPEN + 1);
         let asked: Vec<Question> = std::iter::from_fn(|| desk.take()).collect();
         assert_eq!(asked.len(), THREADS_PER_SHARE + 1);
         let healthy = Path::new("/home/harbour/Letter");
         assert!(asked.iter().any(|question| question.path == healthy));
         assert!(desk.take().is_none());
 
+        // Listed again meanwhile, so asked once more, after the others.
         gone(&mut desk, &asked[0]);
+        assert_eq!(desk.waiting.len(), MOST_OPEN + 1 - THREADS_PER_SHARE);
+        assert_eq!(desk.waiting.back().expect("a question").path, asked[0].path);
         let next = desk.take().expect("the silent share's next item");
         assert_eq!(next.identity.share.0, Path::new("/mnt/silent"));
     }
 
-    /// An answer is for the item as it was asked about, and names the
-    /// folders listed without it only when it says something new.
+    /// An answer is for the item as it was asked about, names the folders
+    /// listed without it only when it says something new, and stands only
+    /// for the listings it causes: any other, as F5 makes, asks anew.
     #[test]
-    fn an_answer_names_the_folders_it_is_news_for() {
+    fn an_answer_is_for_the_listing_it_causes() {
         let mut desk = Desk::default();
         let path = item("Letter", "/mnt/harbour").path;
-        let listed = |desk: &mut Desk| {
+        let listed_without = |desk: &mut Desk| {
             let known = desk.known.get_mut(&path).expect("asked about");
-            known.listed_in.insert("file:///home/harbour".into());
+            known.listed_in.insert(FOLDER.into());
         };
-        desk.ask(&item("Letter", "/mnt/harbour"));
-        listed(&mut desk);
+        desk.ask(&item("Letter", "/mnt/harbour"), FOLDER);
+        listed_without(&mut desk);
         let first = desk.take().expect("a question");
         // The link leads elsewhere now.
-        desk.ask(&item("Letter", "/mnt/elsewhere"));
+        let letter = item("Letter", "/mnt/elsewhere");
+        desk.ask(&letter, FOLDER);
         assert_eq!(gone(&mut desk, &first), 0, "not its answer any more");
+        listed_without(&mut desk);
         let second = desk.take().expect("another question");
         assert_eq!(gone(&mut desk, &second), 1);
 
-        desk.ask(&item("Letter", "/mnt/elsewhere"));
-        assert!(desk.take().is_none(), "the answer still stands");
-        let long_ago = Instant::now()
-            .checked_sub(FRESH)
-            .expect("the computer runs longer");
-        desk.known.get_mut(&path).expect("known").answer = Some((Answer::Gone, long_ago));
-        desk.ask(&item("Letter", "/mnt/elsewhere"));
-        listed(&mut desk);
-        let third = desk.take().expect("asked again");
+        desk.ask(&letter, FOLDER);
+        assert!(desk.take().is_none(), "this listing is made for the answer");
+        desk.ask(&letter, FOLDER);
+        let third = desk.take().expect("the next one asks anew");
+        // Listed while the question is open: the answer may be older.
+        desk.ask(&letter, FOLDER);
+        assert!(desk.take().is_none(), "not asked twice at once");
         assert_eq!(gone(&mut desk, &third), 0, "nothing new");
+        let fourth = desk.take().expect("asked once more");
+        assert_eq!(gone(&mut desk, &fourth), 0);
+        assert!(desk.take().is_none());
+        assert!(desk.open.is_empty() && desk.busy.is_empty());
+    }
+
+    /// The links of a folder may come from anyone: a chain that leads through
+    /// as many names as links can hold is given up after a bounded amount of
+    /// work, and as one that may lead to a share; the links beside it are
+    /// followed all the same while there are not too many of its kind.
+    #[test]
+    fn crafted_links_cost_a_bounded_amount_of_work() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let root = fs::canonicalize(folder.path()).expect("its path");
+        fs::create_dir(root.join("a")).expect("made");
+        for number in 0..39 {
+            let target = format!("l{}/../{}a", number + 1, "a/../".repeat(700));
+            symlink(target, root.join(format!("l{number}"))).expect("a link");
+        }
+        symlink("a", root.join("l39")).expect("a link");
+        symlink(format!("gone/{}a", "a/../".repeat(700)), root.join("Gone")).expect("a link");
+        symlink("/harbour/Letter.txt", root.join("Letter")).expect("a link");
+        let share = Path::new("/harbour");
+        let trail = |links| Trail::new(std::iter::once(share), links);
+
+        let mut alone = trail(1);
+        assert_eq!(alone.of(&root, OsStr::new("l0")), Way::Unknown);
+        assert_eq!(alone.of(&root, OsStr::new("l39")), Way::Here);
+        let steps = alone.steps;
+        assert_eq!(alone.of(&root, OsStr::new("Gone")), Way::Here);
+        assert!(steps - alone.steps < 3000, "the way ends where nothing is");
+        assert_eq!(alone.of(&root, OsStr::new("Letter")), Way::Share(share.into()));
+
+        let mut many = trail(5000);
+        let steps = many.steps;
+        let ways: Vec<Way> = (0..5000).map(|_| many.of(&root, OsStr::new("l0"))).collect();
+        assert!(ways.iter().all(|way| *way == Way::Unknown));
+        assert_eq!((steps, many.steps), (FREE_STEPS + 5000 * STEPS_PER_LINK, 0));
+        assert_eq!(
+            many.of(&root, OsStr::new("Letter")),
+            Way::Unknown,
+            "asked apart too"
+        );
+        assert!(many.plain.len() < 10);
     }
 }
