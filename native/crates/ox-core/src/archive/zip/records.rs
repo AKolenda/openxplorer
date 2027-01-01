@@ -180,6 +180,7 @@ pub(super) struct CentralHeader {
     pub(super) name_length: u16,
     pub(super) extra_length: u16,
     pub(super) comment_length: u16,
+    pub(super) internal_attributes: u16,
     pub(super) external_attributes: u32,
     pub(super) header_offset: u32,
 }
@@ -211,7 +212,8 @@ impl CentralHeader {
         let name_length = fields.u16()?;
         let extra_length = fields.u16()?;
         let comment_length = fields.u16()?;
-        let _disk_and_internal_attributes = fields.u32()?;
+        let _disk = fields.u16()?;
+        let internal_attributes = fields.u16()?;
         Some(Self {
             signature,
             version_made_by,
@@ -226,6 +228,7 @@ impl CentralHeader {
             name_length,
             extra_length,
             comment_length,
+            internal_attributes,
             external_attributes: fields.u32()?,
             header_offset: fields.u32()?,
         })

@@ -29,6 +29,7 @@ mod header;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use super::source::holds_more_than_zeros;
 use super::source::{ArchiveOpener, ArchiveStream};
 use super::zip::{CompressionMethod, DosDateTime, SevenZipCoding, ZipMember};
 use super::{ArchiveError, ArchivePassword, ExtractionLimits};
@@ -64,6 +65,8 @@ pub(super) struct Parsed {
     headers: Headers,
     /// The archive's length in bytes.
     length: u64,
+    /// Its last bytes, behind its last header, hold something.
+    has_data_behind: bool,
     /// Its first 32 bytes, which say where its last header is and hold
     /// that header's checksum: the decoder checks the archive it opens
     /// again against them.
@@ -71,6 +74,16 @@ pub(super) struct Parsed {
     /// The header checked here, unpacked when the archive packs it: the
     /// only header the decoder hands the `sevenz-rust2` reader.
     checked_header: Arc<[u8]>,
+}
+
+/// What a 7z records of a member beside its name and data, as it is there:
+/// its dates in hundreds of nanoseconds since 1601, and its attributes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct SevenZipDetails {
+    pub(crate) created: Option<u64>,
+    pub(crate) accessed: Option<u64>,
+    pub(crate) modified: Option<u64>,
+    pub(crate) attributes: Option<u32>,
 }
 
 /// An open 7z archive.
@@ -187,6 +200,29 @@ impl SevenZipArchive {
             stream,
             beside,
         })
+    }
+
+    /// Whether anything but zeros follows the archive in its file.
+    pub(crate) fn holds_other_data(&self) -> bool {
+        self.parsed.has_data_behind
+    }
+
+    /// What the archive records of the member at `index`, for a copy of it in
+    /// another archive.
+    pub(crate) fn details(&self, index: usize) -> SevenZipDetails {
+        let file = &self.parsed.headers.files[self.member_files[index]];
+        SevenZipDetails {
+            created: file.created,
+            accessed: file.accessed,
+            modified: file.modified,
+            attributes: file.attributes,
+        }
+    }
+
+    /// Whether the archive holds anti-items, which tell a program to remove
+    /// a file and are no members.
+    pub(crate) fn has_anti_items(&self) -> bool {
+        self.parsed.headers.files.iter().any(|file| file.is_anti)
     }
 
     /// Every file and folder, in archive order.
@@ -380,11 +416,14 @@ fn read_headers(
         bytes
     };
     let headers = header::plain_header(&plain, length)?;
+    stream.seek(SeekFrom::Start(SIGNATURE_HEADER_BYTES + next.offset + next.size))?;
+    let has_data_behind = holds_more_than_zeros(&mut *stream, u64::MAX)?;
     let plain = with_fitting_dictionaries(plain, &headers);
     let checked_header = with_sub_streams_record(plain, headers.missing_sub_streams_at);
     Ok(Parsed {
         headers,
         length,
+        has_data_behind,
         start: *start,
         checked_header: checked_header.into(),
     })

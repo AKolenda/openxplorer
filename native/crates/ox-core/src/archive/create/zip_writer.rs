@@ -23,7 +23,7 @@
 //! data and stay unencrypted. Names, sizes and times are never encrypted
 //! in a ZIP, so anyone can still list it.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::{self, Read, Write};
 
 use flate2::write::DeflateEncoder;
@@ -32,6 +32,7 @@ use flate2::Compression;
 use super::chunks::{deflate, read_part, Packing, Parts, DEFLATE_PART};
 use crate::archive::pool::OrderedPool;
 use crate::archive::zip::aes::{AesMethod, Encrypting, Keys, AES_METHOD, AES_VERSION_NEEDED};
+use crate::archive::zip::MemberDetails;
 use crate::archive::{ArchiveError, ArchivePassword};
 use crate::transfer::Cancellation;
 
@@ -165,6 +166,19 @@ struct CentralRecord {
     aes: Option<AesMethod>,
 }
 
+/// What a copied member keeps besides [`RawMember`]: what the central
+/// directory records of it, and the extra fields in front of its data.
+#[derive(Debug, Default)]
+pub(in crate::archive) struct MemberCopy {
+    pub(in crate::archive) details: MemberDetails,
+    pub(in crate::archive) local_extra: Vec<u8>,
+}
+
+/// The length of a header's extra fields, in the 16 bits it has.
+fn extra_length(length: usize) -> Result<u16, ArchiveError> {
+    u16::try_from(length).map_err(|_| ArchiveError::EditWouldLoseItems)
+}
+
 /// The general purpose flags a copied member keeps: bits 1 and 2, which
 /// describe how its data was compressed.
 const RAW_KEPT_FLAGS: u16 = 0b0110;
@@ -234,6 +248,9 @@ impl KeysAhead {
 pub(in crate::archive) struct ZipWriter<W: Write> {
     output: CountingWriter<W>,
     central: Vec<CentralRecord>,
+    /// What else another archive recorded of the members copied from it, by
+    /// their place in `central`.
+    details: HashMap<usize, MemberDetails>,
     /// The deflate level, 1 (faster) to 9 (smaller).
     level: Compression,
     /// Sizes and offsets from this value on are written as ZIP64 values:
@@ -254,6 +271,7 @@ impl<W: Write> ZipWriter<W> {
                 written: 0,
             },
             central: Vec::new(),
+            details: HashMap::new(),
             level: Compression::default(),
             zip64_threshold: u64::from(MARKER_32),
             keys: None,
@@ -448,17 +466,22 @@ impl<W: Write> ZipWriter<W> {
     pub(in crate::archive) fn add_raw(
         &mut self,
         raw: &RawMember,
+        copy: MemberCopy,
         data: &mut dyn Read,
         cancel: &Cancellation,
         progress: &mut dyn FnMut(u64),
     ) -> Result<(), ArchiveError> {
+        let MemberCopy { details, local_extra } = copy;
         let record = CentralRecord {
             name: raw.name.clone(),
             version_made_by: raw.version_made_by,
             version_needed: raw.version_needed.max(VERSION_NEEDED),
             // Bits 1 and 2 describe the compressed data and stay; the
-            // sizes are now in the local header and the name is UTF-8.
-            flags: (raw.flags & RAW_KEPT_FLAGS) | FOLDER_FLAGS,
+            // sizes are now in the local header and the name is UTF-8. An
+            // ASCII name is so in any case, and the mark would then speak of
+            // the comment, which stays as it is.
+            flags: (raw.flags & (RAW_KEPT_FLAGS | FOLDER_FLAGS))
+                | if raw.name.is_ascii() { 0 } else { FOLDER_FLAGS },
             method: raw.method,
             modified: raw.modified,
             crc: raw.crc,
@@ -468,7 +491,7 @@ impl<W: Write> ZipWriter<W> {
             local_header_offset: self.output.written,
             aes: None,
         };
-        self.write_raw_local_header(&record)?;
+        self.write_raw_local_header(&record, &local_extra)?;
         let mut buffer = vec![0u8; CHUNK_BYTES];
         let mut copied = 0u64;
         while copied < record.compressed_size {
@@ -483,13 +506,14 @@ impl<W: Write> ZipWriter<W> {
             copied += count as u64;
             progress(copied);
         }
+        self.details.insert(self.central.len(), details);
         self.central.push(record);
         Ok(())
     }
 
     /// The local header of a copied member, with its CRC and sizes; sizes
     /// past the ZIP64 threshold go into a ZIP64 extra field.
-    fn write_raw_local_header(&mut self, record: &CentralRecord) -> Result<(), ArchiveError> {
+    fn write_raw_local_header(&mut self, record: &CentralRecord, extra: &[u8]) -> Result<(), ArchiveError> {
         let name_length = name_length(&record.name)?;
         let is_zip64 = self.needs_zip64(record.size) || self.needs_zip64(record.compressed_size);
         let mut header = Vec::with_capacity(50 + record.name.len());
@@ -524,7 +548,10 @@ impl<W: Write> ZipWriter<W> {
             },
         );
         push_u16(&mut header, name_length);
-        push_u16(&mut header, if is_zip64 { 20 } else { 0 });
+        push_u16(
+            &mut header,
+            extra_length(extra.len() + if is_zip64 { 20 } else { 0 })?,
+        );
         header.extend_from_slice(record.name.as_bytes());
         if is_zip64 {
             push_u16(&mut header, ZIP64_EXTRA_ID);
@@ -532,6 +559,7 @@ impl<W: Write> ZipWriter<W> {
             push_u64(&mut header, record.size);
             push_u64(&mut header, record.compressed_size);
         }
+        header.extend_from_slice(extra);
         self.output.write_all(&header)?;
         Ok(())
     }
@@ -547,8 +575,9 @@ impl<W: Write> ZipWriter<W> {
         let entry_count = self.central.len() as u64;
         let directory_offset = self.output.written;
         let records = std::mem::take(&mut self.central);
-        for record in &records {
-            self.write_central_header(record)?;
+        for (index, record) in records.iter().enumerate() {
+            let details = self.details.remove(&index).unwrap_or_default();
+            self.write_central_header(record, &details)?;
         }
         let directory_size = self.output.written - directory_offset;
         let needs_zip64_end = entry_count >= u64::from(MARKER_16)
@@ -713,7 +742,11 @@ impl<W: Write> ZipWriter<W> {
     /// Writes the central directory header; a size or offset past the
     /// ZIP64 threshold goes into a ZIP64 extra field, in the order the
     /// specification gives, behind a marker in its 32-bit field.
-    fn write_central_header(&mut self, record: &CentralRecord) -> Result<(), ArchiveError> {
+    fn write_central_header(
+        &mut self,
+        record: &CentralRecord,
+        details: &MemberDetails,
+    ) -> Result<(), ArchiveError> {
         let name_length = name_length(&record.name)?;
         let mut extra = Vec::new();
         for value in [record.size, record.compressed_size, record.local_header_offset] {
@@ -732,6 +765,8 @@ impl<W: Write> ZipWriter<W> {
         if let Some(aes) = record.aes {
             extra_fields.extend_from_slice(&aes.extra_field());
         }
+        extra_fields.extend_from_slice(&details.extra);
+        let comment_length = u16::try_from(details.comment.len()).unwrap_or(u16::MAX);
         let mut header = Vec::with_capacity(46 + record.name.len() + extra_fields.len());
         push_u32(&mut header, CENTRAL_HEADER_SIGNATURE);
         push_u16(&mut header, record.version_made_by);
@@ -744,15 +779,16 @@ impl<W: Write> ZipWriter<W> {
         push_u32(&mut header, self.field_32(record.compressed_size));
         push_u32(&mut header, self.field_32(record.size));
         push_u16(&mut header, name_length);
-        push_u16(&mut header, u16::try_from(extra_fields.len()).unwrap_or(39));
-        // No comment, disk 0, no internal attributes.
+        push_u16(&mut header, extra_length(extra_fields.len())?);
+        push_u16(&mut header, comment_length);
+        // Disk 0.
         push_u16(&mut header, 0);
-        push_u16(&mut header, 0);
-        push_u16(&mut header, 0);
+        push_u16(&mut header, details.internal_attributes);
         push_u32(&mut header, record.external_attributes);
         push_u32(&mut header, self.field_32(record.local_header_offset));
         header.extend_from_slice(record.name.as_bytes());
         header.extend_from_slice(&extra_fields);
+        header.extend_from_slice(&details.comment[..usize::from(comment_length)]);
         self.output.write_all(&header)?;
         Ok(())
     }

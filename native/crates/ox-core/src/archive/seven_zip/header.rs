@@ -138,6 +138,8 @@ pub(super) struct FileRecord {
     pub(super) size: u64,
     /// Hundreds of nanoseconds since 1601, as Windows counts.
     pub(super) modified: Option<u64>,
+    pub(super) created: Option<u64>,
+    pub(super) accessed: Option<u64>,
     pub(super) attributes: Option<u32>,
     /// The block holding its data.
     pub(super) block: Option<usize>,
@@ -929,6 +931,8 @@ impl<'a> Reader<'a> {
                 is_anti: false,
                 size: 0,
                 modified: None,
+                created: None,
+                accessed: None,
                 attributes: None,
                 block: None,
             };
@@ -983,13 +987,11 @@ impl<'a> Reader<'a> {
                         return Err(ArchiveError::DamagedSevenZip);
                     }
                     for (file, is_defined) in files.iter_mut().zip(defined) {
-                        if is_defined {
-                            let time = self.u64()?;
-                            if property == K_M_TIME {
-                                file.modified = Some(time);
-                            }
-                        } else if property == K_M_TIME {
-                            file.modified = None;
+                        let time = if is_defined { Some(self.u64()?) } else { None };
+                        match property {
+                            K_C_TIME => file.created = time,
+                            K_A_TIME => file.accessed = time,
+                            _ => file.modified = time,
                         }
                     }
                 }

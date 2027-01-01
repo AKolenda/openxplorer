@@ -27,6 +27,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use gio::prelude::*;
 use lzma_rust2::{LzmaOptions, LzmaWriter};
 
+use super::super::seven_zip::SevenZipDetails;
 use super::super::{ArchiveError, ArchivePassword};
 use super::chunks::{lzma2, lzma_options, lzma_part, lzma_workers, read_part, Packing, Parts};
 use super::seven_zip_aes::{SevenZipEncryption, PROPERTIES};
@@ -66,6 +67,8 @@ const K_NUM_UNPACK_STREAM: u8 = 0x0d;
 const K_EMPTY_STREAM: u8 = 0x0e;
 const K_EMPTY_FILE: u8 = 0x0f;
 const K_NAME: u8 = 0x11;
+const K_C_TIME: u8 = 0x12;
+const K_A_TIME: u8 = 0x13;
 const K_M_TIME: u8 = 0x14;
 const K_WIN_ATTRIBUTES: u8 = 0x15;
 const K_ENCODED_HEADER: u8 = 0x17;
@@ -76,6 +79,8 @@ struct Entry {
     is_folder: bool,
     modified: u64,
     attributes: u32,
+    /// What another archive recorded of it instead.
+    details: Option<SevenZipDetails>,
     /// Its data; `None` for a folder or an empty file.
     stream: Option<Stream>,
 }
@@ -183,8 +188,17 @@ impl SevenZipWriter {
             is_folder: true,
             modified,
             attributes: FILE_ATTRIBUTE_DIRECTORY | unix_mode(0o040_000 | mode),
+            details: None,
             stream: None,
         });
+    }
+
+    /// Has the entry added last record `details`, those another archive has of
+    /// it, instead of its date and mode.
+    pub(in crate::archive) fn set_last_details(&mut self, details: SevenZipDetails) {
+        if let Some(entry) = self.entries.last_mut() {
+            entry.details = Some(details);
+        }
     }
 
     /// Adds the file `name` with `content`, returning once it is read and
@@ -209,6 +223,7 @@ impl SevenZipWriter {
             is_folder: false,
             modified,
             attributes: unix_mode(0o100_000 | mode),
+            details: None,
             stream: (!data.is_empty()).then(Stream::default),
         });
         // One window for every part of the file, no larger than a file of
@@ -266,6 +281,7 @@ impl SevenZipWriter {
             is_folder: false,
             modified,
             attributes: unix_mode(0o100_000 | mode),
+            details: None,
             stream: (size > 0).then(|| Stream {
                 size,
                 crc: checksum.finalize(),
@@ -423,9 +439,8 @@ fn header(entries: &[Entry], solid: Option<&Solid>, packed: u64) -> Vec<u8> {
     }
     // Each begins with 0: the values follow here, not in another stream.
     let mut names = vec![0];
-    // Each begins with 1: every entry has the value.
-    let mut times = vec![1, 0];
-    let mut attributes = vec![1, 0];
+    let mut times: [Vec<Option<u64>>; 3] = Default::default();
+    let mut attributes = Vec::with_capacity(entries.len());
     for entry in entries {
         for unit in entry.name.encode_utf16().chain([0]) {
             names.extend_from_slice(&unit.to_le_bytes());
@@ -434,12 +449,21 @@ fn header(entries: &[Entry], solid: Option<&Solid>, packed: u64) -> Vec<u8> {
             .modified
             .saturating_mul(NT_TICKS_PER_SECOND)
             .saturating_add(NT_UNIX_EPOCH);
-        times.extend_from_slice(&ticks.to_le_bytes());
-        attributes.extend_from_slice(&entry.attributes.to_le_bytes());
+        let details = entry.details.unwrap_or(SevenZipDetails {
+            modified: Some(ticks),
+            attributes: Some(entry.attributes),
+            ..SevenZipDetails::default()
+        });
+        times[0].push(details.created);
+        times[1].push(details.accessed);
+        times[2].push(details.modified);
+        attributes.push(details.attributes);
     }
     push_property(&mut header, K_NAME, &names);
-    push_property(&mut header, K_M_TIME, &times);
-    push_property(&mut header, K_WIN_ATTRIBUTES, &attributes);
+    for (id, times) in [K_C_TIME, K_A_TIME, K_M_TIME].into_iter().zip(&times) {
+        push_values(&mut header, id, times, u64::to_le_bytes);
+    }
+    push_values(&mut header, K_WIN_ATTRIBUTES, &attributes, u32::to_le_bytes);
     header.extend_from_slice(&[K_END, K_END]);
     header
 }
@@ -504,6 +528,33 @@ fn push_solid_streams(header: &mut Vec<u8>, streams: &[&Stream], solid: &Solid, 
         header.extend_from_slice(&stream.crc.to_le_bytes());
     }
     header.extend_from_slice(&[K_END, K_END]);
+}
+
+/// Adds the property `id` with the value of each entry that has one; nothing
+/// when none has.
+fn push_values<T: Copy, const N: usize>(
+    header: &mut Vec<u8>,
+    id: u8,
+    values: &[Option<T>],
+    bytes: impl Fn(T) -> [u8; N],
+) {
+    if values.iter().all(Option::is_none) {
+        return;
+    }
+    // It begins with 1 when every entry has the value.
+    let mut property = if values.iter().all(Option::is_some) {
+        vec![1]
+    } else {
+        let mut some = vec![0];
+        some.extend_from_slice(&bit_vector(values.iter().map(Option::is_some)));
+        some
+    };
+    // The values follow here, not in another stream.
+    property.push(0);
+    for value in values.iter().flatten() {
+        property.extend_from_slice(&bytes(*value));
+    }
+    push_property(header, id, &property);
 }
 
 /// Adds the property `id` with the value `value`.

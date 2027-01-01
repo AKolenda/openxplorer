@@ -21,14 +21,18 @@
 //!   what the other had just put in place lost one of the two changes.
 //! - Members a ZIP keeps are copied as they are stored, never
 //!   decompressed and compressed again: their method, data and CRC-32
-//!   stay byte for byte. A TAR or a 7z, compressed as a whole, is written
+//!   stay byte for byte, and so do its comment and extra fields, which hold
+//!   its exact dates and owner. A TAR or a 7z, compressed as a whole, is written
 //!   again with the writers that create new archives, keeping each
 //!   member's name, data, time and permissions, and a TAR's symbolic
-//!   links.
+//!   links and pax records, which hold exact dates, attributes and more.
 //! - Only what can be kept is changed: an encrypted archive, a TAR with
 //!   hard links or special files, a 7z with links, an archive whose names
 //!   the reader altered, a `.tar.zst`, a RAR, an ISO image and any archive
 //!   not stored on this PC are refused before anything is written.
+//! - So is an archive with other data in its file, in front of it or behind
+//!   it: a program that unpacks it, or a second TAR joined to it. The new
+//!   archive would hold only its members.
 //! - The write guard is asked about the archive and its folder, so a
 //!   previous version is never changed (PROP-024).
 //! - Nothing is replaced inside the archive either: an added item or a
@@ -50,7 +54,7 @@ use super::copies::Origin;
 use super::create::chunks::Packing;
 use super::create::seven_zip_writer::SevenZipWriter;
 use super::create::tar_writer::TarWriter;
-use super::create::zip_writer::{DosTime, RawMember, ZipWriter};
+use super::create::zip_writer::{DosTime, MemberCopy, RawMember, ZipWriter};
 use super::create::{fraction, open_source, plan as plan_items, CompressionPlan, LeftOutItem, PlannedEntry};
 use super::path_set::PathSet;
 use super::progress::JobProgress;
@@ -272,6 +276,9 @@ impl ArchiveEditor {
         let mut archive = open_archive_checked(&opener, &uri, cancel)?;
         let format = Format::of(&archive)?;
         check_keepable(&archive, format)?;
+        if archive.holds_other_data()? {
+            return Err(ArchiveError::EditWouldLoseItems);
+        }
         let added = match edit {
             ArchiveEdit::AddItems { uris, .. } => Some(plan_items(uris, cancel)?),
             _ => None,
@@ -348,6 +355,9 @@ impl ArchiveEditor {
             _ => Vec::new(),
         };
         let mut sink = Sink::new(format, comment, output, cancel)?;
+        if let (OpenedArchive::Tar(tar), Sink::Tar(writer)) = (&*archive, &mut sink) {
+            writer.add_archive_records(tar.archive_records())?;
+        }
         let members = archive.members().to_vec();
         let mut job = JobProgress {
             bytes_total: plan.total_bytes(&members, format),
@@ -396,6 +406,9 @@ impl ArchiveEditor {
                         cancel,
                         &mut report,
                     )?;
+                    if let (OpenedArchive::SevenZip(from), Sink::SevenZip(writer)) = (&*archive, &mut sink) {
+                        writer.set_last_details(from.details(*index));
+                    }
                 }
                 Output::Folder { name, modified } => sink.folder(name, *modified, FOLDER_MODE)?,
                 Output::Added(index) => {
@@ -533,9 +546,12 @@ fn check_keepable(archive: &OpenedArchive, format: Format) -> Result<(), Archive
                 owner.uname.len() > OWNER_NAME_BYTES || owner.gname.len() > OWNER_NAME_BYTES
             })
         });
-        if tar.has_sparse_members() || has_long_owner {
+        if tar.has_sparse_members() || tar.has_lost_records() || has_long_owner {
             return Err(ArchiveError::EditWouldLoseItems);
         }
+    }
+    if matches!(archive, OpenedArchive::SevenZip(archive) if archive.has_anti_items()) {
+        return Err(ArchiveError::EditWouldLoseItems);
     }
     let link_targets = archive.link_targets();
     for (index, member) in archive.members().iter().enumerate() {
@@ -1073,11 +1089,16 @@ fn keep_member(
             external_attributes: member.external_attributes,
             version_made_by: member.version_made_by,
         };
+        let (details, local_extra) = zip.details(index, name != member.name)?;
+        let copy = MemberCopy { details, local_extra };
         let mut data = zip.open_raw(index)?;
-        return writer.add_raw(&raw, &mut data, cancel, progress);
+        return writer.add_raw(&raw, copy, &mut data, cancel, progress);
     }
     if let OpenedArchive::Tar(tar) = &*archive {
         sink.set_owner(tar.owner(index).cloned());
+        if let Sink::Tar(writer) = &mut *sink {
+            writer.set_records(tar.other_records(index));
+        }
     }
     let modified = exact_modified(archive, index, member);
     let recorded = (member.external_attributes >> 16) & 0o7777;

@@ -199,32 +199,75 @@ fn a_tar_with_a_wrong_checksum_gives_no_contents() {
     }
 }
 
-/// Gzip files joined together are one stream, and zeros after the last, as
+/// Gzip or bzip2 files joined together are one stream, and zeros after the last, as
 /// a tape pads it, are no damage.
 ///
 /// parity: ARC-022
 #[test]
-fn a_gzip_tar_of_several_members_with_padding_extracts() {
-    let script = "import gzip, io, sys, tarfile\n\
+fn a_joined_tar_with_padding_extracts() {
+    let script = "import bz2, gzip, io, sys, tarfile\n\
                   data = io.BytesIO()\n\
                   with tarfile.open(fileobj=data, mode='w') as archive:\n\
                   \x20   member = tarfile.TarInfo('a.txt'); member.size = 5\n\
                   \x20   archive.addfile(member, io.BytesIO(b'hello'))\n\
                   data = data.getvalue()\n\
-                  parts = [gzip.compress(data[:700]), gzip.compress(data[700:]), bytes(512)]\n\
+                  pack = {'gz': gzip.compress, 'bz2': bz2.compress}[sys.argv[2]]\n\
+                  parts = [pack(data[:700]), pack(data[700:]), bytes(512)]\n\
                   open(sys.argv[1], 'wb').write(b''.join(parts))\n";
+    for kind in ["gz", "bz2"] {
+        let fixture = ExtractionFixture::new();
+        let written = Command::new("python3")
+            .args(["-c", script])
+            .arg(&fixture.archive)
+            .arg(kind)
+            .status()
+            .expect("Python 3 is required to write reference archives");
+        assert!(written.success());
+
+        fixture.extract("Unpacked").expect("extracts");
+
+        let extracted = fs::read(fixture.destination.join("Unpacked/a.txt"));
+        assert_eq!(extracted.expect("the file"), b"hello", "{kind}");
+    }
+}
+
+/// A bzip2 block is checked only once all of it is unpacked, and the end of
+/// a TAR lies inside the last one, which in a small archive is the only one.
+/// Here its checksum does not match: the archive is refused, not unpacked,
+/// opened or changed, which would write it anew with a right one.
+///
+/// parity: ARC-022, ARC-030
+#[test]
+fn a_tar_whose_last_bzip2_block_is_damaged_gives_no_contents() {
     let fixture = ExtractionFixture::new();
-    let written = Command::new("python3")
-        .args(["-c", script])
-        .arg(&fixture.archive)
-        .status()
-        .expect("Python 3 is required to write reference archives");
-    assert!(written.success());
+    let archive = fixture.archive.with_file_name("Docs.tar.bz2");
+    write_tar(&archive, "w:bz2", false);
+    let mut bytes = fs::read(&archive).expect("the archive");
+    // "BZh9", the mark of a block, then its checksum.
+    assert_eq!(bytes[4..10], [0x31, 0x41, 0x59, 0x26, 0x53, 0x59]);
+    bytes[12] ^= 0x10;
+    fs::write(&archive, &bytes).expect("damaged");
+    let cancel = ox_core::transfer::Cancellation::new();
+    let uri = file_uri(&archive);
 
-    fixture.extract("Unpacked").expect("extracts");
+    let extracted = fixture.extractor().extract(
+        &ox_core::archive::ExtractionRequest {
+            archive_uri: uri.clone(),
+            destination_uri: fixture.destination_uri(),
+            folder_name: "Unpacked".to_owned(),
+        },
+        &cancel,
+    );
+    let edit = ArchiveEdit::CreateFolder {
+        folder: String::new(),
+        name: "New folder".to_owned(),
+    };
+    let edited = ArchiveEditor::new().edit(&uri, &edit, &cancel);
 
-    let extracted = fs::read(fixture.destination.join("Unpacked/a.txt"));
-    assert_eq!(extracted.expect("the file"), b"hello");
+    assert_eq!(extracted, Err(ArchiveError::DamagedArchive));
+    fixture.assert_no_output();
+    assert_eq!(edited, Err(ArchiveError::DamagedArchive));
+    assert_eq!(fs::read(&archive).expect("still there"), bytes);
 }
 
 /// What follows a TAR's end is read only to reach the checksum, and only so

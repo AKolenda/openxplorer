@@ -17,6 +17,7 @@ use super::extra::apply_extra_fields;
 use super::member::{CompressionMethod, DosDateTime, ZipMember};
 use super::names::{cut_at_nul, decode_name};
 use super::records::{CentralHeader, EndOfDirectory, Zip64EndOfDirectory, Zip64Locator};
+use super::MemberDetails;
 use crate::archive::ArchiveError;
 
 /// The largest central directory the built-in viewer reads (32 MiB).
@@ -32,12 +33,18 @@ const MAX_VERSION_NEEDED: u8 = 63;
 #[derive(Debug)]
 pub(super) struct CentralDirectory {
     pub(super) members: Vec<ZipMember>,
+    /// What else it records of each member.
+    pub(super) details: Vec<MemberDetails>,
     /// How far the archive is shifted within its file: positive when bytes
     /// were put in front of it, negative for a corrupt recorded offset.
     /// Recorded offsets plus this value are file positions.
     pub(super) shift: i128,
     /// The archive's own comment, as stored; empty when it has none.
     pub(super) comment: Vec<u8>,
+    /// The file position of the directory.
+    pub(super) start: u64,
+    /// The file position after the archive's last byte.
+    pub(super) end: u64,
 }
 
 /// Where the central directory is, from the end records.
@@ -52,6 +59,8 @@ struct DirectoryLocation {
     end: u64,
     /// The comment after the end record.
     comment: Vec<u8>,
+    /// The file position after the comment.
+    archive_end: u64,
 }
 
 /// Reads the central directory of the archive in `source`.
@@ -73,12 +82,15 @@ pub(super) fn read_directory(source: &mut (impl Read + Seek)) -> Result<CentralD
     source.seek(SeekFrom::Start(start))?;
     let mut directory = Vec::new();
     source.take(location.size).read_to_end(&mut directory)?;
-    let mut members = parse_members(&directory, location.size)?;
+    let (mut members, details) = parse_members(&directory, location.size)?;
     assign_data_limits(&mut members, location.recorded_offset);
     Ok(CentralDirectory {
         members,
+        details,
         shift: i128::from(start) - i128::from(location.recorded_offset),
         comment: location.comment,
+        start,
+        end: location.archive_end,
     })
 }
 
@@ -89,6 +101,7 @@ fn locate_directory(source: &mut (impl Read + Seek)) -> Result<DirectoryLocation
         size: u64::from(end_record.size),
         recorded_offset: u64::from(end_record.offset),
         end: position,
+        archive_end: position + EndOfDirectory::SIZE as u64 + comment.len() as u64,
         comment,
     };
     apply_zip64_record(source, location)
@@ -172,6 +185,7 @@ fn apply_zip64_record(
         recorded_offset: record.directory_offset,
         end: position,
         comment: location.comment,
+        archive_end: location.archive_end,
     })
 }
 
@@ -202,8 +216,12 @@ fn read_zip64_record(
 /// `zipfile`, only a truncated fixed-size part is an error: names, extra
 /// fields and comments cut short by the end of the data are read as far as
 /// they go.
-fn parse_members(directory: &[u8], size: u64) -> Result<Vec<ZipMember>, ZipFormatError> {
+fn parse_members(
+    directory: &[u8],
+    size: u64,
+) -> Result<(Vec<ZipMember>, Vec<MemberDetails>), ZipFormatError> {
     let mut members = Vec::new();
+    let mut details = Vec::new();
     let mut rest = directory;
     let mut consumed = 0u64;
     while consumed < size {
@@ -216,12 +234,17 @@ fn parse_members(directory: &[u8], size: u64) -> Result<Vec<ZipMember>, ZipForma
         }
         let (raw_name, after_name) = split_up_to(after_fixed, header.name_length);
         let (extra, after_extra) = split_up_to(after_name, header.extra_length);
-        let (_comment, after_comment) = split_up_to(after_extra, header.comment_length);
+        let (comment, after_comment) = split_up_to(after_extra, header.comment_length);
         members.push(member_from(&header, raw_name, extra)?);
+        details.push(MemberDetails {
+            internal_attributes: header.internal_attributes,
+            extra: extra.into(),
+            comment: comment.into(),
+        });
         consumed += header.total_length();
         rest = after_comment;
     }
-    Ok(members)
+    Ok((members, details))
 }
 
 /// The first `length` bytes of `bytes`, or all of them when fewer are left,

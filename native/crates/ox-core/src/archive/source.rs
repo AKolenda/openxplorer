@@ -104,6 +104,24 @@ pub(super) enum OpenedArchive {
     Iso(IsoArchive),
 }
 
+/// Whether anything but zeros is in the rest of `source`, or in its next
+/// `limit` bytes.
+///
+/// # Errors
+///
+/// The source's read error.
+pub(super) fn holds_more_than_zeros(source: impl Read, limit: u64) -> std::io::Result<bool> {
+    let mut source = source.take(limit);
+    let mut buffer = vec![0; 64 * 1024];
+    loop {
+        match source.read(&mut buffer)? {
+            0 => return Ok(false),
+            count if buffer[..count].iter().any(|&byte| byte != 0) => return Ok(true),
+            _ => {}
+        }
+    }
+}
+
 impl OpenedArchive {
     /// The Unix permissions the archive records for the member at `index`;
     /// `None` where it records none, also as 0, so that nothing is taken
@@ -116,6 +134,24 @@ impl OpenedArchive {
         }
         let permissions = (member.external_attributes >> 16) & 0o7777;
         (permissions & 0o777 != 0).then_some(permissions)
+    }
+
+    /// Whether the archive's file holds data that belongs to no member, in
+    /// front of the archive or behind it, which an edited one would lose:
+    /// a self-extracting archive's program, a second TAR joined to the
+    /// first, or something a program appended. Zeros are padding.
+    ///
+    /// # Errors
+    ///
+    /// The archive's read error, or [`ArchiveError::Cancelled`].
+    pub(super) fn holds_other_data(&mut self) -> Result<bool, ArchiveError> {
+        match self {
+            Self::Zip(archive) => archive.holds_other_data(),
+            Self::Tar(archive) => archive.holds_other_data(),
+            Self::SevenZip(archive) => Ok(archive.holds_other_data()),
+            // Never edited.
+            Self::Rar(_) | Self::Iso(_) => Ok(false),
+        }
     }
 
     /// Every member, in archive order.

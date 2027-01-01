@@ -16,19 +16,21 @@ mod header;
 mod xz;
 mod zstd;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use super::source::ArchiveStream;
+use super::source::{holds_more_than_zeros, ArchiveStream};
 use super::zip::{CompressionMethod, DosDateTime, ZipMember};
 use super::ArchiveError;
 use crate::transfer::Cancellation;
 pub(crate) use header::TarOwner;
-use header::{is_end, parse, pax_records, HeaderKind, PaxRecords, BLOCK};
+use header::{
+    is_end, only_describe_the_archive, parse, pax_record, pax_records, HeaderKind, PaxRecords, BLOCK,
+};
 
 /// The most bytes of a GNU long name or pax record set.
 const MAX_METADATA_BYTES: u64 = 1024 * 1024;
@@ -36,6 +38,8 @@ const MAX_METADATA_BYTES: u64 = 1024 * 1024;
 /// ZIP directory the viewer reads holds. A compressed TAR of long names
 /// is tiny, but every name is kept while it is browsed.
 const MAX_NAME_BYTES: usize = 32 * 1024 * 1024;
+/// The most bytes of pax records kept for an edited archive.
+const MAX_KEPT_RECORDS: usize = 64 * 1024 * 1024;
 /// The Unix file type bits of a regular file and a folder, as a ZIP
 /// records them.
 const REGULAR_FILE: u32 = 0o100_000;
@@ -48,8 +52,9 @@ const SYMBOLIC_LINK: u32 = 0o120_000;
 /// anything.
 const MAX_TRAILER: u64 = 256 * 1024 * 1024;
 
-/// The first byte of every gzip member.
+/// The first byte of every gzip member, and of every bzip2 stream.
 const GZIP_FIRST_BYTE: u8 = 0x1f;
+const BZIP2_FIRST_BYTE: u8 = b'B';
 
 /// How the TAR stream is compressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +116,25 @@ impl SharedStream {
         Ok(end)
     }
 
+    /// Whether only zeros, which pad a file, are left. The position stays
+    /// where it is unless so.
+    fn has_only_zeros_left(&self) -> io::Result<bool> {
+        let mut stream = self.0.borrow_mut();
+        let position = stream.stream_position()?;
+        let mut buffer = [0; 4096];
+        loop {
+            self.1.check().map_err(io::Error::other)?;
+            let count = stream.read(&mut buffer)?;
+            if count == 0 {
+                return Ok(true);
+            }
+            if buffer[..count].iter().any(|&byte| byte != 0) {
+                stream.seek(SeekFrom::Start(position))?;
+                return Ok(false);
+            }
+        }
+    }
+
     /// Whether every byte has been read.
     fn is_at_end(&self) -> io::Result<bool> {
         let mut stream = self.0.borrow_mut();
@@ -121,33 +145,52 @@ impl SharedStream {
     }
 }
 
-/// A gzip stream of one member or more, as `pigz` or files joined together
-/// make it. What follows the last member and is no other one, such as the
-/// padding of a tape, is passed over, as `gzip` does.
-struct GzipMembers {
-    member: Option<flate2::bufread::GzDecoder<BufReader<SharedStream>>>,
+/// A gzip or bzip2 stream of one part or more, as `pigz`, `pbzip2` or files
+/// joined together make it: gzip's members, or whole bzip2 streams. What
+/// follows the last part and is no other one, such as the padding of a
+/// tape, is passed over, as `gzip` and `bzip2` do.
+struct JoinedParts<D> {
+    part: Option<D>,
+    /// Whether what follows the last part is more than zeros.
+    has_more: Rc<Cell<bool>>,
+    /// What every part starts with.
+    first_byte: u8,
+    start: fn(BufReader<SharedStream>) -> D,
+    into_rest: fn(D) -> BufReader<SharedStream>,
 }
 
-impl GzipMembers {
-    fn new(source: SharedStream) -> Self {
+impl<D> JoinedParts<D> {
+    fn new(
+        source: SharedStream,
+        has_more: &Rc<Cell<bool>>,
+        first_byte: u8,
+        start: fn(BufReader<SharedStream>) -> D,
+        into_rest: fn(D) -> BufReader<SharedStream>,
+    ) -> Self {
         Self {
-            member: Some(flate2::bufread::GzDecoder::new(BufReader::new(source))),
+            part: Some(start(BufReader::new(source))),
+            has_more: Rc::clone(has_more),
+            first_byte,
+            start,
+            into_rest,
         }
     }
 }
 
-impl Read for GzipMembers {
+impl<D: Read> Read for JoinedParts<D> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        while let Some(member) = &mut self.member {
-            // The member's CRC-32 and size are checked as it ends.
-            let count = member.read(buffer)?;
+        while let Some(part) = &mut self.part {
+            // The part's checksum is checked as it ends.
+            let count = part.read(buffer)?;
             if count > 0 || buffer.is_empty() {
                 return Ok(count);
             }
-            if let Some(ended) = self.member.take() {
-                let mut rest = ended.into_inner();
-                if rest.fill_buf()?.first() == Some(&GZIP_FIRST_BYTE) {
-                    self.member = Some(flate2::bufread::GzDecoder::new(rest));
+            if let Some(ended) = self.part.take() {
+                let mut rest = (self.into_rest)(ended);
+                if rest.fill_buf()?.first() == Some(&self.first_byte) {
+                    self.part = Some((self.start)(rest));
+                } else if holds_more_than_zeros(rest, u64::MAX)? {
+                    self.has_more.set(true);
                 }
             }
         }
@@ -160,6 +203,10 @@ impl Read for GzipMembers {
 struct ZstdFrames {
     source: SharedStream,
     frame: Option<ruzstd::decoding::StreamingDecoder<ZstdSource, ruzstd::decoding::FrameDecoder>>,
+    /// The hash of what the frame gave so far.
+    hash: zstd::XxHash64,
+    /// A frame was read whole.
+    has_ended_one: bool,
 }
 
 /// Replays the checked header so a mutable source cannot substitute an
@@ -174,11 +221,23 @@ impl Read for ZstdFrames {
             if let Some(frame) = &mut self.frame {
                 let count = frame.read(buffer)?;
                 if count > 0 || buffer.is_empty() {
+                    self.hash.update(&buffer[..count]);
                     return Ok(count);
                 }
+                // The decoder reads the frame's checksum, but compares it
+                // with nothing.
+                let recorded = frame.decoder.get_checksum_from_data();
+                let computed = std::mem::take(&mut self.hash).finish_low();
+                if recorded.is_some_and(|recorded| recorded != computed) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "a Zstandard frame has a wrong checksum",
+                    ));
+                }
                 self.frame = None;
+                self.has_ended_one = true;
             }
-            if self.source.is_at_end()? {
+            if self.source.is_at_end()? || (self.has_ended_one && self.source.has_only_zeros_left()?) {
                 return Ok(0);
             }
             // Check before constructing a fresh decoder for every frame:
@@ -202,6 +261,52 @@ impl Read for ZstdFrames {
     }
 }
 
+/// The pax records this reader does not use and an edited archive keeps, read
+/// only with an archive's contents.
+#[derive(Default)]
+struct KeptRecords {
+    is_wanted: bool,
+    /// Those of members, by index.
+    of_members: HashMap<usize, Vec<u8>>,
+    of_archive: Vec<u8>,
+    bytes: usize,
+    /// Some could not be kept: too many of them, or some that speak of every
+    /// member at once.
+    are_lost: bool,
+}
+
+impl KeptRecords {
+    /// Whether there is room for `count` more bytes.
+    fn takes(&mut self, count: usize) -> bool {
+        self.bytes += count;
+        self.are_lost |= self.bytes > MAX_KEPT_RECORDS;
+        !self.are_lost
+    }
+
+    /// Keeps `records`, those of the whole archive.
+    fn keep_of_archive(&mut self, records: &[u8]) {
+        self.are_lost |= !only_describe_the_archive(records);
+        if self.takes(records.len()) {
+            self.of_archive.extend_from_slice(records);
+        }
+    }
+
+    /// Keeps what `records` say of the member at `index`, whose header may
+    /// hold a date so many seconds `before_epoch`.
+    fn keep_of_member(&mut self, index: usize, records: Option<PaxRecords>, before_epoch: Option<u64>) {
+        if !self.is_wanted {
+            return;
+        }
+        let mut others = records.map_or_else(Vec::new, |records| records.others);
+        if let Some(seconds) = before_epoch.filter(|_| others.is_empty()) {
+            others = pax_record("mtime", &format!("-{seconds}"));
+        }
+        if !others.is_empty() && self.takes(others.len()) {
+            self.of_members.insert(index, others);
+        }
+    }
+}
+
 /// An open TAR archive.
 pub(crate) struct TarArchive {
     source: SharedStream,
@@ -218,6 +323,12 @@ pub(crate) struct TarArchive {
     /// Some member is a pax sparse file, whose stored data is not the
     /// file itself, so an edited archive could not keep it.
     has_sparse_members: bool,
+    /// Something but zeros was read behind the TAR's end, or behind the
+    /// compressed stream.
+    has_data_behind: bool,
+    has_more: Rc<Cell<bool>>,
+    /// The pax records an edited archive keeps.
+    records: Box<KeptRecords>,
     /// Who owns each member, which an edited archive keeps.
     owners: Vec<TarOwner>,
     /// The whole decompressed stream up to its end blocks, when it was
@@ -303,10 +414,10 @@ impl TarArchive {
     /// that goes on to read every member: reading the headers decompresses
     /// the whole archive, and the members would decompress it once more.
     ///
-    /// With a limit, even 0, a gzip or XZ stream is read to its end, where
-    /// its checksum is: damaged data can still unpack to a whole TAR, with
-    /// wrong contents. Without one, for a listing, a damaged archive still
-    /// shows what its headers name. Bzip2 checks each block as it unpacks.
+    /// With a limit, even 0, a compressed stream is read to its end, where
+    /// its last checksum is: damaged data can still unpack to a whole TAR,
+    /// with wrong contents. Without one, for a listing, a damaged archive
+    /// still shows what its headers name.
     ///
     /// # Errors
     ///
@@ -332,9 +443,15 @@ impl TarArchive {
         cancel: &Cancellation,
     ) -> Result<Self, ArchiveError> {
         let source = SharedStream(Rc::new(RefCell::new(source)), cancel.clone());
-        let checks_end = limit.is_some() && matches!(compression, TarCompression::Gzip | TarCompression::Xz);
+        let checks_end = limit.is_some()
+            && matches!(
+                compression,
+                TarCompression::Gzip | TarCompression::Bzip2 | TarCompression::Xz | TarCompression::Zstd
+            );
+        let limit_given = limit.is_some();
         let limit = limit.unwrap_or(0);
-        let mut reader = decoder(&source, compression)?;
+        let has_more = Rc::default();
+        let mut reader = decoder(&source, compression, &has_more)?;
         // A plain TAR is read again from its file.
         let keeps = limit > 0 && compression != TarCompression::None;
         let kept = Rc::new(RefCell::new(keeps.then(Vec::new)));
@@ -352,6 +469,12 @@ impl TarArchive {
             data_offsets: Vec::new(),
             modified_seconds: Vec::new(),
             has_sparse_members: false,
+            has_data_behind: false,
+            has_more,
+            records: Box::new(KeptRecords {
+                is_wanted: limit_given,
+                ..KeptRecords::default()
+            }),
             owners: Vec::new(),
             kept: None,
             file_length: if seeks { Some(source.length()?) } else { None },
@@ -400,6 +523,21 @@ impl TarArchive {
     /// Whether some member is a pax sparse file.
     pub(crate) fn has_sparse_members(&self) -> bool {
         self.has_sparse_members
+    }
+
+    /// Whether the archive holds pax records an edited one could not keep.
+    pub(crate) fn has_lost_records(&self) -> bool {
+        self.records.are_lost
+    }
+
+    /// The pax records of the member at `index` this reader does not use.
+    pub(crate) fn other_records(&self, index: usize) -> &[u8] {
+        self.records.of_members.get(&index).map_or(&[], Vec::as_slice)
+    }
+
+    /// The pax records that tell about the whole archive.
+    pub(crate) fn archive_records(&self) -> &[u8] {
+        &self.records.of_archive
     }
 
     /// How the archive is compressed.
@@ -454,7 +592,7 @@ impl TarArchive {
             return Ok(());
         }
         self.source.0.borrow_mut().seek(SeekFrom::Start(0))?;
-        self.reader = decoder(&self.source, self.compression)?;
+        self.reader = decoder(&self.source, self.compression, &self.has_more)?;
         self.position = 0;
         Ok(())
     }
@@ -510,11 +648,25 @@ impl TarArchive {
             if read == 0 {
                 return Ok(());
             }
+            self.has_data_behind |= buffer[..read].iter().any(|&byte| byte != 0);
             self.position += read as u64;
             if self.position > end {
                 return Err(ArchiveError::ArchiveTooLarge);
             }
         }
+    }
+
+    /// Whether anything but zeros follows the TAR in its stream, such as a
+    /// second TAR joined to it, or that stream in its file.
+    ///
+    /// # Errors
+    ///
+    /// The source's error, or [`ArchiveError::Cancelled`].
+    pub(crate) fn holds_other_data(&mut self) -> Result<bool, ArchiveError> {
+        // What is left when the end was not looked at yet.
+        self.has_data_behind |= holds_more_than_zeros(&mut self.reader, u64::MAX).map_err(damaged)?;
+        self.restart()?;
+        Ok(self.has_data_behind || self.has_more.get())
     }
 
     /// The cancellation the archive was opened with.
@@ -569,13 +721,20 @@ impl TarArchive {
                     continue;
                 }
                 HeaderKind::GlobalPax => {
-                    self.skip(metadata_blocks)?;
+                    if self.records.is_wanted && header.size <= MAX_METADATA_BYTES {
+                        let data = self.read_data(metadata_blocks, header.size)?;
+                        self.records.keep_of_archive(&data);
+                    } else {
+                        self.records.are_lost = true;
+                        self.skip(metadata_blocks)?;
+                    }
                     continue;
                 }
                 HeaderKind::File | HeaderKind::Folder | HeaderKind::SymbolicLink | HeaderKind::Special => {}
             }
             let size = pax_size.take().unwrap_or(header.size);
-            let owner = match pax_owner.take() {
+            let records = pax_owner.take();
+            let owner = match &records {
                 Some(records) => records.owning(header.owner.clone()),
                 None => header.owner.clone(),
             };
@@ -599,6 +758,8 @@ impl TarArchive {
                 if let Some(target) = kept_link {
                     self.link_targets.insert(self.members.len(), target);
                 }
+                self.records
+                    .keep_of_member(self.members.len(), records, header.before_epoch);
                 self.members.push(member);
                 self.data_offsets.push(self.position);
                 self.modified_seconds.push(header.modified);
@@ -696,12 +857,28 @@ impl TarMemberReader<'_> {
 }
 
 /// A decoder over the archive from its current position.
-fn decoder(source: &SharedStream, compression: TarCompression) -> io::Result<Box<dyn Read>> {
+fn decoder(
+    source: &SharedStream,
+    compression: TarCompression,
+    has_more: &Rc<Cell<bool>>,
+) -> io::Result<Box<dyn Read>> {
     let source = source.clone();
     Ok(match compression {
         TarCompression::None => Box::new(source),
-        TarCompression::Gzip => Box::new(GzipMembers::new(source)),
-        TarCompression::Bzip2 => Box::new(bzip2::read::MultiBzDecoder::new(source)),
+        TarCompression::Gzip => Box::new(JoinedParts::new(
+            source,
+            has_more,
+            GZIP_FIRST_BYTE,
+            flate2::bufread::GzDecoder::new,
+            flate2::bufread::GzDecoder::into_inner,
+        )),
+        TarCompression::Bzip2 => Box::new(JoinedParts::new(
+            source,
+            has_more,
+            BZIP2_FIRST_BYTE,
+            bzip2::bufread::BzDecoder::new,
+            bzip2::bufread::BzDecoder::into_inner,
+        )),
         TarCompression::Xz => {
             if let Some(blocks) = xz::XzBlocks::open(source.clone()) {
                 return Ok(Box::new(blocks));
@@ -714,7 +891,12 @@ fn decoder(source: &SharedStream, compression: TarCompression) -> io::Result<Box
                 super::MAX_DECODER_MEMORY_KIB,
             ))
         }
-        TarCompression::Zstd => Box::new(ZstdFrames { source, frame: None }),
+        TarCompression::Zstd => Box::new(ZstdFrames {
+            source,
+            frame: None,
+            hash: zstd::XxHash64::default(),
+            has_ended_one: false,
+        }),
     })
 }
 
@@ -862,6 +1044,57 @@ pub(super) mod tests {
         );
         assert_eq!(read_all(&mut archive, 3), b"notes");
         assert_eq!(read_all(&mut archive, 1), b"the plan", "going back starts again");
+    }
+
+    /// `data` as a Zstandard frame that stores it as it is, with its checksum,
+    /// as `zstd` writes one.
+    fn stored_frame(data: &[u8]) -> Vec<u8> {
+        let size = u32::try_from(data.len()).unwrap();
+        // The size takes four bytes, there is one segment, and a checksum.
+        let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0b1010_0100];
+        frame.extend_from_slice(&size.to_le_bytes());
+        // The last block, of raw data.
+        frame.extend_from_slice(&(1 | size << 3).to_le_bytes()[..3]);
+        frame.extend_from_slice(data);
+        let mut hash = zstd::XxHash64::default();
+        hash.update(data);
+        frame.extend_from_slice(&hash.finish_low().to_le_bytes());
+        frame
+    }
+
+    /// A damaged `.tar.zst` still lists, but none of its contents are used:
+    /// the checksum of each frame is compared, that of the last one too,
+    /// which lies behind the end of the TAR. Zeros behind it are padding.
+    ///
+    /// parity: ARC-022
+    #[test]
+    fn a_zstandard_tar_with_a_wrong_checksum_gives_no_contents() {
+        let tar = tar_of(&[("a.txt", b'0', b"first"), ("b.txt", b'0', b"second")]);
+        let (head, tail) = tar.split_at(2 * BLOCK);
+        let frames = [stored_frame(head), stored_frame(tail)];
+        let whole = frames.concat();
+        let open = |bytes: &[u8], limit| {
+            let source = Box::new(Cursor::new(bytes.to_vec()));
+            TarArchive::open_keeping(source, TarCompression::Zstd, 100, limit, &Cancellation::new())
+        };
+        let mut archive = open(&whole, Some(0)).expect("opens");
+        assert_eq!(read_all(&mut archive, 0), b"first");
+        assert_eq!(read_all(&mut archive, 1), b"second");
+        open(&[whole.as_slice(), &[0; 5000]].concat(), Some(0)).expect("padded");
+
+        // One letter of a file, in the first frame and in the last.
+        for at in [12 + BLOCK, frames[0].len() + 12 + BLOCK] {
+            let mut damaged = whole.clone();
+            damaged[at] ^= 1;
+            assert_eq!(
+                open(&damaged, Some(0)).err(),
+                Some(ArchiveError::DamagedArchive),
+                "at {at}"
+            );
+        }
+        let mut damaged = whole.clone();
+        damaged[frames[0].len() + 12 + BLOCK] ^= 1;
+        assert_eq!(open(&damaged, None).expect("lists").members().len(), 2);
     }
 
     /// A Zstandard TAR of several frames lists every member, and a TAR

@@ -51,6 +51,9 @@ pub(super) struct Header {
     pub(super) size: u64,
     /// Seconds since the Unix epoch.
     pub(super) modified: u64,
+    /// The seconds before the epoch of a date there, for which
+    /// [`Self::modified`] is 0.
+    pub(super) before_epoch: Option<u64>,
     /// A link's target, as the header records it.
     pub(super) link: String,
     /// Who owns the member.
@@ -105,6 +108,7 @@ pub(super) fn parse(block: &[u8; BLOCK]) -> Result<Header, BadHeader> {
         mode: u32::try_from(number(&block[100..108]).unwrap_or(0) & 0o7777).unwrap_or(0),
         size: number(&block[124..136]).ok_or(BadHeader)?,
         modified: number(&block[136..148]).unwrap_or(0),
+        before_epoch: seconds_before_epoch(&block[136..148]),
         link: text(&block[157..257]),
         owner: TarOwner {
             uid: number(&block[108..116]).unwrap_or(0),
@@ -140,7 +144,18 @@ pub(super) struct PaxRecords {
     pub(super) gid: Option<u64>,
     pub(super) uname: Option<String>,
     pub(super) gname: Option<String>,
+    /// The other records as they are, which say more of the member than this
+    /// reader uses: its exact dates, its attributes and access lists.
+    pub(super) others: Vec<u8>,
 }
+
+/// The keys of the records [`pax_records`] reads, which a changed archive
+/// writes in its own way.
+const READ_KEYS: [&[u8]; 7] = [b"path", b"size", b"linkpath", b"uid", b"gid", b"uname", b"gname"];
+
+/// The keys of records of a whole archive that would change what is said of
+/// each member, new ones included, besides [`READ_KEYS`].
+const MEMBER_KEYS: [&[u8]; 5] = [b"mtime", b"atime", b"ctime", b"charset", b"hdrcharset"];
 
 impl PaxRecords {
     /// `owner`, with what these records say about it instead.
@@ -159,6 +174,7 @@ pub(super) fn pax_records(records: &[u8]) -> PaxRecords {
     let (mut path, mut size, mut link) = (None, None, None);
     let mut is_sparse = false;
     let (mut uid, mut gid, mut uname, mut gname) = (None, None, None, None);
+    let mut others = Vec::new();
     let mut rest = records;
     while let Some(space) = rest.iter().position(|&byte| byte == b' ') {
         let Some(length) = std::str::from_utf8(&rest[..space])
@@ -193,6 +209,9 @@ pub(super) fn pax_records(records: &[u8]) -> PaxRecords {
         } else if let Some(value) = record.strip_prefix(b"gname=") {
             gname = Some(String::from_utf8_lossy(value).into_owned());
         }
+        if !READ_KEYS.contains(&key_of(record)) {
+            others.extend_from_slice(&rest[..length]);
+        }
         rest = &rest[length..];
     }
     PaxRecords {
@@ -204,7 +223,50 @@ pub(super) fn pax_records(records: &[u8]) -> PaxRecords {
         gid,
         uname,
         gname,
+        others,
     }
+}
+
+/// The key of a pax record, `<key>=<value>`.
+fn key_of(record: &[u8]) -> &[u8] {
+    record.split(|&byte| byte == b'=').next().unwrap_or_default()
+}
+
+/// Whether `records`, those of a whole archive, only tell about it, as the
+/// comment `git archive` writes, and change nothing said of a member.
+pub(super) fn only_describe_the_archive(records: &[u8]) -> bool {
+    let read = pax_records(records);
+    let mut rest = read.others.as_slice();
+    let mut describe = read.others.len() == records.len();
+    while let Some(space) = rest.iter().position(|&byte| byte == b' ') {
+        let length = std::str::from_utf8(&rest[..space]).ok();
+        let Some(length) = length.and_then(|length| length.parse::<usize>().ok()) else {
+            break;
+        };
+        let key = key_of(&rest[space + 1..length]);
+        let is_of_members = MEMBER_KEYS.contains(&key) || key.contains(&b'.');
+        describe &= !is_of_members;
+        rest = &rest[length..];
+    }
+    describe
+}
+
+/// The pax record of `key` and `value`: its length counts itself too.
+pub(super) fn pax_record(key: &str, value: &str) -> Vec<u8> {
+    let content = key.len() + value.len() + 3;
+    let mut length = content + 1;
+    while content + length.to_string().len() != length {
+        length = content + length.to_string().len();
+    }
+    format!("{length} {key}={value}\n").into_bytes()
+}
+
+/// The seconds before the Unix epoch the date field of `block` holds, in
+/// GNU's base-256 form with a sign; `None` for any other date.
+fn seconds_before_epoch(field: &[u8]) -> Option<u64> {
+    let (start, last) = field.split_last_chunk::<8>()?;
+    let is_negative = start.iter().all(|&byte| byte == 0xff) && last[0] & 0x80 != 0;
+    is_negative.then(|| i64::from_be_bytes(*last).unsigned_abs())
 }
 
 /// A NUL-terminated field as text.
@@ -267,6 +329,21 @@ mod tests {
         let mut damaged = block;
         damaged[0] = b'x';
         assert_eq!(parse(&damaged), Err(BadHeader));
+    }
+
+    #[test]
+    fn records_not_read_are_kept_and_those_of_an_archive_only_tell_about_it() {
+        let time = pax_record("mtime", "-5.25");
+        assert_eq!(time, b"15 mtime=-5.25\n");
+        let records = [b"12 uid=1000\n".as_slice(), &time].concat();
+        assert_eq!(pax_records(&records).others, time);
+        assert!(only_describe_the_archive(&pax_record("comment", "made up")));
+        for key in ["mtime", "uid", "path", "SCHILY.xattr.user.note"] {
+            assert!(!only_describe_the_archive(&pax_record(key, "1")), "{key}");
+        }
+        // The length takes one more digit only because it counts itself.
+        let long = pax_record("a", &"b".repeat(95));
+        assert!(long.starts_with(b"102 a=b") && long.len() == 102);
     }
 
     #[test]

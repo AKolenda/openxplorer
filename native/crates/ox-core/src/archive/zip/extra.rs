@@ -29,6 +29,28 @@ const ZIP64_MARKER_32: u64 = 0xffff_ffff;
 /// `zipfile` accepts a 64-bit size marker too.
 const ZIP64_MARKER_64: u64 = u64::MAX;
 
+/// The extra fields `extra` a member keeps when it is copied into another
+/// archive: all but its sizes and offset, which are written anew, and its
+/// name when it is `renamed`. They hold its exact dates and its owner,
+/// among others. Bytes at the end that are no whole field are padding.
+pub(super) fn kept_fields(extra: &[u8], renamed: bool) -> Vec<u8> {
+    let mut kept = Vec::with_capacity(extra.len());
+    let mut fields = Fields::new(extra);
+    while let (Some(field_id), Some(size)) = (fields.u16(), fields.u16()) {
+        let rest = fields.rest();
+        let Some(data) = rest.get(..usize::from(size)) else {
+            break;
+        };
+        if field_id != ZIP64_FIELD && !(renamed && field_id == UNICODE_PATH_FIELD) {
+            kept.extend_from_slice(&field_id.to_le_bytes());
+            kept.extend_from_slice(&size.to_le_bytes());
+            kept.extend_from_slice(data);
+        }
+        fields = Fields::new(&rest[data.len()..]);
+    }
+    kept
+}
+
 /// Applies the extra fields of `member`'s central directory record.
 /// `name_checksum` is the CRC-32 of the raw recorded name.
 ///
