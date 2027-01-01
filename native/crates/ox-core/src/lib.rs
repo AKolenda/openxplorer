@@ -72,6 +72,7 @@ pub mod service_actions;
 pub mod session;
 pub mod settings;
 pub mod share_watch;
+pub mod shares;
 pub mod sizes;
 pub mod system_error;
 pub mod tags;

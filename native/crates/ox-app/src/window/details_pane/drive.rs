@@ -13,9 +13,13 @@
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
+use ox_core::shares::Shares;
 
 use super::content::{drive_rows, Property};
 use super::DetailsPane;
+use crate::properties::{mount_at, MountFacts};
+use crate::share_questions::Questions;
+use crate::window::landing::measure_capacity;
 
 impl DetailsPane {
     /// Reads the drive at `uri`, or forgets the one before for `None`,
@@ -54,29 +58,30 @@ impl DetailsPane {
     }
 }
 
+thread_local! {
+    /// What is mounted at each drive.
+    static MOUNTS: Questions<MountFacts> = Questions::new();
+}
+
 /// The rows of the drive at `uri`: from its mount, as its Properties
 /// reads it, else its space alone; none when neither can be read.
 async fn read_drive(uri: &str) -> Vec<Property> {
-    let file = gio::File::for_uri(uri);
-    let mounted = file.clone();
-    let mount = gio::spawn_blocking(move || crate::properties::mount_at(&mounted))
-        .await
-        .ok()
-        .flatten();
-    if let Some(mount) = mount {
+    let asked = uri.to_owned();
+    let mount_there = move || mount_at(&gio::File::for_uri(&asked));
+    let elsewhere = mount_there.clone();
+    let shares = Shares::mounted();
+    let mount = Questions::ask(&MOUNTS, uri, &shares, mount_there, async {
+        gio::spawn_blocking(elsewhere).await.ok().flatten()
+    });
+    if let Some(mount) = mount.await {
         let Some((free, size)) = mount.space else {
             return Vec::new();
         };
         let kind = mount.drive_type.label();
         return drive_rows(Some(&kind), free, size, Some(&mount.filesystem));
     }
-    let space = file
-        .query_filesystem_info_future(crate::volumes::SPACE_ATTRIBUTES, glib::Priority::LOW)
+    measure_capacity(uri)
         .await
-        .ok();
-    space
-        .as_ref()
-        .and_then(crate::volumes::space_of)
-        .map(|(free, size)| drive_rows(None, free, size, None))
+        .map(|capacity| drive_rows(None, capacity.free, capacity.size, None))
         .unwrap_or_default()
 }

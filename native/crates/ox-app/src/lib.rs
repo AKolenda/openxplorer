@@ -57,6 +57,7 @@ mod resting_scroll_bar;
 mod search;
 mod settings_page;
 mod settings_store;
+mod share_questions;
 mod snapshot;
 mod startup_trace;
 mod text_size;
