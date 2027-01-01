@@ -64,7 +64,7 @@ impl BrowserWindow {
     /// While the prompt is due this session, offers it once the window's
     /// first frame is on screen and the main loop is idle.
     pub(super) fn follow_default_prompt(&self) {
-        if !self.context().default_prompt_due() {
+        if !self.context().default_prompt_due() && !self.context().first_start_choice_due() {
             return;
         }
         let pending = Rc::new(Cell::new(true));
@@ -114,8 +114,7 @@ impl BrowserWindow {
     /// then has the keyboard, and the prompt is its.
     fn offer_default_prompt_once_active(&self) {
         if self.is_active() {
-            // The read shows the question by itself.
-            let _ = self.offer_default_prompt();
+            self.offer_start_questions();
             return;
         }
         let once: Rc<Cell<Option<glib::SignalHandlerId>>> = Rc::default();
@@ -127,11 +126,23 @@ impl BrowserWindow {
             if let Some(id) = stored.take() {
                 window.disconnect(id);
             }
-            if window.context().default_prompt_due() {
-                let _ = window.offer_default_prompt();
-            }
+            window.offer_start_questions();
         });
         once.set(Some(id));
+    }
+
+    /// Asks what a start has to ask, one question at a time: a new user
+    /// first chooses how the app looks and works
+    /// (`window/first_start.rs`), and the prompt to make the app the
+    /// default follows that answer, never beside it.
+    pub(super) fn offer_start_questions(&self) {
+        if self.offer_first_start_choice() {
+            return;
+        }
+        if self.context().default_prompt_due() {
+            // The read shows the question by itself.
+            let _ = self.offer_default_prompt();
+        }
     }
 
     /// Offers the prompt in this window, when it is due this session and
@@ -174,7 +185,7 @@ impl BrowserWindow {
 
     /// Whether a dialog shows over the window, as a window or on its
     /// layer.
-    fn has_open_question(&self) -> bool {
+    pub(super) fn has_open_question(&self) -> bool {
         let over_window = gtk::Window::list_toplevels()
             .into_iter()
             .filter_map(|toplevel| toplevel.downcast::<gtk::Window>().ok())

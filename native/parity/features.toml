@@ -17750,6 +17750,22 @@ native = "n-a"
 native_note = "Retired by the owner's decision of 2026-09-28 to retire desktop/ and demo the native app instead: a GTK 4 app cannot run in a browser, and the HTML preview built from v2.0.0:desktop/ui went with the Python app. The website's /tour/ viewer (apps/web/public/tour/) replaces /app-preview.html in the same sandboxed iframe; it is a click-through of pictures of the real native app, captured by tools/capture-native-tour.py in an isolated session with a fictional /home/demo and no network, using the test-only snapshot hook (OPENXPLORER_SNAPSHOT with OPENXPLORER_SCENE and OPENXPLORER_HOTSPOTS, native/crates/ox-app/src/snapshot/). It runs no app code and makes no network requests."
 
 [[feature]]
+id = "SET-023"
+area = "SET"
+title = "First start: choose Windows with extras or Pure Windows"
+behaviour = "The very first start of the app asks once, over its first browsing window, how OpenXplorer should look and work: 'Windows with extras' (the settings as installed) or 'Pure Windows' (Pure Windows mode on). Pure Windows mode is off by default and a new user would otherwise never learn that its switch exists. Only a profile without a settings file is asked: settings of any earlier version, a restored or imported file and a file that cannot be read are never asked. 'Pure Windows' runs the code of the switch in Settings > General; the other choice, Escape, closing the dialog and closing the window change nothing; it is never asked again. Another app's Open or Save dialog and a start in the background do not ask; the question waits for a browsing window. The folder loads behind it, and the prompt to make the app the default file explorer (INT-008) follows the answer."
+origin = ["openxplorer"]
+priority = "should"
+openxplorer = "missing"
+sources = [
+  "https://github.com/AKolenda/openxplorer/issues/461",
+]
+python_tests = []
+bridge = []
+native = "done"
+native_note = "The owner's request of 2026-12-30. native/crates/ox-app/src/app_context/first_start.rs: an interactive start that finds no settings.json marks the question as due in the file it then writes (firstStartChoiceDue, stored only while true, a preference of this computer that an export leaves out and an import leaves as it is), so a background start or a start for another app's file dialog keeps it for the first browsing window; one window takes it, once a session. native/crates/ox-app/src/window/first_start.rs: the dialog, shown by the start's question sequence in window/default_prompt.rs after the window's first frame; two equal buttons with a name and a description each, arrows and Tab between them, no accent button; the answer is saved in one write by Settings::answer_first_start_choice (native/crates/ox-core/src/settings.rs), which for 'Pure Windows' applies turn_on exactly as set_windows_mode does. It is no setting of WINDOWS_SETTINGS (native/docs/ui-spec.md, rule 2 of 1.2). The app has no command that resets all settings; deleting settings.json makes the profile new again, and the next start asks. Tests: ox-core settings/windows_mode.rs (the_answer_of_the_first_start_is_the_switch_or_nothing, earlier_settings_and_imports_never_hold_the_mark_of_the_first_start); ox-app app_context/first_start.rs (a_start_without_a_settings_file_marks_the_question_and_keeps_it_for_a_window, a_start_with_any_settings_file_never_marks_the_question); window/first_start.rs (a_new_profile_is_asked_once_with_two_choices, pure_windows_turns_the_mode_on_as_its_switch_does, every_other_answer_changes_nothing_and_is_final, the_default_prompt_follows_the_answer_and_never_pure_windows, a_profile_with_settings_is_not_asked, arrows_move_between_the_choices_and_a_narrow_window_stacks_them); window/picker.rs (an_open_dialog_never_asks_the_question_of_the_first_start)."
+
+[[feature]]
 id = "UPD-023"
 area = "UPD"
 title = "Ask once for a GitHub star"

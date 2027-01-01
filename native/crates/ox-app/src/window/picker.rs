@@ -2632,6 +2632,42 @@ mod tests {
         assert_eq!(Portal::finish(&answer).0, RESPONSE_CANCELLED);
     }
 
+    /// Another app's Open or Save dialog never asks the question of the
+    /// first start, which stays due for the first browsing window.
+    ///
+    /// parity: SET-023
+    #[gtk::test]
+    fn an_open_dialog_never_asks_the_question_of_the_first_start() {
+        let fixture = Fixture::empty();
+        let portal = Portal::new();
+        let answer = portal.call(
+            "OpenFile",
+            &[(
+                "current_folder",
+                path_variant(&fixture.root().display().to_string()),
+            )],
+        );
+        let context = &portal.test.context;
+        // As the start of the app marked a new profile.
+        portal
+            .test
+            .change_preferences(&ox_core::settings::PreferencesUpdate {
+                first_start_choice_due: Some(true),
+                ..ox_core::settings::PreferencesUpdate::default()
+            });
+        portal.test.wait_for_saves();
+        assert!(context.first_start_choice_due());
+
+        let window = &portal.test.window;
+        assert!(!window.offer_first_start_choice(), "never in a file dialog");
+        assert!(
+            context.first_start_choice_due(),
+            "still due for a browsing window"
+        );
+        window.cancel_picking();
+        assert_eq!(Portal::finish(&answer).0, RESPONSE_CANCELLED);
+    }
+
     /// An Open or Save dialog has no Share, even where the desktop can
     /// share, as Windows' file dialogs have none.
     ///

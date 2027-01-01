@@ -61,10 +61,11 @@ pub const SIZE_LIMIT: u64 = 4 * 1024 * 1024;
 /// check, which is an opt-in of each computer, with when it last ran and
 /// the release whose notice was dismissed, the GitHub star prompt's count,
 /// whether the hint that the settings search moved was seen,
+/// whether the question of the first start has yet to be answered,
 /// until when "Remind me later" holds off the prompt to make the app the
 /// default file explorer, and the installed service actions turned on, which are keyed by the
 /// files of this computer and stay opt-in on each one.
-pub const COMPUTER_PREFERENCES: [&str; 10] = [
+pub const COMPUTER_PREFERENCES: [&str; 11] = [
     "windowSize",
     "dialogSize",
     "updateChecks",
@@ -73,6 +74,7 @@ pub const COMPUTER_PREFERENCES: [&str; 10] = [
     "starPromptLaunches",
     "starPromptDismissed",
     "settingsSearchHintSeen",
+    "firstStartChoiceDue",
     "defaultPromptSnoozeUntil",
     "enabledServiceActions",
 ];
@@ -494,6 +496,7 @@ mod tests {
             "downloadsGroupBy": "type", "updateChecks": false, "showUpdateButton": false,
             "updateCheckedAt": 1700000000, "updateNoticeDismissed": "2.0.1",
             "starPromptLaunches": 3, "starPromptDismissed": true, "settingsSearchHintSeen": true,
+            "firstStartChoiceDue": true,
             "defaultPromptSnoozeUntil": 1700000000
         }"#,
         )
@@ -582,6 +585,7 @@ mod tests {
         expected.star_prompt_launches = changed.preferences.star_prompt_launches;
         expected.star_prompt_dismissed = changed.preferences.star_prompt_dismissed;
         expected.settings_search_hint_seen = changed.preferences.settings_search_hint_seen;
+        expected.first_start_choice_due = changed.preferences.first_start_choice_due;
         expected.default_prompt_snooze_until = changed.preferences.default_prompt_snooze_until;
         expected.enabled_service_actions = changed.preferences.enabled_service_actions.clone();
         assert_eq!(after.preferences, expected);
