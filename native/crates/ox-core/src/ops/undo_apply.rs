@@ -42,8 +42,8 @@ use super::run_transfer::{gio_transfer_engine, recycling_order, unix_seconds_now
 use super::undo::{not_restored, ExpectedItem, MovedItem, RenamedPair, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::transfer::{
-    ConflictPolicy, ItemMark, MoveByCopyingItem, Node, Operation, Progress, TransferEngine, TransferError,
-    TransferMode, TransferResult, TrashedFiles,
+    is_own_staging_name, Cancellation, ConflictPolicy, ItemMark, MoveByCopyingItem, Node, Operation,
+    Progress, TransferEngine, TransferError, TransferMode, TransferResult, TrashedFiles,
 };
 
 /// What reversing a journal step did, and how to take that back.
@@ -700,7 +700,61 @@ pub(super) fn undo_batch_rename(items: &[RenamedPair], context: &OperationContex
             break;
         }
     }
+    give_back_staged_names(items, context, &mut questions, &mut total);
     total
+}
+
+/// Gives an item the Undo of a swap left under the hidden name it passed
+/// through, because a later step failed or the user cancelled, the name it
+/// had before the Undo, as if its step had not run. One whose name was
+/// taken meanwhile keeps the hidden name, and that is told.
+fn give_back_staged_names(
+    items: &[RenamedPair],
+    context: &OperationContext,
+    questions: &mut ItemQuestions,
+    total: &mut TransferResult,
+) {
+    // Cancel stops the Undo, not the step that takes the hidden name back.
+    let uncancelled = OperationContext {
+        cancel: Cancellation::new(),
+        ..context.clone()
+    };
+    let is_done = |uri: &String, total: &TransferResult| total.done.contains(uri);
+    for staged in items {
+        let left = items.iter().find(|step| step.renamed_uri == staged.original_uri);
+        let name = GioNode::new(&staged.original_uri).name();
+        let is_left = is_own_staging_name(&name.to_string_lossy())
+            && is_done(&staged.original_uri, total)
+            && left.is_some_and(|left| !is_done(&left.original_uri, total));
+        if !is_left {
+            continue;
+        }
+        let kept = &staged.original_uri;
+        let given = rename_back(
+            &staged.renamed_uri,
+            kept,
+            &uncancelled,
+            &mut ListedNames::default(),
+        );
+        match given {
+            Ok(()) => total.done.retain(|done| done != kept),
+            Err(error) => {
+                let message = crate::i18n::format_message(
+                    "It was left as {kept}, as its name was taken: {reason} Undo or rename it by hand.",
+                    &[
+                        ("kept", &GioNode::new(kept).display_name()),
+                        ("reason", &error.to_string()),
+                    ],
+                );
+                let asked = AskedItem {
+                    name: &GioNode::new(&staged.renamed_uri).display_name(),
+                    uri: kept,
+                    more_items: false,
+                };
+                questions.tell(total, asked, &OpsError::failed(message));
+            }
+        }
+    }
 }
 
 /// Moves `uris` to the Trash with the transfer engine.

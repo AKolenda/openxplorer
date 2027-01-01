@@ -27,6 +27,7 @@
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
+use std::time::Duration;
 
 use gio::prelude::*;
 
@@ -145,14 +146,25 @@ impl UnfinishedMarks {
             }
             let mut destinations = String::new();
             let _ = mark.read_to_string(&mut destinations);
+            // A drive that is not plugged in, or a share not mounted yet: its
+            // folder is asked about again at the next start.
+            let mut absent: Vec<&str> = Vec::new();
             for folder in destinations.lines() {
-                for item in own_leftovers_in(folder) {
+                let Some(found) = own_leftovers_in(folder) else {
+                    absent.push(folder);
+                    continue;
+                };
+                for item in found {
                     if !leftovers.contains(&item) {
                         leftovers.push(item);
                     }
                 }
             }
-            let _ = fs::remove_file(&path);
+            if absent.is_empty() || is_older_than(&mark, ABSENT_KEPT) {
+                let _ = fs::remove_file(&path);
+            } else if absent.len() < destinations.lines().count() {
+                let _ = fs::write(&path, absent.join("\n"));
+            }
         }
         leftovers.retain(|uri| {
             let item = gio::File::for_uri(uri);
@@ -191,9 +203,34 @@ pub async fn collect_unfinished_transfers(
     on_worker(move || Ok(folder.collect())).await
 }
 
+/// How long a mark about a folder that cannot be listed is kept: a folder
+/// that never comes back is not asked about for ever.
+const ABSENT_KEPT: Duration = Duration::from_hours(60 * 24);
+
+/// Whether `file` was written longer than `age` ago.
+fn is_older_than(file: &fs::File, age: Duration) -> bool {
+    let written = file.metadata().and_then(|metadata| metadata.modified());
+    written.is_ok_and(|written| written.elapsed().is_ok_and(|elapsed| elapsed > age))
+}
+
+/// Whether the item `file` is gone from a folder that is there. With the
+/// folder missing as well, its drive may only not be plugged in.
+fn is_gone(file: &gio::File) -> bool {
+    let is_missing = |file: &gio::File| {
+        file.query_info(
+            gio::FILE_ATTRIBUTE_STANDARD_TYPE,
+            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+            gio::Cancellable::NONE,
+        )
+        .is_err_and(|error| error.matches(gio::IOErrorEnum::NotFound))
+    };
+    is_missing(file) && file.parent().is_none_or(|folder| !is_missing(&folder))
+}
+
 /// Of `uris`, the items a resumed `mode` run still has to copy or move: a
 /// move leaves out the items that are gone, which it moved before the
-/// journal could record it; a copy keeps them all, so a missing one is
+/// journal could record it; one whose folder is not there either is kept
+/// and reported, as its drive may not be plugged in. A copy keeps them all, so a missing one is
 /// reported.
 ///
 /// # Errors
@@ -206,15 +243,7 @@ pub async fn items_to_resume(mode: TransferMode, uris: Vec<String>) -> Result<Ve
     on_worker(move || {
         Ok(uris
             .into_iter()
-            .filter(|uri| {
-                let item = gio::File::for_uri(uri);
-                let query = item.query_info(
-                    gio::FILE_ATTRIBUTE_STANDARD_TYPE,
-                    gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-                    gio::Cancellable::NONE,
-                );
-                !query.is_err_and(|error| error.matches(gio::IOErrorEnum::NotFound))
-            })
+            .filter(|uri| !is_gone(&gio::File::for_uri(uri)))
             .collect())
     })
     .await
@@ -376,15 +405,15 @@ fn remove_empty_staging(uri: &str) -> bool {
 }
 
 /// The staging and backup items directly in `folder`, without following
-/// links.
-fn own_leftovers_in(folder: &str) -> Vec<String> {
+/// links; `None` when it cannot be listed.
+fn own_leftovers_in(folder: &str) -> Option<Vec<String>> {
     let directory = gio::File::for_uri(folder);
     let Ok(listing) = directory.enumerate_children(
         gio::FILE_ATTRIBUTE_STANDARD_NAME,
         gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
         gio::Cancellable::NONE,
     ) else {
-        return Vec::new();
+        return None;
     };
     let mut found = Vec::new();
     while let Ok(Some(info)) = listing.next_file(gio::Cancellable::NONE) {
@@ -397,7 +426,7 @@ fn own_leftovers_in(folder: &str) -> Vec<String> {
         }
     }
     let _ = listing.close(gio::Cancellable::NONE);
-    found
+    Some(found)
 }
 
 #[cfg(test)]
@@ -438,6 +467,48 @@ mod tests {
         let message = leftovers_message(&after_crash);
         assert!(message.contains(&target.join(&staging).display().to_string()));
         assert!(message.ends_with("may have left the only copy of an item there."));
+    }
+
+    /// What a killed run left on a drive that is not plugged in at the next
+    /// start is told once the drive is back.
+    ///
+    /// parity: OPS-038
+    #[test]
+    fn leftovers_on_an_absent_drive_are_told_when_it_is_back() {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let marks = UnfinishedMarks::new(temp.path().join("marks"));
+        let stick = temp.path().join("stick");
+        let replaced = format!(".winspace-replaced-{}.backup", "a".repeat(32));
+        let here = temp.path().join("here");
+        fs::create_dir(&here).expect("a folder that is there");
+        fs::create_dir_all(&marks.folder).expect("the marks");
+        let uri = |path: &std::path::Path| gio::File::for_path(path).uri().to_string();
+        fs::write(marks.folder.join("0123"), [uri(&here), uri(&stick)].join("\n")).expect("a mark");
+
+        assert!(marks.collect_leftovers_blocking(&[]).is_empty(), "not plugged in");
+        fs::create_dir(&stick).expect("plugged in");
+        fs::write(stick.join(&replaced), b"the only copy").expect("what the run left");
+
+        let told = marks.collect_leftovers_blocking(&[]);
+        assert_eq!(told, [format!("{}/{replaced}", uri(&stick))]);
+        assert!(marks.collect_leftovers_blocking(&[]).is_empty(), "told once");
+    }
+
+    /// An item of an interrupted move whose folder is not there was not
+    /// moved: its drive is not plugged in.
+    ///
+    /// parity: OPS-038
+    #[test]
+    fn items_on_an_absent_drive_are_still_to_move() {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let uri = |name: &str| gio::File::for_path(temp.path().join(name)).uri().to_string();
+        let uris = vec![uri("moved.txt"), uri("stick/photo.jpg")];
+
+        let left = glib::MainContext::new()
+            .block_on(items_to_resume(TransferMode::Move, uris))
+            .expect("checked");
+
+        assert_eq!(left, [uri("stick/photo.jpg")]);
     }
 
     /// An empty staging folder a killed run left is removed and not told

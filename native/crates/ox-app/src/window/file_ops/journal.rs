@@ -35,6 +35,7 @@ use ox_core::transfer::{Cancellation, TransferResult};
 
 use gtk::subclass::prelude::*;
 
+use super::unfinished::mark_folders_of;
 use super::FileCommand;
 use crate::dialog::{self, Dialog};
 use crate::window::BrowserWindow;
@@ -226,6 +227,7 @@ impl BrowserWindow {
         delete_permanently: &[String],
         context: &OperationContext,
     ) -> Result<Reversed, OpsError> {
+        let _mark = mark_folders_of(&step.record.locations());
         let taken = trashed_items_for_taken_names(&step.record, &context.cancel).await?;
         let Some(TrashedItems { items, gone }) = taken else {
             let progress = self.progress_reporter(&context.cancel);

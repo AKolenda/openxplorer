@@ -50,6 +50,7 @@ use super::names::check_typed_name;
 use super::numbered_rename::numbered_batch_for;
 use super::rename::{has_no_extension, selected_name_length};
 use super::rename_conflict::{MergeAnswer, TakenNameAnswer};
+use super::unfinished::mark_folders_of;
 use crate::folder_view::cells::FileCell;
 use crate::folder_view::shown_name::{hidden_extension, shown_name, shows_whole};
 use crate::window::BrowserWindow;
@@ -562,6 +563,7 @@ impl BrowserWindow {
         };
         // Its player stops before the file is renamed.
         let _players = crate::media_player::hold_players_within(&[uri.to_owned()]).await;
+        let _mark = mark_folders_of(&[uri.to_owned()]);
         Some(rename_item(uri, name, &context).await)
     }
 

@@ -25,6 +25,7 @@ use ox_core::location::parent_location;
 use ox_core::ops::{rename_item, OperationContext, RenamedItem};
 
 use super::name_dialog::{ask_for_name, stem_length, NameRequest, NameSelection};
+use super::unfinished::mark_folders_of;
 use super::FileCommand;
 use crate::folder_view::cells::FileCell;
 use crate::folder_view::shown_name::shows_whole;
@@ -307,6 +308,7 @@ impl BrowserWindow {
                 let context = OperationContext { cancel, ..admitted };
                 // Its player stops before the file is renamed.
                 let _players = crate::media_player::hold_players_within(std::slice::from_ref(&uri)).await;
+                let _mark = mark_folders_of(std::slice::from_ref(&uri));
                 rename_item(&uri, &name, &context)
                     .await
                     .map_err(|error| error.to_string())
@@ -340,6 +342,7 @@ impl BrowserWindow {
         }
         let (context, _writing) = self.admit_write()?;
         let _players = crate::media_player::hold_players_within(&[uri.to_owned()]).await;
+        let _mark = mark_folders_of(&[uri.to_owned()]);
         let renamed = rename_item(uri, name, &context)
             .await
             .map_err(|error| error.to_string())?;

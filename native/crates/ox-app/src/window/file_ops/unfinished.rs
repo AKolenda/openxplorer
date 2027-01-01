@@ -45,6 +45,22 @@ pub(super) fn mark_unfinished(destination: Option<&str>) -> Option<UnfinishedMar
     UnfinishedMarks::in_cache_directory().mark(&[destination]).ok()
 }
 
+/// Marks a rename or an Undo that touches the items at `uris` as running
+/// until the mark is dropped. Two names that are swapped, and one that only
+/// changes its case on some drives, go through a hidden name; after a crash
+/// the file is still there, and the mark is why it is found.
+pub(super) fn mark_folders_of(uris: &[String]) -> Option<UnfinishedMark> {
+    let mut folders: Vec<String> = Vec::new();
+    for uri in uris {
+        if let Some(folder) = ox_core::location::parent_location(uri) {
+            if !folders.contains(&folder) {
+                folders.push(folder);
+            }
+        }
+    }
+    UnfinishedMarks::in_cache_directory().mark(&folders).ok()
+}
+
 /// Starts the journal of a `mode` run of `uris` into `destination`, which
 /// is removed when the returned run is dropped. A journal that cannot be
 /// written only loses the offer to resume after a crash.

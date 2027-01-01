@@ -10,7 +10,7 @@ mod snapshots;
 
 use std::fs;
 
-use ox_core::ops::{rename_item, undo, OperationContext, OpsError, UndoRecord};
+use ox_core::ops::{rename_item, undo, OperationContext, OpsError, UndoRecord, WriteProtection};
 
 use ops_support::{block_on, file_uri};
 use snapshots::{snapshot_protection, snapshot_protection_with_folders, READ_ONLY};
@@ -214,4 +214,49 @@ fn undo_renames_back_only_within_the_same_folder() {
     let refusal = "b.txt: Undo can only rename an item back within its own folder.";
     assert_eq!(undone.errors, [refusal]);
     assert!(moved.exists());
+}
+
+/// Undo of two swapped names, of which one step fails, leaves no file under
+/// the hidden name the swap passes through.
+///
+/// parity: OPS-029, OPS-053
+#[test]
+fn an_undone_swap_that_fails_half_way_leaves_no_hidden_name() {
+    use ox_core::ops::{rename_bulk, BulkRename, FailureAsker};
+    use ox_core::transfer::FailureAnswer;
+
+    let temp = tempfile::tempdir().unwrap();
+    let (first, second) = (temp.path().join("a.txt"), temp.path().join("b.txt"));
+    fs::write(&first, b"first").unwrap();
+    fs::write(&second, b"second").unwrap();
+    let swap = |path: &std::path::Path, name: &str, new_name: &str| BulkRename {
+        uri: file_uri(path),
+        name: name.to_owned(),
+        new_name: new_name.to_owned(),
+    };
+    let swapped = block_on(rename_bulk(
+        &[swap(&first, "a.txt", "b.txt"), swap(&second, "b.txt", "a.txt")],
+        &OperationContext::default(),
+    ))
+    .expect("swapped");
+    assert_eq!(fs::read(&first).unwrap(), b"second");
+
+    // The file now at a.txt cannot be renamed; the user skips it.
+    let blocked = file_uri(&first);
+    let mut context = OperationContext::new(WriteProtection::new(move |uri| {
+        if uri == blocked {
+            Err(ox_core::transfer::TransferError::failed("It is in use."))
+        } else {
+            Ok(())
+        }
+    }));
+    context.item_failure = Some(FailureAsker::new(|_| FailureAnswer::Skip));
+    let undone = block_on(undo(&swapped.undo.expect("a step"), &context, |_| {})).expect("an undo");
+
+    let mut names: Vec<String> = fs::read_dir(temp.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["a.txt", "b.txt"], "{undone:?}");
 }
