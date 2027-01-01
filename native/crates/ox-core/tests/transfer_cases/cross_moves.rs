@@ -3,11 +3,12 @@
 //! removal of the copied source items (XFER-013). The Python app refused
 //! these moves; Dolphin (KIO) copies and then deletes what it copied.
 
+use std::collections::HashMap;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use ox_core::transfer::{
@@ -513,4 +514,253 @@ fn an_original_is_kept_when_another_item_took_the_copys_place() {
     assert_eq!(list(&source), ["one.jpg", "two.jpg"], "every original is kept");
     assert_eq!(failed.errors.len(), 1, "{failed:?}");
     assert!(failed.errors[0].contains("the original was kept"), "{failed:?}");
+}
+
+/// One folder under two addresses of its server, which tell no file numbers:
+/// nothing but the staging shows that they are one. One that `remembers`
+/// answers from the listing of the folder it made before.
+#[derive(Default)]
+struct TwoAddresses {
+    remembers: bool,
+    is_listed_again: AtomicBool,
+}
+
+impl Provider for TwoAddresses {
+    fn is_remembered(&self) -> bool {
+        self.remembers
+    }
+
+    fn refresh_listing(
+        &self,
+        _node: &LocalNode,
+        _cancel: Option<&Cancellation>,
+    ) -> Result<(), TransferError> {
+        self.is_listed_again.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn exists(&self, node: &LocalNode, _cancel: Option<&Cancellation>) -> bool {
+        // The old listing has nothing of the staging under the first address.
+        let path = node.local_path();
+        let is_staging = path.to_string_lossy().contains("/source/.winspace-transfer-");
+        let knows = !self.remembers || self.is_listed_again.swap(false, Ordering::SeqCst);
+        (knows || !is_staging) && node.local_exists()
+    }
+
+    fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
+        let info = node.local_info(cancel)?;
+        Ok(NodeInfo {
+            identity: None,
+            modified: None,
+            ..info
+        })
+    }
+
+    fn move_native(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(), TransferError> {
+        if node.uri().contains(".winspace-transfer-") {
+            node.local_move_native(target, cancel)
+        } else {
+            Err(TransferError::NotSupported("Another server.".into()))
+        }
+    }
+
+    fn flush(&self, _node: &LocalNode, _published: &[ItemIdentity]) -> Result<(), TransferError> {
+        Ok(())
+    }
+
+    fn replace_native(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(), TransferError> {
+        if node.uri().contains(".winspace-transfer-") {
+            node.local_replace_native(target, cancel)
+        } else {
+            Err(TransferError::NotSupported("Another server.".into()))
+        }
+    }
+}
+
+/// An FTP server as `GVfs` shows it: what an item is comes from the last
+/// listing of its folder. Another program saves over each file as soon as
+/// it is copied.
+#[derive(Default)]
+struct Remembering {
+    listings: Mutex<HashMap<PathBuf, NodeInfo>>,
+}
+
+impl Provider for Remembering {
+    fn is_remembered(&self) -> bool {
+        true
+    }
+
+    fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
+        let mut listings = self.listings.lock().unwrap();
+        if let Some(remembered) = listings.get(node.local_path()) {
+            return Ok(remembered.clone());
+        }
+        let info = NodeInfo {
+            identity: None,
+            ..node.local_info(cancel)?
+        };
+        listings.insert(node.local_path().to_path_buf(), info.clone());
+        Ok(info)
+    }
+
+    fn refresh_listing(&self, node: &LocalNode, _cancel: Option<&Cancellation>) -> Result<(), TransferError> {
+        let mut listings = self.listings.lock().unwrap();
+        listings.retain(|path, _| path.parent() != Some(node.local_path()));
+        Ok(())
+    }
+
+    fn copy_file(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: &Cancellation,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(), TransferError> {
+        node.local_copy_file(target, cancel, progress)?;
+        write(node.local_path(), "a newer and longer version");
+        Ok(())
+    }
+
+    fn move_native(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(), TransferError> {
+        if node.uri().contains(".winspace-transfer-") {
+            node.local_move_native(target, cancel)
+        } else {
+            Err(TransferError::NotSupported("Another server.".into()))
+        }
+    }
+
+    fn flush(&self, _node: &LocalNode, _published: &[ItemIdentity]) -> Result<(), TransferError> {
+        Ok(())
+    }
+
+    fn replace_native(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(), TransferError> {
+        if node.uri().contains(".winspace-transfer-") {
+            node.local_replace_native(target, cancel)
+        } else {
+            Err(TransferError::NotSupported("Another server.".into()))
+        }
+    }
+}
+
+/// Moved onto itself under the server's other address and told to replace,
+/// an item stays: its copy took its place and then went as the original.
+///
+/// parity: XFER-013
+#[test]
+fn an_item_moved_onto_itself_under_another_address_stays() {
+    for remembers in [false, true] {
+        let fixture = Fixture::new();
+        let file = fixture.source_folder.join("only.txt");
+        let folder = fixture.source_folder.join("Plans");
+        write(&file, "only");
+        fs::create_dir(&folder).unwrap();
+        write(&folder.join("roof.txt"), "roof");
+        let other_address = fixture.root.join("other-address");
+        symlink("source", &other_address).unwrap();
+        let mut engine = fixture
+            .engine(Arc::new(TwoAddresses {
+                remembers,
+                ..TwoAddresses::default()
+            }))
+            .with_move_by_copying_question(|_| true);
+
+        let result = fixture.run(
+            &mut engine,
+            &[&file, &folder],
+            Request::MoveInto(&other_address, ConflictPolicy::Replace),
+        );
+
+        assert_eq!(read(&file), "only", "{result:?}");
+        assert_eq!(read(&folder.join("roof.txt")), "roof", "{result:?}");
+        assert!(result.done.is_empty(), "{result:?}");
+        assert!(result.errors[0].contains("are the same file"), "{result:?}");
+        assert_eq!(
+            list(&fixture.source_folder),
+            ["Plans", "only.txt"],
+            "no staging stays"
+        );
+    }
+}
+
+/// A file somebody else saves while it is moved off an FTP server stays,
+/// alone and in a folder, though the old listing still tells what it was. A
+/// change from before the move is no reason to keep it.
+///
+/// parity: XFER-013
+#[test]
+fn a_file_saved_during_a_move_off_ftp_stays() {
+    for item in ["plan.txt", "Plans"] {
+        let fixture = Fixture::new();
+        let source = fixture.source_folder.join(item);
+        let file = if item == "Plans" {
+            source.join("roof.txt")
+        } else {
+            source.clone()
+        };
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        write(&file, "v1");
+        let mut engine = fixture
+            .engine(Arc::new(Remembering::default()))
+            .with_move_by_copying_question(|_| true);
+
+        let result = fixture.run(&mut engine, &[&source], Request::Move(ConflictPolicy::Skip));
+
+        assert_eq!(read(&file), "a newer and longer version", "{result:?}");
+        let copy = fixture.destination_folder.join(item);
+        let copy = if item == "Plans" {
+            copy.join("roof.txt")
+        } else {
+            copy
+        };
+        assert_eq!(read(&copy), "v1");
+        assert!(result.errors[0].contains("changed during the move"), "{result:?}");
+    }
+}
+
+/// What the destination holds is asked of an FTP server again before a taken
+/// name is decided about: the old listing would tell the size and date of a
+/// version that somebody else has long saved over.
+///
+/// parity: OPS-028
+#[test]
+fn a_taken_name_on_ftp_is_looked_at_again() {
+    let fixture = Fixture::new();
+    let source = fixture.source_folder.join("plan.txt");
+    let there = fixture.destination_folder.join("plan.txt");
+    write(&source, "mine");
+    write(&there, "old");
+    let provider = Arc::new(Remembering::default());
+    let known_size = || {
+        let nodes = LocalNode::factory(Arc::clone(&provider) as Arc<dyn Provider>);
+        nodes(&file_uri(&there)).unwrap().info(None).unwrap().size
+    };
+    assert_eq!(known_size(), 3);
+    write(&there, "a newer and longer version");
+    assert_eq!(known_size(), 3, "the listing is remembered");
+    let mut engine = fixture.engine(Arc::clone(&provider) as Arc<dyn Provider>);
+
+    let result = fixture.run(&mut engine, &[&source], Request::Copy(ConflictPolicy::Skip));
+
+    assert_eq!(result.skipped.len(), 1, "{result:?}");
+    assert_eq!(known_size(), 26, "{result:?}");
 }

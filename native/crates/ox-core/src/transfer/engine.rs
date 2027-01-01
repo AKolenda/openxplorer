@@ -1365,8 +1365,9 @@ impl TransferEngine {
         result: &mut TransferResult,
     ) -> Result<(Option<String>, bool), TransferError> {
         self.refuse_linked_folders(selected.node.as_ref(), selected.kind, Blocked::Move, cancel)?;
+        let before = info_now(selected, cancel)?;
+        wait_until_changes_show(&before, cancel)?;
         let mut copied = Vec::new();
-        wait_until_changes_show(&selected.info, cancel)?;
         let replaced = self.copy_item(
             placement,
             selected,
@@ -1395,7 +1396,7 @@ impl TransferEngine {
         })?;
         let source = selected.node.as_ref();
         let left_out = self.failures.left_out_sources();
-        let kept = remove_copied_source(source, &selected.info, &copied, left_out, self.guard()).map_err(|error| {
+        let kept = remove_copied_source(source, &before, &copied, left_out, self.guard()).map_err(|error| {
             // Its original may be gone in part, so nothing may take the copy
             // for a spare one: it is an item that moved, which Undo puts
             // back or leaves, and never deletes.
@@ -1555,6 +1556,24 @@ fn merge_check<'a>(installed: Option<&'a WriteGuard>, placement: &Placement) -> 
         return None;
     }
     Some(installed.unwrap_or(&refuse_elevated_merge))
+}
+
+/// What `selected` is right before its copy: where the server's answers may
+/// be old ([`Node::is_remembered`]), it is asked again, or a change made
+/// before the move would look like one made during it.
+///
+/// # Errors
+///
+/// Why the item or its folder cannot be asked about.
+fn info_now(selected: &SelectedItem, cancel: &Cancellation) -> Result<NodeInfo, TransferError> {
+    let node = selected.node.as_ref();
+    match node.parent().filter(|_| node.is_remembered()) {
+        Some(folder) => {
+            folder.refresh_listing(Some(cancel))?;
+            node.info(Some(cancel))
+        }
+        None => Ok(selected.info.clone()),
+    }
 }
 
 /// Records in `result` that `selected` is now at `destination`, and whether

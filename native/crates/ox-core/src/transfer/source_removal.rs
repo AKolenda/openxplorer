@@ -13,9 +13,39 @@
 //! user is told, as KIO does for Dolphin.
 
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 use super::error::TransferError;
 use super::node::{Node, NodeInfo, NodeKind, WriteGuard};
+
+/// How long the listing of a folder on a server that answers from its
+/// listings ([`Node::is_remembered`]) counts as now, so that a folder of
+/// thousands of files is not listed once for each.
+const FRESH: Duration = Duration::from_secs(1);
+
+/// The folder listed last to have fresh answers about what is in it.
+#[derive(Default)]
+struct FreshListing(Option<(String, Instant)>);
+
+impl FreshListing {
+    /// Makes sure that what `node` is now is asked of its server.
+    ///
+    /// # Errors
+    ///
+    /// Why its folder cannot be listed.
+    fn renew_for(&mut self, node: &dyn Node) -> Result<(), TransferError> {
+        let Some(folder) = node.parent().filter(|_| node.is_remembered()) else {
+            return Ok(());
+        };
+        let uri = folder.uri();
+        let is_fresh = |(listed, at): &(String, Instant)| *listed == uri && at.elapsed() < FRESH;
+        if !self.0.as_ref().is_some_and(is_fresh) {
+            folder.refresh_listing(None)?;
+            self.0 = Some((uri, Instant::now()));
+        }
+        Ok(())
+    }
+}
 
 /// One source item the copy finished, recorded children first.
 pub(crate) struct CopiedItem {
@@ -110,10 +140,12 @@ pub(crate) fn remove_copied_source(
         .iter()
         .map(|item| (item.node.as_ref(), &item.info))
         .chain([(top, top_info)]);
+    let mut listing = FreshListing::default();
     for (node, before) in items {
         if let Some(guard) = guard {
             guard(&node.uri())?;
         }
+        listing.renew_for(node)?;
         let now = match node.info(None) {
             Ok(now) => now,
             // Another program removed it already: nothing is left to keep.

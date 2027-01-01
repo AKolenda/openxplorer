@@ -154,8 +154,11 @@ and does not "improve" them away.
      neither permanently deleted nor moved by copying (XFER-015), with no
      setting: the server follows the link, so emptying the folder would empty
      another one the user did not name. Where neither the app nor the server
-     can tell, a question comes first, and Cancel is its default. The only
-     thing a setting could turn on is the loss of those files.
+     can tell, a question comes first, and Cancel is its default. That goes
+     for FTP and WebDAV servers too, some of which follow their links and
+     show them as folders, unless the server shows a link in that folder or
+     beside it. The only thing a setting could turn on is the loss of those
+     files.
    - What an archive made on Unix records as private stays private when it
      comes out of it (ARC-018), in Pure Windows mode as well and with no
      setting: an item gets the rights of any new one, less those of group and

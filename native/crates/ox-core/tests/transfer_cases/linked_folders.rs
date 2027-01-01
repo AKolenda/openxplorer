@@ -482,3 +482,63 @@ impl Provider for MovingShare {
         Share.info(node, cancel)
     }
 }
+
+/// An FTP or WebDAV server: with `follows` it shows its links as what they
+/// lead to, else as links.
+struct FileServer {
+    follows: bool,
+}
+
+impl Provider for FileServer {
+    fn may_hide_links(&self) -> bool {
+        true
+    }
+
+    fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
+        if self.follows {
+            Share.info(node, cancel)
+        } else {
+            node.local_info(cancel)
+        }
+    }
+
+    fn move_native(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(), TransferError> {
+        Share.move_native(node, target, cancel)
+    }
+}
+
+/// Some FTP and WebDAV servers follow their links too, and nobody can ask
+/// them which folders those are. One that shows a link shows them all, so
+/// there nothing is asked.
+///
+/// parity: XFER-015
+#[test]
+fn a_server_that_may_hide_its_links_is_asked_about() {
+    for follows in [true, false] {
+        for request in [Request::Delete, Request::Move(ConflictPolicy::Skip)] {
+            let fixture = fixture();
+            let project = fixture.source_folder.join("project");
+            let asked = Arc::new(Mutex::new(0));
+            let count = Arc::clone(&asked);
+            let mut engine = fixture
+                .engine(Arc::new(FileServer { follows }))
+                .with_move_by_copying_question(|_| true)
+                .with_link_question(move |_| {
+                    *count.lock().unwrap() += 1;
+                    false
+                });
+
+            let result = fixture.run(&mut engine, &[&project], request);
+
+            let case = format!("follows {follows}: {result:?}");
+            assert_eq!(*asked.lock().unwrap(), usize::from(follows), "{case}");
+            assert_eq!(read(&fixture.source_folder.join("valuable/one.txt")), "precious");
+            assert_eq!(project.join("sub/b.txt").exists(), follows, "{case}");
+        }
+    }
+}
