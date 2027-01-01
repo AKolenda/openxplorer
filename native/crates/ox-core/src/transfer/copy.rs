@@ -70,6 +70,7 @@ use super::staging::clean_staging;
 use super::stream_copy::{copy_checked, copy_resumed, FileStep};
 use super::types::{progress_fraction, ByteProgress, Progress, ProgressScope};
 use super::unstorable::{Fix, Unstorable};
+use crate::mounted_shares::SharesToRead;
 
 /// Copies one source tree into staging, reporting byte progress.
 pub(crate) struct Copier<'a> {
@@ -90,6 +91,8 @@ pub(crate) struct Copier<'a> {
     /// Asks about an entry inside a folder that cannot be copied, and
     /// keeps what was left out (OPS-047).
     failures: Option<&'a mut ItemFailures>,
+    /// What is mounted in the source, asked before it is entered.
+    shares: Option<&'a mut SharesToRead>,
     /// The run's accounting, which a retried entry takes the bytes of
     /// its discarded attempt back from (OPS-021).
     accounting: Option<&'a SharedAccounting>,
@@ -138,6 +141,7 @@ impl<'a> Copier<'a> {
             copying,
             copied: None,
             failures: None,
+            shares: None,
             accounting: None,
             guard: None,
             entry_path: Vec::new(),
@@ -177,6 +181,13 @@ impl<'a> Copier<'a> {
     /// copied, instead of failing the whole item (OPS-047).
     pub(crate) fn asking(mut self, failures: &'a mut ItemFailures) -> Self {
         self.failures = Some(failures);
+        self
+    }
+
+    /// Asks each of `shares`, which are mounted in the source, whether it
+    /// answers before it is entered.
+    pub(crate) fn entering(mut self, shares: &'a mut SharesToRead) -> Self {
+        self.shares = Some(shares).filter(|shares| !shares.is_empty());
         self
     }
 
@@ -717,6 +728,12 @@ impl<'a> Copier<'a> {
         depth: usize,
         made: &mut Option<OsString>,
     ) -> Result<Option<NodeInfo>, TransferError> {
+        // No Cancel reaches a question a silent share was asked.
+        if let Some(shares) = self.shares.as_deref_mut() {
+            if let Some(path) = child.walks_by_path() {
+                shares.may_enter(&path, self.cancel, &mut *self.emit)?;
+            }
+        }
         // XFER-017: inspected without following a symbolic link.
         let before = child.info(Some(self.cancel))?;
         let has_waited = self.copied.is_some() && wait_until_changes_show(&before, self.cancel)?;

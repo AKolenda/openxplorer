@@ -11,13 +11,12 @@
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use percent_encoding::{percent_encode, AsciiSet, NON_ALPHANUMERIC};
 
 use super::local::{self, Facts};
 use super::GioNode;
-use crate::mounted_shares::{answers, Answer, MountPoints, MountedPlace};
+use crate::mounted_shares::{answers, Answer, MountPoints, MountedPlace, SHARE_ANSWERS_WITHIN};
 use crate::transfer::{
     nesting_error, Cancellation, Node, NodeKind, SourceChange, TransferError, TreeTotals, WritePreflight,
     MAX_DEPTH,
@@ -60,11 +59,6 @@ fn push_name(uri: &mut String, name: &OsStr) -> usize {
     uri.extend(percent_encode(name.as_bytes(), GIO_PATH_SAFE));
     folder
 }
-
-/// How long a share mounted in the walked tree has to answer before the walk
-/// goes on without it: a healthy one answers in milliseconds, and the user
-/// waits for a rename.
-const SHARE_ANSWERS_WITHIN: Duration = Duration::from_secs(1);
 
 /// One item of a walk: its path, its address, and the address of the item
 /// it becomes when it is copied or moved.
@@ -180,22 +174,34 @@ fn check_item(
 
 /// The bytes and the number of the files in the local tree at `path`,
 /// links not followed. What cannot be read counts as empty: its copy
-/// reports the problem. `on_folder` is called before each folder is
-/// listed.
+/// reports the problem. So does a share or drive among `mounts`, which are
+/// mounted in the tree, that does not answer. `on_folder` is called before
+/// each folder is listed.
 ///
 /// # Errors
 ///
 /// Only [`TransferError::Cancelled`].
 pub(crate) fn measure_tree(
     path: &Path,
+    mounts: &[MountedPlace],
     cancel: &Cancellation,
     on_folder: &mut dyn FnMut(),
 ) -> Result<TreeTotals, TransferError> {
     cancel.check()?;
+    if is_silent(path, mounts) {
+        return Ok(TreeTotals::default());
+    }
     let facts = local::info(path).ok().map(|info| (info.kind, info.size));
     let mut totals = TreeTotals::default();
-    measure_item(&mut path.to_path_buf(), facts, 0, cancel, on_folder, &mut totals)?;
+    let mut path = path.to_path_buf();
+    measure_item(&mut path, facts, 0, mounts, cancel, on_folder, &mut totals)?;
     Ok(totals)
+}
+
+/// Whether one of `mounts` is mounted at `path` and does not answer.
+fn is_silent(path: &Path, mounts: &[MountedPlace]) -> bool {
+    let mounted = mounts.iter().find(|mounted| mounted.path == path);
+    mounted.is_some_and(|mounted| answers(mounted, SHARE_ANSWERS_WITHIN) == Answer::Silent)
 }
 
 /// Adds the item at `path`, which `facts` describe, to `totals`.
@@ -203,20 +209,21 @@ fn measure_item(
     path: &mut PathBuf,
     facts: Option<(NodeKind, u64)>,
     depth: usize,
+    mounts: &[MountedPlace],
     cancel: &Cancellation,
     on_folder: &mut dyn FnMut(),
     totals: &mut TreeTotals,
 ) -> Result<(), TransferError> {
     match facts {
         Some((NodeKind::File, bytes)) => *totals = totals.plus(TreeTotals { bytes, files: 1 }),
-        Some((NodeKind::Directory, _)) if depth < MAX_DEPTH => {
+        Some((NodeKind::Directory, _)) if depth < MAX_DEPTH && !is_silent(path, mounts) => {
             on_folder();
             for item in local::list(path, Facts::KindAndSize, Some(cancel))?.unwrap_or_default() {
                 let entered = matches!(item.facts, Some((NodeKind::Directory, _)));
                 if entered {
                     path.push(&item.name);
                 }
-                measure_item(path, item.facts, depth + 1, cancel, on_folder, totals)?;
+                measure_item(path, item.facts, depth + 1, mounts, cancel, on_folder, totals)?;
                 if entered {
                     path.pop();
                 }

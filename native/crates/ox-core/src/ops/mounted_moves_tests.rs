@@ -17,20 +17,20 @@ use crate::transfer::{Cancellation, ConflictPolicy, FailedItem, FailureAnswer, T
 
 /// The folder "Projects" with the mount point "Share" in it, another
 /// drive, and what the user was asked.
-struct Bed {
+pub(super) struct Bed {
     root: tempfile::TempDir,
     _stick: BindMount,
     /// The items "Move by copying?" was asked about.
     agreed: Arc<Mutex<Vec<String>>>,
     /// The failed items the user skipped, with why.
-    skipped: Arc<Mutex<Vec<(String, String)>>>,
+    pub(super) skipped: Arc<Mutex<Vec<(String, String)>>>,
 }
 
 /// What the share holds, before and after.
 const SHARE: [&str; 3] = ["Budget.txt", "Client", "Client/Letter.txt"];
 
 impl Bed {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let root = temporary_folder();
         for folder in [
             "home/Projects/Share",
@@ -60,11 +60,11 @@ impl Bed {
         }
     }
 
-    fn path(&self, name: &str) -> PathBuf {
+    pub(super) fn path(&self, name: &str) -> PathBuf {
         self.root.path().join(name)
     }
 
-    fn mount_the_share(&self) -> BindMount {
+    pub(super) fn mount_the_share(&self) -> BindMount {
         BindMount::new(&self.path("share"), &self.path("home/Projects/Share"))
     }
 
@@ -90,7 +90,7 @@ impl Bed {
 
     /// [`Self::context`] with the app's check for previous versions, which
     /// looks through every folder that is moved or deleted.
-    fn checking_context(&self) -> OperationContext {
+    pub(super) fn checking_context(&self) -> OperationContext {
         OperationContext {
             protection: WriteProtection::new(|_: &str| Ok(())),
             ..self.context()
@@ -107,7 +107,7 @@ impl Bed {
         self.transfer_in(&self.context(), mode, names, into, policy)
     }
 
-    fn transfer_in(
+    pub(super) fn transfer_in(
         &self,
         context: &OperationContext,
         mode: TransferMode,
@@ -125,13 +125,13 @@ impl Bed {
     }
 
     /// Every item below `folder`, with what the files hold.
-    fn tree(&self, folder: &str) -> BTreeMap<String, String> {
+    pub(super) fn tree(&self, folder: &str) -> BTreeMap<String, String> {
         let mut found = BTreeMap::new();
         collect(&self.path(folder), "", &mut found);
         found
     }
 
-    fn names(&self, folder: &str) -> Vec<String> {
+    pub(super) fn names(&self, folder: &str) -> Vec<String> {
         self.tree(folder).into_keys().collect()
     }
 
@@ -157,7 +157,7 @@ fn collect(folder: &Path, above: &str, found: &mut BTreeMap<String, String>) {
     }
 }
 
-fn block_on<F: std::future::Future>(operation: F) -> F::Output {
+pub(super) fn block_on<F: std::future::Future>(operation: F) -> F::Output {
     gio::glib::MainContext::new().block_on(operation)
 }
 
@@ -169,6 +169,7 @@ macro_rules! in_own_mounts {
         }
     };
 }
+pub(super) use in_own_mounts;
 
 /// A folder with a share mounted in it is not moved to another drive: the
 /// user is told before anything is copied, the other items move, and the

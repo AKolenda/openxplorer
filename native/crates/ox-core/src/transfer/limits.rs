@@ -270,7 +270,7 @@ impl Incoming<'_> {
             }
             let tree = match listed.size(source.as_ref()) {
                 Some(bytes) => TreeTotals { bytes, files: 1 },
-                None => measure(source.as_ref(), cancel, on_folder)?,
+                None => measure(source.as_ref(), self.mounts, cancel, on_folder)?,
             };
             needed = needed.saturating_add(tree.bytes);
             files = files.saturating_add(tree.files);
@@ -356,7 +356,7 @@ fn share_of(item: &dyn Node) -> Option<String> {
 /// What copying or moving (`mode`) `source` into a folder on the file
 /// system `destination` writes, counted as the free-space check counts
 /// it: nothing for a move that only renames, and nothing for an item
-/// that cannot be measured.
+/// that cannot be measured, or a share among `mounts` that does not answer.
 ///
 /// # Errors
 ///
@@ -365,13 +365,14 @@ pub(crate) fn written_totals(
     mode: TransferMode,
     source: &dyn Node,
     destination: &FilesystemInfo,
+    mounts: &MountPoints,
     cancel: &Cancellation,
 ) -> Result<TreeTotals, TransferError> {
     if !writes_bytes(mode, source, destination, cancel) {
         cancel.check()?;
         return Ok(TreeTotals::default());
     }
-    measure(source, cancel, &mut || {})
+    measure(source, mounts, cancel, &mut || {})
 }
 
 /// What the free-space check found.
@@ -448,11 +449,12 @@ impl TreeTotals {
 /// [`tree_size`] of the item `node`, walked by path where it is local.
 fn measure(
     node: &dyn Node,
+    mounts: &MountPoints,
     cancel: &Cancellation,
     on_folder: &mut dyn FnMut(),
 ) -> Result<TreeTotals, TransferError> {
     match node.walks_by_path() {
-        Some(path) => crate::gio_node::measure_tree(&path, cancel, on_folder),
+        Some(path) => crate::gio_node::measure_tree(&path, &mounts.within(&path), cancel, on_folder),
         None => tree_size(node, None, cancel, 0, on_folder, &mut FoldersAbove::default()),
     }
 }

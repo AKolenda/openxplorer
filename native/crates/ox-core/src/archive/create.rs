@@ -37,6 +37,7 @@
 //! |---|---|
 //! | `chunks` | Compressing the parts of an archive on several processors |
 //! | `report` | How far the compression is, file by file |
+//! | `shares` | The shares and drives mounted in the selection, asked before they are entered |
 //! | `zip_writer` | The ZIP format: headers, deflated data, the central directory |
 //! | `tar_writer` | The `.tar.xz` format: ustar headers in an XZ stream |
 //! | `seven_zip_aes` | The AES-256 encryption of a `.7z` with a password |
@@ -46,6 +47,7 @@ pub(super) mod chunks;
 mod report;
 mod seven_zip_aes;
 pub(super) mod seven_zip_writer;
+mod shares;
 pub(super) mod tar_writer;
 pub(super) mod zip_writer;
 
@@ -70,12 +72,13 @@ use crate::location::{is_smb_server, normalise_item, validate_name};
 use crate::private_storage::KernelOpenFlags;
 use crate::random::{random_hex, NAME_BYTES};
 use crate::transfer::{
-    already_removed, stores_unix_modes, Cancellation, ItemIdentity, Node, NodeKind, Progress, ProgressScope,
-    StagedName, TransferError, WriteGuard,
+    already_removed, stores_unix_modes, Cancellation, FailedItem, FailureAnswer, FailureQuestion,
+    ItemIdentity, Node, NodeKind, Progress, ProgressScope, StagedName, TransferError, WriteGuard,
 };
 use chunks::Packing;
 use report::Reporter;
 use seven_zip_writer::SevenZipWriter;
+pub(super) use shares::MountedShares;
 use tar_writer::TarWriter;
 use zip_writer::{DosTime, ParallelZipWriter, ZipWriter};
 
@@ -148,6 +151,9 @@ pub enum LeftOutReason {
     RemoteLink,
     /// A name that is not valid text, which an archive cannot hold.
     UnreadableName,
+    /// A share or drive that does not answer or is gone, or a link that
+    /// leads there, which the user skipped.
+    NotAvailable,
 }
 
 /// One entry of the new ZIP.
@@ -232,6 +238,8 @@ pub struct ZipCompressor {
     /// Receives progress on the worker thread.
     emit: Box<dyn FnMut(Progress) + Send>,
     write_guard: Option<Box<WriteGuard>>,
+    /// Asks about a share in the selection that does not answer.
+    question: Option<Box<FailureQuestion>>,
     /// The compression level, 1 (faster) to 9 (smaller); each format's
     /// default without one.
     level: Option<u32>,
@@ -262,6 +270,7 @@ impl ZipCompressor {
         Self {
             emit: Box::new(|_| {}),
             write_guard: None,
+            question: None,
             level: None,
             password: None,
         }
@@ -306,6 +315,19 @@ impl ZipCompressor {
         self
     }
 
+    /// Asks what to do about a share or drive in the selection that does
+    /// not answer or is gone: try it again, leave it out of the archive, or
+    /// cancel. It runs on the thread the compression runs on and blocks it
+    /// until it answers. Without it the compression fails.
+    #[must_use]
+    pub fn with_failure_question(
+        mut self,
+        question: impl FnMut(&FailedItem) -> FailureAnswer + Send + 'static,
+    ) -> Self {
+        self.question = Some(Box::new(question));
+        self
+    }
+
     /// Compresses the request's items into a new ZIP. Blocking; see
     /// [`Self::compress_in_background`].
     ///
@@ -335,7 +357,8 @@ impl ZipCompressor {
             crate::i18n::format_message("Preparing {name}…", &[("name", &name)]),
             0.0,
         );
-        let mut plan = plan(&request.uris, cancel)?;
+        let mut shares = MountedShares::new(self.question.as_deref_mut(), &mut *self.emit);
+        let mut plan = plan(&request.uris, &mut shares, cancel)?;
         if is_local(destination.archive.as_ref()) {
             self.compress_in_place(&plan, destination.archive.as_ref(), &name, cancel)?;
         } else {
@@ -622,8 +645,14 @@ pub(super) fn fraction(done: u64, total: u64) -> f64 {
 }
 
 /// Every entry the items at `uris` give, folders before their contents.
-pub(super) fn plan(uris: &[String], cancel: &Cancellation) -> Result<CompressionPlan, ArchiveError> {
+/// `shares` is asked before anything mounted in them is entered.
+pub(super) fn plan(
+    uris: &[String],
+    shares: &mut MountedShares,
+    cancel: &Cancellation,
+) -> Result<CompressionPlan, ArchiveError> {
     let mut plan = CompressionPlan::default();
+    shares.look_up(uris, cancel)?;
     let mut top_names: Vec<String> = Vec::new();
     for uri in uris {
         let file = gio::File::for_uri(&normalise_item(uri)?);
@@ -644,7 +673,7 @@ pub(super) fn plan(uris: &[String], cancel: &Cancellation) -> Result<Compression
             .and_then(|parent| parent.canonicalize().ok())
             .into_iter()
             .collect();
-        add_item(&mut plan, &file, name, &mut walked, cancel)?;
+        add_item(&mut plan, &file, name, &mut walked, shares, cancel)?;
     }
     if plan.entries.is_empty() {
         return Err(ArchiveError::NothingToCompress);
@@ -682,8 +711,13 @@ fn add_item(
     file: &gio::File,
     name: String,
     walked: &mut Vec<PathBuf>,
+    shares: &mut MountedShares,
     cancel: &Cancellation,
 ) -> Result<(), ArchiveError> {
+    if !shares.may_enter(file, &name, cancel)? {
+        plan.leave_out(name, LeftOutReason::NotAvailable);
+        return Ok(());
+    }
     let info = file.query_info(
         WALK_ATTRIBUTES,
         gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
@@ -712,7 +746,7 @@ fn add_item(
             push_entry(plan, None, format!("{name}/"), (modified, mode), 0)?;
             let pushed = real.is_some();
             walked.extend(real);
-            let added = add_folder_contents(plan, file, &name, walked, cancel);
+            let added = add_folder_contents(plan, file, &name, walked, shares, cancel);
             if pushed {
                 walked.pop();
             }
@@ -726,11 +760,15 @@ fn add_item(
                 plan.leave_out(name, LeftOutReason::RemoteLink);
                 return Ok(());
             };
+            if !shares.may_follow(&path, &name, cancel)? {
+                plan.leave_out(name, LeftOutReason::NotAvailable);
+                return Ok(());
+            }
             let Ok(target) = path.canonicalize() else {
                 plan.leave_out(name, LeftOutReason::TargetMissing);
                 return Ok(());
             };
-            add_item(plan, &gio::File::for_path(target), name, walked, cancel)
+            add_item(plan, &gio::File::for_path(target), name, walked, shares, cancel)
         }
         // Special files are never opened.
         _ => {
@@ -746,6 +784,7 @@ fn add_folder_contents(
     folder: &gio::File,
     name: &str,
     walked: &mut Vec<PathBuf>,
+    shares: &mut MountedShares,
     cancel: &Cancellation,
 ) -> Result<(), ArchiveError> {
     let children = folder.enumerate_children(
@@ -761,7 +800,14 @@ fn add_folder_contents(
             plan.leave_out(shown, LeftOutReason::UnreadableName);
             continue;
         };
-        add_item(plan, &child, format!("{name}/{child_name}"), walked, cancel)?;
+        add_item(
+            plan,
+            &child,
+            format!("{name}/{child_name}"),
+            walked,
+            shares,
+            cancel,
+        )?;
     }
     Ok(())
 }
