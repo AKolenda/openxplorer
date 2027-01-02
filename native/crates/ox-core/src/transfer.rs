@@ -136,7 +136,7 @@ pub(crate) use modes::{
     keep_without_modes, open_directory_nofollow, open_local_staging, path_for_unix_modes,
     secure_local_staging, set_mode, PRIVATE_DIRECTORY_MODE,
 };
-pub(crate) use mounts::refuse_mounts_in_move;
+pub(crate) use mounts::{mount_refusal, refuse_mounts_in_move, refuse_unmovable_mounts};
 pub use move_by_copying::{MoveByCopyingItem, MoveByCopyingQuestion};
 pub(crate) use names::staging_name;
 pub use names::{is_own_backup_name, is_own_staging_name};

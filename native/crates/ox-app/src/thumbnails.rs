@@ -58,6 +58,7 @@ use gtk::{gdk, gio, glib};
 use ox_core::archive::reads_members_directly;
 use ox_core::entry::{cached_thumbnail_for, CachedThumbnail, Entry, ThumbnailFlavor, THUMBNAIL_ATTRIBUTES};
 use ox_core::location::ArchiveLocation;
+use ox_core::mounted_shares::MountPoints;
 use ox_core::settings::{ViewOptions, PREVIEW_SIZE_LIMIT};
 use ox_core::thumbnail_cache::{self, Version};
 
@@ -585,11 +586,12 @@ pub(crate) fn follow_moves(moved: Vec<(String, String)>) {
 fn follow_moves_of(cache_dir: &Path, moved: &[(PathBuf, PathBuf)]) -> Vec<(String, String)> {
     let mut seen = 0_usize;
     let mut files = Vec::new();
+    let mounts = MountPoints::read();
     for (old, new) in moved {
         if network_fs::is_on_network_filesystem(new) {
             continue;
         }
-        files.extend(files_moved(old, new, &mut seen));
+        files.extend(files_moved(old, new, &mounts, &mut seen));
     }
     let moved_entries = thumbnail_cache::follow_moves(cache_dir, &files);
     files
@@ -606,8 +608,10 @@ fn follow_moves_of(cache_dir: &Path, moved: &[(PathBuf, PathBuf)]) -> Vec<(Strin
 /// The files moved from `old` to `new`, the item itself or, for a folder,
 /// the files in it, each its old URI and its version now; at most
 /// [`MOST_FOLLOWED`] items are looked at, counted in `seen`. Links are not
-/// followed. Blocks.
-fn files_moved(old: &Path, new: &Path, seen: &mut usize) -> Vec<(String, Version)> {
+/// followed, and what one of `mounts` is mounted at in the folder is not
+/// looked at: a share that does not answer would hold the thread. Blocks.
+fn files_moved(old: &Path, new: &Path, mounts: &MountPoints, seen: &mut usize) -> Vec<(String, Version)> {
+    let mounted: HashSet<PathBuf> = mounts.within(new).into_iter().map(|place| place.path).collect();
     let mut files = Vec::new();
     let mut folders = vec![(old.to_path_buf(), new.to_path_buf())];
     while let Some((old, new)) = folders.pop() {
@@ -623,7 +627,9 @@ fn files_moved(old: &Path, new: &Path, seen: &mut usize) -> Vec<(String, Version
                 if *seen > MOST_FOLLOWED {
                     return files;
                 }
-                folders.push((old.join(child.file_name()), child.path()));
+                if !mounted.contains(&child.path()) {
+                    folders.push((old.join(child.file_name()), child.path()));
+                }
             }
             continue;
         }

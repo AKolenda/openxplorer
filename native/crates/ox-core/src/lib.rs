@@ -60,6 +60,7 @@ pub mod grouping;
 pub mod i18n;
 pub mod integration;
 pub mod location;
+pub mod mounted_shares;
 pub mod network;
 pub mod ops;
 pub mod permissions;
