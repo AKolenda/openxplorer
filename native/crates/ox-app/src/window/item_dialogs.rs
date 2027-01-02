@@ -31,8 +31,8 @@ use crate::folder_view::item::FileItem;
 use crate::folder_view::shown_name::{shown_name, shows_whole};
 use crate::locations::Page;
 use crate::properties::{
-    open_item_properties, open_selection_properties, PropertiesContext, PropertiesTab, PropertiesTarget,
-    RestoreRequest, SnapshotBanner, SnapshotTarget,
+    open_item_properties, open_selection_properties, ItemLook, PropertiesContext, PropertiesTab,
+    PropertiesTarget, RestoreRequest, SnapshotBanner, SnapshotTarget,
 };
 
 use super::actions::{plain_action, text_action};
@@ -350,6 +350,18 @@ impl BrowserWindow {
     /// one open for it to the front on that tab, as Windows does; a
     /// Mounted Volume and its drive each have their own.
     fn show_mounted_properties(&self, target: PropertiesTarget, tab: PropertiesTab) {
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move {
+                let look = ItemLook::at(&target.uri).await;
+                window.show_seen_properties(target, &look, tab);
+            }
+        ));
+    }
+
+    /// [`Self::show_mounted_properties`] of an item a `look` was taken at.
+    fn show_seen_properties(&self, target: PropertiesTarget, look: &ItemLook, tab: PropertiesTab) {
         let open = self.properties_windows().into_iter().find(|window| {
             window.widget_name() == target.uri.as_str() && window.shows_drive() == target.as_drive
         });
@@ -359,7 +371,7 @@ impl BrowserWindow {
             window.present();
             return;
         }
-        let window = open_item_properties(self, target, self.properties_context(), tab);
+        let window = open_item_properties(self, target, look, self.properties_context(), tab);
         self.present_properties(&window);
     }
 

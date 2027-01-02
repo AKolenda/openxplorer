@@ -314,7 +314,7 @@ fn drag_icon(art: Art, count: usize) -> gtk::Widget {
 /// handlers refuse the others ([`pressed_button`]), as the middle button
 /// opens items in a new tab.
 fn file_drag_source() -> gtk::DragSource {
-    let source = gtk::DragSource::new();
+    let source = crate::drag_source_guard::drag_source();
     source.set_button(0);
     source
 }

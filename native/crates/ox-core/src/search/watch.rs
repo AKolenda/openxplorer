@@ -12,7 +12,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, OsStr};
 use std::mem::MaybeUninit;
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 
 use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
 use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
+use rustix::fs::{Mode, OFlags};
 use rustix::io::Errno;
 
 use super::changes::{ChangedItem, FileEvent};
@@ -100,6 +101,15 @@ struct WatchReference {
     uri: Arc<str>,
 }
 
+impl WatchReference {
+    fn new(root: &str, uri: &str) -> Self {
+        Self {
+            root: root.into(),
+            uri: uri.into(),
+        }
+    }
+}
+
 /// Whether a directory was watched before it was added.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Watching {
@@ -115,6 +125,87 @@ pub(crate) enum Watching {
 struct WatchTable {
     by_descriptor: HashMap<i32, HashSet<WatchReference>>,
     by_path: HashMap<PathBuf, i32>,
+}
+
+/// A directory opened to be watched.
+///
+/// The kernel finds the directory of a new watch by its path, which waits
+/// for a mounted share that stopped answering. Finding it here first lets
+/// that wait happen without any lock; the watch is then added to what was
+/// opened, which asks nobody.
+#[derive(Debug)]
+pub(super) struct OpenFolder {
+    /// What the kernel knows the opened directory by.
+    handle: PathBuf,
+    /// Where it was when opened.
+    place: PathBuf,
+    _opened: OwnedFd,
+}
+
+impl OpenFolder {
+    /// Opens the directory `uri`.
+    ///
+    /// Safety rule "never follow a link" (`add` in `local_watch.py`):
+    /// `O_NOFOLLOW` and `O_DIRECTORY` open only a real directory, so a
+    /// symlink cannot extend the watch outside the root.
+    ///
+    /// # Errors
+    ///
+    /// [`WatchError::NotLocal`] for a non-local URI, and
+    /// [`WatchError::Refused`] when it cannot be opened.
+    pub(super) fn open(uri: &str) -> Result<Self, WatchError> {
+        let path = local_path(uri).ok_or(WatchError::NotLocal)?;
+        #[cfg(test)]
+        stall::wait_if_stalled(uri);
+        let flags =
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        let opened = rustix::fs::open(&path, flags, Mode::empty()).map_err(WatchError::Refused)?;
+        let handle = PathBuf::from(format!("/proc/self/fd/{}", opened.as_raw_fd()));
+        let place = std::fs::read_link(&handle).map_err(|_| WatchError::Refused(Errno::NOENT))?;
+        Ok(Self {
+            handle,
+            place,
+            _opened: opened,
+        })
+    }
+
+    /// Whether the directory was moved or deleted since it was opened.
+    fn is_gone(&self) -> bool {
+        std::fs::read_link(&self.handle).ok().as_ref() != Some(&self.place)
+    }
+}
+
+/// A directory that does not answer, as on a share whose server is gone.
+#[cfg(test)]
+pub(super) mod stall {
+    use std::sync::{Condvar, Mutex};
+
+    static STALLED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    static ANSWERED: Condvar = Condvar::new();
+
+    /// Holds up opening `uri` until dropped.
+    pub(in crate::search) struct Stalled(String);
+
+    pub(in crate::search) fn stall(uri: &str) -> Stalled {
+        STALLED.lock().unwrap().push(uri.to_owned());
+        Stalled(uri.to_owned())
+    }
+
+    impl Drop for Stalled {
+        fn drop(&mut self) {
+            STALLED.lock().unwrap().retain(|uri| *uri != self.0);
+            ANSWERED.notify_all();
+        }
+    }
+
+    pub(super) fn wait_if_stalled(uri: &str) {
+        let stalled = STALLED.lock().unwrap();
+        drop(
+            ANSWERED
+                .wait_while(stalled, |stalled| stalled.iter().any(|held| held == uri))
+                .unwrap(),
+        );
+    }
 }
 
 /// inotify watches for the indexed local directories.
@@ -161,30 +252,57 @@ impl LocalWatch {
     }
 
     /// Watches the directory `uri` for `root`, and says whether it was
-    /// watched for it already.
-    ///
-    /// Safety rule "never follow a link" (`add` in `local_watch.py`):
-    /// `IN_DONT_FOLLOW` and `IN_ONLYDIR` watch only a real directory, so a
-    /// symlink cannot extend the watch outside the root.
+    /// watched for it already. Waits for the file system; see
+    /// [`OpenFolder`].
     ///
     /// # Errors
     ///
-    /// [`WatchError::LimitReached`] beyond the limit, [`WatchError::NotLocal`]
-    /// for a non-local URI, and [`WatchError::Refused`] when the kernel
-    /// refuses.
+    /// Those of [`LocalWatch::add_again`], [`OpenFolder::open`] and
+    /// [`LocalWatch::add_open`].
     pub(crate) fn add(&self, root: &str, uri: &str) -> Result<Watching, WatchError> {
+        match self.add_again(root, uri)? {
+            Some(watching) => Ok(watching),
+            None => self.add_open(root, uri, &OpenFolder::open(uri)?),
+        }
+    }
+
+    /// [`LocalWatch::add`] when the directory is watched already, for this
+    /// root or another; `None` when it is not. Asks no file system.
+    ///
+    /// # Errors
+    ///
+    /// [`WatchError::NotLocal`] for a non-local URI, and
+    /// [`WatchError::LimitReached`] when no other directory can be watched.
+    pub(super) fn add_again(&self, root: &str, uri: &str) -> Result<Option<Watching>, WatchError> {
         let path = local_path(uri).ok_or(WatchError::NotLocal)?;
-        let reference = WatchReference {
-            root: root.into(),
-            uri: uri.into(),
-        };
         let mut table = lock(&self.table);
         if let Some(descriptor) = table.by_path.get(&path).copied() {
-            return Ok(table.reference(descriptor, reference));
+            return Ok(Some(table.reference(descriptor, WatchReference::new(root, uri))));
         }
         if table.by_descriptor.len() >= self.limit {
             return Err(WatchError::LimitReached);
         }
+        Ok(None)
+    }
+
+    /// [`LocalWatch::add`] of the directory `uri`, opened as `folder`.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`LocalWatch::add_again`], and [`WatchError::Refused`] when
+    /// the kernel refuses.
+    pub(super) fn add_open(
+        &self,
+        root: &str,
+        uri: &str,
+        folder: &OpenFolder,
+    ) -> Result<Watching, WatchError> {
+        // Another thread may have watched it since.
+        if let Some(watching) = self.add_again(root, uri)? {
+            return Ok(watching);
+        }
+        let path = local_path(uri).ok_or(WatchError::NotLocal)?;
+        let mut table = lock(&self.table);
         let flags = WatchFlags::MODIFY
             | WatchFlags::ATTRIB
             | WatchFlags::CLOSE_WRITE
@@ -194,13 +312,21 @@ impl LocalWatch {
             | WatchFlags::DELETE
             | WatchFlags::DELETE_SELF
             | WatchFlags::MOVE_SELF
-            | WatchFlags::ONLYDIR
-            | WatchFlags::DONT_FOLLOW;
-        let descriptor = inotify::add_watch(&*self.inotify, &path, flags).map_err(WatchError::Refused)?;
+            | WatchFlags::ONLYDIR;
+        let descriptor =
+            inotify::add_watch(&*self.inotify, &folder.handle, flags).map_err(WatchError::Refused)?;
+        // Once watched, a move is told by an event, which drops the watch. An
+        // earlier one was told before, and the path may lead elsewhere.
+        if folder.is_gone() {
+            if !table.by_descriptor.contains_key(&descriptor) {
+                let _ = inotify::remove_watch(&*self.inotify, descriptor);
+            }
+            return Err(WatchError::Refused(Errno::NOENT));
+        }
         table.by_path.insert(path, descriptor);
         // inotify returns the same descriptor for a bind mount or other alias
         // of a watched directory.
-        table.reference(descriptor, reference);
+        table.reference(descriptor, WatchReference::new(root, uri));
         Ok(Watching::New)
     }
 
@@ -669,5 +795,25 @@ mod tests {
         let refused = watch.add(&file_uri(tree.path()), &file_uri(&link));
 
         assert!(matches!(refused, Err(WatchError::Refused(_))));
+    }
+
+    /// A folder moved after it was opened is not watched under its old
+    /// path, where another folder may be by now.
+    #[test]
+    fn a_folder_moved_before_it_is_watched_is_not_watched() {
+        let tree = tempfile::tempdir().unwrap();
+        let root = file_uri(tree.path());
+        let folder = tree.path().join("plans");
+        fs::create_dir(&folder).unwrap();
+        let watch = LocalWatch::start(16).unwrap();
+        let opened = OpenFolder::open(&file_uri(&folder)).unwrap();
+        fs::rename(&folder, tree.path().join("old plans")).unwrap();
+        fs::create_dir(&folder).unwrap();
+
+        let refused = watch.add_open(&root, &file_uri(&folder), &opened);
+
+        assert_eq!(refused, Err(WatchError::Refused(Errno::NOENT)));
+        assert_eq!(watch.descriptor_count(), 0);
+        assert_eq!(watch.add(&root, &file_uri(&folder)), Ok(Watching::New));
     }
 }

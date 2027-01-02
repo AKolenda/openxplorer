@@ -541,6 +541,15 @@ mod tests {
 
     use super::*;
 
+    /// `rows` without when each item was last read: reading a link's target
+    /// counts as that, and a second may pass from one reader to the other.
+    fn without_last_reads(mut rows: Vec<Entry>) -> Vec<Entry> {
+        for row in &mut rows {
+            row.meta.accessed = None;
+        }
+        rows
+    }
+
     /// Every row of `folder` as GIO's enumerator gives it, by address.
     fn listed_by_gio(folder: &gio::File) -> Vec<Entry> {
         let enumerator = folder
@@ -627,7 +636,7 @@ mod tests {
         .expect("the folder reads");
         let mut read = read.into_inner().expect("no panic");
         read.sort_by(|a, b| a.uri.cmp(&b.uri));
-        assert_eq!(read, listed);
+        assert_eq!(without_last_reads(read), without_last_reads(listed));
     }
 
     /// Read one by one by GIO, the rows are those its enumerator gives, also
@@ -659,7 +668,7 @@ mod tests {
             let mut read = read.into_inner().expect("no panic");
             read.sort_by(|a, b| a.uri.cmp(&b.uri));
             assert!(read.iter().any(|row| row.name == "notes.txt" && row.is_hidden));
-            assert_eq!(read, listed);
+            assert_eq!(without_last_reads(read), without_last_reads(listed));
             let writable = std::os::unix::fs::PermissionsExt::from_mode(0o755);
             fs::set_permissions(folder.path(), writable).expect("permissions");
         }

@@ -5,6 +5,12 @@
 //! read the file system directly rather than through GIO, because only
 //! `lstat` gives the device and inode that let hard links count once, and
 //! the mount table shows mount points that share their parent's device.
+//!
+//! What is mounted inside the folder is no part of it (PROP-028), and the
+//! mount table says where: a mount point is left out by its name in its
+//! folder's listing, without looking at it. The look would go to the share
+//! or drive mounted there, and a share that stopped answering would hold
+//! the whole scan, also where it cannot be cancelled.
 
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -54,6 +60,26 @@ impl LocalSizeProvider {
         }
     }
 
+    /// The provider for a scan of the folder at `uri`. The mount table names
+    /// mount points by their real paths, and the folder may be reached
+    /// through a link (`~/Work` leading to another drive): the mount points
+    /// inside it are known by the paths the scan sees, too.
+    #[must_use]
+    pub fn for_folder(mut self, uri: &str) -> Self {
+        let folder = local_path(uri).ok();
+        let real = folder.as_ref().and_then(|folder| fs::canonicalize(folder).ok());
+        if let Some((folder, real)) = folder.zip(real).filter(|(folder, real)| folder != real) {
+            let inside: Vec<PathBuf> = self
+                .mount_points
+                .iter()
+                .filter_map(|mount_point| mount_point.strip_prefix(&real).ok())
+                .map(|inside| folder.join(inside))
+                .collect();
+            self.mount_points.extend(inside);
+        }
+        self
+    }
+
     /// The scan's view of the item at `path` with the `lstat` result
     /// `metadata`.
     fn size_entry(&self, path: &Path, metadata: &Metadata) -> SizeEntry {
@@ -97,10 +123,22 @@ impl SizeProvider for LocalSizeProvider {
                 return Err(EntryError::Cancelled);
             }
             let child = child.map_err(|error| read_error(&folder, &error))?;
+            let path = child.path();
+            if self.mount_points.contains(&path) {
+                if visit(SizeEntry::mount_point(
+                    file_uri(&path),
+                    child.file_name().to_string_lossy(),
+                ))
+                .is_break()
+                {
+                    break;
+                }
+                continue;
+            }
             // Safety rule PROP-028: `DirEntry::metadata` is `lstat`, so a
             // link is never followed.
             let entry = match child.metadata() {
-                Ok(metadata) => self.size_entry(&child.path(), &metadata),
+                Ok(metadata) => self.size_entry(&path, &metadata),
                 Err(_) => SizeEntry::unreadable(child.file_name().to_string_lossy()),
             };
             if visit(entry).is_break() {
@@ -166,6 +204,51 @@ mod tests {
         let path = local_path("file:///srv/caf%E9/a%20b").expect("a local URI");
 
         assert_eq!(path.as_os_str().as_bytes(), b"/srv/caf\xe9/a b");
+    }
+
+    /// What is mounted in the folder is left out by the mount table alone.
+    /// Asking about the mount point would ask the share, and one that
+    /// stopped answering would hold the scan: here the item listed is a
+    /// file, which a look would have found out.
+    ///
+    /// parity: PROP-028
+    #[test]
+    fn a_mount_point_is_left_out_without_a_look_at_it() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("Drive/Projects");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("Plan.txt"), "plan").unwrap();
+        fs::write(folder.join("Harbour NAS"), "not looked at").unwrap();
+        std::os::unix::fs::symlink(root.path().join("Drive"), root.path().join("Work")).unwrap();
+        let through_a_link = root.path().join("Work/Projects");
+        let real = fs::canonicalize(&folder).unwrap();
+
+        // Also where the folder is reached through a link, whose path the
+        // mount table does not know.
+        for seen in [&folder, &through_a_link] {
+            let uri = file_uri(seen);
+            let provider = LocalSizeProvider::with_mount_points([real.join("Harbour NAS")]).for_folder(&uri);
+            let mut listed = Vec::new();
+            provider
+                .visit_children(&uri, &Cancellation::new(), &mut |entry| {
+                    listed.push((entry.name, entry.kind, entry.is_mount_point, entry.size));
+                    ControlFlow::Continue(())
+                })
+                .unwrap();
+            listed.sort_by(|one, other| one.0.cmp(&other.0));
+
+            assert_eq!(
+                listed,
+                [
+                    ("Harbour NAS".to_owned(), SizeEntryKind::Folder, true, None),
+                    ("Plan.txt".to_owned(), SizeEntryKind::File, false, Some(4)),
+                ]
+            );
+            let size = crate::sizes::FolderSizeScan::new(&provider)
+                .run(&uri, &Cancellation::new(), |_| {})
+                .unwrap();
+            assert_eq!((size.bytes, size.files, size.folders, size.skipped), (4, 1, 0, 1));
+        }
     }
 
     #[test]

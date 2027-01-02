@@ -107,6 +107,21 @@ impl BindMount {
         assert!(status.success(), "the bind mount failed: {status}");
         Self(target.to_path_buf())
     }
+
+    /// Mounts an empty memory file system on `target`, as a drive of its
+    /// own; call only as [`Self::new`].
+    pub(crate) fn memory(target: &Path) -> Self {
+        let status = Command::new("mount")
+            .args(["-t", "tmpfs", "-o", "size=1M", "tmpfs"])
+            .arg(target)
+            .status()
+            .expect("mount (util-linux) is required for the mount tests");
+        assert!(
+            status.success(),
+            "the memory file system is not mounted: {status}"
+        );
+        Self(target.to_path_buf())
+    }
 }
 
 impl Drop for BindMount {

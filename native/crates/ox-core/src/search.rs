@@ -71,6 +71,7 @@ mod facets;
 mod frequent;
 mod hit;
 mod index;
+mod jobs;
 mod limits;
 mod live;
 mod mounts;

@@ -6,6 +6,7 @@ use std::fs;
 
 use gtk::prelude::*;
 
+use crate::folder_view::row_reuse::RowModel;
 use crate::test_support::harness::{shown_texts, wait_for_frames, wait_until, Fixture, TestWindow};
 
 /// How many items each folder holds: fewer than a screen shows, about as
@@ -154,4 +155,31 @@ fn rows_kept_for_the_next_folder_show_its_items() {
         wait_for_frames(&test.window, 3);
         check_rows(&test, &format!("step {step}, {what}"));
     }
+}
+
+/// A window closed before it has drawn the folder it just opened leaves its
+/// frame clock alone once its rows go: GDK has dropped their handler by then,
+/// and `GLib` complains of one that is not there, which ends a test.
+#[gtk::test]
+fn a_window_closed_before_its_first_rows_are_drawn_goes_quietly() {
+    let (none, many) = (Fixture::empty(), Fixture::with_files(300));
+    let test = TestWindow::open(&none.uri());
+    test.activate("view", Some("details"));
+    wait_for_frames(&test.window, 3);
+    let view = test.window.folder_pane().details().column_view().clone();
+    let rows = view.model().and_downcast::<RowModel>().expect("its row model");
+
+    test.window.navigate(&many.uri()).expect("a folder");
+    let context = gtk::glib::MainContext::default();
+    let started = std::time::Instant::now();
+    while !rows.waits_for_a_frame() {
+        assert!(started.elapsed().as_secs() < 30, "the folder was not listed");
+        context.iteration(true);
+    }
+
+    test.window.destroy();
+
+    assert!(!rows.waits_for_a_frame());
+    drop((view, rows, test));
+    crate::test_support::harness::settle();
 }

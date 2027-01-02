@@ -51,6 +51,7 @@ use crate::icons::{self, Art, ArtImage, Icon};
 use crate::picture_guard::{self, Limits};
 
 use super::details_pane::{self, DetailsPane, PaneFacts, PaneMode};
+use super::selection_rest::{Pace, SelectionRest};
 use super::session::TabId;
 use super::{BrowserWindow, ButtonStyle};
 
@@ -58,7 +59,8 @@ pub(super) use kind::Kind;
 pub(super) use layer::QuickPreviewLayer;
 
 /// How long an item must stay shown before it is read, so stepping
-/// through a folder reads only the item it stops on.
+/// through a folder reads only the item it stops on. One that is read at
+/// once shows no icon for as long instead.
 const SETTLE: Duration = Duration::from_millis(90);
 
 /// The icon in the header.
@@ -126,6 +128,8 @@ pub(super) struct QuickPreview {
     pane: DetailsPane,
     room: gtk::Box,
     state: RefCell<State>,
+    /// Whether the user stops on the items shown.
+    rest: SelectionRest,
 }
 
 /// What the quick preview shows now.
@@ -149,7 +153,7 @@ struct State {
     cancellable: Option<gio::Cancellable>,
     /// Cancels the listing of the archive shown.
     listing: Option<ox_core::transfer::Cancellation>,
-    /// The wait before the item is read.
+    /// The wait before the item is read, or before its icon shows.
     timer: Option<glib::SourceId>,
     /// The player of the recording shown, in its own process.
     player: Option<crate::media_player::PlayerStream>,
@@ -276,6 +280,7 @@ impl QuickPreview {
             pane,
             room,
             state: RefCell::default(),
+            rest: SelectionRest::default(),
         }
     }
 
@@ -317,10 +322,17 @@ impl QuickPreview {
     /// card's own size less its header.
     fn room_size(&self) -> (i32, i32) {
         let (width, height) = (self.room.width(), self.room.height());
-        if width > 1 && height > 1 {
+        // The layer is as large as the window's content it lies over, but
+        // just shown it still has the size it had when last shown.
+        let layer = (self.layer.width(), self.layer.height());
+        let over = self
+            .layer
+            .parent()
+            .map_or(layer, |over| (over.width(), over.height()));
+        if width > 1 && height > 1 && layer == over {
             return (width, height);
         }
-        let (width, height) = layer::card_size(self.layer.width(), self.layer.height());
+        let (width, height) = layer::card_size(over.0, over.1);
         ((width - 2 * MARGIN).max(1), (height - 64 - 2 * MARGIN).max(1))
     }
 
@@ -336,6 +348,13 @@ impl QuickPreview {
         #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "0 to 255")]
         let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
         (byte(colour.red()), byte(colour.green()), byte(colour.blue()))
+    }
+
+    /// Shows what the room holds, or keeps it away.
+    fn set_room_shown(&self, shown: bool) {
+        if let Some(held) = self.room.first_child() {
+            held.set_opacity(if shown { 1.0 } else { 0.0 });
+        }
     }
 
     /// Adds `detail` to the subtitle, after the type and size.
@@ -643,6 +662,7 @@ impl BrowserWindow {
         preview.stop();
         preview.pane.set_visible(false);
         preview.layer.set_shown(false);
+        preview.rest.forget();
         let position = self.quick_preview_position();
         {
             let mut state = preview.state.borrow_mut();
@@ -719,13 +739,15 @@ impl BrowserWindow {
         }
     }
 
-    /// Shows `item`, at `position` in the list: its header at once, its
-    /// contents once it has stayed [`SETTLE`].
+    /// Shows `item`, at `position` in the list: its header at once, and its
+    /// contents, read at once too unless the user steps through the items;
+    /// then, and for a recording, once it has stayed [`SETTLE`].
     fn show_quick_preview_item(&self, position: u32, item: &FileItem) {
         let Some(preview) = self.quick_preview() else {
             return;
         };
         preview.stop();
+        let pace = preview.rest.next();
         let entry = item.entry();
         let folder_uri = self.current_uri().unwrap_or_default();
         let rules = self.preview_rules(&folder_uri, std::slice::from_ref(item));
@@ -756,7 +778,7 @@ impl BrowserWindow {
             state.generation
         };
         if kind == Kind::Pane {
-            self.show_in_preview_pane(item, rules);
+            self.show_in_preview_pane(item, rules, pace);
             return;
         }
         preview.pane.set_visible(false);
@@ -765,15 +787,21 @@ impl BrowserWindow {
             Kind::Withheld | Kind::Other => preview.show_icon(item.art(), Some("No preview available.")),
             _ => {
                 preview.show_icon(item.art(), None);
+                let at_once = pace != Pace::Passing && !matches!(kind, Kind::Video | Kind::Audio);
+                if at_once {
+                    preview.set_room_shown(false);
+                }
+                let wait = if at_once { Duration::ZERO } else { SETTLE };
                 let window = self.downgrade();
                 let item = item.clone();
                 let local_only = !rules.remote_previews;
-                let timer = glib::timeout_add_local_once(SETTLE, move || {
+                let timer = glib::timeout_add_local_once(wait, move || {
                     let Some(window) = window.upgrade() else {
                         return;
                     };
                     if let Some(preview) = window.quick_preview() {
-                        preview.state.borrow_mut().timer = None;
+                        let icon = at_once.then(|| window.show_quick_icon_later());
+                        preview.state.borrow_mut().timer = icon;
                     }
                     window.read_quick_preview(generation, &item, &kind, local_only);
                 });
@@ -782,10 +810,24 @@ impl BrowserWindow {
         }
     }
 
+    /// Shows the icon of the item shown, kept away so far, if its contents
+    /// take longer than [`SETTLE`]: for contents that are there sooner, it
+    /// would only flash up.
+    fn show_quick_icon_later(&self) -> glib::SourceId {
+        let window = self.downgrade();
+        glib::timeout_add_local_once(SETTLE, move || {
+            let window = window.upgrade();
+            if let Some(preview) = window.as_ref().and_then(Self::quick_preview) {
+                preview.state.borrow_mut().timer = None;
+                preview.set_room_shown(true);
+            }
+        })
+    }
+
     /// Shows `item` in the Preview pane's own page: its text, rich text,
     /// PDF pages or office document, read and limited as the pane reads
     /// them.
-    fn show_in_preview_pane(&self, item: &FileItem, rules: details_pane::PreviewRules) {
+    fn show_in_preview_pane(&self, item: &FileItem, rules: details_pane::PreviewRules, pace: Pace) {
         let Some(preview) = self.quick_preview() else {
             return;
         };
@@ -801,9 +843,13 @@ impl BrowserWindow {
             condensed_dates: false,
             preview_rules: rules,
         });
+        if pace == Pace::Passing {
+            preview.pane.pass_next_page();
+        }
+        // Given while hidden, the page is asked for once, when shown.
+        preview.pane.set_content(&content);
         preview.pane.set_visible(true);
         preview.body.set_visible_child_name(PANE);
-        preview.pane.set_content(&content);
         preview.state.borrow_mut().shows = Some(Shows::Pane);
     }
 
@@ -1123,6 +1169,16 @@ impl BrowserWindow {
     #[cfg(test)]
     pub(super) fn quick_preview_shows(&self) -> Option<Shows> {
         self.quick_preview()?.state.borrow().shows
+    }
+
+    /// Whether the quick preview keeps its item's icon away for now, for
+    /// tests.
+    #[cfg(test)]
+    pub(super) fn quick_preview_keeps_icon_away(&self) -> bool {
+        let held = self
+            .quick_preview()
+            .and_then(|preview| preview.room.first_child());
+        held.is_some_and(|held| held.opacity() < 1.0)
     }
 
     /// The code the quick preview shows, for tests.
