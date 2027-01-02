@@ -25,6 +25,11 @@ const STAGING_SUFFIX: &str = ".part";
 /// (XFER-010).
 const BACKUP_PREFIX: &str = ".winspace-replaced-";
 const BACKUP_SUFFIX: &str = ".backup";
+/// An item whose rename passes through a hidden name is
+/// `.winspace-renamed-<32 hex>.part` meanwhile. It is the user's own item,
+/// also when it is an empty folder, so its name is not one of staging, which
+/// is cleared away when it is empty (OPS-038).
+const RENAME_PREFIX: &str = ".winspace-renamed-";
 /// The hexadecimal digits of a generated name, two per random byte.
 const NAME_DIGITS: usize = 2 * NAME_BYTES;
 /// The payload item inside a local or network staging folder.
@@ -39,6 +44,17 @@ pub(crate) const PAYLOAD_NAME: &str = "payload";
 pub(crate) fn staging_name() -> Result<String, TransferError> {
     let digits = random_hex(NAME_BYTES).map_err(|error| staging_name_failure(&error))?;
     Ok(format!("{STAGING_PREFIX}{digits}{STAGING_SUFFIX}"))
+}
+
+/// A new `.winspace-renamed-<32 hex>.part` name for an item on its way to
+/// another name.
+///
+/// # Errors
+///
+/// When the kernel's random source cannot be read; nothing was renamed yet.
+pub(crate) fn rename_name() -> Result<String, TransferError> {
+    let digits = random_hex(NAME_BYTES).map_err(|error| staging_name_failure(&error))?;
+    Ok(format!("{RENAME_PREFIX}{digits}{STAGING_SUFFIX}"))
 }
 
 /// A new `.winspace-replaced-<32 hex>.backup` name that keeps the original
@@ -83,6 +99,15 @@ pub fn is_own_staging_name(name: &str) -> bool {
         return false;
     };
     is_generated_digits(digits)
+}
+
+/// True only for names exactly of the form an item has in the middle of a
+/// rename ([`rename_name`]).
+pub(crate) fn is_own_rename_name(name: &str) -> bool {
+    let digits = name
+        .strip_prefix(RENAME_PREFIX)
+        .and_then(|rest| rest.strip_suffix(STAGING_SUFFIX));
+    digits.is_some_and(is_generated_digits)
 }
 
 /// True only for names exactly of the form this engine generates for the

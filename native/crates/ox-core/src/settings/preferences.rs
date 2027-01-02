@@ -17,6 +17,7 @@ use super::choices::{
 };
 use super::file_icons::{canonical_file_icons, read_file_icons, FileIcons};
 use super::pane_options::DetailsPaneOptions;
+use super::shared_list::SharedList;
 use super::shortcuts::{canonical_custom_shortcuts, read_custom_shortcuts, CustomShortcuts};
 use super::tree_options::FolderTreeOptions;
 use super::view_options::ViewOptions;
@@ -800,7 +801,7 @@ pub struct Preferences {
     /// The files added to Favorites, by location, in the order they were
     /// added (HOME-014). Stored only when there is one.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub favorites: Vec<String>,
+    pub favorites: SharedList<String>,
     /// The sections of Home the user folded, by the keys the app gives
     /// them, so Home opens as it was left (HOME-016). Stored only when one
     /// is folded.
@@ -1082,7 +1083,7 @@ pub struct Preferences {
     pub view_defaults: Option<ViewProperties>,
     /// The folders that keep their own display style, oldest first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub folder_views: Vec<FolderView>,
+    pub folder_views: SharedList<FolderView>,
     /// The Group by the user chose in Downloads while folders share one
     /// style. Downloads is grouped by date modified until then, as in
     /// Windows Explorer. Stored only once chosen.
@@ -1121,6 +1122,12 @@ pub struct Preferences {
     /// is so.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub settings_search_hint_seen: bool,
+    /// The question of the very first start, whether to use Pure Windows
+    /// mode, has yet to be answered: set when the app starts without a
+    /// settings file, and cleared by the answer. Stored only while it is
+    /// so, so the settings of every earlier version read as answered.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub first_start_choice_due: bool,
     /// Until when "Remind me later" keeps the prompt to make the app the
     /// default file explorer away, in seconds since the Unix epoch.
     /// Stored once it was pressed.
@@ -1263,7 +1270,7 @@ impl Default for Preferences {
             open_tabs_at_end: false,
             return_before_mount_on_unmount: false,
             home_quick_access: false,
-            favorites: Vec::new(),
+            favorites: SharedList::default(),
             home_folded: Vec::new(),
             gallery_folders: Vec::new(),
             use_system_icons: false,
@@ -1314,7 +1321,7 @@ impl Default for Preferences {
             use_custom_shortcuts: true,
             windows_mode_before: None,
             view_defaults: None,
-            folder_views: Vec::new(),
+            folder_views: SharedList::default(),
             downloads_group_by: None,
             update_checks: true,
             show_update_button: true,
@@ -1323,6 +1330,7 @@ impl Default for Preferences {
             star_prompt_launches: 0,
             star_prompt_dismissed: false,
             settings_search_hint_seen: false,
+            first_start_choice_due: false,
             default_prompt_snooze_until: 0,
         }
     }
@@ -1468,7 +1476,7 @@ impl Preferences {
             self.hidden_sidebar_places.clone_from(places);
         }
         if let Some(favorites) = &update.favorites {
-            self.favorites = canonical_favorites(favorites);
+            self.favorites = canonical_favorites(favorites).into();
         }
         let folded = update.home_folded.as_ref().filter(|keys| {
             keys.len() <= MAX_HIDDEN_SECTIONS
@@ -1546,6 +1554,9 @@ impl Preferences {
         }
         if update.settings_search_hint_seen == Some(true) {
             self.settings_search_hint_seen = true;
+        }
+        if let Some(due) = update.first_start_choice_due {
+            self.first_start_choice_due = due;
         }
         replace_if_some(&mut self.stay_ready, update.stay_ready);
         replace_if_some(&mut self.ask_to_make_default, update.ask_to_make_default);
@@ -1730,7 +1741,7 @@ impl Preferences {
             self.view_defaults = Some(defaults.clone());
         }
         if let Some(folder_views) = &update.folder_views {
-            self.folder_views.clone_from(folder_views);
+            self.folder_views = folder_views.clone().into();
         }
         self.downloads_group_by = update.downloads_group_by.or(self.downloads_group_by);
         self.apply_update_checks(update);
@@ -2256,6 +2267,8 @@ pub struct PreferencesUpdate {
     /// The hint that the settings search moved was seen; `false` is
     /// ignored.
     pub settings_search_hint_seen: Option<bool>,
+    /// See [`Preferences::first_start_choice_due`].
+    pub first_start_choice_due: Option<bool>,
     /// See [`Preferences::stay_ready`].
     pub stay_ready: Option<bool>,
     /// See [`Preferences::ask_to_make_default`].
@@ -2478,6 +2491,7 @@ impl PreferencesUpdate {
                 .map(|launches| u32::try_from(launches).unwrap_or(u32::MAX)),
             star_prompt_dismissed: flag("starPromptDismissed"),
             settings_search_hint_seen: flag("settingsSearchHintSeen"),
+            first_start_choice_due: flag("firstStartChoiceDue"),
             stay_ready: flag("stayReady"),
             ask_to_make_default: flag("askToMakeDefault"),
             default_prompt_snooze_until: values.get("defaultPromptSnoozeUntil").and_then(Value::as_u64),

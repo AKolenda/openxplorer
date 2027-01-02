@@ -92,3 +92,9 @@ window.ox .settings switch { border-color: @ox_text; }
 .landing .capacity > trough { background-color: @ox_bg; border-color: @ox_text; }
 .landing .capacity > trough > progress { background-color: @ox_accent; }
 .landing .capacity.full > trough > progress { background-color: @ox_critical_fill; }
+/* The two choices of the first start's question (src/window/first_start.rs)
+   are outlined as strongly as the tab separators, and what each gives is
+   in the text colour. */
+window.ox.ox-dialog button.first-start-choice { border-color: @ox_text_tertiary; }
+window.ox.ox-dialog .first-start-description,
+window.ox.ox-dialog .first-start-later { color: @ox_text; }

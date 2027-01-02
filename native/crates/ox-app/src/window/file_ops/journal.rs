@@ -35,6 +35,7 @@ use ox_core::transfer::{Cancellation, ChosenItems, TransferResult};
 
 use gtk::subclass::prelude::*;
 
+use super::unfinished::mark_folders_of;
 use super::FileCommand;
 use crate::dialog::{self, Dialog};
 use crate::window::BrowserWindow;
@@ -188,6 +189,8 @@ impl BrowserWindow {
         // A player of a file the reversal renames, moves back or deletes
         // stops before it starts.
         let _players = crate::media_player::hold_players_within(&step.record.locations()).await;
+        #[cfg(test)]
+        crate::test_support::held::wait_while_held(crate::test_support::held::ENDING).await;
         let outcome = self.reverse_step(&step, &delete_permanently, &context).await;
         self.end_operation();
         match outcome {
@@ -202,11 +205,11 @@ impl BrowserWindow {
                     .record_reversal(direction, operation, reversal.inverse);
                 // Each failure was asked about while the reversal ran:
                 // nothing more is said, as in Windows Explorer.
-                self.reload_selecting(select);
+                self.show_result(select, &self.running_operation_start());
             }
             Err(error) => {
                 self.context().put_back_journal_step(direction, step);
-                self.reload_selecting(Vec::new());
+                self.show_result(Vec::new(), &self.running_operation_start());
                 if error.is_cancelled() {
                     return;
                 }
@@ -230,6 +233,7 @@ impl BrowserWindow {
         delete_permanently: &[String],
         context: &OperationContext,
     ) -> Result<Reversed, OpsError> {
+        let _mark = mark_folders_of(&step.record.locations());
         let taken = trashed_items_for_taken_names(&step.record, &context.cancel).await?;
         let Some(TrashedItems { items, gone }) = taken else {
             let progress = self.progress_reporter(&context.cancel);

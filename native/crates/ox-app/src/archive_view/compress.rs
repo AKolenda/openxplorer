@@ -99,6 +99,7 @@ fn left_out_reason(reason: LeftOutReason) -> String {
         LeftOutReason::TargetMissing => ox_core::i18n::gettext("a link whose target cannot be found"),
         LeftOutReason::Loop => ox_core::i18n::gettext("a link to a folder that holds it"),
         LeftOutReason::RemoteLink => ox_core::i18n::gettext("a link on a server or device"),
+        LeftOutReason::NotAvailable => ox_core::i18n::gettext("a share or drive that is not available"),
         LeftOutReason::UnreadableName => ox_core::i18n::gettext("a name that is not valid text"),
     }
 }

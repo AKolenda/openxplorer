@@ -690,7 +690,7 @@ fn every_kind_of_properties_draws_windows_dialog_text() {
 }
 
 /// Gives the shared skin its text size back however a test ends.
-struct TextSizeGuard(crate::text_size::TextSize);
+pub(super) struct TextSizeGuard(pub(super) crate::text_size::TextSize);
 
 impl Drop for TextSizeGuard {
     fn drop(&mut self) {

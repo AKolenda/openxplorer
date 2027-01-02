@@ -26,7 +26,7 @@
 //! (a.txt and b.txt may swap names). Renaming ([`rename_bulk`]) runs
 //! each item's rename with the rules of a single rename (OPS-008) in an
 //! order that frees each name before it is taken, and moves one item of a
-//! cycle to a private staging name first. Undo renames the whole batch
+//! cycle to a hidden name first. Undo renames the whole batch
 //! back as one step (OPS-029).
 
 use std::cmp::Reverse;
@@ -45,7 +45,7 @@ use super::run_transfer::TransferOutcome;
 use super::undo::{RenamedPair, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{has_windows_forbidden_character, parent_location, validate_name};
-use crate::transfer::{staging_name, Cancellation, Node, TransferMode, TransferResult};
+use crate::transfer::{rename_name, Cancellation, Node, TransferMode, TransferResult};
 
 /// The template that leaves every name as it is.
 pub const DEFAULT_BULK_TEMPLATE: &str = "{name}{ext}";
@@ -435,6 +435,12 @@ fn mark_conflicts(rows: &mut [BulkPreviewRow], existing: &FolderNames, windows_n
             row.conflict = Some(BulkConflict::Invalid(error.to_string()));
             continue;
         }
+        if has_unreadable_letters(row) {
+            row.conflict = Some(BulkConflict::Invalid(crate::i18n::gettext(
+                "This name has letters that can't be read and would be lost. Rename this item by itself.",
+            )));
+            continue;
+        }
         if windows_names && has_windows_forbidden_character(&row.new_name) {
             row.conflict = Some(BulkConflict::Invalid(crate::i18n::gettext(
                 "A file name can't contain any of the following characters: \\ / : * ? \" < > |",
@@ -454,6 +460,16 @@ fn mark_conflicts(rows: &mut [BulkPreviewRow], existing: &FolderNames, windows_n
             row.conflict = Some(BulkConflict::Exists);
         }
     }
+}
+
+/// Whether the new name of `row` has the sign shown for a letter of its old
+/// one that is no text: the file would get that sign for good.
+fn has_unreadable_letters(row: &BulkPreviewRow) -> bool {
+    let is_text = |uri: &str| {
+        let name = gio::File::for_uri(uri).basename();
+        name.is_none_or(|name| name.to_str().is_some())
+    };
+    row.new_name.contains(char::REPLACEMENT_CHARACTER) && !is_text(&row.item.uri)
 }
 
 /// The message for a pattern the regular expression engine refused.
@@ -809,7 +825,7 @@ fn rename_bulk_blocking(
         }
         // A cycle: its first item moves to a staging name, which frees
         // the name the next item wants.
-        let staging = staging_name().map_err(OpsError::from)?;
+        let staging = rename_name().map_err(OpsError::from)?;
         let Some(mut item) = pending[first].take() else {
             continue;
         };
@@ -1258,7 +1274,7 @@ mod tests {
                 // Once the staged item exists: its own rename, not the one
                 // that makes it.
                 let staged = gio::File::for_uri(uri).path().is_some_and(|path| path.exists());
-                if uri.contains(".winspace-transfer-") && staged && !fired.swap(true, Ordering::SeqCst) {
+                if uri.contains(".winspace-renamed-") && staged && !fired.swap(true, Ordering::SeqCst) {
                     cancel.cancel();
                 }
                 Ok(())
@@ -1281,7 +1297,7 @@ mod tests {
             .expect("listed")
             .filter_map(Result::ok)
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .filter(|name| name.starts_with(".winspace-transfer-"))
+            .filter(|name| name.starts_with(".winspace-renamed-"))
             .collect();
         assert_eq!(kept.len(), 1, "the staged item is kept, never deleted");
         assert_eq!(outcome.result.recovery.len(), 1, "{:?}", outcome.result);
@@ -1332,5 +1348,32 @@ mod tests {
         assert!(matches!(outcome.undo, Some(UndoRecord::BatchRename { items }) if items.len() == 1));
         let shared = vec![rename("one.txt", "x.txt"), rename("two.txt", "x.txt")];
         assert!(rename_bulk_blocking(&shared, &context).is_err());
+    }
+
+    /// A name that is not text does not get the sign shown in its place.
+    ///
+    /// parity: OPS-053
+    #[test]
+    fn a_name_that_is_not_text_is_not_written_back_in_other_letters() {
+        let item = BulkItem {
+            uri: "file:///srv/fixture/caf%E9.txt".to_owned(),
+            name: "caf\u{fffd}.txt".to_owned(),
+            is_dir: false,
+            modified: None,
+        };
+        let preview = |plan: &BulkRenamePlan| {
+            plan.preview(std::slice::from_ref(&item), &FolderNames::new(), false)
+                .expect("a preview")
+        };
+        let dated = BulkRenamePlan {
+            prefix: "2024 ".to_owned(),
+            ..BulkRenamePlan::default()
+        };
+        assert_eq!(preview(&dated).conflicts, 1);
+        let anew = BulkRenamePlan {
+            template: "Trip {n}".to_owned(),
+            ..BulkRenamePlan::default()
+        };
+        assert_eq!(preview(&anew).conflicts, 0, "a name without the letter");
     }
 }

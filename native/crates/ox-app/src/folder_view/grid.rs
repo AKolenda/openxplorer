@@ -608,6 +608,11 @@ impl IconView {
         }
     }
 
+    /// What scrolls the grid.
+    pub(crate) fn scroller(&self) -> gtk::ScrolledWindow {
+        self.imp().scroller.clone()
+    }
+
     /// Both adjustments of the scroller, down and sideways: the compact
     /// layout scrolls along the one, the icons along the other.
     pub(crate) fn both_scroll_adjustments(&self) -> [gtk::Adjustment; 2] {

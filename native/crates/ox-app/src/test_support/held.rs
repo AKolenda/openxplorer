@@ -21,6 +21,10 @@ thread_local! {
     static WAITS: RefCell<HashMap<String, u32>> = RefCell::default();
 }
 
+/// Held, the file operation or archive job that ends next waits before it
+/// shows its result.
+pub(crate) const ENDING: &str = "the end of an operation";
+
 /// Holds `uri` until dropped.
 #[derive(Debug)]
 #[must_use = "the location answers as soon as the hold is dropped"]

@@ -450,6 +450,25 @@ impl Dialog {
         answer
     }
 
+    /// Makes `button`, a control among the dialog's fields, answer the
+    /// returned [`DialogButton`] when it is pressed, for a dialog whose
+    /// choices are larger than a footer button, as the question of the
+    /// first start.
+    pub(crate) fn add_answer(&self, button: &gtk::Button) -> DialogButton {
+        self.imp().buttons.borrow_mut().push(button.clone());
+        let answer = DialogButton(self.imp().buttons.borrow().len() - 1);
+        let answers = self.imp().answers.clone();
+        button.connect_clicked(move |_| {
+            let _ = answers.try_send(Some(answer));
+        });
+        answer
+    }
+
+    /// Puts `widget` at the left of the footer, before the buttons.
+    pub(crate) fn add_footer_start(&self, widget: &impl IsA<gtk::Widget>) {
+        self.imp().frame.add_footer_start(widget);
+    }
+
     /// The button that answers `answer`, so a dialog can enable it only
     /// while it can be pressed, as Run organizer waits for its preview.
     pub(crate) fn button(&self, answer: DialogButton) -> Option<gtk::Button> {

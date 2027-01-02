@@ -22,6 +22,7 @@
 use ox_core::clipboard::PastedImage;
 use ox_core::ops::create_pasted_file;
 
+use super::running::OperationStart;
 use crate::search::changed_folders;
 use crate::window::BrowserWindow;
 
@@ -30,8 +31,14 @@ const PASTING_A_PICTURE: &str = crate::i18n::message_id("Pasting a picture…");
 
 impl BrowserWindow {
     /// Writes `image`, the clipboard's picture, into `destination_folder`
-    /// as one new file, and selects it once the folder is listed again.
-    pub(crate) async fn paste_clipboard_image(&self, image: PastedImage, destination_folder: String) {
+    /// as one new file, and selects it once the folder is listed again, unless
+    /// the user moved on since `start`.
+    pub(in crate::window) async fn paste_clipboard_image(
+        &self,
+        image: PastedImage,
+        destination_folder: String,
+        start: &OperationStart,
+    ) {
         let name = image.file_name_now();
         let (context, _writing) = match self.admit_write() {
             Ok(admitted) => admitted,
@@ -44,6 +51,8 @@ impl BrowserWindow {
         let Some(write) = self.begin_quick_write(label, &context.cancel) else {
             return;
         };
+        #[cfg(test)]
+        crate::test_support::held::wait_while_held(crate::test_support::held::ENDING).await;
         let created = create_pasted_file(&destination_folder, &name, &image, &context).await;
         self.end_quick_write(write, &context.cancel);
         match created {
@@ -61,7 +70,7 @@ impl BrowserWindow {
                 let changed = changed_folders([destination_folder.as_str()], [created.uri.as_str()]);
                 self.context().search_cache().folders_written(changed);
                 if self.current_uri().as_deref() == Some(destination_folder.as_str()) {
-                    self.reload_selecting(vec![created.uri]);
+                    self.show_result(vec![created.uri], start);
                 } else {
                     self.mark_changed(&destination_folder);
                 }

@@ -151,6 +151,9 @@ pub enum ProgressScope {
     /// How many bytes of the file being copied are written. A full file
     /// bar never means that the batch has finished.
     File,
+    /// Nothing: the run waits for a share to answer, which the label names,
+    /// and is as far as it was.
+    Waiting,
 }
 
 /// Progress for the transfer panel.

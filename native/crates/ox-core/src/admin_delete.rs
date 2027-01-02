@@ -226,7 +226,7 @@ pub(crate) fn delete_tree(
 /// `admin://` addresses local paths with administrator rights, so its URIs
 /// carry no host. One that does belongs to another backend and is left
 /// alone.
-fn local_path(file: &gio::File) -> Option<PathBuf> {
+pub(crate) fn local_path(file: &gio::File) -> Option<PathBuf> {
     let parts = crate::location::split_location(&file.uri()).ok()?;
     if parts.scheme != "admin" || !parts.authority.is_empty() {
         return None;

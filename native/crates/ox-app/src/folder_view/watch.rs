@@ -23,6 +23,11 @@
 //! lists the folder again every so often instead ([`Watch::when_unwatched`]),
 //! and says so, so the window can tell the user changes are not live.
 //!
+//! The same goes for a folder the system has no inotify watch left for
+//! ([`watch_room`]). GIO does not say so, but it keeps asking for one every
+//! few seconds, and reports the folder as just created once it has it: from
+//! its first event on, the folder is watched after all.
+//!
 //! A folder whose drive or share is unmounted under it (a USB stick pulled
 //! out, a share disconnected by another program) cannot be listed again
 //! from the monitor's events: the monitor ends with that event. The watch
@@ -48,7 +53,7 @@ use std::time::{Duration, Instant};
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::share_watch::{self, ShareEvent};
-use ox_core::LOG_DOMAIN;
+use ox_core::{watch_room, LOG_DOMAIN};
 
 /// Quiet time before a burst of change notifications triggers a refresh.
 const CHANGE_DEBOUNCE: Duration = Duration::from_millis(350);
@@ -85,6 +90,8 @@ impl WatchId {
 
 /// The change callback of one watch and its pending debounce timer.
 struct Subscriber {
+    /// The folder watched.
+    uri: String,
     on_change: Rc<dyn Fn()>,
     /// Runs `on_change` once the changes have been quiet for
     /// [`Subscriber::quiet_time`], or have waited long enough; restarted
@@ -105,7 +112,7 @@ struct Subscriber {
     /// Set once the folder turned out not to be watchable.
     unwatched: Rc<Cell<bool>>,
     /// What to do then: how often to list the folder again, and whom to
-    /// tell.
+    /// tell, also when it is watched after all.
     fallback: Option<(Duration, Rc<dyn Fn()>)>,
     /// Lists the folder again while it cannot be watched.
     fallback_timer: Option<glib::SourceId>,
@@ -421,6 +428,26 @@ fn monitor_failed(id: WatchId) {
     }
 }
 
+/// On the main thread: the folder of watch `id` is watched. If it could not
+/// be before, it is no longer listed every fallback interval, and the
+/// watch's owner hears of it.
+fn monitor_works(id: WatchId) {
+    let notify = SUBSCRIBERS.with_borrow_mut(|subscribers| {
+        let subscriber = subscribers.get_mut(&id)?;
+        if !subscriber.unwatched.replace(false) {
+            return None;
+        }
+        if let Some(timer) = subscriber.fallback_timer.take() {
+            timer.remove();
+        }
+        let (_, on_unwatched) = subscriber.fallback.as_ref()?;
+        Some(Rc::clone(on_unwatched))
+    });
+    if let Some(on_change_of_watch) = notify {
+        on_change_of_watch();
+    }
+}
+
 /// Watches one folder for changes. Dropping it stops watching.
 ///
 /// A watch lives on the main thread: dropping it removes its callback
@@ -457,8 +484,9 @@ impl Watch {
     }
 
     /// Should the folder turn out not to be watchable, lists it again every
-    /// `interval` and calls `on_unwatched` once; at once if that is known
-    /// already.
+    /// `interval` and calls `on_unwatched`; at once if that is known
+    /// already. Calls it again should the folder be watched after all
+    /// ([`Self::is_live`]).
     pub(crate) fn when_unwatched(&self, interval: Duration, on_unwatched: impl Fn() + 'static) {
         let known = SUBSCRIBERS.with_borrow_mut(|subscribers| {
             let subscriber = subscribers.get_mut(&self.id)?;
@@ -573,14 +601,28 @@ impl MonitorThread {
         }
         let flags = gio::FileMonitorFlags::WATCH_MOVES;
         let id = self.id;
+        // Asked before GIO asks, and ended after: a folder just opened is
+        // not to wait for it.
+        let path = folder.is_native().then(|| folder.path()).flatten();
+        let answer = path.as_deref().map(watch_room::ask_for_one);
         let Ok(monitor) = folder.monitor_directory(flags, Some(&self.stop)) else {
             if !self.stop.is_cancelled() {
                 self.main_context.invoke(move || monitor_failed(id));
             }
             return;
         };
+        let is_refused = answer.is_some_and(|answer| answer.is_refused);
+        #[cfg(test)]
+        let is_refused = is_refused || path.is_some() && *tests::PRETENDED_REFUSAL.lock().unwrap() == path;
+        let is_refused = Cell::new(is_refused);
+        if is_refused.get() {
+            self.main_context.invoke(move || monitor_failed(id));
+        }
         let main_context = self.main_context.clone();
         monitor.connect_changed(move |_, _, _, event| {
+            if is_refused.replace(false) {
+                main_context.invoke(move || monitor_works(id));
+            }
             if unmounts_folder(event) {
                 main_context.invoke(move || folder_gone(id));
             } else if changes_listing(event) {
@@ -598,12 +640,36 @@ impl MonitorThread {
         let id = self.id;
         share_watch::follow(path, &self.share_stop, |event| {
             self.main_context.invoke(move || match event {
-                ShareEvent::Changed => folder_changed(id),
+                ShareEvent::Changed => {
+                    monitor_works(id);
+                    folder_changed(id);
+                }
                 ShareEvent::Unmounted => folder_gone(id),
                 ShareEvent::Unwatched => monitor_failed(id),
             });
         });
     }
+}
+
+/// Has a watched folder listed again once a share answers that was silent
+/// while the folder holding an item of it was listed.
+fn hear_answers() {
+    static HEARS: std::sync::Once = std::sync::Once::new();
+    HEARS.call_once(|| {
+        ox_core::entry::when_answered(|folder| {
+            glib::MainContext::default().invoke(move || folder_answered(&folder));
+        });
+    });
+}
+
+/// On the main thread: the row of an item of the folder at `uri`, listed
+/// without its share's answer, is known now.
+fn folder_answered(uri: &str) {
+    let watches: Vec<WatchId> = SUBSCRIBERS.with_borrow(|subscribers| {
+        let of_folder = subscribers.iter().filter(|(_, subscriber)| subscriber.uri == uri);
+        of_folder.map(|(id, _)| *id).collect()
+    });
+    watches.into_iter().for_each(folder_changed);
 }
 
 /// The folder at `path` without links if it is on this computer.
@@ -623,6 +689,7 @@ pub(crate) fn watch_folder(uri: &str, on_change: impl Fn() + 'static) -> Watch {
     let id = WatchId::next();
     let unwatched = Rc::new(Cell::new(false));
     let subscriber = Subscriber {
+        uri: uri.to_owned(),
         on_change: Rc::new(on_change),
         debounce_timer: None,
         refreshed: None,
@@ -637,6 +704,7 @@ pub(crate) fn watch_folder(uri: &str, on_change: impl Fn() + 'static) -> Watch {
         on_gone: None,
     };
     SUBSCRIBERS.with_borrow_mut(|subscribers| subscribers.insert(id, subscriber));
+    hear_answers();
     let watch = Watch {
         uri: uri.to_owned(),
         id,
@@ -680,6 +748,10 @@ mod tests {
 
     /// A folder taken for one on a share: a test cannot mount one.
     pub(super) static PRETENDED_SHARE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+    /// A folder taken for one the system refuses a watch for, which GIO
+    /// then gets later: a test cannot use up the system's watches.
+    pub(super) static PRETENDED_REFUSAL: Mutex<Option<PathBuf>> = Mutex::new(None);
 
     /// The inotify queues of this process that watch `folder`.
     fn queues_watching(folder: &Path) -> HashSet<OsString> {
@@ -735,6 +807,32 @@ mod tests {
             queues_watching(share.path()).is_empty()
         });
         *PRETENDED_SHARE.lock().unwrap() = None;
+    }
+
+    /// The answer of a share that was silent when a folder was listed has
+    /// every view of that folder list it again, and no other.
+    ///
+    /// parity: VIEW-055
+    #[gtk::test]
+    fn an_answer_refreshes_the_folder_it_is_for() {
+        let folders = [(); 2].map(|()| tempfile::tempdir().expect("a folder"));
+        let changes = [(); 3].map(|()| Rc::new(Cell::new(0)));
+        let watch = |folder: &tempfile::TempDir, changes: &Rc<Cell<i32>>| {
+            let counter = Rc::clone(changes);
+            watch_folder(&file_uri(folder.path()), move || counter.set(counter.get() + 1))
+        };
+        let _watches = [
+            watch(&folders[0], &changes[0]),
+            watch(&folders[0], &changes[1]),
+            watch(&folders[1], &changes[2]),
+        ];
+
+        folder_answered(&file_uri(folders[0].path()));
+
+        wait_until("both views of the folder", || {
+            changes[0].get() == 1 && changes[1].get() == 1
+        });
+        assert_eq!(changes[2].get(), 0);
     }
 
     /// The ids of this process's monitor threads that are running now.
@@ -815,6 +913,37 @@ mod tests {
         wait_until("the report", || reported.get());
         assert!(!watch.is_live());
         wait_until("a fallback listing", || changes.get() > 0);
+    }
+
+    /// GIO says nothing when the system refuses it a watch, and the folder
+    /// would never be updated. It is reported and listed on a timer, until
+    /// GIO gets its watch after all and sends its first event.
+    ///
+    /// parity: VIEW-056
+    #[gtk::test]
+    fn a_refused_folder_is_checked_on_a_timer_until_it_is_watched_after_all() {
+        let folder = tempfile::tempdir().expect("a folder");
+        *PRETENDED_REFUSAL.lock().unwrap() = Some(folder.path().canonicalize().expect("a path"));
+        let changes = Rc::new(Cell::new(0));
+        let counter = Rc::clone(&changes);
+        let watch = watch_folder(&file_uri(folder.path()), move || counter.set(counter.get() + 1));
+        let told = Rc::new(Cell::new(0));
+        let report = Rc::clone(&told);
+        watch.when_unwatched(Duration::from_millis(50), move || report.set(report.get() + 1));
+
+        wait_until("the report", || told.get() == 1);
+        assert!(!watch.is_live());
+        wait_until("the timed listings", || changes.get() >= 2);
+
+        wait_until("GIO's own watch", || !queues_watching(folder.path()).is_empty());
+        fs::write(folder.path().join("Plan.txt"), "1").expect("a file");
+        wait_until("the watch to be live", || told.get() == 2);
+        assert!(watch.is_live());
+        wait_for(CHANGE_DEBOUNCE * 2);
+        let listed = changes.get();
+        wait_for(Duration::from_millis(300));
+        assert_eq!(changes.get(), listed, "no longer listed on a timer");
+        *PRETENDED_REFUSAL.lock().unwrap() = None;
     }
 
     /// A folder whose changes never settle is reported all the same, while

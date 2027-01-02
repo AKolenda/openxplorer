@@ -6,9 +6,10 @@
 //! as the pane allows and never stretched, or a message in the middle of
 //! the pane. What it shows is [`super::preview_page`]'s choice.
 //!
-//! Nothing is read on the main thread. A new selection waits
-//! [`SETTLE`] before anything is read, so arrowing through a folder
-//! reads only the file it stops on; it cancels the read of the one
+//! Nothing is read on the main thread. A file selected after a pause is
+//! read at once; otherwise a new selection waits [`SETTLE`] before anything
+//! is read, so arrowing through a folder reads only the file it stops on
+//! ([`super::super::selection_rest`]). It cancels the read of the one
 //! before, and anything that arrives for an earlier selection is dropped.
 //! A text file is read up to [`TEXT_LIMIT`]; a picture is decoded within
 //! the app's limits for pictures ([`picture_guard`]); a PDF's pages are
@@ -38,6 +39,7 @@ use crate::thumbnails::documents;
 use super::preview_page::{decode_text, shown_text, PreviewPage, NO_PREVIEW, TEXT_LIMIT};
 use super::rich_text::{is_rtf, rtf_text};
 use super::DetailsPane;
+use crate::window::selection_rest::Pace;
 
 /// How long a selection must stay before its file is read.
 const SETTLE: Duration = Duration::from_millis(90);
@@ -281,6 +283,7 @@ impl DetailsPane {
             return;
         }
         let before = imp.shown_page.replace(page.cloned());
+        let pace = imp.page_rest.next();
         self.stop_reading();
         let generation = imp.page_generation.get().wrapping_add(1);
         imp.page_generation.set(generation);
@@ -300,11 +303,21 @@ impl DetailsPane {
             contents.show_message(words);
             return;
         }
+        let at_once = match page {
+            PreviewPage::Text(_) | PreviewPage::RichText(_) => pace != Pace::Passing,
+            // Read for the room the pane has, once it is laid out.
+            PreviewPage::Picture(_) | PreviewPage::Pdf(_) => pace == Pace::Chosen,
+            // A conversion takes another program a second.
+            PreviewPage::Document(..) | PreviewPage::Message(_) | PreviewPage::Media => false,
+        };
+        let wait = if at_once { Duration::ZERO } else { SETTLE };
+        #[cfg(test)]
+        imp.page_wait.set(wait);
         let cancellation = gio::Cancellable::new();
         imp.page_cancellation.replace(Some(cancellation.clone()));
         let pane = self.downgrade();
         let page = page.clone();
-        let timer = glib::timeout_add_local_once(SETTLE, move || {
+        let timer = glib::timeout_add_local_once(wait, move || {
             let Some(pane) = pane.upgrade() else {
                 return;
             };
@@ -312,6 +325,11 @@ impl DetailsPane {
             pane.read_page(generation, &page, cancellation);
         });
         imp.page_timer.replace(Some(timer));
+    }
+
+    /// The next page is of an item the user steps past.
+    pub(in crate::window) fn pass_next_page(&self) {
+        self.imp().page_rest.pass();
     }
 
     /// Stops the wait and the read for the page shown.
@@ -351,6 +369,8 @@ impl DetailsPane {
             | PreviewPage::Document(file, _) => file,
             PreviewPage::Message(_) | PreviewPage::Media => return,
         };
+        #[cfg(test)]
+        self.imp().page_reads.set(self.imp().page_reads.get() + 1);
         let local_only = file.local_only;
         let uri = file.uri.clone();
         let pane = self.downgrade();
@@ -377,14 +397,15 @@ impl DetailsPane {
                 }
                 return;
             }
-            // The file's path: its own, or for an SMB file the path of a
-            // kernel mount or GVfs's FUSE export, which reading the mount
-            // table and the export can take a while to find.
-            let path = gio::spawn_blocking(move || ox_core::network::local_path(&uri))
+            // Keep an unmounted SMB document's private copy until the
+            // last batch of pages has been drawn.
+            let format = page.document().map(|(_, format)| format);
+            let cancel = cancellation.clone();
+            let source = gio::spawn_blocking(move || preview_path(&uri, local_only, format, &cancel))
                 .await
                 .ok()
                 .flatten();
-            let Some(path) = path else {
+            let Some((path, _download)) = source else {
                 if let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) {
                     match page {
                         PreviewPage::Document(_, art) => {
@@ -525,6 +546,13 @@ impl DetailsPane {
             contents.pdf_scroller.vadjustment().set_value(0.0);
             contents.stack.set_visible_child_name(PDF);
         }
+    }
+
+    /// How many pages were read, and how long the last one waited, for
+    /// tests.
+    #[cfg(test)]
+    pub(in crate::window) fn page_reads(&self) -> (u32, Duration) {
+        (self.imp().page_reads.get(), self.imp().page_wait.get())
     }
 
     /// The text page's text, for tests.
@@ -778,6 +806,28 @@ async fn pdf_pages(
         }
         first = last + 1;
     }
+}
+
+/// Local and mounted files can be shown directly. For an SMB document
+/// without a path, hold the private download for as long as it is used.
+pub(super) fn preview_path(
+    uri: &str,
+    local_only: bool,
+    format: Option<documents::Format>,
+    cancel: &gio::Cancellable,
+) -> Option<(std::path::PathBuf, Option<documents::Download>)> {
+    let smb = ox_core::location::is_smb_location(uri);
+    if cancel.is_cancelled() || (local_only && smb) || ox_core::entry::is_silent(uri) {
+        return None;
+    }
+    if let Some(path) = ox_core::network::local_path(uri) {
+        return Some((path, None));
+    }
+    if !smb {
+        return None;
+    }
+    let download = format?.download(uri, cancel)?;
+    Some((download.path.clone(), Some(download)))
 }
 
 /// Whether the file at `path` may be read: with `local_only` (network

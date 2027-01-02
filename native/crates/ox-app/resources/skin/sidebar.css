@@ -85,8 +85,8 @@
 .sidebar list.places > row.group .side-entry { padding-left: 5px; }
 /* The chevron of This PC and Network (SIDE-033): a 17px button of its
    own around the 9px glyph, which stays where it was (5px in, 5px before
-   the icon), with its own highlight, a step past the row's, as the eject
-   button has. */
+   the icon). Under the pointer it has no box of its own, as in Windows: the
+   row lights up as usual and the chevron itself turns a little grayer. */
 window.ox .sidebar button.side-expander {
   min-width: 17px;
   min-height: 17px;
@@ -98,9 +98,11 @@ window.ox .sidebar button.side-expander {
   background: none;
   color: @ox_text;
 }
-window.ox .sidebar button.side-expander:hover { background-color: @ox_pressed; }
+window.ox .sidebar button.side-expander:hover { background-color: transparent; color: @ox_muted; }
 .sidebar .side-glyph, .sidebar .side-art { margin: 0 14px 0 2px; }
-.sidebar .pin { color: @ox_text_tertiary; margin-left: 12px; }
+/* The pin inks 11 by 11, as Windows 11's at 1x. */
+.sidebar .pin { color: @ox_pin; margin: 0 2px 0 13px; }
+.sidebar list.places > row:hover .pin, .sidebar list.places > row:selected .pin { color: @ox_text_tertiary; }
 /* The eject button of a removable drive (DEV-007): a subtle 24px button
    at the row's end, as GNOME's places sidebar shows it. */
 window.ox .sidebar button.side-eject { min-width: 24px; min-height: 24px; margin-left: 6px; color: @ox_muted; }
@@ -135,6 +137,15 @@ window.ox.compact-density .sidebar button.side-eject { min-height: 20px; }
 window.compact-density .folder-tree listview > row { min-height: 24px; }
 .folder-tree listview > row:hover { background-color: @ox_item_hover; }
 .folder-tree listview > row:selected { background-color: @ox_item_selected; color: @ox_text; }
+/* The row a right-click opened a menu on stays dark, and so do the buttons
+   on it, until the pointer has left it once, as in Windows
+   (window/menu_hover.rs). Selected rows keep their look, and every other
+   row lights up as usual. */
+.sidebar list.places > row.menu-row:hover:not(:selected):not(:active):not(.current),
+.sidebar .folder-tree listview > row.menu-row:hover:not(:selected):not(:active) { background-color: transparent; }
+.sidebar list.places > row.menu-row:hover:not(:selected) .pin { color: @ox_pin; }
+window.ox .sidebar list.places > row.menu-row button.side-expander:hover { color: @ox_text; }
+window.ox .sidebar list.places > row.menu-row button.side-eject:hover { background-color: transparent; color: @ox_muted; }
 /* No frame round the whole pane while a drag is over it (DND-011): GTK's
    theme draws a green line round a drop target's widget, and Windows
    outlines only the row a drop would go into. */

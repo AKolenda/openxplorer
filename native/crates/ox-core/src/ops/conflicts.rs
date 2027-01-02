@@ -27,6 +27,7 @@ use super::error::OpsError;
 use crate::clipboard::{ClipboardFiles, ClipboardMode};
 use crate::gio_node::GioNode;
 use crate::location::{normalise_item, parent_location, require_item_uri, same_location};
+use crate::mounted_shares::MountPoints;
 use crate::transfer::{
     Cancellation, FreeNames, Node, NodeInfo, NodeKind, TransferMode, MAX_DEPTH, MAX_ITEMS,
 };
@@ -164,6 +165,7 @@ impl ConflictScan {
             items: Vec::with_capacity(self.items.len()),
             ..self.clone()
         };
+        let mounts = MountPoints::read();
         for item in &self.items {
             let name = taken
                 .get(&item.place())
@@ -180,6 +182,7 @@ impl ConflictScan {
                 scan: &mut next,
                 cancel,
                 name: Some(name.clone()),
+                mounts: &mounts,
             };
             if ask {
                 let existing = folder.item(name);
@@ -360,6 +363,7 @@ fn scan_blocking(
         merged_folders: Vec::new(),
         renamed_folders: Vec::new(),
     };
+    let mounts = MountPoints::read();
     for (index, uri) in items.into_iter().enumerate() {
         let is_own = |parent: &str| {
             same_location(parent, &destination)
@@ -388,6 +392,7 @@ fn scan_blocking(
             scan: &mut scan,
             cancel,
             name: None,
+            mounts: &mounts,
         }
         .place(&source, uri, &folder, destination.clone(), &free_names, 0)?;
     }
@@ -465,6 +470,8 @@ struct Scanner<'a> {
     cancel: &'a Cancellation,
     /// The name the next item placed gets instead of its own.
     name: Option<OsString>,
+    /// What is mounted where.
+    mounts: &'a MountPoints,
 }
 
 impl Scanner<'_> {
@@ -497,6 +504,13 @@ impl Scanner<'_> {
         };
         let present = facts_of(&present);
         let existing_uri = canonical_uri(&existing);
+        // A share that does not answer is not asked what it holds: the
+        // engine gives it time, asks the user, and finds the name taken.
+        let local = source.walks_by_path();
+        if local.is_some_and(|path| self.mounts.is_silent(&path)) {
+            self.free(source_uri, folder_uri);
+            return Ok(());
+        }
         // An incoming item that is gone or cannot be read does not stop
         // the check: its name is still taken, so it stays a conflict,
         // with its own facts unknown and never merged, and is answered
