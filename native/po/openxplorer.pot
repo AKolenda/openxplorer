@@ -8793,6 +8793,30 @@ msgstr ""
 msgid "“{name}” is a symbolic link, which the destination file system cannot store."
 msgstr ""
 
+#: crates/ox-app/src/window/first_start.rs
+msgid "How should OpenXplorer look and work?"
+msgstr ""
+
+#: crates/ox-app/src/window/first_start.rs
+msgid "Like Windows 11 File Explorer, with additions such as split view and more places in the navigation pane."
+msgstr ""
+
+#: crates/ox-app/src/window/first_start.rs
+msgid "Like Windows 11 File Explorer, without the additions."
+msgstr ""
+
+#: crates/ox-app/src/window/first_start.rs
+msgid "Pure Windows"
+msgstr ""
+
+#: crates/ox-app/src/window/first_start.rs
+msgid "Windows with extras"
+msgstr ""
+
+#: crates/ox-app/src/window/first_start.rs
+msgid "You can change this at any time in Settings → General → Pure Windows mode."
+msgstr ""
+
 #: crates/ox-app/src/window/folder_options.rs
 msgid "Advanced settings:"
 msgstr ""

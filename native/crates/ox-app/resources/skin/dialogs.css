@@ -320,3 +320,27 @@ notebook.organizer-tabs > stack { background: none; }
 .organizer-list > row { padding: 2px 4px; }
 .organizer-row-title { font-weight: 600; }
 .organizer-skipped .organizer-row-title { color: @ox_muted; font-weight: normal; }
+
+/* ---- The question of the first start (src/window/first_start.rs): two
+   choices side by side, each a button with a name in bold over what it
+   gives; neither is the primary one. Over a narrow window one above the
+   other. Below, where the choice can be changed later. ---- */
+window.ox.ox-dialog .first-start-choices { border-spacing: 12px; margin-top: 12px; }
+window.ox.ox-dialog button.first-start-choice {
+  padding: 14px 16px;
+  border-radius: 6px;
+  border: 1px solid @ox_control_stroke;
+  border-bottom-color: @ox_control_stroke_bottom;
+  background-color: @ox_control_fill;
+  color: @ox_text;
+  box-shadow: none;
+}
+window.ox.ox-dialog button.first-start-choice:hover { background-color: @ox_control_fill_hover; }
+window.ox.ox-dialog button.first-start-choice:active { background-color: @ox_control_fill_pressed; }
+window.ox.ox-dialog button.first-start-choice:focus-visible {
+  outline: 2px solid @ox_focus_outer;
+  outline-offset: -2px;
+}
+window.ox.ox-dialog .first-start-name { font-weight: 600; margin-bottom: 4px; }
+window.ox.ox-dialog .first-start-description { color: @ox_muted; }
+window.ox.ox-dialog .first-start-later { color: @ox_muted; }

@@ -1122,6 +1122,12 @@ pub struct Preferences {
     /// is so.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub settings_search_hint_seen: bool,
+    /// The question of the very first start, whether to use Pure Windows
+    /// mode, has yet to be answered: set when the app starts without a
+    /// settings file, and cleared by the answer. Stored only while it is
+    /// so, so the settings of every earlier version read as answered.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub first_start_choice_due: bool,
     /// Until when "Remind me later" keeps the prompt to make the app the
     /// default file explorer away, in seconds since the Unix epoch.
     /// Stored once it was pressed.
@@ -1324,6 +1330,7 @@ impl Default for Preferences {
             star_prompt_launches: 0,
             star_prompt_dismissed: false,
             settings_search_hint_seen: false,
+            first_start_choice_due: false,
             default_prompt_snooze_until: 0,
         }
     }
@@ -1547,6 +1554,9 @@ impl Preferences {
         }
         if update.settings_search_hint_seen == Some(true) {
             self.settings_search_hint_seen = true;
+        }
+        if let Some(due) = update.first_start_choice_due {
+            self.first_start_choice_due = due;
         }
         replace_if_some(&mut self.stay_ready, update.stay_ready);
         replace_if_some(&mut self.ask_to_make_default, update.ask_to_make_default);
@@ -2257,6 +2267,8 @@ pub struct PreferencesUpdate {
     /// The hint that the settings search moved was seen; `false` is
     /// ignored.
     pub settings_search_hint_seen: Option<bool>,
+    /// See [`Preferences::first_start_choice_due`].
+    pub first_start_choice_due: Option<bool>,
     /// See [`Preferences::stay_ready`].
     pub stay_ready: Option<bool>,
     /// See [`Preferences::ask_to_make_default`].
@@ -2479,6 +2491,7 @@ impl PreferencesUpdate {
                 .map(|launches| u32::try_from(launches).unwrap_or(u32::MAX)),
             star_prompt_dismissed: flag("starPromptDismissed"),
             settings_search_hint_seen: flag("settingsSearchHintSeen"),
+            first_start_choice_due: flag("firstStartChoiceDue"),
             stay_ready: flag("stayReady"),
             ask_to_make_default: flag("askToMakeDefault"),
             default_prompt_snooze_until: values.get("defaultPromptSnoozeUntil").and_then(Value::as_u64),

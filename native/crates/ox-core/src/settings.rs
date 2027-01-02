@@ -260,6 +260,26 @@ impl Settings {
         })
     }
 
+    /// Records the answer to the question of the first start, in one
+    /// save: `pure_windows` turns Pure Windows mode on exactly as
+    /// [`set_windows_mode`](Self::set_windows_mode) does, the other answer
+    /// changes no setting, and either way the question is no longer due.
+    /// Returns the resulting preferences.
+    ///
+    /// # Errors
+    ///
+    /// Every error of [`update_preferences`](Self::update_preferences).
+    pub fn answer_first_start_choice(&mut self, pure_windows: bool) -> Result<Preferences, SettingsError> {
+        self.mutate(|data| {
+            if pure_windows {
+                let update = turn_on(&data.preferences);
+                data.preferences.apply(&update);
+            }
+            data.preferences.first_start_choice_due = false;
+            Ok(data.preferences.clone())
+        })
+    }
+
     /// Saves the settings the last read added to Pure Windows mode, which a
     /// release since it was turned on registered. Does nothing when there
     /// are none, so they are saved once.

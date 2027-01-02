@@ -844,4 +844,102 @@ mod tests {
         assert!(preferences.own_menu_commands);
         assert_eq!(preferences.windows_mode_before.unwrap().len(), MAX_REMEMBERED);
     }
+
+    /// The answer to the question of the first start: "Pure Windows" is
+    /// exactly what the switch in Settings does, the other answer changes
+    /// no setting, and both clear the mark, which the file then no longer
+    /// holds.
+    #[test]
+    fn the_answer_of_the_first_start_is_the_switch_or_nothing() {
+        let due = PreferencesUpdate {
+            first_start_choice_due: Some(true),
+            ..PreferencesUpdate::default()
+        };
+        let asked = || {
+            let folder = tempfile::tempdir().unwrap();
+            let mut settings = Settings::open(folder.path());
+            settings.update_preferences(&due).unwrap();
+            assert!(file_text(&folder).contains("\"firstStartChoiceDue\": true"));
+            assert!(
+                Settings::open(folder.path())
+                    .data()
+                    .preferences
+                    .first_start_choice_due
+            );
+            (folder, settings)
+        };
+
+        let (folder, mut settings) = asked();
+        let pure = settings.answer_first_start_choice(true).unwrap();
+        let switched = tempfile::tempdir().unwrap();
+        let by_switch = Settings::open(switched.path()).set_windows_mode(true).unwrap();
+        assert_eq!(pure, by_switch, "as the switch in Settings turns it on");
+        assert_eq!(windows_mode(&pure), WindowsMode::On);
+        assert!(!file_text(&folder).contains("firstStartChoiceDue"));
+        assert_eq!(file_text(&folder), file_text(&switched));
+
+        let (folder, mut settings) = asked();
+        let kept = settings.answer_first_start_choice(false).unwrap();
+        assert_eq!(kept, Preferences::default(), "nothing changes");
+        assert!(!file_text(&folder).contains("firstStartChoiceDue"));
+        assert!(
+            !Settings::open(folder.path())
+                .data()
+                .preferences
+                .first_start_choice_due
+        );
+    }
+
+    /// Settings of an earlier version never hold the mark: a file without
+    /// it, one that cannot be read and an imported one all read as
+    /// answered, and an import does not bring the mark of another
+    /// computer along nor clear this one's.
+    #[test]
+    fn earlier_settings_and_imports_never_hold_the_mark_of_the_first_start() {
+        let earlier = folder_with(&json!({"theme": "dark"}));
+        assert!(
+            !Settings::open(earlier.path())
+                .data()
+                .preferences
+                .first_start_choice_due
+        );
+
+        let damaged = tempfile::tempdir().unwrap();
+        std::fs::write(
+            damaged.path().join(Settings::FILE_NAME),
+            r#"{"preferences": {"firstStartChoiceDue": true, "#,
+        )
+        .unwrap();
+        let settings = Settings::open(damaged.path());
+        assert!(settings.warning().is_some());
+        assert!(!settings.data().preferences.first_start_choice_due);
+
+        let file = json!({"kind": "openxplorer-settings", "format": 1,
+                          "preferences": {"theme": "dark", "firstStartChoiceDue": true}});
+        let mut settings = Settings::open(earlier.path());
+        settings.import(&file.to_string()).unwrap();
+        assert!(!settings.data().preferences.first_start_choice_due);
+        assert!(!file_text(&earlier).contains("firstStartChoiceDue"));
+
+        let exported = crate::settings::backup::export_text(&Settings::open(earlier.path()).snapshot());
+        let fresh = tempfile::tempdir().unwrap();
+        let mut settings = Settings::open(fresh.path());
+        settings
+            .update_preferences(&PreferencesUpdate {
+                first_start_choice_due: Some(true),
+                ..PreferencesUpdate::default()
+            })
+            .unwrap();
+        assert!(!export_has_mark(&settings.snapshot()));
+        settings.import(&exported).unwrap();
+        assert!(
+            settings.data().preferences.first_start_choice_due,
+            "an import leaves this computer's question as it was"
+        );
+    }
+
+    /// Whether an export of `data` holds the mark of the first start.
+    fn export_has_mark(data: &crate::settings::SettingsData) -> bool {
+        crate::settings::backup::export_text(data).contains("firstStartChoiceDue")
+    }
 }
