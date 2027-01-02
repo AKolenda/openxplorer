@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The content preview of the details pane (PROP-011), as Dolphin's
 //! Information panel and Explorer's Preview pane show it: a scaled picture
-//! of an image, the cached thumbnail of another document, and an inline
+//! of an image, the first page of a PDF or office document, the cached
+//! thumbnail of another document, and an inline
 //! player for audio and video, which never starts on its own. An image's
 //! dimensions and a recording's length join the Properties rows
 //! (PROP-013).
@@ -30,6 +31,7 @@ use super::{DetailsPane, PaneMode};
 use crate::folder_view::cells::CUSTOM_ICON;
 use crate::icons::Art;
 use crate::picture_guard::{self, Limits, Refusal};
+use crate::thumbnails::documents::Format;
 use crate::window::selection_rest::Pace;
 
 /// How long the selection rests before its content preview is read: as
@@ -37,11 +39,19 @@ use crate::window::selection_rest::Pace;
 /// photo read at once keeps the item's icon away for as long instead.
 const MEDIA_SETTLE: std::time::Duration = std::time::Duration::from_millis(90);
 
-/// A selected picture, a folder picture, or a cached document thumbnail.
+/// A selected picture, a folder picture, or a document preview.
 enum PictureRequest {
     Image(super::preview_page::PreviewFile),
     Folder(PathBuf),
-    Thumbnail { uri: String, fallback: Option<PathBuf> },
+    FirstPage {
+        file: super::preview_page::PreviewFile,
+        format: Format,
+        fallback: Option<PathBuf>,
+    },
+    Thumbnail {
+        uri: String,
+        fallback: Option<PathBuf>,
+    },
 }
 
 impl PictureRequest {
@@ -57,10 +67,31 @@ impl PictureRequest {
         let (path, limits) = match self {
             Self::Image(file) => return kept_pictures::read(file, (width, height), kept, start, cancel),
             Self::Folder(path) => (path.clone(), Limits::DISPLAY),
-            Self::Thumbnail { uri, fallback } => match cached_thumbnail(uri, cancel) {
-                Some(path) => (path, Limits::THUMBNAIL_FILE),
-                None => (fallback.clone().ok_or(Refusal::Unreadable)?, Limits::DISPLAY),
-            },
+            Self::FirstPage {
+                file,
+                format,
+                fallback,
+            } => {
+                let (path, _download) =
+                    super::contents::preview_path(&file.uri, file.local_only, Some(*format), cancel)
+                        .ok_or(Refusal::Unreadable)?;
+                if !super::contents::allowed(&path, file.local_only) {
+                    return Err(Refusal::Unreadable);
+                }
+                if let Some(page) = format.cover(&path, width.max(height), cancel) {
+                    return Ok(kept_pictures::ReadPicture {
+                        texture: gdk::Texture::for_pixbuf(&page),
+                        size: (page.width(), page.height()),
+                        version: None,
+                        details: None,
+                    });
+                }
+                if !file.uri.starts_with("file:") || cancel.is_cancelled() {
+                    return Err(Refusal::Unreadable);
+                }
+                thumbnail_or_icon(&file.uri, fallback.as_ref(), cancel)?
+            }
+            Self::Thumbnail { uri, fallback } => thumbnail_or_icon(uri, fallback.as_ref(), cancel)?,
         };
         let file = gio::File::for_path(path);
         let decoded = picture_guard::decode_to_fit(&file, width, height, limits, Some(cancel))?;
@@ -70,6 +101,18 @@ impl PictureRequest {
             version: None,
             details: None,
         })
+    }
+}
+
+/// A document without a renderer keeps its cached thumbnail or custom icon.
+fn thumbnail_or_icon(
+    uri: &str,
+    fallback: Option<&PathBuf>,
+    cancel: &gio::Cancellable,
+) -> Result<(PathBuf, Limits), Refusal> {
+    match cached_thumbnail(uri, cancel) {
+        Some(path) => Ok((path, Limits::THUMBNAIL_FILE)),
+        None => Ok((fallback.cloned().ok_or(Refusal::Unreadable)?, Limits::DISPLAY)),
     }
 }
 
@@ -178,6 +221,14 @@ impl DetailsPane {
                     }
                 };
                 self.load_picture(generation, request, start, cancellation.clone());
+            }
+            MediaPreview::FirstPage { file, format, chosen } => {
+                let request = PictureRequest::FirstPage {
+                    file: file.clone(),
+                    format: *format,
+                    fallback: chosen.as_deref().and_then(local_picture_path),
+                };
+                self.load_picture(generation, request, None, cancellation.clone());
             }
             MediaPreview::Document { uri, chosen } => {
                 let request = PictureRequest::Thumbnail {

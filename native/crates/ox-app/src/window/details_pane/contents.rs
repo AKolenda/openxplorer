@@ -397,14 +397,15 @@ impl DetailsPane {
                 }
                 return;
             }
-            // The file's path: its own, or for an SMB file the path of a
-            // kernel mount or GVfs's FUSE export, which reading the mount
-            // table and the export can take a while to find.
-            let path = gio::spawn_blocking(move || ox_core::network::local_path(&uri))
+            // Keep an unmounted SMB document's private copy until the
+            // last batch of pages has been drawn.
+            let format = page.document().map(|(_, format)| format);
+            let cancel = cancellation.clone();
+            let source = gio::spawn_blocking(move || preview_path(&uri, local_only, format, &cancel))
                 .await
                 .ok()
                 .flatten();
-            let Some(path) = path else {
+            let Some((path, _download)) = source else {
                 if let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) {
                     match page {
                         PreviewPage::Document(_, art) => {
@@ -805,6 +806,28 @@ async fn pdf_pages(
         }
         first = last + 1;
     }
+}
+
+/// Local and mounted files can be shown directly. For an SMB document
+/// without a path, hold the private download for as long as it is used.
+pub(super) fn preview_path(
+    uri: &str,
+    local_only: bool,
+    format: Option<documents::Format>,
+    cancel: &gio::Cancellable,
+) -> Option<(std::path::PathBuf, Option<documents::Download>)> {
+    let smb = ox_core::location::is_smb_location(uri);
+    if cancel.is_cancelled() || (local_only && smb) || ox_core::entry::is_silent(uri) {
+        return None;
+    }
+    if let Some(path) = ox_core::network::local_path(uri) {
+        return Some((path, None));
+    }
+    if !smb {
+        return None;
+    }
+    let download = format?.download(uri, cancel)?;
+    Some((download.path.clone(), Some(download)))
 }
 
 /// Whether the file at `path` may be read: with `local_only` (network
