@@ -816,12 +816,23 @@ fn a_restore_never_overwrites_a_file_that_changed_since_the_question() {
         ..OperationContext::default()
     };
 
-    fs::write(&notes, b"newer, and saved again").unwrap();
+    // Afterwards as long as before, and saved within the same second.
+    let date = fs::metadata(&notes).unwrap().modified().unwrap();
+    let date = date.duration_since(std::time::UNIX_EPOCH).unwrap();
+    let parts = (date.subsec_nanos() + 500_000_000) % 1_000_000_000;
+    fs::write(&notes, b"again").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&notes)
+        .and_then(|file| {
+            file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::new(date.as_secs(), parts))
+        })
+        .unwrap();
     let outcome = restore(&plan, &[Resolution::Replace], &context);
 
     assert!(outcome.result.done.is_empty(), "{:?}", outcome.result);
     assert!(outcome.result.errors[0].contains("changed since you were asked"));
-    assert_eq!(fs::read(&notes).unwrap(), b"newer, and saved again");
+    assert_eq!(fs::read(&notes).unwrap(), b"again");
     assert_eq!(recycled_now(&notes), 1, "still in the Recycle Bin");
 }
 

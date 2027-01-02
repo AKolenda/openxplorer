@@ -1080,7 +1080,7 @@ fn asked_about(conflict: &NameConflict, is_own: bool) -> AskedAbout {
     if is_own {
         return AskedAbout::default();
     }
-    AskedAbout::file(conflict.existing.size, conflict.existing.modified)
+    AskedAbout::file(conflict.existing.size, conflict.existing.modified_exactly)
 }
 
 /// Restores the item of `item` over the file `existing`, which is gone

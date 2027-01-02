@@ -19,6 +19,7 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, UNIX_EPOCH};
 
 use ox_core::clipboard::{ClipboardFiles, ClipboardMode};
 use ox_core::location::LocationContext;
@@ -929,8 +930,18 @@ fn a_file_that_changed_since_the_question_is_not_overwritten_unseen() {
                 ..overwriting()
             };
 
-            // While the question is open.
-            write(&dst.join("report.new"), b"written an hour long");
+            // While the question is open. Afterwards as long as before, and
+            // saved within the same second.
+            let date = fs::metadata(dst.join("report.txt")).unwrap().modified().unwrap();
+            write(&dst.join("report.new"), b"new text");
+            let whole = date.duration_since(UNIX_EPOCH).unwrap().as_secs();
+            let parts = date.duration_since(UNIX_EPOCH).unwrap().subsec_millis();
+            let later = Duration::from_secs(whole) + Duration::from_millis(u64::from((parts + 500) % 1000));
+            fs::File::options()
+                .write(true)
+                .open(dst.join("report.new"))
+                .and_then(|file| file.set_modified(UNIX_EPOCH + later))
+                .unwrap();
             fs::rename(dst.join("report.new"), dst.join("report.txt")).unwrap();
             let answers = [Resolution::Replace; 2];
             let outcome = block_on(run_resolved_transfer(&scan, &answers, &context, |_| {})).unwrap();
@@ -941,11 +952,7 @@ fn a_file_that_changed_since_the_question_is_not_overwritten_unseen() {
             assert_eq!(*asked.lock().unwrap(), [refusal], "{case}");
             assert_eq!(fs::read(dst.join("plan.txt")).unwrap(), b"incoming", "{case}");
             let is_replaced = answer == FailureAnswer::Retry;
-            let there: &[u8] = if is_replaced {
-                b"incoming"
-            } else {
-                b"written an hour long"
-            };
+            let there: &[u8] = if is_replaced { b"incoming" } else { b"new text" };
             assert_eq!(fs::read(dst.join("report.txt")).unwrap(), there, "{case}");
             let is_kept = mode == TransferMode::Copy || !is_replaced;
             assert_eq!(src.join("report.txt").exists(), is_kept, "{case}");

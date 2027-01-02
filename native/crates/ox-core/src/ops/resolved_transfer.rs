@@ -749,7 +749,7 @@ impl<'a> Run<'a> {
                 if own.is_none() {
                     let shown = conflict.existing;
                     self.engine
-                        .replace_only(AskedAbout::file(shown.size, shown.modified));
+                        .replace_only(AskedAbout::file(shown.size, shown.modified_exactly));
                 }
                 let ran = run_item(&mut self.engine, mode, item, policy, self.context);
                 self.engine.replace_only(AskedAbout::default());

@@ -25,7 +25,7 @@
 use std::cell::Cell;
 use std::fs::File;
 use std::thread;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
 use super::cancellation::Cancellation;
 use super::error::TransferError;
@@ -155,18 +155,18 @@ fn move_with_owner_access(
 #[derive(Debug, Default)]
 pub(crate) struct AskedAbout(Cell<Option<FileFacts>>);
 
-/// A file's size and its date in seconds since the Unix epoch, as far as they
-/// are known.
+/// A file's size and its date, with the part of a second the drive keeps: a
+/// program may save twice within one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct FileFacts {
     size: u64,
-    modified: u64,
+    modified: SystemTime,
 }
 
 impl AskedAbout {
     /// A file of `size` bytes and the date `modified`; one of which either is
     /// not known is not compared.
-    pub(crate) fn file(size: Option<u64>, modified: Option<u64>) -> Self {
+    pub(crate) fn file(size: Option<u64>, modified: Option<SystemTime>) -> Self {
         let facts = size
             .zip(modified)
             .map(|(size, modified)| FileFacts { size, modified });
@@ -176,13 +176,12 @@ impl AskedAbout {
     /// Whether the file `now` describes is not the one asked about any more.
     /// It is from then on: the user is told, and may go on.
     pub(crate) fn has_changed(&self, now: &NodeInfo) -> bool {
-        let modified = now.modified.and_then(|time| time.duration_since(UNIX_EPOCH).ok());
-        let Some((asked, modified)) = self.0.get().zip(modified) else {
+        let Some((asked, modified)) = self.0.get().zip(now.modified) else {
             return false;
         };
         let now = FileFacts {
             size: now.size,
-            modified: modified.as_secs(),
+            modified,
         };
         self.0.set(Some(now));
         asked != now
