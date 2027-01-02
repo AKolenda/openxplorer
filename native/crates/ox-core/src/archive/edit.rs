@@ -51,7 +51,9 @@ use super::create::chunks::Packing;
 use super::create::seven_zip_writer::SevenZipWriter;
 use super::create::tar_writer::TarWriter;
 use super::create::zip_writer::{DosTime, RawMember, ZipWriter};
-use super::create::{fraction, open_source, plan as plan_items, CompressionPlan, LeftOutItem, PlannedEntry};
+use super::create::{
+    fraction, open_source, plan as plan_items, CompressionPlan, LeftOutItem, MountedShares, PlannedEntry,
+};
 use super::path_set::PathSet;
 use super::progress::JobProgress;
 use super::source::{open_archive_checked, ArchiveOpener, ArchiveStream, MemberData, OpenedArchive};
@@ -273,7 +275,14 @@ impl ArchiveEditor {
         let format = Format::of(&archive)?;
         check_keepable(&archive, format)?;
         let added = match edit {
-            ArchiveEdit::AddItems { uris, .. } => Some(plan_items(uris, cancel)?),
+            ArchiveEdit::AddItems { uris, .. } => {
+                let mut quiet = |_| {};
+                Some(plan_items(
+                    uris,
+                    &mut MountedShares::new(None, &mut quiet),
+                    cancel,
+                )?)
+            }
             _ => None,
         };
         let plan = plan_edit(archive.members(), edit, added, now_seconds())?;

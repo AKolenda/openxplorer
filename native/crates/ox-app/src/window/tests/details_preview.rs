@@ -246,3 +246,64 @@ fn a_folder_that_changes_leaves_the_preview_of_the_selected_file_alone() {
     list_again_after_a_change("Song.mp3", fs::FileTimes::new().set_modified(long_ago));
     assert_eq!(player(), playing, "the player stays");
 }
+
+/// Waits until what is selected next counts as chosen after a pause.
+fn rest() {
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(800));
+}
+
+/// A photo chosen after a pause is read at once, and the icon it had
+/// meanwhile stays away, as it would only flash up; a photo that cannot be
+/// read gets its icon back. Photos the selection passes, right after
+/// another, wait with their icon.
+///
+/// parity: PROP-011
+#[gtk::test]
+fn a_photo_chosen_after_a_pause_shows_without_its_icon_first() {
+    let fixture = Fixture::standard();
+    for name in ["Photo 1.png", "Photo 2.png", "Photo 3.png"] {
+        write_png(&fixture, name, 64, 48);
+    }
+    fs::write(fixture.path("Torn.png"), b"\x89PNG\r\n\x1a\nno picture").expect("a file");
+    let test = window_with_pane(&fixture);
+    let pane = test.window.details_pane();
+    test.select_named("Photo 1.png");
+    wait_until("the first photo", || shown_picture(pane).is_some());
+    rest();
+
+    let before = pane.media_reads();
+    test.select_named("Photo 2.png");
+    assert!(pane.keeps_icon_away());
+    test.select_named("Photo 3.png");
+    assert!(!pane.keeps_icon_away(), "the second of two waits with its icon");
+    wait_until("the photo", || shown_picture(pane).is_some());
+    assert_eq!(pane.media_reads() - before, 1);
+
+    rest();
+    test.select_named("Torn.png");
+    assert!(pane.keeps_icon_away());
+    wait_until("the icon", || !pane.keeps_icon_away());
+    assert_eq!(shown_picture(pane), None);
+}
+
+/// The first click of the double-click that opens a recording starts no
+/// player here: it waits, however long nothing was selected.
+///
+/// parity: PROP-011
+#[gtk::test]
+fn a_recording_chosen_after_a_pause_still_waits() {
+    let fixture = Fixture::standard();
+    write_song(&fixture.path("Song.mp3"));
+    let test = window_with_pane(&fixture);
+    let pane = test.window.details_pane();
+    test.select_named("Notes 2.txt");
+    rest();
+
+    let before = pane.media_reads();
+    test.select_named("Song.mp3");
+
+    assert!(!pane.keeps_icon_away());
+    wait_for_frames(&test.window, 2);
+    assert_eq!(pane.media_reads(), before, "nothing is read yet");
+    assert!(descendants::<gtk::MediaControls>(pane).is_empty());
+}

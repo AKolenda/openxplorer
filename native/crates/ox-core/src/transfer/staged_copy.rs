@@ -40,7 +40,7 @@
 use std::ffi::{OsStr, OsString};
 
 use super::cancellation::Cancellation;
-use super::commit::{commit_replace, publish_staged, verify_installation};
+use super::commit::{commit_replace, publish_staged, verify_installation, AskedAbout};
 use super::copy::Copier;
 use super::engine::SharedAccounting;
 use super::error::TransferError;
@@ -56,6 +56,7 @@ use super::staged_name::StagedName;
 use super::staging::{clean_staging, StagingPlace};
 use super::types::{ConflictPolicy, Progress};
 use super::unstorable::Unstorable;
+use crate::mounted_shares::SharesToRead;
 
 /// Staging the engine created for one item.
 pub(crate) enum Stage {
@@ -163,12 +164,16 @@ pub(crate) struct StagedCopy<'a> {
     /// Asked about every existing folder a Replace merges into, when the
     /// item is written as administrator (OPS-047).
     pub(crate) merge_check: Option<&'a WriteGuard>,
+    /// The file the user agreed to replace, with Replace.
+    pub(crate) asked: &'a AskedAbout,
     /// What the destination cannot store, and the user's answers about it
     /// (XFER-028).
     pub(crate) unstorable: &'a mut Unstorable,
     /// Asks about an entry inside a folder that cannot be copied
     /// (OPS-047).
     pub(crate) failures: &'a mut ItemFailures,
+    /// What is mounted in `source`, asked before the copy enters it.
+    pub(crate) shares: &'a mut SharesToRead,
     /// Receives byte progress.
     pub(crate) emit: &'a mut dyn FnMut(Progress),
     /// The run's accounting, which a retried entry takes its bytes back
@@ -374,6 +379,7 @@ impl StagedCopy<'_> {
         .accounting(self.accounting)
         .recording(self.copied.as_deref_mut())
         .asking(&mut *self.failures)
+        .entering(&mut *self.shares)
         .guarded(self.guard, staged_item.as_ref(), self.destination);
         if self.source_kind == NodeKind::Directory {
             // XFER-002: a failed exclusive folder creation grants no right to
@@ -440,6 +446,7 @@ impl StagedCopy<'_> {
         .accounting(self.accounting)
         .recording(self.copied.as_deref_mut())
         .asking(&mut *self.failures)
+        .entering(&mut *self.shares)
         .guarded(self.guard, stage.item(), self.destination)
         .parallel(workers)
         .journaled(self.journal);
@@ -499,6 +506,7 @@ impl StagedCopy<'_> {
         .accounting(self.accounting)
         .recording(self.copied.as_deref_mut())
         .asking(&mut *self.failures)
+        .entering(&mut *self.shares)
         .guarded(self.guard, stage.item(), self.destination)
         .parallel(workers)
         .journaled(self.journal)
@@ -581,6 +589,7 @@ impl StagedCopy<'_> {
                 self.guard,
                 Some(modes),
                 self.merge_check,
+                self.asked,
             )
         } else {
             publish_staged(stage.item(), self.destination, modes, self.cancel).map(|()| false)

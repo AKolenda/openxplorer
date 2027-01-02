@@ -653,6 +653,7 @@ mod tests {
             custom_icon: None,
             size_on_disk: None,
             stored_uri: None,
+            is_listed_hidden: false,
         }
     }
 

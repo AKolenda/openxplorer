@@ -18,12 +18,15 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, PoisonError};
 
 use gio::prelude::*;
+use rustix::fs::OFlags;
+
+use crate::private_storage::KernelOpenFlags;
 
 /// The file in a folder that lists the names hidden there.
 pub const HIDDEN_LIST: &str = ".hidden";
@@ -100,16 +103,19 @@ pub fn set_listed(list: &Path, name: &str, hide: bool) -> io::Result<bool> {
 
 /// [`set_listed`] for several items of one folder. The list is read and
 /// written once, so either every name is changed or, on an error, none.
+/// A list that is a link stays as it is, and so does what it leads to, which
+/// may be any other file.
 ///
 /// # Errors
 ///
-/// As [`set_listed`]; one name that cannot be listed refuses them all.
+/// As [`set_listed`]; one name that cannot be listed refuses them all, and so
+/// does a list that is a link.
 pub fn set_all_listed(list: &Path, names: &[&str], hide: bool) -> io::Result<bool> {
     for name in names {
         check_listable(name)?;
     }
     let _change = ListChange::begin(list);
-    let text = match fs::read_to_string(list) {
+    let text = match read_own(list) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error),
@@ -140,6 +146,30 @@ pub fn set_all_listed(list: &Path, names: &[&str], hide: bool) -> io::Result<boo
     let mut new_text = kept.join("\n");
     new_text.push('\n');
     write_replacing(list, &new_text).map(|()| true)
+}
+
+/// The text of `list` itself, never of a file a link at its place leads to.
+///
+/// # Errors
+///
+/// That it is a link, or the error of reading it.
+fn read_own(list: &Path) -> io::Result<String> {
+    let opened = fs::OpenOptions::new()
+        .read(true)
+        .kernel_flags(OFlags::NOFOLLOW | OFlags::NONBLOCK)
+        .open(list);
+    let mut file = opened.map_err(|error| {
+        if error.raw_os_error() == Some(rustix::io::Errno::LOOP.raw_os_error()) {
+            return io::Error::other(crate::i18n::format_message(
+                "Refusing to replace a symlink: {path}",
+                &[("path", &list.display().to_string())],
+            ));
+        }
+        error
+    })?;
+    let mut text = String::new();
+    file.read_to_string(&mut text)?;
+    Ok(text)
 }
 
 /// The folders whose list this app is changing, by device and inode, so
@@ -196,6 +226,10 @@ fn write_replacing(list: &Path, text: &str) -> io::Result<()> {
             .create_new(true)
             .open(&staging)?;
         file.write_all(text.as_bytes())?;
+        // Who may read the list stays as it was.
+        if let Ok(old) = fs::symlink_metadata(list) {
+            file.set_permissions(old.permissions())?;
+        }
         file.sync_all()?;
         fs::rename(&staging, list)
     })();
@@ -360,5 +394,50 @@ mod tests {
             assert_eq!(written, is_written, "{names:?}, {hide}");
         }
         assert!(!list.exists());
+    }
+
+    /// Who may read the list stays as it was.
+    #[test]
+    fn a_changed_list_keeps_its_mode() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().expect("a folder");
+        let list = root.path().join(HIDDEN_LIST);
+        fs::write(&list, "old\n").expect("the list");
+        fs::set_permissions(&list, fs::Permissions::from_mode(0o600)).expect("private");
+        set_listed(&list, "new", true).expect("hidden");
+        let mode = fs::metadata(&list).expect("the list").permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    /// A list that is a link stays as it is, whether it leads out of its
+    /// folder, to another file in it or nowhere, and so does what it leads to.
+    ///
+    /// parity: PROP-002
+    #[test]
+    fn a_list_that_is_a_link_is_left_alone() {
+        let root = tempfile::tempdir().expect("a folder");
+        let folder = root.path().join("folder");
+        fs::create_dir(&folder).expect("a folder");
+        let list = folder.join(HIDDEN_LIST);
+        for (place, exists) in [("../outside.txt", true), ("inside.txt", true), ("gone", false)] {
+            let target = folder.join(place);
+            if exists {
+                fs::write(&target, "old\n").expect("a file");
+            }
+            std::os::unix::fs::symlink(place, &list).expect("the link");
+
+            for hide in [true, false] {
+                let refused = set_all_listed(&list, &["new", "old"], hide).expect_err(place);
+                assert!(refused.to_string().starts_with("Refusing to replace a symlink"));
+            }
+
+            assert_eq!(fs::read_link(&list).expect("the link"), Path::new(place));
+            assert_eq!(
+                fs::read_to_string(&target).ok().as_deref(),
+                exists.then_some("old\n")
+            );
+            fs::remove_file(&list).expect("removed");
+        }
     }
 }

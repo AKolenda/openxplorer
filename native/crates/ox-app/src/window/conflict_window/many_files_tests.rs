@@ -38,6 +38,7 @@ fn scan(count: usize) -> ConflictScan {
             is_folder: false,
             size: Some(2048),
             modified: Some(modified),
+            modified_exactly: None,
         };
         let name = gtk::glib::Uri::escape_string(&name_of(index), None, false);
         NameConflict {

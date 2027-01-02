@@ -42,6 +42,7 @@ mod preferences;
 mod python_conversions;
 mod read;
 mod save;
+mod shared_list;
 mod shortcuts;
 mod stored_location;
 #[cfg(test)]
@@ -72,6 +73,7 @@ pub use preferences::{
     PreferencesUpdate, WindowSize, DEFAULT_TEXT_SIZE, DETAILS_PANE_WIDTHS, DETAILS_PREVIEW_HEIGHTS,
     NETWORK_INTERVALS, SIDEBAR_ICON_SIZES, SIDEBAR_WIDTHS, TEXT_SIZES, WINDOW_HEIGHTS, WINDOW_WIDTHS,
 };
+pub use shared_list::SharedList;
 pub use shortcuts::{
     is_shortcut_command, is_shortcut_key, CustomShortcuts, MAX_CUSTOM_SHORTCUTS, MAX_KEYS_PER_COMMAND,
 };
@@ -88,6 +90,7 @@ pub use view_properties::{
 };
 
 use crate::location::same_location;
+pub(crate) use save::replace_keeping_old;
 use save::{replace_private_file, OldFile, SettingsLock};
 
 /// Settings shared by every window of both applications.
@@ -206,6 +209,12 @@ impl Settings {
         }
     }
 
+    /// Whether the file is there and could not be read, so these settings
+    /// are the defaults and not the user's.
+    pub fn is_unreadable(&self) -> bool {
+        matches!(self.file_state, FileState::Unreadable(_))
+    }
+
     /// The settings directory.
     pub fn directory(&self) -> &Path {
         &self.directory
@@ -247,6 +256,26 @@ impl Settings {
                 turn_off(&data.preferences)
             };
             data.preferences.apply(&update);
+            Ok(data.preferences.clone())
+        })
+    }
+
+    /// Records the answer to the question of the first start, in one
+    /// save: `pure_windows` turns Pure Windows mode on exactly as
+    /// [`set_windows_mode`](Self::set_windows_mode) does, the other answer
+    /// changes no setting, and either way the question is no longer due.
+    /// Returns the resulting preferences.
+    ///
+    /// # Errors
+    ///
+    /// Every error of [`update_preferences`](Self::update_preferences).
+    pub fn answer_first_start_choice(&mut self, pure_windows: bool) -> Result<Preferences, SettingsError> {
+        self.mutate(|data| {
+            if pure_windows {
+                let update = turn_on(&data.preferences);
+                data.preferences.apply(&update);
+            }
+            data.preferences.first_start_choice_due = false;
             Ok(data.preferences.clone())
         })
     }
@@ -330,7 +359,7 @@ impl Settings {
             let Some(key) = favorite_key(uri) else {
                 return Ok(data.preferences.clone());
             };
-            let mut favorites = data.preferences.favorites.clone();
+            let mut favorites = data.preferences.favorites.to_vec();
             favorites.retain(|kept| favorite_key(kept).as_ref() != Some(&key));
             if favorite {
                 favorites.push(key);

@@ -483,14 +483,15 @@ mod tests {
         );
     }
 
-    /// The chevrons of This PC and Network have their own highlight, a
-    /// step past the row's (SIDE-033).
+    /// The chevrons of the navigation pane draw no box of their own under
+    /// the pointer, only a little grayer, as in Windows (SIDE-033).
     ///
     /// parity: SIDE-033
     #[test]
-    fn the_section_chevrons_have_their_own_highlight() {
+    fn the_section_chevrons_have_no_box_of_their_own() {
         let code = without_comments(RULES);
         let hover = rule_starting(&code, "window.ox .sidebar button.side-expander:hover {");
-        assert!(hover.contains("background-color: @ox_pressed;"));
+        assert!(hover.contains("background-color: transparent;"), "{hover}");
+        assert!(hover.contains("color: @ox_muted;"), "{hover}");
     }
 }

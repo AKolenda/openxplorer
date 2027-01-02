@@ -433,6 +433,21 @@ impl Node for GioNode {
         )
     }
 
+    fn mounted_inside(&self) -> Option<PathBuf> {
+        let path = self
+            .local_path()
+            .or_else(|| crate::admin_delete::local_path(&self.file))?;
+        local_delete::mounted_inside(&path)
+    }
+
+    fn is_on_drive_of(&self, folder: &dyn Node) -> Result<bool, TransferError> {
+        // Under `admin://` the user may not be allowed to look.
+        match self.local_path().zip(folder.walks_by_path()) {
+            Some((own, folder)) => local_delete::are_on_one_drive(&own, &folder),
+            None => Ok(true),
+        }
+    }
+
     fn count_tree(&self, cancel: &Cancellation) -> Option<u64> {
         self.count_items_below(cancel)
     }

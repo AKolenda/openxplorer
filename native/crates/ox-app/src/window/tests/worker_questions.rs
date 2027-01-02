@@ -481,6 +481,62 @@ fn a_gone_or_held_file_asks_in_windows_words() {
     test.window.end_operation();
 }
 
+/// A share in the selection that does not answer asks "Interrupted
+/// Action", shown as a folder by its name alone: nothing is asked of it,
+/// or the question would wait for it too. A compression says so in its
+/// own words, with Windows' error line for one that is gone.
+///
+/// parity: ARC-023, OPS-047
+#[gtk::test]
+fn a_share_that_does_not_answer_asks_without_a_look_at_it() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let cancel = start_operation(&test);
+    let gone = ox_core::transfer::TransferError::from(std::io::Error::from_raw_os_error(107)).to_string();
+    for (cause, error, text) in [
+        (
+            FailureCause::NotAnswering,
+            "It does not answer.",
+            "The folder could not be copied.\n\nIt does not answer.",
+        ),
+        (
+            FailureCause::Compressing,
+            "It does not answer.",
+            "The folder could not be compressed.\n\nIt does not answer.",
+        ),
+        (
+            FailureCause::Compressing,
+            gone.as_str(),
+            "The folder could not be compressed.\n\nError 0x8007048F: The device is not connected.",
+        ),
+    ] {
+        let item = FailedItem {
+            mode: TransferMode::Copy,
+            name: "Projects/Notes 2.txt".into(),
+            error: error.into(),
+            more_items: true,
+            cause,
+            // Had it been read, it would show as the file it is.
+            uri: fixture.uri_of("Notes 2.txt"),
+            destination_folder: None,
+            needed: None,
+            administrator: false,
+        };
+        let (worker, panel) = ask_in_action(&test, &cancel, &item);
+        assert_eq!(panel.caption_shown(), "Interrupted Action");
+        let texts = panel.failure_texts();
+        assert_eq!(texts[..2], [text, "Notes 2.txt"]);
+        let facts = ["Type: ", "Size: ", "Date "];
+        let is_read = texts
+            .iter()
+            .any(|text| facts.iter().any(|fact| text.starts_with(fact)));
+        assert!(!is_read, "{texts:?}");
+        panel.press_failure("Skip");
+        assert_eq!(answer_of(worker, &panel), FailureAnswer::Skip);
+    }
+    test.window.end_operation();
+}
+
 /// Takes write permission from a folder, and gives it back when dropped,
 /// also when the test fails, so the fixture can be removed.
 struct Locked(std::path::PathBuf);

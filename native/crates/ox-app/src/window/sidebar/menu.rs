@@ -30,12 +30,14 @@ use crate::locations::Page;
 use crate::window::cache_folder::cache_item;
 use crate::window::command_bar::{disconnect_network_drive, NetworkDrive};
 use crate::window::menu_popover::{ItemCheck, MenuEntry, MenuItem, MenuStyle};
-use crate::window::place_menus::{facts_in, finish_menu, open_place_item, PlaceFacts, PlaceMenu};
+use crate::window::place_menus::{
+    drive_strip, facts_in, finish_menu, open_place_item, tree_row_menu, PlaceFacts, PlaceMenu, TreeRow,
+};
 use crate::window::saved_search::saved_search_menu;
 use crate::window::window_action::WindowAction;
 use crate::window::BrowserWindow;
 
-use super::entries::{drive_menu, local_disk_menu, RowLevel, RowTarget, Section, SidebarEntry};
+use super::entries::{drive_menu, local_disk_menu, ExpanderKind, RowLevel, RowTarget, Section, SidebarEntry};
 use super::{HiddenRow, Sidebar};
 
 /// The menu of the pin that opens `uri`; `facts.caching` says whether it
@@ -314,10 +316,16 @@ impl Sidebar {
             HiddenRow::Section => (Vec::new(), Vec::new()),
             HiddenRow::Shown => {
                 let pinned = self.pinned_drive(entry);
-                match entry.menu.as_ref().or(pinned.as_ref()) {
-                    // A drive's menu is the same wherever it opens (This
-                    // PC's tiles and its Quick access pin too), in Windows
+                let place = entry.menu.as_ref().or(pinned.as_ref());
+                let as_drive = place
+                    .filter(|_| !entry.pinned)
+                    .and_then(|place| self.drive_row_menu(place, entry, style));
+                match place {
+                    // A drive's and a network drive's own row, in Windows
                     // 11's order.
+                    _ if as_drive.is_some() => as_drive.unwrap_or_default(),
+                    // A Quick access pin of a drive has the menu of This PC's
+                    // tile.
                     Some(place @ PlaceMenu::Drive { .. }) => place.styled(facts_in(place, self), style),
                     // A pinned folder's compact menu is Windows 11's own.
                     _ if entry.pinned && style == MenuStyle::Compact => match &entry.target {
@@ -433,13 +441,6 @@ impl Sidebar {
     /// ([`finish_menu`]).
     fn compact_pin_menu(&self, uri: &str) -> Vec<MenuEntry> {
         let window = self.root().and_downcast::<BrowserWindow>();
-        let templates = window
-            .as_ref()
-            .map(|window| {
-                window.refresh_template_menu();
-                window.template_menu_entries()
-            })
-            .unwrap_or_default();
         let target = |label: &str, glyph: Icon, action: WindowAction| -> MenuItem {
             MenuItem::with_text_target(&ox_core::i18n::gettext(label), glyph, action, uri)
         };
@@ -447,12 +448,7 @@ impl Sidebar {
             .as_ref()
             .is_some_and(BrowserWindow::compress_to_opens_dialog);
         let compress = compress_to_item(uri, opens_dialog);
-        let new = MenuItem::submenu(
-            ox_core::i18n::gettext_static("New"),
-            Icon::Add,
-            WindowAction::NewIn,
-            crate::window::place_commands::new_menu_in(uri, crate::window::command_bar::new_menu(templates)),
-        );
+        let new = self.new_submenu(uri);
         vec![
             target("Open in new tab", Icon::OpenInNewTab, WindowAction::OpenTab).into(),
             target(
@@ -478,6 +474,87 @@ impl Sidebar {
         ]
     }
 
+    /// The menu of the row `entry` of the drive or network drive `place`, in
+    /// Windows 11's order ([`tree_row_menu`]): it expands or collapses the
+    /// row in place of Open and has Paste and New where the place takes
+    /// items. `None` for another place.
+    fn drive_row_menu(
+        &self,
+        place: &PlaceMenu,
+        entry: &SidebarEntry,
+        style: MenuStyle,
+    ) -> Option<(Vec<MenuEntry>, Vec<MenuItem>)> {
+        let RowTarget::Location(uri) = &entry.target else {
+            return None;
+        };
+        let expander = entry.expander.as_ref().map(|expander| {
+            let (label, glyph) = if expander.expanded {
+                (ox_core::i18n::gettext("Collapse"), Icon::ChevronDown16)
+            } else {
+                (ox_core::i18n::gettext("Expand"), Icon::ChevronRight16)
+            };
+            let action = match expander.kind {
+                ExpanderKind::Computer => WindowAction::ToggleComputer,
+                ExpanderKind::Folder => WindowAction::ToggleFolder,
+            };
+            MenuItem::with_text_target(&label, glyph, action, &expander.uri)
+        });
+        let window = self.root().and_downcast::<BrowserWindow>();
+        let mut strip = match place {
+            PlaceMenu::Drive { controls, .. } => drive_strip(uri, *controls),
+            _ => self.edit_strip(entry),
+        };
+        // The system's own drive takes new items from its administrator
+        // only, and a share only while it is connected.
+        let takes_items = match place {
+            PlaceMenu::Network(location) => {
+                location.is_connected || location.kind == ox_core::places::NetworkKind::Mount
+            }
+            _ => uri.starts_with("file:") && !same_location(uri, "file:///"),
+        };
+        if !takes_items {
+            strip.retain(|item| item.action != WindowAction::PasteIntoFolder.into());
+        }
+        // A drive's Paste between its Copy and Rename, only while there is
+        // something to paste, as on a folder.
+        let is_drive = matches!(place, PlaceMenu::Drive { .. });
+        if is_drive && takes_items && window.as_ref().is_some_and(|window| window.can_paste_into(uri)) {
+            strip.insert(
+                1,
+                MenuItem::with_text_target(
+                    &ox_core::i18n::gettext("Paste"),
+                    Icon::ClipboardPaste,
+                    WindowAction::PasteIntoFolder,
+                    uri,
+                ),
+            );
+        }
+        let row = TreeRow {
+            expander,
+            strip,
+            new: takes_items.then(|| self.new_submenu(uri)),
+        };
+        tree_row_menu(place, row, facts_in(place, self), style)
+    }
+
+    /// New, the command bar's New menu run in the folder at `uri`.
+    fn new_submenu(&self, uri: &str) -> MenuItem {
+        let templates = self
+            .root()
+            .and_downcast::<BrowserWindow>()
+            .map(|window| {
+                window.refresh_template_menu();
+                window.template_menu_entries()
+            })
+            .unwrap_or_default();
+        MenuItem::submenu(
+            ox_core::i18n::gettext_static("New"),
+            Icon::Add,
+            WindowAction::NewIn,
+            crate::window::place_commands::new_menu_in(uri, crate::window::command_bar::new_menu(templates)),
+        )
+    }
+
     /// The menu of `entry` itself: a saved search's, a pin's, or a drive's
     /// or a network location's; `None` for a row without one.
     fn row_menu(&self, entry: &SidebarEntry) -> Option<Vec<MenuEntry>> {
@@ -494,7 +571,7 @@ impl Sidebar {
                 pinned: true,
                 own_commands: window.as_ref().is_none_or(BrowserWindow::own_menu_commands),
                 disk_usage: false,
-                can_unmount: false,
+                removal: None,
                 compress_dialog: window
                     .as_ref()
                     .is_some_and(BrowserWindow::compress_to_opens_dialog),

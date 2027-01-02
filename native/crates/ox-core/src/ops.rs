@@ -88,6 +88,10 @@ mod error;
 mod folder_groups;
 mod journal;
 mod links;
+#[cfg(test)]
+mod mounted_copies_tests;
+#[cfg(test)]
+mod mounted_moves_tests;
 mod new_from_template;
 mod numbered_rename;
 mod opendocument;
@@ -132,8 +136,8 @@ pub use create::{
     CreatedFolderWithItems, CreatedItem,
 };
 pub use delete_plan::{
-    items_still_there, permanent_delete_confirmation, plan_delete, DeleteConfirmation, DeleteItem,
-    DeletePlan, DeleteSubject,
+    items_still_there, note_chosen_items, permanent_delete_confirmation, plan_delete, DeleteConfirmation,
+    DeleteItem, DeletePlan, DeleteSubject,
 };
 pub use duplicate::duplicate_items;
 pub use error::OpsError;

@@ -18,8 +18,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use ox_core::ops::{
-    run_answered_items, run_free_items, run_resolved_transfer, run_transfer, scan_name_conflicts,
-    OperationContext, OpsError, ReplacedFiles, Resolution, TransferRequest, UndoRecord,
+    note_chosen_items, run_answered_items, run_free_items, run_resolved_transfer, run_transfer,
+    scan_name_conflicts, OperationContext, OpsError, ReplacedFiles, Resolution, TransferRequest, UndoRecord,
 };
 use ox_core::transfer::{Cancellation, ConflictPolicy, ItemCount, Progress, ProgressScope, TransferMode};
 
@@ -207,6 +207,72 @@ fn progress_counts_every_file_and_names_the_current_one() {
     for name in ["Album", "one.jpg", "two.jpg", "three.jpg", "notes.txt"] {
         assert!(names.contains(&name), "{name} is named: {names:?}");
     }
+}
+
+/// Only the very items the user was asked about are deleted for good: not a
+/// new version another program put there, not another folder of the name, and
+/// not what is reached once a link above leads elsewhere. A file edited in
+/// place is still the one chosen.
+///
+/// parity: XFER-015
+#[test]
+fn a_deletion_leaves_an_item_that_took_the_place_of_the_one_chosen() {
+    let folders = Folders::new();
+    let root = folders.source();
+    let put = |place: &str, text: &str| {
+        let path = root.join(place);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    put("letter.txt", "old letter");
+    put("notes.txt", "notes");
+    put("album/one.jpg", "old photo");
+    put("release-1/log.txt", "old log");
+    put("release-2/log.txt", "log in use");
+    std::os::unix::fs::symlink("release-1", root.join("current")).unwrap();
+    std::os::unix::fs::symlink("gone", root.join("broken link")).unwrap();
+    let chosen = [
+        "letter.txt",
+        "notes.txt",
+        "album",
+        "current/log.txt",
+        "broken link",
+    ];
+    let uris: Vec<String> = chosen.iter().map(|name| file_uri(&root.join(name))).collect();
+    let context = OperationContext {
+        chosen: block_on(note_chosen_items(uris.clone())),
+        ..OperationContext::default()
+    };
+
+    // While the question is open.
+    put("letter.new", "new letter");
+    fs::rename(root.join("letter.new"), root.join("letter.txt")).unwrap();
+    put("notes.txt", "notes, edited");
+    fs::rename(root.join("album"), root.join("album, moved")).unwrap();
+    put("album/two.jpg", "another photo");
+    fs::remove_file(root.join("current")).unwrap();
+    std::os::unix::fs::symlink("release-2", root.join("current")).unwrap();
+    let delete = TransferRequest {
+        mode: TransferMode::Delete,
+        uris: uris.clone(),
+        destination_folder: None,
+        policy: ConflictPolicy::Skip,
+    };
+    let outcome = block_on(run_transfer(&delete, &context, |_| {})).unwrap();
+
+    assert_eq!(outcome.result.done, [uris[1].clone(), uris[4].clone()]);
+    let refused = |name: &str| {
+        format!(
+            "{name}: “{name}” was not deleted, because another item has taken its place since you chose it."
+        )
+    };
+    let refusals = [refused("letter.txt"), refused("album"), refused("log.txt")];
+    assert_eq!(outcome.result.errors, refusals);
+    let kept = |place: &str| fs::read_to_string(root.join(place)).unwrap();
+    assert_eq!(kept("letter.txt"), "new letter");
+    assert_eq!(kept("album/two.jpg"), "another photo");
+    assert_eq!(kept("release-2/log.txt"), "log in use");
+    assert!(!root.join("notes.txt").exists());
 }
 
 /// A deletion, which measures nothing first, counts the selected items.

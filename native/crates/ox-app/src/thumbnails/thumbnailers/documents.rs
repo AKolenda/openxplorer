@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Office documents (Word, Excel and `PowerPoint` files, and `OpenDocument`
 //! text, spreadsheets and presentations) turned into PDF by `LibreOffice`,
-//! for the Preview pane's pages and the views' thumbnails, as Windows'
+//! for the Preview pane's pages, the Details pane and the views' thumbnails, as Windows'
 //! Preview pane shows them through Office's preview handlers (VIEW-070,
 //! VIEW-057).
 //!
@@ -60,6 +60,80 @@ const SIZE_LIMIT: u64 = 100 * 1024 * 1024;
 
 /// The largest PDF read back from `LibreOffice`, in bytes.
 const PDF_SIZE_LIMIT: u64 = 64 * 1024 * 1024;
+
+/// A document shown in either side pane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Format {
+    Pdf,
+    Office,
+}
+
+impl Format {
+    /// Draws only page one, fitted inside a square so even a tall page
+    /// fits whole in Details. The selection goes before view thumbnails.
+    pub(crate) fn cover(self, path: &Path, pixels: i32, cancel: &gio::Cancellable) -> Option<Pixbuf> {
+        if cancel.is_cancelled() || !path.is_file() {
+            return None;
+        }
+        match self {
+            Self::Pdf => {
+                let sandbox = super::PDF_SANDBOX.get_or_init(super::pdf_sandbox).as_ref()?;
+                first_page(sandbox, path, pixels, cancel)
+            }
+            Self::Office => {
+                let converter = converter()?;
+                let pdf = converter.pdf(path, Priority::Preview, cancel).ok()?;
+                twice(cancel, || first_page(&converter.sandbox, &pdf, pixels, cancel))
+            }
+        }
+    }
+
+    /// Without a kernel mount or a `GVfs` FUSE export, the sandbox still
+    /// needs a local file. Copy just this selection through GIO, once for
+    /// all its pages. Never start a download without a working renderer.
+    pub(crate) fn download(self, uri: &str, cancel: &gio::Cancellable) -> Option<Download> {
+        match self {
+            Self::Pdf => {
+                super::PDF_SANDBOX.get_or_init(super::pdf_sandbox).as_ref()?;
+            }
+            Self::Office => {
+                converter()?;
+            }
+        }
+        let file = gio::File::for_uri(uri);
+        let stream = file.read(Some(cancel)).ok()?;
+        if let Ok(info) = stream.query_info("standard::size", Some(cancel)) {
+            if u64::try_from(info.size()).is_ok_and(|size| size > SIZE_LIMIT) {
+                return None;
+            }
+        }
+        let folder = Workspace::new()?;
+        let extension = extension_of(&file.basename()?);
+        let path = folder.path().join(format!("{INPUT}{extension}"));
+        let mut output = fs::File::create_new(&path).ok()?;
+        let mut buffer = vec![0; 128 * 1024];
+        let mut left = SIZE_LIMIT;
+        loop {
+            let read = stream.read(&mut buffer, Some(cancel)).ok()?;
+            if read == 0 {
+                break;
+            }
+            left = left.checked_sub(u64::try_from(read).ok()?)?;
+            output.write_all(&buffer[..read]).ok()?;
+        }
+        Some(Download {
+            path,
+            _folder: folder,
+        })
+    }
+}
+
+/// An SMB document with no mounted path. Dropping it removes the private
+/// copy, including on cancellation or a failed conversion.
+pub(crate) struct Download {
+    pub(crate) path: PathBuf,
+    _folder: Workspace,
+}
 
 /// How many thumbnails may wait for their turn ([`Lane`]); one more is
 /// asked again the next time it is shown.

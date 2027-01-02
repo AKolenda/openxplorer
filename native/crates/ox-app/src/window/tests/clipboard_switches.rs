@@ -169,3 +169,38 @@ fn a_copy_offers_no_text_while_paths_as_text_is_off() {
     test.activate("paste", None);
     wait_until("the copy", || fixture.path("Documents/Notes 2.txt").is_file());
 }
+
+/// A paste goes into the folder it was asked for in, also when the
+/// clipboard's owner answers late and another folder shows by then.
+///
+/// parity: CLIP-015
+#[gtk::test]
+fn a_paste_goes_where_it_was_asked_for() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri_of("Documents"));
+    let slow_owner = ScriptedOwner::new(
+        "image/png",
+        Script::Late {
+            delay: Duration::from_millis(600),
+            payload: PNG.to_vec(),
+        },
+    );
+    let progress = slow_owner.progress();
+    test.window
+        .clipboard()
+        .set_content(Some(&slow_owner))
+        .expect("the test owns the clipboard");
+    wait_until("Paste to be enabled", || is_enabled(&test, "paste"));
+
+    test.window.paste_from_keyboard();
+    wait_until("the paste to read the picture", || progress.was_asked.get());
+    test.activate("go-to", Some(&fixture.uri()));
+    test.wait_for_listing("the folder above");
+    assert!(!progress.has_answered.get(), "still reading");
+
+    wait_until("the picture", || {
+        !pictures_in(&fixture, "Documents").is_empty() || !pictures_in(&fixture, "").is_empty()
+    });
+    assert_eq!(pictures_in(&fixture, "Documents").len(), 1);
+    assert!(pictures_in(&fixture, "").is_empty());
+}

@@ -225,6 +225,10 @@ fn photo_facts_of(entry: &Entry) -> PhotoFacts {
     if let Some(known) = known.filter(|known| known.size == entry.size && known.modified == entry.modified) {
         return known.facts;
     }
+    if ox_core::entry::is_silent(&entry.uri) {
+        // Reading it would wait, for as long as its share is silent.
+        return PhotoFacts::default();
+    }
     let facts = read_photo_facts(entry);
     dates.lock().unwrap_or_else(PoisonError::into_inner).insert(
         entry.uri.clone(),

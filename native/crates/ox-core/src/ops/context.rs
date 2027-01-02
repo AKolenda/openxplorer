@@ -15,10 +15,10 @@ use std::sync::Arc;
 
 use super::error::OpsError;
 use crate::transfer::{
-    check_write_tree, check_write_tree_reading, refuse_linked_folders, Blocked, Cancellation, CopyOptions,
-    Emptied, FailedItem, FailureAnswer, FolderLinks, LinkConsent, MoveByCopyingItem, Node, NodeKind,
-    ResumePoint, SourceChange, TransferEngine, TransferError, TransferJournal, UncertainLinks, Unreadable,
-    UnstorableAnswer, UnstorableItem, WriteGuard,
+    check_write_tree, check_write_tree_reading, refuse_linked_folders, Blocked, Cancellation, ChosenItems,
+    CopyOptions, Emptied, FailedItem, FailureAnswer, FolderLinks, LinkConsent, MoveByCopyingItem, Node,
+    NodeKind, ResumePoint, SourceChange, TransferEngine, TransferError, TransferJournal, UncertainLinks,
+    Unreadable, UnstorableAnswer, UnstorableItem, WriteGuard,
 };
 
 /// Locations that must never change, such as previous versions
@@ -313,6 +313,11 @@ pub struct OperationContext {
     /// The item an interrupted copy or move was copying, which this one
     /// resumes.
     pub resume: Option<ResumePoint>,
+    /// What the user chose to delete ([`note_chosen_items`]); an item that is
+    /// not noted is deleted by its address alone.
+    ///
+    /// [`note_chosen_items`]: super::note_chosen_items
+    pub chosen: ChosenItems,
 }
 
 impl OperationContext {
@@ -330,6 +335,7 @@ impl OperationContext {
             folder_links: None,
             uncertain_links: None,
             resume: None,
+            chosen: ChosenItems::default(),
         }
     }
 
@@ -342,7 +348,8 @@ impl OperationContext {
             .with_copy_options(self.copy_options)
             .with_journal(self.journal.clone())
             .with_folder_links(self.folder_links.clone())
-            .with_resume(self.resume.clone());
+            .with_resume(self.resume.clone())
+            .with_chosen_items(self.chosen.clone());
         if let Some(asker) = self.unstorable.clone() {
             engine = engine.with_unstorable_question(move |item: &UnstorableItem| asker.ask(item));
         }

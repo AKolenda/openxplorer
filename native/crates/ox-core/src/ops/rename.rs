@@ -20,7 +20,7 @@ use super::error::OpsError;
 use super::undo::UndoRecord;
 use crate::gio_node::GioNode;
 use crate::location::{require_item_uri, validate_name};
-use crate::transfer::{staging_name, Cancellation, Node, SourceChange, TransferError};
+use crate::transfer::{rename_name, Cancellation, Node, SourceChange, TransferError};
 
 /// A finished rename.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,10 +184,10 @@ fn move_within_folder(
     rename_keeping_case(
         &old_name,
         &new_name,
-        |from, to| {
+        |from, to, may_stop| {
             folder
                 .child(from)
-                .move_native(folder.child(to).as_ref(), Some(cancel))
+                .move_native(folder.child(to).as_ref(), may_stop.then_some(cancel))
         },
         |spelling| {
             // Only this computer is asked: a share ignores case anyway, and
@@ -199,7 +199,7 @@ fn move_within_folder(
                     .is_err_and(|error| error.is_not_found())
         },
         |again| listed.has_only(folder.as_ref(), &old_name, cancel, again),
-        || staging_name().map(OsString::from),
+        || rename_name().map(OsString::from),
     )?;
     Ok(())
 }
@@ -212,9 +212,11 @@ fn move_within_folder(
 /// item by that name is the one being renamed. Windows 11 then leaves the
 /// name as it was, without a word. Here, a case-only change that no other
 /// item in the folder matches goes through the temporary name `temporary`
-/// gives (a private staging name, which OPS-038 reports and never deletes)
+/// gives (a hidden name of its own, which OPS-038 reports and never deletes)
 /// and then to `new`; when that second step fails, the item is given `old`
-/// back.
+/// back. Neither step stops for the user's Cancel, which `move_named` is
+/// told: the item would stay under the hidden name. When it can have
+/// neither name, the error says which one it has.
 ///
 /// Whether `old` is the only match is what `is_only` says from a listing
 /// of the folder: from one made for an earlier rename, or a new one when
@@ -230,18 +232,18 @@ fn move_within_folder(
 fn rename_keeping_case(
     old: &OsStr,
     new: &OsStr,
-    mut move_named: impl FnMut(&OsStr, &OsStr) -> Result<(), TransferError>,
+    mut move_named: impl FnMut(&OsStr, &OsStr, bool) -> Result<(), TransferError>,
     is_missing: impl FnOnce(&OsStr) -> bool,
     mut is_only: impl FnMut(bool) -> bool,
     temporary: impl FnOnce() -> Result<OsString, TransferError>,
 ) -> Result<(), TransferError> {
     if !differs_only_in_case(old, new) {
-        return move_named(old, new);
+        return move_named(old, new, true);
     }
     let is_own_case_change = if is_only(false) {
         true
     } else if third_spelling(old, new).is_some_and(|third| is_missing(&third)) {
-        match move_named(old, new) {
+        match move_named(old, new, true) {
             // Taken after all: the listing says by which item. By another
             // one, that settles it: a second try could only meet a name
             // that changes hands at that moment.
@@ -252,12 +254,19 @@ fn rename_keeping_case(
         is_only(true)
     };
     if !is_own_case_change {
-        return move_named(old, new);
+        return move_named(old, new, true);
     }
     let temporary = temporary()?;
-    move_named(old, &temporary)?;
-    move_named(&temporary, new).inspect_err(|_| {
-        let _ = move_named(&temporary, old);
+    move_named(old, &temporary, true)?;
+    move_named(&temporary, new, false).map_err(|error| match move_named(&temporary, old, false) {
+        Ok(()) => error,
+        Err(_) => TransferError::failed(crate::i18n::format_message(
+            "The item could not get its name back and is now named {kept}: {reason} Rename it by hand.",
+            &[
+                ("kept", &temporary.to_string_lossy()),
+                ("reason", &error.to_string()),
+            ],
+        )),
     })
 }
 
@@ -343,6 +352,8 @@ mod tests {
         /// An item another program makes once the folder was asked about a
         /// name.
         made_meanwhile: Option<OsString>,
+        /// Whether the user cancels once the first item was renamed.
+        cancelled: bool,
         /// How often it was listed.
         listings: usize,
         /// How often an item was to be renamed.
@@ -357,6 +368,7 @@ mod tests {
                 failing: None,
                 remembered: Vec::new(),
                 made_meanwhile: None,
+                cancelled: false,
                 listings: 0,
                 tries: 0,
             }
@@ -389,12 +401,24 @@ mod tests {
             Ok(())
         }
 
+        fn rename_unless_cancelled(
+            &mut self,
+            from: &OsStr,
+            to: &OsStr,
+            may_stop: bool,
+        ) -> Result<(), TransferError> {
+            if self.cancelled && self.tries > 0 && may_stop {
+                return Err(TransferError::Cancelled);
+            }
+            self.rename(from, to)
+        }
+
         fn rename_keeping_case(&mut self, old: &str, new: &str) -> Result<(), TransferError> {
             let folder = std::cell::RefCell::new(self);
             rename_keeping_case(
                 OsStr::new(old),
                 OsStr::new(new),
-                |from, to| folder.borrow_mut().rename(from, to),
+                |from, to, may_stop| folder.borrow_mut().rename_unless_cancelled(from, to, may_stop),
                 |spelling| {
                     let mut folder = folder.borrow_mut();
                     let is_missing = !folder.has(spelling);
@@ -408,7 +432,7 @@ mod tests {
                     let matches = |name: &&OsString| folded(name) == folded(OsStr::new(old));
                     again && folder.names.iter().filter(matches).eq([OsStr::new(old)])
                 },
-                || Ok(OsString::from(".winspace-transfer-0123.part")),
+                || Ok(OsString::from(".winspace-renamed-0123.part")),
             )
         }
     }
@@ -438,6 +462,43 @@ mod tests {
         assert_eq!(raced.tries, 1, "a taken name is not tried again");
     }
 
+    /// Cancel after the item got its hidden name does not leave it there.
+    #[test]
+    fn a_cancel_in_the_middle_of_a_case_change_still_names_the_item() {
+        let mut folder = TestFolder::new(true, &["photo.txt"]);
+        folder.cancelled = true;
+
+        folder
+            .rename_keeping_case("photo.txt", "Photo.txt")
+            .expect("renamed");
+
+        assert_eq!(folder.names, [OsString::from("Photo.txt")]);
+    }
+
+    /// An item that can have neither name is not left without a word.
+    #[test]
+    fn an_item_left_under_its_hidden_name_is_told() {
+        let mut names = vec![OsString::from("photo.txt")];
+        let error = rename_keeping_case(
+            OsStr::new("photo.txt"),
+            OsStr::new("Photo.txt"),
+            |_, to, _| {
+                if to != "hidden" {
+                    return Err(TransferError::failed("The server is gone."));
+                }
+                names = vec![to.to_owned()];
+                Ok(())
+            },
+            |_| false,
+            |_| true,
+            || Ok(OsString::from("hidden")),
+        )
+        .expect_err("refused");
+
+        assert_eq!(names, [OsString::from("hidden")]);
+        assert!(error.to_string().contains("is now named hidden"), "{error}");
+    }
+
     /// A batch lists a folder that ignores case once: the next rename is
     /// answered from the listing an earlier one made, until a new one is
     /// asked for.
@@ -464,7 +525,7 @@ mod tests {
         rename_keeping_case(
             OsStr::new("b.txt"),
             OsStr::new("B.txt"),
-            |from, to| {
+            |from, to, _| {
                 renamed.push((from.to_owned(), to.to_owned()));
                 Ok(())
             },

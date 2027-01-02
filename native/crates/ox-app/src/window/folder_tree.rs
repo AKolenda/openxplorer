@@ -89,6 +89,8 @@ mod imp {
         pub(super) walk: Cell<u64>,
         /// The rows' context menu.
         pub(super) menu: OnceCell<MenuPopover>,
+        /// The row that menu keeps dark (`menu_hover.rs`).
+        pub(super) menu_row: OnceCell<super::super::menu_hover::MenuRow>,
         /// The tree row each shown row draws, with the handler that reads
         /// its subfolders when it is expanded.
         pub(super) bound: RefCell<Vec<super::BoundRow>>,
@@ -166,6 +168,9 @@ impl FolderTree {
         let menu = MenuPopover::new(Vec::new());
         menu.set_parent(self);
         let imp = self.imp();
+        imp.menu_row
+            .set(super::menu_hover::MenuRow::of(&menu))
+            .expect("constructed runs once");
         imp.menu.set(menu).expect("constructed runs once");
         imp.selection.set(selection).expect("constructed runs once");
         imp.view.set(view).expect("constructed runs once");
@@ -582,6 +587,13 @@ impl FolderTree {
         let target = gdk::Rectangle::new(point.x() as i32, point.y() as i32, 1, 1);
         menu.set_pointing_to(Some(&target));
         menu.popup();
+        // The list's row around the folder's expander.
+        let row = widget
+            .ancestor(gtk::TreeExpander::static_type())
+            .and_then(|expander| expander.parent());
+        if let (Some(row), Some(menu_row)) = (row, self.imp().menu_row.get()) {
+            menu_row.keep_dark(&row);
+        }
     }
 
     /// Activates the row at `position`, as Enter does, for tests.

@@ -403,10 +403,11 @@ pub(super) async fn apply_request(
         Some(opener) => Some(opener.hold_write()?),
         None => None,
     };
-    let applied = ox_core::permissions::apply_in_background(
+    let applied = ox_core::permissions::apply_outside_in_background(
         facts.uri.clone(),
         request,
         ox_core::transfer::Cancellation::new(),
+        context.versions.protected_locations(),
     )
     .await;
     // One that stops inside a folder may have changed some items there.

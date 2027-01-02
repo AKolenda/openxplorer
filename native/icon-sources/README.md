@@ -18,6 +18,7 @@ icon set has. Every other icon is a Fluent file, listed in
 | `downloads-color.svg` | `ox-downloads-20-color.svg` | Downloads in colour, in the same places |
 | `music-color.svg` | `ox-music-20-color.svg` | Music in colour, in the same places |
 | `network-color.svg` | `ox-network-20-color.svg` | Network in colour, in the same places |
+| `pin-filled.svg` | `ox-pin-11-filled-symbolic.svg` | The pin beside a pinned folder in the navigation pane |
 
 The first seven are original icons made for OpenXplorer to match Windows 11 File
 Explorer's command-bar glyphs: Microsoft publishes no Fluent design of
@@ -31,6 +32,9 @@ download, music note or network. They are drawn on Fluent's 20-unit grid
 with Fluent's colour-icon gradients, and the app ships each one unchanged
 (`crates/ox-app/resources/icons/hicolor/scalable/places/`): after changing
 one, copy it there and record its new checksum in `SOURCES.md`.
+
+The pin is an original shape drawn on an 11-pixel grid, the size of Windows
+11's pin there, and shipped unchanged as well.
 
 These drawings are the form to edit. The first three are rounded
 rectangles; the other four are traced as filled paths, on a 600 by 600

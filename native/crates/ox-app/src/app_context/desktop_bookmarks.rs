@@ -63,7 +63,7 @@ impl AppContext {
         let Some(mirror) = imp.bookmarks_mirror.borrow().clone() else {
             return;
         };
-        let pins = self.settings_data().pins;
+        let pins = self.settings_data().pins.to_vec();
         if imp.exported_pins.borrow().as_ref() == Some(&pins) {
             return;
         }

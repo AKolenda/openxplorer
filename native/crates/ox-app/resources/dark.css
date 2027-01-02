@@ -22,7 +22,8 @@
 /* Text */
 @define-color ox_text #f1f1f1;                     /* C10 visible: #ffffff */
 @define-color ox_muted #aaaaaa;                    /* C11 visible: #cccccc */
-@define-color ox_text_tertiary #969696;            /* C12 dividers, pins */
+@define-color ox_text_tertiary #969696;            /* C12 dividers */
+@define-color ox_pin #95a0a6;                      /* the navigation pane's pins, measured */
 /* Placeholders: the current app's #757575 in both themes (§4.2 names
    @ox_muted for the search box, which is darker in light). */
 @define-color ox_placeholder #757575;

@@ -71,6 +71,7 @@
 
 mod batch;
 mod cancellation;
+mod chosen_items;
 mod commit;
 mod conflicts;
 mod containment;
@@ -91,6 +92,7 @@ mod labels;
 pub(crate) use labels::item_label;
 mod limits;
 mod modes;
+mod mounts;
 mod move_by_copying;
 mod names;
 mod node;
@@ -110,8 +112,11 @@ mod unstorable;
 
 pub(crate) use cancellation::check_cancelled;
 pub use cancellation::Cancellation;
+pub(crate) use chosen_items::not_the_chosen_item;
+pub use chosen_items::ChosenItems;
 pub(crate) use commit::is_same_file;
 pub(crate) use commit::verify_installation;
+pub(crate) use commit::{changed_since_asked, AskedAbout};
 pub use engine::{ElevatedDestination, TransferEngine};
 pub use error::TransferError;
 pub(crate) use folder_links::{refuse_linked_folders, Blocked, Emptied, LinkConsent};
@@ -135,9 +140,10 @@ pub(crate) use modes::{
     keep_without_modes, open_directory_nofollow, open_local_staging, path_for_unix_modes,
     secure_local_staging, set_mode, PRIVATE_DIRECTORY_MODE,
 };
+pub(crate) use mounts::{mount_refusal, refuse_mounts_in_move, refuse_unmovable_mounts};
 pub use move_by_copying::{MoveByCopyingItem, MoveByCopyingQuestion};
-pub(crate) use names::staging_name;
 pub use names::{is_own_backup_name, is_own_staging_name};
+pub(crate) use names::{is_own_rename_name, rename_name};
 pub use node::{ItemIdentity, ListedChild, Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
 pub use options::{CopyOptions, CopyVerify, COPY_SPEED_LIMITS, QUICK_TIME_TOLERANCE};
 pub use request::MAX_ITEMS;

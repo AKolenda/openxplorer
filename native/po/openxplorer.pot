@@ -423,6 +423,10 @@ msgid "a name that is not valid text"
 msgstr ""
 
 #: crates/ox-app/src/archive_view/compress.rs
+msgid "a share or drive that is not available"
+msgstr ""
+
+#: crates/ox-app/src/archive_view/compress.rs
 msgid "a special file, which holds no data"
 msgstr ""
 
@@ -2386,6 +2390,10 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/properties/drive_tab.rs crates/ox-app/src/properties/window.rs
 msgid "{name}:"
+msgstr ""
+
+#: crates/ox-app/src/properties/folder_count.rs crates/ox-app/src/window/transfer_panel/rate.rs
+msgid "Calculating…"
 msgstr ""
 
 #: crates/ox-app/src/properties/folder_count.rs crates/ox-app/src/properties/folder_sizes.rs
@@ -6939,7 +6947,7 @@ msgstr ""
 msgid "New"
 msgstr ""
 
-#: crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/shortcuts_window.rs
+#: crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/sidebar/menu.rs
 msgid "Paste"
 msgstr ""
 
@@ -7486,7 +7494,7 @@ msgstr ""
 msgid "Rename items…"
 msgstr ""
 
-#: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs
+#: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/place_menus.rs
 msgid "Restore previous versions"
 msgstr ""
 
@@ -8347,6 +8355,10 @@ msgid "The file could not be renamed."
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The folder could not be compressed."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
 msgid "The folder could not be copied."
 msgstr ""
 
@@ -8779,6 +8791,30 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/file_ops/unstorable_dialog.rs
 msgid "“{name}” is a symbolic link, which the destination file system cannot store."
+msgstr ""
+
+#: crates/ox-app/src/window/first_start.rs
+msgid "How should OpenXplorer look and work?"
+msgstr ""
+
+#: crates/ox-app/src/window/first_start.rs
+msgid "Like Windows 11 File Explorer, with additions such as split view and more places in the navigation pane."
+msgstr ""
+
+#: crates/ox-app/src/window/first_start.rs
+msgid "Like Windows 11 File Explorer, without the additions."
+msgstr ""
+
+#: crates/ox-app/src/window/first_start.rs
+msgid "Pure Windows"
+msgstr ""
+
+#: crates/ox-app/src/window/first_start.rs
+msgid "Windows with extras"
+msgstr ""
+
+#: crates/ox-app/src/window/first_start.rs
+msgid "You can change this at any time in Settings → General → Pure Windows mode."
 msgstr ""
 
 #: crates/ox-app/src/window/folder_options.rs
@@ -10945,10 +10981,6 @@ msgstr[1] ""
 msgid "About {time}"
 msgstr ""
 
-#: crates/ox-app/src/window/transfer_panel/rate.rs
-msgid "Calculating…"
-msgstr ""
-
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/transfer_panel/rate.rs
 msgid "Items remaining: {count}"
@@ -11276,7 +11308,7 @@ msgid "{path} is not a folder, so the item said to be inside it cannot be delete
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/admin_delete/walk.rs crates/ox-core/src/gio_node/local_delete.rs
+#: crates/ox-core/src/admin_delete/walk.rs crates/ox-core/src/transfer/mounts.rs
 msgid "{path} is where a drive or share is mounted, so it was not deleted. Unmount it first."
 msgstr ""
 
@@ -12170,11 +12202,6 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/gio_node/local_delete.rs
-msgid "A drive or share is mounted at {path}, inside the item being deleted. Nothing was deleted. Unmount it first."
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/gio_node/local_delete.rs
 msgid "A drive or share is mounted at {path}. Deleting never goes into another drive, so it stopped there. Unmount it first."
 msgstr ""
 
@@ -12536,7 +12563,7 @@ msgid "An existing user override needs review before enabling OpenXplorer: {path
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/integration/reveal.rs
+#: crates/ox-core/src/integration/reveal.rs crates/ox-core/src/permissions/hidden_list.rs
 msgid "Refusing to replace a symlink: {path}"
 msgstr ""
 
@@ -12819,6 +12846,15 @@ msgstr ""
 msgid "Use {location} without a server name."
 msgstr ""
 
+#: crates/ox-core/src/mounted_shares.rs
+msgid "A share or drive is mounted there that does not answer. It may be asleep, switched off or out of reach."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/mounted_shares.rs
+msgid "Waiting for “{name}” to answer…"
+msgstr ""
+
 #: crates/ox-core/src/network/discovery.rs
 msgid "Finds servers advertising on this network. Firewalls, VLANs, disabled discovery or missing GVfs services can hide devices. Enter a server address manually when needed."
 msgstr ""
@@ -13084,13 +13120,17 @@ msgid "Another item would get the same name."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/ops/bulk_rename.rs
+#: crates/ox-core/src/ops/bulk_rename.rs crates/ox-core/src/ops/undo_apply.rs
 msgid "It was left as {kept}, as its name was taken: {reason} Undo or rename it by hand."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/ops/bulk_rename.rs
 msgid "The template has an unknown token: {token}"
+msgstr ""
+
+#: crates/ox-core/src/ops/bulk_rename.rs
+msgid "This name has letters that can't be read and would be lost. Rename this item by itself."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -13356,6 +13396,11 @@ msgstr ""
 
 #: crates/ox-core/src/ops/rename.rs
 msgid "Cannot rename a filesystem root."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/rename.rs
+msgid "The item could not get its name back and is now named {kept}: {reason} Rename it by hand."
 msgstr ""
 
 #: crates/ox-core/src/ops/rename.rs
@@ -14251,6 +14296,10 @@ msgid "Unspecified error"
 msgstr ""
 
 #: crates/ox-core/src/tags.rs
+msgid "Another application tagged this file with tags that can't be read, so they were left as they are."
+msgstr ""
+
+#: crates/ox-core/src/tags.rs
 msgid "Blue"
 msgstr ""
 
@@ -14276,6 +14325,11 @@ msgstr ""
 
 #: crates/ox-core/src/tags.rs
 msgid "Yellow"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/chosen_items.rs
+msgid "“{name}” was not deleted, because another item has taken its place since you chose it."
 msgstr ""
 
 #: crates/ox-core/src/transfer/commit.rs
@@ -14325,6 +14379,11 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/transfer/commit.rs crates/ox-core/src/transfer/staged_copy.rs
 msgid "“{name}” and the file it would replace are the same file, so nothing was moved."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/commit.rs
+msgid "“{name}” was not replaced, because it has changed since you were asked. Look at it, then try again."
 msgstr ""
 
 #: crates/ox-core/src/transfer/conflicts.rs
@@ -14482,6 +14541,26 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/transfer/limits.rs
 msgid "{name} is too large for the destination file system, which only supports files up to 4 GiB."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/mounts.rs
+msgid "A drive or share is mounted at {path}, inside the item being deleted. Nothing was deleted. Unmount it first."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/mounts.rs
+msgid "A drive or share is mounted at {path}, inside the item being moved. Nothing was moved. Unmount it first."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/mounts.rs
+msgid "A drive or share was mounted at {path} during the move. Nothing on it was removed."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/mounts.rs
+msgid "{path} is where a drive or share is mounted, so it was not moved. Unmount it first."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

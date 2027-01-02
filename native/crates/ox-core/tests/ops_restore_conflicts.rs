@@ -798,6 +798,44 @@ fn replace_overwrites_the_newer_file_when_chosen() {
     assert_eq!(overwritten, &[file_uri(&notes)]);
 }
 
+/// A file saved again while the question is open is not overwritten unseen.
+///
+/// parity: OPS-041, OPS-028
+#[test]
+fn a_restore_never_overwrites_a_file_that_changed_since_the_question() {
+    let _recycle_bin = use_recycle_bin();
+    let temp = tempfile::tempdir().unwrap();
+    let notes = temp.path().join("notes.txt");
+    fs::write(&notes, b"trashed").unwrap();
+    trash(&[&notes]);
+    fs::write(&notes, b"newer").unwrap();
+    let uri = recycled_from(&notes, 1)[0].uri.clone();
+    let plan = scan(std::slice::from_ref(&uri));
+    let context = OperationContext {
+        replaced_files: ReplacedFiles::Overwrite,
+        ..OperationContext::default()
+    };
+
+    // Afterwards as long as before, and saved within the same second.
+    let date = fs::metadata(&notes).unwrap().modified().unwrap();
+    let date = date.duration_since(std::time::UNIX_EPOCH).unwrap();
+    let parts = (date.subsec_nanos() + 500_000_000) % 1_000_000_000;
+    fs::write(&notes, b"again").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&notes)
+        .and_then(|file| {
+            file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::new(date.as_secs(), parts))
+        })
+        .unwrap();
+    let outcome = restore(&plan, &[Resolution::Replace], &context);
+
+    assert!(outcome.result.done.is_empty(), "{:?}", outcome.result);
+    assert!(outcome.result.errors[0].contains("changed since you were asked"));
+    assert_eq!(fs::read(&notes).unwrap(), b"again");
+    assert_eq!(recycled_now(&notes), 1, "still in the Recycle Bin");
+}
+
 /// With the switch off, a restore cancelled before the swap leaves the
 /// newer file as it was and the item in the Recycle Bin.
 ///

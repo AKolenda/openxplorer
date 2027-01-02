@@ -42,8 +42,8 @@ use super::run_transfer::{gio_transfer_engine, recycling_order, unix_seconds_now
 use super::undo::{not_restored, ExpectedItem, MovedItem, RenamedPair, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::transfer::{
-    ConflictPolicy, ItemMark, MoveByCopyingItem, Node, Operation, Progress, TransferEngine, TransferError,
-    TransferMode, TransferResult, TrashedFiles,
+    is_own_rename_name, Cancellation, ConflictPolicy, ItemMark, MoveByCopyingItem, Node, Operation, Progress,
+    TransferEngine, TransferError, TransferMode, TransferResult, TrashedFiles,
 };
 
 /// What reversing a journal step did, and how to take that back.
@@ -700,7 +700,77 @@ pub(super) fn undo_batch_rename(items: &[RenamedPair], context: &OperationContex
             break;
         }
     }
+    give_back_staged_names(items, context, &mut questions, &mut total);
     total
+}
+
+/// The steps of `items` whose Undo gave an item a hidden name, with `done`
+/// the names given back, and whose item kept it. A batch can hold many
+/// thousand steps, so the names are looked up, not searched for.
+fn left_under_hidden_names<'a>(items: &'a [RenamedPair], done: &[String]) -> Vec<&'a RenamedPair> {
+    let is_hidden = |uri: &str| is_own_rename_name(&GioNode::new(uri).name().to_string_lossy());
+    let staged: Vec<&RenamedPair> = items
+        .iter()
+        .filter(|step| is_hidden(&step.original_uri))
+        .collect();
+    if staged.is_empty() {
+        return staged;
+    }
+    let done: HashSet<&str> = done.iter().map(String::as_str).collect();
+    // Each item's step before it got the hidden name, by that name.
+    let before: HashMap<&str, &str> = items
+        .iter()
+        .map(|step| (step.renamed_uri.as_str(), step.original_uri.as_str()))
+        .collect();
+    let is_left = |step: &&RenamedPair| {
+        let hidden = step.original_uri.as_str();
+        done.contains(hidden) && before.get(hidden).is_some_and(|name| !done.contains(name))
+    };
+    staged.into_iter().filter(is_left).collect()
+}
+
+/// Gives an item the Undo of a swap left under the hidden name it passed
+/// through, because a later step failed or the user cancelled, the name it
+/// had before the Undo, as if its step had not run. One whose name was
+/// taken meanwhile keeps the hidden name, and that is told.
+fn give_back_staged_names(
+    items: &[RenamedPair],
+    context: &OperationContext,
+    questions: &mut ItemQuestions,
+    total: &mut TransferResult,
+) {
+    // Cancel stops the Undo, not the step that takes the hidden name back.
+    let uncancelled = OperationContext {
+        cancel: Cancellation::new(),
+        ..context.clone()
+    };
+    for staged in left_under_hidden_names(items, &total.done) {
+        let kept = &staged.original_uri;
+        let given = rename_back(
+            &staged.renamed_uri,
+            kept,
+            &uncancelled,
+            &mut ListedNames::default(),
+        );
+        match given {
+            Ok(()) => total.done.retain(|done| done != kept),
+            Err(error) => {
+                let message = crate::i18n::format_message(
+                    "It was left as {kept}, as its name was taken: {reason} Undo or rename it by hand.",
+                    &[
+                        ("kept", &GioNode::new(kept).display_name()),
+                        ("reason", &error.to_string()),
+                    ],
+                );
+                let asked = AskedItem {
+                    name: &GioNode::new(&staged.renamed_uri).display_name(),
+                    uri: kept,
+                    more_items: false,
+                };
+                questions.tell(total, asked, &OpsError::failed(message));
+            }
+        }
+    }
 }
 
 /// Moves `uris` to the Trash with the transfer engine.
@@ -1000,4 +1070,35 @@ fn failed_request(error: &OpsError, context: &OperationContext) -> TransferResul
     };
     ItemQuestions::new(context, TransferMode::Move).tell(&mut result, asked, error);
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn step(original: &str, renamed: &str) -> RenamedPair {
+        RenamedPair {
+            original_uri: format!("file:///demo/{original}"),
+            renamed_uri: format!("file:///demo/{renamed}"),
+        }
+    }
+
+    /// Only an item whose Undo stopped at the hidden name is left there, and
+    /// that is told apart at once in a batch of very many items.
+    ///
+    /// parity: OPS-029, OPS-053
+    #[test]
+    fn an_item_left_under_a_hidden_name_is_found_in_a_large_batch() {
+        let hidden = crate::transfer::rename_name().expect("a name");
+        let mut items = vec![step("a", &hidden), step("b", "a"), step(&hidden, "b")];
+        items.extend((0..200_000).map(|number| step(&format!("old {number}"), &format!("new {number}"))));
+        let mut done: Vec<String> = items.iter().map(|step| step.original_uri.clone()).collect();
+        let started = std::time::Instant::now();
+        assert!(left_under_hidden_names(&items, &done).is_empty(), "all went back");
+
+        let first = items[0].original_uri.clone();
+        done.retain(|name| *name != first);
+        assert_eq!(left_under_hidden_names(&items, &done), [&items[2]]);
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
+    }
 }

@@ -72,6 +72,18 @@ impl PaneParts {
         let top_keeper = keep_views_at_their_top(&model, &views, &details, &icon_view, &gallery);
         let empty = EmptyPage::new();
         let (landing, landing_scroll) = landing_page();
+        let scrolls: Rc<Cell<u32>> = Rc::default();
+        let let_go: Rc<dyn Fn()> = Rc::new(glib::clone!(
+            #[strong]
+            scrolls,
+            #[strong]
+            top_keeper,
+            move || {
+                scrolls.set(scrolls.get().wrapping_add(1));
+                top_keeper.let_go();
+            }
+        ));
+        super::wheel::scroll_views_by_rows(&details, &icon_view, &owners, &landing_scroll, &let_go);
         let (stack, empty_area) = page_stack(&views, &empty, &landing_scroll);
         Self {
             stack,
@@ -88,7 +100,7 @@ impl PaneParts {
             drag_hint: drag_hint(),
             rubber_band: rubber_band(),
             top_keeper,
-            scrolls: Rc::default(),
+            scrolls,
         }
     }
 }

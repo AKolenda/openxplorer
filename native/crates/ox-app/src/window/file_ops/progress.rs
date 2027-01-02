@@ -27,7 +27,7 @@ struct PendingProgress {
 impl PendingProgress {
     fn push(&mut self, progress: Progress) {
         match progress.scope {
-            ProgressScope::Batch => {
+            ProgressScope::Batch | ProgressScope::Waiting => {
                 // A new batch report hides the preceding file's bar, but
                 // keeps the latest byte counts it replaces: they are the
                 // only ones that say what the whole run writes, and the

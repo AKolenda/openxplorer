@@ -142,3 +142,49 @@ fn pure_windows_mode_hides_bulk_rename_and_turns_off_its_key() {
     let (rows, _) = test.window.shortcut_rows();
     assert!(!rows.iter().any(|row| row.label == "Bulk rename"));
 }
+
+/// A file whose name is swapped is under a hidden name for a moment. The
+/// folder is marked meanwhile, for a rename and its Undo, so the next start
+/// after a crash tells where the file is.
+///
+/// parity: OPS-053, OPS-038
+#[gtk::test]
+fn a_bulk_rename_and_its_undo_mark_the_folder_while_they_run() {
+    let fixture = Fixture::empty();
+    for name in ["a.txt", "b.txt"] {
+        fixture.write(name);
+    }
+    let marks = gtk::glib::user_cache_dir().join("winspace/unfinished-operations");
+    std::fs::create_dir_all(&marks).expect("the marks' folder");
+    let monitor = gtk::gio::File::for_path(&marks)
+        .monitor_directory(gtk::gio::FileMonitorFlags::NONE, gtk::gio::Cancellable::NONE)
+        .expect("a monitor");
+    let made = std::rc::Rc::new(std::cell::Cell::new(0));
+    let counted = std::rc::Rc::clone(&made);
+    monitor.connect_changed(move |_, _, _, event| {
+        if event == gtk::gio::FileMonitorEvent::Created {
+            counted.set(counted.get() + 1);
+        }
+    });
+    let test = TestWindow::open(&fixture.uri());
+    wait_until("the folder to be listed", || test.names().len() == 2);
+    select_names(&test, &["a.txt", "b.txt"]);
+    let dialog = test.window.open_bulk_rename(&selected_entries(&test));
+    dialog.controls.find.set_text("a");
+    dialog.controls.replace.set_text("c");
+    wait_until("Rename to be offered", || dialog.rename.is_sensitive());
+
+    dialog.rename.emit_clicked();
+    wait_until("the new name", || fixture.path("c.txt").exists());
+    wait_until("the rename's mark", || made.get() == 1);
+    wait_until("Undo", || {
+        test.window
+            .context()
+            .journal_label(ox_core::ops::JournalDirection::Undo)
+            .is_some()
+    });
+    test.activate("undo", None);
+    wait_until("the old name", || fixture.path("a.txt").exists());
+
+    wait_until("the Undo's mark", || made.get() == 2);
+}
