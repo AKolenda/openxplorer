@@ -759,6 +759,9 @@ impl AppContext {
         }
         self.follow_search_preferences();
         self.export_pins();
+        if let Some(progress) = self.progress_window() {
+            progress.follow_window_decorations(self.settings_data().preferences.system_window_decorations);
+        }
         self.emit_by_name::<()>(PLACES_CHANGED, &[]);
     }
 

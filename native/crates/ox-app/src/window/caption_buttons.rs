@@ -2,12 +2,12 @@
 //! The window's own minimise, maximise and close buttons.
 //!
 //! Ports `.window-buttons` in `v2.0.0:desktop/ui/index.html` and `style.css`:
-//! 46-pixel-wide, full-height buttons with thin 12-pixel glyphs and a red
+//! 46-pixel-wide, full-height buttons with thin 10-pixel glyphs and a red
 //! close hover. `GtkWindowControls` can only draw the icon theme's bold
 //! symbolic icons, so these are plain buttons running GTK's built-in
-//! `window.minimize` and `window.toggle-maximized` actions, and the
-//! window's `win.close-window`, which asks first whether the window may
-//! close ([`super::closing`]).
+//! `window.minimize`, `window.toggle-maximized` and `window.close` actions.
+//! The browser has its own `win.close-window`, which asks first whether
+//! the window may close ([`super::closing`]).
 //! They still follow GNOME: the desktop's `gtk-decoration-layout` decides
 //! which buttons exist and on which side, and changes to it apply at once.
 //!
@@ -23,6 +23,7 @@ use crate::icons::{self, Icon};
 
 use super::widget_tree::remove_children;
 use super::window_action::WindowAction;
+use super::BrowserWindow;
 
 /// The square of a caption glyph: 15 pixels, so the app's own glyphs ink
 /// 10 pixels, as Windows 11's caption buttons do (measured at 1x).
@@ -53,10 +54,9 @@ pub(crate) enum CaptionSide {
 
 /// Whether the window is maximised, which decides what the middle caption
 /// offers.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WindowState {
     /// The window has a size of its own.
-    #[default]
     Normal,
     /// The window fills the screen.
     Maximized,
@@ -84,14 +84,18 @@ impl Caption {
         }
     }
 
-    /// The action the button runs. Close asks first whether the window
-    /// may close (`askClose`, TAB-049), so it runs the window's own action
-    /// rather than GTK's `window.close`.
-    fn action(self) -> String {
+    /// A fixed-size progress window can only minimise and close. Its
+    /// modal comparison offers just Close. Both take the same close
+    /// request as Alt+F4, so each keeps its own cancellation behaviour.
+    fn action(self, window: &gtk::Window) -> Option<String> {
         match self {
-            Caption::Minimize => "window.minimize".to_owned(),
-            Caption::Maximize => "window.toggle-maximized".to_owned(),
-            Caption::Close => WindowAction::CloseWindow.detailed_name(),
+            Caption::Close if window.is::<BrowserWindow>() => Some(WindowAction::CloseWindow.detailed_name()),
+            Caption::Close => Some("window.close".to_owned()),
+            _ if window.is_modal() && !window.is::<BrowserWindow>() => None,
+            Caption::Minimize => Some("window.minimize".to_owned()),
+            Caption::Maximize => window
+                .is_resizable()
+                .then(|| "window.toggle-maximized".to_owned()),
         }
     }
 
@@ -164,7 +168,7 @@ mod imp {
     use gtk::prelude::*;
     use gtk::subclass::prelude::*;
 
-    use super::{CaptionSide, LayoutWatch, WindowState, WindowWatch};
+    use super::{CaptionSide, LayoutWatch, WindowWatch};
 
     /// Private state of [`super::CaptionButtons`].
     #[derive(Debug, Default, glib::Properties)]
@@ -174,8 +178,6 @@ mod imp {
         /// template sets it.
         #[property(get, construct_only, builder(CaptionSide::Start))]
         pub(super) side: Cell<CaptionSide>,
-        /// Whether the window is maximised, which the middle caption shows.
-        pub(super) window_state: Cell<WindowState>,
         /// The desktop setting that decides which captions exist.
         pub(super) layout_watch: RefCell<Option<LayoutWatch>>,
         /// The window whose state the buttons show.
@@ -224,6 +226,11 @@ glib::wrapper! {
 }
 
 impl CaptionButtons {
+    /// The buttons for one side of a title bar built outside the template.
+    pub(super) fn new(side: CaptionSide) -> Self {
+        glib::Object::builder().property("side", side).build()
+    }
+
     /// Shows the captions the desktop puts on this side of the window the
     /// buttons now belong to, and keeps them in step with the desktop
     /// setting and the window state.
@@ -235,14 +242,14 @@ impl CaptionButtons {
         let handler = window.connect_maximized_notify(glib::clone!(
             #[weak(rename_to = buttons)]
             self,
-            move |window| buttons.set_window_state(WindowState::of(window))
+            move |_| buttons.rebuild()
         ));
         let watch = WindowWatch {
             window: window.downgrade(),
             handler,
         };
         self.imp().window_watch.replace(Some(watch));
-        self.set_window_state(WindowState::of(&window));
+        self.rebuild();
     }
 
     /// Disconnects from the window and the desktop settings, so a closed
@@ -272,11 +279,6 @@ impl CaptionButtons {
         self.imp().layout_watch.replace(Some(watch));
     }
 
-    fn set_window_state(&self, state: WindowState) {
-        self.imp().window_state.set(state);
-        self.rebuild();
-    }
-
     /// The captions shown, in order.
     fn captions(&self) -> Vec<Caption> {
         let watch = self.imp().layout_watch.borrow();
@@ -289,19 +291,24 @@ impl CaptionButtons {
 
     fn rebuild(&self) {
         remove_children(self);
-        let state = self.imp().window_state.get();
+        let Some(window) = self.root().and_downcast::<gtk::Window>() else {
+            return;
+        };
+        let state = WindowState::of(&window);
         for caption in self.captions() {
-            self.append(&caption_button(caption, state));
+            if let Some(action) = caption.action(&window) {
+                self.append(&caption_button(caption, state, &action));
+            }
         }
     }
 }
 
-fn caption_button(caption: Caption, state: WindowState) -> gtk::Button {
+fn caption_button(caption: Caption, state: WindowState, action: &str) -> gtk::Button {
     let tooltip = caption.tooltip(state);
     let button = gtk::Button::builder()
         .child(&icons::image(caption.glyph(state), GLYPH_SIZE))
         .tooltip_text(tooltip)
-        .action_name(caption.action())
+        .action_name(action)
         .focus_on_click(false)
         .css_classes(["caption", caption.css_class()])
         .build();

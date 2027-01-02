@@ -134,8 +134,8 @@ fn choose_system_decorations(test: &TestWindow, on: bool) {
 /// Turning system decorations on or off applies to the windows already
 /// open, at once, as Chrome's "Use system title bar and borders" does:
 /// the tab row moves under the desktop's title bar and the app's caption
-/// buttons go, and back. The window stays shown with its tabs, and a
-/// maximized window stays maximized.
+/// buttons go, and back. The window keeps its tabs and the progress
+/// window follows it without interrupting the operation.
 ///
 /// parity: LOOK-035
 #[gtk::test]
@@ -148,6 +148,10 @@ fn an_open_window_follows_the_system_decorations_choice_at_once() {
     test.wait_for_listing("the second tab");
     let imp = test.window.imp();
     let custom_at_start = imp.content_box.first_child() != Some(imp.tab_bar.get().upcast());
+    let operation = test.window.begin_operation("Copying…").expect("a new operation");
+    let progress = test.context.progress_window().expect("its progress window");
+    progress.show_now();
+    assert!(progress.titlebar().is_some());
 
     choose_system_decorations(&test, true);
     wait_until("the window to take the desktop's frame", || {
@@ -158,6 +162,7 @@ fn an_open_window_follows_the_system_decorations_choice_at_once() {
     let titlebar_gone = test.window.titlebar().is_none();
     let captions_hidden = !imp.start_caption_buttons.is_visible() && !imp.end_caption_buttons.is_visible();
     let tabs_kept = test.window.tab_count();
+    assert!(progress.is_mapped() && progress.titlebar().is_none());
 
     choose_system_decorations(&test, false);
     wait_until("the window to take its own frame again", || {
@@ -165,6 +170,9 @@ fn an_open_window_follows_the_system_decorations_choice_at_once() {
     });
     wait_for_frames(&test.window, 3);
     let back = test.window.titlebar() == Some(imp.tab_bar.get().upcast());
+    assert!(progress.is_mapped() && progress.titlebar().is_some());
+    assert!(!operation.cancel.is_cancelled());
+    test.window.end_operation();
 
     assert!(custom_at_start);
     assert!(in_content, "the tab row is the first row of the content");

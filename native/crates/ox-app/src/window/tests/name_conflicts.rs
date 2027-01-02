@@ -84,6 +84,15 @@ pub(super) fn button(widget: &impl IsA<gtk::Widget>, text: &str) -> gtk::Button 
         .unwrap_or_else(|| panic!("a button {text:?} in {:?}", texts(widget)))
 }
 
+/// The window's Close, distinct from an individual action's Cancel.
+fn caption_close(window: &impl IsA<gtk::Window>) -> gtk::Button {
+    let bar = window.titlebar().expect("the operation has its own title bar");
+    descendants::<gtk::Button>(&bar)
+        .into_iter()
+        .find(|button| button.has_css_class("caption") && button.has_css_class("close"))
+        .expect("the title bar has a Close button")
+}
+
 /// The File Conflict window over `progress`, once it opens.
 pub(super) fn conflict_window(progress: &ProgressWindow) -> FileConflictWindow {
     wait_until("the File Conflict window", || {
@@ -192,7 +201,7 @@ fn cancelling_the_question_changes_nothing() {
 
     test.activate("paste", None);
     let window = question_window(&test);
-    window.close();
+    caption_close(&window).emit_clicked();
 
     wait_until("the action to end", || test.context.progress_window().is_none());
     test.window.refresh();
@@ -379,11 +388,15 @@ fn closing_the_file_conflict_window_returns_to_the_question() {
     click(&mut pointer, &button(&progress, "Compare info for both files"));
     let conflicts = conflict_window(&progress);
     crate::test_support::harness::wait_for_frames(&conflicts, 4);
-    // The close button (X): the desktop's close request, as a window
-    // manager sends it when its title bar's X is clicked.
+    click(&mut pointer, &caption_close(&conflicts));
+    back_at_the_question(&test, &fixture, &progress, "the close button");
+
+    click(&mut pointer, &button(&progress, "Compare info for both files"));
+    let conflicts = conflict_window(&progress);
+    crate::test_support::harness::wait_for_frames(&conflicts, 4);
     point_into(&mut pointer, &conflicts);
     pointer.close_window_under_pointer();
-    back_at_the_question(&test, &fixture, &progress, "the close button");
+    back_at_the_question(&test, &fixture, &progress, "the window manager");
 
     click(&mut pointer, &button(&progress, "Compare info for both files"));
     let conflicts = conflict_window(&progress);
@@ -771,8 +784,8 @@ fn enter_still_answers_with_the_focused_row() {
 }
 
 /// The File Conflicts window resizes from inside its edges too: its
-/// handles lie over its content and the title bar GTK gives it when it
-/// realizes it, though both come after the handles.
+/// handles lie over its content and title bar, though both come after
+/// the handles.
 #[gtk::test]
 fn the_file_conflict_window_resizes_from_inside_its_edges() {
     let fixture = Fixture::standard();
