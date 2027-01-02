@@ -89,19 +89,35 @@ enum Turn {
     Fingers,
 }
 
-/// What an event of `direction` that turns the wheel by `delta` notches
-/// asks for. GDK names a direction for every mouse wheel and
-/// [`gdk::ScrollDirection::Smooth`] for touchpads, on X11 and Wayland.
-/// `since_fine` is how long ago the wheel last turned by a part of a notch,
-/// in milliseconds.
-fn turn_of(direction: gdk::ScrollDirection, delta: f64, since_fine: Option<u32>) -> Turn {
-    if direction == gdk::ScrollDirection::Smooth {
-        Turn::Fingers
-    } else if (delta - delta.round()).abs() > 1e-6 || since_fine.is_some_and(|ago| ago < FINE_WHEEL_MEMORY) {
-        Turn::Fine(delta)
-    } else {
-        Turn::Notches(delta.round())
+/// How a wheel event came: the direction GDK names, and what its distance is
+/// counted in.
+type Kind = (gdk::ScrollDirection, gdk::ScrollUnit);
+
+/// What an event of `kind` that turns the wheel by `delta` notches asks for.
+///
+/// GDK names no direction ([`gdk::ScrollDirection::Smooth`]) for touchpads,
+/// and on X11 none for many mice either. Pixels
+/// ([`gdk::ScrollUnit::Surface`]) are a touchpad's alone; in notches, as on
+/// X11, a whole one is a mouse's and a part of one is taken for a touchpad's,
+/// which X11 does not tell apart; none at all is fingers that go the other
+/// way. `since_fine` is how long ago the last part
+/// of a notch came, in milliseconds.
+fn turn_of(kind: Kind, delta: f64, since_fine: Option<u32>) -> Turn {
+    let is_part = is_part_of_a_notch(delta) || since_fine.is_some_and(|ago| ago < FINE_WHEEL_MEMORY);
+    match kind {
+        (gdk::ScrollDirection::Smooth, unit)
+            if is_part || delta.abs() < 0.5 || unit != gdk::ScrollUnit::Wheel =>
+        {
+            Turn::Fingers
+        }
+        _ if is_part => Turn::Fine(delta),
+        _ => Turn::Notches(delta.round()),
     }
+}
+
+/// Whether `delta` is no whole number of notches.
+fn is_part_of_a_notch(delta: f64) -> bool {
+    (delta - delta.round()).abs() > 1e-6
 }
 
 /// Where some lines on from the one at the edge are, among those known.
@@ -331,14 +347,14 @@ pub(crate) fn scroll_by_rows(scroller: &gtk::ScrolledWindow, view: impl WheelVie
         let (Some(event), false) = (event, wheel.current_event_state().intersects(keys)) else {
             return glib::Propagation::Proceed;
         };
-        row_wheel.turned(event.direction(), delta, event.time())
+        row_wheel.turned((event.direction(), event.unit()), delta, event.time())
     });
     scroller.add_controller(wheel);
 }
 
 impl<V: WheelView> RowWheel<V> {
     /// The wheel turned by `delta` notches at `time`.
-    fn turned(self: &Rc<Self>, direction: gdk::ScrollDirection, delta: f64, time: u32) -> glib::Propagation {
+    fn turned(self: &Rc<Self>, kind: Kind, delta: f64, time: u32) -> glib::Propagation {
         let (Some(area), Some(adjustment)) = (self.view.area(), self.view.adjustment()) else {
             return glib::Propagation::Proceed;
         };
@@ -346,12 +362,18 @@ impl<V: WheelView> RowWheel<V> {
             return glib::Propagation::Proceed;
         }
         let since_fine = self.last_fine.get().map(|last| time.wrapping_sub(last));
-        let turn = turn_of(direction, delta, since_fine);
+        let turn = turn_of(kind, delta, since_fine);
         if turn != Turn::Fingers {
             self.view.let_go();
         }
         match turn {
-            Turn::Fingers => glib::Propagation::Proceed,
+            Turn::Fingers => {
+                // A whole notch among a touchpad's parts of one is its own.
+                if kind.1 == gdk::ScrollUnit::Wheel {
+                    self.last_fine.set(Some(time));
+                }
+                glib::Propagation::Proceed
+            }
             Turn::Fine(delta) => {
                 self.last_fine.set(Some(time));
                 if !self.view.is_sideways() {
@@ -541,21 +563,29 @@ mod tests {
             .collect()
     }
 
-    /// A mouse's whole notches count; a touchpad's fingers, on X11 in
-    /// parts of a notch and on Wayland in pixels, never do, and a wheel of
-    /// fine steps not while it turns in them.
+    /// A mouse's whole notches count, also where GDK names no direction for
+    /// them, as on X11; a touchpad's fingers, on X11 in parts of a notch and
+    /// on Wayland in pixels, never do, and a wheel of fine steps not while it
+    /// turns in them.
     ///
     /// parity: VIEW-077
     #[test]
     fn only_whole_notches_of_a_mouse_move_by_rows() {
         use gdk::ScrollDirection::{Down, Smooth, Up};
-        assert_eq!(turn_of(Down, 1.0, None), Turn::Notches(1.0));
-        assert_eq!(turn_of(Up, -2.0, None), Turn::Notches(-2.0));
-        assert_eq!(turn_of(Smooth, 1.0, None), Turn::Fingers);
-        assert_eq!(turn_of(Smooth, 0.2, None), Turn::Fingers);
-        assert_eq!(turn_of(Down, 0.125, None), Turn::Fine(0.125));
-        assert_eq!(turn_of(Down, 1.0, Some(40)), Turn::Fine(1.0));
-        assert_eq!(turn_of(Down, 1.0, Some(2000)), Turn::Notches(1.0));
+        use gdk::ScrollUnit::{Surface, Wheel};
+        assert_eq!(turn_of((Down, Wheel), 1.0, None), Turn::Notches(1.0));
+        assert_eq!(turn_of((Up, Wheel), -2.0, None), Turn::Notches(-2.0));
+        assert_eq!(turn_of((Down, Wheel), 0.125, None), Turn::Fine(0.125));
+        assert_eq!(turn_of((Down, Wheel), 1.0, Some(40)), Turn::Fine(1.0));
+        assert_eq!(turn_of((Down, Wheel), 1.0, Some(2000)), Turn::Notches(1.0));
+        // Without a direction.
+        assert_eq!(turn_of((Smooth, Wheel), 1.0, None), Turn::Notches(1.0));
+        assert_eq!(turn_of((Smooth, Wheel), -1.0, Some(2000)), Turn::Notches(-1.0));
+        assert_eq!(turn_of((Smooth, Wheel), 0.2, None), Turn::Fingers);
+        assert_eq!(turn_of((Smooth, Wheel), 0.0, None), Turn::Fingers, "sideways");
+        assert_eq!(turn_of((Smooth, Wheel), 1.0, Some(40)), Turn::Fingers);
+        assert_eq!(turn_of((Smooth, Surface), 1.0, None), Turn::Fingers);
+        assert_eq!(turn_of((Smooth, Surface), 30.0, None), Turn::Fingers);
     }
 
     /// Notches go whole lines from the one at the edge, add up, and from
