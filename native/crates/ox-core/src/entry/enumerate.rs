@@ -550,7 +550,12 @@ fn read_beside_shares(
             return Some(Read::Failed(error.into()));
         }
     }
-    asked.rows(|rows| send(mailbox, Read::Rows(rows)));
+    asked.rows(|mut rows| {
+        for row in &mut rows {
+            list_shortcuts_own_facts(row, &gio::File::for_uri(&row.uri));
+        }
+        send(mailbox, Read::Rows(rows))
+    });
     Some(Read::End)
 }
 

@@ -29,7 +29,6 @@ use std::time::{Duration, Instant};
 use gio::prelude::*;
 use rustix::fs::FileType;
 
-use super::enumerate::list_shortcuts_own_facts;
 use super::{entry_from_info, unreadable, Entry, ATTRIBUTES};
 use crate::search::{mount_holding, read_numbered_mounts, Mount};
 use crate::share_watch::is_local;
@@ -81,8 +80,8 @@ struct Identity {
 
 /// An item that leads to a share.
 #[derive(Debug, Clone)]
-pub(super) struct Away {
-    pub(super) name: OsString,
+pub(crate) struct Away {
+    pub(crate) name: OsString,
     path: PathBuf,
     /// What the folder says it is.
     kind: FileType,
@@ -92,69 +91,124 @@ pub(super) struct Away {
 /// The items of `folder`, which GIO lists from this computer, that lead to
 /// a share; none when the folder itself is on one. Looks at no share.
 pub(super) fn leading_away(folder: &gio::File) -> Vec<Away> {
-    let Ok(mounts) = read_numbered_mounts() else {
-        return Vec::new();
-    };
-    let (numbers, mounts): (Vec<u64>, Vec<Mount>) = mounts.into_iter().unzip();
-    if mounts.iter().all(|mount| is_local(&mount.path, &mounts)) {
-        return Vec::new();
+    Mounted::now().leading_away(folder, |_| true)
+}
+
+impl Away {
+    /// Whether it is the mount point of a share, not a link to one.
+    pub(crate) fn is_mount_point(&self) -> bool {
+        self.identity.link.is_none()
     }
-    let Some(listed) = folder.path() else {
-        return Vec::new();
-    };
-    let Some(real) = std::fs::canonicalize(&listed)
-        .ok()
-        .filter(|real| is_local(real, &mounts))
-    else {
-        return Vec::new();
-    };
-    let share_at = |path: &Path| -> Option<Share> {
-        let mount = mount_holding(path, &mounts)?;
-        let index = mounts.iter().rposition(|other| other == mount)?;
-        Some((mount.path.clone(), numbers[index]))
-    };
-    let mounted: HashSet<OsString> = mounts
-        .iter()
-        .filter(|mount| mount.path.parent() == Some(&real) && !is_local(&mount.path, &mounts))
-        .filter_map(|mount| mount.path.file_name().map(OsStr::to_owned))
-        .collect();
-    let items: Vec<(OsString, FileType)> = unreadable::items_in(&listed).collect();
-    let may_be_links = [FileType::Symlink, FileType::Unknown];
-    let links = items
-        .iter()
-        .filter(|(_, kind)| may_be_links.contains(kind))
-        .count();
-    let shares = mounts.iter().map(|mount| mount.path.as_path());
-    let mut trail = Trail::new(shares.filter(|path| !is_local(path, &mounts)), links);
-    let away = |(name, kind): (OsString, FileType)| {
-        let path = real.join(&name);
-        // Some file systems do not say in the folder what an item is.
-        let is_link = || match kind {
-            FileType::Symlink => true,
-            FileType::Unknown => std::fs::read_link(&path).is_ok(),
-            _ => false,
+
+    pub(crate) fn uri(&self) -> String {
+        gio::File::for_path(&self.path).uri().into()
+    }
+}
+
+/// What is mounted at one time.
+#[derive(Debug, Default)]
+pub(crate) struct Mounted {
+    numbers: Vec<u64>,
+    mounts: Vec<Mount>,
+    /// Where the shares among them are, without links.
+    shares: Vec<PathBuf>,
+}
+
+impl Mounted {
+    /// What is mounted now; nothing when the mount table cannot be read.
+    pub(crate) fn now() -> Self {
+        let mounts = read_numbered_mounts().unwrap_or_default();
+        let (numbers, mounts): (Vec<u64>, Vec<Mount>) = mounts.into_iter().unzip();
+        let shares = mounts.iter().filter(|mount| !is_local(&mount.path, &mounts));
+        let shares = shares.map(|mount| mount.path.clone()).collect();
+        Self {
+            numbers,
+            mounts,
+            shares,
+        }
+    }
+
+    /// The names of the shares mounted in the folder at `real`, a path
+    /// without links.
+    pub(crate) fn shares_in<'a>(&'a self, real: &'a Path) -> impl Iterator<Item = &'a OsStr> {
+        let here = self
+            .shares
+            .iter()
+            .filter(move |share| share.parent() == Some(real));
+        here.filter_map(|share| share.file_name())
+    }
+
+    /// Whether a look at every item of the folder at `path`, whose path
+    /// without links is `real`, may ask a share: it holds a link, or a share
+    /// is mounted in it. Costs little more than reading the names.
+    pub(crate) fn may_be_asked_from(&self, path: &Path, real: &Path) -> bool {
+        let may_be_link = |kind| matches!(kind, FileType::Symlink | FileType::Unknown);
+        !self.shares.is_empty()
+            && (self.shares_in(real).next().is_some()
+                || unreadable::items_in(path).any(|(_, kind)| may_be_link(kind)))
+    }
+
+    /// The items of `folder` among those `wanted` by name that lead to a
+    /// share ([`leading_away`]).
+    pub(crate) fn leading_away(&self, folder: &gio::File, wanted: impl Fn(&OsStr) -> bool) -> Vec<Away> {
+        if self.shares.is_empty() {
+            return Vec::new();
+        }
+        let (numbers, mounts) = (&self.numbers, &self.mounts);
+        let Some(listed) = folder.path() else {
+            return Vec::new();
         };
-        let (share, link) = if mounted.contains(&name) {
-            (share_at(&path)?, None)
-        } else if is_link() {
-            let share = match trail.of(&real, &name) {
-                Way::Here => return None,
-                Way::Share(place) => share_at(&place).unwrap_or(UNKNOWN_SHARE),
-                Way::Unknown => UNKNOWN_SHARE,
+        let Some(real) = std::fs::canonicalize(&listed)
+            .ok()
+            .filter(|real| is_local(real, mounts))
+        else {
+            return Vec::new();
+        };
+        let share_at = |path: &Path| -> Option<Share> {
+            let mount = mount_holding(path, mounts)?;
+            let index = mounts.iter().rposition(|other| other == mount)?;
+            Some((mount.path.clone(), numbers[index]))
+        };
+        let mounted: HashSet<&OsStr> = self.shares_in(&real).collect();
+        let items: Vec<(OsString, FileType)> = unreadable::items_in(&listed)
+            .filter(|(name, _)| wanted(name))
+            .collect();
+        let may_be_links = [FileType::Symlink, FileType::Unknown];
+        let links = items
+            .iter()
+            .filter(|(_, kind)| may_be_links.contains(kind))
+            .count();
+        let mut trail = Trail::new(self.shares.iter().map(PathBuf::as_path), links);
+        let away = |(name, kind): (OsString, FileType)| {
+            let path = real.join(&name);
+            // Some file systems do not say in the folder what an item is.
+            let is_link = || match kind {
+                FileType::Symlink => true,
+                FileType::Unknown => std::fs::read_link(&path).is_ok(),
+                _ => false,
             };
-            let facts = std::fs::symlink_metadata(&path).ok()?;
-            (share, Some((facts.ino(), facts.ctime(), facts.ctime_nsec())))
-        } else {
-            return None;
+            let (share, link) = if mounted.contains(name.as_os_str()) {
+                (share_at(&path)?, None)
+            } else if is_link() {
+                let share = match trail.of(&real, &name) {
+                    Way::Here => return None,
+                    Way::Share(place) => share_at(&place).unwrap_or(UNKNOWN_SHARE),
+                    Way::Unknown => UNKNOWN_SHARE,
+                };
+                let facts = std::fs::symlink_metadata(&path).ok()?;
+                (share, Some((facts.ino(), facts.ctime(), facts.ctime_nsec())))
+            } else {
+                return None;
+            };
+            Some(Away {
+                path: listed.join(&name),
+                name,
+                kind,
+                identity: Identity { share, link },
+            })
         };
-        Some(Away {
-            path: listed.join(&name),
-            name,
-            kind,
-            identity: Identity { share, link },
-        })
-    };
-    items.into_iter().filter_map(away).collect()
+        items.into_iter().filter_map(away).collect()
+    }
 }
 
 /// Where a link leads.
@@ -356,6 +410,15 @@ pub fn is_silent(uri: &str) -> bool {
     silent_for(uri).is_some()
 }
 
+/// Whether the share that the item at the address `uri` leads to answered
+/// the last question about it.
+pub(crate) fn has_answered(uri: &str) -> bool {
+    let path = gio::File::for_uri(uri).path();
+    let desk = desk();
+    let known = path.and_then(|path| desk.known.get(&path));
+    known.is_some_and(|known| known.asked.is_none() && known.answer.is_some())
+}
+
 /// Counts one less for `share`.
 fn leave(counts: &mut HashMap<Share, usize>, share: &Share) {
     if let Some(count) = counts.get_mut(share) {
@@ -520,15 +583,15 @@ fn ask_shares(mut question: Question) {
     }
 }
 
-/// The item at `path` as GIO's enumerator describes it. Waits for the share
-/// it leads to.
+/// The item at `path` as GIO's enumerator describes it: a link with its
+/// target's facts, which a listing and a search show differently. Waits for
+/// the share it leads to.
 fn look_at(path: &Path) -> Answer {
     let item = gio::File::for_path(path);
     match item.query_info(ATTRIBUTES, gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE) {
         Ok(info) => {
             let mut row = entry_from_info(&item, &info);
             super::info::read_colour_tags(&mut row, &item);
-            list_shortcuts_own_facts(&mut row, &item);
             Answer::Row(Box::new(row))
         }
         Err(error) if error.matches(gio::IOErrorEnum::NotFound) => Answer::Gone,
@@ -568,14 +631,14 @@ fn unanswered(item: &Away) -> Entry {
 
 /// The questions of one listing.
 #[derive(Debug)]
-pub(super) struct Asked<'a> {
-    folder: &'a str,
+pub(crate) struct Asked {
+    folder: String,
     items: Vec<Away>,
 }
 
-impl<'a> Asked<'a> {
+impl Asked {
     /// Asks about `items` of the folder at the address `folder`.
-    pub(super) fn about(folder: &'a str, items: Vec<Away>) -> Self {
+    pub(crate) fn about(folder: &str, items: Vec<Away>) -> Self {
         let mut desk = desk();
         desk.tidy();
         for item in &items {
@@ -583,12 +646,15 @@ impl<'a> Asked<'a> {
         }
         start_threads(&mut desk);
         drop(desk);
-        Self { folder, items }
+        Self {
+            folder: folder.to_owned(),
+            items,
+        }
     }
 
     /// Hands the rows to `deliver` as the answers come, until it returns
     /// false, and then those of the items whose share stays silent.
-    pub(super) fn rows(mut self, mut deliver: impl FnMut(Vec<Entry>) -> bool) {
+    pub(crate) fn rows(mut self, mut deliver: impl FnMut(Vec<Entry>) -> bool) {
         let mut desk = desk();
         while !self.items.is_empty() {
             let now = Instant::now();
@@ -599,7 +665,7 @@ impl<'a> Asked<'a> {
             for item in &self.items {
                 // There was no room before, or another listing let it go.
                 if !desk.known.contains_key(&item.path) {
-                    desk.ask(item, self.folder);
+                    desk.ask(item, &self.folder);
                 }
             }
             start_threads(&mut desk);
@@ -638,7 +704,7 @@ impl<'a> Asked<'a> {
                     wait = Some(wait.map_or(left, |wait| wait.min(left)));
                     return true;
                 }
-                known.listed_in.insert(self.folder.to_owned());
+                known.listed_in.insert(self.folder.clone());
                 match &known.answer {
                     Some((answer, _)) => rows.extend(answer.clone().into_row()),
                     None => silent.push(item.clone()),

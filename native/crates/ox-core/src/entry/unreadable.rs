@@ -24,7 +24,7 @@ use crate::share_watch::is_local;
 /// The items of one folder on this computer whose look failed, noted by
 /// the threads that read it.
 #[derive(Debug)]
-pub(super) struct Failures {
+pub(crate) struct Failures {
     folder: gio::File,
     /// Some item of the folder was read.
     any_read: AtomicBool,
@@ -42,7 +42,7 @@ struct Noted {
 
 impl Failures {
     /// None yet in `folder`; `any_read` says whether an item of it was read.
-    pub(super) fn new(folder: &gio::File, any_read: bool) -> Self {
+    pub(crate) fn new(folder: &gio::File, any_read: bool) -> Self {
         Self {
             folder: folder.clone(),
             any_read: AtomicBool::new(any_read),
@@ -51,7 +51,7 @@ impl Failures {
     }
 
     /// Notes that an item was read.
-    pub(super) fn note_read(&self) {
+    pub(crate) fn note_read(&self) {
         self.any_read.store(true, Ordering::Relaxed);
     }
 
@@ -62,7 +62,7 @@ impl Failures {
     /// `error` when it is the folder's: the listing was cancelled, the
     /// folder is on a share, whose other items would be asked in vain, or
     /// the driver of its own file system quit.
-    pub(super) fn add(&self, name: &OsStr, error: glib::Error) -> Result<(), glib::Error> {
+    pub(crate) fn add(&self, name: &OsStr, error: glib::Error) -> Result<(), glib::Error> {
         if error.matches(gio::IOErrorEnum::Cancelled) {
             return Err(error);
         }
@@ -89,7 +89,7 @@ impl Failures {
     ///
     /// A failure of the folder's own file system when nothing in the folder
     /// could be read: its disk is gone, not an item of it.
-    pub(super) fn into_rows(self) -> Result<Vec<Entry>, glib::Error> {
+    pub(crate) fn into_rows(self) -> Result<Vec<Entry>, glib::Error> {
         let noted = self.noted.into_inner().unwrap_or_else(PoisonError::into_inner);
         match noted.own {
             Some(error) if !self.any_read.into_inner() => Err(error),
@@ -201,7 +201,7 @@ pub(super) fn row(child: &gio::File, path: &Path, kind: Option<FileType>, look: 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::os::fd::OwnedFd;
     use std::path::PathBuf;
 
@@ -226,9 +226,9 @@ mod tests {
 
     /// A folder whose path leaves room for a name of [`ROOM`] bytes: an item
     /// with a longer one is there, and every look at it by its path fails.
-    struct DeepFolder {
+    pub(crate) struct DeepFolder {
         _root: tempfile::TempDir,
-        path: PathBuf,
+        pub(crate) path: PathBuf,
         folder: OwnedFd,
     }
 
@@ -236,7 +236,7 @@ mod tests {
     const ROOM: usize = 20;
 
     impl DeepFolder {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             /// The longest path the system takes, without its final zero.
             const LONGEST_PATH: usize = 4095;
             const LONGEST_NAME: usize = 200;
@@ -266,7 +266,7 @@ mod tests {
             }
         }
 
-        fn add_file(&self, name: &str) {
+        pub(crate) fn add_file(&self, name: &str) {
             let flags = OFlags::CREATE | OFlags::WRONLY | OFlags::CLOEXEC;
             openat(&self.folder, name, flags, Mode::RUSR | Mode::WUSR).expect("written");
         }

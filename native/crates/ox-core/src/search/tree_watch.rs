@@ -9,9 +9,11 @@
 //! this reuses the search cache's [`LocalWatch`] instead. As there, a
 //! symbolic link is never followed, only local folders are watched, a
 //! folder on another filesystem is not entered, and at most the limit of
-//! folders is watched. No file is opened or read.
+//! folders is watched. No file is opened or read, and the mount point of a
+//! share is not even looked at, as the share may never answer.
 
 use std::collections::VecDeque;
+use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
@@ -19,6 +21,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::text::local_path;
 use super::watch::{LocalWatch, WatchEvent};
+use crate::entry::Mounted;
 use crate::location::file_uri;
 
 /// The name every watch of a [`TreeWatch`] is recorded under.
@@ -62,7 +65,11 @@ impl TreeWatch {
             return self.count();
         }
         let device = metadata.dev();
-        let mut pending: VecDeque<(PathBuf, usize)> = VecDeque::from([(root, 0)]);
+        let mounted = Mounted::now();
+        // The mount table names places without links; only the way to the
+        // root may have some.
+        let real_root = fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+        let mut pending: VecDeque<(PathBuf, usize)> = VecDeque::from([(root.clone(), 0)]);
         while let Some((folder, depth)) = pending.pop_front() {
             if gio::prelude::CancellableExt::is_cancelled(cancellable) || self.count() >= self.limit {
                 break;
@@ -76,7 +83,13 @@ impl TreeWatch {
             let Ok(children) = fs::read_dir(&folder) else {
                 continue;
             };
+            let below = folder.strip_prefix(&root).unwrap_or(&folder);
+            let real = real_root.join(below);
+            let shares_here: Vec<&OsStr> = mounted.shares_in(&real).collect();
             for child in children.flatten() {
+                if shares_here.contains(&child.file_name().as_os_str()) {
+                    continue;
+                }
                 let Ok(metadata) = fs::symlink_metadata(child.path()) else {
                     continue;
                 };
@@ -113,6 +126,37 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
+    use crate::test_support::{in_private_mount_namespace, SilentMount};
+
+    /// A share mounted in the tree that never answers keeps no other folder
+    /// from being watched.
+    ///
+    /// parity: HOME-021
+    #[test]
+    fn a_silent_share_in_the_tree_is_not_looked_at() {
+        if !in_private_mount_namespace(concat!(
+            module_path!(),
+            "::a_silent_share_in_the_tree_is_not_looked_at"
+        )) {
+            return;
+        }
+        let base = tempfile::tempdir().expect("a folder");
+        let root = base.path().join("Pictures");
+        let share = root.join("Trips/Harbour NAS");
+        for folder in [&share, &root.join("Trips/Coast"), &root.join("Winter")] {
+            fs::create_dir_all(folder).expect("folders");
+        }
+        let link = base.path().join("Photos");
+        std::os::unix::fs::symlink(base.path(), &link).expect("a link");
+        let Some(_share) = SilentMount::new(&share) else {
+            return;
+        };
+        let watch = TreeWatch::start(64).expect("inotify");
+
+        let watched = watch.watch_tree(&file_uri(&link.join("Pictures")), &gio::Cancellable::new());
+
+        assert_eq!(watched, 4, "the root, Trips, Coast and Winter");
+    }
 
     fn wait_for_changes(watch: &TreeWatch) -> bool {
         let deadline = Instant::now() + Duration::from_secs(5);
