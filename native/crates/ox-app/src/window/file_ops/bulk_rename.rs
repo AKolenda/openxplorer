@@ -32,6 +32,7 @@ use ox_core::transfer::Cancellation;
 
 use super::rename::has_no_extension;
 use super::running::FinishedOperation;
+use super::unfinished::mark_folders_of;
 use super::FileCommand;
 use crate::dialog::{check_row, DialogFrame, DialogWidth};
 use crate::window::{BrowserWindow, ButtonStyle};
@@ -337,7 +338,9 @@ impl BrowserWindow {
         // Their players stop before the files are renamed.
         let uris: Vec<String> = renames.iter().map(|rename| rename.uri.clone()).collect();
         let _players = crate::media_player::hold_players_within(&uris).await;
+        let mark = mark_folders_of(&uris);
         let outcome = rename_bulk(&renames, &context).await;
+        drop(mark);
         self.end_operation();
         let finished = outcome.map(|outcome| FinishedOperation {
             undo: outcome.undo,

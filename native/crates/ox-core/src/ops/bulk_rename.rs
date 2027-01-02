@@ -26,7 +26,7 @@
 //! (a.txt and b.txt may swap names). Renaming ([`rename_bulk`]) runs
 //! each item's rename with the rules of a single rename (OPS-008) in an
 //! order that frees each name before it is taken, and moves one item of a
-//! cycle to a private staging name first. Undo renames the whole batch
+//! cycle to a hidden name first. Undo renames the whole batch
 //! back as one step (OPS-029).
 
 use std::cmp::Reverse;
@@ -45,7 +45,7 @@ use super::run_transfer::TransferOutcome;
 use super::undo::{RenamedPair, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{has_windows_forbidden_character, parent_location, validate_name};
-use crate::transfer::{staging_name, Cancellation, Node, TransferMode, TransferResult};
+use crate::transfer::{rename_name, Cancellation, Node, TransferMode, TransferResult};
 
 /// The template that leaves every name as it is.
 pub const DEFAULT_BULK_TEMPLATE: &str = "{name}{ext}";
@@ -809,7 +809,7 @@ fn rename_bulk_blocking(
         }
         // A cycle: its first item moves to a staging name, which frees
         // the name the next item wants.
-        let staging = staging_name().map_err(OpsError::from)?;
+        let staging = rename_name().map_err(OpsError::from)?;
         let Some(mut item) = pending[first].take() else {
             continue;
         };
@@ -1258,7 +1258,7 @@ mod tests {
                 // Once the staged item exists: its own rename, not the one
                 // that makes it.
                 let staged = gio::File::for_uri(uri).path().is_some_and(|path| path.exists());
-                if uri.contains(".winspace-transfer-") && staged && !fired.swap(true, Ordering::SeqCst) {
+                if uri.contains(".winspace-renamed-") && staged && !fired.swap(true, Ordering::SeqCst) {
                     cancel.cancel();
                 }
                 Ok(())
@@ -1281,7 +1281,7 @@ mod tests {
             .expect("listed")
             .filter_map(Result::ok)
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .filter(|name| name.starts_with(".winspace-transfer-"))
+            .filter(|name| name.starts_with(".winspace-renamed-"))
             .collect();
         assert_eq!(kept.len(), 1, "the staged item is kept, never deleted");
         assert_eq!(outcome.result.recovery.len(), 1, "{:?}", outcome.result);

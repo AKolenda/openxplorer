@@ -25,6 +25,8 @@
 //! The staging and backup items that runs left without a journal to say
 //! so are then listed, as before, and nothing of them is deleted.
 
+use std::collections::HashSet;
+
 use ox_core::ops::{
     clean_up_resumed, collect_unfinished_transfers, discard_unfinished, forget_unfinished, items_to_resume,
     leftovers_message, unfinished_transfer_message, UnfinishedMark, UnfinishedMarks, UNFINISHED_MOVE_NOTE,
@@ -43,6 +45,24 @@ use crate::window::{BrowserWindow, ButtonStyle};
 pub(super) fn mark_unfinished(destination: Option<&str>) -> Option<UnfinishedMark> {
     let destination = destination?.to_owned();
     UnfinishedMarks::in_cache_directory().mark(&[destination]).ok()
+}
+
+/// Marks a rename or an Undo that touches the items at `uris` as running
+/// until the mark is dropped. Two names that are swapped, and one that only
+/// changes its case on some drives, go through a hidden name; after a crash
+/// the file is still there, and the mark is why it is found.
+pub(super) fn mark_folders_of(uris: &[String]) -> Option<UnfinishedMark> {
+    UnfinishedMarks::in_cache_directory().mark(&folders_of(uris)).ok()
+}
+
+/// The folders of the items at `uris`, each once: a batch may name items of
+/// very many, and this runs on the main thread.
+fn folders_of(uris: &[String]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let folders = uris
+        .iter()
+        .filter_map(|uri| ox_core::location::parent_location(uri));
+    folders.filter(|folder| seen.insert(folder.clone())).collect()
 }
 
 /// Starts the journal of a `mode` run of `uris` into `destination`, which
@@ -215,5 +235,26 @@ impl BrowserWindow {
                 self.show_message(&message);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::folders_of;
+
+    /// Each folder is marked once, in order, also for a batch of very many.
+    ///
+    /// parity: OPS-038
+    #[test]
+    fn a_batch_of_very_many_folders_is_marked_at_once() {
+        let item = |folder: usize, name: &str| format!("file:///demo/{folder}/{name}");
+        let uris: Vec<String> = (0..100_000)
+            .flat_map(|folder| [item(folder, "a.txt"), item(folder, "b.txt")])
+            .collect();
+        let started = std::time::Instant::now();
+        let folders = folders_of(&uris);
+        assert_eq!(folders.len(), 100_000);
+        assert_eq!(folders[..2], ["file:///demo/0", "file:///demo/1"]);
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
     }
 }

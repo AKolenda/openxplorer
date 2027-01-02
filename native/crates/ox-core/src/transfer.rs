@@ -138,8 +138,8 @@ pub(crate) use modes::{
 };
 pub(crate) use mounts::{mount_refusal, refuse_mounts_in_move, refuse_unmovable_mounts};
 pub use move_by_copying::{MoveByCopyingItem, MoveByCopyingQuestion};
-pub(crate) use names::staging_name;
 pub use names::{is_own_backup_name, is_own_staging_name};
+pub(crate) use names::{is_own_rename_name, rename_name};
 pub use node::{ItemIdentity, ListedChild, Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
 pub use options::{CopyOptions, CopyVerify, COPY_SPEED_LIMITS, QUICK_TIME_TOLERANCE};
 pub use request::MAX_ITEMS;

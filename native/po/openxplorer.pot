@@ -13096,7 +13096,7 @@ msgid "Another item would get the same name."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/ops/bulk_rename.rs
+#: crates/ox-core/src/ops/bulk_rename.rs crates/ox-core/src/ops/undo_apply.rs
 msgid "It was left as {kept}, as its name was taken: {reason} Undo or rename it by hand."
 msgstr ""
 
@@ -13368,6 +13368,11 @@ msgstr ""
 
 #: crates/ox-core/src/ops/rename.rs
 msgid "Cannot rename a filesystem root."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/rename.rs
+msgid "The item could not get its name back and is now named {kept}: {reason} Rename it by hand."
 msgstr ""
 
 #: crates/ox-core/src/ops/rename.rs
