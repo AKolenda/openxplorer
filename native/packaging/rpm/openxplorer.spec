@@ -21,7 +21,7 @@
 %global debug_package %{nil}
 
 Name:           %{package_name}
-Version:        2.1.12
+Version:        2.1.13
 Release:        1%{?dist}
 Summary:        %{summary_text}
 # The program is AGPL-3.0-only; the Rust crates compiled into it are MIT,
@@ -164,6 +164,10 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 %endif
 
 %changelog
+* Sat Jan 02 2027 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.13-1
+- Start PDF previews sooner and reuse first pages of unchanged documents on network shares.
+- Match the title bar buttons in file operation windows to those in the main window.
+
 * Fri Jan 01 2027 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.12-1
 - Preview PDFs and office documents in Details and open the full right-click menu by default.
 - Offer Pure Windows mode on first launch and scroll by whole rows with the mouse wheel.

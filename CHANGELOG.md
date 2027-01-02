@@ -1,3 +1,28 @@
+# 2.1.13 — 2027-01-02
+
+PDF previews start sooner when you select a file. On a network share, the Details pane can reuse the first page of an unchanged PDF or Office document when you return to it. Preview and Quick Preview show the first PDF page while the next pages load.
+
+## What's Changed
+* [Speed up PDF previews and fix two timing failures in the Arch Linux checks](https://github.com/AKolenda/openxplorer/pull/809)
+* [Match the file operation window's title bar buttons to the main window](https://github.com/AKolenda/openxplorer/pull/808)
+
+## Packages
+Choose a package from the release assets below. Availability varies by distribution.
+
+| Package | For |
+| --- | --- |
+| `openxplorer_2.1.13_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.1.13-1.fc*.x86_64.rpm` | Fedora |
+| `openxplorer-2.1.13-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.1.13-1-x86_64.pkg.tar.zst` | Arch Linux |
+| `io.winspace.Development.flatpak` | Any distribution with Flatpak |
+| `OpenXplorer-2.1.13-x86_64.AppImage` | x86-64 distributions as new as Ubuntu 24.04 or Debian 13 |
+| `OpenXplorer-2.1.13-x86_64.AppImage.zsync` | Delta updates for compatible AppImage managers |
+| `openxplorer-2.1.13-source.zip` | Corresponding source (AGPL-3.0-only) |
+| `SHA256SUMS` | Checksums of the published packages and source archive |
+
+**[Full changelog](https://github.com/AKolenda/openxplorer/compare/v2.1.12...v2.1.13)**
+
 # 2.1.12 — 2027-01-01
 
 Select a PDF, spreadsheet, document or presentation to see its first page in the Details pane. Right-click now opens the full Windows 10 menu by default. You can still choose the compact menu in Settings. The first time you start OpenXplorer, you can choose Pure Windows mode.

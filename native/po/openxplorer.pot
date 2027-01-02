@@ -15120,6 +15120,10 @@ msgid "Opening, switching and closing tabs is faster: Details builds rows with l
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "PDF previews start sooner. When you return to a file on a network share, the Details pane checks whether the file changed before reusing its first page. File operation windows now use the same title bar buttons as the main window."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Permanently deleting a folder, as on a network share, counts down the items inside it instead of standing at 0% until it is gone. Shares the kernel mounted at a folder (CIFS in /etc/fstab) are listed under This PC again, and in Details a selection band selects only the rows it touches, not the ones beside it."
 msgstr ""
 
