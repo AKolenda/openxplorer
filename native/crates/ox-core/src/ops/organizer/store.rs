@@ -93,10 +93,12 @@ impl OrganizerRules {
         })
         .unwrap_or_default();
         private_directory(crate::private_storage::parent_directory(&self.path))?;
-        if !holds_only_known_rules(&self.path) {
-            crate::settings::move_aside(&self.path)?;
-        }
-        replace_file_atomically(&self.path, TEMPORARY_PREFIX, text.as_bytes())
+        let replace = if holds_only_known_rules(&self.path) {
+            replace_file_atomically
+        } else {
+            crate::settings::replace_keeping_old
+        };
+        replace(&self.path, TEMPORARY_PREFIX, text.as_bytes())
     }
 }
 

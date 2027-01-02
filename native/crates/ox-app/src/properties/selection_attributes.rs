@@ -175,7 +175,7 @@ impl Listing {
         if names.is_empty() {
             return (0, false, outcome);
         }
-        match set_all_listed(&self.list, &names, hide) {
+        match set_all_listed(&self.list, &names, hide, &may_change) {
             Ok(has_written) => (names.len(), has_written, outcome),
             Err(error) => (0, false, Err(not_listed(&error))),
         }

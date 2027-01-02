@@ -919,7 +919,13 @@ fn write_listing(
     // The old name's line goes either way: a listed item renamed in the
     // name field stays hidden under its new name.
     let mut set = |name: &str, hide: bool| {
-        set_listed(list, name, hide).map(|is_written| {
+        // The list may be a link into one, too.
+        let may_change = |uri: &str| {
+            versions
+                .check_writable(uri)
+                .map_err(|refusal| refusal.to_string())
+        };
+        set_listed(list, name, hide, &may_change).map(|is_written| {
             has_written |= is_written;
         })
     };

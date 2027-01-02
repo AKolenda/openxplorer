@@ -88,7 +88,7 @@ pub use view_properties::{
 };
 
 use crate::location::same_location;
-pub(crate) use save::move_aside;
+pub(crate) use save::replace_keeping_old;
 use save::{replace_private_file, OldFile, SettingsLock};
 
 /// Settings shared by every window of both applications.

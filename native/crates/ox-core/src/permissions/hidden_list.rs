@@ -94,17 +94,30 @@ pub fn check_listable(name: &str) -> io::Result<()> {
 ///
 /// The error of reading or writing the list, or of a name that cannot be
 /// listed (one holding a line break).
-pub fn set_listed(list: &Path, name: &str, hide: bool) -> io::Result<bool> {
-    set_all_listed(list, &[name], hide)
+pub fn set_listed(
+    list: &Path,
+    name: &str,
+    hide: bool,
+    may_change: &dyn Fn(&str) -> Result<(), String>,
+) -> io::Result<bool> {
+    set_all_listed(list, &[name], hide, may_change)
 }
 
 /// [`set_listed`] for several items of one folder. The list is read and
 /// written once, so either every name is changed or, on an error, none.
+/// Where the list is a link, `may_change` is asked about the file it leads to,
+/// by its URI: that one may be in a backup or an old version, which is never
+/// changed (PROP-024).
 ///
 /// # Errors
 ///
 /// As [`set_listed`]; one name that cannot be listed refuses them all.
-pub fn set_all_listed(list: &Path, names: &[&str], hide: bool) -> io::Result<bool> {
+pub fn set_all_listed(
+    list: &Path,
+    names: &[&str],
+    hide: bool,
+    may_change: &dyn Fn(&str) -> Result<(), String>,
+) -> io::Result<bool> {
     for name in names {
         check_listable(name)?;
     }
@@ -120,7 +133,9 @@ pub fn set_all_listed(list: &Path, names: &[&str], hide: bool) -> io::Result<boo
     }
     let is_link = link.is_some();
     let target = if is_link {
-        fs::canonicalize(list)?
+        let target = fs::canonicalize(list)?;
+        may_change(&crate::location::file_uri(&target)).map_err(io::Error::other)?;
+        target
     } else {
         list.to_owned()
     };
@@ -233,7 +248,7 @@ mod tests {
     /// The list after `names` were hidden or shown, and its inode, which
     /// every write of the list changes.
     fn changed(list: &Path, names: &[&str], hide: bool) -> Option<(String, u64)> {
-        set_all_listed(list, names, hide).expect("the list is changed");
+        set_all_listed(list, names, hide, &|_| Ok(())).expect("the list is changed");
         let inode = fs::metadata(list).ok()?.ino();
         Some((fs::read_to_string(list).expect("the list"), inode))
     }
@@ -269,9 +284,9 @@ mod tests {
                             fs::write(list, text).expect("a list");
                         }
                     }
-                    set_all_listed(&lists[0], names, hide).expect("changed together");
+                    set_all_listed(&lists[0], names, hide, &|_| Ok(())).expect("changed together");
                     for name in names {
-                        set_listed(&lists[1], name, hide).expect("changed one by one");
+                        set_listed(&lists[1], name, hide, &|_| Ok(())).expect("changed one by one");
                     }
                     let [together, single] = lists.map(|list| fs::read_to_string(list).ok());
                     assert_eq!(together, single, "{names:?} in {text:?}, hide: {hide}");
@@ -304,7 +319,7 @@ mod tests {
         fs::write(&list, "Other.txt\n").expect("a list");
 
         for name in ["two\nlines", "two\rlines", ""] {
-            assert!(set_all_listed(&list, &["a.txt", name], true).is_err());
+            assert!(set_all_listed(&list, &["a.txt", name], true, &|_| Ok(())).is_err());
         }
 
         assert_eq!(fs::read_to_string(&list).expect("the list"), "Other.txt\n");
@@ -327,7 +342,7 @@ mod tests {
                 scope.spawn(move || {
                     for index in 0..20 {
                         let name = format!("{thread}-{index}.txt");
-                        set_listed(&folder.join(HIDDEN_LIST), &name, true).expect("listed");
+                        set_listed(&folder.join(HIDDEN_LIST), &name, true, &|_| Ok(())).expect("listed");
                     }
                 });
             }
@@ -377,10 +392,38 @@ mod tests {
             (&["c.txt"], false, false),
             (&["a.txt", "b.txt"], false, true),
         ] {
-            let written = set_all_listed(&list, names, hide).expect("the list is read");
+            let written = set_all_listed(&list, names, hide, &|_| Ok(())).expect("the list is read");
             assert_eq!(written, is_written, "{names:?}, {hide}");
         }
         assert!(!list.exists());
+    }
+
+    /// A list that is a link into a place that may not be changed stays as it
+    /// is, and so does what it leads to.
+    ///
+    /// parity: PROP-024
+    #[test]
+    fn a_list_that_leads_into_a_backup_is_left_alone() {
+        let root = tempfile::tempdir().expect("a folder");
+        let (backup, folder) = (root.path().join("daily.0"), root.path().join("live"));
+        for made in [&backup, &folder] {
+            fs::create_dir(made).expect("a folder");
+        }
+        let (kept, list) = (backup.join(HIDDEN_LIST), folder.join(HIDDEN_LIST));
+        fs::write(&kept, "old\n").expect("the backup's list");
+        std::os::unix::fs::symlink(&kept, &list).expect("the link");
+        let kept_uri = crate::location::file_uri(&fs::canonicalize(&kept).expect("a file"));
+        let guard = |uri: &str| {
+            if uri == kept_uri {
+                Err("A backup is never changed.".to_owned())
+            } else {
+                Ok(())
+            }
+        };
+
+        let refused = set_listed(&list, "new", true, &guard).expect_err("refused");
+        assert_eq!(refused.to_string(), "A backup is never changed.");
+        assert_eq!(fs::read_to_string(&kept).expect("the list"), "old\n");
     }
 
     /// A list that is a link stays one, with its target's mode; only the
@@ -400,9 +443,9 @@ mod tests {
         let list = folder.join(".hidden");
         std::os::unix::fs::symlink("../dotfiles/hidden", &list).expect("the link");
 
-        set_listed(&list, "new", true).expect("hidden");
+        set_listed(&list, "new", true, &|_| Ok(())).expect("hidden");
         assert_eq!(fs::read_to_string(&target).expect("the list"), "old\nnew\n");
-        set_all_listed(&list, &["old", "new"], false).expect("shown");
+        set_all_listed(&list, &["old", "new"], false, &|_| Ok(())).expect("shown");
 
         assert!(fs::symlink_metadata(&list).expect("the link").is_symlink());
         assert_eq!(fs::read_to_string(&target).expect("the list").trim(), "");

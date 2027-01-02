@@ -87,12 +87,7 @@ impl SourceFile {
         let mut sources = self.read();
         let holds_others = self.holds_others_than(sources.len());
         change(&mut sources)?;
-        if holds_others {
-            // Damaged, or of a newer version: kept beside the new file, as
-            // the settings are, instead of being lost with this change.
-            crate::settings::move_aside(&self.path)?;
-        }
-        self.save(&sources)?;
+        self.save(&sources, holds_others)?;
         Ok(sources)
     }
 
@@ -111,12 +106,19 @@ impl SourceFile {
     /// Saves `sources` atomically in a private file, so readers see the
     /// old or the new sources, never a mix. Unlike `settings.json`, an
     /// existing sources file is replaced whatever it is, even a link, as
-    /// Python's `os.replace` does; the link's target is never written.
-    fn save(&self, sources: &[SnapshotSource]) -> Result<(), VersionsError> {
+    /// Python's `os.replace` does; the link's target is never written. With
+    /// `keeps_old` the old file is damaged or of a newer version: it is kept
+    /// beside the new one, as the settings are, once that is written.
+    fn save(&self, sources: &[SnapshotSource], keeps_old: bool) -> Result<(), VersionsError> {
         let contents = serde_json::to_vec(sources)
             .expect("sources are strings and layout names, which always serialise");
         private_directory(&self.directory)?;
-        replace_file_atomically(&self.path, TEMPORARY_PREFIX, &contents)?;
+        let replace = if keeps_old {
+            crate::settings::replace_keeping_old
+        } else {
+            replace_file_atomically
+        };
+        replace(&self.path, TEMPORARY_PREFIX, &contents)?;
         Ok(())
     }
 }

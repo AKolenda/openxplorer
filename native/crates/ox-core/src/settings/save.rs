@@ -109,6 +109,23 @@ fn keep_old_file_and_publish(
     Ok(backup)
 }
 
+/// Replaces `target`, a file that holds something this app cannot read, and
+/// keeps the old one beside it as `<name>.unreadable-…`, for the lists kept
+/// next to the settings. The new contents are on disk before the old file
+/// leaves its name, and it gets that back when they cannot take it, so a full
+/// disk never leaves the app without either.
+///
+/// # Errors
+///
+/// As [`replace_private_file`], but a link is replaced like any other file.
+/// On any error `target` is unchanged.
+pub(crate) fn replace_keeping_old(target: &Path, prefix: &str, contents: &[u8]) -> Result<(), StorageError> {
+    replace_file_with(target, prefix, contents, |temporary| {
+        keep_old_file_and_publish(temporary, target, OldFile::KeepAsBackup)
+    })
+    .map(|_| ())
+}
+
 /// Renames the written `temporary` file over `target`.
 ///
 /// Safety rule "the settings file is never left missing": if the rename
@@ -133,7 +150,7 @@ fn publish(temporary: &Path, target: &Path, backup: Option<&Path>) -> Result<(),
 ///
 /// The new name is first reserved with an empty private file, so the
 /// rename can only replace that placeholder, never another file.
-pub(crate) fn move_aside(path: &Path) -> Result<Option<PathBuf>, StorageError> {
+fn move_aside(path: &Path) -> Result<Option<PathBuf>, StorageError> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let prefix = format!("{name}.unreadable-{}-", unix_seconds());
     let backup = reserve_unique_name(parent_directory(path), &prefix)?;
@@ -242,6 +259,24 @@ mod tests {
         assert!(published.is_err());
         assert_eq!(fs::read_to_string(&target).unwrap(), "{bad");
         assert!(!backup.exists());
+    }
+
+    /// The new contents come first: when they cannot be written, the file
+    /// that was to be kept aside is still the one in use.
+    #[test]
+    fn a_file_kept_aside_stays_until_the_new_one_is_written() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("snapshot-sources.json");
+        fs::write(&target, "{bad").unwrap();
+
+        // No temporary file can be made in a folder that is not there.
+        assert!(replace_keeping_old(&target, "missing/.versions-", b"[]").is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "{bad");
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+
+        replace_keeping_old(&target, ".versions-", b"[]").unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "[]");
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2, "and the old one");
     }
 
     // Safety rule "a failed save leaves no temporary file" is enforced and
