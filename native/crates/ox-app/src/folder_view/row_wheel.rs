@@ -109,8 +109,8 @@ fn turn_of(direction: gdk::ScrollDirection, delta: f64, since_fine: Option<u32>)
 enum Target {
     /// This line of those known, or one before (negative) or after them.
     Line(i64),
-    /// The line at the edge is longer than the view: whole lines would
-    /// skip a part of it.
+    /// The line at the edge, or up the one before it, is longer than the
+    /// view: whole lines would skip a part of it.
     LineTooLong,
 }
 
@@ -129,15 +129,15 @@ fn target(places: &[(f64, f64)], page: f64, notches: f64, per_notch: u32) -> Tar
             .position(|(start, _)| *start >= -SLACK)
             .unwrap_or(places.len())
     };
-    if places
-        .get(at)
-        .is_some_and(|(start, end)| down && end - start > page + SLACK)
-    {
-        return Target::LineTooLong;
-    }
     // Where the lines on the way are; one that is out of sight counts as
     // long as the longest on screen.
     let longest = places.iter().map(|(start, end)| end - start).fold(1.0, f64::max);
+    // The line the notch goes over: the one at the edge, or up the one before.
+    let over = if down { Some(at) } else { at.checked_sub(1) };
+    let over = over.and_then(|line| places.get(line));
+    if over.map_or(longest, |(start, end)| end - start) > page + SLACK {
+        return Target::LineTooLong;
+    }
     let place_of = |line: usize| {
         places.get(line).map(|(start, _)| *start).or_else(|| {
             let (_, end) = places.last()?;
@@ -600,6 +600,11 @@ mod tests {
         assert_eq!(target(&tall, 600.0, 1.0, 2), Target::Line(2));
         assert_eq!(target(&tall, 400.0, 1.0, 2), Target::Line(1));
         assert_eq!(target(&tall, 200.0, 1.0, 2), Target::LineTooLong);
+        // Up, the next line is as long, half in sight or not at all.
+        let inside = even(-270.0, 289.0, 3);
+        assert_eq!(target(&inside, 200.0, -1.0, 2), Target::LineTooLong);
+        assert_eq!(target(&even(0.0, 289.0, 1), 200.0, -1.0, 2), Target::LineTooLong);
+        assert_eq!(target(&inside, 300.0, -1.0, 2), Target::Line(0));
         let down = even(-831.0, 277.0, 9);
         assert_eq!(target(&down, 400.0, -1.0, 2), Target::Line(2));
         // Only the rows on screen are known.

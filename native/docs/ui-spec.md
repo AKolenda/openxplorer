@@ -164,6 +164,14 @@ and does not "improve" them away.
      to is as private as they are (the owner's decision, 2026-12-30, for
      safety). The only thing a setting could turn on is that others can read
      private files.
+   - The first notch of the mouse wheel from the very top of a list goes as
+     far as every other one, plus the list's own padding (VIEW-077), in Pure
+     Windows mode as well: Windows' is shorter, but only three of its values
+     are known (2026-12-28: 73 pixels in Details, 296 in Large icons and 192
+     in Medium icons, where the others go 84, 351 and 252), and neither the
+     rule behind them nor those of the other views. Until they are measured
+     it follows rule 3. No setting, as it would only choose between two
+     guesses.
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).
