@@ -864,6 +864,7 @@ fn a_path_through_a_zip_stays_a_path_with_the_pop_up_window() {
 fn the_menus_inside_a_zip_are_short() {
     let fixture = fixture_with_zip();
     let test = opening_zips_as_folders(&fixture);
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win11);
     open_bundle(&test, &fixture);
     let position = test.position_of("readme.txt");
     test.window.right_click(Some(position));

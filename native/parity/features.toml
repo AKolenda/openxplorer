@@ -6853,7 +6853,7 @@ native_note = "native/crates/ox-app/src/window/context_menu/entries.rs (backgrou
 id = "CMD-013"
 area = "CMD"
 title = "Keyboard context menu (Menu key, Shift+F10)"
-behaviour = "The Menu key and Shift+F10 open the right-click menu's style (Windows 11's compact menu by default, with its Cut, Copy, Rename, Share and Delete strip and Show more options, as in Windows 11 Explorer), for the selection, at the selected item the keyboard is on (CMD-014), or the background menu if nothing is selected, positioned 40 px inside the file pane's top-left corner. The classic menu shows through Show more options and Shift+right-click. The Settings choice 'Shift+F10 opens the classic menu' (Appearance › Layout, off by default) makes Shift+F10 open the classic menu instead. Owner decision changed on 2026-11-09 (the user's comparison with a Windows 11 VM, build 26200, where the Menu key and Shift+F10 on a selected file both open the new menu): Shift+F10 used to open the classic menu, which the setting keeps available."
+behaviour = "The Menu key and Shift+F10 open the right-click menu's style (the classic Windows 10 menu by default, or the compact Windows 11 menu with Show more options), for the selection, at the selected item the keyboard is on (CMD-014), or the background menu if nothing is selected, positioned 40 px inside the file pane's top-left corner. The classic menu shows through Show more options and Shift+right-click. The Settings choice 'Shift+F10 opens the classic menu' (Appearance › Layout, off by default) makes Shift+F10 open the classic menu instead. Owner decision changed on 2026-11-09 (the user's comparison with a Windows 11 VM, build 26200, where the Menu key and Shift+F10 on a selected file both open the new menu): Shift+F10 used to open the classic menu, which the setting keeps available."
 origin = ["openxplorer"]
 priority = "must"
 openxplorer = "has"
@@ -15509,7 +15509,7 @@ native_note = "A preference change reaches every window through the shared AppCo
 id = "SET-016"
 area = "SET"
 title = "Preference defaults and allowed values"
-behaviour = "Defaults: theme 'system', view 'details', details pane off (closed, as Windows 11 Explorer opens; the Python app had it on, and a stored value stays), showHidden off, autoIndex on, contextMenu 'win11' (the compact Windows 11 menu with 'Show more options', as Windows 11 Explorer opens it; the Python app's default was 'win10', which stays one choice away; a stored 'win10' that older releases and the Python app wrote as their default loads as 'win11' once, and choosing the classic menu stores 'classicMenuChosen': true so it stays), networkInterval 60, textSize 100. Only allowed values are stored: theme light/dark/system; view details/grid; booleans for details, showHidden and autoIndex; contextMenu win10/win11; networkInterval 30/60/300; plus the bounded sizes. Anything else, such as a password field, is ignored."
+behaviour = "Defaults: theme 'system', view 'details', details pane off (closed, as Windows 11 Explorer opens; the Python app had it on, and a stored value stays), showHidden off, autoIndex on, contextMenu 'win10' (the full classic menu opens directly, with 'win11' for the compact menu in Pure Windows mode or when chosen), networkInterval 60, textSize 100. Only allowed values are stored: theme light/dark/system; view details/grid; booleans for details, showHidden and autoIndex; contextMenu win10/win11; networkInterval 30/60/300; plus the bounded sizes. Anything else, such as a password field, is ignored."
 origin = ["openxplorer"]
 priority = "must"
 openxplorer = "has"
@@ -15522,7 +15522,7 @@ python_tests = [
 ]
 bridge = ["preferences"]
 native = "done"
-native_note = "native/crates/ox-core/src/settings/tests/preferences.rs (a_stored_old_default_menu_becomes_the_compact_one_unless_chosen); native/crates/ox-core/src/settings/preferences.rs (choices_outside_the_whitelist_are_ignored, text_size_accepts_only_the_offered_sizes, network_intervals_outside_the_whitelist_are_ignored); native/crates/ox-core/src/settings/choices.rs; native/crates/ox-app/src/settings_page/indexing.rs (the_network_intervals_offered_are_the_ones_settings_accept)."
+native_note = "native/crates/ox-core/src/settings/tests/preferences.rs (both_menu_choices_and_the_old_default_survive_a_restart); native/crates/ox-core/src/settings/preferences.rs (choices_outside_the_whitelist_are_ignored, text_size_accepts_only_the_offered_sizes, network_intervals_outside_the_whitelist_are_ignored); native/crates/ox-core/src/settings/choices.rs; native/crates/ox-app/src/settings_page/indexing.rs (the_network_intervals_offered_are_the_ones_settings_accept)."
 
 [[feature]]
 id = "SET-017"

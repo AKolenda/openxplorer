@@ -253,6 +253,7 @@ fn the_windows_glyphs_come_from_the_chosen_symbol_font() {
     test.context.update_preferences(
         PreferencesUpdate {
             use_icon_files: Some(true),
+            context_menu: Some(ox_core::settings::ContextMenu::Win11),
             symbol_font: Some(font.display().to_string()),
             ..PreferencesUpdate::default()
         },

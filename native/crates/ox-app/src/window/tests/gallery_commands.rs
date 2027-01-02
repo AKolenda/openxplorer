@@ -317,6 +317,7 @@ fn choosing_a_location_shows_only_its_photos() {
 #[gtk::test]
 fn a_photos_menu_is_windows_galleries() {
     let (_home, test) = one_photo();
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win11);
     test.window.right_click(Some(0));
     let menu = test.window.context_menu();
     wait_until("the menu", || menu.is_visible());

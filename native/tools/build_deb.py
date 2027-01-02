@@ -74,6 +74,9 @@ RECOMMENDS = (
     'gvfs',
     'gvfs-backends',
     'gvfs-fuse',
+    # Render document pages in the thumbnail sandbox.
+    'bubblewrap',
+    'poppler-utils',
     # A Secret Service provider, which remembers SMB passwords.
     'gnome-keyring | keepassxc',
     # xdg-mime, which makes OpenXplorer the default file manager on request.
@@ -269,6 +272,7 @@ def control_text(identity: PackageIdentity, channel: Channel, depends: str,
         'Installed-Size': str(installed_kib),
         'Depends': depends,
         'Recommends': ', '.join(recommends),
+        'Suggests': 'libreoffice-writer, libreoffice-calc, libreoffice-impress',
         **(STABLE_RELATIONS if channel is Channel.STABLE else {}),
         'Section': 'utils',
         'Priority': 'optional',

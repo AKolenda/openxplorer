@@ -1054,6 +1054,7 @@ fn compress_to_tar_puts_the_selection_into_a_new_tar_beside_it() {
     let fixture = Fixture::standard();
     fs::write(fixture.path("Second.txt"), b"second").expect("a second file");
     let test = TestWindow::open(&fixture.uri());
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win11);
     let choose = PreferencesUpdate {
         zip_opening: Some(ZipOpening::Folder),
         ..PreferencesUpdate::default()

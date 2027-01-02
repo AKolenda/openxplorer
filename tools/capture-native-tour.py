@@ -113,7 +113,7 @@ SCENES = (
     Scene('context-menu', 'Context menu', 'The right-click menu of a file, in the classic '
           'Windows 10 style. Settings also offer the compact Windows 11 menu.',
           Picture(start=FOLDER_PATH, scene=(f'select={FILE}', 'action=context-menu')),
-          (Target('Previous versions', 'versions', 'Show previous versions', kind='row'),
+          (Target('Restore previous versions', 'versions', 'Show previous versions', kind='row'),
            Target('Properties', 'properties', 'Open Properties', kind='row'))),
     Scene('properties', 'Properties', 'Properties of a file: its type, size, location, dates '
           'and attributes, on tabs.',

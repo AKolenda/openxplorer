@@ -602,11 +602,12 @@ fn close_menu(menu: &MenuPopover) {
 fn a_drive_tile_menu_is_the_file_menu_with_windows_drive_items() {
     let fixture = Fixture::standard();
     let test = this_pc_with_drives(&fixture);
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win11);
     clear_of_the_resting_pointer(&test);
     let (_, backup) = drive_tile(&test, "Backup");
 
     let menu = open_tile_menu(&test, &backup);
-    assert_eq!(menu.style(), MenuStyle::Compact, "the file list's default style");
+    assert_eq!(menu.style(), MenuStyle::Compact, "the file list's chosen style");
     assert_eq!(
         menu.strip_states(),
         [("Copy".to_owned(), true), ("Rename".to_owned(), false)]
@@ -726,6 +727,7 @@ fn the_drive_tile_menu_is_captured_light_and_dark() {
     let _theme = ThemeGuard::keep();
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win11);
     test.window.set_default_size(960, 900);
     wait_until("the taller window", || test.window.height() >= 860);
     for &theme in captured_themes() {
@@ -912,6 +914,7 @@ fn shortcut_texts(menu: &MenuPopover) -> Vec<String> {
 fn a_group_heading_menu_collapses_and_expands_the_groups() {
     let fixture = Fixture::standard();
     let test = this_pc_with_drives(&fixture);
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win11);
     let header = first_header(&test);
 
     let menu = open_heading_menu(&test, &header);

@@ -44,8 +44,8 @@ const USE_CUSTOM_KEYBOARD_SHORTCUTS: RowText = RowText {
 
 const RIGHT_CLICK_MENU: RowText = RowText {
     title: "Right-click menu",
-    description: "Windows 10 is compact and shows familiar text commands.",
-    keywords: "context menu style windows 10 11 classic compact",
+    description: "Windows 10 opens the full menu on right-click. Windows 11 puts extra commands under Show more options.",
+    keywords: "context menu style windows 10 11 classic compact show more options full",
 };
 
 const MENU_BUTTONS: RowText = RowText {
@@ -160,11 +160,11 @@ const SELECT_MATCHING_IN_MORE_MENU: RowText = RowText {
 const MENU_STYLES: [Choice<ContextMenu>; 2] = [
     Choice {
         value: ContextMenu::Win10,
-        label: crate::i18n::message_id("Windows 10 · Classic"),
+        label: crate::i18n::message_id("Windows 10 · Classic (default)"),
     },
     Choice {
         value: ContextMenu::Win11,
-        label: crate::i18n::message_id("Windows 11 · Compact actions (default)"),
+        label: crate::i18n::message_id("Windows 11 · Compact actions"),
     },
 ];
 
@@ -457,7 +457,7 @@ mod tests {
     fn the_menu_styles_are_the_python_choices_classic_first() {
         let values = MENU_STYLES.map(|choice| choice.value);
         assert_eq!(values, ContextMenu::ALL);
-        assert_eq!(MENU_STYLES[0].label, "Windows 10 · Classic");
+        assert_eq!(MENU_STYLES[0].label, "Windows 10 · Classic (default)");
     }
 
     /// parity: CMD-008
