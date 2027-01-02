@@ -78,6 +78,7 @@ impl IndexService {
         if self.shared.is_closed() || !self.elect()? {
             return Ok(());
         }
+        self.relieve_held_up_workers()?;
         self.handle_requests()?;
         self.handle_watch_events()?;
         let roots: Vec<IndexRoot> = self
@@ -122,6 +123,7 @@ impl IndexService {
     ///
     /// Database errors; the next tick tries again.
     pub fn continue_updates(&self) -> Result<bool, SearchError> {
+        let held_up = self.jobs.held_up_roots();
         {
             let state = self.shared.state();
             let is_allowed = !state.closed
@@ -132,7 +134,7 @@ impl IndexService {
             if !is_allowed || !state.dirty.iter().any(is_due) {
                 return Ok(false);
             }
-            if !state.updates.is_empty() {
+            if state.updates.keys().any(|key| !held_up.hold(&key.root)) {
                 return Ok(state.handed_out_at.elapsed() < EARLY_UPDATE_LIMIT);
             }
         }
@@ -334,11 +336,14 @@ impl IndexService {
     /// Up to [`MAX_UPDATES_PER_TICK`] changed folders below `roots` that have
     /// settled.
     fn settled_changes(&self, roots: &[IndexRoot], pace: Pace) -> Vec<(FolderKey, DirtyFolder)> {
+        let held_up = self.jobs.held_up_roots();
         let state = self.shared.state();
         let mut settled: Vec<_> = state
             .dirty
             .iter()
             .filter(|(key, dirty)| state.is_due(key, dirty, pace))
+            // They take no place from the others until they can be read.
+            .filter(|(key, _)| !held_up.hold(&key.root))
             .filter(|(key, _)| roots.iter().any(|root| root.uri == key.root))
             .collect();
         settled.sort_by_key(|(_, dirty)| dirty.changed_at);
@@ -363,10 +368,14 @@ impl IndexService {
             return Ok(());
         }
         let mounts = read_mounts().ok();
+        let held_up = self.jobs.held_up_roots();
         let mut budget = CHECKS_PER_TICK;
         for root in roots {
             if budget == 0 {
                 break;
+            }
+            if held_up.hold(&root.uri) {
+                continue;
             }
             let storage = RootStorage::of(&root.uri, mounts.as_deref());
             let Some(cursor) = self.due_check(root, storage, interval) else {

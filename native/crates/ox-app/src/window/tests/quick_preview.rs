@@ -377,3 +377,49 @@ fn a_minified_script_shows_in_short_lines() {
             .is_some_and(|buffer| buffer.line_count() == 2)
     });
 }
+
+/// What the user opens the quick preview for, or steps to after a pause, is
+/// read at once, and its icon stays away unless that takes long. Stepped
+/// past, an item waits with its icon, and its text is not read.
+#[gtk::test]
+fn an_item_stepped_to_after_a_pause_is_read_at_once() {
+    let (fixture, _) = mixed_fixture();
+    fixture.write("2 Notes.txt");
+    let test = TestWindow::open(&fixture.uri());
+    focus_item(&test, test.position_of("1 Photo.png"));
+
+    space(&test);
+    assert!(test.window.quick_preview_keeps_icon_away());
+    wait_until("the picture", || {
+        test.window.quick_preview_shows() == Some(Shows::Picture)
+    });
+
+    // Three steps right after one another.
+    press_in_preview(&test, gdk::Key::Down);
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("2 main.rs"));
+    press_in_preview(&test, gdk::Key::Down);
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("2 Notes.txt"));
+    let pane = test.window.quick_preview_pane().expect("the Preview pane's page");
+    assert!(!pane.page_reads().1.is_zero(), "the text waits");
+    press_in_preview(&test, gdk::Key::Down);
+    assert!(
+        !test.window.quick_preview_keeps_icon_away(),
+        "the table waits with its icon"
+    );
+    wait_until("the table", || {
+        test.window.quick_preview_shows() == Some(Shows::Table)
+    });
+    assert_eq!(pane.page_reads().0, 0, "the text passed is not read");
+
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(800));
+    press_in_preview(&test, gdk::Key::Up);
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("2 Notes.txt"));
+    assert!(pane.page_reads().1.is_zero(), "the text is read at once");
+    wait_until("the text", || pane.preview_text().is_some());
+    press_in_preview(&test, gdk::Key::Escape);
+
+    focus_item(&test, test.position_of("2 Notes.txt"));
+    space(&test);
+    assert!(pane.page_reads().1.is_zero(), "nor does one just opened wait");
+    wait_until("the text again", || pane.preview_text().is_some());
+}

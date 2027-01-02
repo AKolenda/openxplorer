@@ -44,14 +44,21 @@ pub(crate) async fn look_for<T: Send + 'static>(
     wait: Duration,
     job: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
+    gtk::glib::future_with_timeout(wait, look(key, job)).await.ok()?
+}
+
+/// [`look_for`] without a limit: `None` only when the thread could not
+/// start. However often the same is looked for, the caller is to have it
+/// done once at a time: a share that stopped answering keeps the thread.
+pub(crate) async fn look<T: Send + 'static>(
+    key: &str,
+    job: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
     let (sender, receiver) = async_channel::bounded(1);
     look_on_a_thread(key, job, move |answer| {
         let _ = sender.send_blocking(answer);
     })?;
-    gtk::glib::future_with_timeout(wait, receiver.recv())
-        .await
-        .ok()?
-        .ok()
+    receiver.recv().await.ok()
 }
 
 /// Runs `job`, which looks at the file `key` names, on a thread of its
@@ -109,7 +116,7 @@ pub(crate) mod stall {
     }
 
     /// Whether `key` is under a stalled folder.
-    pub(super) fn is_stalled(key: &str) -> bool {
+    pub(crate) fn is_stalled(key: &str) -> bool {
         STALLED
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

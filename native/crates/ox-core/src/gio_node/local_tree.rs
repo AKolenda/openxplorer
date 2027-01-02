@@ -11,11 +11,13 @@
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use percent_encoding::{percent_encode, AsciiSet, NON_ALPHANUMERIC};
 
 use super::local::{self, Facts};
 use super::GioNode;
+use crate::mounted_shares::{answers, Answer, MountPoints, MountedPlace};
 use crate::transfer::{
     nesting_error, Cancellation, Node, NodeKind, SourceChange, TransferError, TreeTotals, WritePreflight,
     MAX_DEPTH,
@@ -59,18 +61,32 @@ fn push_name(uri: &mut String, name: &OsStr) -> usize {
     folder
 }
 
+/// How long a share mounted in the walked tree has to answer before the walk
+/// goes on without it: a healthy one answers in milliseconds, and the user
+/// waits for a rename.
+const SHARE_ANSWERS_WITHIN: Duration = Duration::from_secs(1);
+
 /// One item of a walk: its path, its address, and the address of the item
 /// it becomes when it is copied or moved.
 struct Place {
     path: PathBuf,
     source: String,
     destination: Option<String>,
+    /// What is mounted below the item the walk began with.
+    mounts: Vec<MountedPlace>,
 }
 
 /// Asks the guard of `check` about the local item at `path` (`kind` when
 /// already known), about `destination`, the address it is copied or moved
 /// to, and about everything below both, as [`WritePreflight`] does for any
 /// node.
+///
+/// A share mounted below the item that does not answer, or whose program is
+/// gone, is asked about by its own address and not entered: nothing it
+/// holds is changed from here. What renames the item takes the share along
+/// as it is, what would remove the item is refused because of it
+/// ([`crate::transfer::refuse_mounts_in_move`]), and a copy asks about each
+/// place it writes again.
 ///
 /// # Errors
 ///
@@ -86,6 +102,7 @@ pub(crate) fn check_tree(
         source: uri_of(&path),
         path,
         destination,
+        mounts: Vec::new(),
     };
     check_item(check, &mut place, kind, 0)
 }
@@ -118,6 +135,14 @@ fn check_item(
     };
     if kind != NodeKind::Directory {
         return Ok(());
+    }
+    if depth == 0 {
+        place.mounts = MountPoints::read().within(&place.path);
+        place.mounts.retain(|mounted| mounted.path != place.path);
+    } else if let Some(mounted) = place.mounts.iter().find(|mounted| mounted.path == place.path) {
+        if answers(mounted, SHARE_ANSWERS_WITHIN) != Answer::Ready {
+            return Ok(());
+        }
     }
     let items = if let Some(items) = local::list(&place.path, Facts::Kind, Some(check.cancel))? {
         items

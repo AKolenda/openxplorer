@@ -19,6 +19,7 @@ use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
+use ox_core::entry::EntryError;
 use ox_core::sizes::{
     scan_disk_usage_in_background, DiskUsageKind, DiskUsageNode, DiskUsageProgress, DiskUsageTree,
     ScanStatus, SizeError,
@@ -598,7 +599,12 @@ impl DiskUsageWindow {
                 self.show_folder(&path);
             }
             Err(error) => {
-                imp.status.set_text(&error.to_string());
+                let text = if error == SizeError::Read(EntryError::Cancelled) {
+                    ScanStatus::Cancelled.reason().to_owned()
+                } else {
+                    error.to_string()
+                };
+                imp.status.set_text(&text);
                 imp.total.set_text("");
             }
         }

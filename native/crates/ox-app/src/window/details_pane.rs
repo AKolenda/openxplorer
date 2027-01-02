@@ -270,9 +270,19 @@ mod imp {
         /// Tells where the details of the photo at this address, whose
         /// preview is read, come from.
         pub(super) details_wait: RefCell<Option<(String, super::kept_pictures::DetailsWait)>>,
+        /// Whether the user stops on the items whose contents, or Preview
+        /// pane pages, are shown.
+        pub(super) media_rest: crate::window::selection_rest::SelectionRest,
+        pub(super) page_rest: crate::window::selection_rest::SelectionRest,
         /// How many content previews were read, for tests.
         #[cfg(test)]
         pub(super) media_reads: Cell<u32>,
+        /// How many Preview pane pages were read, and how long the last one
+        /// waited, for tests.
+        #[cfg(test)]
+        pub(super) page_reads: Cell<u32>,
+        #[cfg(test)]
+        pub(super) page_wait: Cell<std::time::Duration>,
         /// The player of the recording shown, in its own process.
         pub(super) player: RefCell<Option<crate::media_player::PlayerStream>>,
         /// The app stopped the last player before changing its file: the
@@ -345,6 +355,8 @@ mod imp {
                     // was asked to show stays wanted, and is read again
                     // once it is shown.
                     pane.forget_page();
+                    pane.imp().media_rest.forget();
+                    pane.imp().page_rest.forget();
                     pane.imp().kept_pictures.borrow_mut().clear();
                     return;
                 }
