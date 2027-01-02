@@ -38,7 +38,7 @@ use super::options::{CopyOptions, Copying};
 use super::relisting::SourceFolders;
 use super::request::{destination_folder, distinct_items};
 use super::share_listing::{FreeNames, ListedFiles};
-use super::source_removal::{remove_copied_source, CopiedItem};
+use super::source_removal::{remove_copied_source, CopiedItem, FreshListing};
 use super::staged_copy::{ItemStaging, StagedCopy};
 use super::staging::{discard_stage, leftover_report};
 use super::types::{
@@ -103,6 +103,8 @@ pub struct TransferEngine {
     /// Whether a permanent delete of this run that did not finish removed
     /// something inside a folder.
     removed_inside: bool,
+    /// The listing that tells what the next original is now.
+    source_listing: FreshListing,
 }
 
 impl fmt::Debug for TransferEngine {
@@ -268,6 +270,7 @@ impl TransferEngine {
             resume: None,
             trashed: TrashedFiles::default(),
             removed_inside: false,
+            source_listing: FreshListing::default(),
         }
     }
 
@@ -1365,7 +1368,7 @@ impl TransferEngine {
         result: &mut TransferResult,
     ) -> Result<(Option<String>, bool), TransferError> {
         self.refuse_linked_folders(selected.node.as_ref(), selected.kind, Blocked::Move, cancel)?;
-        let before = info_now(selected, cancel)?;
+        let before = info_now(selected, &mut self.source_listing, cancel)?;
         wait_until_changes_show(&before, cancel)?;
         let mut copied = Vec::new();
         let replaced = self.copy_item(
@@ -1396,7 +1399,9 @@ impl TransferEngine {
         })?;
         let source = selected.node.as_ref();
         let left_out = self.failures.left_out_sources();
-        let kept = remove_copied_source(source, &before, &copied, left_out, self.guard()).map_err(|error| {
+        let guard = self.write_guard.as_deref();
+        let listing = &mut self.source_listing;
+        let kept = remove_copied_source(source, &before, &copied, left_out, guard, listing).map_err(|error| {
             // Its original may be gone in part, so nothing may take the copy
             // for a spare one: it is an item that moved, which Undo puts
             // back or leaves, and never deletes.
@@ -1560,20 +1565,23 @@ fn merge_check<'a>(installed: Option<&'a WriteGuard>, placement: &Placement) -> 
 
 /// What `selected` is right before its copy: where the server's answers may
 /// be old ([`Node::is_remembered`]), it is asked again, or a change made
-/// before the move would look like one made during it.
+/// before the move would look like one made during it. A listing a moment old
+/// will do: a change since then makes the original look changed, and it stays.
 ///
 /// # Errors
 ///
 /// Why the item or its folder cannot be asked about.
-fn info_now(selected: &SelectedItem, cancel: &Cancellation) -> Result<NodeInfo, TransferError> {
+fn info_now(
+    selected: &SelectedItem,
+    listing: &mut FreshListing,
+    cancel: &Cancellation,
+) -> Result<NodeInfo, TransferError> {
     let node = selected.node.as_ref();
-    match node.parent().filter(|_| node.is_remembered()) {
-        Some(folder) => {
-            folder.refresh_listing(Some(cancel))?;
-            node.info(Some(cancel))
-        }
-        None => Ok(selected.info.clone()),
+    if !node.is_remembered() {
+        return Ok(selected.info.clone());
     }
+    listing.renew_for(node, None, Some(cancel))?;
+    node.info(Some(cancel))
 }
 
 /// Records in `result` that `selected` is now at `destination`, and whether

@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::os::unix::fs::symlink;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -589,10 +589,15 @@ impl Provider for TwoAddresses {
 
 /// An FTP server as `GVfs` shows it: what an item is comes from the last
 /// listing of its folder. Another program saves over each file as soon as
-/// it is copied.
+/// it is copied, unless it is `quiet`.
 #[derive(Default)]
 struct Remembering {
     listings: Mutex<HashMap<PathBuf, NodeInfo>>,
+    quiet: bool,
+    /// How long the server takes to list a folder.
+    takes: Duration,
+    /// The folders listed again, one for each time.
+    listed: Mutex<Vec<PathBuf>>,
 }
 
 impl Provider for Remembering {
@@ -614,8 +619,10 @@ impl Provider for Remembering {
     }
 
     fn refresh_listing(&self, node: &LocalNode, _cancel: Option<&Cancellation>) -> Result<(), TransferError> {
+        std::thread::sleep(self.takes);
         let mut listings = self.listings.lock().unwrap();
         listings.retain(|path, _| path.parent() != Some(node.local_path()));
+        self.listed.lock().unwrap().push(node.local_path().to_path_buf());
         Ok(())
     }
 
@@ -627,7 +634,9 @@ impl Provider for Remembering {
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<(), TransferError> {
         node.local_copy_file(target, cancel, progress)?;
-        write(node.local_path(), "a newer and longer version");
+        if !self.quiet {
+            write(node.local_path(), "a newer and longer version");
+        }
         Ok(())
     }
 
@@ -735,6 +744,70 @@ fn a_file_saved_during_a_move_off_ftp_stays() {
         assert_eq!(read(&copy), "v1");
         assert!(result.errors[0].contains("changed during the move"), "{result:?}");
     }
+}
+
+/// Many files of one FTP folder are moved with one listing for each, which
+/// has to be made after its copy, and none for the look before the copy: the
+/// one before it will do.
+///
+/// parity: XFER-013
+#[test]
+fn many_files_moved_off_ftp_share_their_listings() {
+    const COUNT: usize = 40;
+    let fixture = Fixture::new();
+    let files: Vec<PathBuf> = (0..COUNT)
+        .map(|number| fixture.source_folder.join(format!("{number}.txt")))
+        .collect();
+    for file in &files {
+        write(file, "text");
+    }
+    let provider = Arc::new(Remembering {
+        quiet: true,
+        ..Remembering::default()
+    });
+    let mut engine = fixture
+        .engine(Arc::clone(&provider) as Arc<dyn Provider>)
+        .with_move_by_copying_question(|_| true);
+    let sources: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
+
+    let result = fixture.run(&mut engine, &sources, Request::Move(ConflictPolicy::Skip));
+
+    assert_eq!(result.done.len(), COUNT, "{result:?}");
+    assert!(list(&fixture.source_folder).is_empty());
+    let listed = provider.listed.lock().unwrap();
+    let of_the_source = listed.iter().filter(|folder| **folder == fixture.source_folder);
+    let count = of_the_source.count();
+    assert!((COUNT..COUNT + 8).contains(&count), "{count} listings");
+}
+
+/// A folder that takes longer to list than a listing counts as new is not
+/// listed once for each of its files.
+///
+/// parity: XFER-013
+#[test]
+fn a_folder_slow_to_list_is_not_listed_for_each_file() {
+    let fixture = Fixture::new();
+    let folder = fixture.source_folder.join("Plans");
+    fs::create_dir(&folder).unwrap();
+    for number in 0..10 {
+        write(&folder.join(format!("{number}.txt")), "text");
+    }
+    let provider = Arc::new(Remembering {
+        quiet: true,
+        takes: Duration::from_millis(1100),
+        ..Remembering::default()
+    });
+    let mut engine = fixture
+        .engine(Arc::clone(&provider) as Arc<dyn Provider>)
+        .with_move_by_copying_question(|_| true);
+
+    let result = fixture.run(&mut engine, &[&folder], Request::Move(ConflictPolicy::Skip));
+
+    assert_eq!(result.done.len(), 1, "{result:?}");
+    assert!(!folder.exists());
+    let listed = provider.listed.lock().unwrap();
+    let count = listed.iter().filter(|listed| **listed == folder).count();
+    assert!(count <= 2, "{count} listings");
 }
 
 /// What the destination holds is asked of an FTP server again before a taken

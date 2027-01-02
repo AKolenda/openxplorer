@@ -15,6 +15,7 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
+use super::cancellation::Cancellation;
 use super::error::TransferError;
 use super::node::{Node, NodeInfo, NodeKind, WriteGuard};
 
@@ -23,25 +24,55 @@ use super::node::{Node, NodeInfo, NodeKind, WriteGuard};
 /// thousands of files is not listed once for each.
 const FRESH: Duration = Duration::from_secs(1);
 
-/// The folder listed last to have fresh answers about what is in it.
-#[derive(Default)]
-struct FreshListing(Option<(String, Instant)>);
+/// The folder listed last to have fresh answers about what is in it. One is
+/// shared by all items of a run, so that the listing made for one file's
+/// original serves for the look at the next file before its copy.
+#[derive(Debug, Default)]
+pub(crate) struct FreshListing(Option<Listed>);
+
+/// One listing of a folder.
+#[derive(Debug)]
+struct Listed {
+    uri: String,
+    /// When it was asked for: a later change may be missing in it.
+    started: Instant,
+    /// When it was there. A large folder may take longer than [`FRESH`].
+    ended: Instant,
+}
 
 impl FreshListing {
-    /// Makes sure that what `node` is now is asked of its server.
+    /// Makes sure that what `node` is now is asked of its server, by a listing
+    /// of its folder no older than [`FRESH`]. One from before `after` does not
+    /// count: an original goes only when it is as it was before its copy, and
+    /// only a listing made after that copy tells of a change made during it.
     ///
     /// # Errors
     ///
     /// Why its folder cannot be listed.
-    fn renew_for(&mut self, node: &dyn Node) -> Result<(), TransferError> {
+    pub(crate) fn renew_for(
+        &mut self,
+        node: &dyn Node,
+        after: Option<Instant>,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(), TransferError> {
         let Some(folder) = node.parent().filter(|_| node.is_remembered()) else {
             return Ok(());
         };
         let uri = folder.uri();
-        let is_fresh = |(listed, at): &(String, Instant)| *listed == uri && at.elapsed() < FRESH;
+        let is_fresh = |listed: &Listed| {
+            listed.uri == uri
+                && listed.ended.elapsed() < FRESH
+                && after.is_none_or(|after| listed.started >= after)
+        };
         if !self.0.as_ref().is_some_and(is_fresh) {
-            folder.refresh_listing(None)?;
-            self.0 = Some((uri, Instant::now()));
+            let started = Instant::now();
+            self.0 = None;
+            folder.refresh_listing(cancel)?;
+            self.0 = Some(Listed {
+                uri,
+                started,
+                ended: Instant::now(),
+            });
         }
         Ok(())
     }
@@ -116,7 +147,8 @@ impl KeptItems {
 /// published copy, limited to the `copied` items below it. The items at
 /// the `left_out` URIs, which could not be copied, stay with their
 /// folders (OPS-047). `guard` is asked about each item before it is
-/// removed.
+/// removed. The copy has ended by now, so only listings from now on count in
+/// `listing`.
 ///
 /// # Errors
 ///
@@ -128,7 +160,9 @@ pub(crate) fn remove_copied_source(
     copied: &[CopiedItem],
     left_out: &HashSet<String>,
     guard: Option<&WriteGuard>,
+    listing: &mut FreshListing,
 ) -> Result<KeptItems, TransferError> {
+    let copied_by = Instant::now();
     let mut kept_items = KeptItems {
         left_out: left_out.len(),
         ..KeptItems::default()
@@ -140,12 +174,11 @@ pub(crate) fn remove_copied_source(
         .iter()
         .map(|item| (item.node.as_ref(), &item.info))
         .chain([(top, top_info)]);
-    let mut listing = FreshListing::default();
     for (node, before) in items {
         if let Some(guard) = guard {
             guard(&node.uri())?;
         }
-        listing.renew_for(node)?;
+        listing.renew_for(node, Some(copied_by), None)?;
         let now = match node.info(None) {
             Ok(now) => now,
             // Another program removed it already: nothing is left to keep.
