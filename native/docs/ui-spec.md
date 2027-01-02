@@ -174,6 +174,14 @@ and does not "improve" them away.
      open menu and a name being typed (SEL-016), in Pure Windows mode as well,
      with no setting: the next Delete would else take what the job left.
      "Extract all" then opens its folder in a tab behind the one in front.
+   - The first notch of the mouse wheel from the very top of a list goes as
+     far as every other one, plus the list's own padding (VIEW-077), in Pure
+     Windows mode as well: Windows' is shorter, but only three of its values
+     are known (2026-12-28: 73 pixels in Details, 296 in Large icons and 192
+     in Medium icons, where the others go 84, 351 and 252), and neither the
+     rule behind them nor those of the other views. Until they are measured
+     it follows rule 3. No setting, as it would only choose between two
+     guesses.
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).
@@ -812,6 +820,7 @@ keyboard from the field and hides at the next key or after 5 s. Tag: visible.
 | Overlay (GNOME `overlay-scrolling` true, GTK's default) | slider 3 px thick when idle, **8** px under the pointer or while dragging (6 now); 2 px from the edge; radius 3; `@ox_scrollbar_thumb`; minimum length 30; transitions per M05; trough transparent when idle, `alpha(@ox_flyout, .85)` while `.hovering` | panning indicator 2 px (SB#L714); thumb min width 8, min length 30 (SB#L181–182); offset 2 (SB#L177); radius 3 (SB#L190); expanded track fill AcrylicInAppFillColorDefault (SB#L143) |
 | Always visible (`overlay-scrolling` false) | trough 12 px, slider 8 px centred, radius 3, `@ox_scrollbar_thumb`, no arrow buttons | ScrollBarSize 12 (SB#L180) |
 | Web app (legacy) | 9 px bar, thumb `#aaa8` with a 2 px transparent border ✓ | — |
+| Mouse wheel over a list (VIEW-077) | one notch moves whole rows, at once, and a row then starts at the visible edge, right under the column titles in Details, with nothing left of the row before (the first notch from the very top so goes on over the list's padding too, 4 px, 12 in List): 3 rows in Details, Large, Medium and Small icons, Tiles, Content and the landing pages, 2 in Extra large icons, 1 column sideways in List; a group heading counts as a row; never more rows than the view shows whole. Touchpads and wheels that report parts of a notch scroll smoothly | Windows 11 26200.9974, measured 2026-12-28: 84 px in Details (3 × 28), 351 Large (3 × 117), 554 Extra large (2 × 277), 252 Medium (3 × 84), 93 Small (3 × 31), 168 Tiles (3 × 56), 144 Content (3 × 48), 133 sideways in List (1 column), not animated (12 of 12 filmed notches). Its shorter first notch from the very top (73, 296 and 192 px in Details, Large and Medium) is not copied |
 | Scrolled edges | nothing: no band, glow or line where a list is scrolled past its end or more content hides. GTK's theme draws a dark band with a soft glow there (`scrolledwindow > overshoot`) and a line on some lists (`undershoot`); the skin clears both in every theme (#573) | File Explorer draws no edge effect (observed) |
 
 Tag: safe.

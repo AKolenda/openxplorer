@@ -669,7 +669,9 @@ fn animations_stay_off_when_the_desktop_turns_them_off() {
 /// of Settings, which waits for the page to stop scrolling, the folder
 /// pane, which waits for its list to be laid out, and the popovers drawn
 /// again after a change of size, which must be with animations off too,
-/// follow the frames without moving anything.
+/// follow the frames without moving anything. The wheel's rows wait for
+/// the next frame only to read where the last one put them, and then go
+/// there at once, in one step.
 fn frame_driven_motion() -> Vec<String> {
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut folders = vec![source];
@@ -697,6 +699,7 @@ fn frame_driven_motion() -> Vec<String> {
                 && !path.ends_with("settings_page/info_bubble.rs")
                 && !path.ends_with("window/folder_pane.rs")
                 && !path.ends_with("popover_redraw.rs")
+                && !path.ends_with("folder_view/row_wheel.rs")
                 && !path.ends_with("accessibility.rs")
             {
                 found.push(path.display().to_string());

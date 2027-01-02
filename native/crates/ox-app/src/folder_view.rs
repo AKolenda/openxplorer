@@ -38,6 +38,7 @@ pub(crate) mod reconcile;
 mod tag_dots;
 pub(crate) use tag_dots::{show_tag_dots, tag_dot, tag_dots_box, tag_option_labels};
 pub(crate) mod row_reuse;
+pub(crate) mod row_wheel;
 pub(crate) mod shown_name;
 pub(crate) mod sort_roles;
 pub(crate) mod sorting;
