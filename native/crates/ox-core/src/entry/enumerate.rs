@@ -16,7 +16,7 @@
 //! files does not read the folder again.
 
 use std::borrow::Cow;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::future::poll_fn;
 use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::task::{Poll, Waker};
@@ -409,7 +409,9 @@ fn listing_attributes(uri: &str) -> Cow<'static, str> {
 /// Reads the folder at `uri` into `mailbox`, the first
 /// [`FIRST_BATCH_SIZE`] rows on their own, then [`LATER_BATCH_SIZE`] at a
 /// time, until the end, a failure or the listing is dropped. The rest of a
-/// folder on this computer is read by several threads ([`LocalRows`]).
+/// folder on this computer is read by several threads ([`LocalRows`]). An
+/// item there that cannot be read does not end the listing: GIO gives its
+/// error in place of its row, so the items left are then read by name.
 fn read_folder(
     uri: &str,
     cancellable: &gio::Cancellable,
@@ -426,13 +428,19 @@ fn read_folder(
                 return;
             }
         };
-    let spelling = FolderSpelling::new(uri, &enumerator.container());
+    let container = enumerator.container();
+    let spelling = FolderSpelling::new(uri, &container);
     let mut batch_size = FIRST_BATCH_SIZE;
+    // The names listed, where GIO's errors are about single items.
+    let mut listed = container.is_native().then(HashSet::new);
     let mut rows = Vec::with_capacity(batch_size);
     let outcome = loop {
         match enumerator.next_file(Some(cancellable)) {
             Ok(Some(info)) => {
                 let child = enumerator.child(&info);
+                if let Some(listed) = &mut listed {
+                    listed.insert(info.name().into_os_string());
+                }
                 let mut row = entry_from_info(&child, &info);
                 super::info::read_colour_tags(&mut row, &child);
                 list_shortcuts_own_facts(&mut row, &child);
@@ -447,10 +455,10 @@ fn read_folder(
                     if gate.take().is_some_and(|gate| gate.recv().is_err()) {
                         break None;
                     }
-                    let local =
-                        first_rows.and_then(|listed| LocalRows::open(&enumerator.container(), &listed));
+                    let local = first_rows.and_then(|listed| LocalRows::open(&container, &listed));
                     if let Some(local) = local {
-                        break match local.read_all(cancellable, |rows| send(mailbox, Read::Rows(rows))) {
+                        break match local.read_all(cancellable, true, |rows| send(mailbox, Read::Rows(rows)))
+                        {
                             Ok(()) => Some(Read::End),
                             Err(error) => Some(Read::Failed(error.into())),
                         };
@@ -460,7 +468,27 @@ fn read_folder(
                 }
             }
             Ok(None) => break Some(Read::End),
-            Err(error) => break Some(Read::Failed(error.into())),
+            Err(error) => {
+                let is_cancelled = error.matches(gio::IOErrorEnum::Cancelled);
+                let rest = listed.take().filter(|_| !is_cancelled).and_then(|listed| {
+                    Some((LocalRows::one_by_one(&container, &listed)?, !listed.is_empty()))
+                });
+                let Some((rest, any_listed)) = rest else {
+                    break Some(Read::Failed(error.into()));
+                };
+                if !rows.is_empty() {
+                    if !send(mailbox, Read::Rows(std::mem::take(&mut rows))) {
+                        break None;
+                    }
+                    if gate.take().is_some_and(|gate| gate.recv().is_err()) {
+                        break None;
+                    }
+                }
+                break match rest.read_all(cancellable, any_listed, |rows| send(mailbox, Read::Rows(rows))) {
+                    Ok(()) => Some(Read::End),
+                    Err(error) => Some(Read::Failed(error.into())),
+                };
+            }
         }
     };
     // Closing only releases the enumerator; it cannot change what was read.

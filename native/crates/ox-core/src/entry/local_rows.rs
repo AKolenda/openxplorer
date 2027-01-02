@@ -30,6 +30,7 @@ use super::classify::{classify_entry, ItemMetadata, FOLDER_MIME_TYPE};
 use super::info::{read_colour_tags, typed_by_name_when_empty};
 use super::sniff::Sniffer;
 use super::type_label::{type_label, EMPTY_FILE_TYPE};
+use super::unreadable::{mounts_in, Failures};
 use super::{entry_from_info, Entry, EntryKind, EntryMeta, ATTRIBUTES};
 
 /// Names each thread takes at a time.
@@ -66,6 +67,8 @@ pub(super) struct LocalRows {
     sniffer: Option<Arc<Sniffer>>,
     /// The names the enumerator has not listed.
     names: Vec<OsString>,
+    /// GIO reads every row.
+    only_gio: bool,
 }
 
 /// What one thread learned from GIO, kept for its next rows.
@@ -91,12 +94,7 @@ impl LocalRows {
         }
         let first = listed.first()?;
         let path = folder.path()?;
-        let handle = rustix::fs::open(
-            &path,
-            OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC,
-            Mode::empty(),
-        )
-        .ok()?;
+        let handle = open_folder(&path)?;
         let mode = rustix::fs::fstat(&handle).ok()?.st_mode;
         if Mode::from_raw_mode(mode).contains(Mode::SVTX) {
             return None;
@@ -116,6 +114,7 @@ impl LocalRows {
             own_folders: own_folders(),
             sniffer: Sniffer::current(),
             names: Vec::new(),
+            only_gio: false,
         };
         let mut learned = Learned::default();
         let agrees = listed.iter().take(ROWS_CHECKED).all(|row| {
@@ -126,18 +125,43 @@ impl LocalRows {
         if !agrees {
             return None;
         }
+        let listed = listed
+            .iter()
+            .filter_map(|row| gio::File::for_uri(&row.uri).basename())
+            .map(PathBuf::into_os_string)
+            .collect();
+        rows.names = rows.unlisted_names(&listed)?;
+        Some(rows)
+    }
+
+    /// The items of `folder`, whatever it holds, whose names are not in
+    /// `listed`, for GIO to read one by one: its enumerator gave an error,
+    /// which does not say which item it is about. `None` when the folder
+    /// itself cannot be read, or is on a share, whose error it then is.
+    pub(super) fn one_by_one(folder: &gio::File, listed: &HashSet<OsString>) -> Option<Self> {
+        mounts_in(folder)?;
+        let path = folder.path()?;
+        let mut rows = Self {
+            folder: folder.clone(),
+            handle: open_folder(&path)?,
+            path,
+            attributes: ATTRIBUTES.to_owned(),
+            can_rename: None,
+            can_trash: None,
+            can_delete: None,
+            own_folders: Vec::new(),
+            sniffer: None,
+            names: Vec::new(),
+            only_gio: true,
+        };
         rows.names = rows.unlisted_names(listed)?;
         Some(rows)
     }
 
     /// The names in the folder that `listed` does not hold; `None` when
-    /// they cannot be read or the folder has a `.hidden` list.
-    fn unlisted_names(&self, listed: &[Entry]) -> Option<Vec<OsString>> {
-        let listed: HashSet<OsString> = listed
-            .iter()
-            .filter_map(|row| gio::File::for_uri(&row.uri).basename())
-            .map(PathBuf::into_os_string)
-            .collect();
+    /// they cannot be read, or the folder has a `.hidden` list and GIO does
+    /// not read every row.
+    fn unlisted_names(&self, listed: &HashSet<OsString>) -> Option<Vec<OsString>> {
         let mut names = Vec::new();
         for item in std::fs::read_dir(&self.path).ok()? {
             let item = item.ok()?;
@@ -146,7 +170,7 @@ impl LocalRows {
         for part in names.chunks_mut(NAMES_IN_INODE_ORDER) {
             part.sort_unstable_by_key(|(inode, _)| *inode);
         }
-        if names.iter().any(|(_, name)| name == ".hidden") {
+        if !self.only_gio && names.iter().any(|(_, name)| name == ".hidden") {
             return None;
         }
         let unlisted = names.into_iter().map(|(_, name)| name);
@@ -155,15 +179,19 @@ impl LocalRows {
 
     /// Reads the rows, giving them to `deliver` from several threads, a
     /// part at a time and in no order, until it returns false or
-    /// `cancellable` is cancelled.
+    /// `cancellable` is cancelled. An item deleted meanwhile is left out, as
+    /// GIO's enumerator does; those that cannot be read come last, with what
+    /// is known of them ([`Failures`]). `any_listed` says whether an item of
+    /// the folder was read before.
     ///
     /// # Errors
     ///
-    /// The first failure to read an item other than one deleted meanwhile,
-    /// which is left out, as GIO's enumerator does.
+    /// The first failure that is the folder's, not an item's, or that the
+    /// listing was cancelled.
     pub(super) fn read_all(
         &self,
         cancellable: &gio::Cancellable,
+        any_listed: bool,
         deliver: impl Fn(Vec<Entry>) -> bool + Sync,
     ) -> Result<(), glib::Error> {
         let parts = self.names.len().div_ceil(NAMES_AT_ONCE);
@@ -171,6 +199,7 @@ impl LocalRows {
         let readers = threads.min(MOST_READERS).min(parts);
         let next = AtomicUsize::new(0);
         let stopped = AtomicBool::new(false);
+        let failures = Failures::new(&self.folder, any_listed);
         let read_parts = || {
             let mut learned = Learned::default();
             while !stopped.load(Ordering::Relaxed) {
@@ -184,10 +213,15 @@ impl LocalRows {
                     match self.read(name, &mut learned) {
                         Ok(row) => rows.extend(row),
                         Err(error) => {
-                            stopped.store(true, Ordering::Relaxed);
-                            return Err(error);
+                            if let Err(error) = failures.add(name, error) {
+                                stopped.store(true, Ordering::Relaxed);
+                                return Err(error);
+                            }
                         }
                     }
+                }
+                if !rows.is_empty() {
+                    failures.note_read();
                 }
                 if cancellable.is_cancelled() || !deliver(rows) {
                     stopped.store(true, Ordering::Relaxed);
@@ -214,13 +248,23 @@ impl LocalRows {
             outcome
         });
         outcome?;
-        cancellable.set_error_if_cancelled()
+        cancellable.set_error_if_cancelled()?;
+        let unreadable = failures.into_rows()?;
+        if !unreadable.is_empty() && !stopped.load(Ordering::Relaxed) {
+            deliver(unreadable);
+        }
+        Ok(())
     }
 
     /// The row of the item called `name`; `None` once it is gone.
     fn read(&self, name: &OsStr, learned: &mut Learned) -> Result<Option<Entry>, glib::Error> {
         let child = self.folder.child(name);
-        let mut row = match self.read_ordinary(name, &child, learned) {
+        let ordinary = if self.only_gio {
+            None
+        } else {
+            self.read_ordinary(name, &child, learned)
+        };
+        let mut row = match ordinary {
             Some(row) => row,
             None => match self.read_with_gio(&child) {
                 Ok(row) => row,
@@ -248,9 +292,11 @@ impl LocalRows {
             gio::Cancellable::NONE,
         )?;
         let mut row = entry_from_info(child, &info);
-        row.can_rename = self.can_rename;
-        row.can_trash = self.can_trash;
-        row.can_delete = self.can_delete;
+        if !self.only_gio {
+            row.can_rename = self.can_rename;
+            row.can_trash = self.can_trash;
+            row.can_delete = self.can_delete;
+        }
         Ok(row)
     }
 
@@ -378,6 +424,12 @@ impl LocalRows {
     }
 }
 
+/// The folder at `path`, for looking items up in it.
+fn open_folder(path: &std::path::Path) -> Option<OwnedFd> {
+    let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    rustix::fs::open(path, flags, Mode::empty()).ok()
+}
+
 /// The folders GIO gives icons of their own.
 fn own_folders() -> Vec<PathBuf> {
     use glib::UserDirectory;
@@ -444,6 +496,15 @@ mod tests {
     use std::sync::Mutex;
 
     use super::*;
+
+    /// `rows` without when each item was last read: reading a link's target
+    /// counts as that, and a second may pass from one reader to the other.
+    fn without_last_reads(mut rows: Vec<Entry>) -> Vec<Entry> {
+        for row in &mut rows {
+            row.meta.accessed = None;
+        }
+        rows
+    }
 
     /// Every row of `folder` as GIO's enumerator gives it, by address.
     fn listed_by_gio(folder: &gio::File) -> Vec<Entry> {
@@ -524,14 +585,46 @@ mod tests {
         assert_eq!(rows.names.len(), listed.len() - 1);
 
         let read = Mutex::new(listed[..1].to_vec());
-        rows.read_all(&gio::Cancellable::new(), |part| {
+        rows.read_all(&gio::Cancellable::new(), true, |part| {
             read.lock().expect("no panic").extend(part);
             true
         })
         .expect("the folder reads");
         let mut read = read.into_inner().expect("no panic");
         read.sort_by(|a, b| a.uri.cmp(&b.uri));
-        assert_eq!(read, listed);
+        assert_eq!(without_last_reads(read), without_last_reads(listed));
+    }
+
+    /// Read one by one by GIO, the rows are those its enumerator gives, also
+    /// in a folder with a `.hidden` list and in a sticky one.
+    ///
+    /// parity: PERF-002
+    #[test]
+    fn rows_read_one_by_one_are_those_gio_lists() {
+        for mode in [0o755, 0o1755, 0o555] {
+            let folder = varied_folder();
+            fs::write(folder.path().join(".hidden"), "notes.txt\nProjects\n").expect("hidden list");
+            let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
+            fs::set_permissions(folder.path(), mode).expect("permissions");
+            let file = gio::File::for_path(folder.path());
+            let listed = listed_by_gio(&file);
+            let name = gio::File::for_uri(&listed[0].uri).basename().expect("a name");
+
+            let rest = LocalRows::one_by_one(&file, &HashSet::from([name.into_os_string()])).expect("read");
+
+            let read = Mutex::new(listed[..1].to_vec());
+            rest.read_all(&gio::Cancellable::new(), true, |part| {
+                read.lock().expect("no panic").extend(part);
+                true
+            })
+            .expect("the folder reads");
+            let mut read = read.into_inner().expect("no panic");
+            read.sort_by(|a, b| a.uri.cmp(&b.uri));
+            assert!(read.iter().any(|row| row.name == "notes.txt" && row.is_hidden));
+            assert_eq!(without_last_reads(read), without_last_reads(listed));
+            let writable = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+            fs::set_permissions(folder.path(), writable).expect("permissions");
+        }
     }
 
     /// Rows that depend on more than the item stay GIO's to read.
@@ -561,12 +654,12 @@ mod tests {
         let file = gio::File::for_path(folder.path());
         let listed = listed_by_gio(&file);
         let rows = LocalRows::open(&file, &listed[..1]).expect("both readers agree");
-        assert!(rows.read_all(&gio::Cancellable::new(), |_| false).is_ok());
+        assert!(rows.read_all(&gio::Cancellable::new(), true, |_| false).is_ok());
 
         let cancelled = gio::Cancellable::new();
         cancelled.cancel();
         let error = RefCell::new(None);
-        if let Err(cancelled) = rows.read_all(&cancelled, |_| true) {
+        if let Err(cancelled) = rows.read_all(&cancelled, true, |_| true) {
             error.replace(Some(cancelled));
         }
         let error = error.into_inner().expect("cancelled");

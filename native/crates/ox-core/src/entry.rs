@@ -39,6 +39,7 @@ mod sniff;
 mod test_support;
 mod thumbnail;
 mod type_label;
+mod unreadable;
 
 pub(crate) use enumerate::FolderSpelling;
 pub use enumerate::{enumerate_folder, enumerate_folder_for_view, FolderPreload};
