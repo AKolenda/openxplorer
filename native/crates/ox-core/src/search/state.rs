@@ -23,7 +23,7 @@ use super::root::{Monitoring, UpdateMode};
 use super::service::{AutoIndex, IndexSettings};
 use super::text::host_of;
 use super::tick::MAX_UPDATES_PER_TICK;
-use super::watch::{LocalWatch, WatchError, Watching};
+use super::watch::{LocalWatch, OpenFolder, WatchError, Watching};
 
 /// Called after anything the Search settings or results show changed
 /// (the `cacheChanged` event of the Python app).
@@ -349,14 +349,28 @@ impl Shared {
         folder: &str,
         storage: RootStorage,
     ) -> Result<Watching, WatchError> {
-        let state = self.state();
-        if state.settings.auto_index == AutoIndex::Paused || storage == RootStorage::Network {
+        if storage == RootStorage::Network {
             return Ok(Watching::New);
         }
-        match &state.watch {
-            Some(watch) => watch.add(root, folder),
-            None => Err(WatchError::Unavailable),
+        {
+            let state = self.state();
+            if state.settings.auto_index == AutoIndex::Paused {
+                return Ok(Watching::New);
+            }
+            let watch = state.watch.as_ref().ok_or(WatchError::Unavailable)?;
+            if let Some(watching) = watch.add_again(root, folder)? {
+                return Ok(watching);
+            }
         }
+        // Without the lock: a folder taken for local may be on a share that
+        // does not answer, and the ticks and every change need the state.
+        let opened = OpenFolder::open(folder)?;
+        let state = self.state();
+        if state.settings.auto_index == AutoIndex::Paused {
+            return Ok(Watching::New);
+        }
+        let watch = state.watch.as_ref().ok_or(WatchError::Unavailable)?;
+        watch.add_open(root, folder, &opened)
     }
 
     /// Records that a directory of `root` could not be watched, so the

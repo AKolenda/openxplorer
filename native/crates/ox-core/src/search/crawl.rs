@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use super::error::{check_cancelled, SearchError};
+use super::jobs::Progress;
 use super::policy::{IndexScope, RootStorage};
 use super::root::{IndexRoot, RootOrigin};
 use super::scan::{ListedItem, RunningScan, ScanOutcome};
@@ -45,27 +46,30 @@ pub(super) struct ScanJob {
     pub(super) cancellable: gio::Cancellable,
 }
 
-/// Runs `job`, records its outcome and ends its bookkeeping.
-pub(super) fn run_scan(shared: &Shared, job: &ScanJob) {
+/// Runs `job`, records its outcome and ends its bookkeeping. `progress`
+/// says while it runs whether it waits for the file system.
+pub(super) fn run_scan(shared: &Shared, job: &ScanJob, progress: &Progress) {
     let root = &job.root.uri;
     let storage = RootStorage::current(root);
-    scan_and_record(shared, job, storage);
+    scan_and_record(shared, job, storage, progress);
     shared.finish_scan_job(root, &job.cancellable);
 }
 
 /// Scans the root and stores how the scan ended.
-fn scan_and_record(shared: &Shared, job: &ScanJob, storage: RootStorage) {
+fn scan_and_record(shared: &Shared, job: &ScanJob, storage: RootStorage, progress: &Progress) {
     let root = &job.root.uri;
     // A root disabled or removed since the scan was queued is not scanned,
     // and nothing is recorded, as in Python.
-    let Ok(scan) = shared.index.begin_scan(root) else {
+    let Ok(scan) = progress.writing(|| shared.index.begin_scan(root)) else {
         return;
     };
     shared.forget_watches(root);
     shared.notify();
-    let outcome = match walk_root(shared, job, &scan, storage) {
+    let outcome = match walk_root(shared, job, &scan, storage, progress) {
         Ok(outcome) => outcome,
-        Err(SearchError::FrequentFolderTooLarge) if skip_frequent_root(shared, root) => return,
+        Err(SearchError::FrequentFolderTooLarge) if progress.writing(|| skip_frequent_root(shared, root)) => {
+            return;
+        }
         Err(error) => ScanOutcome::Incomplete {
             error: error.to_string(),
         },
@@ -73,16 +77,18 @@ fn scan_and_record(shared: &Shared, job: &ScanJob, storage: RootStorage) {
     // Recorded before the scan is finished: a status read woken by the
     // finished scan must see the monitoring it has, not the root's initial
     // "Not watching" left over from before it was scanned.
-    shared.report_monitoring(root, storage);
-    if let Err(error) = shared.index.finish_scan(root, &scan, &outcome) {
-        // Python reports a failure to record the outcome as the outcome. If
-        // that fails too, the root stays "Indexing" until the next owner
-        // marks it interrupted.
-        let failure = ScanOutcome::Incomplete {
-            error: error.to_string(),
-        };
-        let _ = shared.index.finish_scan(root, &scan, &failure);
-    }
+    progress.writing(|| {
+        shared.report_monitoring(root, storage);
+        if let Err(error) = shared.index.finish_scan(root, &scan, &outcome) {
+            // Python reports a failure to record the outcome as the outcome. If
+            // that fails too, the root stays "Indexing" until the next owner
+            // marks it interrupted.
+            let failure = ScanOutcome::Incomplete {
+                error: error.to_string(),
+            };
+            let _ = shared.index.finish_scan(root, &scan, &failure);
+        }
+    });
 }
 
 /// Removes the root that frequent use added and that turned out too large,
@@ -106,10 +112,11 @@ fn walk_root(
     job: &ScanJob,
     scan: &RunningScan,
     storage: RootStorage,
+    progress: &Progress,
 ) -> Result<ScanOutcome, SearchError> {
     let scope = shared.scope_of(&job.root.uri)?.cancelled_by(&job.cancellable);
     let limit = EntryLimit::of(shared, &job.root)?;
-    let mut crawl = Crawl::new(shared, job, scan, scope, storage, limit);
+    let mut crawl = Crawl::new(shared, job, scan, scope, storage, limit, progress);
     crawl.run()?;
     Ok(crawl.outcome())
 }
@@ -196,7 +203,9 @@ struct Crawl<'a> {
     /// first, as in Python.
     pending: Vec<PendingFolder>,
     /// Spaces the progress reports.
-    progress: ProgressPacer,
+    reports: ProgressPacer,
+    /// Whether the scan waits for the file system.
+    progress: &'a Progress,
 }
 
 impl<'a> Crawl<'a> {
@@ -209,6 +218,7 @@ impl<'a> Crawl<'a> {
         scope: IndexScope,
         storage: RootStorage,
         limit: EntryLimit,
+        progress: &'a Progress,
     ) -> Self {
         Self {
             shared,
@@ -223,7 +233,8 @@ impl<'a> Crawl<'a> {
             errors: Vec::new(),
             visited: HashSet::new(),
             pending: Vec::new(),
-            progress: ProgressPacer::new(Instant::now()),
+            reports: ProgressPacer::new(Instant::now()),
+            progress,
         }
     }
 }
@@ -258,6 +269,7 @@ impl Crawl<'_> {
                 self.errors.push(crate::i18n::gettext(TOO_DEEP_MESSAGE));
                 continue;
             }
+            self.progress.go_on();
             self.shared.watch_folder(&root, &folder.uri, self.storage);
             let Err(error) = self.read_folder(&folder) else {
                 continue;
@@ -304,6 +316,7 @@ impl Crawl<'_> {
     /// stored, and the scan stops with the limit message. A root that
     /// frequent use added has the lower limit of [`EntryLimit::of`].
     fn store_batch(&mut self, batch: Vec<ListedItem>, child_depth: usize) -> Result<(), SearchError> {
+        self.progress.go_on();
         check_cancelled(&self.job.cancellable)?;
         let mut admitted = self.scope.admit(batch);
         self.queue_folders(&admitted, child_depth);
@@ -326,9 +339,9 @@ impl Crawl<'_> {
     fn store_gathered(&mut self) -> Result<(), SearchError> {
         let items = std::mem::take(&mut self.gathered);
         if !items.is_empty() {
-            self.shared
-                .index
-                .store_scanned(&self.job.root.uri, self.scan, &items)?;
+            let (index, root) = (&self.shared.index, &self.job.root.uri);
+            self.progress
+                .writing(|| index.store_scanned(root, self.scan, &items))?;
         }
         self.stored_at = Instant::now();
         Ok(())
@@ -348,8 +361,10 @@ impl Crawl<'_> {
 
     /// Records the watch status and notifies the app, at most every 0.8 s.
     fn report_progress(&mut self) {
-        if self.progress.is_due(Instant::now()) {
-            self.shared.report_monitoring(&self.job.root.uri, self.storage);
+        if self.reports.is_due(Instant::now()) {
+            let (root, storage) = (&self.job.root.uri, self.storage);
+            self.progress
+                .writing(|| self.shared.report_monitoring(root, storage));
             self.shared.notify();
         }
     }
