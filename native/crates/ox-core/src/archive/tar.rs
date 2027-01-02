@@ -644,7 +644,10 @@ impl TarArchive {
         let mut buffer = vec![0u8; 64 * 1024];
         loop {
             self.cancel.check()?;
-            let read = self.reader.read(&mut buffer).map_err(damaged)?;
+            let read = self
+                .reader
+                .read(&mut buffer)
+                .map_err(|error| damaged(error).unless_cancelled(&self.cancel))?;
             if read == 0 {
                 return Ok(());
             }
@@ -664,7 +667,8 @@ impl TarArchive {
     /// The source's error, or [`ArchiveError::Cancelled`].
     pub(crate) fn holds_other_data(&mut self) -> Result<bool, ArchiveError> {
         // What is left when the end was not looked at yet.
-        self.has_data_behind |= holds_more_than_zeros(&mut self.reader, u64::MAX).map_err(damaged)?;
+        self.has_data_behind |= holds_more_than_zeros(&mut self.reader, u64::MAX)
+            .map_err(|error| damaged(error).unless_cancelled(&self.cancel))?;
         self.restart()?;
         Ok(self.has_data_behind || self.has_more.get())
     }

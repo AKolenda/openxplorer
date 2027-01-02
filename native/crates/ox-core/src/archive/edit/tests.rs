@@ -781,7 +781,13 @@ fn a_cancel_while_waiting_for_the_turn_keeps_the_archive() {
 #[test]
 fn a_very_long_end_is_read_only_for_a_change_and_can_be_cancelled() {
     let root = tempfile::tempdir().unwrap();
-    let path = archive(root.path(), "box.7z");
+    for name in ["box.7z", "box.tar"] {
+        a_very_long_end(root.path(), name);
+    }
+}
+
+fn a_very_long_end(root: &Path, name: &str) {
+    let path = archive(root, name);
     let length = fs::metadata(&path).unwrap().len();
     let file = fs::File::options().write(true).open(&path).unwrap();
     file.set_len(length + (64 << 30)).unwrap();
@@ -790,7 +796,7 @@ fn a_very_long_end_is_read_only_for_a_change_and_can_be_cancelled() {
     assert!(contents(&path).contains_key("notes.txt"));
     assert!(
         started.elapsed() < std::time::Duration::from_secs(5),
-        "listed at once"
+        "{name}: listed at once"
     );
 
     let cancel = Cancellation::new();
@@ -803,12 +809,14 @@ fn a_very_long_end_is_read_only_for_a_change_and_can_be_cancelled() {
         std::thread::sleep(std::time::Duration::from_millis(300));
         cancel.cancel();
         let started = std::time::Instant::now();
-        assert_eq!(editing.join().unwrap(), Err(ArchiveError::Cancelled));
+        assert_eq!(editing.join().unwrap(), Err(ArchiveError::Cancelled), "{name}");
         assert!(
             started.elapsed() < std::time::Duration::from_secs(5),
-            "ends at once"
+            "{name}: ends at once"
         );
     });
+    fs::remove_file(&path).unwrap();
+    fs::remove_dir_all(root.join("items")).unwrap();
 }
 
 /// Data in the file of an archive that is no member of it would be gone from
