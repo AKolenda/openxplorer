@@ -38,11 +38,13 @@ use gtk::prelude::*;
 use ox_core::format;
 use ox_core::location::{is_smb_location, split_location, LocationContext};
 use ox_core::places::{NetworkKind, NetworkLocation, SavedShare};
+use ox_core::shares::Shares;
 
 use super::this_pc_views::{self, CapacitySlot, DriveFacts, GroupKey, Shape, ThisPcLayout, TileParts};
 use crate::icons::{self, Art, ArtImage, Connection, Icon};
 use crate::locations::Page;
 use crate::places::Places;
+use crate::share_questions::Questions;
 use crate::text_size::TextSize;
 use crate::volumes::{MountControls, VolumeKind, VolumeRow, VolumeState};
 
@@ -121,47 +123,64 @@ fn label(text: &str, css_class: &str) -> gtk::Label {
         .build()
 }
 
-/// Adds a bar under `texts` once GIO has measured the file system at
-/// `uri`, and "N free of M" as a line under it `with_text`, else as the
-/// bar's accessible description. Never blocks: the tile or row is drawn first.
-pub(super) fn show_capacity(texts: &gtk::Box, uri: &str, with_text: bool) {
-    let file = gio::File::for_uri(uri);
-    // Held weakly until GIO answers, so measuring never keeps a tile that
+/// Adds a bar under `texts` that says how full the file system at `uri`
+/// is, as last measured, and sets it right once it is measured again. Never
+/// blocks: the row is drawn first.
+pub(super) fn show_capacity(texts: &gtk::Box, uri: &str) {
+    let add_bar = |texts: &gtk::Box, capacity: Capacity| {
+        let bar = capacity_bar(capacity);
+        // Windows' navigation pane shows no tooltip; screen readers hear
+        // how full the drive is.
+        bar.update_property(&[gtk::accessible::Property::Description(&capacity.text())]);
+        texts.append(&bar);
+        bar.downgrade()
+    };
+    let known = measured(uri);
+    let shown = known.map(|capacity| add_bar(texts, capacity));
+    // Held weakly until it is measured, so measuring never keeps a row that
     // was replaced meanwhile.
     let texts = texts.downgrade();
+    let uri = uri.to_owned();
     glib::spawn_future_local(async move {
-        let Some(capacity) = measure_capacity(&file).await else {
+        let capacity = measure_capacity(&uri).await;
+        let Some(texts) = texts.upgrade().filter(|_| capacity != known) else {
             return;
         };
-        // A tile replaced while GIO measured shows nothing.
-        let Some(texts) = texts.upgrade() else {
-            return;
-        };
-        let bar = capacity_bar(capacity);
-        texts.append(&bar);
-        if with_text {
-            texts.append(&label(&capacity.text(), "card-sub"));
-            // The Details pane describes a selected tile with this line.
-            if let Some(window) = texts.root().and_downcast::<BrowserWindow>() {
-                window.update_details_pane();
-            }
-        } else {
-            // Windows' navigation pane shows no tooltip; screen readers
-            // hear how full the drive is.
-            bar.update_property(&[gtk::accessible::Property::Description(&capacity.text())]);
+        if let Some(bar) = shown.and_then(|bar| bar.upgrade()) {
+            texts.remove(&bar);
+        }
+        if let Some(capacity) = capacity {
+            add_bar(&texts, capacity);
         }
     });
 }
 
-/// How full the file system of `file` is, or `None` when GIO cannot tell
-/// or it has no size (`if(m.total)` in app.js).
-pub(super) async fn measure_capacity(file: &gio::File) -> Option<Capacity> {
-    let filesystem = file
-        .query_filesystem_info_future(crate::volumes::SPACE_ATTRIBUTES, glib::Priority::LOW)
-        .await
-        .ok()?;
-    let (free, size) = crate::volumes::space_of(&filesystem)?;
-    Some(Capacity { size, free })
+/// How full the file system at `uri` is, or `None` when GIO cannot tell or
+/// it has no size (`if(m.total)` in app.js).
+pub(super) async fn measure_capacity(uri: &str) -> Option<Capacity> {
+    let capacity_of = |filesystem: gio::FileInfo| {
+        let (free, size) = crate::volumes::space_of(&filesystem)?;
+        Some(Capacity { size, free })
+    };
+    let file = gio::File::for_uri(uri);
+    let asked = uri.to_owned();
+    Questions::ask(
+        &CAPACITIES,
+        uri,
+        &Shares::mounted(),
+        move || {
+            let file = gio::File::for_uri(&asked);
+            let filesystem =
+                file.query_filesystem_info(crate::volumes::SPACE_ATTRIBUTES, gio::Cancellable::NONE);
+            capacity_of(filesystem.ok()?)
+        },
+        async move {
+            let filesystem =
+                file.query_filesystem_info_future(crate::volumes::SPACE_ATTRIBUTES, glib::Priority::LOW);
+            capacity_of(filesystem.await.ok()?)
+        },
+    )
+    .await
 }
 
 /// The bar that shows how full a drive is, red when it is nearly full.
@@ -348,14 +367,14 @@ fn drive_kind(row: &VolumeRow) -> (String, String) {
 }
 
 thread_local! {
-    /// How full each drive was when GIO last measured it, by location, so
-    /// This PC drawn again sorts and groups by size at once.
-    static MEASURED: RefCell<HashMap<String, Capacity>> = RefCell::new(HashMap::new());
+    /// How full each drive is. The last answer has This PC drawn again sort
+    /// and group by size at once.
+    static CAPACITIES: Questions<Capacity> = Questions::new();
 }
 
 /// How full the drive at `uri` was when last measured, if it was.
 fn measured(uri: &str) -> Option<Capacity> {
-    MEASURED.with(|measured| measured.borrow().get(uri).copied())
+    Questions::last(&CAPACITIES, uri)
 }
 
 fn local_disk() -> VolumeRow {
@@ -1375,10 +1394,14 @@ fn sort_tiles(flow: &gtk::FlowBox, tiles: &mut [Tile], layout: ThisPcLayout) {
         let flow = flow.downgrade();
         let facts = Rc::clone(&facts);
         glib::spawn_future_local(async move {
-            let Some(capacity) = measure_capacity(&gio::File::for_uri(&uri)).await else {
+            let Some(capacity) = measure_capacity(&uri).await else {
+                // What it was does not stand any more: drawn without.
+                let window = flow.upgrade().filter(|_| shown.is_some());
+                if let Some(window) = window.and_then(|flow| flow.root().and_downcast::<BrowserWindow>()) {
+                    window.render_landing();
+                }
                 return;
             };
-            MEASURED.with(|measured| measured.borrow_mut().insert(uri.clone(), capacity));
             // A page drawn again while GIO measured shows nothing.
             let Some(flow) = flow.upgrade() else {
                 return;

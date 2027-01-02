@@ -412,3 +412,31 @@ fn a_preview_pane_back_from_a_narrow_window_shows_the_new_selection() {
         pane.preview_text().as_deref() == Some("fn main() {}\n")
     });
 }
+
+/// A text selected after a pause is read at once; of several selected right
+/// after one another, only the last is read, after a moment.
+///
+/// parity: VIEW-070
+#[gtk::test]
+fn a_text_selected_after_a_pause_does_not_wait() {
+    let fixture = Fixture::standard();
+    for number in 1..=5 {
+        fixture.write(&format!("Draft {number}.txt"));
+    }
+    let test = preview_window(&fixture);
+    let pane = test.window.imp().details_pane.get();
+    test.select_named("Notes 2.txt");
+    wait_until("the text", || pane.preview_text().is_some());
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(800));
+    let (before, _) = pane.page_reads();
+
+    test.select_named("Draft 1.txt");
+    assert!(pane.page_reads().1.is_zero(), "read at once");
+    for number in 2..=5 {
+        test.select_named(&format!("Draft {number}.txt"));
+        assert!(!pane.page_reads().1.is_zero(), "one of those passed waits");
+    }
+
+    wait_until("the last text", || pane.preview_text().is_some());
+    assert_eq!(pane.page_reads().0 - before, 1);
+}

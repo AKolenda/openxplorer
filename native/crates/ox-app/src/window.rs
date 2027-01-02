@@ -169,6 +169,7 @@ mod search_steps;
 mod select_matching;
 mod selection;
 mod selection_keys;
+mod selection_rest;
 mod send_to;
 mod service_actions;
 mod session;

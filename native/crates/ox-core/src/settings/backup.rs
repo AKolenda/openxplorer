@@ -275,11 +275,13 @@ mod tests {
             pins: vec![Bookmark {
                 uri: "file:///home/demo/Projects".into(),
                 label: "Projects".into(),
-            }],
+            }]
+            .into(),
             shares: vec![Bookmark {
                 uri: "smb://nas.example/projects".into(),
                 label: "Projects (Z:)".into(),
-            }],
+            }]
+            .into(),
             ..SettingsData::default()
         };
         let update = PreferencesUpdate::from_json(&json!({
@@ -620,7 +622,8 @@ mod tests {
                 uri: gio::File::for_path(&gone).uri().into(),
                 label: "Gone".into(),
             },
-        ];
+        ]
+        .into();
         data.preferences.icon_files = vec!["/nowhere/imageres.dll".into()];
         let text = export_text(&data);
 

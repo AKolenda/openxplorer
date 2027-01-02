@@ -309,6 +309,7 @@ impl BrowserWindow {
         options.preload_folders
             && (!self.is_remote_folder(uri) || options.remote_previews)
             && self.network_allows_listing(uri)
+            && !ox_core::entry::is_silent(uri)
     }
 
     fn start_hover_listing(&self) {

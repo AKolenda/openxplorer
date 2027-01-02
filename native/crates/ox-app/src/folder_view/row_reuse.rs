@@ -347,7 +347,25 @@ impl RowModel {
             }
         ));
         view.as_ref().add_controller(keys);
+        // GDK drops every handler of the window's frame clock as the window
+        // goes: this one lets go of it before.
+        view.as_ref().connect_unrealize(glib::clone!(
+            #[weak]
+            model,
+            move |_| {
+                if let Some(rest) = model.imp().rest.borrow_mut().as_mut() {
+                    rest.leave_frame_clock();
+                }
+            }
+        ));
         model
+    }
+
+    /// Whether it waits for the first items to be drawn.
+    #[cfg(test)]
+    pub(crate) fn waits_for_a_frame(&self) -> bool {
+        let rest = self.imp().rest.borrow();
+        rest.as_ref().is_some_and(|rest| rest.drawn.is_some())
     }
 
     /// The selection model whose items the view shows, all of them.
@@ -823,12 +841,17 @@ struct Rest {
 impl Rest {
     /// Has `model` tell of the rest once what is waiting has run.
     fn tell_when_idle(&mut self, model: &RowModel) {
-        if let Some((clock, handler)) = self.drawn.take() {
-            clock.disconnect(handler);
-        }
+        self.leave_frame_clock();
         let tell = glib::idle_add_local_once(tell_rest(model));
         if let Some(waiting) = self.tell.replace(tell) {
             waiting.remove();
+        }
+    }
+
+    /// Waits for no frame any more, if it does.
+    fn leave_frame_clock(&mut self) {
+        if let Some((clock, handler)) = self.drawn.take() {
+            clock.disconnect(handler);
         }
     }
 }
@@ -851,9 +874,7 @@ fn tell_rest(model: &RowModel) -> impl FnOnce() + 'static {
 
 impl Drop for Rest {
     fn drop(&mut self) {
-        if let Some((clock, handler)) = self.drawn.take() {
-            clock.disconnect(handler);
-        }
+        self.leave_frame_clock();
         if let Some(tell) = self.tell.take() {
             tell.remove();
         }

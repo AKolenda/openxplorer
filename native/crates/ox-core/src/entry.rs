@@ -26,6 +26,7 @@
 //!   pinned.
 
 mod attributes;
+mod away;
 mod classify;
 mod enumerate;
 mod error;
@@ -39,7 +40,9 @@ mod sniff;
 mod test_support;
 mod thumbnail;
 mod type_label;
+mod unreadable;
 
+pub use away::{is_silent, silent_for, when_answered};
 pub(crate) use enumerate::FolderSpelling;
 pub use enumerate::{enumerate_folder, enumerate_folder_for_view, FolderPreload};
 pub use error::EntryError;

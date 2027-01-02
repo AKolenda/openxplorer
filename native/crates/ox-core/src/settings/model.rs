@@ -8,6 +8,7 @@
 use serde::Serialize;
 
 use super::preferences::Preferences;
+use super::shared_list::SharedList;
 
 /// Format version written to `settings.json`.
 const SETTINGS_VERSION: u32 = 2;
@@ -91,15 +92,15 @@ impl RecentEntry {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SettingsData {
     /// Quick access pins, in the order they were added.
-    pub pins: Vec<Bookmark>,
+    pub pins: SharedList<Bookmark>,
     /// Mapped network shares.
-    pub shares: Vec<Bookmark>,
+    pub shares: SharedList<Bookmark>,
     /// Quick access locations the user unpinned, including known folders.
-    pub hidden_quick: Vec<String>,
+    pub hidden_quick: SharedList<String>,
     /// The Quick access order the user dragged into place.
-    pub quick_order: Vec<String>,
+    pub quick_order: SharedList<String>,
     /// Recently opened files, newest first.
-    pub recent: Vec<RecentEntry>,
+    pub recent: SharedList<RecentEntry>,
     /// Preferences.
     pub preferences: Preferences,
 }
@@ -161,6 +162,7 @@ fn first_chars(text: &str, limit: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::ViewScope;
     use super::*;
 
     /// parity: SET-012
@@ -187,6 +189,43 @@ mod tests {
             ]
         );
         assert!(text.ends_with("}\n"));
+    }
+
+    /// The app copies the settings for every question about one of them, so
+    /// a copy takes none of the lists that grow with use, and changing it
+    /// changes no other copy.
+    #[test]
+    fn a_copy_shares_the_long_lists_until_one_side_changes() {
+        let mut data = SettingsData::default();
+        data.pins.push(Bookmark {
+            uri: "file:///home/demo/Projects".into(),
+            label: "Projects".into(),
+        });
+        data.shares.clone_from(&data.pins);
+        data.hidden_quick.push("file:///home/demo/Music".into());
+        data.quick_order.push("file:///home/demo/Projects".into());
+        data.preferences
+            .favorites
+            .push("file:///home/demo/plan.pdf".into());
+        let style = data.preferences.view_for("file:///home/demo/Projects");
+        data.preferences
+            .remember_view("file:///home/demo/Projects", style, ViewScope::Folder);
+
+        let mut copy = data.clone();
+
+        assert_eq!(copy.pins.as_ptr(), data.pins.as_ptr());
+        assert_eq!(copy.shares.as_ptr(), data.shares.as_ptr());
+        assert_eq!(copy.hidden_quick.as_ptr(), data.hidden_quick.as_ptr());
+        assert_eq!(copy.quick_order.as_ptr(), data.quick_order.as_ptr());
+        let (copied, kept) = (&copy.preferences, &data.preferences);
+        assert_eq!(copied.favorites.as_ptr(), kept.favorites.as_ptr());
+        assert_eq!(kept.folder_views.len(), 1);
+        assert_eq!(copied.folder_views.as_ptr(), kept.folder_views.as_ptr());
+
+        copy.pins[0].label = "Renamed".into();
+        copy.preferences.folder_views.clear();
+        assert_eq!(data.pins[0].label, "Projects");
+        assert_eq!(data.preferences.folder_views.len(), 1);
     }
 
     /// parity: SAFE-018, HOME-011

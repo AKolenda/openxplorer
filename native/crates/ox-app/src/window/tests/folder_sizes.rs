@@ -266,18 +266,25 @@ fn folders_listed_again_during_a_run_end_with_their_sizes() {
 fn a_cancelled_run_leaves_no_folder_being_measured() {
     let fixture = projects();
     let test = TestWindow::open(&fixture.uri());
+    let mut cancelled = 0;
     for _ in 0..10 {
         test.activate("calculate-folder-sizes", None);
         let stores = stores(&test);
-        wait_until("a folder being measured", || {
-            sizes(&stores[0]).values().any(|size| size == "Scanning…")
+        let is_measuring = || sizes(&stores[0]).values().any(|size| size == "Scanning…");
+        let strip = test.window.size_strip();
+        // A fast run may end before this looks: then there is none to cancel.
+        wait_until("a folder being measured, or the end", || {
+            is_measuring() || strip.button_label() == "Dismiss"
         });
-        test.activate("cancel-size-scan", None);
-        wait_for_the_end(&test);
-
-        assert!(test.window.size_strip().text().starts_with("Size scan cancelled"));
+        if is_measuring() {
+            test.activate("cancel-size-scan", None);
+            wait_for_the_end(&test);
+            assert!(strip.text().starts_with("Size scan cancelled"));
+            cancelled += 1;
+        }
         assert_rows_say_what_was_measured(&test, &stores);
     }
+    assert!(cancelled > 0, "no run was cancelled");
     lock(&fixture, 0o755);
 }
 
