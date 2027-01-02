@@ -177,6 +177,9 @@ mod imp {
         pub(super) first_start: Cell<bool>,
         /// A window of this session took the question of the first start.
         pub(super) first_start_asked: Cell<bool>,
+        /// That question is open in some window, or its answer is not saved
+        /// yet.
+        pub(super) first_start_open: Cell<bool>,
         /// "Install updates without asking for a password", where this
         /// build has it, found on first use.
         pub(super) passwordless_updates: OnceCell<Option<ox_core::update::PasswordlessUpdates>>,

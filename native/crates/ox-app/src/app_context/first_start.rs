@@ -49,8 +49,16 @@ impl AppContext {
         let due = self.first_start_choice_due();
         if due {
             self.imp().first_start_asked.set(true);
+            self.imp().first_start_open.set(true);
         }
         due
+    }
+
+    /// Whether a window asks the question now, or its answer is still being
+    /// saved: no window asks another question of the start meanwhile, as the
+    /// answer may turn that one off.
+    pub(crate) fn first_start_choice_open(&self) -> bool {
+        self.imp().first_start_open.get()
     }
 
     /// Saves the answer off the main thread: `pure_windows` turns Pure
@@ -69,10 +77,13 @@ impl AppContext {
         });
         let context = self.downgrade();
         self.change_settings(change, move |result| {
-            if let (Ok(()), Some(context)) = (&result, context.upgrade()) {
-                context
-                    .skin()
-                    .set_theme(context.settings_data().preferences.theme);
+            if let Some(context) = context.upgrade() {
+                context.imp().first_start_open.set(false);
+                if result.is_ok() {
+                    context
+                        .skin()
+                        .set_theme(context.settings_data().preferences.theme);
+                }
             }
             reply(result);
         });

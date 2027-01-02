@@ -25,6 +25,7 @@ use gtk::prelude::*;
 use gtk::{gdk, glib};
 
 use super::BrowserWindow;
+use crate::app_context::AppContext;
 use crate::dialog::{Dialog, DialogButton};
 
 /// The question.
@@ -151,6 +152,17 @@ fn move_with_arrows(choices: &gtk::Box, buttons: [gtk::Button; 2]) {
     choices.add_controller(keys);
 }
 
+/// A browsing window of `context` that is open, the active one first.
+fn window_of(context: &AppContext) -> Option<BrowserWindow> {
+    let windows = gtk::Window::list_toplevels().into_iter();
+    let mut windows: Vec<BrowserWindow> = windows
+        .filter_map(|window| window.downcast().ok())
+        .filter(|window: &BrowserWindow| window.is_mapped() && window.context() == context)
+        .collect();
+    windows.sort_by_key(|window| !window.is_active());
+    windows.into_iter().next()
+}
+
 impl BrowserWindow {
     /// Asks the question of the first start in this window, when it is
     /// due and no window of this session has taken it. Another app's Open
@@ -216,6 +228,10 @@ impl BrowserWindow {
                 glib::Propagation::Proceed
             }
         ));
+        // Closing the last window is an answer too. The app ends without a
+        // window, so it is held until the answer is in the settings file, or
+        // the next start would ask again.
+        let held = self.application().map(|app| app.hold());
         let window = self.downgrade();
         let context = self.context().clone();
         glib::spawn_future_local(async move {
@@ -232,8 +248,15 @@ impl BrowserWindow {
             if let Some(window) = window.upgrade() {
                 window.folder_pane().focus_view();
             }
+            let answered = context.clone();
             context.answer_first_start_choice(pure_windows, move |result| {
-                let Some(window) = window.upgrade() else {
+                let _held = held;
+                // Another window goes on where the one that asked is gone.
+                let Some(window) = window
+                    .upgrade()
+                    .filter(WidgetExt::is_mapped)
+                    .or_else(|| window_of(&answered))
+                else {
                     return;
                 };
                 if let Err(error) = result {
@@ -469,6 +492,39 @@ mod tests {
         wait_until("the prompt to be given up", || !test.context.default_prompt_due());
         settle();
         assert!(dialog_over(&test).is_none(), "Pure Windows mode never asks");
+    }
+
+    /// A second window does not ask about the default file manager while the
+    /// question is open in the first one: the answer may turn that off. When
+    /// the first window is closed, the second asks.
+    ///
+    /// parity: SET-023, INT-008
+    #[gtk::test]
+    fn no_window_asks_beside_the_open_question() {
+        let (fixture, test, _root) = new_profile_with_both_questions();
+        test.window.offer_start_questions();
+        let question = open_dialog(&test);
+        let beside = test.open_beside(&fixture.uri());
+        beside.window.offer_start_questions();
+        settle();
+        assert!(dialog_over(&beside).is_none(), "nothing beside the question");
+        assert!(test.context.default_prompt_due(), "the prompt waits");
+        choices(&question)[1].emit_clicked();
+        wait_until("the prompt to be given up", || !test.context.default_prompt_due());
+        settle();
+        assert!(dialog_over(&beside).is_none() && dialog_over(&test).is_none());
+
+        let (fixture, test, _root) = new_profile_with_both_questions();
+        test.window.offer_start_questions();
+        open_dialog(&test);
+        let beside = test.open_beside(&fixture.uri());
+        beside.window.offer_start_questions();
+        test.window.close();
+        wait_until("the prompt in the other window", || {
+            dialog_over(&beside).is_some()
+        });
+        open_dialog(&beside).close();
+        wait_for_no_dialog(&beside);
     }
 
     /// Whoever has settings is not asked: the questions of a start skip

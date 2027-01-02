@@ -157,6 +157,10 @@ impl BrowserWindow {
             context.skip_default_prompt();
             return None;
         }
+        // It stays due, and follows the answer.
+        if context.first_start_choice_open() {
+            return None;
+        }
         if !context.take_default_prompt(crate::app_context::default_prompt_now()) || self.has_open_question()
         {
             return None;
