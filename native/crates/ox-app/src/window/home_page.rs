@@ -1505,7 +1505,7 @@ const TILE_DRAG_PREFIX: &str = "openxplorer-quick-access-tile:";
 /// `quickOrder`, so both show it.
 fn connect_tile_reordering(flow: &gtk::FlowBox) {
     for child in children(flow).filter_map(|child| child.downcast::<gtk::FlowBoxChild>().ok()) {
-        let source = gtk::DragSource::new();
+        let source = crate::drag_source_guard::drag_source();
         source.set_actions(gtk::gdk::DragAction::MOVE);
         source.connect_prepare(|source, _, _| {
             let tile = source.widget()?;
