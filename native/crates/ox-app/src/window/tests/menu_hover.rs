@@ -3,6 +3,7 @@
 //! the row that was right-clicked stays dark until the pointer has left it,
 //! every other row lights up as usual.
 
+use std::cell::Cell;
 use std::time::Duration;
 
 use gtk::gdk;
@@ -11,6 +12,7 @@ use ox_core::location::same_location;
 
 use super::nav_tree::{chevron_of, stick_at, stick_fixture};
 use super::right_drag::PROBE;
+use super::sidebar::row_named;
 use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::menu_popover::MenuPopover;
@@ -21,6 +23,11 @@ const FADE: Duration = Duration::from_millis(200);
 /// The colour `widget` draws itself in, near its right end, over nothing:
 /// red, green, blue and how opaque it is.
 fn fill(test: &TestWindow, widget: &impl IsA<gtk::Widget>) -> [u8; 4] {
+    drawn_fill(test, widget).unwrap_or([0; 4])
+}
+
+/// A hidden chevron and a row awaiting layout both have no render node.
+fn drawn_fill(test: &TestWindow, widget: &impl IsA<gtk::Widget>) -> Option<[u8; 4]> {
     let paintable = gtk::WidgetPaintable::new(Some(widget));
     let (width, height) = (paintable.intrinsic_width(), paintable.intrinsic_height());
     let snapshot = gtk::Snapshot::new();
@@ -28,24 +35,17 @@ fn fill(test: &TestWindow, widget: &impl IsA<gtk::Widget>) -> [u8; 4] {
     // A spot between a row's parts, and beside a button's glyph.
     #[expect(clippy::cast_precision_loss, reason = "a widget is small")]
     let spot = gtk::graphene::Rect::new(width as f32 - 4.0, height as f32 / 2.0, 1.0, 1.0);
-    let Some(node) = snapshot.to_node() else {
-        return [0; 4];
-    };
+    let node = snapshot.to_node()?;
     let renderer = test.window.renderer().expect("a drawn window");
     let mut pixel = [0; 4];
     renderer
         .render_texture(&node, Some(&spot))
         .download(&mut pixel, 4);
-    pixel
+    Some(pixel)
 }
 
 fn row(test: &TestWindow, label: &str) -> gtk::Widget {
-    let sidebar = test.window.sidebar();
-    let index = sidebar.labels().iter().position(|shown| shown == label);
-    let index = index
-        .and_then(|index| i32::try_from(index).ok())
-        .expect("the row");
-    sidebar.list().row_at_index(index).expect("the row").upcast()
+    row_named(test, label).upcast()
 }
 
 fn open_menu(test: &TestWindow) -> Option<MenuPopover> {
@@ -233,7 +233,6 @@ fn the_row_under_a_press_outside_the_menu_lights_up() {
 #[gtk::test]
 fn the_place_shown_keeps_its_look_under_a_menu() {
     let mut pane = Pane::open();
-    let stick = row(&pane.test, "STICK");
     let uri = pane.folders[1].uri();
     pane.test.show(&uri);
     wait_until("the drive to be the place shown", || {
@@ -241,15 +240,27 @@ fn the_place_shown_keeps_its_look_under_a_menu() {
             .window
             .current_uri()
             .is_some_and(|shown| same_location(&shown, &uri))
-            && pane.test.window.sidebar().list().selected_row().is_some()
+            && row_named(&pane.test, "STICK").is_selected()
     });
-    pane.move_onto(&stick, 90.0);
-    let selected = fill(&pane.test, &stick);
+    // A refresh can replace the row. Wait for a drawable frame of the
+    // current row, keeping a genuinely transparent pixel distinct from no frame.
+    let selected_fill = |test: &TestWindow| {
+        let pixel = Cell::new(None);
+        wait_until("the selected drive to draw", || {
+            let stick = row_named(test, "STICK");
+            pixel.set(drawn_fill(test, &stick));
+            stick.is_selected() && pixel.get().is_some()
+        });
+        pixel.get().expect("the drive was drawn")
+    };
+    pane.move_onto(&row(&pane.test, "STICK"), 90.0);
+    let selected = selected_fill(&pane.test);
+    assert_ne!(selected, [0; 4], "the selected drive is highlighted");
     pane.right_click();
     pane.nudge(-30, 0);
-    assert_eq!(fill(&pane.test, &stick), selected);
+    assert_eq!(selected_fill(&pane.test), selected);
     pane.escape();
-    assert_eq!(fill(&pane.test, &stick), selected);
+    assert_eq!(selected_fill(&pane.test), selected);
 }
 
 /// The folder tree's rows do as the pane's.
