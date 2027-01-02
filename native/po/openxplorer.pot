@@ -12536,7 +12536,7 @@ msgid "An existing user override needs review before enabling OpenXplorer: {path
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/integration/reveal.rs
+#: crates/ox-core/src/integration/reveal.rs crates/ox-core/src/permissions/hidden_list.rs
 msgid "Refusing to replace a symlink: {path}"
 msgstr ""
 
