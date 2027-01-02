@@ -457,11 +457,15 @@ impl BrowserWindow {
                 }
                 if still_here {
                     self.show_result(finished.select_after, start);
+                } else {
+                    self.tell_cache_of(start, &finished.select_after);
                 }
             }
             Err(error) => {
                 if still_here {
                     self.show_result(Vec::new(), start);
+                } else {
+                    self.tell_cache_of(start, &[]);
                 }
                 // Cancelled before any item ran, as during the free-space
                 // check: nothing to say.
@@ -476,6 +480,15 @@ impl BrowserWindow {
                 .await;
             }
         }
+    }
+
+    /// Has the search cache read the folder of `start` and those of `uris`,
+    /// what an operation left, again. The window shows another folder by now,
+    /// which changes nothing about what was written: an indexed share would
+    /// else find the old names until it is looked through again (SRCH-033).
+    fn tell_cache_of(&self, start: &OperationStart, uris: &[String]) {
+        let changed = changed_folders(start.folder.as_deref(), uris.iter().map(String::as_str));
+        self.context().search_cache().folders_written(changed);
     }
 
     /// Lists the active folder again once an operation ended, and selects

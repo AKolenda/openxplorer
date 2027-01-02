@@ -480,3 +480,36 @@ fn a_restore_leaves_a_newer_selection_in_the_recycle_bin_alone() {
 
     assert!(fixture.path("Back soon.txt").is_file());
 }
+
+/// The search cache is told of what a job wrote also when the user went to
+/// another folder before it ended, or chose something else while a folder
+/// was made.
+///
+/// parity: SRCH-033, SEL-016
+#[gtk::test]
+fn the_search_cache_hears_of_a_job_the_user_did_not_wait_for() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.start_search_cache();
+    test.index_folder(&fixture.uri());
+    let told = || {
+        let folders = test.context.search_cache().written_folders();
+        folders.iter().filter(|folder| **folder == fixture.uri()).count()
+    };
+    assert_eq!(told(), 0);
+
+    select_names(&test, &["Notes 2.txt"]);
+    let held = hold_job(|| test.activate("duplicate", None));
+    test.window
+        .navigate(&fixture.uri_of("Documents"))
+        .expect("another folder");
+    wait_until("the other folder", || !test.window.is_loading());
+    finish(&test, held);
+    wait_until("the cache to hear of the copy", || told() == 1);
+
+    test.show(&fixture.uri());
+    let slow = hold_job_at(&lookup_key(&fixture.uri()), || test.activate("new-folder", None));
+    select_names(&test, &["Notes 10.txt"]);
+    finish(&test, slow);
+    wait_until("the cache to hear of the folder", || told() == 2);
+}

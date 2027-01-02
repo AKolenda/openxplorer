@@ -127,6 +127,8 @@ impl BrowserWindow {
             // is shown and selected is left alone.
             Ok(created) if self.is_in_use_since(&start) => {
                 self.context().record_operation(created.undo_record());
+                let changed = changed_folders([folder.as_str()], [created.uri.as_str()]);
+                self.context().search_cache().folders_written(changed);
                 self.mark_changed(&folder);
             }
             created => self.rename_created(created),
