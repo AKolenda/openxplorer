@@ -95,7 +95,13 @@ fn python_and_rust_mutations_preserve_each_others_settings() {
     let printed = run_python(PYTHON_CHANGES_TEXT_SIZE_AND_PRINTS, &[directory.as_path()]);
 
     let from_python: Value = serde_json::from_str(&printed).unwrap();
-    assert_eq!(from_python, rust.snapshot().to_json());
+    // Python stores the menu style but predates the native marker that
+    // keeps older native releases from switching it to the compact menu.
+    assert_eq!(from_python["preferences"]["contextMenu"], "win10");
+    let mut from_rust = rust.snapshot().to_json();
+    let preferences = from_rust["preferences"].as_object_mut().unwrap();
+    assert_eq!(preferences.remove("classicMenuChosen"), Some(json!(true)));
+    assert_eq!(from_python, from_rust);
     assert_eq!(from_python["preferences"]["columnWidths"], json!({"name": 334}));
     assert_eq!(from_python["preferences"]["textSize"], 125);
     assert_eq!(from_python["preferences"]["autoIndex"], false);

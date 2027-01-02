@@ -419,8 +419,8 @@ mod tests {
         }
     }
 
-    /// Every preference of `settings.json` at a value other than its
-    /// default, so each one is written and each one can be told apart.
+    /// Every preference of `settings.json` at a value written to the file
+    /// and distinct from the second settings in the round trip below.
     fn every_preference_changed() -> Value {
         serde_json::from_str(
             r#"{
@@ -489,7 +489,7 @@ mod tests {
             "fixedPropertiesSize": true, "extraKeyboardShortcuts": false, "commandPalette": false,
             "customShortcuts": {"win.refresh": ["<Control>F12"], "win.help": []},
             "useCustomShortcuts": false,
-            "behaveLikeWindows": {"pastePicturesAsFiles": true},
+            "behaveLikeWindows": {"pastePicturesAsFiles": true, "contextMenu": "win11"},
             "viewDefaults": {"mode": "icons", "iconSize": 96, "sort": "modified",
                              "descending": true, "groups": false, "foldersFirst": false},
             "folderViews": [{"uri": "file:///home/demo/Plans", "mode": "details", "iconSize": 48,
@@ -549,8 +549,8 @@ mod tests {
         );
         let exported = export_text(&before);
 
-        // Everything changes: other pins and shares, no order, every
-        // preference back at its default, and this computer's own.
+        // The compact menu drops the classic-menu marker, so the backup
+        // must restore both the style and its compatibility marker.
         let second = json!({
             "version": 2,
             "pins": [{"uri": "file:///home/demo/Other", "label": "Other"}],
@@ -559,7 +559,8 @@ mod tests {
             "quickOrder": [],
             "recent": [{"uri": "file:///home/demo/notes.txt", "name": "notes.txt",
                         "type": "Text", "isDir": false, "size": 1, "modified": 2}],
-            "preferences": {"windowSize": {"width": 1200, "height": 800, "maximized": false},
+            "preferences": {"contextMenu": "win11",
+                            "windowSize": {"width": 1200, "height": 800, "maximized": false},
                             "updateChecks": true},
         });
         std::fs::write(folder.path().join(Settings::FILE_NAME), second.to_string()).unwrap();

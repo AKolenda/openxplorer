@@ -549,6 +549,7 @@ fn a_recent_text_files_menu_is_windows_11s() {
 #[gtk::test]
 fn a_recent_file_without_a_type_starts_with_open_with() {
     let (_fixture, test) = recent_home(&["README"]);
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win11);
     let mut pointer = Pointer::connect();
     let menu = recent_row_menu(&mut pointer, &test, "README");
 
