@@ -33,7 +33,7 @@ serde_json.workspace = true
 # The Details tab's reader, the details pane's player and the picture
 # decoders limit their own resources; the player moves its events off
 # standard output, and the vector picture drawer reads its own processor time.
-rustix = { workspace = true, features = ["process", "stdio", "time"] }
+rustix = { workspace = true, features = ["event", "process", "stdio", "time"] }
 thiserror.workspace = true
 # Quick preview (Space): code colours, CSV tables and font specimens, all
 # pure Rust.

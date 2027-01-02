@@ -355,6 +355,7 @@ mod imp {
                     // was asked to show stays wanted, and is read again
                     // once it is shown.
                     pane.forget_page();
+                    pane.show_media(None);
                     pane.imp().media_rest.forget();
                     pane.imp().page_rest.forget();
                     pane.imp().kept_pictures.borrow_mut().clear();

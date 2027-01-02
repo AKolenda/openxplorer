@@ -1664,6 +1664,8 @@ fn the_security_tab_reads_and_changes_the_linux_permissions() {
     check(&advanced, "Set group ID").set_active(true);
     advanced.ok_button().emit_clicked();
     wait_until("the special bit", || mode_of(&path) == 0o2674);
+    // The worker changes the mode before the dialog records the change for Undo.
+    wait_until("Advanced to close", || advanced.is_closed());
     super::undo_cancelled::undo_stops_and_says(&test, super::undo_cancelled::PROPERTIES, None);
 }
 

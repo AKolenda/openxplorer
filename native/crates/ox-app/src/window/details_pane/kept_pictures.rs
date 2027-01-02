@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! What the details pane keeps of the photos it showed, and how it reads
-//! one for its preview and its Details rows together.
+//! The photos and document covers kept by the Details pane, and how it
+//! reads a photo for its preview and its Details rows together.
 //!
 //! On a share, reading a photo is a download. The pane therefore keeps the
 //! last few pictures it decoded, with the details read from them, in memory
@@ -24,10 +24,13 @@ use gtk::glib::thread_guard::ThreadGuard;
 use gtk::prelude::*;
 use gtk::{gdk, gio};
 
-use super::contents::{open_plain_file, picture_source, PictureSource};
+use super::contents::{
+    allowed, open_plain_file, picture_source, preview_source, PictureSource, PreviewSource,
+};
 use super::preview_page::PreviewFile;
 use crate::media_details::{HeadReader, MediaDetails};
 use crate::picture_guard::{self, Limits, Refusal};
+use crate::thumbnails::documents::Format;
 
 /// The most memory the kept pictures take, in decoded bytes: over a hundred
 /// at the pane's usual size, a few in a very wide pane at 2x.
@@ -42,7 +45,7 @@ const KEPT_COUNT: usize = 64;
 const SETTLED: Duration = Duration::from_secs(2);
 
 /// What a [`Version`] is made of.
-const VERSION_ATTRIBUTES: &str = "standard::size,etag::value,unix::device,unix::inode,\
+const VERSION_ATTRIBUTES: &str = "standard::type,standard::size,etag::value,unix::device,unix::inode,\
     time::modified,time::modified-usec,time::changed,time::changed-usec";
 
 /// What tells a file from the same file edited, rotated or replaced: its
@@ -88,8 +91,12 @@ impl Version {
     /// none unless the file was last changed long enough ago ([`SETTLED`])
     /// that another change shows in its dates.
     fn settled(self) -> Option<Self> {
-        let changed = UNIX_EPOCH + Duration::from_secs(self.modified.0.max(self.changed.0));
-        let age = SystemTime::now().duration_since(changed);
+        self.settled_at(SystemTime::now())
+    }
+
+    fn settled_at(self, started: SystemTime) -> Option<Self> {
+        let changed = UNIX_EPOCH.checked_add(Duration::from_secs(self.modified.0.max(self.changed.0)))?;
+        let age = started.duration_since(changed);
         age.is_ok_and(|age| age > SETTLED).then_some(self)
     }
 }
@@ -242,6 +249,59 @@ pub(super) struct ReadPicture {
     pub(super) version: Option<Version>,
     /// The file's details, when they were kept with the picture.
     pub(super) details: Option<MediaDetails>,
+}
+
+/// A document cover, kept only in this pane. On a cache hit the file
+/// server answers a metadata query without having to send the file again.
+/// Only a successfully rendered page is kept, never a fallback icon.
+pub(super) fn read_cover(
+    file: &PreviewFile,
+    format: Format,
+    pixels: i32,
+    kept: &Kept,
+    cancel: &gio::Cancellable,
+) -> Result<Option<ReadPicture>, Refusal> {
+    // A long download must not make a file still being written look settled.
+    let started = SystemTime::now();
+    let render = |path: &Path, version: Option<Version>| {
+        let version = version.and_then(|version| version.settled_at(started));
+        let page = format.cover(path, pixels, cancel)?;
+        Some(ReadPicture {
+            texture: gdk::Texture::for_pixbuf(&page),
+            size: (page.width(), page.height()),
+            version,
+            details: None,
+        })
+    };
+    match preview_source(&file.uri, file.local_only, cancel).ok_or(Refusal::Unreadable)? {
+        PreviewSource::Path(path) => {
+            if !allowed(&path, file.local_only) {
+                return Err(Refusal::Unreadable);
+            }
+            // Check the file type and version in the same request. A pipe
+            // or device must never be passed to the renderer.
+            let info = gio::File::for_path(&path)
+                .query_info(VERSION_ATTRIBUTES, gio::FileQueryInfoFlags::NONE, Some(cancel))
+                .map_err(|_| Refusal::Unreadable)?;
+            if info.file_type() != gio::FileType::Regular {
+                return Err(Refusal::Unreadable);
+            }
+            let version = Version::of(&info);
+            Ok(unchanged(kept, version.as_ref(), &mut None).or_else(|| render(&path, version)))
+        }
+        PreviewSource::Unmounted => {
+            if kept.picture.is_some() {
+                let version = Version::read(&gio::File::for_uri(&file.uri), cancel);
+                if let Some(page) = unchanged(kept, version.as_ref(), &mut None) {
+                    return Ok(Some(page));
+                }
+            }
+            let (download, info) = format
+                .download(&file.uri, VERSION_ATTRIBUTES, cancel)
+                .ok_or(Refusal::Unreadable)?;
+            Ok(render(&download.path, info.as_ref().and_then(Version::of)))
+        }
+    }
 }
 
 /// The picture of `file` for a preview of `fit`: the one in `kept` while

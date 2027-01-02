@@ -304,9 +304,9 @@ impl DetailsPane {
             return;
         }
         let at_once = match page {
-            PreviewPage::Text(_) | PreviewPage::RichText(_) => pace != Pace::Passing,
+            PreviewPage::Text(_) | PreviewPage::RichText(_) | PreviewPage::Pdf(_) => pace != Pace::Passing,
             // Read for the room the pane has, once it is laid out.
-            PreviewPage::Picture(_) | PreviewPage::Pdf(_) => pace == Pace::Chosen,
+            PreviewPage::Picture(_) => pace == Pace::Chosen,
             // A conversion takes another program a second.
             PreviewPage::Document(..) | PreviewPage::Message(_) | PreviewPage::Media => false,
         };
@@ -750,7 +750,13 @@ async fn pdf_pages(
     let mut first = 1;
     let mut pixels = 0_u64;
     while first <= PDF_PAGE_LIMIT && pixels < PDF_PIXEL_BUDGET {
-        let last = (first + PDF_BATCH - 1).min(PDF_PAGE_LIMIT);
+        // Show the first page of a PDF without waiting for another three
+        // pages over a share. Keep the existing batch cache for conversions.
+        let last = if first == 1 && document.is_none() {
+            1
+        } else {
+            (first + PDF_BATCH - 1).min(PDF_PAGE_LIMIT)
+        };
         let kept = (first == 1 && document.is_some())
             .then(|| kept_document_pages(&path, width))
             .flatten();
@@ -808,26 +814,43 @@ async fn pdf_pages(
     }
 }
 
-/// Local and mounted files can be shown directly. For an SMB document
-/// without a path, hold the private download for as long as it is used.
-pub(super) fn preview_path(
+/// Resolve the selection before opening it, so Details can check for a
+/// reusable first page before downloading a document from a share.
+pub(super) enum PreviewSource {
+    Path(std::path::PathBuf),
+    Unmounted,
+}
+
+pub(super) fn preview_source(
     uri: &str,
     local_only: bool,
-    format: Option<documents::Format>,
     cancel: &gio::Cancellable,
-) -> Option<(std::path::PathBuf, Option<documents::Download>)> {
+) -> Option<PreviewSource> {
     let smb = ox_core::location::is_smb_location(uri);
     if cancel.is_cancelled() || (local_only && smb) || ox_core::entry::is_silent(uri) {
         return None;
     }
     if let Some(path) = ox_core::network::local_path(uri) {
-        return Some((path, None));
+        return Some(PreviewSource::Path(path));
     }
-    if !smb {
-        return None;
+    smb.then_some(PreviewSource::Unmounted)
+}
+
+/// For an SMB document without a path, hold the private download for as
+/// long as its pages are being drawn.
+fn preview_path(
+    uri: &str,
+    local_only: bool,
+    format: Option<documents::Format>,
+    cancel: &gio::Cancellable,
+) -> Option<(std::path::PathBuf, Option<documents::Download>)> {
+    match preview_source(uri, local_only, cancel)? {
+        PreviewSource::Path(path) => Some((path, None)),
+        PreviewSource::Unmounted => {
+            let (download, _) = format?.download(uri, "standard::size", cancel)?;
+            Some((download.path.clone(), Some(download)))
+        }
     }
-    let download = format?.download(uri, cancel)?;
-    Some((download.path.clone(), Some(download)))
 }
 
 /// Whether the file at `path` may be read: with `local_only` (network

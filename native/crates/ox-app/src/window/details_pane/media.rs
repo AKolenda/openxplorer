@@ -7,8 +7,8 @@
 //! dimensions and a recording's length join the Properties rows
 //! (PROP-013).
 //!
-//! Everything is read off the main thread: a photo chosen after a pause at
-//! once, anything else once the selection has rested for [`MEDIA_SETTLE`],
+//! Everything is read off the main thread: a PDF or photo chosen after a
+//! pause at once, other items after the selection rests for [`MEDIA_SETTLE`],
 //! so arrowing through a folder of photos decodes only the one it stops on; a new selection stops the wait and cancels
 //! the decoding for the one before, and a preview that still arrives
 //! after the selection changed is dropped. The last photos shown are kept
@@ -72,19 +72,9 @@ impl PictureRequest {
                 format,
                 fallback,
             } => {
-                let (path, _download) =
-                    super::contents::preview_path(&file.uri, file.local_only, Some(*format), cancel)
-                        .ok_or(Refusal::Unreadable)?;
-                if !super::contents::allowed(&path, file.local_only) {
-                    return Err(Refusal::Unreadable);
-                }
-                if let Some(page) = format.cover(&path, width.max(height), cancel) {
-                    return Ok(kept_pictures::ReadPicture {
-                        texture: gdk::Texture::for_pixbuf(&page),
-                        size: (page.width(), page.height()),
-                        version: None,
-                        details: None,
-                    });
+                if let Some(page) = kept_pictures::read_cover(file, *format, width.max(height), kept, cancel)?
+                {
+                    return Ok(page);
                 }
                 if !file.uri.starts_with("file:") || cancel.is_cancelled() {
                     return Err(Refusal::Unreadable);
@@ -172,7 +162,13 @@ impl DetailsPane {
         // one it stops on, not each one passed on the way. Recordings
         // always wait, as the double-click that opens one in its own program
         // must not start a player here first.
-        let at_once = pace == Pace::Chosen && matches!(media, MediaPreview::Image { .. });
+        let at_once = match media {
+            MediaPreview::Image { .. } => pace == Pace::Chosen,
+            MediaPreview::FirstPage {
+                format: Format::Pdf, ..
+            } => pace != Pace::Passing,
+            _ => false,
+        };
         if at_once {
             imp.preview.set_opacity(0.0);
         }
@@ -406,8 +402,9 @@ impl DetailsPane {
         cancellation: gio::Cancellable,
     ) {
         let pane = self.downgrade();
-        let image = match &request {
-            PictureRequest::Image(file) => Some(file.uri.clone()),
+        let image = matches!(request, PictureRequest::Image(_));
+        let cache_uri = match &request {
+            PictureRequest::Image(file) | PictureRequest::FirstPage { file, .. } => Some(file.uri.clone()),
             _ => None,
         };
         let scale = self.scale_factor().max(1);
@@ -418,10 +415,11 @@ impl DetailsPane {
         // a smaller picture.
         let shown_width = self.picture_width();
         let preview = (shown_width * scale, room * scale);
-        let kept = image.as_deref().map_or_else(Kept::default, |uri| {
+        let kept = cache_uri.as_deref().map_or_else(Kept::default, |uri| {
             self.imp().kept_pictures.borrow_mut().of(uri, preview)
         });
         glib::spawn_future_local(async move {
+            let current_read = cancellation.clone();
             let read = gio::spawn_blocking(move || {
                 match request.read(preview, &kept, start, &cancellation) {
                     Ok(picture) => Some(Ok(picture)),
@@ -451,6 +449,10 @@ impl DetailsPane {
                 }
             })
             .await;
+            // A resize can replace a read without changing the selection.
+            if current_read.is_cancelled() {
+                return;
+            }
             let current = pane.upgrade();
             let Some(pane) = current.filter(|pane| pane.imp().media_generation.get() == generation) else {
                 return;
@@ -460,19 +462,19 @@ impl DetailsPane {
             let Ok(Some(read)) = read else {
                 return;
             };
-            if let (Some(uri), Ok(picture), true) = (&image, &read, pane.keeps_pictures()) {
+            if let (Some(uri), Ok(picture), true) = (&cache_uri, &read, pane.keeps_pictures()) {
                 pane.imp().kept_pictures.borrow_mut().keep(uri, preview, picture);
             }
             let (texture, size) = match read {
                 Ok(picture) => {
-                    if let (Some(uri), Some(details)) = (&image, &picture.details) {
+                    if let (Some(uri), Some(details)) = (&cache_uri, &picture.details) {
                         pane.show_kept_details(uri, details);
                     }
                     (Some(picture.texture), picture.size)
                 }
                 Err(too_large) => too_large,
             };
-            if image.is_some() {
+            if image {
                 pane.add_media_property(
                     "Dimensions",
                     ox_core::i18n::format_message(
