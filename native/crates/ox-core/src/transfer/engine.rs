@@ -14,7 +14,8 @@ use std::time::Duration;
 
 use super::batch::{Batch, ItemAction, Removal};
 use super::cancellation::Cancellation;
-use super::commit::commit_replace;
+use super::chosen_items::{not_the_chosen_item, ChosenItems};
+use super::commit::{commit_replace, AskedAbout};
 use super::conflicts::{Place, Placement};
 use super::containment::guard_destination;
 use super::date_step::wait_until_changes_show;
@@ -104,6 +105,10 @@ pub struct TransferEngine {
     /// The item an interrupted run was copying, which this engine's runs
     /// continue.
     resume: Option<ResumePoint>,
+    /// What the user chose, where that is known.
+    chosen: ChosenItems,
+    /// The file the user agreed to replace, for a run of that one item.
+    asked: AskedAbout,
     /// The files this run moved to the Trash.
     trashed: TrashedFiles,
     /// Whether a permanent delete of this run that did not finish removed
@@ -274,6 +279,8 @@ impl TransferEngine {
             folder_links: None,
             link_consent: LinkConsent::default(),
             resume: None,
+            chosen: ChosenItems::default(),
+            asked: AskedAbout::default(),
             trashed: TrashedFiles::default(),
             removed_inside: false,
         }
@@ -295,6 +302,19 @@ impl TransferEngine {
     pub fn with_folder_links(mut self, links: Option<Arc<dyn FolderLinks>>) -> Self {
         self.folder_links = links;
         self
+    }
+
+    /// XFER-015: deletes only these very items, not another one that has the
+    /// place of one by then.
+    #[must_use]
+    pub fn with_chosen_items(mut self, chosen: ChosenItems) -> Self {
+        self.chosen = chosen;
+        self
+    }
+
+    /// Replaces only the file `asked` about from now on, until told otherwise.
+    pub(crate) fn replace_only(&mut self, asked: AskedAbout) {
+        self.asked = asked;
     }
 
     /// XFER-015: asks, the first time in this engine's operation, whether to
@@ -1010,6 +1030,12 @@ impl TransferEngine {
                 "This item can't be deleted as administrator.",
             )));
         };
+        // The question about the failure may have been open for long, and the
+        // item goes by another address from here on, which nobody noted.
+        let node = (self.factory)(uri)?;
+        if self.chosen.is_another(uri, node.as_ref()) {
+            return Err(not_the_chosen_item(&node.display_name()));
+        }
         let admin = elevation(uri)?;
         let delete = Batch {
             action: ItemAction::Remove(Removal::PermanentDelete),
@@ -1145,6 +1171,11 @@ impl TransferEngine {
             cancel,
             SourceChange::Changed,
         )?;
+        // Last of all, so that the time in which another program could put
+        // another item there is as short as it can be.
+        if self.chosen.is_another(&selected.uri, source) {
+            return Err(not_the_chosen_item(&source.display_name()));
+        }
         match removal {
             // XFER-014: the backend reports an error rather than falling
             // back to a permanent delete.
@@ -1381,7 +1412,15 @@ impl TransferEngine {
         merge_check: Option<&WriteGuard>,
     ) -> Result<bool, TransferError> {
         if policy == ConflictPolicy::Replace {
-            commit_replace(source, destination, cancel, self.guard(), None, merge_check)
+            commit_replace(
+                source,
+                destination,
+                cancel,
+                self.guard(),
+                None,
+                merge_check,
+                &self.asked,
+            )
         } else {
             source.move_native(destination, Some(cancel)).map(|()| false)
         }
@@ -1470,6 +1509,7 @@ impl TransferEngine {
             cancel,
             guard: self.write_guard.as_deref(),
             merge_check: merge_check(self.elevated_merge_check.as_deref(), placement),
+            asked: &self.asked,
             unstorable: &mut self.unstorable,
             failures: &mut self.failures,
             shares: &mut self.shares,

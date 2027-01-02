@@ -14327,6 +14327,11 @@ msgstr ""
 msgid "Yellow"
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/chosen_items.rs
+msgid "“{name}” was not deleted, because another item has taken its place since you chose it."
+msgstr ""
+
 #: crates/ox-core/src/transfer/commit.rs
 msgid "A file and folder have the same name. Rename or remove one of them, then try again."
 msgstr ""
@@ -14374,6 +14379,11 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/transfer/commit.rs
 msgid "“{name}” and the file it would replace are the same file, so nothing was moved."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/commit.rs
+msgid "“{name}” was not replaced, because it has changed since you were asked. Look at it, then try again."
 msgstr ""
 
 #: crates/ox-core/src/transfer/conflicts.rs

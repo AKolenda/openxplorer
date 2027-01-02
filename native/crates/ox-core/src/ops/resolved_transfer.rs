@@ -73,9 +73,9 @@ use crate::transfer::{
     Unreadable,
 };
 use crate::transfer::{
-    written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, ItemMark, Landed, Node,
-    NodeKind, Operation, Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TrashedFiles,
-    TreeTotals, MAX_ITEMS,
+    written_totals, AskedAbout, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, ItemMark, Landed,
+    Node, NodeKind, Operation, Progress, ProgressScope, TransferEngine, TransferMode, TransferResult,
+    TrashedFiles, TreeTotals, MAX_ITEMS,
 };
 
 /// How often the items whose names were taken since the check are checked
@@ -773,7 +773,14 @@ impl<'a> Run<'a> {
             Replacement::Recycles(path) => path,
             Replacement::Overwrites => {
                 let policy = ConflictPolicy::Replace;
+                // This transfer's own item is known by its mark instead.
+                if own.is_none() {
+                    let shown = conflict.existing;
+                    self.engine
+                        .replace_only(AskedAbout::file(shown.size, shown.modified_exactly));
+                }
                 let ran = run_item(&mut self.engine, mode, item, policy, self.context);
+                self.engine.replace_only(AskedAbout::default());
                 if let Ok(part) = &ran {
                     self.note_overwritten(own.as_ref(), &part.result);
                 }

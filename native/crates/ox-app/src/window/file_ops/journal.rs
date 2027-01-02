@@ -27,11 +27,11 @@
 use std::collections::HashSet;
 
 use ox_core::ops::{
-    changed_copies_except, items_still_there, merge_results, plan_delete, removed_by_undo, reverse_deleting,
-    trashed_items_for_taken_names, FinalChange, JournalDirection, JournalEntry, OperationContext, OpsError,
-    Reversal, TransferOutcome, TrashedItems, UndoRecord, STOPPED_TITLE,
+    changed_copies_except, items_still_there, merge_results, note_chosen_items, plan_delete, removed_by_undo,
+    reverse_deleting, trashed_items_for_taken_names, FinalChange, JournalDirection, JournalEntry,
+    OperationContext, OpsError, Reversal, TransferOutcome, TrashedItems, UndoRecord, STOPPED_TITLE,
 };
-use ox_core::transfer::{Cancellation, TransferResult};
+use ox_core::transfer::{Cancellation, ChosenItems, TransferResult};
 
 use gtk::subclass::prelude::*;
 
@@ -151,6 +151,7 @@ impl BrowserWindow {
             return;
         };
         let mut delete_permanently = Vec::new();
+        let mut chosen = ChosenItems::default();
         if direction == JournalDirection::Undo {
             match self.tell_what_undo_cannot_bring_back(&step).await {
                 OverwrittenAnswer::Nothing | OverwrittenAnswer::UndoTheRest => {}
@@ -162,6 +163,8 @@ impl BrowserWindow {
                 // Undo reverses the operation before it.
                 OverwrittenAnswer::Told => return,
             }
+            // What Undo removes is what the user is asked about.
+            chosen = note_chosen_items(removed_by_undo(&step.record)).await;
             let Some(without_recycle_bin) = self.confirm_undo_without_recycle_bin(&step).await else {
                 self.context().put_back_journal_step(direction, step);
                 return;
@@ -178,10 +181,11 @@ impl BrowserWindow {
             delete_permanently = without_recycle_bin;
         }
         let label = format!("{}…", step.label(direction));
-        let Some(context) = self.begin_operation(&label) else {
+        let Some(mut context) = self.begin_operation(&label) else {
             self.context().put_back_journal_step(direction, step);
             return;
         };
+        context.chosen = chosen;
         // A player of a file the reversal renames, moves back or deletes
         // stops before it starts.
         let _players = crate::media_player::hold_players_within(&step.record.locations()).await;

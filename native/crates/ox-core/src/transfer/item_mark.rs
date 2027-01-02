@@ -212,7 +212,15 @@ impl ItemMark {
             return false;
         };
         match local_path(&node.uri()) {
-            Some(path) => keeps_inodes(&path).is_some_and(|keeps| self.is_same(&now, keeps)),
+            Some(path) => {
+                // The drive the item is on: a link is asked about by its
+                // folder, as the system answers for what the link leads to.
+                let on_drive = match now.kind {
+                    NodeKind::Symlink => path.parent().unwrap_or(&path),
+                    _ => &path,
+                };
+                keeps_inodes(on_drive).is_some_and(|keeps| self.is_same(&now, keeps))
+            }
             None => self.is_same(&now, false),
         }
     }
@@ -277,6 +285,22 @@ mod tests {
         assert!(!mark.is_at(&node));
         std::fs::create_dir(&path).unwrap();
         assert!(!mark.is_at(&node), "a folder");
+    }
+
+    /// A link is compared as itself, also when what it leads to is gone, as
+    /// once a relative one is in the Recycle Bin.
+    #[test]
+    fn a_link_that_leads_nowhere_is_still_the_same_link() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("latest");
+        let node = GioNode::new(&file_uri(&path));
+        std::os::unix::fs::symlink("gone.txt", &path).unwrap();
+        let mark = ItemMark::of_local(&node).expect("a mark");
+        assert!(mark.is_at(&node));
+        // Made beside the first, so that it cannot get its number.
+        std::os::unix::fs::symlink("gone.txt", temp.path().join("other")).unwrap();
+        std::fs::rename(temp.path().join("other"), &path).unwrap();
+        assert!(!mark.is_at(&node), "another link");
     }
 
     /// Without inodes, size and date tell files apart.

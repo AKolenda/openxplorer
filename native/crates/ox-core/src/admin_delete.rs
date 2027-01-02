@@ -47,6 +47,7 @@ pub(crate) use command::fuzz_request;
 mod elevation;
 mod report;
 mod walk;
+pub(crate) use walk::is_the_item;
 
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;

@@ -22,7 +22,7 @@ use ox_core::ops::{
     run_transfer, starting_label, FinalChange, OperationContext, OpsError, ReplacedFiles, TransferOutcome,
     TransferRequest, UndoRecord, STOPPED_TITLE,
 };
-use ox_core::transfer::{Cancellation, CopyOptions, Progress, TransferMode, TransferResult};
+use ox_core::transfer::{Cancellation, ChosenItems, CopyOptions, Progress, TransferMode, TransferResult};
 
 use crate::app_context::WriteHold;
 
@@ -321,12 +321,14 @@ impl BrowserWindow {
     pub(super) async fn run_request(
         &self,
         request: &TransferRequest,
+        chosen: ChosenItems,
     ) -> Option<Result<TransferOutcome, OpsError>> {
-        let context = self.begin_transfer(
+        let mut context = self.begin_transfer(
             starting_label(request.mode),
             &request.uris,
             request.destination_folder.as_deref(),
         )?;
+        context.chosen = chosen;
         // A player of a file the job moves, deletes or may overwrite stops
         // before the job starts.
         let _players = crate::media_player::hold_players_within(&super::jobs::changed_locations(
@@ -353,9 +355,16 @@ impl BrowserWindow {
     /// Runs `request`, a move to the Trash or a delete, and concludes it:
     /// [`Self::run_request`], then [`Self::conclude_operation`], which
     /// selects `next`, the item that followed the removed ones (SEL-017).
-    pub(super) async fn run_deletion(&self, request: &TransferRequest, next: Option<&str>) {
+    /// Of the items noted in `chosen`, only these very ones go, not another
+    /// one that has the place of one by then.
+    pub(super) async fn run_deletion(
+        &self,
+        request: &TransferRequest,
+        chosen: ChosenItems,
+        next: Option<&str>,
+    ) {
         let start = self.operation_start();
-        let Some(outcome) = self.run_request(request).await else {
+        let Some(outcome) = self.run_request(request, chosen).await else {
             return;
         };
         if let Ok(outcome) = &outcome {

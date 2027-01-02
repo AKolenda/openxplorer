@@ -41,6 +41,9 @@ pub struct ItemFacts {
     pub size: Option<u64>,
     /// Last modified, in seconds since the Unix epoch.
     pub modified: Option<u64>,
+    /// The same moment as exactly as the drive keeps it. It is not shown, but
+    /// tells a version saved within the same second apart.
+    pub modified_exactly: Option<std::time::SystemTime>,
 }
 
 /// One incoming item whose name is taken in the folder it goes into.
@@ -630,6 +633,7 @@ fn facts_of(info: &NodeInfo) -> ItemFacts {
         is_folder,
         size: (!is_folder).then_some(info.size),
         modified,
+        modified_exactly: info.modified,
     }
 }
 
@@ -642,6 +646,7 @@ mod tests {
             is_folder: false,
             size: Some(size),
             modified: Some(modified),
+            modified_exactly: None,
         }
     }
 
@@ -689,6 +694,7 @@ mod tests {
             is_folder: true,
             size: None,
             modified: Some(5),
+            modified_exactly: None,
         };
         assert!(conflict(file(4, 5), file(4, 5)).same_date_and_size());
         assert!(!conflict(file(4, 5), file(4, 6)).same_date_and_size());
