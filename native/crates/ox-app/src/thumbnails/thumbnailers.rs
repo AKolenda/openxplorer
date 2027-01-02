@@ -50,7 +50,8 @@ use gtk::gdk_pixbuf::Pixbuf;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::entry::ThumbnailFlavor;
-use rustix::process::{kill_process_group, Pid, Resource, Signal};
+use rustix::event::{poll, PollFd, PollFlags, Timespec};
+use rustix::process::{kill_process_group, pidfd_open, Pid, PidfdFlags, Resource, Signal};
 
 use super::writer::{self, Source};
 
@@ -1576,6 +1577,14 @@ fn run_within(
         .spawn()
         .ok()?;
     let deadline = Instant::now() + timeout;
+    // A small PDF can finish well within one cancellation interval. Wake
+    // when the child exits, with the old timed wait on older kernels or
+    // in containers that don't allow opening a process descriptor.
+    let exited = i32::try_from(child.id())
+        .ok()
+        .and_then(Pid::from_raw)
+        .and_then(|pid| pidfd_open(pid, PidfdFlags::empty()).ok());
+    let interval = Timespec::try_from(POLL).expect("a short poll interval");
     loop {
         if let Ok(Some(status)) = child.try_wait() {
             return Some(status);
@@ -1583,6 +1592,11 @@ fn run_within(
         if cancellation.is_cancelled() || Instant::now() >= deadline {
             stop(&mut child);
             return None;
+        }
+        if let Some(fd) = &exited {
+            if poll(&mut [PollFd::new(fd, PollFlags::IN)], Some(&interval)).is_ok() {
+                continue;
+            }
         }
         thread::sleep(POLL);
     }

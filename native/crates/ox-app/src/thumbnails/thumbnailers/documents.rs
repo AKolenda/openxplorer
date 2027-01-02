@@ -70,9 +70,10 @@ pub(crate) enum Format {
 
 impl Format {
     /// Draws only page one, fitted inside a square so even a tall page
-    /// fits whole in Details. The selection goes before view thumbnails.
+    /// fits whole in Details. The caller checks for a regular file while
+    /// looking up its version. The selection goes before view thumbnails.
     pub(crate) fn cover(self, path: &Path, pixels: i32, cancel: &gio::Cancellable) -> Option<Pixbuf> {
-        if cancel.is_cancelled() || !path.is_file() {
+        if cancel.is_cancelled() {
             return None;
         }
         match self {
@@ -91,7 +92,14 @@ impl Format {
     /// Without a kernel mount or a `GVfs` FUSE export, the sandbox still
     /// needs a local file. Copy just this selection through GIO, once for
     /// all its pages. Never start a download without a working renderer.
-    pub(crate) fn download(self, uri: &str, cancel: &gio::Cancellable) -> Option<Download> {
+    /// Ask for the caller's version attributes along with the size, so a
+    /// new selection doesn't cost a separate trip to the file server.
+    pub(crate) fn download(
+        self,
+        uri: &str,
+        attributes: &str,
+        cancel: &gio::Cancellable,
+    ) -> Option<(Download, Option<gio::FileInfo>)> {
         match self {
             Self::Pdf => {
                 super::PDF_SANDBOX.get_or_init(super::pdf_sandbox).as_ref()?;
@@ -102,17 +110,23 @@ impl Format {
         }
         let file = gio::File::for_uri(uri);
         let stream = file.read(Some(cancel)).ok()?;
-        if let Ok(info) = stream.query_info("standard::size", Some(cancel)) {
-            if u64::try_from(info.size()).is_ok_and(|size| size > SIZE_LIMIT) {
-                return None;
-            }
+        let info = stream.query_info(attributes, Some(cancel)).ok();
+        let size = info
+            .as_ref()
+            .filter(|info| info.has_attribute("standard::size"))
+            .and_then(|info| u64::try_from(info.size()).ok());
+        if size.is_some_and(|size| size > SIZE_LIMIT) {
+            return None;
         }
         let folder = Workspace::new()?;
         let extension = extension_of(&file.basename()?);
         let path = folder.path().join(format!("{INPUT}{extension}"));
         let mut output = fs::File::create_new(&path).ok()?;
-        let mut buffer = vec![0; 128 * 1024];
-        let mut left = SIZE_LIMIT;
+        // Let GIO return larger chunks on high-latency shares. A short
+        // document needs only its own size and one byte to detect growth.
+        let chunk = size.unwrap_or(SIZE_LIMIT).saturating_add(1).min(1024 * 1024);
+        let mut buffer = vec![0; usize::try_from(chunk).ok()?];
+        let mut left = size.unwrap_or(SIZE_LIMIT);
         loop {
             let read = stream.read(&mut buffer, Some(cancel)).ok()?;
             if read == 0 {
@@ -121,10 +135,16 @@ impl Format {
             left = left.checked_sub(u64::try_from(read).ok()?)?;
             output.write_all(&buffer[..read]).ok()?;
         }
-        Some(Download {
-            path,
-            _folder: folder,
-        })
+        if cancel.is_cancelled() || (size.is_some() && left != 0) {
+            return None;
+        }
+        Some((
+            Download {
+                path,
+                _folder: folder,
+            },
+            info,
+        ))
     }
 }
 
