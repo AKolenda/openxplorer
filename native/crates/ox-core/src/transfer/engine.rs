@@ -47,7 +47,7 @@ use super::types::{
     TransferMode, TransferResult,
 };
 use super::unstorable::{Fix, Unstorable, UnstorableAnswer, UnstorableItem};
-use crate::mounted_shares::MountPoints;
+use crate::mounted_shares::{MountPoints, SharesToRead};
 
 /// Receives the progress of a run for the transfer panel.
 type ProgressCallback = Box<dyn FnMut(Progress) + Send>;
@@ -74,6 +74,8 @@ pub struct TransferEngine {
     move_by_copying: MoveByCopying,
     /// What was mounted where when the run began.
     mounts: MountPoints,
+    /// What is mounted in what a copy reads.
+    shares: SharesToRead,
     /// What to do when an item fails (OPS-047).
     failures: ItemFailures,
     /// Where Continue writes a destination folder as administrator; without
@@ -261,6 +263,7 @@ impl TransferEngine {
             unstorable: Unstorable::default(),
             move_by_copying: MoveByCopying::default(),
             mounts: MountPoints::default(),
+            shares: SharesToRead::default(),
             failures: ItemFailures::default(),
             elevation: None,
             elevated_merge_check: None,
@@ -587,6 +590,16 @@ impl TransferEngine {
             StorageRules::of(filesystem.kind.as_deref()),
             filesystem.id.clone(),
         );
+        // A move that reads the item is refused when something is mounted
+        // in it.
+        self.shares = if mode == TransferMode::Copy {
+            let nodes = uris.iter().filter_map(|uri| (self.factory)(uri).ok());
+            let paths = nodes.filter_map(|node| node.walks_by_path());
+            let places = paths.flat_map(|path| self.mounts.within(&path)).collect();
+            SharesToRead::ask_all(places, cancel, &mut *self.emit)?
+        } else {
+            SharesToRead::default()
+        };
         // Walking folders on a share can take a while: say so once, as
         // Dolphin shows its examining phase.
         let mut announced = false;
@@ -1072,7 +1085,11 @@ impl TransferEngine {
             ItemAction::Transfer(placement) if placement.mode == TransferMode::Move => {
                 refuse_unmovable_mounts(&self.mounts, node.as_ref(), placement.destination_folder)?;
             }
-            ItemAction::Transfer(_) => {}
+            ItemAction::Transfer(_) => {
+                if let Some(path) = node.walks_by_path().filter(|_| !self.shares.is_empty()) {
+                    self.shares.may_enter(&path, batch.cancel, &mut *self.emit)?;
+                }
+            }
         }
         let info = match listed_files.size(node.as_ref()) {
             Some(size) => NodeInfo::listed_file(size),
@@ -1455,6 +1472,7 @@ impl TransferEngine {
             merge_check: merge_check(self.elevated_merge_check.as_deref(), placement),
             unstorable: &mut self.unstorable,
             failures: &mut self.failures,
+            shares: &mut self.shares,
             emit: &mut *self.emit,
             accounting: &self.byte_counts,
             copying: &self.copying,

@@ -423,6 +423,10 @@ msgid "a name that is not valid text"
 msgstr ""
 
 #: crates/ox-app/src/archive_view/compress.rs
+msgid "a share or drive that is not available"
+msgstr ""
+
+#: crates/ox-app/src/archive_view/compress.rs
 msgid "a special file, which holds no data"
 msgstr ""
 
@@ -8351,6 +8355,10 @@ msgid "The file could not be renamed."
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The folder could not be compressed."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
 msgid "The folder could not be copied."
 msgstr ""
 
@@ -12812,6 +12820,15 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/location/virtual_place.rs
 msgid "Use {location} without a server name."
+msgstr ""
+
+#: crates/ox-core/src/mounted_shares.rs
+msgid "A share or drive is mounted there that does not answer. It may be asleep, switched off or out of reach."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/mounted_shares.rs
+msgid "Waiting for “{name}” to answer…"
 msgstr ""
 
 #: crates/ox-core/src/network/discovery.rs

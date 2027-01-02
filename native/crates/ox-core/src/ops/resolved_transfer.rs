@@ -293,16 +293,18 @@ fn preflight(scan: &ConflictScan, context: &OperationContext) -> Result<(), OpsE
     } else {
         ListedFiles::default()
     };
-    let mounts = (scan.mode == TransferMode::Move).then(MountPoints::read);
+    let mounts = MountPoints::read();
     for (uri, source) in scan.selection.iter().zip(&sources) {
         let target = destination.child(&source.name());
         let merged = !merged_folders.is_empty() && merged_folders.contains(&canonical_item(uri));
         // Refused once its turn comes, from the mount table alone: a share
         // in it that does not answer is not walked first.
-        if let (Some(mounts), false) = (&mounts, merged) {
-            if refuse_unmovable_mounts(mounts, source, &destination).is_err() {
-                continue;
-            }
+        let is_refused = match scan.mode {
+            TransferMode::Move => refuse_unmovable_mounts(&mounts, source, &destination).is_err(),
+            _ => source.walks_by_path().is_some_and(|path| mounts.is_silent(&path)),
+        };
+        if is_refused && !merged {
+            continue;
         }
         let unreadable = if merged {
             Unreadable::Fails
@@ -1371,6 +1373,7 @@ impl JobProgress {
     ) -> Result<HashMap<String, TreeTotals>, OpsError> {
         let mut planned = HashMap::with_capacity(items.len());
         let mut filesystems: HashMap<&str, FilesystemInfo> = HashMap::new();
+        let mounts = MountPoints::read();
         for item in items {
             // Only a move asks: it writes only between file systems.
             let destination = filesystems
@@ -1381,7 +1384,7 @@ impl JobProgress {
                         .unwrap_or_default(),
                     _ => FilesystemInfo::default(),
                 });
-            let written = written_totals(mode, &GioNode::new(&item.uri), destination, cancel)?;
+            let written = written_totals(mode, &GioNode::new(&item.uri), destination, &mounts, cancel)?;
             planned.insert(item.uri.clone(), written);
         }
         Ok(planned)

@@ -54,6 +54,13 @@ pub enum FailureCause {
     /// As [`Self::Other`], when the item was being renamed, as Undo of a
     /// rename does: the question says so, not that it was moved.
     Renaming,
+    /// A share or drive is mounted at the item that does not answer: the
+    /// question shows a folder and asks nothing of it.
+    NotAnswering,
+    /// As [`Self::Other`], about a share or drive that was to be compressed
+    /// and does not answer or is gone: the question says so, not that it
+    /// was copied.
+    Compressing,
     /// The destination folder's drive is gone and the user skipped the
     /// item it failed: Windows' "Location is not available", whose OK
     /// ends the run.
@@ -74,6 +81,7 @@ impl FailureCause {
             TransferError::NotFound(_) => Self::NotFound,
             TransferError::InsideSource(_) => Self::InsideSource,
             TransferError::RecoveryRequired(_) => Self::NeedsAttention,
+            TransferError::NotAnswering(_) => Self::NotAnswering,
             _ => Self::Other,
         }
     }
