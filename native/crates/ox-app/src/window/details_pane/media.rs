@@ -6,9 +6,9 @@
 //! dimensions and a recording's length join the Properties rows
 //! (PROP-013).
 //!
-//! Everything is read off the main thread, once the selection has rested
-//! for [`MEDIA_SETTLE`], so arrowing through a folder of photos decodes
-//! only the one it stops on; a new selection stops the wait and cancels
+//! Everything is read off the main thread: a photo chosen after a pause at
+//! once, anything else once the selection has rested for [`MEDIA_SETTLE`],
+//! so arrowing through a folder of photos decodes only the one it stops on; a new selection stops the wait and cancels
 //! the decoding for the one before, and a preview that still arrives
 //! after the selection changed is dropped. The last photos shown are kept
 //! ([`super::kept_pictures`]). Pictures are decoded through
@@ -30,9 +30,11 @@ use super::{DetailsPane, PaneMode};
 use crate::folder_view::cells::CUSTOM_ICON;
 use crate::icons::Art;
 use crate::picture_guard::{self, Limits, Refusal};
+use crate::window::selection_rest::Pace;
 
 /// How long the selection rests before its content preview is read: as
-/// long as the Preview pane's pages wait, short enough not to be seen.
+/// long as the Preview pane's pages wait, short enough not to be seen. A
+/// photo read at once keeps the item's icon away for as long instead.
 const MEDIA_SETTLE: std::time::Duration = std::time::Duration::from_millis(90);
 
 /// A selected picture, a folder picture, or a cached document thumbnail.
@@ -95,6 +97,7 @@ impl DetailsPane {
             return;
         }
         imp.shown_media.replace(media.cloned());
+        let pace = imp.media_rest.next();
         if !imp.media_rows.borrow().is_empty() {
             imp.media_rows.borrow_mut().clear();
             self.redraw_properties();
@@ -123,16 +126,30 @@ impl DetailsPane {
         };
         // Read only once the selection rests, as the Preview pane's pages
         // are: arrowing through a folder of large photos decodes only the
-        // one it stops on, not each one passed on the way.
+        // one it stops on, not each one passed on the way. Recordings
+        // always wait, as the double-click that opens one in its own program
+        // must not start a player here first.
+        let at_once = pace == Pace::Chosen && matches!(media, MediaPreview::Image { .. });
+        if at_once {
+            imp.preview.set_opacity(0.0);
+        }
+        let wait = if at_once {
+            std::time::Duration::ZERO
+        } else {
+            MEDIA_SETTLE
+        };
         let cancellation = gio::Cancellable::new();
         imp.media_cancellation.replace(Some(cancellation.clone()));
         let pane = self.downgrade();
-        let timer = glib::timeout_add_local_once(MEDIA_SETTLE, move || {
+        let timer = glib::timeout_add_local_once(wait, move || {
             let Some(pane) = pane.upgrade() else {
                 return;
             };
             pane.imp().media_timer.replace(None);
             if pane.imp().media_generation.get() == generation {
+                if at_once {
+                    pane.show_art_later();
+                }
                 pane.read_media(generation, &media, start, &cancellation);
             }
         });
@@ -181,13 +198,34 @@ impl DetailsPane {
         }
     }
 
+    /// Shows the item's icon, kept away so far, if its picture takes longer
+    /// than [`MEDIA_SETTLE`]: for a picture that is there sooner, it would
+    /// only flash up.
+    fn show_art_later(&self) {
+        let pane = self.downgrade();
+        let timer = glib::timeout_add_local_once(MEDIA_SETTLE, move || {
+            if let Some(pane) = pane.upgrade() {
+                pane.imp().media_timer.replace(None);
+                pane.imp().preview.set_opacity(1.0);
+            }
+        });
+        self.imp().media_timer.replace(Some(timer));
+    }
+
+    /// Stops the wait before a read, or before the item's icon shows, and
+    /// shows the icon where nothing else is shown.
+    fn stop_media_timer(&self) {
+        if let Some(timer) = self.imp().media_timer.take() {
+            timer.remove();
+        }
+        self.imp().preview.set_opacity(1.0);
+    }
+
     /// Stops the wait for the selection to rest and the read of the
     /// content preview shown.
     pub(super) fn stop_media_reading(&self) {
         let imp = self.imp();
-        if let Some(timer) = imp.media_timer.take() {
-            timer.remove();
-        }
+        self.stop_media_timer();
         if let Some(cancellation) = imp.media_cancellation.take() {
             cancellation.cancel();
         }
@@ -225,6 +263,12 @@ impl DetailsPane {
     #[cfg(test)]
     pub(in crate::window) fn kept_pictures(&self) -> usize {
         self.imp().kept_pictures.borrow().count()
+    }
+
+    /// Whether the item's icon is kept away for now, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn keeps_icon_away(&self) -> bool {
+        self.imp().preview.opacity() < 1.0
     }
 
     /// How many content previews the pane has read, for tests.
@@ -356,12 +400,15 @@ impl DetailsPane {
                 }
             })
             .await;
-            let (Some(pane), Ok(Some(read))) = (pane.upgrade(), read) else {
+            let current = pane.upgrade();
+            let Some(pane) = current.filter(|pane| pane.imp().media_generation.get() == generation) else {
                 return;
             };
-            if pane.imp().media_generation.get() != generation {
+            // Read, or not to be read: nothing is waited for any more.
+            pane.stop_media_timer();
+            let Ok(Some(read)) = read else {
                 return;
-            }
+            };
             if let (Some(uri), Ok(picture), true) = (&image, &read, pane.keeps_pictures()) {
                 pane.imp().kept_pictures.borrow_mut().keep(uri, preview, picture);
             }
