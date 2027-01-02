@@ -774,6 +774,43 @@ fn a_cancel_while_waiting_for_the_turn_keeps_the_archive() {
     assert!(!has_staging(), "the new archive is gone");
 }
 
+/// The end of a very long file is read only for a change, and Cancel ends
+/// that: 64 GB of zeros, which take no room on the disk, follow the archive.
+///
+/// parity: ARC-030
+#[test]
+fn a_very_long_end_is_read_only_for_a_change_and_can_be_cancelled() {
+    let root = tempfile::tempdir().unwrap();
+    let path = archive(root.path(), "box.7z");
+    let length = fs::metadata(&path).unwrap().len();
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    file.set_len(length + (64 << 30)).unwrap();
+    drop(file);
+    let started = std::time::Instant::now();
+    assert!(contents(&path).contains_key("notes.txt"));
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "listed at once"
+    );
+
+    let cancel = Cancellation::new();
+    let edit = ArchiveEdit::CreateFolder {
+        folder: String::new(),
+        name: "New folder".to_owned(),
+    };
+    std::thread::scope(|scope| {
+        let editing = scope.spawn(|| ArchiveEditor::new().edit(&file_uri(&path), &edit, &cancel));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        cancel.cancel();
+        let started = std::time::Instant::now();
+        assert_eq!(editing.join().unwrap(), Err(ArchiveError::Cancelled));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "ends at once"
+        );
+    });
+}
+
 /// Data in the file of an archive that is no member of it would be gone from
 /// the new one, so the edit is refused: a program in front of a ZIP, a
 /// second TAR joined to the first, or anything behind an archive. Zeros are
@@ -892,6 +929,50 @@ fn members_a_zip_keeps_have_their_comments_and_extra_fields() {
         "{renamed:?}"
     );
     assert!(!renamed[1].contains("7570"), "{renamed:?}");
+}
+
+/// A member an old program packed has its name and its comment in the letters
+/// of DOS. Its name is written in UTF-8, and the mark for that speaks of both,
+/// so the comment is as well: other programs refuse a mark that is not true.
+///
+/// parity: ARC-030
+#[test]
+fn a_comment_in_old_letters_goes_with_its_name_into_utf_8() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("box.zip");
+    let script = "import sys, zipfile\n\
+                  class Old(zipfile.ZipInfo):\n\
+                  \x20   def _encodeFilenameFlags(self):\n\
+                  \x20       return self.filename.encode('cp437'), self.flag_bits & ~0x800\n\
+                  with zipfile.ZipFile(sys.argv[1], 'w') as archive:\n\
+                  \x20   for name in ('caf\\xe9.txt', 'plain.txt'):\n\
+                  \x20       member = Old(name)\n\
+                  \x20       member.comment = 'made-up \\xe9'.encode('cp437')\n\
+                  \x20       archive.writestr(member, b'text')\n";
+    let written = std::process::Command::new("python3")
+        .args(["-I", "-c", script])
+        .arg(&path)
+        .status()
+        .expect("Python 3 is required to write reference archives");
+    assert!(written.success());
+    edit(
+        &path,
+        &ArchiveEdit::CreateFolder {
+            folder: String::new(),
+            name: "New folder".to_owned(),
+        },
+    )
+    .unwrap();
+
+    let after = python_records(&path);
+    assert!(
+        after[0].starts_with("caf\u{e9}.txt b'made-up \\xc3\\xa9' ") && after[0].ends_with(" 2048"),
+        "{after:?}"
+    );
+    assert!(
+        after[1].starts_with("plain.txt b'made-up \\x82' ") && after[1].ends_with(" 0"),
+        "unchanged, and without the mark: {after:?}"
+    );
 }
 
 /// A changed 7z keeps the dates of its members to the last digit, the

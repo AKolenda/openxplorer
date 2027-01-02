@@ -41,11 +41,12 @@ use extra::kept_fields;
 pub(crate) use member::{
     CompressionMethod, DosDateTime, Encryption, MemberFileType, SevenZipCoding, ZipMember,
 };
+pub(crate) use names::utf8_comment;
 pub(crate) use reader::MemberReader;
 use reader::{local_extra, raw_data};
 
 use crate::archive::pool::OrderedPool;
-use crate::archive::source::holds_more_than_zeros;
+use crate::archive::source::{holds_more_than_zeros, UntilCancelled};
 use crate::archive::{ArchiveError, ArchivePassword};
 use crate::transfer::Cancellation;
 use directory::read_directory;
@@ -128,7 +129,7 @@ impl<S: Read + Seek> ZipArchive<S> {
     ///
     /// # Errors
     ///
-    /// The source's read error.
+    /// The source's read error, or [`ArchiveError::Cancelled`].
     pub(crate) fn holds_other_data(&mut self) -> Result<bool, ArchiveError> {
         let first = self.members.iter().map(|member| member.header_offset).min();
         let first = first.map(|offset| i128::from(offset) + self.shift);
@@ -137,12 +138,16 @@ impl<S: Read + Seek> ZipArchive<S> {
         let mut mark = Vec::new();
         self.source.by_ref().take(first.min(4)).read_to_end(&mut mark)?;
         let is_mark = first == 4 && DISK_MARKS.contains(&mark.as_slice());
-        self.source.seek(SeekFrom::Start(0))?;
-        if !is_mark && holds_more_than_zeros(&mut self.source, first)? {
-            return Ok(true);
+        let in_front = if is_mark { 0 } else { first };
+        for (start, length) in [(0, in_front), (self.end, u64::MAX)] {
+            self.source.seek(SeekFrom::Start(start))?;
+            let rest = UntilCancelled(&mut self.source, &self.cancel);
+            let holds = holds_more_than_zeros(rest, length);
+            if holds.map_err(|error| ArchiveError::from(error).unless_cancelled(&self.cancel))? {
+                return Ok(true);
+            }
         }
-        self.source.seek(SeekFrom::Start(self.end))?;
-        Ok(holds_more_than_zeros(&mut self.source, u64::MAX)?)
+        Ok(false)
     }
 
     /// Starts reading the data of the member at `index` in

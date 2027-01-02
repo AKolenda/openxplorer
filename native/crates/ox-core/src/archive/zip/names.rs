@@ -67,6 +67,22 @@ pub(super) fn cut_at_nul(name: &str) -> String {
     }
 }
 
+/// The comment `raw` of a member without the mark for UTF-8, in UTF-8: read
+/// as its name is, unless it is UTF-8 already, as some programs write it. A
+/// comment holds at most 65,535 bytes; what is over goes, at a letter.
+pub(crate) fn utf8_comment(raw: &[u8]) -> Box<[u8]> {
+    if std::str::from_utf8(raw).is_ok() {
+        return raw.into();
+    }
+    let mut text: String = raw.iter().copied().map(cp437_char).collect();
+    let mut end = text.len().min(usize::from(u16::MAX));
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    text.into_bytes().into()
+}
+
 /// The character code page 437 assigns to `byte`.
 fn cp437_char(byte: u8) -> char {
     if byte.is_ascii() {

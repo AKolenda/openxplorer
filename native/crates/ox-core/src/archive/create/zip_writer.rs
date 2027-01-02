@@ -32,7 +32,7 @@ use flate2::Compression;
 use super::chunks::{deflate, read_part, Packing, Parts, DEFLATE_PART};
 use crate::archive::pool::OrderedPool;
 use crate::archive::zip::aes::{AesMethod, Encrypting, Keys, AES_METHOD, AES_VERSION_NEEDED};
-use crate::archive::zip::MemberDetails;
+use crate::archive::zip::{utf8_comment, MemberDetails};
 use crate::archive::{ArchiveError, ArchivePassword};
 use crate::transfer::Cancellation;
 
@@ -471,7 +471,10 @@ impl<W: Write> ZipWriter<W> {
         cancel: &Cancellation,
         progress: &mut dyn FnMut(u64),
     ) -> Result<(), ArchiveError> {
-        let MemberCopy { details, local_extra } = copy;
+        let MemberCopy {
+            mut details,
+            local_extra,
+        } = copy;
         let record = CentralRecord {
             name: raw.name.clone(),
             version_made_by: raw.version_made_by,
@@ -479,7 +482,7 @@ impl<W: Write> ZipWriter<W> {
             // Bits 1 and 2 describe the compressed data and stay; the
             // sizes are now in the local header and the name is UTF-8. An
             // ASCII name is so in any case, and the mark would then speak of
-            // the comment, which stays as it is.
+            // the comment alone, which stays as it is.
             flags: (raw.flags & (RAW_KEPT_FLAGS | FOLDER_FLAGS))
                 | if raw.name.is_ascii() { 0 } else { FOLDER_FLAGS },
             method: raw.method,
@@ -491,6 +494,11 @@ impl<W: Write> ZipWriter<W> {
             local_header_offset: self.output.written,
             aes: None,
         };
+        // The mark speaks of the comment too: one that was not in UTF-8 would
+        // be damaged text now, which some programs refuse the archive for.
+        if record.flags & !raw.flags & FOLDER_FLAGS != 0 {
+            details.comment = utf8_comment(&details.comment);
+        }
         self.write_raw_local_header(&record, &local_extra)?;
         let mut buffer = vec![0u8; CHUNK_BYTES];
         let mut copied = 0u64;

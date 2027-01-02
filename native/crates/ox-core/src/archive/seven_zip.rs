@@ -29,8 +29,7 @@ mod header;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use super::source::holds_more_than_zeros;
-use super::source::{ArchiveOpener, ArchiveStream};
+use super::source::{holds_more_than_zeros, ArchiveOpener, ArchiveStream, UntilCancelled};
 use super::zip::{CompressionMethod, DosDateTime, SevenZipCoding, ZipMember};
 use super::{ArchiveError, ArchivePassword, ExtractionLimits};
 use crate::transfer::Cancellation;
@@ -65,8 +64,8 @@ pub(super) struct Parsed {
     headers: Headers,
     /// The archive's length in bytes.
     length: u64,
-    /// Its last bytes, behind its last header, hold something.
-    has_data_behind: bool,
+    /// Where its last header ends, and with it the archive.
+    end: u64,
     /// Its first 32 bytes, which say where its last header is and hold
     /// that header's checksum: the decoder checks the archive it opens
     /// again against them.
@@ -202,9 +201,18 @@ impl SevenZipArchive {
         })
     }
 
-    /// Whether anything but zeros follows the archive in its file.
-    pub(crate) fn holds_other_data(&self) -> bool {
-        self.parsed.has_data_behind
+    /// Whether anything but zeros follows the archive in its file. Only a
+    /// change asks, as that reads the file to its end, however long it is.
+    ///
+    /// # Errors
+    ///
+    /// The source's read error, or [`ArchiveError::Cancelled`].
+    pub(crate) fn holds_other_data(&self) -> Result<bool, ArchiveError> {
+        let cancel = &self.beside.cancel;
+        let mut stream = self.beside.opener.open(&self.beside.uri, cancel)?;
+        stream.seek(SeekFrom::Start(self.parsed.end))?;
+        holds_more_than_zeros(UntilCancelled(stream, cancel), u64::MAX)
+            .map_err(|error| ArchiveError::from(error).unless_cancelled(cancel))
     }
 
     /// What the archive records of the member at `index`, for a copy of it in
@@ -416,14 +424,12 @@ fn read_headers(
         bytes
     };
     let headers = header::plain_header(&plain, length)?;
-    stream.seek(SeekFrom::Start(SIGNATURE_HEADER_BYTES + next.offset + next.size))?;
-    let has_data_behind = holds_more_than_zeros(&mut *stream, u64::MAX)?;
     let plain = with_fitting_dictionaries(plain, &headers);
     let checked_header = with_sub_streams_record(plain, headers.missing_sub_streams_at);
     Ok(Parsed {
         headers,
         length,
-        has_data_behind,
+        end: SIGNATURE_HEADER_BYTES + next.offset + next.size,
         start: *start,
         checked_header: checked_header.into(),
     })
