@@ -14,6 +14,7 @@ use ox_core::location::is_network_filesystem;
 use ox_core::location::{normalise_item, parent_location};
 use ox_core::network::{read_mount_table, MountEntry};
 use ox_core::ops::is_recycle_bin_item;
+use ox_core::permissions::hidden_list::{hidden_list_for, is_listed};
 use ox_core::permissions::Account;
 
 use super::drive_facts::{drive_type, filesystem_name, read_block_facts, DriveType};
@@ -77,6 +78,9 @@ pub(crate) struct ItemProperties {
     /// Windows Explorer's "Size on disk"; `None` when the backend does not
     /// report them.
     pub size_on_disk: Option<u64>,
+    /// Whether the `.hidden` list of the folder the item is in names it;
+    /// read for one item's Properties only.
+    pub is_listed_hidden: bool,
 }
 
 /// A mount point's details: a drive's General tab and its Hardware tab
@@ -170,11 +174,13 @@ fn read_properties_blocking(uri: &str) -> Result<ItemProperties, EntryError> {
     let (default_app, default_app_icon) = default_app_for(entry).unzip();
     let mount = if entry.is_dir { mount_at(&file) } else { None };
     let dimensions = image_dimensions(&file, entry);
+    let is_listed_hidden = hidden_list_for(&entry.uri).is_some_and(|list| is_listed(&list, &entry.name));
     Ok(ItemProperties {
         default_app,
         default_app_icon: default_app_icon.flatten(),
         mount,
         dimensions,
+        is_listed_hidden,
         ..properties
     })
 }
@@ -242,6 +248,7 @@ pub(super) fn properties_from_info(
         stored_uri: is_recycle_bin_item(uri)
             .then(|| optional_string(info, "standard::target-uri"))
             .flatten(),
+        is_listed_hidden: false,
         entry,
     }
 }
@@ -420,6 +427,24 @@ mod tests {
     use super::*;
     use crate::test_support::file_entry;
 
+    /// The folder's `.hidden` list is read with the other facts, which a
+    /// worker reads, so a slow share never holds the window.
+    ///
+    /// parity: PROP-005
+    #[test]
+    fn a_name_in_the_folders_list_reads_as_hidden() {
+        let folder = tempfile::tempdir().unwrap();
+        for (name, content) in [("a.txt", ""), ("b.txt", ""), (".hidden", "b.txt\n")] {
+            std::fs::write(folder.path().join(name), content).unwrap();
+        }
+        let is_listed = |name: &str| {
+            let uri = ox_core::location::file_uri(&folder.path().join(name));
+            read_properties_blocking(&uri).unwrap().is_listed_hidden
+        };
+        assert!(is_listed("b.txt"));
+        assert!(!is_listed("a.txt"));
+    }
+
     #[test]
     fn the_mode_reads_as_python_writes_it() {
         let properties = ItemProperties {
@@ -442,6 +467,7 @@ mod tests {
             custom_icon: None,
             size_on_disk: None,
             stored_uri: None,
+            is_listed_hidden: false,
         };
 
         assert_eq!(properties.mode_text().as_deref(), Some("0o644"));
