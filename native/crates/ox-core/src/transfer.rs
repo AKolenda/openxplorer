@@ -136,8 +136,8 @@ pub(crate) use modes::{
     secure_local_staging, set_mode, PRIVATE_DIRECTORY_MODE,
 };
 pub use move_by_copying::{MoveByCopyingItem, MoveByCopyingQuestion};
-pub(crate) use names::staging_name;
 pub use names::{is_own_backup_name, is_own_staging_name};
+pub(crate) use names::{is_own_rename_name, rename_name};
 pub use node::{ItemIdentity, ListedChild, Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
 pub use options::{CopyOptions, CopyVerify, COPY_SPEED_LIMITS, QUICK_TIME_TOLERANCE};
 pub use request::MAX_ITEMS;

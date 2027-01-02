@@ -20,7 +20,7 @@ use super::error::OpsError;
 use super::undo::UndoRecord;
 use crate::gio_node::GioNode;
 use crate::location::{require_item_uri, validate_name};
-use crate::transfer::{staging_name, Cancellation, Node, SourceChange, TransferError};
+use crate::transfer::{rename_name, Cancellation, Node, SourceChange, TransferError};
 
 /// A finished rename.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -199,7 +199,7 @@ fn move_within_folder(
                     .is_err_and(|error| error.is_not_found())
         },
         |again| listed.has_only(folder.as_ref(), &old_name, cancel, again),
-        || staging_name().map(OsString::from),
+        || rename_name().map(OsString::from),
     )?;
     Ok(())
 }
@@ -212,7 +212,7 @@ fn move_within_folder(
 /// item by that name is the one being renamed. Windows 11 then leaves the
 /// name as it was, without a word. Here, a case-only change that no other
 /// item in the folder matches goes through the temporary name `temporary`
-/// gives (a private staging name, which OPS-038 reports and never deletes)
+/// gives (a hidden name of its own, which OPS-038 reports and never deletes)
 /// and then to `new`; when that second step fails, the item is given `old`
 /// back. Neither step stops for the user's Cancel, which `move_named` is
 /// told: the item would stay under the hidden name. When it can have
@@ -432,7 +432,7 @@ mod tests {
                     let matches = |name: &&OsString| folded(name) == folded(OsStr::new(old));
                     again && folder.names.iter().filter(matches).eq([OsStr::new(old)])
                 },
-                || Ok(OsString::from(".winspace-transfer-0123.part")),
+                || Ok(OsString::from(".winspace-renamed-0123.part")),
             )
         }
     }

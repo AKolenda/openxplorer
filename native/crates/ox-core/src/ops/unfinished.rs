@@ -16,7 +16,9 @@
 //! An empty staging folder, which every item of a run gets for itself and
 //! which a kill between two steps leaves, holds nothing: it is removed as
 //! an empty folder, which the file system refuses for any other, and is
-//! not worth a report.
+//! not worth a report. An item a rename left under its hidden name is the
+//! user's own and has a name of another form, so an empty folder among them
+//! is told about like any other and never removed.
 //!
 //! A copy or move also keeps a transfer journal
 //! ([`crate::transfer::JournalFolder`]): the first window then offers to
@@ -35,8 +37,8 @@ use super::context::on_worker;
 use super::error::OpsError;
 use crate::random::random_hex;
 use crate::transfer::{
-    is_own_backup_name, is_own_staging_name, JournalFolder, ResumePoint, TransferError, TransferMode,
-    UnfinishedTransfer,
+    is_own_backup_name, is_own_rename_name, is_own_staging_name, JournalFolder, ResumePoint, TransferError,
+    TransferMode, UnfinishedTransfer,
 };
 
 /// The random bytes that keep two marks apart.
@@ -404,7 +406,7 @@ fn remove_empty_staging(uri: &str) -> bool {
     is_staging && item.path().is_some_and(|path| fs::remove_dir(path).is_ok())
 }
 
-/// The staging and backup items directly in `folder`, without following
+/// The staging, half-renamed and backup items directly in `folder`, without following
 /// links; `None` when it cannot be listed.
 fn own_leftovers_in(folder: &str) -> Option<Vec<String>> {
     let directory = gio::File::for_uri(folder);
@@ -418,9 +420,9 @@ fn own_leftovers_in(folder: &str) -> Option<Vec<String>> {
     let mut found = Vec::new();
     while let Ok(Some(info)) = listing.next_file(gio::Cancellable::NONE) {
         let name = info.name();
-        let is_own = name
-            .to_str()
-            .is_some_and(|name| is_own_staging_name(name) || is_own_backup_name(name));
+        let is_own = name.to_str().is_some_and(|name| {
+            is_own_staging_name(name) || is_own_rename_name(name) || is_own_backup_name(name)
+        });
         if is_own {
             found.push(directory.child(&name).uri().to_string());
         }
@@ -545,5 +547,30 @@ mod tests {
         assert!(!empty.exists());
         assert_eq!(fs::read(full.join("payload")).expect("kept"), b"the only copy");
         assert!(journalled.is_dir() && users.is_dir());
+    }
+
+    /// An empty folder of the user that a rename left under its hidden name
+    /// is told about and stays, also when a copy into the same folder was
+    /// killed as well.
+    ///
+    /// parity: OPS-038, OPS-053
+    #[test]
+    fn an_empty_folder_left_by_a_rename_is_never_removed() {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let marks = UnfinishedMarks::new(temp.path().join("marks"));
+        let target = temp.path().join("target");
+        let hidden = crate::transfer::rename_name().expect("a name");
+        fs::create_dir_all(target.join(&hidden)).expect("the user's folder");
+        fs::create_dir_all(&marks.folder).expect("the marks");
+        let target_uri = gio::File::for_path(&target).uri().to_string();
+        for _ in 0..2 {
+            fs::write(marks.folder.join("0123"), &target_uri).expect("a mark");
+            let told = marks.collect_leftovers_blocking(&[]);
+            assert_eq!(
+                told,
+                [gio::File::for_path(target.join(&hidden)).uri().to_string()]
+            );
+            assert!(target.join(&hidden).is_dir());
+        }
     }
 }
