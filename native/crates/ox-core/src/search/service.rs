@@ -35,6 +35,7 @@ use super::text::is_at_or_below;
 use super::update::{run_update, UpdateJob};
 use super::watch::LocalWatch;
 use crate::settings::Preferences;
+use crate::watch_room::share_of_index;
 
 /// Whether automatic index updates run (the Auto-index setting, SRCH-026).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -214,7 +215,8 @@ impl IndexService {
                 return Ok(false);
             }
             // Without inotify, local roots fall back to timed checks.
-            state.watch = LocalWatch::start(self.shared.limits.watched_folders).ok();
+            let watched_folders = share_of_index(self.shared.limits.watched_folders);
+            state.watch = LocalWatch::start(watched_folders).ok();
         }
         self.shared.index.recover_interrupted()?;
         Ok(true)
