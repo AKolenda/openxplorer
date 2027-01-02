@@ -119,6 +119,18 @@ impl GioNode {
             .collect())
     }
 
+    /// Lists this folder so that the server is asked about its items again.
+    /// Nothing is read from the listing, and nothing in it is opened, so a
+    /// link that leads to a folder counts as that folder: an item reached
+    /// through one is in it all the same.
+    ///
+    /// # Errors
+    ///
+    /// Those of the enumeration.
+    pub(super) fn list_anew(&self, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
+        enumerate_files(&self.file, cancel).map(|_| ())
+    }
+
     fn require_directory(&self, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
         if self.query_info(cancel)?.kind != NodeKind::Directory {
             return Err(TransferError::failed(crate::i18n::gettext(
