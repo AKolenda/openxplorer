@@ -449,20 +449,38 @@ impl Deletion<'_> {
 /// been deleted yet. When the mount table cannot be read, the walk's own
 /// checks still keep the deletion on its drive.
 fn refuse_mounts_in(path: &Path) -> Result<(), TransferError> {
-    let Ok(mount_points) = crate::sizes::mounts::read_mount_points() else {
-        return Ok(());
-    };
-    let Some(item) = resolved_item_path(path) else {
-        return Ok(());
-    };
-    match first_mount_in(&item, &mount_points) {
-        Some(mount_point) if *mount_point == item => Err(mount_point_refusal(path)),
-        Some(mount_point) => {
-            let inside = mount_point.strip_prefix(&item).unwrap_or(mount_point);
-            Err(mount_inside_refusal(&path.join(inside)))
-        }
+    match mounted_inside(path) {
+        Some(mount_point) if mount_point == path => Err(mount_point_refusal(path)),
+        Some(mount_point) => Err(mount_inside_refusal(&mount_point)),
         None => Ok(()),
     }
+}
+
+/// Where the mount table shows a mount at `path` or, first in path order,
+/// inside it, as the user sees the path: with the links above `path` as
+/// they are. `None` also when the table cannot be read.
+pub(super) fn mounted_inside(path: &Path) -> Option<PathBuf> {
+    let mount_points = crate::sizes::mounts::read_mount_points().ok()?;
+    let item = resolved_item_path(path)?;
+    let mount_point = first_mount_in(&item, &mount_points)?;
+    let inside = mount_point.strip_prefix(&item).unwrap_or(mount_point);
+    Some(if inside.as_os_str().is_empty() {
+        path.to_path_buf()
+    } else {
+        path.join(inside)
+    })
+}
+
+/// Whether the item at `one` and the folder at `other` are on the same
+/// mount, or what is mounted there is. `one` is not followed when it is a link; `other` is,
+/// as the folder the user opened may be one.
+///
+/// # Errors
+///
+/// The system's, when either cannot be looked at.
+pub(super) fn are_on_one_drive(one: &Path, other: &Path) -> Result<bool, TransferError> {
+    let one = mount_of(fs::CWD, one, AtFlags::SYMLINK_NOFOLLOW)?;
+    Ok(one.is_same_as(mount_of(fs::CWD, other, AtFlags::empty())?))
 }
 
 /// `path` with the symbolic links of its folder resolved, as the mount
