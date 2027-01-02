@@ -26,6 +26,7 @@ mod default_prompt;
 mod desktop_bookmarks;
 mod external_open;
 mod file_operations;
+mod first_start;
 mod known_folders;
 mod network_places;
 mod phones;
@@ -171,6 +172,14 @@ mod imp {
         /// The prompt to make the app the default file explorer may be
         /// shown this session and no window has taken it yet.
         pub(super) default_prompt_due: Cell<bool>,
+        /// This start found no settings file, so the question of the first
+        /// start is due, whatever the settings read last say.
+        pub(super) first_start: Cell<bool>,
+        /// A window of this session took the question of the first start.
+        pub(super) first_start_asked: Cell<bool>,
+        /// That question is open in some window, or its answer is not saved
+        /// yet.
+        pub(super) first_start_open: Cell<bool>,
         /// "Install updates without asking for a password", where this
         /// build has it, found on first use.
         pub(super) passwordless_updates: OnceCell<Option<ox_core::update::PasswordlessUpdates>>,
@@ -460,7 +469,13 @@ impl AppContext {
             .expect("the test sets the integration before using it");
     }
 
-    /// Why the settings fell back to defaults at startup, if they did.
+    /// Why the settings shown are the defaults and not the user's, if they
+    /// are.
+    pub(crate) fn unreadable_settings(&self) -> Option<String> {
+        self.settings().unreadable()
+    }
+
+    /// What the user should be told about the settings file, if anything.
     pub(crate) fn settings_warning(&self) -> Option<String> {
         self.settings().warning()
     }

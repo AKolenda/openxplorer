@@ -546,7 +546,7 @@ pub(super) fn write_thumbnail(
 ) -> Option<PathBuf> {
     make_thumbnail(job, catalogue, cancellation)
         .ok()
-        .map(|made| made.path)
+        .and_then(|made| made.path)
 }
 
 /// Makes the thumbnail of `job` as [`write_thumbnail`] does: the

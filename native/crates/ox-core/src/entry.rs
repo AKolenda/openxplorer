@@ -26,6 +26,7 @@
 //!   pinned.
 
 mod attributes;
+mod away;
 mod classify;
 mod enumerate;
 mod error;
@@ -39,7 +40,10 @@ mod sniff;
 mod test_support;
 mod thumbnail;
 mod type_label;
+mod unreadable;
 
+pub(crate) use away::{has_answered, Asked, Away, Mounted};
+pub use away::{is_silent, silent_for, when_answered};
 pub(crate) use enumerate::FolderSpelling;
 pub use enumerate::{enumerate_folder, enumerate_folder_for_view, FolderPreload};
 pub use error::EntryError;
@@ -52,6 +56,9 @@ pub use thumbnail::{
     cached_thumbnail, cached_thumbnail_for, thumbnail_file, thumbnail_path, CachedThumbnail, ThumbnailFlavor,
     THUMBNAIL_ATTRIBUTES,
 };
+#[cfg(test)]
+pub(crate) use unreadable::tests::DeepFolder;
+pub(crate) use unreadable::Failures;
 
 use std::path::PathBuf;
 

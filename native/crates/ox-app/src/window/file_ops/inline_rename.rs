@@ -50,6 +50,7 @@ use super::names::check_typed_name;
 use super::numbered_rename::numbered_batch_for;
 use super::rename::{has_no_extension, selected_name_length};
 use super::rename_conflict::{MergeAnswer, TakenNameAnswer};
+use super::unfinished::mark_folders_of;
 use crate::folder_view::cells::FileCell;
 use crate::folder_view::shown_name::{hidden_extension, shown_name, shows_whole};
 use crate::window::BrowserWindow;
@@ -456,7 +457,8 @@ impl BrowserWindow {
             match self.rename_archive_member(&target.uri, name).await {
                 Ok(uri) => {
                     self.close_name_editor(cell);
-                    self.reload_archive_selecting(vec![uri]);
+                    // As on disk: what a click selected meanwhile stays.
+                    self.select_once_listed(self.selection_after_rename(&target.uri, &uri));
                 }
                 Err(message) => {
                     self.keep_editing(editor, target);
@@ -465,6 +467,7 @@ impl BrowserWindow {
             }
             return;
         }
+        let start = self.operation_start();
         let Some(mut renamed) = self.rename_or_offer_number(cell, editor, target, name).await else {
             return;
         };
@@ -494,7 +497,7 @@ impl BrowserWindow {
         if let Ok(renamed) = renamed {
             // Before the folder is listed again, which rebinds the cell.
             self.close_name_editor(cell);
-            match self.take_rename_next() {
+            match self.take_rename_next().filter(|_| !self.has_moved_on(&start)) {
                 Some(next) => self.finish_rename_and_continue(&renamed, next),
                 None => self.finish_rename_in_place(&renamed),
             }
@@ -562,6 +565,7 @@ impl BrowserWindow {
         };
         // Its player stops before the file is renamed.
         let _players = crate::media_player::hold_players_within(&[uri.to_owned()]).await;
+        let _mark = mark_folders_of(&[uri.to_owned()]);
         Some(rename_item(uri, name, &context).await)
     }
 

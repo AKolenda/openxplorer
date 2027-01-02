@@ -11,7 +11,12 @@
 //! A total is never shown as more exact than it is (PROP-027): once the
 //! scan left something out or could not read part of the folder, the rows
 //! read `≥ …`; a folder that could not be read at all reads Unavailable,
-//! never a false zero.
+//! never a false zero. A count that found nothing for a second, as on a
+//! share that does not answer, reads Calculating… until it does.
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
 
 use gtk::glib;
 use ox_core::format;
@@ -41,6 +46,13 @@ pub(super) struct Totals {
 
 /// Shown for a folder that could not be read.
 const UNAVAILABLE: &str = crate::i18n::message_id("Unavailable");
+
+/// Shown for a folder nothing was found in for [`ZERO_IS_BELIEVED_FOR`].
+const CALCULATING: &str = crate::i18n::message_id("Calculating…");
+
+/// How long a count may read 0 bytes before its first item. A folder on a
+/// disk, also an empty one, is done long before.
+const ZERO_IS_BELIEVED_FOR: Duration = Duration::from_secs(1);
 
 impl Totals {
     /// Nothing counted yet.
@@ -97,11 +109,28 @@ impl FolderCountRows {
 
     /// Shows that the folder could not be read.
     pub(super) fn show_unavailable(&self) {
-        let text = ox_core::i18n::gettext_static(UNAVAILABLE);
+        self.show_words(UNAVAILABLE);
+    }
+
+    /// Shows `words`, a message of the catalog, in place of the totals.
+    fn show_words(&self, words: &'static str) {
+        let text = ox_core::i18n::gettext_static(words);
         for row in [&self.size, &self.on_disk, &self.contains] {
             row.set_text(text);
         }
     }
+}
+
+/// Has `rows` say that they are still being counted when nothing was found
+/// for a while: a zero would read as the answer. Ends once `has_total`.
+fn doubt_a_lasting_zero(rows: &FolderCountRows, has_total: &Rc<Cell<bool>>, cancel: &Cancellation) {
+    let (rows, has_total, cancel) = (rows.clone(), Rc::clone(has_total), cancel.clone());
+    glib::spawn_future_local(async move {
+        glib::timeout_future(ZERO_IS_BELIEVED_FOR).await;
+        if !has_total.get() && !cancel.is_cancelled() {
+            rows.show_words(CALCULATING);
+        }
+    });
 }
 
 /// Counts the folders at `uris` one after the other, starting from
@@ -110,6 +139,10 @@ impl FolderCountRows {
 /// reads Unavailable; among several items, it makes the totals partial.
 pub(super) fn count_folders(uris: Vec<String>, start: Totals, rows: &FolderCountRows, cancel: &Cancellation) {
     rows.show(start);
+    let has_total = Rc::new(Cell::new(start != Totals::zero()));
+    if !has_total.get() {
+        doubt_a_lasting_zero(rows, &has_total, cancel);
+    }
     let rows = rows.clone();
     let cancel = cancel.clone();
     glib::spawn_future_local(async move {
@@ -122,9 +155,15 @@ pub(super) fn count_folders(uris: Vec<String>, start: Totals, rows: &FolderCount
             };
             let shown = rows.clone();
             let base = done;
+            let counting = Rc::clone(&has_total);
             let updates = glib::spawn_future_local(async move {
                 while let Ok(size) = receiver.recv().await {
-                    shown.show(base.plus(&size));
+                    if size.entries > 0 || size.status != ScanStatus::Scanning {
+                        counting.set(true);
+                    }
+                    if counting.get() {
+                        shown.show(base.plus(&size));
+                    }
                 }
             });
             let result = scan_folder_size_in_background(uri, cancel.clone(), progress).await;
@@ -134,6 +173,7 @@ pub(super) fn count_folders(uris: Vec<String>, start: Totals, rows: &FolderCount
             if cancel.is_cancelled() {
                 return;
             }
+            has_total.set(true);
             match result {
                 Ok(size) if !read_nothing(&size) => done = done.plus(&size),
                 _ if is_alone => {
@@ -156,6 +196,31 @@ pub(super) fn count_folders(uris: Vec<String>, start: Totals, rows: &FolderCount
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder whose first item does not come, as on a share that does not
+    /// answer, does not read 0 bytes for long: that would pass for its
+    /// size. Once there is a total, it stays.
+    ///
+    /// parity: PROP-027
+    #[gtk::test]
+    fn a_lasting_zero_reads_as_still_being_counted() {
+        for has_total in [false, true] {
+            let rows = FolderCountRows {
+                size: gtk::Label::new(None),
+                on_disk: gtk::Label::new(None),
+                contains: gtk::Label::new(None),
+            };
+            rows.show(Totals::zero());
+            let counted = rows.size.text();
+            doubt_a_lasting_zero(&rows, &Rc::new(Cell::new(has_total)), &Cancellation::new());
+            glib::MainContext::default().block_on(glib::timeout_future(ZERO_IS_BELIEVED_FOR * 2));
+
+            for row in [&rows.size, &rows.contains] {
+                assert_eq!(row.text() == "Calculating…", !has_total, "{}", row.text());
+            }
+            assert_eq!(rows.size.text() == counted, has_total);
+        }
+    }
 
     /// parity: PROP-004
     #[test]

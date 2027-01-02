@@ -63,7 +63,7 @@ impl BrowserWindow {
     /// title bar's window handle and not the tab strip.
     pub(super) fn attach_tab_drag_source(&self) {
         let handle = self.imp().tab_bar.get();
-        let source = gtk::DragSource::new();
+        let source = crate::drag_source_guard::drag_source();
         source.set_actions(gdk::DragAction::MOVE);
         source.set_propagation_phase(gtk::PropagationPhase::Capture);
         let press = Rc::new(Cell::new(Press::Idle));

@@ -394,6 +394,9 @@ pub(crate) fn kept_folder_art(request: &FolderRequest) -> Option<KnownArt> {
 /// nothing. The folder is read off the main thread, after the tiles on
 /// the screen; its contents are kept by its time.
 pub(crate) async fn folder_art(request: FolderRequest) -> Option<FolderArt> {
+    if ox_core::entry::is_silent(&request.uri) {
+        return None;
+    }
     let folder = gio::File::for_uri(&request.uri).path()?;
     if !request.policy.remote && super::is_on_network(&request.uri, None).await {
         return None;

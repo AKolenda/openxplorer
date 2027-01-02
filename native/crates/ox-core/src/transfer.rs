@@ -91,6 +91,7 @@ mod labels;
 pub(crate) use labels::item_label;
 mod limits;
 mod modes;
+mod mounts;
 mod move_by_copying;
 mod names;
 mod node;
@@ -135,9 +136,10 @@ pub(crate) use modes::{
     keep_without_modes, open_directory_nofollow, open_local_staging, path_for_unix_modes,
     secure_local_staging, set_mode, PRIVATE_DIRECTORY_MODE,
 };
+pub(crate) use mounts::{mount_refusal, refuse_mounts_in_move, refuse_unmovable_mounts};
 pub use move_by_copying::{MoveByCopyingItem, MoveByCopyingQuestion};
-pub(crate) use names::staging_name;
 pub use names::{is_own_backup_name, is_own_staging_name};
+pub(crate) use names::{is_own_rename_name, rename_name};
 pub use node::{ItemIdentity, ListedChild, Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
 pub use options::{CopyOptions, CopyVerify, COPY_SPEED_LIMITS, QUICK_TIME_TOLERANCE};
 pub use request::MAX_ITEMS;

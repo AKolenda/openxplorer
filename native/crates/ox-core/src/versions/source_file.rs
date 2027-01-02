@@ -85,20 +85,40 @@ impl SourceFile {
         // have left anything half-changed.
         let _serialised = self.update_lock.lock().unwrap_or_else(PoisonError::into_inner);
         let mut sources = self.read();
+        let holds_others = self.holds_others_than(sources.len());
         change(&mut sources)?;
-        self.save(&sources)?;
+        self.save(&sources, holds_others)?;
         Ok(sources)
+    }
+
+    /// Whether the file is there and holds more than the `known` sources
+    /// read from it.
+    fn holds_others_than(&self, known: usize) -> bool {
+        match read_saved_text(&self.path) {
+            Ok(text) => !matches!(
+                serde_json::from_str(&text),
+                Ok(serde_json::Value::Array(saved)) if saved.len() == known
+            ),
+            Err(error) => !error.is_not_found(),
+        }
     }
 
     /// Saves `sources` atomically in a private file, so readers see the
     /// old or the new sources, never a mix. Unlike `settings.json`, an
     /// existing sources file is replaced whatever it is, even a link, as
-    /// Python's `os.replace` does; the link's target is never written.
-    fn save(&self, sources: &[SnapshotSource]) -> Result<(), VersionsError> {
+    /// Python's `os.replace` does; the link's target is never written. With
+    /// `keeps_old` the old file is damaged or of a newer version: it is kept
+    /// beside the new one, as the settings are, once that is written.
+    fn save(&self, sources: &[SnapshotSource], keeps_old: bool) -> Result<(), VersionsError> {
         let contents = serde_json::to_vec(sources)
             .expect("sources are strings and layout names, which always serialise");
         private_directory(&self.directory)?;
-        replace_file_atomically(&self.path, TEMPORARY_PREFIX, &contents)?;
+        let replace = if keeps_old {
+            crate::settings::replace_keeping_old
+        } else {
+            replace_file_atomically
+        };
+        replace(&self.path, TEMPORARY_PREFIX, &contents)?;
         Ok(())
     }
 }
@@ -135,6 +155,31 @@ mod tests {
         let live = format!("/srv/{name}");
         let collection = format!("/srv/history/{name}");
         SnapshotSource::new(&live, &collection, SnapshotLayout::Direct).expect("a valid source")
+    }
+
+    /// A file that cannot be read whole is kept when one source changes.
+    #[test]
+    fn a_damaged_file_is_kept_aside() {
+        let directory = tempfile::tempdir().expect("a settings folder");
+        let file = SourceFile::new(directory.path());
+        fs::write(&file.path, "[{\"live\": \"/srv/projects\", ").expect("a damaged file");
+
+        for name in ["one", "two"] {
+            file.update(|sources| {
+                sources.push(source(name));
+                Ok(())
+            })
+            .expect("saved");
+        }
+
+        assert_eq!(file.read().len(), 2);
+        let kept: Vec<String> = names_in(directory.path())
+            .into_iter()
+            .filter(|name| name.contains(".unreadable-"))
+            .collect();
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        let text = fs::read_to_string(directory.path().join(&kept[0])).expect("the old file");
+        assert!(text.contains("/srv/projects"));
     }
 
     /// The names in `directory`, sorted.

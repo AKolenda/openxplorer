@@ -538,9 +538,11 @@ impl BrowserWindow {
                 destination_uri: folder.to_owned(),
                 archive_name,
             };
+            let asker = self.failure_asker(cancel);
             let mut compressor = ZipCompressor::new()
                 .with_write_guard(self.context().write_guard())
-                .with_progress(self.progress_reporter(cancel));
+                .with_progress(self.progress_reporter(cancel))
+                .with_failure_question(move |item| asker.ask(item));
             if let Some(password) = password.clone() {
                 compressor = compressor.with_password(password);
             }

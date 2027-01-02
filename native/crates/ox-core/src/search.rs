@@ -71,12 +71,13 @@ mod facets;
 mod frequent;
 mod hit;
 mod index;
+mod jobs;
 mod limits;
 mod live;
 mod mounts;
 #[cfg(test)]
 pub(crate) use mounts::parse_mounts;
-pub(crate) use mounts::{mount_for_path as mount_holding, read_mounts, Mount};
+pub(crate) use mounts::{mount_for_path as mount_holding, read_mounts, read_numbered_mounts, Mount};
 
 /// Reads `text` as a search box's words, and matches it as a wildcard
 /// against `name`, for the fuzz targets.

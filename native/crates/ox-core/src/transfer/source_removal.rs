@@ -11,10 +11,16 @@
 //! newer content is never lost. Anything that appeared in the source while
 //! it was copied was never copied, so it stays where it is too, and the
 //! user is told, as KIO does for Dolphin.
+//!
+//! A move of something with a drive or share mounted in it was refused
+//! before the copy ([`super::mounts`]). One mounted while the copy ran ends
+//! the removal: nothing is removed when the mount table shows it, and
+//! otherwise nothing on another drive than the one the item is on.
 
 use std::collections::HashSet;
 
 use super::error::TransferError;
+use super::mounts::{refuse_mounted_meanwhile, require_drive_of};
 use super::node::{Node, NodeInfo, NodeKind, WriteGuard};
 
 /// One source item the copy finished, recorded children first.
@@ -90,8 +96,8 @@ impl KeptItems {
 ///
 /// # Errors
 ///
-/// The guard's refusal or the first item that cannot be inspected or
-/// removed; items not yet reached are left in place.
+/// The guard's refusal, a drive or share mounted in the source since the
+/// move began, or the first item that cannot be inspected or removed; items not yet reached are left in place.
 pub(crate) fn remove_copied_source(
     top: &dyn Node,
     top_info: &NodeInfo,
@@ -99,6 +105,7 @@ pub(crate) fn remove_copied_source(
     left_out: &HashSet<String>,
     guard: Option<&WriteGuard>,
 ) -> Result<KeptItems, TransferError> {
+    refuse_mounted_meanwhile(top, top_info.kind)?;
     let mut kept_items = KeptItems {
         left_out: left_out.len(),
         ..KeptItems::default()
@@ -134,6 +141,7 @@ pub(crate) fn remove_copied_source(
                 continue;
             }
         }
+        require_drive_of(top, node, now.kind)?;
         node.delete()?;
     }
     Ok(kept_items)

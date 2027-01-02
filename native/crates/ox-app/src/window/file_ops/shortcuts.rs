@@ -85,6 +85,9 @@ impl BrowserWindow {
         if !self.file_keys_apply() {
             return glib::Propagation::Proceed;
         }
+        if changes_the_selected_items(action) && self.keyboard_is_in_navigation_pane() {
+            return glib::Propagation::Stop;
+        }
         // Ctrl+Alt+N is no key at all while the setting leaves New folder
         // with selection out (OPS-052).
         if action == WindowAction::NewFolderWithSelection && !self.linux_file_manager_commands() {
@@ -105,6 +108,13 @@ impl BrowserWindow {
             _ => action.activate_from(self, None),
         }
         glib::Propagation::Stop
+    }
+
+    /// Whether a row of the navigation pane has the keyboard: a key pressed
+    /// there is about that row's folder, not about the files that happen to
+    /// be selected in the list beside it.
+    fn keyboard_is_in_navigation_pane(&self) -> bool {
+        GtkWindowExt::focus(self).is_some_and(|focus| focus.is_ancestor(self.sidebar()))
     }
 
     /// Ctrl+V: pastes even where the Paste button is disabled, so a search
@@ -138,6 +148,21 @@ impl BrowserWindow {
     pub(in crate::window) fn focus_is_in_text_field(&self) -> bool {
         GtkWindowExt::focus(self).is_some_and(|focus| focus.dynamic_cast_ref::<gtk::Editable>().is_some())
     }
+}
+
+/// Whether `action` deletes, moves or renames what is selected in the
+/// list.
+fn changes_the_selected_items(action: WindowAction) -> bool {
+    matches!(
+        action,
+        WindowAction::Cut
+            | WindowAction::Rename
+            | WindowAction::RenameItems
+            | WindowAction::BulkRename
+            | WindowAction::Trash
+            | WindowAction::DeletePermanently
+            | WindowAction::NewFolderWithSelection
+    )
 }
 
 /// Fills `controller` to run each of `shortcuts`' commands for its keys,

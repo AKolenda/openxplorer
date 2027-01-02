@@ -67,12 +67,16 @@ use super::run_transfer::{
 use super::undo::{ExpectedItem, MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, require_item_uri, ItemKind};
+use crate::mounted_shares::MountPoints;
+use crate::transfer::{
+    refuse_mounts_in_move, refuse_unmovable_mounts, Blocked, Emptied, FileNumber, ListedFiles, SourceChange,
+    Unreadable,
+};
 use crate::transfer::{
     written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, ItemMark, Landed, Node,
     NodeKind, Operation, Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TrashedFiles,
     TreeTotals, MAX_ITEMS,
 };
-use crate::transfer::{Blocked, Emptied, FileNumber, ListedFiles, SourceChange, Unreadable};
 
 /// How often the items whose names were taken since the check are checked
 /// and tried again before the user is asked about each that is left.
@@ -267,6 +271,20 @@ fn preflight(scan: &ConflictScan, context: &OperationContext) -> Result<(), OpsE
     } else {
         SourceChange::Kept
     };
+    // XFER-015: and one that is a drive or share would be emptied for
+    // everybody who uses it. A mount further inside moves or is refused
+    // with the item it is in.
+    if scan.mode == TransferMode::Move {
+        for uri in &scan.merged_folders {
+            let folder = GioNode::new(uri);
+            if folder
+                .path()
+                .is_some_and(|path| folder.mounted_inside() == Some(path))
+            {
+                refuse_mounts_in_move(&folder, NodeKind::Directory)?;
+            }
+        }
+    }
     let destination = GioNode::new(&scan.destination_folder);
     let merged_folders = folder_keys(&scan.merged_folders);
     let sources: Vec<GioNode> = scan.selection.iter().map(|uri| GioNode::new(uri)).collect();
@@ -275,9 +293,19 @@ fn preflight(scan: &ConflictScan, context: &OperationContext) -> Result<(), OpsE
     } else {
         ListedFiles::default()
     };
+    let mounts = MountPoints::read();
     for (uri, source) in scan.selection.iter().zip(&sources) {
         let target = destination.child(&source.name());
         let merged = !merged_folders.is_empty() && merged_folders.contains(&canonical_item(uri));
+        // Refused once its turn comes, from the mount table alone: a share
+        // in it that does not answer is not walked first.
+        let is_refused = match scan.mode {
+            TransferMode::Move => refuse_unmovable_mounts(&mounts, source, &destination).is_err(),
+            _ => source.walks_by_path().is_some_and(|path| mounts.is_silent(&path)),
+        };
+        if is_refused && !merged {
+            continue;
+        }
         let unreadable = if merged {
             Unreadable::Fails
         } else {
@@ -1345,6 +1373,7 @@ impl JobProgress {
     ) -> Result<HashMap<String, TreeTotals>, OpsError> {
         let mut planned = HashMap::with_capacity(items.len());
         let mut filesystems: HashMap<&str, FilesystemInfo> = HashMap::new();
+        let mounts = MountPoints::read();
         for item in items {
             // Only a move asks: it writes only between file systems.
             let destination = filesystems
@@ -1355,7 +1384,7 @@ impl JobProgress {
                         .unwrap_or_default(),
                     _ => FilesystemInfo::default(),
                 });
-            let written = written_totals(mode, &GioNode::new(&item.uri), destination, cancel)?;
+            let written = written_totals(mode, &GioNode::new(&item.uri), destination, &mounts, cancel)?;
             planned.insert(item.uri.clone(), written);
         }
         Ok(planned)

@@ -55,6 +55,10 @@ pub enum TransferError {
     /// refused before anything changes, and never worth trying again.
     #[error("{0}")]
     InsideSource(String),
+    /// A share or drive is mounted at the item that does not answer, so the
+    /// item was not looked at.
+    #[error("{0}")]
+    NotAnswering(String),
     /// Any other backend or validation failure.
     #[error("{0}")]
     Failed(String),
