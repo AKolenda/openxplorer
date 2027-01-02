@@ -1,3 +1,43 @@
+# 2.1.12 — 2027-01-01
+
+Select a PDF, spreadsheet, document or presentation to see its first page in the Details pane. Right-click now opens the full Windows 10 menu by default. You can still choose the compact menu in Settings. The first time you start OpenXplorer, you can choose Pure Windows mode.
+
+Large folders, searches and file operations stay responsive when a network share stops answering. When a copy or extraction finishes, it leaves your newer selection alone. Delete and Replace check that the files are still the ones you confirmed.
+
+## What's Changed
+* [Preview PDF, Excel, Word, PowerPoint and OpenDocument files in Details](https://github.com/AKolenda/openxplorer/pull/806)
+* [Choose Pure Windows mode on first launch](https://github.com/AKolenda/openxplorer/pull/803) by @addition-official
+* [Scroll by whole rows with the mouse wheel](https://github.com/AKolenda/openxplorer/pull/804) by @addition-official
+* [Update navigation pane hover, pins and drive menus](https://github.com/AKolenda/openxplorer/pull/805) by @addition-official
+* [Keep your selection when a job finishes](https://github.com/AKolenda/openxplorer/pull/798) by @addition-official
+* [Check for changed files before deleting or replacing them](https://github.com/AKolenda/openxplorer/pull/797) by @addition-official
+* [Protect originals on servers with links, aliases and stale listings](https://github.com/AKolenda/openxplorer/pull/799) by @addition-official
+* [Recover interrupted renames](https://github.com/AKolenda/openxplorer/pull/800) by @addition-official
+* [Preserve permissions, backups and settings](https://github.com/AKolenda/openxplorer/pull/801) by @addition-official
+* [Detect damaged archives and preserve file metadata](https://github.com/AKolenda/openxplorer/pull/802) by @addition-official
+* [Keep mounted drives safe during moves](https://github.com/AKolenda/openxplorer/pull/785)
+* [Open folders](https://github.com/AKolenda/openxplorer/pull/784), [search](https://github.com/AKolenda/openxplorer/pull/791) and [copy files](https://github.com/AKolenda/openxplorer/pull/792) when a share is unavailable
+* [Reduce work when opening a saved folder view](https://github.com/AKolenda/openxplorer/pull/777)
+* [Open phones on KDE Plasma](https://github.com/AKolenda/openxplorer/pull/696)
+* [Update the libraries used to communicate over D-Bus](https://github.com/AKolenda/openxplorer/pull/776)
+
+## Packages
+Choose a package from the release assets below. Availability varies by distribution.
+
+| Package | For |
+| --- | --- |
+| `openxplorer_2.1.12_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.1.12-1.fc*.x86_64.rpm` | Fedora |
+| `openxplorer-2.1.12-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.1.12-1-x86_64.pkg.tar.zst` | Arch Linux |
+| `io.winspace.Development.flatpak` | Any distribution with Flatpak |
+| `OpenXplorer-2.1.12-x86_64.AppImage` | x86-64 distributions as new as Ubuntu 24.04 or Debian 13 |
+| `OpenXplorer-2.1.12-x86_64.AppImage.zsync` | Delta updates for compatible AppImage managers |
+| `openxplorer-2.1.12-source.zip` | Corresponding source (AGPL-3.0-only) |
+| `SHA256SUMS` | Checksums of the published packages and source archive |
+
+**[Full changelog](https://github.com/AKolenda/openxplorer/compare/v2.1.11...v2.1.12)**
+
 # 2.1.11 — 2026-12-28
 
 Undo is safer: after a move or copy in which files replaced each other, it puts each file back where it came from, or says why it can't. If a name is taken while a copy or move runs, OpenXplorer now asks about it instead of skipping the item. Dragging a file right after a tooltip showed no longer crashes the app, and files whose names contain unreadable characters now open. Pictures inside a ZIP file show as thumbnails and previews. Settings now opens in the browsing window, with Back, Forward, the address bar and the search box.

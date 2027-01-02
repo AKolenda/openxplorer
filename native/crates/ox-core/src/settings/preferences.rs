@@ -355,11 +355,8 @@ pub struct Preferences {
     /// Stored only when set.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub remote_previews_off_chosen: bool,
-    /// The classic menu was chosen in this app. Files the Python app or an
-    /// older release wrote store `"win10"`, its default, whether chosen or
-    /// not, so without this mark that value gives way to the compact menu
-    /// once, as Windows 11 Explorer opens it (`read.rs`). Stored only when
-    /// set.
+    /// Keep the classic style when these settings are opened by an older
+    /// version that otherwise replaces unmarked classic menus with compact ones.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub classic_menu_chosen: bool,
     /// Seconds between network location refreshes: 30, 60 or 300.
@@ -1186,7 +1183,7 @@ impl Default for Preferences {
             name_column_windows_width: false,
             shift_f10_classic: false,
             f6_like_windows: false,
-            classic_menu_chosen: false,
+            classic_menu_chosen: true,
             item_counts_chosen: false,
             remote_previews_off_chosen: false,
             network_interval: DEFAULT_NETWORK_INTERVAL,
@@ -2945,15 +2942,15 @@ mod tests {
     }
 
     /// The layout of `Settings.data['preferences']` in `v2.0.0:desktop/core.py`,
-    /// with Windows 11's compact menu where the Python app stored "win10"
-    /// and its closed details pane where the Python app had it open.
+    /// with the details pane closed where the Python app had it open.
     /// parity: SET-016
     #[test]
     fn default_preferences_are_stored_like_the_python_app() {
         let stored = serde_json::to_value(Preferences::default()).unwrap();
         let python = json!({
             "theme": "system", "view": "details", "details": false, "showHidden": false,
-            "autoIndex": true, "contextMenu": "win11", "networkInterval": 60, "textSize": 100
+            "autoIndex": true, "contextMenu": "win10", "classicMenuChosen": true,
+            "networkInterval": 60, "textSize": 100
         });
         assert_eq!(stored, python);
     }

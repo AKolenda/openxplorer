@@ -751,6 +751,7 @@ fn a_drives_row_offers_expand_in_place_of_open() {
 fn this_pc_and_network_menus_list_windows_items_in_its_order() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win11);
     assert!(
         crate::integration::system_information().is_none(),
         "the test session has no system information app"
@@ -847,6 +848,7 @@ fn sidebar_menus_take_the_file_menus_style_strip_and_show_more_options() {
     let fixture = Fixture::standard();
     fs::create_dir(fixture.path("Pinned strip")).expect("fixture subfolder");
     let test = TestWindow::open(&fixture.uri_of("Pinned strip"));
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win11);
     test.activate("pin-folder", None);
     wait_until("the pin", || {
         test.window
@@ -959,6 +961,7 @@ fn the_sidebar_and_its_menus_are_captured_light_and_dark() {
     let fixture = Fixture::standard();
     fs::create_dir(fixture.path("Projects")).expect("fixture subfolder");
     let test = TestWindow::open(&fixture.uri_of("Projects"));
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win11);
     test.activate("pin-folder", None);
     wait_until("the pin", || {
         test.window.sidebar().labels().contains(&"Projects".to_owned())

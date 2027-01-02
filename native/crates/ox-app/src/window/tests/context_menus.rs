@@ -91,9 +91,6 @@ fn a_right_press_selects_the_item_and_its_release_opens_the_menu() {
 fn right_clicking_a_file_selects_it_and_opens_the_classic_menu() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    // The classic menu, which this test reads; Windows 11's compact
-    // menu is the default.
-    choose_menu_style(&test, ContextMenu::Win10);
     select_names(&test, &["Notes 10.txt"]);
 
     test.window.right_click(Some(position_of(&test, "Notes 2.txt")));
@@ -206,7 +203,7 @@ fn the_classic_menu_shows_no_shortcut_text_bolds_open_and_lines_up_text_only_row
     menu.popdown();
 }
 
-/// Windows 11's compact menu is the default: the edit commands in its
+/// The Windows 11 choice puts the edit commands in its
 /// strip and "Show more options" last, with nothing added after it.
 ///
 /// parity: CMD-010, SET-016
@@ -214,6 +211,7 @@ fn the_classic_menu_shows_no_shortcut_text_bolds_open_and_lines_up_text_only_row
 fn right_clicking_opens_the_compact_menu_with_show_more_options_last() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    choose_menu_style(&test, ContextMenu::Win11);
 
     test.window.right_click(Some(position_of(&test, "Notes 2.txt")));
     let menu = test.window.context_menu();
@@ -299,6 +297,7 @@ fn a_text_file_that_opens_in_a_word_processor_offers_edit_in_the_text_editor() {
         .expect("the private mimeapps.list takes the editor");
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    choose_menu_style(&test, ContextMenu::Win11);
 
     test.window.right_click(Some(position_of(&test, "Notes 2.txt")));
     let menu = test.window.context_menu();
@@ -374,9 +373,6 @@ fn the_keyboard_starts_on_the_first_item_wraps_and_returns_to_the_files() {
 fn with_several_items_selected_the_one_item_commands_are_disabled() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    // The classic menu, which this test reads; Windows 11's compact
-    // menu is the default.
-    choose_menu_style(&test, ContextMenu::Win10);
     select_names(&test, &["Notes 2.txt", "Notes 10.txt"]);
 
     test.window.right_click(Some(position_of(&test, "Notes 2.txt")));
@@ -514,8 +510,8 @@ fn the_folder_menu_names_the_step_undo_and_redo_take_as_windows_does() {
     require_private_trash();
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    // The classic folder menu, which lists Redo; Windows 11's compact menu,
-    // the default, lists Undo only.
+    // The classic folder menu, which lists Redo; Windows 11's compact menu
+    // lists Undo only.
     choose_menu_style(&test, ContextMenu::Win10);
     select_names(&test, &["Notes 2.txt"]);
     test.activate("trash", None);
@@ -549,9 +545,6 @@ fn the_folder_menu_names_the_step_undo_and_redo_take_as_windows_does() {
 fn right_clicking_blank_space_opens_the_folder_menu_and_new_opens_beside_it() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    // The classic folder menu, which this test reads; Windows 11's compact
-    // menu is the default.
-    choose_menu_style(&test, ContextMenu::Win10);
     select_names(&test, &["Notes 2.txt"]);
 
     test.window.right_click(None);
@@ -608,9 +601,6 @@ fn a_folder_without_write_permission_keeps_new_and_paste_and_shows_the_error() {
         fs::set_permissions(folder, fs::Permissions::from_mode(0o555)).expect("take write permission away");
     }
     let test = TestWindow::open(&fixture.uri());
-    // The classic folder menu, which this test reads; Windows 11's compact
-    // menu is the default.
-    choose_menu_style(&test, ContextMenu::Win10);
     select_names(&test, &["Notes 2.txt"]);
     test.activate("copy", None);
     assert!(is_enabled(&test, "paste"), "something to paste");
@@ -710,9 +700,6 @@ fn a_folder_without_write_permission_keeps_new_and_paste_and_shows_the_error() {
 fn the_folder_menu_sorts_and_changes_the_view_in_submenus() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    // The classic folder menu, which this test reads; Windows 11's compact
-    // menu is the default.
-    choose_menu_style(&test, ContextMenu::Win10);
     test.window.right_click(None);
     let menu = test.window.context_menu();
     assert_eq!(menu.row_labels()[..2], ["View", "Sort by"]);
@@ -747,6 +734,7 @@ fn the_folder_menu_sorts_and_changes_the_view_in_submenus() {
 fn the_compact_folder_menu_opens_its_submenus_beside_it() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    choose_menu_style(&test, ContextMenu::Win11);
     test.window.right_click(None);
     let menu = test.window.context_menu();
     assert_eq!(menu.style(), MenuStyle::Compact);
@@ -773,7 +761,7 @@ fn the_compact_folder_menu_opens_its_submenus_beside_it() {
 
 /// Shift+F10 (`win.context-menu`) and the Menu key both open the
 /// right-click menu's style for the selection, Windows 11's compact menu
-/// as it comes, as in Windows 11 Explorer, where the classic menu shows
+/// when chosen, where the classic menu shows
 /// only through "Show more options" or Shift+right-click.
 ///
 /// parity: CMD-013, CMD-014
@@ -866,6 +854,7 @@ fn right_clicking_a_pin_opens_its_menu() {
     let fixture = Fixture::standard();
     fs::create_dir(fixture.path("Pinned menu")).expect("fixture subfolder");
     let test = TestWindow::open(&fixture.uri_of("Pinned menu"));
+    choose_menu_style(&test, ContextMenu::Win11);
     test.activate("pin-folder", None);
     wait_until("the pin", || {
         test.window.sidebar().labels().contains(&"Pinned menu".to_owned())
@@ -1232,6 +1221,7 @@ fn a_formats_result_outlives_its_window() {
 fn copy_as_path_in_the_menu_copies_the_items_path() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    choose_menu_style(&test, ContextMenu::Win11);
     test.window.right_click(Some(position_of(&test, "Notes 2.txt")));
     let menu = test.window.context_menu();
     let row = menu.row("Copy as path");
@@ -1275,6 +1265,7 @@ fn a_pinned_folder_menu_is_windows_11_and_keeps_its_strip_nearest_the_pointer() 
         fs::create_dir(fixture.path(name)).expect("fixture subfolder");
     }
     let test = TestWindow::open(&fixture.uri());
+    choose_menu_style(&test, ContextMenu::Win11);
     test.window.set_default_size(960, 980);
     wait_until("the taller window", || test.window.height() >= 940);
     for name in names {

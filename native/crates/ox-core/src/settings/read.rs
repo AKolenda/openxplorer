@@ -15,7 +15,6 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
-use super::choices::ContextMenu;
 use super::labels::bookmark_fallback_label;
 use super::model::{Bookmark, RecentEntry, SettingsData, MAX_BOOKMARKS, MAX_HIDDEN, MAX_ORDER, MAX_RECENT};
 use super::preferences::{Preferences, PreferencesUpdate};
@@ -115,7 +114,6 @@ pub(super) fn read_sections(source: &Value, settings: &mut SettingsData) -> Resu
     settings.quick_order = normalised_without_duplicates(&order).into();
     if let Some(preferences) = sections.get("preferences") {
         let mut update = PreferencesUpdate::from_json(preferences)?;
-        forget_the_old_default_menu(preferences, &mut update);
         forget_the_old_default_item_counts(preferences, &mut update);
         forget_the_old_default_network_icons(preferences, &mut update);
         settings.preferences.apply(&update);
@@ -123,17 +121,6 @@ pub(super) fn read_sections(source: &Value, settings: &mut SettingsData) -> Resu
         return Ok(add_late_settings(preferences, &mut settings.preferences));
     }
     Ok(false)
-}
-
-/// A stored classic menu (`"win10"`) the user never chose in this app,
-/// which the Python app and older releases wrote as their default, gives
-/// way to the compact Windows 11 menu, now the default. A classic menu
-/// chosen since carries `classicMenuChosen` and stays (SET-016).
-fn forget_the_old_default_menu(values: &Value, update: &mut PreferencesUpdate) {
-    let chosen = values.get("classicMenuChosen").and_then(Value::as_bool) == Some(true);
-    if update.context_menu == Some(ContextMenu::Win10) && !chosen {
-        update.context_menu = None;
-    }
 }
 
 /// Folder item counts stored on (`viewOptions.countFolderItems`), which

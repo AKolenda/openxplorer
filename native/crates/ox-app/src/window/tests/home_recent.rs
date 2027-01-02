@@ -507,6 +507,7 @@ fn recent_row_menu(pointer: &mut Pointer, test: &TestWindow, name: &str) -> Menu
 fn a_recent_text_files_menu_is_windows_11s() {
     let _editor = TextEditor::install();
     let (_fixture, test) = recent_home(&["extra_2.txt"]);
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win11);
     let mut pointer = Pointer::connect();
     let menu = recent_row_menu(&mut pointer, &test, "extra_2");
 
@@ -569,6 +570,7 @@ fn a_recent_file_without_a_type_starts_with_open_with() {
 fn a_recent_text_files_classic_menu_is_windows_11s() {
     let _editor = TextEditor::install();
     let (_fixture, test) = recent_home(&["extra_2.txt"]);
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win11);
     let mut pointer = Pointer::connect();
     let menu = recent_row_menu(&mut pointer, &test, "extra_2");
     menu.click_row("Show more options");
@@ -726,6 +728,7 @@ fn a_recent_rows_menu_draws_the_chosen_fonts_glyphs() {
     use crate::icons::{user_glyphs, Icon};
 
     let (fixture, test) = recent_home(&["extra_2.txt"]);
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win11);
     let icons = [
         Icon::Copy,
         Icon::Share,
@@ -835,6 +838,7 @@ fn strip_layout(menu: &MenuPopover) -> (Vec<gtk::graphene::Rect>, f32) {
 #[gtk::test]
 fn the_strip_packs_fixed_width_buttons_from_the_left() {
     let (fixture, test) = recent_home(&["extra_2.txt"]);
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win11);
     let mut pointer = Pointer::connect();
     let menu = recent_row_menu(&mut pointer, &test, "extra_2");
     let (recent, strip_width) = strip_layout(&menu);

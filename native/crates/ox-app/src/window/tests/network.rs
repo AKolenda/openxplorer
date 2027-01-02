@@ -294,6 +294,7 @@ fn harbor_files() -> Discovery {
 fn a_computer_lists_its_services_and_is_named_like_windows() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win11);
     test.context
         .network()
         .set_discoverer(Discoverer::finding(harbor_files()));

@@ -21,7 +21,7 @@
 %global debug_package %{nil}
 
 Name:           %{package_name}
-Version:        2.1.11
+Version:        2.1.12
 Release:        1%{?dist}
 Summary:        %{summary_text}
 # The program is AGPL-3.0-only; the Rust crates compiled into it are MIT,
@@ -158,6 +158,12 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metain
 %endif
 
 %changelog
+* Fri Jan 01 2027 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.12-1
+- Preview PDFs and office documents in Details and open the full right-click menu by default.
+- Offer Pure Windows mode on first launch and scroll by whole rows with the mouse wheel.
+- Keep folders responsive when a network share stops answering.
+- Protect files during moves, deletes, replacements, renames and archive edits.
+
 * Mon Dec 28 2026 OpenXplorer contributors <openxplorer@users.noreply.github.com> - 2.1.11-1
 - Undo a move or copy correctly when items replaced each other, and ask about names taken meanwhile.
 - Fix a crash when a drag starts on a tooltip.

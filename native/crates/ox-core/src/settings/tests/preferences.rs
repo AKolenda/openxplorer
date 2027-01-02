@@ -8,28 +8,25 @@ use super::*;
 use crate::grouping::GroupBy;
 
 /// Ported from `v2.0.0:desktop/tests/test_v05.py::SettingsWindowsTests::test_default_context_menu_classic`,
-/// whose classic default became Windows 11's compact menu, as Windows 11
-/// Explorer opens it.
+/// which also used the full menu by default.
 /// parity: SET-016
 #[test]
-fn the_default_context_menu_is_the_compact_one() {
+fn the_default_context_menu_is_the_classic_one() {
     let root = temporary_folder();
     let preferences = Settings::open(root.path()).snapshot().preferences;
-    assert_eq!(preferences.context_menu, ContextMenu::Win11);
+    assert_eq!(preferences.context_menu, ContextMenu::Win10);
 }
 
-/// A classic menu an older release or the Python app stored as its
-/// default gives way to the compact one once; a classic menu chosen in
-/// this app is marked and stays after a restart.
+/// The old default and both explicitly saved choices survive restarts.
 /// parity: SET-016
 #[test]
-fn a_stored_old_default_menu_becomes_the_compact_one_unless_chosen() {
+fn both_menu_choices_and_the_old_default_survive_a_restart() {
     let root = temporary_folder();
     let older = json!({"version": 2, "preferences": {"contextMenu": "win10", "theme": "dark"}});
     std::fs::write(root.path().join("settings.json"), older.to_string()).unwrap();
     let mut store = Settings::open(root.path());
     let preferences = store.snapshot().preferences;
-    assert_eq!(preferences.context_menu, ContextMenu::Win11);
+    assert_eq!(preferences.context_menu, ContextMenu::Win10);
     assert_eq!(preferences.theme, Theme::Dark, "the rest is read as before");
 
     save_preferences(&mut store, &json!({"contextMenu": "win10"}));
@@ -45,6 +42,8 @@ fn a_stored_old_default_menu_becomes_the_compact_one_unless_chosen() {
     save_preferences(&mut store, &json!({"contextMenu": "win11"}));
     let file = std::fs::read_to_string(root.path().join("settings.json")).unwrap();
     assert!(!file.contains("classicMenuChosen"), "{file}");
+    let reread = Settings::open(root.path()).snapshot().preferences;
+    assert_eq!(reread.context_menu, ContextMenu::Win11);
 }
 
 /// Folder item counts an older release stored as its default, with

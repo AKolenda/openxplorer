@@ -858,6 +858,7 @@ fn shift_f10_on_a_home_item_opens_the_file_lists_menu() {
 
     let fixture = Fixture::standard();
     let test = home_window(&fixture);
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win11);
     test.activate("pin-location", Some(&fixture.uri_of("Documents")));
     wait_until("the Documents tile", || {
         home_page::tile_names(body(&test)).contains(&"Documents".to_owned())
@@ -1048,6 +1049,7 @@ fn a_quick_access_tiles_menu_is_windows_11s() {
     let fixture = Fixture::standard();
     fs::create_dir(fixture.path("Projects")).expect("fixture subfolder");
     let test = home_window(&fixture);
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win11);
     test.activate("pin-location", Some(&fixture.uri_of("Projects")));
     wait_until("the Projects tile", || {
         home_page::tile_names(body(&test)).contains(&"Projects".to_owned())

@@ -6048,15 +6048,15 @@ msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Windows 10 is compact and shows familiar text commands."
+msgid "Windows 10 opens the full menu on right-click. Windows 11 puts extra commands under Show more options."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Windows 10 · Classic"
+msgid "Windows 10 · Classic (default)"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Windows 11 · Compact actions (default)"
+msgid "Windows 11 · Compact actions"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -6072,7 +6072,7 @@ msgid "context menu right-click strip buttons icons cut copy rename share delete
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "context menu style windows 10 11 classic compact"
+msgid "context menu style windows 10 11 classic compact show more options full"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -15165,6 +15165,10 @@ msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Search results with the searched word highlighted"
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Select a PDF, spreadsheet, document or presentation to see its first page in the Details pane. Right-click now opens the full Windows 10 menu by default. You can still choose the compact menu in Settings. The first time you start OpenXplorer, you can choose Pure Windows mode."
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
