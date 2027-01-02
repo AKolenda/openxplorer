@@ -9,7 +9,8 @@
 //! asked about ([`FolderLinks`]), and one link keeps the whole item as it
 //! is: the server has no way to remove such a link while its folder holds
 //! anything. Where nobody can tell, the user is asked before anything is
-//! touched ([`LinkConsent`]).
+//! touched ([`LinkConsent`]). That goes for FTP and WebDAV servers too, some
+//! of which follow their links as SMB servers do.
 
 use std::fmt;
 
@@ -17,7 +18,7 @@ use super::cancellation::Cancellation;
 use super::error::TransferError;
 use super::folders_above::FoldersAbove;
 use super::guard::{nesting_error, MAX_DEPTH};
-use super::node::{Node, NodeKind};
+use super::node::{ListedChild, Node, NodeKind};
 
 /// Tells links the server follows from real folders.
 pub trait FolderLinks: fmt::Debug + Send + Sync {
@@ -129,6 +130,12 @@ pub(crate) fn refuse_linked_folders(
     if kind != NodeKind::Directory {
         return Ok(());
     }
+    if source.may_hide_links() {
+        if hides_links(source, cancel)? {
+            return consent.ask(&source.display_name(), blocked, cancel);
+        }
+        return Ok(());
+    }
     let Some(address) = address_on_share(source) else {
         return Ok(());
     };
@@ -215,6 +222,34 @@ impl LinkSearch<'_> {
         }
         Ok(())
     }
+}
+
+/// Whether the folder `source`, on a server that may hide its links
+/// ([`Node::may_hide_links`]), could be or hold one: not an empty folder,
+/// and not where the server shows a link as one, in the folder or beside it.
+///
+/// # Errors
+///
+/// Why the folder cannot be listed, or [`TransferError::Cancelled`].
+fn hides_links(source: &dyn Node, cancel: &Cancellation) -> Result<bool, TransferError> {
+    let shows_link = |children: &[ListedChild]| {
+        let kind = |child: &ListedChild| match child.facts {
+            Some((kind, _)) => Some(kind),
+            None => child.node.info(Some(cancel)).ok().map(|info| info.kind),
+        };
+        children
+            .iter()
+            .any(|child| kind(child) == Some(NodeKind::Symlink))
+    };
+    let children = source.planning_children(cancel)?;
+    if children.is_empty() || shows_link(&children) {
+        return Ok(false);
+    }
+    let beside = source
+        .parent()
+        .and_then(|folder| folder.planning_children(cancel).ok());
+    cancel.check()?;
+    Ok(!beside.is_some_and(|beside| shows_link(&beside)))
 }
 
 /// The `smb://` address of `source`, on a share: also of a folder on this

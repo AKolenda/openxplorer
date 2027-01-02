@@ -36,8 +36,15 @@ pub(crate) struct FreeNames {
 
 impl FreeNames {
     /// Lists `folder` when it is on a share and `items` items go into it.
-    /// A folder that cannot be listed leaves every name in doubt.
+    /// A folder that cannot be listed leaves every name in doubt. One whose
+    /// server is answered for from an older listing ([`Node::is_remembered`])
+    /// is listed again, or the question about a taken name would show, and
+    /// offer to replace, a file that has long been saved anew.
     pub(crate) fn of(folder: &dyn Node, items: usize, cancel: &Cancellation) -> Self {
+        if folder.is_remembered() {
+            // What cannot be listed cannot be asked about either.
+            let _ = folder.refresh_listing(Some(cancel));
+        }
         let listed = (items >= MANY_ITEMS && folder.is_on_share())
             .then(|| folder.planning_children(cancel).ok())
             .flatten();

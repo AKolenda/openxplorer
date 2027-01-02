@@ -281,6 +281,18 @@ impl StagedCopy<'_> {
                 "The copy was not staged. Nothing was published.",
             ))
         })?;
+        if self.replaces_its_own_source(stage)? {
+            return Err(TransferError::failed(
+                if self.source_kind == NodeKind::Directory {
+                    crate::i18n::gettext("An item cannot replace itself.")
+                } else {
+                    crate::i18n::format_message(
+                        "“{name}” and the file it would replace are the same file, so nothing was moved.",
+                        &[("name", &self.source.display_name())],
+                    )
+                },
+            ));
+        }
         let published = self.identities_to_publish(stage);
         let replaced = self
             .publish(stage, &mut modes)
@@ -296,6 +308,31 @@ impl StagedCopy<'_> {
             staging.stage = None;
         }
         Ok(replaced)
+    }
+
+    /// Whether the item a move by copying would replace is the original
+    /// itself, in its own folder under another address: one server by its
+    /// name and by its number, or by two protocols (XFER-013). The copy would
+    /// take its place, and then go as the original. No server says that two
+    /// addresses are one folder, but the staging, which has a name nobody
+    /// else has, shows in both. Where answers may come from an older listing
+    /// ([`Node::is_remembered`]), the folder is listed again first, as the
+    /// staging is newer than any.
+    ///
+    /// # Errors
+    ///
+    /// Why the original's folder cannot be listed.
+    fn replaces_its_own_source(&self, stage: &Stage) -> Result<bool, TransferError> {
+        if self.copied.is_none() || self.policy != ConflictPolicy::Replace {
+            return Ok(false);
+        }
+        let Some(folder) = self.source.parent() else {
+            return Ok(false);
+        };
+        if folder.is_remembered() {
+            folder.refresh_listing(Some(self.cancel))?;
+        }
+        Ok(folder.child(&stage.root().name()).exists(Some(self.cancel)))
     }
 
     /// Where this copy is built: a same-device file copy must follow MTP

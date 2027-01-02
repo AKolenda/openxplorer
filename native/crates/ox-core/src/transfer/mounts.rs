@@ -180,7 +180,7 @@ mod tests {
     use std::path::Path;
     use std::sync::Mutex;
 
-    use super::super::source_removal::{remove_copied_source, CopiedItem};
+    use super::super::source_removal::{remove_copied_source, CopiedItem, FreshListing};
     use super::super::Cancellation;
     use super::*;
     use crate::gio_node::GioNode;
@@ -217,7 +217,14 @@ mod tests {
         let items = [copied(&folder.join("Plan.txt"))];
         let _mounted = BindMount::new(&share, &folder.join("Share"));
 
-        let removed = remove_copied_source(top.node.as_ref(), &top.info, &items, &HashSet::new(), None);
+        let removed = remove_copied_source(
+            top.node.as_ref(),
+            &top.info,
+            &items,
+            &HashSet::new(),
+            None,
+            &mut FreshListing::default(),
+        );
 
         let message = removed.map(|_| ()).expect_err("it is refused").to_string();
         let expected = format!("was mounted at {}", folder.join("Share").display());
@@ -263,6 +270,7 @@ mod tests {
                 &items,
                 &HashSet::new(),
                 Some(&guard),
+                &mut FreshListing::default(),
             );
 
             let message = removed.map(|_| ()).expect_err("it stops").to_string();

@@ -367,9 +367,13 @@ impl Node for GioNode {
     }
 
     /// What `GVfs` does on SMB and SFTP, whose servers may refuse to rename
-    /// over a file.
+    /// over a file, and what WebDAV servers do themselves (RFC 4918, 9.9.3).
+    /// There a file moved onto itself through a link its server follows was
+    /// deleted, with nothing left to move.
     fn replaces_by_deleting(&self) -> bool {
-        self.file.has_uri_scheme("smb") || self.file.has_uri_scheme("sftp")
+        ["smb", "sftp", "dav", "davs"]
+            .iter()
+            .any(|scheme| self.file.has_uri_scheme(scheme))
     }
 
     fn delete(&self) -> Result<(), TransferError> {
@@ -460,6 +464,18 @@ impl Node for GioNode {
         self.is_mtp()
     }
 
+    fn may_hide_links(&self) -> bool {
+        ["ftp", "ftps", "ftpis", "dav", "davs"]
+            .iter()
+            .any(|scheme| self.file.has_uri_scheme(scheme))
+    }
+
+    fn is_remembered(&self) -> bool {
+        ["ftp", "ftps", "ftpis"]
+            .iter()
+            .any(|scheme| self.file.has_uri_scheme(scheme))
+    }
+
     fn is_on_share(&self) -> bool {
         self.file.has_uri_scheme("smb")
     }
@@ -471,8 +487,8 @@ impl Node for GioNode {
     }
 
     fn refresh_listing(&self, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
-        if self.is_mtp() {
-            self.list_children(cancel)?;
+        if self.is_mtp() || self.is_remembered() {
+            self.list_anew(cancel)?;
         }
         Ok(())
     }
@@ -607,6 +623,48 @@ fn byte_count(value: i64) -> u64 {
 /// The GIO cancellable behind an optional cancellation, for GIO calls.
 fn gio_cancellable(cancel: Option<&Cancellation>) -> Option<&gio::Cancellable> {
     cancel.map(Cancellation::cancellable)
+}
+
+#[cfg(test)]
+mod replace_tests {
+    use super::GioNode;
+    use crate::transfer::Node;
+
+    /// parity: XFER-010
+    #[test]
+    fn servers_that_delete_before_they_rename_replace_through_a_backup() {
+        let deletes_first = |uri| GioNode::new(uri).replaces_by_deleting();
+        for uri in ["smb://nas/share/a", "sftp://nas/a", "dav://nas/a", "davs://nas/a"] {
+            assert!(deletes_first(uri), "{uri}");
+        }
+        assert!(!deletes_first("file:///srv/a"));
+    }
+}
+
+#[cfg(test)]
+mod relisting_tests {
+    use super::GioNode;
+    use crate::location::file_uri;
+
+    /// A folder reached through a link, as on an FTP server, is listed again
+    /// like any other before an item in it goes, while a walk never follows
+    /// the link.
+    ///
+    /// parity: XFER-017
+    #[test]
+    fn a_folder_reached_through_a_link_is_listed_again() {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let (folder, link) = (temp.path().join("2026"), temp.path().join("current"));
+        std::fs::create_dir(&folder).expect("a folder");
+        std::fs::write(folder.join("report.txt"), "a report").expect("a file");
+        std::os::unix::fs::symlink(&folder, &link).expect("a link");
+
+        let linked = GioNode::new(&file_uri(&link));
+        linked.list_anew(None).expect("listed again");
+        assert!(linked.list_children(None).is_err(), "not walked");
+        let missing = GioNode::new(&file_uri(&temp.path().join("gone")));
+        assert!(missing.list_anew(None).is_err());
+    }
 }
 
 #[cfg(test)]
