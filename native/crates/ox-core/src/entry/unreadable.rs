@@ -7,11 +7,14 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use gio::prelude::*;
+use rustix::fs::{FileType, Mode, OFlags};
 
 use super::classify::FOLDER_MIME_TYPE;
 use super::{entry_from_info, Entry};
@@ -114,41 +117,67 @@ fn rows(folder: &gio::File, names: &[OsString]) -> Vec<Entry> {
         return Vec::new();
     };
     // What the folder says of its items, without looking at them.
-    let kinds: HashMap<OsString, std::fs::FileType> = std::fs::read_dir(&path)
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok)
-        .filter_map(|item| Some((item.file_name(), item.file_type().ok()?)))
-        .collect();
+    let kinds: HashMap<OsString, FileType> = items_in(&path).collect();
     names
         .iter()
-        .map(|name| row(&folder.child(name), &path.join(name), kinds.get(name).copied()))
+        .map(|name| {
+            let kind = kinds.get(name).copied();
+            row(&folder.child(name), &path.join(name), kind, Look::Again)
+        })
         .collect()
 }
 
-/// The row of `child` at `path`, as far as its name, `kind` and the item
-/// itself, without following a link, still say. Its size, dates and rights
+/// The names in the folder at `path` and what it says each item is, without
+/// a look at any: [`FileType::Unknown`] where it does not say. None when
+/// the folder cannot be read.
+pub(super) fn items_in(path: &Path) -> impl Iterator<Item = (OsString, FileType)> {
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    let folder = rustix::fs::open(path, flags, Mode::empty());
+    let items = folder.and_then(rustix::fs::Dir::read_from).into_iter().flatten();
+    items.filter_map(Result::ok).filter_map(|item| {
+        let name = item.file_name().to_bytes();
+        let is_item = name != b"." && name != b"..";
+        is_item.then(|| (OsStr::from_bytes(name).to_owned(), item.file_type()))
+    })
+}
+
+/// Whether the item itself is looked at for its row, without following a
+/// link: that waits for a share mounted on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Look {
+    Again,
+    Never,
+}
+
+/// The row of `child` at `path`, as far as its name, `kind` and, with
+/// [`Look::Again`], the item itself still say. Its size, dates and rights
 /// stay unknown rather than guessed.
-fn row(child: &gio::File, path: &Path, kind: Option<std::fs::FileType>) -> Entry {
-    let own_facts = std::fs::symlink_metadata(path).ok();
-    let kind = own_facts.as_ref().map(std::fs::Metadata::file_type).or(kind);
+pub(super) fn row(child: &gio::File, path: &Path, kind: Option<FileType>, look: Look) -> Entry {
+    let own_facts = match look {
+        Look::Again => std::fs::symlink_metadata(path).ok(),
+        Look::Never => None,
+    };
+    let found = own_facts
+        .as_ref()
+        .map(|facts| FileType::from_raw_mode(facts.mode()));
+    let kind = found.or(kind).filter(|kind| *kind != FileType::Unknown);
     let name = path.file_name().unwrap_or_default();
     let shown = glib::filename_display_name(name);
     let info = gio::FileInfo::new();
     info.set_name(name);
     info.set_display_name(&shown);
     info.set_is_hidden(shown.starts_with('.'));
-    info.set_is_symlink(kind.is_some_and(|kind| kind.is_symlink()));
+    info.set_is_symlink(kind == Some(FileType::Symlink));
     let content_type = match kind {
-        Some(kind) if kind.is_dir() => {
+        Some(FileType::Directory) => {
             info.set_file_type(gio::FileType::Directory);
             Some(FOLDER_MIME_TYPE.into())
         }
-        Some(kind) if kind.is_file() => {
+        Some(FileType::RegularFile) => {
             info.set_file_type(gio::FileType::Regular);
             Some(gio::content_type_guess(Some(name), None::<&[u8]>).0)
         }
-        Some(kind) if kind.is_symlink() => {
+        Some(FileType::Symlink) => {
             info.set_file_type(gio::FileType::SymbolicLink);
             Some("inode/symlink".into())
         }
@@ -166,7 +195,7 @@ fn row(child: &gio::File, path: &Path, kind: Option<std::fs::FileType>) -> Entry
     if let Some(facts) = &own_facts {
         row.size = (!row.is_dir).then_some(facts.len());
         // Signed, so an item dated 1970 or earlier keeps its date.
-        row.modified = Some(std::os::unix::fs::MetadataExt::mtime(facts));
+        row.modified = Some(facts.mtime());
     }
     row
 }
@@ -176,7 +205,7 @@ mod tests {
     use std::os::fd::OwnedFd;
     use std::path::PathBuf;
 
-    use rustix::fs::{mkdirat, openat, Mode, OFlags};
+    use rustix::fs::{mkdirat, openat};
 
     use super::*;
     use crate::entry::{enumerate_folder, EntryError, EntryKind};

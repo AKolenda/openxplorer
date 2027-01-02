@@ -18,6 +18,8 @@
 //! share that is not connected says, in Windows' words, that the drive is
 //! unavailable, and offers nothing to delete.
 
+use std::time::Duration;
+
 use gtk::gio;
 use gtk::prelude::*;
 use ox_core::entry::Entry;
@@ -70,6 +72,27 @@ pub(super) async fn link_destination(entry: &Entry) -> Option<ShortcutDestinatio
 pub(super) async fn location_destination(uri: &str) -> Option<ShortcutDestination> {
     let path = gio::File::for_uri(uri).path()?;
     gio::spawn_blocking(move || destination_of(&path)).await.ok()
+}
+
+/// How long a share is silent before a link onto it is said to lead to one
+/// that is not connected: a NAS that wakes up its disks takes half as long.
+const TAKEN_AS_GONE: Duration = Duration::from_secs(30);
+
+/// The link `entry` as a shortcut onto a share that is not connected, when
+/// its share has been silent for [`TAKEN_AS_GONE`]: reading it again would
+/// wait as long as that.
+pub(super) fn silent(entry: &Entry) -> Option<BrokenShortcut> {
+    ox_core::entry::silent_for(&entry.uri).filter(|silence| entry.is_symlink && *silence >= TAKEN_AS_GONE)?;
+    let path = gio::File::for_uri(&entry.uri).path()?;
+    let target = entry
+        .meta
+        .link_target
+        .as_ref()
+        .map_or_else(|| path.clone(), Into::into);
+    Some(broken(
+        entry,
+        ShortcutDestination::Unavailable { target, mount: path },
+    ))
 }
 
 /// The shortcut `entry` as a broken one leading to `destination`.

@@ -559,7 +559,7 @@ struct OwnPictures {
 /// The custom icon and folder picture of the local item at `uri`, read
 /// in one query.
 async fn own_pictures(uri: &str) -> OwnPictures {
-    if !uri.starts_with("file:") {
+    if !uri.starts_with("file:") || ox_core::entry::is_silent(uri) {
         return OwnPictures::default();
     }
     let file = gio::File::for_uri(uri);
