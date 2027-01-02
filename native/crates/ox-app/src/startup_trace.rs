@@ -20,6 +20,7 @@
 //! process does at most once, writes `executable-digest`.
 
 use std::cell::{Cell, RefCell};
+use std::io::Write;
 use std::sync::OnceLock;
 
 use gtk::glib;
@@ -34,10 +35,13 @@ fn enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var(TRACE_VARIABLE).is_ok_and(|value| value == "1"))
 }
 
-/// Writes that `step` happened now.
+/// Writes that `step` happened now, in one piece: `eprintln!` writes its
+/// parts one by one, and a warning of GTK's may come between them.
 pub(crate) fn mark(step: &str) {
     if enabled() {
-        eprintln!("ox-startup {step} {}", glib::monotonic_time());
+        let line = format!("ox-startup {step} {}\n", glib::monotonic_time());
+        // Like a closed standard error, a failed write costs only the line.
+        let _ = std::io::stderr().write_all(line.as_bytes());
     }
 }
 

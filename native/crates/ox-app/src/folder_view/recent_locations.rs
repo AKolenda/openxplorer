@@ -11,12 +11,17 @@
 //! the desktop's maximum age are left out. "Clear recent locations" removes the folders
 //! from that list and leaves the recent files alone.
 
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::entry::{self, Entry, EntryError};
 use ox_core::recently_used::Change;
+use ox_core::shares::Shares;
 
 use crate::app_context::recent_list;
+use crate::share_questions::{share_holding, Questions};
 
 /// The most folders the list shows.
 const MAX_RECENT_LOCATIONS: usize = 50;
@@ -87,48 +92,109 @@ fn newest_of_each(uris: impl Iterator<Item = String>) -> impl Iterator<Item = St
     newest_of_each_with(uris, String::as_str)
 }
 
-/// The entry of the folder at `uri`, if it can be read now.
-async fn folder_entry(uri: &str, visited: i64) -> Option<Entry> {
-    let file = gio::File::for_uri(uri);
-    let info = file
-        .query_info_future(
-            entry::ATTRIBUTES,
-            gio::FileQueryInfoFlags::NONE,
-            glib::Priority::DEFAULT,
-        )
-        .await
-        .ok()?;
-    let mut entry = entry::entry_from_info(&file, &info);
-    if !entry.is_dir {
-        return None;
-    }
-    // 使用最近记录的访问时间而非目录自身的 mtime/atime，使最近位置按访问先后排序。
-    entry.meta.recent_used = Some(visited);
-    // Its colour tags, read off the main thread, as a listing reads them.
-    if ox_core::tags::enabled() {
-        let uri = entry.uri.clone();
-        entry.meta.colour_tags = gio::spawn_blocking(move || ox_core::tags::load(&uri))
-            .await
-            .ok()
-            .flatten();
-    }
-    Some(entry)
+thread_local! {
+    static FOLDERS: Questions<Entry> = Questions::new();
 }
+
+/// The entry of the folder at `uri`, if it can be read now.
+async fn folder_entry(uri: &str, shares: &Shares) -> Option<Entry> {
+    let file = gio::File::for_uri(uri);
+    let asked = uri.to_owned();
+    Questions::ask(
+        &FOLDERS,
+        uri,
+        shares,
+        move || {
+            let file = gio::File::for_uri(&asked);
+            let flags = gio::FileQueryInfoFlags::NONE;
+            let info = file.query_info(entry::ATTRIBUTES, flags, gio::Cancellable::NONE);
+            let mut entry = entry::entry_from_info(&file, &info.ok()?);
+            if ox_core::tags::enabled() {
+                entry.meta.colour_tags = ox_core::tags::load(&entry.uri);
+            }
+            Some(entry)
+        },
+        async move {
+            let flags = gio::FileQueryInfoFlags::NONE;
+            let info = file.query_info_future(entry::ATTRIBUTES, flags, glib::Priority::DEFAULT);
+            let mut entry = entry::entry_from_info(&file, &info.await.ok()?);
+            // Its colour tags, read off the main thread, as a listing reads
+            // them.
+            if entry.is_dir && ox_core::tags::enabled() {
+                let uri = entry.uri.clone();
+                entry.meta.colour_tags = gio::spawn_blocking(move || ox_core::tags::load(&uri))
+                    .await
+                    .ok()
+                    .flatten();
+            }
+            Some(entry)
+        },
+    )
+    .await
+    .filter(|entry| entry.is_dir)
+}
+
+/// How long after a folder on a share is asked for the list shows without
+/// it, and how long after that it is not waited for any more.
+const SHARES_WAIT: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 2_000 });
+const LATE_SHARES_WAIT: Duration = Duration::from_millis(if cfg!(test) { 400 } else { 30_000 });
 
 /// Lists the recent folders that still exist, in one batch.
 pub(crate) async fn list_recent_locations(on_batch: impl Fn(Vec<Entry>)) -> Result<(), EntryError> {
+    list_folders(recent_folders_with_time().await, on_batch).await;
+    Ok(())
+}
+
+/// Lists those of `folders`, each with when it was visited, that can be
+/// read now. One on a share that takes long follows in a batch of its own,
+/// and one on a share that does not answer is left out.
+async fn list_folders(folders: Vec<(String, i64)>, on_batch: impl Fn(Vec<Entry>)) {
+    let remembers = || crate::app_context::desktop_recent_policy().remember;
+    let shares = Rc::new(Shares::mounted());
+    let now = Instant::now();
+    let mut asked = Vec::new();
+    for (uri, visited) in folders {
+        // A share asked at an earlier visit is not waited for anew.
+        let since = share_holding(&uri, &shares).map(|_| {
+            now.checked_sub(Questions::open_for(&FOLDERS, &uri))
+                .unwrap_or(now)
+        });
+        let shares = Rc::clone(&shares);
+        let answer = glib::spawn_future_local(async move {
+            // A folder that was removed, or a share that is not connected
+            // now, is left out rather than listed broken.
+            let mut entry = folder_entry(&uri, &shares).await?;
+            // 使用最近记录的访问时间而非目录自身的 mtime/atime，使最近位置按访问先后排序。
+            entry.meta.recent_used = Some(visited);
+            Some(entry)
+        });
+        asked.push((answer, since));
+    }
     let mut entries = Vec::new();
-    for (uri, visited) in recent_folders_with_time().await {
-        // A folder that was removed, or a share that is not connected now,
-        // is left out rather than listed broken.
-        entries.extend(folder_entry(&uri, visited).await);
-        if !crate::app_context::desktop_recent_policy().remember {
-            entries.clear();
-            break;
+    let mut late = Vec::new();
+    for (mut answer, since) in asked {
+        let Some(since) = since else {
+            entries.extend(answer.await.ok().flatten());
+            continue;
+        };
+        let left = SHARES_WAIT.saturating_sub(since.elapsed());
+        match glib::future_with_timeout(left, &mut answer).await {
+            Ok(entry) => entries.extend(entry.ok().flatten()),
+            Err(_) => late.push((answer, since)),
         }
     }
+    if !remembers() {
+        entries.clear();
+        late.clear();
+    }
     on_batch(entries);
-    Ok(())
+    for (answer, since) in late {
+        let left = LATE_SHARES_WAIT.saturating_sub(since.elapsed());
+        let entry = glib::future_with_timeout(left, answer).await;
+        if let Some(entry) = entry.ok().and_then(Result::ok).flatten().filter(|_| remembers()) {
+            on_batch(vec![entry]);
+        }
+    }
 }
 
 /// Removes every folder from the desktop's recently used list; its files
@@ -146,6 +212,37 @@ pub(crate) fn recent_folder_uris_now() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::harness::{wait_until, Fixture};
+
+    /// A folder on a share that does not answer keeps neither the others
+    /// back nor the list from ending.
+    ///
+    /// parity: SIDE-026
+    #[gtk::test]
+    fn a_folder_on_a_silent_share_leaves_the_others_listed() {
+        let (local, share) = (Fixture::standard(), Fixture::standard());
+        let listed = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let list = || {
+            let folders = vec![(share.uri(), 3), (local.uri(), 2), (share.uri_of("Documents"), 1)];
+            let batches = Rc::clone(&listed);
+            glib::spawn_future_local(async move {
+                let on_batch = |batch: Vec<Entry>| {
+                    let times = batch.iter().map(|entry| entry.meta.recent_used);
+                    batches.borrow_mut().push(times.collect::<Vec<_>>());
+                };
+                list_folders(folders, on_batch).await;
+                batches.borrow_mut().push(vec![None]);
+            });
+            wait_until("the list's end", || listed.borrow().last() == Some(&vec![None]));
+            listed.take()
+        };
+        assert_eq!(list(), [vec![Some(3), Some(2), Some(1)], vec![None]]);
+
+        let _stalled = crate::bounded_io::stall::stall(share.root());
+        for _ in 0..3 {
+            assert_eq!(list(), [vec![Some(2)], vec![None]]);
+        }
+    }
 
     /// Recent locations lists a share once however its case was spelled,
     /// at its newest visit; local folders keep their case.

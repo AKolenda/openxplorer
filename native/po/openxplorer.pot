@@ -2392,6 +2392,10 @@ msgstr ""
 msgid "{name}:"
 msgstr ""
 
+#: crates/ox-app/src/properties/folder_count.rs crates/ox-app/src/window/transfer_panel/rate.rs
+msgid "Calculating…"
+msgstr ""
+
 #: crates/ox-app/src/properties/folder_count.rs crates/ox-app/src/properties/folder_sizes.rs
 msgid "Unavailable"
 msgstr ""
@@ -10951,10 +10955,6 @@ msgstr[1] ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/transfer_panel/rate.rs
 msgid "About {time}"
-msgstr ""
-
-#: crates/ox-app/src/window/transfer_panel/rate.rs
-msgid "Calculating…"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

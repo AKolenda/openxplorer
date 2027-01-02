@@ -245,7 +245,7 @@ mod tests {
 
     fn settings_with_share(uri: &str, label: &str) -> SettingsData {
         SettingsData {
-            shares: vec![bookmark(uri, label)],
+            shares: vec![bookmark(uri, label)].into(),
             ..SettingsData::default()
         }
     }
@@ -359,7 +359,7 @@ mod tests {
     #[test]
     fn a_pin_inside_a_cifs_mount_is_marked_shared() {
         let settings = SettingsData {
-            pins: vec![bookmark("file:///mnt/nas/work", "Work")],
+            pins: vec![bookmark("file:///mnt/nas/work", "Work")].into(),
             ..SettingsData::default()
         };
         let stable = [StableMount {

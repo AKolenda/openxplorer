@@ -41,7 +41,7 @@ use super::location_panel::LocationPanel;
 use super::metadata::{drive_keeps_customization, is_mount_point, read_properties, ItemProperties};
 use super::security_tab::{fill_security, SecurityContext, SecurityFacts};
 use super::sharing_panel::sharing_panel;
-use super::shortcut_tab::{ShortcutKind, ShortcutPanel};
+use super::shortcut_tab::{ItemLook, ShortcutKind, ShortcutPanel};
 use super::versions_panel::VersionsPanel;
 use super::window::{page, PropertiesWindow};
 use super::{PropertiesTab, PropertiesTarget, READING};
@@ -109,7 +109,8 @@ fn add_location_tab(window: &PropertiesWindow, folder: KnownFolder, context: &Pr
 }
 
 /// Opens the Properties window of `target` on `initial` (General when the
-/// item has no such tab), from `opener`.
+/// item has no such tab), from `opener`; `look` is what [`ItemLook::at`] saw
+/// of it just before.
 #[expect(
     clippy::too_many_lines,
     reason = "the window's tabs are added one after another"
@@ -117,10 +118,11 @@ fn add_location_tab(window: &PropertiesWindow, folder: KnownFolder, context: &Pr
 pub(crate) fn open_item_properties(
     opener: &BrowserWindow,
     target: PropertiesTarget,
+    look: &ItemLook,
     context: PropertiesContext,
     initial: PropertiesTab,
 ) -> PropertiesWindow {
-    let local_folder = local_folder(&target);
+    let local_folder = local_folder(&target, look);
     let is_drive = target.as_drive && local_folder.is_some() && is_mount_point(&target.uri);
     let art = if is_drive {
         Some(DRIVE_ART)
@@ -145,7 +147,7 @@ pub(crate) fn open_item_properties(
         window.show_single_tab();
     }
     let hardware = is_drive.then(|| add_hardware_tab(&window));
-    let shortcut = add_shortcut_tab(&window, &target);
+    let shortcut = add_shortcut_tab(&window, look);
     let usershares = context.usershares.as_ref().filter(|_| !in_bin);
     let share_folder = local_folder
         .clone()
@@ -249,8 +251,8 @@ fn opens_on_shortcut_tab(target: &PropertiesTarget, has_shortcut_tab: bool) -> b
 
 /// A link's or a launcher's Shortcut tab, after General as a shortcut has
 /// it in Windows; `None` for any other item.
-fn add_shortcut_tab(window: &PropertiesWindow, target: &PropertiesTarget) -> Option<ShortcutPanel> {
-    let panel = ShortcutPanel::new(window, ShortcutKind::of(&target.uri)?);
+fn add_shortcut_tab(window: &PropertiesWindow, look: &ItemLook) -> Option<ShortcutPanel> {
+    let panel = ShortcutPanel::new(window, look.shortcut()?);
     window.add_tab(
         PropertiesTab::Shortcut.page_name(),
         PropertiesTab::Shortcut.label(),
@@ -340,21 +342,19 @@ fn follow_shown_tabs(
 
 /// The path of a folder on this computer, which can be shared and
 /// customized; `None` for files and for folders elsewhere (NET-035).
-fn local_folder(target: &PropertiesTarget) -> Option<std::path::PathBuf> {
+fn local_folder(target: &PropertiesTarget, look: &ItemLook) -> Option<std::path::PathBuf> {
     if target.kind != ItemKind::Folder || !target.uri.starts_with("file:") {
         return None;
     }
     // A link to a folder is a shortcut, which is neither shared nor
-    // customized, as in Windows.
-    // Looked at on a worker thread, for at most a moment: a folder on a
-    // mount that stopped answering is taken as a link, and the window
-    // opens without the Sharing and Customize tabs.
+    // customized, as in Windows. A folder on a mount that stopped
+    // answering is taken as one, and the window opens without the Sharing
+    // and Customize tabs.
+    let is_link = match look {
+        ItemLook::Silent => true,
+        ItemLook::Seen(shortcut) => *shortcut == Some(ShortcutKind::Link),
+    };
     let path = gtk::gio::File::for_uri(&target.uri).path()?;
-    let looked = path.clone();
-    let is_link = crate::bounded_io::wait_for(&target.uri, crate::bounded_io::MAIN_THREAD_WAIT, move || {
-        std::fs::symlink_metadata(looked).is_ok_and(|facts| facts.file_type().is_symlink())
-    })
-    .unwrap_or(true);
     (!is_link).then_some(path)
 }
 

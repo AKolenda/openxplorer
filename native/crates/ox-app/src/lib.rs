@@ -29,6 +29,7 @@ mod devices;
 mod dialog;
 mod dialogs;
 mod disk_usage;
+mod drag_source_guard;
 mod flow_box_keys;
 mod folder_view;
 #[cfg(feature = "fuzzing")]
@@ -57,6 +58,7 @@ mod resting_scroll_bar;
 mod search;
 mod settings_page;
 mod settings_store;
+mod share_questions;
 mod snapshot;
 mod startup_trace;
 mod text_size;

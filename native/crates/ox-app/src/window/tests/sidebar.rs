@@ -1208,6 +1208,56 @@ fn connected_network_row_shows_capacity_bar_when_enabled_and_disconnected_does_n
     );
 }
 
+/// A drive whose share stopped answering keeps the bar it had, and however
+/// often it is drawn in the sidebar and on This PC, one thread waits.
+///
+/// parity: SIDE-018, HOME-004
+#[gtk::test]
+fn a_silent_drive_keeps_its_bar_and_takes_one_thread() {
+    use crate::volumes::{MountControls, VolumeKind, VolumeRow, VolumeState};
+
+    fn waiting_threads() -> usize {
+        let tasks = std::fs::read_dir("/proc/self/task").expect("Linux lists a process's threads");
+        let names = tasks
+            .flatten()
+            .map(|task| std::fs::read_to_string(task.path().join("comm")));
+        names
+            .filter(|name| name.as_ref().is_ok_and(|name| name.trim() == "ox-file-look"))
+            .count()
+    }
+    let fixture = Fixture::standard();
+    let test = TestWindow::open("ox:pc");
+    let draw = || {
+        let drive = VolumeRow {
+            label: "Harbour NAS".into(),
+            kind: VolumeKind::Drive,
+            state: VolumeState::Mounted {
+                uri: fixture.uri(),
+                controls: MountControls::UNMOUNTABLE,
+            },
+        };
+        test.window.imp().volumes.replace(vec![drive]);
+        // Drawn even where nothing else changed.
+        test.window.sidebar().set_entries(Vec::new());
+        test.window.render_places();
+        test.window.render_landing();
+        descendants::<gtk::ProgressBar>(&row_named(&test, "Harbour NAS")).len()
+    };
+    draw();
+    wait_until("the bar", || {
+        !descendants::<gtk::ProgressBar>(&row_named(&test, "Harbour NAS")).is_empty()
+    });
+    wait_until("no question open", || waiting_threads() == 0);
+
+    let _stalled = crate::bounded_io::stall::stall(fixture.root());
+    for _ in 0..10 {
+        assert_eq!(draw(), 1, "the bar it had, at once");
+        wait_for_frames(&test.window, 2);
+    }
+
+    assert_eq!(waiting_threads(), 1);
+}
+
 #[gtk::test]
 fn fstab_mount_appears_once_in_sidebar_and_under_network_locations_on_this_pc() {
     use ox_core::places::StableMount;

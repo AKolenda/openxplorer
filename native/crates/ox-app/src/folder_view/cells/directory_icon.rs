@@ -81,6 +81,10 @@ pub(crate) async fn icon_uri(folder_uri: &str) -> Option<String> {
     }
     let folder = local_path(folder_uri)?;
     let known = KEPT.with_borrow(|kept| kept.get(&folder).cloned());
+    if ox_core::entry::is_silent(folder_uri) {
+        // Reading it would wait, for as long as its share is silent.
+        return picture_of(&known?.1?);
+    }
     let path = folder.clone();
     let stamp = known.as_ref().map(|(stamp, _)| *stamp);
     let read = READING

@@ -207,7 +207,8 @@ pub(super) fn request_item_count(label: &gtk::Inscription, item: &FileItem, owne
         && !entry.is_shortcut()
         && entry.uri.starts_with("file:")
         && item.folder_size().is_none()
-        && item.item_count().is_none();
+        && item.item_count().is_none()
+        && !ox_core::entry::is_silent(&entry.uri);
     if !wanted {
         return;
     }

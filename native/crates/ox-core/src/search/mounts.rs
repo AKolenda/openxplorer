@@ -53,6 +53,25 @@ pub(crate) fn read_mounts() -> Result<Vec<Mount>, SearchError> {
     read_mount_table(Path::new(MOUNT_TABLE))
 }
 
+/// This process's mounts, each with its number, which no other mount has
+/// while it is there.
+///
+/// # Errors
+///
+/// As [`read_mounts`].
+pub(crate) fn read_numbered_mounts() -> Result<Vec<(u64, Mount)>, SearchError> {
+    let path = Path::new(MOUNT_TABLE);
+    let table = fs::read(path).map_err(|error| SearchError::Io {
+        path: path.to_path_buf(),
+        error,
+    })?;
+    let numbered = |line: &[u8]| {
+        let number = std::str::from_utf8(fields(line).next()?).ok()?.parse().ok()?;
+        Some((number, parse_mount_line(line)?))
+    };
+    Ok(table.split(|&byte| byte == b'\n').filter_map(numbered).collect())
+}
+
 /// The mounts listed in the `mountinfo` file at `path`.
 fn read_mount_table(path: &Path) -> Result<Vec<Mount>, SearchError> {
     let table = fs::read(path).map_err(|error| SearchError::Io {

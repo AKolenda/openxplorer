@@ -188,6 +188,70 @@ impl Drop for BindMount {
     }
 }
 
+/// A FUSE file system on a folder in the test's own mount namespace that
+/// answers nothing, as a mounted share whose server is gone: every look at
+/// it waits.
+pub(crate) struct SilentMount {
+    device: std::fs::File,
+    mount: CrashedMount,
+}
+
+impl SilentMount {
+    /// Mounts one on `target`; call only where
+    /// [`in_private_mount_namespace`] returned `true`. `None`, saying so,
+    /// where FUSE is not available.
+    pub(crate) fn new(target: &Path) -> Option<Self> {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::fs::OpenOptionsExt;
+
+        let nonblocking = i32::try_from(rustix::fs::OFlags::NONBLOCK.bits()).expect("a small flag");
+        let device = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .custom_flags(nonblocking)
+            .open("/dev/fuse");
+        let mounted = device.ok().filter(|device| {
+            let options = format!("fd={},rootmode=40000,user_id=0,group_id=0", device.as_raw_fd());
+            let options = std::ffi::CString::new(options).expect("no zero byte");
+            let flags = rustix::mount::MountFlags::empty();
+            // A subtype, as a network client has: "fuse" alone may be a drive.
+            rustix::mount::mount("harbour", target, "fuse.sshfs", flags, options.as_c_str()).is_ok()
+        });
+        let Some(device) = mounted else {
+            eprintln!("FUSE is not available here");
+            return None;
+        };
+        Some(Self {
+            device,
+            mount: CrashedMount(target.to_path_buf()),
+        })
+    }
+
+    /// The driver quits: what waited fails.
+    pub(crate) fn crash(self) -> CrashedMount {
+        drop(self.device);
+        self.mount
+    }
+}
+
+/// A [`SilentMount`] whose driver quit, as sshfs leaves its mount point when
+/// it crashes: every look at it fails with "Transport endpoint is not
+/// connected".
+pub(crate) struct CrashedMount(std::path::PathBuf);
+
+impl CrashedMount {
+    /// Mounts one on `target`, as [`SilentMount::new`] does.
+    pub(crate) fn new(target: &Path) -> Option<Self> {
+        SilentMount::new(target).map(SilentMount::crash)
+    }
+}
+
+impl Drop for CrashedMount {
+    fn drop(&mut self) {
+        let _ = Command::new("umount").arg("-l").arg(&self.0).status();
+    }
+}
+
 /// A staging item on a simulated phone (`GVfs` MTP) or share (SMB), or the
 /// folder holding it. Only what staging cleanup asks is answered.
 ///
