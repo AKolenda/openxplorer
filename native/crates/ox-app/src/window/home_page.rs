@@ -45,6 +45,7 @@ use ox_core::location::{LocationContext, RECENT_URI};
 use ox_core::places::Place;
 use ox_core::recently_used::Change as ListChange;
 use ox_core::settings::{Preferences, SettingsError};
+use ox_core::shares::Shares;
 
 use crate::app_context::recent_list;
 use crate::folder_view::shown_name::{shown_name, Extensions};
@@ -52,6 +53,7 @@ use crate::i18n::message_id;
 use crate::icons::{self, Art, ArtImage, Icon, Storage};
 use crate::places::Places;
 use crate::settings_store::Change;
+use crate::share_questions::Questions;
 
 use super::context_menu::{MENU_KEY, SHIFT_F10_KEY};
 use super::gestures;
@@ -1505,7 +1507,7 @@ const TILE_DRAG_PREFIX: &str = "openxplorer-quick-access-tile:";
 /// `quickOrder`, so both show it.
 fn connect_tile_reordering(flow: &gtk::FlowBox) {
     for child in children(flow).filter_map(|child| child.downcast::<gtk::FlowBoxChild>().ok()) {
-        let source = gtk::DragSource::new();
+        let source = crate::drag_source_guard::drag_source();
         source.set_actions(gtk::gdk::DragAction::MOVE);
         source.connect_prepare(|source, _, _| {
             let tile = source.widget()?;
@@ -1919,11 +1921,13 @@ pub(super) fn render(
     recent.add_css_class(Tab::Recent.list_class());
     let favorites = gtk::Box::new(gtk::Orientation::Vertical, 0);
     favorites.add_css_class(Tab::Favorites.list_class());
+    // Shown last (`show_tab`): its dates are read as it appears.
+    favorites.set_visible(false);
     files_body.append(&recent);
     files_body.append(&favorites);
     page.append(&files_body);
     list_favorites(page, &favorites, &preferences.favorites);
-    list_recent(page, &recent, preferences.favorites.clone());
+    list_recent(page, &recent, preferences.favorites.to_vec());
     watch_recent_files(page);
 
     for section in Section::ALL {
@@ -2122,7 +2126,7 @@ fn watch_recent_files(page: &gtk::Box) {
             let favorites = page
                 .root()
                 .and_downcast::<BrowserWindow>()
-                .map(|window| window.context().settings_data().preferences.favorites)
+                .map(|window| window.context().settings_data().preferences.favorites.to_vec())
                 .unwrap_or_default();
             list_recent(&page, &list, favorites);
         }
@@ -2148,36 +2152,57 @@ pub(crate) fn favorite_date_reads() -> usize {
     FAVORITE_DATE_READS.get()
 }
 
-/// Shows in `date` when the file at `uri` was last opened
-/// (`time::access`), read off the main thread; nothing once `cancellable`
-/// is cancelled or the row is gone, "—" for a file that cannot be read.
-fn read_favorite_time(uri: &str, date: glib::WeakRef<gtk::Label>, cancellable: &gio::Cancellable) {
+thread_local! {
+    /// When each favorite was last opened (`time::access`), if its file
+    /// system keeps that.
+    static OPENED: Questions<Option<u64>> = Questions::new();
+}
+
+/// Shows in `date` when the file at `uri` was last opened, as last known,
+/// and then as read now, off the main thread; nothing once the row is
+/// gone, "—" for a file that cannot be read.
+fn read_favorite_time(uri: &str, date: glib::WeakRef<gtk::Label>, shares: &Rc<Shares>) {
     #[cfg(test)]
     FAVORITE_DATE_READS.set(FAVORITE_DATE_READS.get() + 1);
-    gio::File::for_uri(uri).query_info_async(
-        "time::access",
-        gio::FileQueryInfoFlags::NONE,
-        glib::Priority::DEFAULT,
-        Some(cancellable),
-        move |result| {
-            if matches!(&result, Err(error) if error.matches(gio::IOErrorEnum::Cancelled)) {
-                return;
-            }
-            let accessed = result.ok().and_then(|info| {
-                info.has_attribute("time::access")
-                    .then(|| info.attribute_uint64("time::access"))
-            });
-            if let Some(date) = date.upgrade() {
-                date.set_text(&ox_core::format::date_short_time_text(accessed));
-            }
-        },
-    );
+    let show = move |opened: Option<u64>| {
+        if let Some(date) = date.upgrade() {
+            date.set_text(&ox_core::format::date_short_time_text(opened));
+        }
+    };
+    if let Some(opened) = Questions::last(&OPENED, uri) {
+        show(opened);
+    }
+    let (uri, shares) = (uri.to_owned(), Rc::clone(shares));
+    glib::spawn_future_local(async move {
+        const ATTRIBUTE: &str = "time::access";
+        let opened_at = |info: gio::FileInfo| {
+            info.has_attribute(ATTRIBUTE)
+                .then(|| info.attribute_uint64(ATTRIBUTE))
+        };
+        let flags = gio::FileQueryInfoFlags::NONE;
+        let file = gio::File::for_uri(&uri);
+        let asked = uri.clone();
+        let opened = Questions::ask(
+            &OPENED,
+            &uri,
+            &shares,
+            move || {
+                let file = gio::File::for_uri(&asked);
+                let info = file.query_info(ATTRIBUTE, flags, gio::Cancellable::NONE);
+                info.ok().map(opened_at)
+            },
+            async move {
+                let info = file.query_info_future(ATTRIBUTE, flags, glib::Priority::DEFAULT);
+                info.await.ok().map(opened_at)
+            },
+        );
+        show(opened.await.flatten());
+    });
 }
 
 /// Lists `favorites` into `list` at once, from their addresses alone:
 /// their dates are read only once the list is shown, each on its own so
-/// one slow share delays only its own row, and no longer once Home is
-/// drawn again or left.
+/// one slow share delays only its own rows.
 fn list_favorites(page: &gtk::Box, list: &gtk::Box, favorites: &[String]) {
     let columns = Columns::for_page(page);
     let filter = HomeFilter::of(page);
@@ -2198,21 +2223,16 @@ fn list_favorites(page: &gtk::Box, list: &gtk::Box, favorites: &[String]) {
         })
         .collect();
     fill_list(page, list, rows, Tab::Favorites, &columns);
-    let cancellable = gio::Cancellable::new();
     let reading = std::cell::Cell::new(false);
-    list.connect_map(glib::clone!(
-        #[strong]
-        cancellable,
-        move |_| {
-            if reading.replace(true) {
-                return;
-            }
-            for (uri, date) in &dates {
-                read_favorite_time(uri, date.clone(), &cancellable);
-            }
+    list.connect_map(move |_| {
+        if reading.replace(true) {
+            return;
         }
-    ));
-    list.connect_destroy(move |_| cancellable.cancel());
+        let shares = Rc::new(Shares::mounted());
+        for (uri, date) in &dates {
+            read_favorite_time(uri, date.clone(), &shares);
+        }
+    });
 }
 
 /// Lists the recent files into `list` once `GVfs` has read them, if `page`

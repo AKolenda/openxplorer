@@ -48,7 +48,8 @@ pub(crate) enum Button {
     Primary = 1,
     Middle = 2,
     Secondary = 3,
-    /// The wheel turned one notch down, as X11 reports it.
+    /// The wheel turned one notch up or down, as X11 reports it.
+    WheelUp = 4,
     WheelDown = 5,
     /// The mouse's Back side button (X11 button 8).
     Back = 8,

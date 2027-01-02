@@ -88,8 +88,8 @@ impl GioNode {
     /// [`Node::delete_tree_of_kind`](crate::transfer::Node::delete_tree_of_kind):
     /// anything but a folder is deleted without looking inside it.
     /// `selected` is the item's identity when the user's deletion started,
-    /// if known; a whole `admin://` folder that is no longer that object
-    /// is refused rather than deleted as root.
+    /// if known; a local item or a whole `admin://` folder that is no longer
+    /// that object is refused rather than deleted.
     /// `removed` is set once anything is gone, also when the deletion then
     /// fails.
     ///
@@ -108,7 +108,7 @@ impl GioNode {
     ) -> Result<(), TransferError> {
         self.require_item()?;
         if let Some(path) = self.local_path() {
-            return local_delete::delete_tree(&path, kind, cancel, guard, removed);
+            return local_delete::delete_tree(&path, kind, selected, cancel, guard, removed);
         }
         match admin_delete::admin_item(&self.file, kind, cancel)? {
             Some(admin_delete::AdminItem::Folder(now)) => {

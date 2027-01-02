@@ -11,11 +11,78 @@
 //! newer content is never lost. Anything that appeared in the source while
 //! it was copied was never copied, so it stays where it is too, and the
 //! user is told, as KIO does for Dolphin.
+//!
+//! A move of something with a drive or share mounted in it was refused
+//! before the copy ([`super::mounts`]). One mounted while the copy ran ends
+//! the removal: nothing is removed when the mount table shows it, and
+//! otherwise nothing on another drive than the one the item is on.
 
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
+use super::cancellation::Cancellation;
 use super::error::TransferError;
+use super::mounts::{refuse_mounted_meanwhile, require_drive_of};
 use super::node::{Node, NodeInfo, NodeKind, WriteGuard};
+
+/// How long the listing of a folder on a server that answers from its
+/// listings ([`Node::is_remembered`]) counts as now, so that a folder of
+/// thousands of files is not listed once for each.
+const FRESH: Duration = Duration::from_secs(1);
+
+/// The folder listed last to have fresh answers about what is in it. One is
+/// shared by all items of a run, so that the listing made for one file's
+/// original serves for the look at the next file before its copy.
+#[derive(Debug, Default)]
+pub(crate) struct FreshListing(Option<Listed>);
+
+/// One listing of a folder.
+#[derive(Debug)]
+struct Listed {
+    uri: String,
+    /// When it was asked for: a later change may be missing in it.
+    started: Instant,
+    /// When it was there. A large folder may take longer than [`FRESH`].
+    ended: Instant,
+}
+
+impl FreshListing {
+    /// Makes sure that what `node` is now is asked of its server, by a listing
+    /// of its folder no older than [`FRESH`]. One from before `after` does not
+    /// count: an original goes only when it is as it was before its copy, and
+    /// only a listing made after that copy tells of a change made during it.
+    ///
+    /// # Errors
+    ///
+    /// Why its folder cannot be listed.
+    pub(crate) fn renew_for(
+        &mut self,
+        node: &dyn Node,
+        after: Option<Instant>,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(), TransferError> {
+        let Some(folder) = node.parent().filter(|_| node.is_remembered()) else {
+            return Ok(());
+        };
+        let uri = folder.uri();
+        let is_fresh = |listed: &Listed| {
+            listed.uri == uri
+                && listed.ended.elapsed() < FRESH
+                && after.is_none_or(|after| listed.started >= after)
+        };
+        if !self.0.as_ref().is_some_and(is_fresh) {
+            let started = Instant::now();
+            self.0 = None;
+            folder.refresh_listing(cancel)?;
+            self.0 = Some(Listed {
+                uri,
+                started,
+                ended: Instant::now(),
+            });
+        }
+        Ok(())
+    }
+}
 
 /// One source item the copy finished, recorded children first.
 pub(crate) struct CopiedItem {
@@ -86,19 +153,23 @@ impl KeptItems {
 /// published copy, limited to the `copied` items below it. The items at
 /// the `left_out` URIs, which could not be copied, stay with their
 /// folders (OPS-047). `guard` is asked about each item before it is
-/// removed.
+/// removed. The copy has ended by now, so only listings from now on count in
+/// `listing`.
 ///
 /// # Errors
 ///
-/// The guard's refusal or the first item that cannot be inspected or
-/// removed; items not yet reached are left in place.
+/// The guard's refusal, a drive or share mounted in the source since the
+/// move began, or the first item that cannot be inspected or removed; items not yet reached are left in place.
 pub(crate) fn remove_copied_source(
     top: &dyn Node,
     top_info: &NodeInfo,
     copied: &[CopiedItem],
     left_out: &HashSet<String>,
     guard: Option<&WriteGuard>,
+    listing: &mut FreshListing,
 ) -> Result<KeptItems, TransferError> {
+    refuse_mounted_meanwhile(top, top_info.kind)?;
+    let copied_by = Instant::now();
     let mut kept_items = KeptItems {
         left_out: left_out.len(),
         ..KeptItems::default()
@@ -114,6 +185,7 @@ pub(crate) fn remove_copied_source(
         if let Some(guard) = guard {
             guard(&node.uri())?;
         }
+        listing.renew_for(node, Some(copied_by), None)?;
         let now = match node.info(None) {
             Ok(now) => now,
             // Another program removed it already: nothing is left to keep.
@@ -134,6 +206,7 @@ pub(crate) fn remove_copied_source(
                 continue;
             }
         }
+        require_drive_of(top, node, now.kind)?;
         node.delete()?;
     }
     Ok(kept_items)

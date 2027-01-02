@@ -20,6 +20,7 @@ use std::os::unix::fs::MetadataExt;
 
 use super::changes::ChangedItems;
 use super::error::{check_cancelled, SearchError};
+use super::jobs::Progress;
 use super::policy::{IndexScope, RootStorage};
 use super::root::{IndexRoot, RootStatus};
 use super::scan::{FolderListing, FolderWrite, ListedItem};
@@ -72,14 +73,15 @@ enum FolderUpdate {
     Missing,
 }
 
-/// Runs `job`, records the result and ends its bookkeeping.
-pub(super) fn run_update(shared: &Shared, job: &UpdateJob) {
+/// Runs `job`, records the result and ends its bookkeeping. `progress` says
+/// while it runs whether it waits for the file system.
+pub(super) fn run_update(shared: &Shared, job: &UpdateJob, progress: &Progress) {
     let root = &job.root.uri;
     let storage = RootStorage::current(root);
     let mut pending = vec![job.folder.clone()];
-    match update_folders(shared, job, storage, &mut pending) {
+    match update_folders(shared, job, storage, &mut pending, progress) {
         Ok(UpdateEnd::Finished) if storage == RootStorage::Local && shared.leaves_status_to_others(root) => {}
-        Ok(UpdateEnd::Finished) => shared.report_monitoring(root, storage),
+        Ok(UpdateEnd::Finished) => progress.writing(|| shared.report_monitoring(root, storage)),
         Ok(UpdateEnd::Abandoned) => {}
         Err(error) if error.is_cancelled() => {}
         // Safety rule "a failed check keeps the last good data" (SRCH-030):
@@ -89,7 +91,7 @@ pub(super) fn run_update(shared: &Shared, job: &UpdateJob) {
             if error.is_temporary_write_failure() {
                 shared.state().retry_folders(root, &pending);
             }
-            shared.report_failed_check(root, &error.to_string());
+            progress.writing(|| shared.report_failed_check(root, &error.to_string()));
         }
     }
     shared.finish_update_job(&job.key());
@@ -102,6 +104,7 @@ fn update_folders(
     job: &UpdateJob,
     storage: RootStorage,
     pending: &mut Vec<String>,
+    progress: &Progress,
 ) -> Result<UpdateEnd, SearchError> {
     let root = &job.root.uri;
     // Before anything can stop the update: each folder counts as unread
@@ -122,6 +125,7 @@ fn update_folders(
             return Ok(UpdateEnd::Abandoned);
         }
         check_cancelled(&job.cancellable)?;
+        progress.go_on();
         // Only the changed folder itself, which comes first.
         let files = files.take();
         if seen.contains(&folder) {
@@ -146,7 +150,7 @@ fn update_folders(
         if seen.len() > shared.limits.folders_per_update {
             return Err(SearchError::TooManyNewFolders);
         }
-        match update_folder(shared, job, &folder, files.as_ref(), &scope, storage)
+        match update_folder(shared, job, &folder, files.as_ref(), &scope, storage, progress)
             .inspect_err(|_| pending.push(folder.clone()))?
         {
             FolderUpdate::Stored { new_folders } => {
@@ -221,6 +225,7 @@ fn update_folder(
     files: Option<&NamedFiles>,
     scope: &IndexScope,
     storage: RootStorage,
+    progress: &Progress,
 ) -> Result<FolderUpdate, SearchError> {
     let root = job.root.uri.as_str();
     // Watched before the read, so a change during the read is not lost.
@@ -228,13 +233,13 @@ fn update_folder(
     let modified = folder_modified(folder).filter(|_| storage == RootStorage::Local);
     // While the folder was not watched, other files may have changed too.
     if let Some(files) = files.filter(|_| watched == Ok(Watching::Already)) {
-        if let Some(write) = update_files(shared, job, folder, modified, files, scope)? {
+        if let Some(write) = update_files(shared, job, folder, modified, files, scope, progress)? {
             return Ok(update_after(shared, root, folder, write));
         }
     }
     let key = job.key_of(folder);
     let replaced = shared.take_replaced_folders(&key);
-    let read = read_whole_folder(shared, job, folder, scope);
+    let read = read_whole_folder(shared, job, folder, scope, progress);
     let is_missing = matches!(&read, Err(error) if error.is_missing_folder());
     if is_missing && folder != root {
         return Ok(FolderUpdate::Missing);
@@ -254,9 +259,8 @@ fn update_folder(
             replaced: &replaced,
             must_be_cached: storage == RootStorage::Local && job.root.status == RootStatus::Ready,
         };
-        shared
-            .index
-            .replace_folder_contents(&job.root, &listing, &job.cancellable)
+        let index = &shared.index;
+        progress.writing(|| index.replace_folder_contents(&job.root, &listing, &job.cancellable))
     });
     if !matches!(write, Ok(FolderWrite::Stored { .. })) {
         shared.return_replaced_folders(key, replaced);
@@ -285,6 +289,7 @@ fn update_files(
     modified: Option<u64>,
     named: &NamedFiles,
     scope: &IndexScope,
+    progress: &Progress,
 ) -> Result<Option<FolderWrite>, SearchError> {
     let names: Vec<&OsStr> = named.names.iter().map(OsString::as_os_str).collect();
     let found = shared
@@ -294,10 +299,10 @@ fn update_files(
         return Ok(None);
     };
     let items = scope.admit(items);
-    let write =
-        shared
-            .index
-            .replace_files(&job.root, folder, modified, &named.uris, &items, &job.cancellable)?;
+    let index = &shared.index;
+    let write = progress.writing(|| {
+        index.replace_files(&job.root, folder, modified, &named.uris, &items, &job.cancellable)
+    })?;
     Ok(Some(write))
 }
 
@@ -326,9 +331,11 @@ fn read_whole_folder(
     job: &UpdateJob,
     folder: &str,
     scope: &IndexScope,
+    progress: &Progress,
 ) -> Result<Vec<ListedItem>, SearchError> {
     let mut items = Vec::new();
     let mut receive = |batch| {
+        progress.go_on();
         check_cancelled(&job.cancellable)?;
         items.extend(scope.admit(batch));
         if items.len() > shared.limits.entries_per_folder {

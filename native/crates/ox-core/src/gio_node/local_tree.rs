@@ -16,6 +16,7 @@ use percent_encoding::{percent_encode, AsciiSet, NON_ALPHANUMERIC};
 
 use super::local::{self, Facts};
 use super::GioNode;
+use crate::mounted_shares::{answers, Answer, MountPoints, MountedPlace, SHARE_ANSWERS_WITHIN};
 use crate::transfer::{
     nesting_error, Cancellation, Node, NodeKind, SourceChange, TransferError, TreeTotals, WritePreflight,
     MAX_DEPTH,
@@ -65,12 +66,21 @@ struct Place {
     path: PathBuf,
     source: String,
     destination: Option<String>,
+    /// What is mounted below the item the walk began with.
+    mounts: Vec<MountedPlace>,
 }
 
 /// Asks the guard of `check` about the local item at `path` (`kind` when
 /// already known), about `destination`, the address it is copied or moved
 /// to, and about everything below both, as [`WritePreflight`] does for any
 /// node.
+///
+/// A share mounted below the item that does not answer, or whose program is
+/// gone, is asked about by its own address and not entered: nothing it
+/// holds is changed from here. What renames the item takes the share along
+/// as it is, what would remove the item is refused because of it
+/// ([`crate::transfer::refuse_mounts_in_move`]), and a copy asks about each
+/// place it writes again.
 ///
 /// # Errors
 ///
@@ -86,6 +96,7 @@ pub(crate) fn check_tree(
         source: uri_of(&path),
         path,
         destination,
+        mounts: Vec::new(),
     };
     check_item(check, &mut place, kind, 0)
 }
@@ -118,6 +129,14 @@ fn check_item(
     };
     if kind != NodeKind::Directory {
         return Ok(());
+    }
+    if depth == 0 {
+        place.mounts = MountPoints::read().within(&place.path);
+        place.mounts.retain(|mounted| mounted.path != place.path);
+    } else if let Some(mounted) = place.mounts.iter().find(|mounted| mounted.path == place.path) {
+        if answers(mounted, SHARE_ANSWERS_WITHIN) != Answer::Ready {
+            return Ok(());
+        }
     }
     let items = if let Some(items) = local::list(&place.path, Facts::Kind, Some(check.cancel))? {
         items
@@ -155,22 +174,34 @@ fn check_item(
 
 /// The bytes and the number of the files in the local tree at `path`,
 /// links not followed. What cannot be read counts as empty: its copy
-/// reports the problem. `on_folder` is called before each folder is
-/// listed.
+/// reports the problem. So does a share or drive among `mounts`, which are
+/// mounted in the tree, that does not answer. `on_folder` is called before
+/// each folder is listed.
 ///
 /// # Errors
 ///
 /// Only [`TransferError::Cancelled`].
 pub(crate) fn measure_tree(
     path: &Path,
+    mounts: &[MountedPlace],
     cancel: &Cancellation,
     on_folder: &mut dyn FnMut(),
 ) -> Result<TreeTotals, TransferError> {
     cancel.check()?;
+    if is_silent(path, mounts) {
+        return Ok(TreeTotals::default());
+    }
     let facts = local::info(path).ok().map(|info| (info.kind, info.size));
     let mut totals = TreeTotals::default();
-    measure_item(&mut path.to_path_buf(), facts, 0, cancel, on_folder, &mut totals)?;
+    let mut path = path.to_path_buf();
+    measure_item(&mut path, facts, 0, mounts, cancel, on_folder, &mut totals)?;
     Ok(totals)
+}
+
+/// Whether one of `mounts` is mounted at `path` and does not answer.
+fn is_silent(path: &Path, mounts: &[MountedPlace]) -> bool {
+    let mounted = mounts.iter().find(|mounted| mounted.path == path);
+    mounted.is_some_and(|mounted| answers(mounted, SHARE_ANSWERS_WITHIN) == Answer::Silent)
 }
 
 /// Adds the item at `path`, which `facts` describe, to `totals`.
@@ -178,20 +209,21 @@ fn measure_item(
     path: &mut PathBuf,
     facts: Option<(NodeKind, u64)>,
     depth: usize,
+    mounts: &[MountedPlace],
     cancel: &Cancellation,
     on_folder: &mut dyn FnMut(),
     totals: &mut TreeTotals,
 ) -> Result<(), TransferError> {
     match facts {
         Some((NodeKind::File, bytes)) => *totals = totals.plus(TreeTotals { bytes, files: 1 }),
-        Some((NodeKind::Directory, _)) if depth < MAX_DEPTH => {
+        Some((NodeKind::Directory, _)) if depth < MAX_DEPTH && !is_silent(path, mounts) => {
             on_folder();
             for item in local::list(path, Facts::KindAndSize, Some(cancel))?.unwrap_or_default() {
                 let entered = matches!(item.facts, Some((NodeKind::Directory, _)));
                 if entered {
                     path.push(&item.name);
                 }
-                measure_item(path, item.facts, depth + 1, cancel, on_folder, totals)?;
+                measure_item(path, item.facts, depth + 1, mounts, cancel, on_folder, totals)?;
                 if entered {
                     path.pop();
                 }

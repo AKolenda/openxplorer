@@ -87,6 +87,8 @@ mod imp {
         pub(super) entries: RefCell<Vec<SidebarEntry>>,
         /// The rows' context menu, built by `constructed`.
         pub(super) menu: OnceCell<MenuPopover>,
+        /// The row that menu keeps dark (`menu_hover.rs`).
+        pub(super) menu_row: OnceCell<super::super::menu_hover::MenuRow>,
         /// Where in the list the menu last opened, for "Show more options",
         /// which opens the classic menu there.
         pub(super) menu_point: Cell<Option<(f64, f64)>>,
@@ -363,6 +365,10 @@ impl Sidebar {
             }
         ));
         self.imp()
+            .menu_row
+            .set(super::menu_hover::MenuRow::of(&menu))
+            .expect("constructed runs once per object");
+        self.imp()
             .menu
             .set(menu)
             .expect("constructed runs once per object");
@@ -559,6 +565,13 @@ impl Sidebar {
         let target = gdk::Rectangle::new(point.x() as i32, point.y() as i32, 1, 1);
         menu.set_pointing_to(Some(&target));
         menu.popup();
+        if !by_keyboard {
+            #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
+            let row = self.list().row_at_y(y as i32);
+            if let (Some(row), Some(menu_row)) = (row, self.imp().menu_row.get()) {
+                menu_row.keep_dark(&row);
+            }
+        }
         true
     }
 

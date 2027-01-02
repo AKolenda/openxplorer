@@ -22,8 +22,8 @@ use gio::prelude::*;
 use super::context::{on_worker, unless_cancelled};
 use super::error::OpsError;
 use crate::gio_node::GioNode;
-use crate::location::parent_location;
-use crate::transfer::{Cancellation, Node};
+use crate::location::{parent_location, require_item_uri};
+use crate::transfer::{Cancellation, ChosenItems, Node};
 
 /// The unlisted items of one folder, still to be decided once the folder
 /// has answered "no Trash", from which the planner reads their answers
@@ -41,6 +41,24 @@ const CHILDREN_READ_PER_ITEM: usize = 64;
 thread_local! {
     /// The children this thread's listings read.
     static CHILDREN_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Notes the items at `uris` as they are now, before anything is asked about
+/// them, so that only these are deleted afterwards, by an operation with
+/// [`OperationContext::chosen`]. Only local ones are looked at.
+///
+/// [`OperationContext::chosen`]: super::OperationContext::chosen
+pub async fn note_chosen_items(uris: Vec<String>) -> ChosenItems {
+    let noted = on_worker(move || {
+        let items = uris.iter().filter_map(|uri| {
+            // The address the engine deletes it by.
+            let uri = require_item_uri(uri).ok()?;
+            let node: Box<dyn Node> = Box::new(GioNode::new(&uri));
+            Some((uri, node))
+        });
+        Ok(ChosenItems::noting(items))
+    });
+    noted.await.unwrap_or_default()
 }
 
 /// One selected item, as the confirmation names it.

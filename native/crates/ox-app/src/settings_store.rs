@@ -117,6 +117,16 @@ impl SettingsStore {
         self.settings.borrow().directory().to_owned()
     }
 
+    /// Why the file could not be read, while it still cannot: the settings
+    /// are the defaults then.
+    pub(crate) fn unreadable(&self) -> Option<String> {
+        let settings = self.settings.borrow();
+        settings
+            .is_unreadable()
+            .then(|| settings.warning().map(str::to_owned))
+            .flatten()
+    }
+
     /// Why the last read fell back to defaults, if it did.
     pub(crate) fn warning(&self) -> Option<String> {
         self.settings.borrow().warning().map(str::to_owned)

@@ -168,7 +168,7 @@ fn a_favorite_file_is_listed_opened_and_removed() {
     });
     assert_eq!(
         test.context.settings_data().preferences.favorites,
-        std::slice::from_ref(&notes)
+        [notes.as_str()]
     );
     let labels = home_page::menu_labels(body(&test), "Notes 2");
     assert!(labels.contains(&"Open file location".to_owned()), "{labels:?}");
@@ -959,6 +959,34 @@ fn favorites_rows_come_at_once_and_their_dates_only_when_shown() {
             .get(1)
             .is_some_and(|date| !date.is_empty() && date != "—")
     });
+}
+
+/// Home drawn again with Favorites shown reads the dates again, and shows
+/// those it had at once: a share that stopped answering leaves them.
+///
+/// parity: HOME-014
+#[gtk::test]
+fn favorites_keep_their_dates_when_home_is_drawn_again() {
+    let fixture = Fixture::standard();
+    let test = home_window(&fixture);
+    test.activate("add-to-favorites", Some(&fixture.uri_of("Notes 2.txt")));
+    wait_until("the favorite saved", || {
+        !test.context.settings_data().preferences.favorites.is_empty()
+    });
+    let date = || home_page::row_cells(body(&test), "Notes 2").get(1).cloned();
+    test.window.render_landing();
+    home_page::choose_tab(body(&test), "Favorites");
+    wait_until("the date", || {
+        date().is_some_and(|date| !date.is_empty() && date != "—")
+    });
+    let shown = date();
+
+    let _stalled = crate::bounded_io::stall::stall(fixture.root());
+    let before = home_page::favorite_date_reads();
+    test.window.render_landing();
+
+    assert_eq!(date(), shown);
+    assert_eq!(home_page::favorite_date_reads(), before + 1);
 }
 
 /// Compact view draws Quick access's tiles closer too, as it does the

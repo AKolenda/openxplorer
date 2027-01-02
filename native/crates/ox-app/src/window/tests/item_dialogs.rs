@@ -1343,6 +1343,56 @@ fn hidden_lists_the_name_without_renaming() {
     super::undo_cancelled::undo_stops_and_says(&test, super::undo_cancelled::PROPERTIES, None);
 }
 
+/// An item whose name the folder's `.hidden` list has opens with Hidden
+/// ticked.
+///
+/// parity: PROP-005
+#[gtk::test]
+fn a_listed_name_opens_with_hidden_ticked() {
+    let fixture = Fixture::standard();
+    fs::write(fixture.path(".hidden"), "Notes 2.txt\n").expect("a list");
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("hidden", None);
+    wait_until("the hidden item", || {
+        test.names().contains(&"Notes 2.txt".to_owned())
+    });
+    test.select_named("Notes 2.txt");
+    test.activate("properties", None);
+    let window = test.wait_for_properties("Notes 2 Properties");
+
+    assert!(check(&general(&window), "Hidden").is_active());
+}
+
+/// Which tabs an item has is found out while the window goes on, also for
+/// one on a share that stopped answering, whose Properties open without the
+/// tabs that need the answer.
+///
+/// parity: PROP-003
+#[gtk::test]
+fn properties_look_at_the_item_without_holding_the_window() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.select_named("Documents");
+    let stalled = crate::bounded_io::stall::stall(fixture.root());
+
+    test.activate("properties", None);
+    assert!(
+        test.window.properties_windows().is_empty(),
+        "nothing was waited for"
+    );
+    let window = test.wait_for_properties("Documents Properties");
+    assert!(
+        !window.tab_labels().contains(&"Customize".to_owned()),
+        "it is not known to be a plain folder"
+    );
+    window.close();
+    drop(stalled);
+
+    test.activate("properties", None);
+    let window = test.wait_for_properties("Documents Properties");
+    assert!(window.tab_labels().contains(&"Customize".to_owned()));
+}
+
 /// The name renames the item on OK, refusing a taken name in a message
 /// over the window, which stays open; Enter in the name presses OK.
 ///
@@ -2851,6 +2901,34 @@ fn restore_over_the_original_asks_before_replacing_the_live_item() {
         !fixture.path("Documents/plan - Copy.txt").exists(),
         "no copy name"
     );
+}
+
+/// A version of the folder the snapshots are of is the snapshot itself.
+/// Restored over the original, what is in it goes back into the folder; no
+/// folder named after the snapshot appears beside it.
+///
+/// parity: PROP-020
+#[gtk::test]
+fn restore_over_the_original_puts_a_whole_folder_back() {
+    let fixture = fixture_with_snapshot();
+    let test = TestWindow::open(&fixture.uri());
+    let version = fixture.path("Documents").join(".snapshot").join(SNAPSHOT_NAME);
+    fs::write(version.join("lost.txt"), b"deleted since").expect("a file only the version has");
+    let request = RestoreRequest {
+        version_uri: ox_core::location::file_uri(&version),
+        label: SNAPSHOT_NAME.to_owned(),
+        name: "Documents".to_owned(),
+    };
+
+    test.window
+        .restore_over_original(&request, &fixture.uri_of("Documents"));
+    super::file_ops_support::answer_conflicts(&test, super::file_ops_support::ConflictAnswer::Replace);
+
+    wait_until("the version back in place", || {
+        fs::read(fixture.path("Documents/plan.txt")).is_ok_and(|bytes| bytes == b"earlier plan")
+            && fixture.path("Documents/lost.txt").exists()
+    });
+    assert!(!fixture.path(SNAPSHOT_NAME).exists(), "nothing beside it");
 }
 
 /// `ShowItemProperties` opens the item's folder in a new tab with the

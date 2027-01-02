@@ -22,6 +22,7 @@ use ox_core::location::ArchiveLocation;
 use ox_core::ops::{permanent_delete_confirmation, DeleteSubject, FinalChange};
 use ox_core::transfer::Cancellation;
 
+use super::file_ops::OperationStart;
 use super::transfer_panel::TransferKind;
 use super::BrowserWindow;
 use crate::dialog::Dialog;
@@ -85,11 +86,14 @@ impl BrowserWindow {
             folder: inside.listing_prefix(),
             name,
         };
+        let start = self.operation_start();
         if let Some(edited) = self.run_archive_edit(&inside, edit).await {
-            if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
-                tab.renames_selection = true;
+            if !self.is_in_use_since(&start) {
+                if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
+                    tab.renames_selection = true;
+                }
             }
-            self.show_archive_changes(&inside, &edited);
+            self.show_archive_changes(&inside, &edited, &start);
         }
     }
 
@@ -112,12 +116,13 @@ impl BrowserWindow {
             self.show_message(ox_core::i18n::gettext_static(DRIVE_REFUSED));
             return;
         }
+        let start = self.start_of(&uris);
         let edit = ArchiveEdit::AddItems {
             uris,
             folder: inside.listing_prefix(),
         };
         if let Some(edited) = self.run_archive_edit(&inside, edit).await {
-            self.show_archive_changes(&inside, &edited);
+            self.show_archive_changes(&inside, &edited, &start);
             if !edited.left_out.is_empty() {
                 let created = ox_core::archive::CreatedArchive {
                     uri: edited.uri.clone(),
@@ -159,8 +164,9 @@ impl BrowserWindow {
         }
         let members = selected.into_iter().map(|(member, _)| member).collect();
         let edit = ArchiveEdit::DeleteMembers { members };
+        let start = self.operation_start();
         if let Some(edited) = self.run_archive_edit(&inside, edit).await {
-            self.show_archive_changes(&inside, &edited);
+            self.show_archive_changes(&inside, &edited, &start);
         }
     }
 
@@ -247,6 +253,8 @@ impl BrowserWindow {
         let editor = ArchiveEditor::new()
             .with_write_guard(self.context().write_guard())
             .with_progress(self.progress_reporter(&cancel));
+        #[cfg(test)]
+        crate::test_support::held::wait_while_held(crate::test_support::held::ENDING).await;
         let result = editor
             .edit_in_background(inside.archive_uri.clone(), edit, cancel)
             .await;
@@ -263,8 +271,10 @@ impl BrowserWindow {
     }
 
     /// Lists the archive's folders again, selecting what the edit added or
-    /// renamed in the tab that shows `inside`.
-    fn show_archive_changes(&self, inside: &ArchiveLocation, edited: &EditedArchive) {
+    /// renamed in the tab that shows `inside`, unless the user moved on since
+    /// `start`, when the edit was asked for ([`Self::show_result`]). An item
+    /// deleted here is gone for good, so this matters more than in a folder.
+    fn show_archive_changes(&self, inside: &ArchiveLocation, edited: &EditedArchive, start: &OperationStart) {
         if let Some(previous) = &edited.previous_left_at {
             let text = ox_core::i18n::format_message(
                 "The archive was changed, but its previous copy could not be removed from {location}.",
@@ -279,43 +289,51 @@ impl BrowserWindow {
             .map(|member| inside.member(member).uri())
             .collect();
         if shown.is_some_and(|shown| ox_core::location::same_location(&shown, &inside.uri())) {
-            self.reload_archive_selecting(selected);
+            self.show_archive_result(selected, start);
         }
         self.reload_tabs_showing_archive(&inside.archive_uri);
     }
 
-    /// Lists the active tab's folder inside an archive again, selecting
-    /// `uris`. No search cache covers what is inside an archive, so none
-    /// is told of the change, unlike after a write to a folder on disk.
-    pub(in crate::window) fn reload_archive_selecting(&self, uris: Vec<String>) {
-        let Some(id) = self.imp().session.borrow().active_id() else {
-            return;
-        };
-        if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
-            tab.reveals_selection = !uris.is_empty();
-            tab.selected = uris;
+    /// Lists the active tab's folder inside an archive again once a change of
+    /// `start` ended, selecting `uris`, what it left there, as
+    /// [`Self::show_result`] does. A change that left nothing, such as a
+    /// delete, changes nothing about what is selected. No search cache covers
+    /// what is inside an archive, so none is told.
+    pub(in crate::window) fn show_archive_result(&self, uris: Vec<String>, start: &OperationStart) {
+        if uris.is_empty() {
+            self.list_again_as_it_is(start);
+        } else {
+            self.list_again_selecting(uris, start);
         }
-        self.load_tab(id, super::loading::LoadMode::Reload);
     }
 
     /// Lists again every tab that shows a folder of the archive at
-    /// `archive_uri`, but the active one, which reloads with its
-    /// selection.
-    fn reload_tabs_showing_archive(&self, archive_uri: &str) {
-        let active = self.imp().session.borrow().active_id();
-        let tabs: Vec<_> = {
-            let session = self.imp().session.borrow();
-            session
-                .panes()
-                .filter(|tab| {
-                    ArchiveLocation::from_uri(tab.uri()).is_some_and(|shown| shown.archive_uri == archive_uri)
-                })
-                .map(|tab| tab.id)
-                .filter(|id| Some(*id) != active)
-                .collect()
-        };
-        for id in tabs {
-            self.load_tab(id, super::loading::LoadMode::Reload);
+    /// `archive_uri`, in every window, but this window's active one, which
+    /// reloads with its selection. Nothing watches the inside of an
+    /// archive, so no other window would hear of the change.
+    pub(in crate::window) fn reload_tabs_showing_archive(&self, archive_uri: &str) {
+        for window in self.browser_windows() {
+            let is_this = window == *self;
+            let tabs: Vec<_> = {
+                let session = window.imp().session.borrow();
+                let active = session.active_id().filter(|_| is_this);
+                session
+                    .panes()
+                    .filter(|tab| {
+                        ArchiveLocation::from_uri(tab.uri())
+                            .is_some_and(|shown| shown.archive_uri == archive_uri)
+                    })
+                    .map(|tab| tab.id)
+                    .filter(|id| Some(*id) != active)
+                    .collect()
+            };
+            for id in tabs {
+                if is_this {
+                    window.load_tab(id, super::loading::LoadMode::Reload);
+                } else {
+                    window.folder_changed(id);
+                }
+            }
         }
     }
 }

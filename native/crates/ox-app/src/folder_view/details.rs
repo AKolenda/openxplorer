@@ -736,6 +736,11 @@ impl DetailsView {
         &self.imp().column_view
     }
 
+    /// What scrolls the column view.
+    pub(crate) fn scroller(&self) -> gtk::ScrolledWindow {
+        self.imp().scroller.clone()
+    }
+
     /// The adjustment of the vertical scroll position.
     pub(crate) fn vadjustment(&self) -> gtk::Adjustment {
         self.imp().scroller.vadjustment()

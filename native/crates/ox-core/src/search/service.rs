@@ -9,12 +9,12 @@
 //! crawler nor the event handling opens file contents or mounts anything.
 //!
 //! Scans and updates run one at a time on a worker thread, each with its
-//! own `gio::Cancellable`. The operations the app calls are in
+//! own `gio::Cancellable`; one that a share holds up gets out of the way of
+//! the others (`jobs.rs`). The operations the app calls are in
 //! `commands.rs`, the periodic work in `tick.rs`, and indexing pinned
 //! folders in `pins.rs`.
 
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -24,6 +24,7 @@ use super::changes::{ChangedItem, ChangedItems};
 use super::crawl::{run_scan, ScanJob};
 use super::error::SearchError;
 use super::index::SearchIndex;
+use super::jobs::{Job, JobQueue};
 use super::limits::ServiceLimits;
 use super::ownership::Ownership;
 use super::reader::FolderReader;
@@ -34,6 +35,7 @@ use super::text::is_at_or_below;
 use super::update::{run_update, UpdateJob};
 use super::watch::LocalWatch;
 use crate::settings::Preferences;
+use crate::watch_room::share_of_index;
 
 /// Whether automatic index updates run (the Auto-index setting, SRCH-026).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,17 +92,6 @@ pub(super) enum ScanTrigger {
     Automatic,
 }
 
-/// Work for the worker thread.
-#[derive(Debug)]
-enum Job {
-    /// A full scan of one root.
-    Scan(ScanJob),
-    /// A live update of one changed folder.
-    Update(UpdateJob),
-    /// Stopping the inotify watch of a closed service.
-    StopWatch(LocalWatch),
-}
-
 /// Keeps the search cache up to date (`IndexService` in Python).
 ///
 /// Every method blocks on SQLite, so the app calls them off the main
@@ -108,8 +99,9 @@ enum Job {
 #[derive(Debug)]
 pub struct IndexService {
     pub(super) shared: Arc<Shared>,
-    jobs: Sender<Job>,
-    worker: Option<JoinHandle<()>>,
+    pub(super) jobs: Arc<JobQueue>,
+    /// One, and one more for each job a share holds up.
+    workers: Mutex<Vec<JoinHandle<()>>>,
 }
 
 impl IndexService {
@@ -150,17 +142,12 @@ impl IndexService {
     ) -> Result<Self, SearchError> {
         let ownership = Ownership::open(index.directory())?;
         let shared = Arc::new(Shared::new(index, reader, listener, limits, ownership));
-        let (jobs, queue) = mpsc::channel();
-        let worker_shared = Arc::clone(&shared);
-        let worker = thread::Builder::new()
-            .name("openxplorer-index".to_owned())
-            .spawn(move || run_jobs(&worker_shared, &queue))
-            .map_err(SearchError::WorkerStart)?;
         let service = Self {
             shared,
-            jobs,
-            worker: Some(worker),
+            jobs: Arc::new(JobQueue::new(limits.held_up_after)),
+            workers: Mutex::default(),
         };
+        service.start_worker()?;
         service.elect()?;
         Ok(service)
     }
@@ -192,20 +179,19 @@ impl IndexService {
         };
         if let Some(watch) = watch {
             // Stopping the watch joins its reader thread, so the worker does
-            // it after the cancelled jobs. Should the worker have ended, the
-            // job is dropped here and the watch stops on this thread.
-            self.queue(Job::StopWatch(watch));
+            // it after the cancelled jobs.
+            self.jobs.push(Job::StopWatch(watch));
         }
     }
 
     /// Closes the service and waits for the worker thread to end, which
     /// happens as soon as the queued jobs notice their cancellation and the
     /// inotify watch has stopped.
-    pub fn shut_down(mut self) {
-        let worker = self.worker.take();
+    pub fn shut_down(self) {
+        let workers = std::mem::take(&mut *self.workers.lock().unwrap_or_else(PoisonError::into_inner));
         // Dropping closes the service and the job queue.
         drop(self);
-        if let Some(worker) = worker {
+        for worker in workers {
             // A job that panicked has nothing left to clean up: the
             // database is transactional and ownership is already released.
             let _ = worker.join();
@@ -229,7 +215,8 @@ impl IndexService {
                 return Ok(false);
             }
             // Without inotify, local roots fall back to timed checks.
-            state.watch = LocalWatch::start(self.shared.limits.watched_folders).ok();
+            let watched_folders = share_of_index(self.shared.limits.watched_folders);
+            state.watch = LocalWatch::start(watched_folders).ok();
         }
         self.shared.index.recover_interrupted()?;
         Ok(true)
@@ -272,7 +259,8 @@ impl IndexService {
             state.scans.insert(root.uri.clone(), cancellable.clone());
             state.started.insert(root.uri.clone());
         }
-        Ok(self.queue(Job::Scan(ScanJob { root, cancellable })))
+        self.jobs.push(Job::Scan(ScanJob { root, cancellable }));
+        Ok(true)
     }
 
     /// Queues a live update of `folder` below `root`, in which `items`
@@ -299,7 +287,8 @@ impl IndexService {
             items,
             cancellable,
         };
-        self.queue(Job::Update(job))
+        self.jobs.push(Job::Update(job));
+        true
     }
 
     /// Records that `item` in `folder` below `root` changed at `changed_at`
@@ -334,24 +323,47 @@ impl IndexService {
         Ok(())
     }
 
-    /// Hands `job` to the worker; false when the worker has ended.
-    fn queue(&self, job: Job) -> bool {
-        self.jobs.send(job).is_ok()
+    /// Gives the waiting jobs another worker when all there are wait for
+    /// shares that do not answer.
+    ///
+    /// # Errors
+    ///
+    /// [`SearchError::WorkerStart`] when the thread cannot start; the next
+    /// tick tries again.
+    pub(super) fn relieve_held_up_workers(&self) -> Result<(), SearchError> {
+        if self.jobs.needs_relief() {
+            self.start_worker()?;
+        }
+        Ok(())
+    }
+
+    fn start_worker(&self) -> Result<(), SearchError> {
+        let (shared, jobs) = (Arc::clone(&self.shared), Arc::clone(&self.jobs));
+        let worker = thread::Builder::new()
+            .name("openxplorer-index".to_owned())
+            .spawn(move || run_jobs(&shared, &jobs))
+            .map_err(SearchError::WorkerStart)?;
+        let mut workers = self.workers.lock().unwrap_or_else(PoisonError::into_inner);
+        workers.retain(|worker| !worker.is_finished());
+        workers.push(worker);
+        Ok(())
     }
 }
 
 impl Drop for IndexService {
     fn drop(&mut self) {
         self.close();
+        self.jobs.close();
     }
 }
 
-/// The worker thread: runs queued jobs until the service is dropped.
-fn run_jobs(shared: &Shared, queue: &Receiver<Job>) {
-    for job in queue {
+/// A worker thread: runs queued jobs until the service is dropped, or
+/// another worker does.
+fn run_jobs(shared: &Shared, queue: &JobQueue) {
+    while let Some((job, turn)) = queue.next() {
         match job {
-            Job::Scan(scan) => run_scan(shared, &scan),
-            Job::Update(update) => run_update(shared, &update),
+            Job::Scan(scan) => run_scan(shared, &scan, &turn.progress),
+            Job::Update(update) => run_update(shared, &update, &turn.progress),
             Job::StopWatch(watch) => drop(watch),
         }
     }

@@ -18,6 +18,7 @@ use ox_core::ops::{rename_batch, BatchItem, BatchRename, DEFAULT_BATCH_NAME, NUM
 use super::extension_confirm::changes_extension;
 use super::rename::has_no_extension;
 use super::running::FinishedOperation;
+use super::unfinished::mark_folders_of;
 use crate::dialog::Dialog;
 use crate::window::BrowserWindow;
 use crate::window::ButtonStyle;
@@ -108,7 +109,9 @@ impl BrowserWindow {
         // Their players stop before the files are renamed.
         let uris: Vec<String> = batch.items.iter().map(|item| item.uri.clone()).collect();
         let _players = crate::media_player::hold_players_within(&uris).await;
+        let mark = mark_folders_of(&uris);
         let outcome = rename_batch(batch, &context).await;
+        drop(mark);
         self.end_operation();
         let finished = outcome.map(|outcome| FinishedOperation {
             undo: outcome.undo,

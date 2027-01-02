@@ -40,7 +40,7 @@
 use std::ffi::{OsStr, OsString};
 
 use super::cancellation::Cancellation;
-use super::commit::{commit_replace, publish_staged, verify_installation};
+use super::commit::{commit_replace, publish_staged, verify_installation, AskedAbout};
 use super::copy::Copier;
 use super::engine::SharedAccounting;
 use super::error::TransferError;
@@ -56,6 +56,7 @@ use super::staged_name::StagedName;
 use super::staging::{clean_staging, StagingPlace};
 use super::types::{ConflictPolicy, Progress};
 use super::unstorable::Unstorable;
+use crate::mounted_shares::SharesToRead;
 
 /// Staging the engine created for one item.
 pub(crate) enum Stage {
@@ -163,12 +164,16 @@ pub(crate) struct StagedCopy<'a> {
     /// Asked about every existing folder a Replace merges into, when the
     /// item is written as administrator (OPS-047).
     pub(crate) merge_check: Option<&'a WriteGuard>,
+    /// The file the user agreed to replace, with Replace.
+    pub(crate) asked: &'a AskedAbout,
     /// What the destination cannot store, and the user's answers about it
     /// (XFER-028).
     pub(crate) unstorable: &'a mut Unstorable,
     /// Asks about an entry inside a folder that cannot be copied
     /// (OPS-047).
     pub(crate) failures: &'a mut ItemFailures,
+    /// What is mounted in `source`, asked before the copy enters it.
+    pub(crate) shares: &'a mut SharesToRead,
     /// Receives byte progress.
     pub(crate) emit: &'a mut dyn FnMut(Progress),
     /// The run's accounting, which a retried entry takes its bytes back
@@ -276,6 +281,18 @@ impl StagedCopy<'_> {
                 "The copy was not staged. Nothing was published.",
             ))
         })?;
+        if self.replaces_its_own_source(stage)? {
+            return Err(TransferError::failed(
+                if self.source_kind == NodeKind::Directory {
+                    crate::i18n::gettext("An item cannot replace itself.")
+                } else {
+                    crate::i18n::format_message(
+                        "“{name}” and the file it would replace are the same file, so nothing was moved.",
+                        &[("name", &self.source.display_name())],
+                    )
+                },
+            ));
+        }
         let published = self.identities_to_publish(stage);
         let replaced = self
             .publish(stage, &mut modes)
@@ -291,6 +308,31 @@ impl StagedCopy<'_> {
             staging.stage = None;
         }
         Ok(replaced)
+    }
+
+    /// Whether the item a move by copying would replace is the original
+    /// itself, in its own folder under another address: one server by its
+    /// name and by its number, or by two protocols (XFER-013). The copy would
+    /// take its place, and then go as the original. No server says that two
+    /// addresses are one folder, but the staging, which has a name nobody
+    /// else has, shows in both. Where answers may come from an older listing
+    /// ([`Node::is_remembered`]), the folder is listed again first, as the
+    /// staging is newer than any.
+    ///
+    /// # Errors
+    ///
+    /// Why the original's folder cannot be listed.
+    fn replaces_its_own_source(&self, stage: &Stage) -> Result<bool, TransferError> {
+        if self.copied.is_none() || self.policy != ConflictPolicy::Replace {
+            return Ok(false);
+        }
+        let Some(folder) = self.source.parent() else {
+            return Ok(false);
+        };
+        if folder.is_remembered() {
+            folder.refresh_listing(Some(self.cancel))?;
+        }
+        Ok(folder.child(&stage.root().name()).exists(Some(self.cancel)))
     }
 
     /// Where this copy is built: a same-device file copy must follow MTP
@@ -337,6 +379,7 @@ impl StagedCopy<'_> {
         .accounting(self.accounting)
         .recording(self.copied.as_deref_mut())
         .asking(&mut *self.failures)
+        .entering(&mut *self.shares)
         .guarded(self.guard, staged_item.as_ref(), self.destination);
         if self.source_kind == NodeKind::Directory {
             // XFER-002: a failed exclusive folder creation grants no right to
@@ -403,6 +446,7 @@ impl StagedCopy<'_> {
         .accounting(self.accounting)
         .recording(self.copied.as_deref_mut())
         .asking(&mut *self.failures)
+        .entering(&mut *self.shares)
         .guarded(self.guard, stage.item(), self.destination)
         .parallel(workers)
         .journaled(self.journal);
@@ -462,6 +506,7 @@ impl StagedCopy<'_> {
         .accounting(self.accounting)
         .recording(self.copied.as_deref_mut())
         .asking(&mut *self.failures)
+        .entering(&mut *self.shares)
         .guarded(self.guard, stage.item(), self.destination)
         .parallel(workers)
         .journaled(self.journal)
@@ -544,6 +589,7 @@ impl StagedCopy<'_> {
                 self.guard,
                 Some(modes),
                 self.merge_check,
+                self.asked,
             )
         } else {
             publish_staged(stage.item(), self.destination, modes, self.cancel).map(|()| false)

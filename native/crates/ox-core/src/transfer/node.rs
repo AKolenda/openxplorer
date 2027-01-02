@@ -488,6 +488,26 @@ pub trait Node: Send + Sync {
         Ok(())
     }
 
+    /// Where a drive or share is mounted at this item or, first in path
+    /// order, inside it, from this computer's mount table alone: nothing on
+    /// the drive or share is asked, so one that does not answer holds
+    /// nothing up. `None` where the backend has no mounts, and when the
+    /// table cannot be read.
+    fn mounted_inside(&self) -> Option<PathBuf> {
+        None
+    }
+
+    /// Whether this item, or what is mounted at it, is on the same drive,
+    /// share or bind mount as `folder`. Always where the backend has no
+    /// mounts.
+    ///
+    /// # Errors
+    ///
+    /// The system's, when it cannot tell.
+    fn is_on_drive_of(&self, _folder: &dyn Node) -> Result<bool, TransferError> {
+        Ok(true)
+    }
+
     /// How many items a permanent delete of this folder removes below it,
     /// links not followed and never entered, so the progress window counts
     /// them down as Windows' "Discovering items" lets it (OPS-021). `None`
@@ -521,6 +541,21 @@ pub trait Node: Send + Sync {
     /// at all. Files and folders are then built under a hidden sibling name
     /// and published by a same-folder rename.
     fn has_sibling_staging(&self) -> bool {
+        false
+    }
+
+    /// True for an item on a server that may follow its own links and show
+    /// them as folders, with nobody to ask which they are: FTP and WebDAV
+    /// servers each do as they are set up.
+    fn may_hide_links(&self) -> bool {
+        false
+    }
+
+    /// True where what an item is may come from an older listing of its
+    /// folder, which [`Self::refresh_listing`] renews: `GVfs` keeps the
+    /// listings of an FTP server and answers from them, however long ago
+    /// they were made.
+    fn is_remembered(&self) -> bool {
         false
     }
 

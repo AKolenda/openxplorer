@@ -412,6 +412,9 @@ impl BrowserWindow {
                 return Ok(Resolved::Folder(uri, Some(opened)));
             }
         }
+        if let Some(unavailable) = broken_shortcut::silent(entry) {
+            return Ok(Resolved::BrokenShortcut(unavailable));
+        }
         let stands_for_a_file = entry.meta.recent_target.is_some();
         let mut fresh = match self.read_again(entry.opened_uri()).await {
             Ok(fresh) => fresh,

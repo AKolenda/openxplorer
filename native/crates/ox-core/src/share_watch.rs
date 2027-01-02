@@ -28,6 +28,7 @@ use std::time::{Duration, Instant};
 use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
 use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
 use rustix::fs::{Mode, OFlags};
+use rustix::io::Errno;
 
 use crate::drive::is_network_filesystem;
 use crate::search::{read_mounts, Mount};
@@ -35,6 +36,13 @@ use crate::search::{read_mounts, Mount};
 /// Most folders watched at once. Each takes an inotify queue, of which the
 /// system gives all programs of a user 128.
 const WATCH_LIMIT: usize = 32;
+
+/// How long a watch there was no room for waits until it is tried again.
+/// The share is asked for the folder each time.
+#[cfg(not(test))]
+const RETRY: Duration = Duration::from_secs(30);
+#[cfg(test)]
+const RETRY: Duration = Duration::from_millis(50);
 
 /// How long a file must stay as it is until a write that did not close it
 /// counts as done, as in GIO.
@@ -75,7 +83,7 @@ pub fn local_folder(path: &Path) -> Option<PathBuf> {
 
 /// Whether all of `mounts` on the way to `path`, which has no links, are
 /// on this computer. An automount point is not: looking at it mounts.
-fn is_local(path: &Path, mounts: &[Mount]) -> bool {
+pub(crate) fn is_local(path: &Path, mounts: &[Mount]) -> bool {
     let is_remote = |mount: &Mount| {
         let filesystem = mount.filesystem_type.as_str();
         is_network_filesystem(filesystem) || filesystem == "autofs"
@@ -94,7 +102,8 @@ pub enum ShareEvent {
     /// The share was unmounted. [`ShareEvent::Changed`] follows once it is
     /// mounted again.
     Unmounted,
-    /// The folder is not watched, or no longer; nothing follows.
+    /// The folder is not watched, or no longer. Nothing follows, unless there
+    /// was no room for the watch: then [`ShareEvent::Changed`] once there is.
     Unwatched,
 }
 
@@ -136,12 +145,25 @@ impl Stop {
 /// long as the share does not answer: call it on a thread of its own.
 pub fn follow(path: &Path, stop: &Stop, mut report: impl FnMut(ShareEvent)) {
     let mut was_unmounted = false;
+    let mut has_no_room = false;
     while !stop.is_stopped() {
         let watched = ShareWatch::start(path);
         if stop.is_stopped() {
             return;
         }
         if std::mem::take(&mut was_unmounted) {
+            report(ShareEvent::Changed);
+        }
+        if watched.as_ref().is_err_and(is_for_want_of_room) {
+            if !std::mem::replace(&mut has_no_room, true) {
+                report(ShareEvent::Unwatched);
+            }
+            if wait_a_while(stop).is_err() {
+                return;
+            }
+            continue;
+        }
+        if std::mem::take(&mut has_no_room) && watched.is_ok() {
             report(ShareEvent::Changed);
         }
         let ended = watched.and_then(|mut watch| watch.run(stop, &mut report));
@@ -290,8 +312,8 @@ fn read_events(queue: &OwnedFd, buffer: &mut [MaybeUninit<u8>]) -> io::Result<Re
     loop {
         match events.next() {
             Ok(event) => seen |= event.events(),
-            Err(rustix::io::Errno::WOULDBLOCK) => return Ok(seen),
-            Err(rustix::io::Errno::INTR) => {}
+            Err(Errno::WOULDBLOCK) => return Ok(seen),
+            Err(Errno::INTR) => {}
             Err(error) => return Err(error.into()),
         }
     }
@@ -305,9 +327,26 @@ fn wait(ready: &mut [PollFd<'_>], until: Option<Instant>) -> io::Result<()> {
         tv_nsec: left.subsec_nanos().into(),
     });
     match poll(ready, left.as_ref()) {
-        Ok(_) | Err(rustix::io::Errno::INTR) => Ok(()),
+        Ok(_) | Err(Errno::INTR) => Ok(()),
         Err(error) => Err(error.into()),
     }
+}
+
+/// Whether a watch failed with `error` because too many are there already:
+/// of this app's ([`WATCH_LIMIT`]), or the system's watches or queues.
+fn is_for_want_of_room(error: &io::Error) -> bool {
+    let code = error.raw_os_error();
+    error.kind() == io::ErrorKind::QuotaExceeded
+        || code == Some(Errno::NOSPC.raw_os_error())
+        || code == Some(Errno::MFILE.raw_os_error())
+}
+
+/// Waits for [`RETRY`], or `stop`.
+fn wait_a_while(stop: &Stop) -> io::Result<()> {
+    wait(
+        &mut [PollFd::new(stop.wake()?, PollFlags::IN)],
+        Some(Instant::now() + RETRY),
+    )
 }
 
 /// Waits until `mount` is mounted again, or `stop`.
@@ -347,22 +386,32 @@ fn holding_mount(path: &Path, mounts: Vec<Mount>) -> Option<Mount> {
 mod tests {
     use std::fs;
     use std::os::unix::fs::symlink;
-    use std::sync::{mpsc, Arc};
+    use std::sync::{mpsc, Arc, RwLock, RwLockReadGuard};
 
     use super::*;
 
     /// How long a test waits for what must happen.
     const PATIENCE: Duration = Duration::from_secs(20);
 
+    /// Held while tests watch folders; taken whole by the one that leaves no
+    /// room for them.
+    static ROOM: RwLock<()> = RwLock::new(());
+
     /// A watch on a thread of its own, as the app has them, and what it
     /// reports.
     struct Followed {
+        _room: Option<RwLockReadGuard<'static, ()>>,
         stop: Arc<Stop>,
         events: mpsc::Receiver<ShareEvent>,
     }
 
     impl Followed {
         fn new(folder: &Path) -> Self {
+            let room = ROOM.read().unwrap();
+            Self::new_in(folder, Some(room))
+        }
+
+        fn new_in(folder: &Path, room: Option<RwLockReadGuard<'static, ()>>) -> Self {
             let (report, events) = mpsc::channel();
             let stop = Arc::new(Stop::default());
             let (ends, path) = (Arc::clone(&stop), folder.to_owned());
@@ -371,7 +420,11 @@ mod tests {
                     let _ = report.send(event);
                 });
             });
-            Self { stop, events }
+            Self {
+                _room: room,
+                stop,
+                events,
+            }
         }
 
         /// Waits until the watch is there: `folder` is changed until that
@@ -500,7 +553,8 @@ mod tests {
         let events: Vec<_> = followed.events.iter().collect();
         assert_eq!(events.last(), Some(&ShareEvent::Unwatched), "{events:?}");
         assert!(events.contains(&ShareEvent::Changed), "{events:?}");
-        let missing = Followed::new(&folder);
+        // Beside `followed`, which holds the room for both.
+        let missing = Followed::new_in(&folder, None);
         assert_eq!(missing.next_within(PATIENCE), Some(ShareEvent::Unwatched));
     }
 
@@ -517,5 +571,25 @@ mod tests {
         let already = Stop::default();
         already.stop();
         follow(folder.path(), &already, |event| panic!("{event:?}"));
+    }
+
+    #[test]
+    fn a_folder_there_is_no_room_for_is_watched_once_there_is() {
+        let _all = ROOM.write().unwrap();
+        let mut others: Vec<_> = std::iter::from_fn(|| Counted::new().ok()).collect();
+        let folder = tempfile::tempdir().unwrap();
+
+        let followed = Followed::new_in(folder.path(), None);
+
+        assert_eq!(followed.next_within(PATIENCE), Some(ShareEvent::Unwatched));
+        assert_eq!(followed.next_within(RETRY * 6), None, "said once");
+        others.pop();
+        let heard = followed.next_within(PATIENCE);
+        assert_eq!(heard, Some(ShareEvent::Changed), "what was missed is listed");
+        fs::write(folder.path().join("Plan.txt"), "1").unwrap();
+        assert_eq!(followed.next_within(PATIENCE), Some(ShareEvent::Changed));
+        followed.stop.stop();
+        assert!(is_for_want_of_room(&Errno::NOSPC.into()));
+        assert!(!is_for_want_of_room(&Errno::NOENT.into()));
     }
 }

@@ -27,7 +27,7 @@ pub fn starting_label(mode: TransferMode) -> &'static str {
     }
 }
 
-/// Lets through every batch report, and at most one file report per
+/// Lets through every batch report and every wait, and at most one file report per
 /// [`PROGRESS_INTERVAL`] besides the one that says the file is complete.
 #[derive(Debug, Default)]
 pub(crate) struct ProgressThrottle {
@@ -37,7 +37,7 @@ pub(crate) struct ProgressThrottle {
 impl ProgressThrottle {
     /// True when `progress`, reported at `now`, should reach the interface.
     pub(crate) fn admits(&mut self, progress: &Progress, now: Instant) -> bool {
-        if progress.scope == ProgressScope::Batch {
+        if progress.scope != ProgressScope::File {
             return true;
         }
         let interval_has_passed = self

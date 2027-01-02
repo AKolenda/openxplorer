@@ -5,6 +5,7 @@
 //! the static layout of `v2.0.0:desktop/ui/index.html`.
 
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashSet;
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -21,7 +22,7 @@ use super::connections::ExternalHandlers;
 use super::details_pane::DetailsPane;
 use super::file_drag::OutgoingDrag;
 use super::file_drop::{DropLabels, FirstOffer, PendingDrop, ProgramChecks};
-use super::file_ops::FileOperations;
+use super::file_ops::{FileOperations, OperationStart};
 use super::folder_pane::FolderPane;
 use super::menu_popover::MenuPopover;
 use super::recycle_bin_place::RecycleBinWatch;
@@ -343,6 +344,14 @@ pub(crate) struct BrowserWindow {
     /// so a slow New ▸ Text document renames in place only when the user
     /// did nothing meanwhile.
     pub(super) input_generation: Cell<u64>,
+    /// Counts what the user selected, or cleared, in the folder panes.
+    pub(super) selection_choices: Cell<u64>,
+    /// What the window showed when the operation that runs alone began.
+    pub(super) operation_start: RefCell<OperationStart>,
+    /// The items about to be copied or moved, and what the window showed
+    /// when the user asked for it, before the clipboard was read or the
+    /// items were taken out of an archive.
+    pub(super) awaited_items: RefCell<Option<(HashSet<String>, OperationStart)>>,
     /// The passwords that opened password-protected ZIPs, by archive URI,
     /// in memory until the window closes (`archive_password`).
     pub(super) archive_passwords:

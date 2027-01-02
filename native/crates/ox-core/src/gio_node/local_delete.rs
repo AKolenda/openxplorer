@@ -36,16 +36,20 @@ use rustix::fd::{AsFd, BorrowedFd, OwnedFd};
 use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags, Stat};
 use rustix::io::Errno;
 
+use crate::admin_delete::is_the_item;
+use crate::mounted_shares::MountPoints;
 use crate::safe_walk::{identity_of, mount_of, require_same_item, require_still_named, Mount};
 use crate::transfer::{
-    check_cancelled, keep_without_modes, nesting_error, Cancellation, ItemIdentity, NodeKind, TransferError,
-    WriteGuard, MAX_DEPTH, PRIVATE_DIRECTORY_MODE, STAGING_LEVELS,
+    check_cancelled, keep_without_modes, keeps_inodes, mount_refusal, nesting_error, not_the_chosen_item,
+    Blocked, Cancellation, ItemIdentity, NodeKind, TransferError, WriteGuard, MAX_DEPTH,
+    PRIVATE_DIRECTORY_MODE, STAGING_LEVELS,
 };
 
 /// Permanently deletes the local item at `path` and everything inside it.
 /// When the caller found it to be something other than a folder (`kind`),
 /// nothing inside it is touched: a folder that has taken its place since
-/// is removed only while it is empty. `removed` is set once anything is
+/// is removed only while it is empty. `selected` is the item that was found
+/// there: another one is left alone, where the drive tells them apart. `removed` is set once anything is
 /// gone, also when the deletion then fails.
 ///
 /// # Errors
@@ -55,6 +59,7 @@ use crate::transfer::{
 pub(super) fn delete_tree(
     path: &Path,
     kind: Option<NodeKind>,
+    selected: Option<ItemIdentity>,
     cancel: &Cancellation,
     guard: Option<&WriteGuard>,
     removed: Option<&AtomicBool>,
@@ -68,6 +73,7 @@ pub(super) fn delete_tree(
         folders: FolderAccess::AsFound,
         enter_root: kind.is_none_or(|kind| kind == NodeKind::Directory),
         root_identity: None,
+        selected: selected.filter(|_| path.parent().and_then(keeps_inodes).unwrap_or(false)),
         drive: None,
         removed,
     };
@@ -163,6 +169,7 @@ impl FolderDeletion {
             folders: FolderAccess::MadePrivate,
             enter_root: true,
             root_identity: None,
+            selected: None,
             drive: Some(self.drive),
             removed: Some(&self.removed),
         };
@@ -204,6 +211,7 @@ pub(super) fn delete_staging(path: &Path, created: Option<ItemIdentity>) -> Resu
         folders: FolderAccess::MadePrivate,
         enter_root: true,
         root_identity: created,
+        selected: None,
         drive: None,
         removed: None,
     };
@@ -259,6 +267,8 @@ struct Deletion<'a> {
     enter_root: bool,
     /// The identity the deleted item itself must have, when known.
     root_identity: Option<ItemIdentity>,
+    /// The item the user chose, when known: no other is deleted.
+    selected: Option<ItemIdentity>,
     /// The mount of the folder that holds the item, once it is opened;
     /// nothing on another mount is deleted.
     drive: Option<Mount>,
@@ -322,6 +332,12 @@ impl Deletion<'_> {
             // XFER-002: cleanup refuses a folder moved in under the staging
             // name; only the folder the engine created is removed.
             self.require_root_identity(&seen)?;
+            if self
+                .selected
+                .is_some_and(|selected| !is_the_item(selected, &seen))
+            {
+                return Err(not_the_chosen_item(&name.to_string_lossy()));
+            }
             // A file can be a mount point too (a bind mount of a file).
             self.require_same_drive(parent, name, path, depth)?;
         }
@@ -449,28 +465,30 @@ impl Deletion<'_> {
 /// been deleted yet. When the mount table cannot be read, the walk's own
 /// checks still keep the deletion on its drive.
 fn refuse_mounts_in(path: &Path) -> Result<(), TransferError> {
-    let Ok(mount_points) = crate::sizes::mounts::read_mount_points() else {
-        return Ok(());
-    };
-    let Some(item) = resolved_item_path(path) else {
-        return Ok(());
-    };
-    match first_mount_in(&item, &mount_points) {
-        Some(mount_point) if *mount_point == item => Err(mount_point_refusal(path)),
-        Some(mount_point) => {
-            let inside = mount_point.strip_prefix(&item).unwrap_or(mount_point);
-            Err(mount_inside_refusal(&path.join(inside)))
-        }
+    match mounted_inside(path) {
+        Some(mount_point) => Err(mount_refusal(path, &mount_point, Blocked::Deletion)),
         None => Ok(()),
     }
 }
 
-/// `path` with the symbolic links of its folder resolved, as the mount
-/// table names mount points. The item itself is not followed: a link is
-/// deleted as a link.
-fn resolved_item_path(path: &Path) -> Option<PathBuf> {
-    let folder = std::fs::canonicalize(path.parent()?).ok()?;
-    Some(folder.join(path.file_name()?))
+/// Where the mount table shows a mount at `path` or, first in path order,
+/// inside it, as the user sees the path: with the links above `path` as
+/// they are. `None` also when the table cannot be read.
+pub(super) fn mounted_inside(path: &Path) -> Option<PathBuf> {
+    let places = MountPoints::read().within(path);
+    places.into_iter().next().map(|place| place.path)
+}
+
+/// Whether the item at `one` and the folder at `other` are on the same
+/// mount, or what is mounted there is. `one` is not followed when it is a link; `other` is,
+/// as the folder the user opened may be one.
+///
+/// # Errors
+///
+/// The system's, when either cannot be looked at.
+pub(super) fn are_on_one_drive(one: &Path, other: &Path) -> Result<bool, TransferError> {
+    let one = mount_of(fs::CWD, one, AtFlags::SYMLINK_NOFOLLOW)?;
+    Ok(one.is_same_as(mount_of(fs::CWD, other, AtFlags::empty())?))
 }
 
 /// The mount point that is `item` itself, or else the first one inside it
@@ -488,19 +506,12 @@ fn first_mount_in<'m>(
 /// The refusal to delete an item because the mount table shows a mount
 /// at `path` inside it, before anything was deleted.
 fn mount_inside_refusal(path: &Path) -> TransferError {
-    TransferError::failed(crate::i18n::format_message(
-        "A drive or share is mounted at {path}, inside the item being deleted. Nothing was \
-         deleted. Unmount it first.",
-        &[("path", &path.display().to_string())],
-    ))
+    mount_refusal(Path::new(""), path, Blocked::Deletion)
 }
 
 /// The refusal to delete a mount point.
 fn mount_point_refusal(path: &Path) -> TransferError {
-    TransferError::failed(crate::i18n::format_message(
-        "{path} is where a drive or share is mounted, so it was not deleted. Unmount it first.",
-        &[("path", &path.display().to_string())],
-    ))
+    mount_refusal(path, path, Blocked::Deletion)
 }
 
 /// The refusal to enter the mount point at `path` inside the deleted item.
@@ -559,8 +570,22 @@ mod tests {
         let empty = root.path().join("empty");
         std::fs::create_dir(&empty).expect("create the folder");
 
-        let full_deleted = delete_tree(&full, Some(NodeKind::File), &Cancellation::new(), None, None);
-        let empty_deleted = delete_tree(&empty, Some(NodeKind::File), &Cancellation::new(), None, None);
+        let full_deleted = delete_tree(
+            &full,
+            Some(NodeKind::File),
+            None,
+            &Cancellation::new(),
+            None,
+            None,
+        );
+        let empty_deleted = delete_tree(
+            &empty,
+            Some(NodeKind::File),
+            None,
+            &Cancellation::new(),
+            None,
+            None,
+        );
 
         assert!(full_deleted.is_err());
         assert_eq!(std::fs::read(full.join("kept")).expect("read"), b"kept");
@@ -602,7 +627,7 @@ mod tests {
             Ok(())
         };
 
-        let result = delete_tree(&folder, None, &Cancellation::new(), Some(&guard), None);
+        let result = delete_tree(&folder, None, None, &Cancellation::new(), Some(&guard), None);
 
         assert_eq!(result, Ok(()));
         assert!(!folder.exists());

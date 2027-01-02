@@ -6,6 +6,8 @@
 //! and `max_watches` in `v2.0.0:desktop/local_watch.py`. The service keeps them in
 //! one [`ServiceLimits`], so that tests can lower each limit to reach it.
 
+use std::time::Duration;
+
 use super::watch::WATCH_LIMIT;
 
 /// The limits one index service enforces.
@@ -27,6 +29,9 @@ pub(crate) struct ServiceLimits {
     pub(crate) entries_per_frequent_root: usize,
     /// Most entries the roots that frequent use added may hold together.
     pub(crate) frequent_entries: usize,
+    /// How long a job waits for the file system until the jobs for other
+    /// roots get a thread of their own (see [`super::jobs`]).
+    pub(crate) held_up_after: Duration,
 }
 
 impl Default for ServiceLimits {
@@ -40,6 +45,7 @@ impl Default for ServiceLimits {
             folders_per_update: 10_000,
             entries_per_frequent_root: 25_000,
             frequent_entries: 100_000,
+            held_up_after: Duration::from_secs(3),
         }
     }
 }

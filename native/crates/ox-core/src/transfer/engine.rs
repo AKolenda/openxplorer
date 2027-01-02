@@ -14,7 +14,8 @@ use std::time::Duration;
 
 use super::batch::{Batch, ItemAction, Removal};
 use super::cancellation::Cancellation;
-use super::commit::commit_replace;
+use super::chosen_items::{not_the_chosen_item, ChosenItems};
+use super::commit::{commit_replace, AskedAbout};
 use super::conflicts::{Place, Placement};
 use super::containment::guard_destination;
 use super::date_step::wait_until_changes_show;
@@ -31,6 +32,7 @@ use super::item_mark::{ItemMark, TrashedFiles};
 use super::journal::{ResumePoint, TransferJournal};
 use super::labels::{completed_label, item_label, CHECKING_SPACE_LABEL};
 use super::limits::{FreeSpace, Incoming, StorageRules, TreeTotals};
+use super::mounts::{refuse_mounted, refuse_mounts_in_move, refuse_unmovable_mounts};
 use super::move_by_copying::{MoveByCopying, MoveByCopyingItem};
 use super::names::child_node;
 use super::node::{Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
@@ -38,7 +40,7 @@ use super::options::{CopyOptions, Copying};
 use super::relisting::SourceFolders;
 use super::request::{destination_folder, distinct_items};
 use super::share_listing::{FreeNames, ListedFiles};
-use super::source_removal::{remove_copied_source, CopiedItem};
+use super::source_removal::{remove_copied_source, CopiedItem, FreshListing};
 use super::staged_copy::{ItemStaging, StagedCopy};
 use super::staging::{discard_stage, leftover_report};
 use super::types::{
@@ -46,6 +48,7 @@ use super::types::{
     TransferMode, TransferResult,
 };
 use super::unstorable::{Fix, Unstorable, UnstorableAnswer, UnstorableItem};
+use crate::mounted_shares::{MountPoints, SharesToRead};
 
 /// Receives the progress of a run for the transfer panel.
 type ProgressCallback = Box<dyn FnMut(Progress) + Send>;
@@ -70,6 +73,10 @@ pub struct TransferEngine {
     unstorable: Unstorable,
     /// Whether moves the backend cannot do are finished by copying.
     move_by_copying: MoveByCopying,
+    /// What was mounted where when the run began.
+    mounts: MountPoints,
+    /// What is mounted in what a copy reads.
+    shares: SharesToRead,
     /// What to do when an item fails (OPS-047).
     failures: ItemFailures,
     /// Where Continue writes a destination folder as administrator; without
@@ -98,11 +105,17 @@ pub struct TransferEngine {
     /// The item an interrupted run was copying, which this engine's runs
     /// continue.
     resume: Option<ResumePoint>,
+    /// What the user chose, where that is known.
+    chosen: ChosenItems,
+    /// The file the user agreed to replace, for a run of that one item.
+    asked: AskedAbout,
     /// The files this run moved to the Trash.
     trashed: TrashedFiles,
     /// Whether a permanent delete of this run that did not finish removed
     /// something inside a folder.
     removed_inside: bool,
+    /// The listing that tells what the next original is now.
+    source_listing: FreshListing,
 }
 
 impl fmt::Debug for TransferEngine {
@@ -256,6 +269,8 @@ impl TransferEngine {
             sleep: Box::new(std::thread::sleep),
             unstorable: Unstorable::default(),
             move_by_copying: MoveByCopying::default(),
+            mounts: MountPoints::default(),
+            shares: SharesToRead::default(),
             failures: ItemFailures::default(),
             elevation: None,
             elevated_merge_check: None,
@@ -266,8 +281,11 @@ impl TransferEngine {
             folder_links: None,
             link_consent: LinkConsent::default(),
             resume: None,
+            chosen: ChosenItems::default(),
+            asked: AskedAbout::default(),
             trashed: TrashedFiles::default(),
             removed_inside: false,
+            source_listing: FreshListing::default(),
         }
     }
 
@@ -287,6 +305,19 @@ impl TransferEngine {
     pub fn with_folder_links(mut self, links: Option<Arc<dyn FolderLinks>>) -> Self {
         self.folder_links = links;
         self
+    }
+
+    /// XFER-015: deletes only these very items, not another one that has the
+    /// place of one by then.
+    #[must_use]
+    pub fn with_chosen_items(mut self, chosen: ChosenItems) -> Self {
+        self.chosen = chosen;
+        self
+    }
+
+    /// Replaces only the file `asked` about from now on, until told otherwise.
+    pub(crate) fn replace_only(&mut self, asked: AskedAbout) {
+        self.asked = asked;
     }
 
     /// XFER-015: asks, the first time in this engine's operation, whether to
@@ -470,6 +501,7 @@ impl TransferEngine {
     ) -> Result<TransferResult, TransferError> {
         let _marks = OperationMarks::begin();
         let uris = distinct_items(uris)?;
+        self.mounts = MountPoints::read();
         let result = match operation {
             Operation::Copy {
                 destination_folder: folder_uri,
@@ -558,6 +590,7 @@ impl TransferEngine {
         }
         let uris = [uri.to_owned()];
         let uris = distinct_items(&uris)?;
+        self.mounts = MountPoints::read();
         self.run_transfer(mode, destination_folder, policy, Some(name), &uris, cancel)
     }
 
@@ -580,6 +613,16 @@ impl TransferEngine {
             StorageRules::of(filesystem.kind.as_deref()),
             filesystem.id.clone(),
         );
+        // A move that reads the item is refused when something is mounted
+        // in it.
+        self.shares = if mode == TransferMode::Copy {
+            let nodes = uris.iter().filter_map(|uri| (self.factory)(uri).ok());
+            let paths = nodes.filter_map(|node| node.walks_by_path());
+            let places = paths.flat_map(|path| self.mounts.within(&path)).collect();
+            SharesToRead::ask_all(places, cancel, &mut *self.emit)?
+        } else {
+            SharesToRead::default()
+        };
         // Walking folders on a share can take a while: say so once, as
         // Dolphin shows its examining phase.
         let mut announced = false;
@@ -605,6 +648,7 @@ impl TransferEngine {
                 folder: folder.as_ref(),
                 filesystem: &filesystem,
                 free_names: &free_names,
+                mounts: &self.mounts,
             };
             let shortfall = match incoming.check_free_space(&self.factory, uris, cancel, &mut on_folder)? {
                 FreeSpace::Fits(measured) => break measured,
@@ -989,6 +1033,12 @@ impl TransferEngine {
                 "This item can't be deleted as administrator.",
             )));
         };
+        // The question about the failure may have been open for long, and the
+        // item goes by another address from here on, which nobody noted.
+        let node = (self.factory)(uri)?;
+        if self.chosen.is_another(uri, node.as_ref()) {
+            return Err(not_the_chosen_item(&node.display_name()));
+        }
         let admin = elevation(uri)?;
         let delete = Batch {
             action: ItemAction::Remove(Removal::PermanentDelete),
@@ -1054,6 +1104,22 @@ impl TransferEngine {
                 "Filesystem roots cannot be copied, moved or trashed as items.",
             )));
         }
+        // Before the item is looked at: a share that does not answer would
+        // hold the question, also against Cancel.
+        match &batch.action {
+            ItemAction::Remove(removal) => {
+                let is_deleted = matches!(removal, Removal::PermanentDelete);
+                refuse_mounted(&self.mounts, node.as_ref(), Blocked::Deletion, is_deleted)?;
+            }
+            ItemAction::Transfer(placement) if placement.mode == TransferMode::Move => {
+                refuse_unmovable_mounts(&self.mounts, node.as_ref(), placement.destination_folder)?;
+            }
+            ItemAction::Transfer(_) => {
+                if let Some(path) = node.walks_by_path().filter(|_| !self.shares.is_empty()) {
+                    self.shares.may_enter(&path, batch.cancel, &mut *self.emit)?;
+                }
+            }
+        }
         let info = match listed_files.size(node.as_ref()) {
             Some(size) => NodeInfo::listed_file(size),
             None => node.info(Some(batch.cancel))?,
@@ -1108,6 +1174,11 @@ impl TransferEngine {
             cancel,
             SourceChange::Changed,
         )?;
+        // Last of all, so that the time in which another program could put
+        // another item there is as short as it can be.
+        if self.chosen.is_another(&selected.uri, source) {
+            return Err(not_the_chosen_item(&source.display_name()));
+        }
         match removal {
             // XFER-014: the backend reports an error rather than falling
             // back to a permanent delete.
@@ -1280,6 +1351,7 @@ impl TransferEngine {
                     .info(Some(batch.cancel))
                     .is_ok_and(|info| info.kind == NodeKind::Directory);
             if is_merged {
+                refuse_mounts_in_move(source, selected.kind)?;
                 self.refuse_linked_folders(source, selected.kind, Blocked::Move, batch.cancel)?;
             }
             let moved = self.move_item(
@@ -1289,6 +1361,10 @@ impl TransferEngine {
                 batch.cancel,
                 self.merge_check(placement),
             );
+            // Before the user is asked about a move that cannot be made.
+            if matches!(moved, Err(TransferError::NotSupported(_))) {
+                refuse_mounts_in_move(source, selected.kind)?;
+            }
             match moved {
                 // XFER-013: the backend cannot move here (another filesystem,
                 // share or device). Once the user agreed, the item is copied
@@ -1339,7 +1415,15 @@ impl TransferEngine {
         merge_check: Option<&WriteGuard>,
     ) -> Result<bool, TransferError> {
         if policy == ConflictPolicy::Replace {
-            commit_replace(source, destination, cancel, self.guard(), None, merge_check)
+            commit_replace(
+                source,
+                destination,
+                cancel,
+                self.guard(),
+                None,
+                merge_check,
+                &self.asked,
+            )
         } else {
             source.move_native(destination, Some(cancel)).map(|()| false)
         }
@@ -1365,8 +1449,9 @@ impl TransferEngine {
         result: &mut TransferResult,
     ) -> Result<(Option<String>, bool), TransferError> {
         self.refuse_linked_folders(selected.node.as_ref(), selected.kind, Blocked::Move, cancel)?;
+        let before = info_now(selected, &mut self.source_listing, cancel)?;
+        wait_until_changes_show(&before, cancel)?;
         let mut copied = Vec::new();
-        wait_until_changes_show(&selected.info, cancel)?;
         let replaced = self.copy_item(
             placement,
             selected,
@@ -1395,7 +1480,9 @@ impl TransferEngine {
         })?;
         let source = selected.node.as_ref();
         let left_out = self.failures.left_out_sources();
-        let kept = remove_copied_source(source, &selected.info, &copied, left_out, self.guard()).map_err(|error| {
+        let guard = self.write_guard.as_deref();
+        let listing = &mut self.source_listing;
+        let kept = remove_copied_source(source, &before, &copied, left_out, guard, listing).map_err(|error| {
             // Its original may be gone in part, so nothing may take the copy
             // for a spare one: it is an item that moved, which Undo puts
             // back or leaves, and never deletes.
@@ -1428,8 +1515,10 @@ impl TransferEngine {
             cancel,
             guard: self.write_guard.as_deref(),
             merge_check: merge_check(self.elevated_merge_check.as_deref(), placement),
+            asked: &self.asked,
             unstorable: &mut self.unstorable,
             failures: &mut self.failures,
+            shares: &mut self.shares,
             emit: &mut *self.emit,
             accounting: &self.byte_counts,
             copying: &self.copying,
@@ -1555,6 +1644,27 @@ fn merge_check<'a>(installed: Option<&'a WriteGuard>, placement: &Placement) -> 
         return None;
     }
     Some(installed.unwrap_or(&refuse_elevated_merge))
+}
+
+/// What `selected` is right before its copy: where the server's answers may
+/// be old ([`Node::is_remembered`]), it is asked again, or a change made
+/// before the move would look like one made during it. A listing a moment old
+/// will do: a change since then makes the original look changed, and it stays.
+///
+/// # Errors
+///
+/// Why the item or its folder cannot be asked about.
+fn info_now(
+    selected: &SelectedItem,
+    listing: &mut FreshListing,
+    cancel: &Cancellation,
+) -> Result<NodeInfo, TransferError> {
+    let node = selected.node.as_ref();
+    if !node.is_remembered() {
+        return Ok(selected.info.clone());
+    }
+    listing.renew_for(node, None, Some(cancel))?;
+    node.info(Some(cancel))
 }
 
 /// Records in `result` that `selected` is now at `destination`, and whether

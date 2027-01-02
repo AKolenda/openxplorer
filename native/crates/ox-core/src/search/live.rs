@@ -11,7 +11,9 @@
 //! symbolic link, share or shortcut, never another mounted filesystem, a
 //! system folder such as `/proc`, `/run` or `/tmp`, or snapshot history,
 //! and at most 128 levels deep. A subfolder that cannot be read is left
-//! out; only the searched folder itself failing is an error. A search of
+//! out; only the searched folder itself failing is an error. An item that
+//! leads to a share is asked about beside the walk, which waits for the
+//! answers, for a moment, once everything else is found. A search of
 //! names and contents also reads the text of the files whose names do not
 //! match ([`super::contents`], SRCH-036) on local disks only. On an SMB
 //! share a search walks the requested tree by name without indexing it.
@@ -27,7 +29,7 @@
 mod folder;
 mod tree;
 
-use folder::{FolderSearch, Found, Reading, Subfolder};
+use folder::{FolderSearch, Found, Place, Reading, Subfolder};
 use tree::SearchTree;
 pub use tree::{is_local_search_folder, walks_subfolders};
 
@@ -48,7 +50,7 @@ use super::pattern::NamePattern;
 use super::policy::IndexScope;
 use super::root::HiddenItems;
 use crate::archive::ArchiveBrowser;
-use crate::entry::Entry;
+use crate::entry::{has_answered, Asked, Entry};
 use crate::integration::ChooserListing;
 use crate::location::normalise_item;
 
@@ -162,9 +164,16 @@ fn walk_with_mounts(
     found: &mut dyn FnMut(Vec<Entry>),
 ) -> Result<LiveSearchEnd, SearchError> {
     let folder = normalise_item(&search.folder)?;
+    let tree = SearchTree::of(&folder, Some(mounts));
+    let place = if tree == SearchTree::Local {
+        Place::of(&folder)
+    } else {
+        Place::default()
+    };
     let reader = FolderSearch {
         search,
-        tree: SearchTree::of(&folder, Some(mounts)),
+        tree,
+        place: &place,
         cancellable,
     };
     let mut walk = Walk {
@@ -175,18 +184,24 @@ fn walk_with_mounts(
         batch: Vec::new(),
         handed_over: Instant::now(),
         matched: 0,
+        asked: Vec::new(),
         pending: VecDeque::from([PendingFolder {
             uri: folder,
             depth: 0,
         }]),
     };
     let may_share = walk.tree == SearchTree::Local;
-    if walk.read_here(reader, may_share)? == Progress::Unfinished
-        && read_ahead(&mut walk, reader)? == Progress::Unfinished
-    {
-        walk.read_here(reader, false)?;
+    loop {
+        if walk.read_here(reader, may_share)? == Progress::Unfinished
+            && read_ahead(&mut walk, reader)? == Progress::Unfinished
+        {
+            walk.read_here(reader, false)?;
+        }
+        walk.take_answers(reader)?;
+        if walk.pending.is_empty() || walk.matched > search.limit {
+            return Ok(walk.end());
+        }
     }
-    Ok(walk.end())
 }
 
 /// How far a walk came.
@@ -209,6 +224,9 @@ struct Walk<'a> {
     /// When matches were last handed over.
     handed_over: Instant,
     matched: usize,
+    /// What the shares were asked about, folder by folder, and how deep
+    /// these are.
+    asked: Vec<(Asked, usize)>,
     /// The folders to read, the next one first.
     pending: VecDeque<PendingFolder>,
 }
@@ -246,6 +264,14 @@ impl Walk<'_> {
                     .into_iter()
                     .filter(|folder| self.enters(&folder.uri)),
             );
+        }
+        let mut away = found.away;
+        if folder.depth < MAX_DEPTH {
+            away.extend(found.shares.into_iter().filter(|share| self.enters(&share.uri())));
+        }
+        if !away.is_empty() {
+            let asked = Asked::about(&folder.uri, away);
+            self.asked.push((asked, folder.depth));
         }
         for entry in found.matches {
             if !self.keep(entry) {
@@ -322,6 +348,37 @@ impl Walk<'_> {
             (self.found)(mem::take(&mut self.batch));
         }
         self.handed_over = Instant::now();
+    }
+
+    /// Keeps the matches among the items that lead to shares, as these
+    /// answer, and those of a silent one by what is known of them. Waiting
+    /// folders are added where the walk enters a share that answered: the
+    /// scope admits one mounted below a folder searched through a link.
+    fn take_answers(&mut self, reader: FolderSearch<'_>) -> Result<(), SearchError> {
+        for (asked, depth) in mem::take(&mut self.asked) {
+            check_cancelled(reader.cancellable)?;
+            if self.matched > self.search.limit {
+                break;
+            }
+            self.hand_over();
+            asked.rows(|rows| {
+                let enters = |row: &&Entry| {
+                    reader.is_folder_to_enter(row)
+                        && depth < MAX_DEPTH
+                        && has_answered(&row.uri)
+                        && self.enters(&row.uri)
+                };
+                let folders = rows.iter().filter(enters).map(|row| PendingFolder {
+                    uri: row.uri.clone(),
+                    depth: depth + 1,
+                });
+                let folders: Vec<PendingFolder> = folders.collect();
+                self.pending.extend(folders);
+                let mut matching = rows.into_iter().filter(|row| reader.matches_by_name(row));
+                !reader.cancellable.is_cancelled() && matching.all(|row| self.keep(row))
+            });
+        }
+        Ok(())
     }
 
     /// Hands the last matches over and says how the walk ended.
@@ -442,7 +499,10 @@ mod tests {
 
     use super::*;
     use crate::archive::ArchiveError;
+    use crate::entry::DeepFolder;
     use crate::location::ArchiveLocation;
+    use crate::search::{KindFacet, SearchFacets};
+    use crate::test_support::{in_private_mount_namespace, SilentMount};
     use crate::transfer::Cancellation;
 
     pub(super) fn search_of(folder: &std::path::Path, text: &str, limit: usize) -> LiveSearch {
@@ -654,6 +714,119 @@ mod tests {
         assert!(!is_os_folder("file:///home/demo/usr"));
         assert!(!is_os_folder("file:///srv/projects"));
         assert!(!is_os_folder("file:///usrlocal"));
+    }
+
+    /// A share in the folder that never answers, or whose program quit,
+    /// keeps none of the other matches back, in a walk by name or through
+    /// whole folders, as Gallery's: it is found by its name, as is a link to
+    /// it, and not entered.
+    ///
+    /// parity: SRCH-035, HOME-039
+    #[test]
+    fn a_share_that_does_not_answer_does_not_end_the_walk() {
+        if !in_private_mount_namespace(concat!(
+            module_path!(),
+            "::a_share_that_does_not_answer_does_not_end_the_walk"
+        )) {
+            return;
+        }
+        let base = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(base.path()).unwrap();
+        let share = root.join("Harbour NAS");
+        for folder in [&share, &root.join("Maps"), &root.join("Maps/Harbour plans")] {
+            fs::create_dir(folder).unwrap();
+        }
+        for file in [
+            "Harvest.txt",
+            "notes.txt",
+            "Maps/Harvest 2.txt",
+            "Trip.png",
+            "Maps/Port.png",
+        ] {
+            fs::write(root.join(file), "x").unwrap();
+        }
+        symlink(share.join("Letter.txt"), root.join("Harbour letter.txt")).unwrap();
+        symlink(share.join("Photo.png"), root.join("Maps/Harbour.png")).unwrap();
+        symlink(root.join("notes.txt"), root.join("Harvest notes")).unwrap();
+        // Most names match ".txt" here, so it is read whole, and the link,
+        // which does not match, must still not be looked at.
+        fs::create_dir(root.join("Letters")).unwrap();
+        for file in ["Letters/A.txt", "Letters/B.txt", "Letters/C.txt"] {
+            fs::write(root.join(file), "x").unwrap();
+        }
+        symlink(&share, root.join("Letters/Elsewhere")).unwrap();
+        let way = tempfile::tempdir().unwrap();
+        symlink(&root, way.path().join("Home")).unwrap();
+        let Some(mount) = SilentMount::new(&share) else {
+            return;
+        };
+        let walks = || {
+            let by_name = names_found(&search_of(&root, "har", 500)).0;
+            let first_two = names_found(&search_of(&root, "har", 2));
+            assert_eq!((first_two.0.len(), first_two.1.is_truncated), (2, true));
+            let mut photos = search_of(&root, "", 500);
+            let images = SearchFacets {
+                kind: KindFacet::Images,
+                ..SearchFacets::default()
+            };
+            photos.filter = images.matcher(&glib::DateTime::now_local().unwrap());
+            photos.newest_folders_first = true;
+            let letters = names_found(&search_of(&root.join("Letters"), ".txt", 500)).0;
+            assert_eq!(letters, ["A.txt", "B.txt", "C.txt"]);
+            // Through a link the walk may enter the share, once it answers,
+            // whether its name matches or not.
+            let linked = |text: &str| names_found(&search_of(&way.path().join("Home"), text, 500)).0;
+            assert_eq!(linked("har"), by_name);
+            assert_eq!(linked("notes"), ["Harvest notes", "notes.txt"]);
+            (by_name, names_found(&photos).0)
+        };
+        let expected = [
+            "Harbour NAS",
+            "Harbour letter.txt",
+            "Harbour plans",
+            "Harbour.png",
+            "Harvest 2.txt",
+            "Harvest notes",
+            "Harvest.txt",
+        ];
+
+        let silent = walks();
+        let crashed = mount.crash();
+        let after_crash = walks();
+
+        drop(crashed);
+        assert_eq!(silent.0, expected);
+        assert_eq!(silent.1, ["Port.png", "Trip.png"]);
+        assert_eq!(after_crash.0, expected);
+        assert_eq!(after_crash.1, ["Port.png", "Trip.png"]);
+    }
+
+    /// An item nobody can look at is found by its name, and the rest of its
+    /// folder is searched all the same.
+    ///
+    /// parity: SRCH-035
+    #[test]
+    fn an_item_that_cannot_be_read_does_not_end_the_walk() {
+        let folder = DeepFolder::new();
+        for file in [
+            "Plan 1.txt",
+            "Plan 2.txt",
+            "notes.txt",
+            "a.txt",
+            "b.txt",
+            "c.txt",
+            "d.txt",
+        ] {
+            folder.add_file(file);
+        }
+        folder.add_file("Harbour plan with a long name.txt");
+        let found = |text: &str| names_found(&search_of(&folder.path, text, 500)).0;
+
+        let plans = ["Harbour plan with a long name.txt", "Plan 1.txt", "Plan 2.txt"];
+        assert_eq!(found("plan"), plans);
+        assert_eq!(found("long"), plans[..1]);
+        // Most names match: the folder is read whole.
+        assert_eq!(found(".txt").len(), 8);
     }
 
     #[test]

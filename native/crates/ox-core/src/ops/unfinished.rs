@@ -16,7 +16,9 @@
 //! An empty staging folder, which every item of a run gets for itself and
 //! which a kill between two steps leaves, holds nothing: it is removed as
 //! an empty folder, which the file system refuses for any other, and is
-//! not worth a report.
+//! not worth a report. An item a rename left under its hidden name is the
+//! user's own and has a name of another form, so an empty folder among them
+//! is told about like any other and never removed.
 //!
 //! A copy or move also keeps a transfer journal
 //! ([`crate::transfer::JournalFolder`]): the first window then offers to
@@ -27,6 +29,7 @@
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
+use std::time::Duration;
 
 use gio::prelude::*;
 
@@ -34,8 +37,8 @@ use super::context::on_worker;
 use super::error::OpsError;
 use crate::random::random_hex;
 use crate::transfer::{
-    is_own_backup_name, is_own_staging_name, JournalFolder, ResumePoint, TransferError, TransferMode,
-    UnfinishedTransfer,
+    is_own_backup_name, is_own_rename_name, is_own_staging_name, JournalFolder, ResumePoint, TransferError,
+    TransferMode, UnfinishedTransfer,
 };
 
 /// The random bytes that keep two marks apart.
@@ -145,14 +148,25 @@ impl UnfinishedMarks {
             }
             let mut destinations = String::new();
             let _ = mark.read_to_string(&mut destinations);
+            // A drive that is not plugged in, or a share not mounted yet: its
+            // folder is asked about again at the next start.
+            let mut absent: Vec<&str> = Vec::new();
             for folder in destinations.lines() {
-                for item in own_leftovers_in(folder) {
+                let Some(found) = own_leftovers_in(folder) else {
+                    absent.push(folder);
+                    continue;
+                };
+                for item in found {
                     if !leftovers.contains(&item) {
                         leftovers.push(item);
                     }
                 }
             }
-            let _ = fs::remove_file(&path);
+            if absent.is_empty() || is_older_than(&mark, ABSENT_KEPT) {
+                let _ = fs::remove_file(&path);
+            } else if absent.len() < destinations.lines().count() {
+                let _ = fs::write(&path, absent.join("\n"));
+            }
         }
         leftovers.retain(|uri| {
             let item = gio::File::for_uri(uri);
@@ -191,9 +205,34 @@ pub async fn collect_unfinished_transfers(
     on_worker(move || Ok(folder.collect())).await
 }
 
+/// How long a mark about a folder that cannot be listed is kept: a folder
+/// that never comes back is not asked about for ever.
+const ABSENT_KEPT: Duration = Duration::from_hours(60 * 24);
+
+/// Whether `file` was written longer than `age` ago.
+fn is_older_than(file: &fs::File, age: Duration) -> bool {
+    let written = file.metadata().and_then(|metadata| metadata.modified());
+    written.is_ok_and(|written| written.elapsed().is_ok_and(|elapsed| elapsed > age))
+}
+
+/// Whether the item `file` is gone from a folder that is there. With the
+/// folder missing as well, its drive may only not be plugged in.
+fn is_gone(file: &gio::File) -> bool {
+    let is_missing = |file: &gio::File| {
+        file.query_info(
+            gio::FILE_ATTRIBUTE_STANDARD_TYPE,
+            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+            gio::Cancellable::NONE,
+        )
+        .is_err_and(|error| error.matches(gio::IOErrorEnum::NotFound))
+    };
+    is_missing(file) && file.parent().is_none_or(|folder| !is_missing(&folder))
+}
+
 /// Of `uris`, the items a resumed `mode` run still has to copy or move: a
 /// move leaves out the items that are gone, which it moved before the
-/// journal could record it; a copy keeps them all, so a missing one is
+/// journal could record it; one whose folder is not there either is kept
+/// and reported, as its drive may not be plugged in. A copy keeps them all, so a missing one is
 /// reported.
 ///
 /// # Errors
@@ -206,15 +245,7 @@ pub async fn items_to_resume(mode: TransferMode, uris: Vec<String>) -> Result<Ve
     on_worker(move || {
         Ok(uris
             .into_iter()
-            .filter(|uri| {
-                let item = gio::File::for_uri(uri);
-                let query = item.query_info(
-                    gio::FILE_ATTRIBUTE_STANDARD_TYPE,
-                    gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-                    gio::Cancellable::NONE,
-                );
-                !query.is_err_and(|error| error.matches(gio::IOErrorEnum::NotFound))
-            })
+            .filter(|uri| !is_gone(&gio::File::for_uri(uri)))
             .collect())
     })
     .await
@@ -375,29 +406,29 @@ fn remove_empty_staging(uri: &str) -> bool {
     is_staging && item.path().is_some_and(|path| fs::remove_dir(path).is_ok())
 }
 
-/// The staging and backup items directly in `folder`, without following
-/// links.
-fn own_leftovers_in(folder: &str) -> Vec<String> {
+/// The staging, half-renamed and backup items directly in `folder`, without following
+/// links; `None` when it cannot be listed.
+fn own_leftovers_in(folder: &str) -> Option<Vec<String>> {
     let directory = gio::File::for_uri(folder);
     let Ok(listing) = directory.enumerate_children(
         gio::FILE_ATTRIBUTE_STANDARD_NAME,
         gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
         gio::Cancellable::NONE,
     ) else {
-        return Vec::new();
+        return None;
     };
     let mut found = Vec::new();
     while let Ok(Some(info)) = listing.next_file(gio::Cancellable::NONE) {
         let name = info.name();
-        let is_own = name
-            .to_str()
-            .is_some_and(|name| is_own_staging_name(name) || is_own_backup_name(name));
+        let is_own = name.to_str().is_some_and(|name| {
+            is_own_staging_name(name) || is_own_rename_name(name) || is_own_backup_name(name)
+        });
         if is_own {
             found.push(directory.child(&name).uri().to_string());
         }
     }
     let _ = listing.close(gio::Cancellable::NONE);
-    found
+    Some(found)
 }
 
 #[cfg(test)]
@@ -440,6 +471,48 @@ mod tests {
         assert!(message.ends_with("may have left the only copy of an item there."));
     }
 
+    /// What a killed run left on a drive that is not plugged in at the next
+    /// start is told once the drive is back.
+    ///
+    /// parity: OPS-038
+    #[test]
+    fn leftovers_on_an_absent_drive_are_told_when_it_is_back() {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let marks = UnfinishedMarks::new(temp.path().join("marks"));
+        let stick = temp.path().join("stick");
+        let replaced = format!(".winspace-replaced-{}.backup", "a".repeat(32));
+        let here = temp.path().join("here");
+        fs::create_dir(&here).expect("a folder that is there");
+        fs::create_dir_all(&marks.folder).expect("the marks");
+        let uri = |path: &std::path::Path| gio::File::for_path(path).uri().to_string();
+        fs::write(marks.folder.join("0123"), [uri(&here), uri(&stick)].join("\n")).expect("a mark");
+
+        assert!(marks.collect_leftovers_blocking(&[]).is_empty(), "not plugged in");
+        fs::create_dir(&stick).expect("plugged in");
+        fs::write(stick.join(&replaced), b"the only copy").expect("what the run left");
+
+        let told = marks.collect_leftovers_blocking(&[]);
+        assert_eq!(told, [format!("{}/{replaced}", uri(&stick))]);
+        assert!(marks.collect_leftovers_blocking(&[]).is_empty(), "told once");
+    }
+
+    /// An item of an interrupted move whose folder is not there was not
+    /// moved: its drive is not plugged in.
+    ///
+    /// parity: OPS-038
+    #[test]
+    fn items_on_an_absent_drive_are_still_to_move() {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let uri = |name: &str| gio::File::for_path(temp.path().join(name)).uri().to_string();
+        let uris = vec![uri("moved.txt"), uri("stick/photo.jpg")];
+
+        let left = glib::MainContext::new()
+            .block_on(items_to_resume(TransferMode::Move, uris))
+            .expect("checked");
+
+        assert_eq!(left, [uri("stick/photo.jpg")]);
+    }
+
     /// An empty staging folder a killed run left is removed and not told
     /// about; one that holds something, one the journal covers, a user's
     /// folder and, while another copy runs, every one stay.
@@ -474,5 +547,30 @@ mod tests {
         assert!(!empty.exists());
         assert_eq!(fs::read(full.join("payload")).expect("kept"), b"the only copy");
         assert!(journalled.is_dir() && users.is_dir());
+    }
+
+    /// An empty folder of the user that a rename left under its hidden name
+    /// is told about and stays, also when a copy into the same folder was
+    /// killed as well.
+    ///
+    /// parity: OPS-038, OPS-053
+    #[test]
+    fn an_empty_folder_left_by_a_rename_is_never_removed() {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let marks = UnfinishedMarks::new(temp.path().join("marks"));
+        let target = temp.path().join("target");
+        let hidden = crate::transfer::rename_name().expect("a name");
+        fs::create_dir_all(target.join(&hidden)).expect("the user's folder");
+        fs::create_dir_all(&marks.folder).expect("the marks");
+        let target_uri = gio::File::for_path(&target).uri().to_string();
+        for _ in 0..2 {
+            fs::write(marks.folder.join("0123"), &target_uri).expect("a mark");
+            let told = marks.collect_leftovers_blocking(&[]);
+            assert_eq!(
+                told,
+                [gio::File::for_path(target.join(&hidden)).uri().to_string()]
+            );
+            assert!(target.join(&hidden).is_dir());
+        }
     }
 }

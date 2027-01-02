@@ -95,6 +95,7 @@ impl AppState {
     /// Counts this start of the app for the GitHub star prompt (UPD-023).
     pub(super) fn count_launch_for_star_prompt(&self) {
         // First, while a new profile still has no settings file.
+        self.context.mark_first_start();
         self.context.skip_search_hint_in_a_new_profile();
         self.context.count_launch_for_star_prompt();
     }
