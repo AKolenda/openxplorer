@@ -98,7 +98,7 @@ pub(crate) use location_panel::LocationPanel;
 pub(crate) use metadata::drive_kind_and_filesystem;
 #[cfg(test)]
 pub(crate) use metadata::is_mount_point;
-pub(crate) use metadata::mount_at;
+pub(crate) use metadata::{mount_at, MountFacts};
 pub(crate) use restore::RestoreRequest;
 pub(crate) use selection_view::open_selection_properties;
 pub(crate) use sharing_panel::system_usershares;
