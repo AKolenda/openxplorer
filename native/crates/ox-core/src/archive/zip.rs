@@ -34,19 +34,36 @@ mod reader;
 mod records;
 
 use std::collections::HashMap;
-use std::io::{Read, Seek};
+use std::io::{Read, Seek, SeekFrom};
 
 pub use error::{Zip64Field, ZipFormatError};
+use extra::kept_fields;
 pub(crate) use member::{
     CompressionMethod, DosDateTime, Encryption, MemberFileType, SevenZipCoding, ZipMember,
 };
-use reader::raw_data;
+pub(crate) use names::utf8_comment;
 pub(crate) use reader::MemberReader;
+use reader::{local_extra, raw_data};
 
 use crate::archive::pool::OrderedPool;
+use crate::archive::source::{holds_more_than_zeros, UntilCancelled};
 use crate::archive::{ArchiveError, ArchivePassword};
 use crate::transfer::Cancellation;
 use directory::read_directory;
+
+/// What starts a ZIP written for several disks that then needed one.
+const DISK_MARKS: [&[u8]; 2] = [b"PK\x07\x08", b"PK00"];
+
+/// What a ZIP records of a member that the app shows nowhere but keeps when
+/// it changes the archive.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct MemberDetails {
+    /// Whether it is text, as the program that packed it thought.
+    pub(crate) internal_attributes: u16,
+    /// Its extra fields in the central directory.
+    pub(crate) extra: Box<[u8]>,
+    pub(crate) comment: Box<[u8]>,
+}
 
 /// An open ZIP archive: its members, and the source to read their data
 /// from.
@@ -54,10 +71,14 @@ use directory::read_directory;
 pub(crate) struct ZipArchive<S> {
     source: S,
     members: Vec<ZipMember>,
+    details: Vec<MemberDetails>,
     /// Added to a recorded offset, gives the file position.
     shift: i128,
     /// The archive's own comment, as stored.
     comment: Vec<u8>,
+    /// The file positions of the directory and after the archive.
+    directory_start: u64,
+    end: u64,
     cancel: Cancellation,
     /// The keys derived ahead ([`Self::derive_keys`]), by member, and the
     /// password they come from.
@@ -79,8 +100,11 @@ impl<S: Read + Seek> ZipArchive<S> {
         Ok(Self {
             source,
             members: directory.members,
+            details: directory.details,
             shift: directory.shift,
             comment: directory.comment,
+            directory_start: directory.start,
+            end: directory.end,
             cancel: cancel.clone(),
             keys: HashMap::new(),
             keys_password: None,
@@ -95,6 +119,35 @@ impl<S: Read + Seek> ZipArchive<S> {
     /// The archive's own comment, as stored; empty when it has none.
     pub(crate) fn comment(&self) -> &[u8] {
         &self.comment
+    }
+
+    /// Whether the file holds anything but zeros in front of the first
+    /// member or behind the archive ([`OpenedArchive::holds_other_data`]).
+    /// The mark of an archive once meant for several disks is nothing.
+    ///
+    /// [`OpenedArchive::holds_other_data`]: super::source::OpenedArchive::holds_other_data
+    ///
+    /// # Errors
+    ///
+    /// The source's read error, or [`ArchiveError::Cancelled`].
+    pub(crate) fn holds_other_data(&mut self) -> Result<bool, ArchiveError> {
+        let first = self.members.iter().map(|member| member.header_offset).min();
+        let first = first.map(|offset| i128::from(offset) + self.shift);
+        let first = first.map_or(self.directory_start, |first| u64::try_from(first).unwrap_or(0));
+        self.source.seek(SeekFrom::Start(0))?;
+        let mut mark = Vec::new();
+        self.source.by_ref().take(first.min(4)).read_to_end(&mut mark)?;
+        let is_mark = first == 4 && DISK_MARKS.contains(&mark.as_slice());
+        let in_front = if is_mark { 0 } else { first };
+        for (start, length) in [(0, in_front), (self.end, u64::MAX)] {
+            self.source.seek(SeekFrom::Start(start))?;
+            let rest = UntilCancelled(&mut self.source, &self.cancel);
+            let holds = holds_more_than_zeros(rest, length);
+            if holds.map_err(|error| ArchiveError::from(error).unless_cancelled(&self.cancel))? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Starts reading the data of the member at `index` in
@@ -185,6 +238,34 @@ impl<S: Read + Seek> ZipArchive<S> {
             }
         }
         Ok(())
+    }
+
+    /// What else the archive records of the member at `index`, for a copy of
+    /// it in another archive, and the extra fields in front of its data. A
+    /// `renamed` copy has no other name in them.
+    ///
+    /// # Errors
+    ///
+    /// The source's read error.
+    ///
+    /// # Panics
+    ///
+    /// When `index` is not an index of [`Self::members`].
+    pub(crate) fn details(
+        &mut self,
+        index: usize,
+        renamed: bool,
+    ) -> Result<(MemberDetails, Vec<u8>), ArchiveError> {
+        let position = i128::from(self.members[index].header_offset) + self.shift;
+        let position = u64::try_from(position).map_err(|_| ZipFormatError::BadHeaderSignature)?;
+        let local =
+            local_extra(&mut self.source, position).map_err(|error| error.unless_cancelled(&self.cancel))?;
+        let details = &self.details[index];
+        let kept = MemberDetails {
+            extra: kept_fields(&details.extra, renamed).into(),
+            ..details.clone()
+        };
+        Ok((kept, kept_fields(&local, renamed)))
     }
 
     /// The compressed bytes of the member at `index`, exactly as stored,

@@ -164,6 +164,8 @@ pub(in crate::archive) struct TarWriter<W: Write> {
     output: TarOutput<W>,
     /// Who owns the entries written next; root (0, 0) without one.
     owner: Option<TarOwner>,
+    /// The pax records written in front of the next entry.
+    records: Vec<u8>,
 }
 
 impl<W: Write> TarWriter<W> {
@@ -172,6 +174,7 @@ impl<W: Write> TarWriter<W> {
         Self {
             output: TarOutput::Plain(output),
             owner: None,
+            records: Vec::new(),
         }
     }
 
@@ -184,6 +187,7 @@ impl<W: Write> TarWriter<W> {
         Self {
             output: TarOutput::Gzip(flate2::write::GzEncoder::new(output, level)),
             owner: None,
+            records: Vec::new(),
         }
     }
 
@@ -196,6 +200,7 @@ impl<W: Write> TarWriter<W> {
         Self {
             output: TarOutput::Bzip2(bzip2::write::BzEncoder::new(output, level)),
             owner: None,
+            records: Vec::new(),
         }
     }
 
@@ -211,6 +216,7 @@ impl<W: Write> TarWriter<W> {
         Ok(Self {
             output: TarOutput::Xz(Box::new(output)),
             owner: None,
+            records: Vec::new(),
         })
     }
 
@@ -258,6 +264,7 @@ impl<W: Write> TarWriter<W> {
         Ok(Self {
             output: TarOutput::Parallel(Box::new(output)),
             owner: None,
+            records: Vec::new(),
         })
     }
 
@@ -265,6 +272,39 @@ impl<W: Write> TarWriter<W> {
     /// come from records them; root (0, 0) with `None`.
     pub(in crate::archive) fn set_owner(&mut self, owner: Option<TarOwner>) {
         self.owner = owner;
+    }
+
+    /// Has the next entry come with the pax records `records` of the member
+    /// it is, which the archive it comes from holds besides its header.
+    pub(in crate::archive) fn set_records(&mut self, records: &[u8]) {
+        self.records = records.to_vec();
+    }
+
+    /// Writes the pax records `records` for the whole archive.
+    ///
+    /// # Errors
+    ///
+    /// The output's error.
+    pub(in crate::archive) fn add_archive_records(&mut self, records: &[u8]) -> Result<(), ArchiveError> {
+        self.write_records(b"pax_global_header", b'g', records)
+    }
+
+    /// Writes `records` as an entry of `kind`; nothing without any.
+    fn write_records(&mut self, name: &[u8], kind: u8, records: &[u8]) -> Result<(), ArchiveError> {
+        if records.is_empty() {
+            return Ok(());
+        }
+        let length = records.len() as u64;
+        self.output
+            .write_all(&header(name, kind, 0o644, length, 0, None))?;
+        self.output.write_all(records)?;
+        self.pad(length)
+    }
+
+    /// Writes the records of the entry that comes next.
+    fn write_next_records(&mut self) -> Result<(), ArchiveError> {
+        let records = std::mem::take(&mut self.records);
+        self.write_records(b"././@PaxHeader", b'x', &records)
     }
 
     /// Adds the folder `name` (ending with `/`) with the `rwx` bits
@@ -336,6 +376,7 @@ impl<W: Write> TarWriter<W> {
         modified: u64,
         mode: u32,
     ) -> Result<(), ArchiveError> {
+        self.write_next_records()?;
         let target = target.as_bytes();
         if target.len() > NAME_FIELD {
             let long = [target, b"\0"].concat();
@@ -403,6 +444,7 @@ impl<W: Write> TarWriter<W> {
         size: u64,
         modified: u64,
     ) -> Result<(), ArchiveError> {
+        self.write_next_records()?;
         let bytes = name.as_bytes();
         if bytes.len() > NAME_FIELD {
             let long = [bytes, b"\0"].concat();

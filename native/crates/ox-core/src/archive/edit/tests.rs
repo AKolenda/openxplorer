@@ -773,3 +773,287 @@ fn a_cancel_while_waiting_for_the_turn_keeps_the_archive() {
     assert_eq!(fs::read(&path).unwrap(), before);
     assert!(!has_staging(), "the new archive is gone");
 }
+
+/// The end of a very long file is read only for a change, and Cancel ends
+/// that: 64 GB of zeros, which take no room on the disk, follow the archive.
+///
+/// parity: ARC-030
+#[test]
+fn a_very_long_end_is_read_only_for_a_change_and_can_be_cancelled() {
+    let root = tempfile::tempdir().unwrap();
+    for name in ["box.7z", "box.tar"] {
+        a_very_long_end(root.path(), name);
+    }
+}
+
+fn a_very_long_end(root: &Path, name: &str) {
+    let path = archive(root, name);
+    let length = fs::metadata(&path).unwrap().len();
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    file.set_len(length + (64 << 30)).unwrap();
+    drop(file);
+    let started = std::time::Instant::now();
+    assert!(contents(&path).contains_key("notes.txt"));
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{name}: listed at once"
+    );
+
+    let cancel = Cancellation::new();
+    let edit = ArchiveEdit::CreateFolder {
+        folder: String::new(),
+        name: "New folder".to_owned(),
+    };
+    std::thread::scope(|scope| {
+        let editing = scope.spawn(|| ArchiveEditor::new().edit(&file_uri(&path), &edit, &cancel));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        cancel.cancel();
+        let started = std::time::Instant::now();
+        assert_eq!(editing.join().unwrap(), Err(ArchiveError::Cancelled), "{name}");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "{name}: ends at once"
+        );
+    });
+    fs::remove_file(&path).unwrap();
+    fs::remove_dir_all(root.join("items")).unwrap();
+}
+
+/// Data in the file of an archive that is no member of it would be gone from
+/// the new one, so the edit is refused: a program in front of a ZIP, a
+/// second TAR joined to the first, or anything behind an archive. Zeros are
+/// padding and are no reason to refuse.
+///
+/// parity: ARC-030
+#[test]
+fn an_archive_with_other_data_in_its_file_is_not_changed() {
+    let root = tempfile::tempdir().unwrap();
+    let edit = ArchiveEdit::CreateFolder {
+        folder: String::new(),
+        name: "New folder".to_owned(),
+    };
+    let edited = |path: &Path| ArchiveEditor::new().edit(&file_uri(path), &edit, &Cancellation::new());
+    for name in ["box.zip", "box.7z", "box.tar", "box.tar.gz", "box.tar.bz2"] {
+        let path = archive(root.path(), name);
+        let whole = fs::read(&path).unwrap();
+        let mut refused = vec![[whole.as_slice(), b"appended"].concat()];
+        if name == "box.zip" {
+            refused.push([b"#!/bin/sh\nexit\n", whole.as_slice()].concat());
+        }
+        if name.starts_with("box.tar") {
+            refused.push([whole.as_slice(), whole.as_slice()].concat());
+        }
+        for bytes in refused {
+            fs::write(&path, &bytes).unwrap();
+            assert_eq!(edited(&path), Err(ArchiveError::EditWouldLoseItems), "{name}");
+            assert_eq!(fs::read(&path).unwrap(), bytes, "{name} is as it was");
+        }
+        fs::write(&path, [whole.as_slice(), &[0; 700]].concat()).unwrap();
+        edited(&path).unwrap_or_else(|error| panic!("{name} with padding: {error}"));
+        fs::remove_file(&path).unwrap();
+        fs::remove_dir_all(root.path().join("items")).unwrap();
+    }
+}
+
+/// What the directory of the ZIP at `path` records of each member, and the
+/// extra fields in front of its data, as Python reads them.
+fn python_records(path: &Path) -> Vec<String> {
+    let script = "import struct, sys, zipfile\n\
+                  with zipfile.ZipFile(sys.argv[1]) as archive:\n\
+                  \x20   assert archive.testzip() is None\n\
+                  \x20   for i in archive.infolist():\n\
+                  \x20       archive.fp.seek(i.header_offset + 26)\n\
+                  \x20       name, extra = struct.unpack('<HH', archive.fp.read(4))\n\
+                  \x20       archive.fp.seek(name, 1)\n\
+                  \x20       local = archive.fp.read(extra).hex()\n\
+                  \x20       print(i.filename, i.comment, i.internal_attr, i.extra.hex(), local, i.flag_bits & 0x800)\n";
+    let output = std::process::Command::new("python3")
+        .args(["-I", "-c", script])
+        .arg(path)
+        .env("PYTHONIOENCODING", "utf-8")
+        .output()
+        .expect("Python 3 is required to read archives");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8(output.stdout).unwrap();
+    text.lines().map(str::to_owned).collect()
+}
+
+/// The comments and extra fields of the members a ZIP keeps are the same
+/// after a change: exact dates, owners and whatever a program put there. The
+/// ZIP64 field alone is written where the new archive needs one, and a
+/// renamed member does not keep its old name in one.
+///
+/// parity: ARC-030
+#[test]
+fn members_a_zip_keeps_have_their_comments_and_extra_fields() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("box.zip");
+    let script = "import struct, sys, zipfile, zlib\n\
+                  stamp = struct.pack('<HHBl', 0x5455, 5, 1, 1000000001)\n\
+                  named = struct.pack('<HHBL', 0x7075, 10, 1, zlib.crc32(b'b.txt')) + b'b.txt'\n\
+                  with zipfile.ZipFile(sys.argv[1], 'w') as archive:\n\
+                  \x20   for name, extra in (('a.txt', stamp), ('b.txt', named + stamp), ('Docs/', stamp), ('c.txt', b'')):\n\
+                  \x20       member = zipfile.ZipInfo(name)\n\
+                  \x20       member.extra, member.internal_attr = extra, 1\n\
+                  \x20       member.comment = b'made-up \\x81 ' + name.encode()\n\
+                  \x20       with archive.open(member, 'w', force_zip64=name == 'c.txt') as data:\n\
+                  \x20           data.write(b'' if name == 'Docs/' else b'text')\n";
+    let written = std::process::Command::new("python3")
+        .args(["-I", "-c", script])
+        .arg(&path)
+        .status()
+        .expect("Python 3 is required to write reference archives");
+    assert!(written.success());
+    let before = python_records(&path);
+    assert!(before[0].contains("55540500"), "{before:?}");
+
+    let edit = |edit: &ArchiveEdit| {
+        ArchiveEditor::new()
+            .edit(&file_uri(&path), edit, &Cancellation::new())
+            .unwrap();
+        python_records(&path)
+    };
+    let after = edit(&ArchiveEdit::CreateFolder {
+        folder: String::new(),
+        name: "New folder".to_owned(),
+    });
+    assert_eq!(after[..3], before[..3]);
+    // Only its sizes were in the field that is gone.
+    assert!(
+        after[3].starts_with("c.txt b'made-up \\x81 c.txt' 1  "),
+        "{after:?}"
+    );
+
+    let renamed = edit(&ArchiveEdit::RenameMember {
+        member: "b.txt".to_owned(),
+        new_name: "d.txt".to_owned(),
+    });
+    assert!(
+        renamed[1].starts_with("d.txt b'made-up \\x81 b.txt' 1 55540500"),
+        "{renamed:?}"
+    );
+    assert!(!renamed[1].contains("7570"), "{renamed:?}");
+}
+
+/// A member an old program packed has its name and its comment in the letters
+/// of DOS. Its name is written in UTF-8, and the mark for that speaks of both,
+/// so the comment is as well: other programs refuse a mark that is not true.
+///
+/// parity: ARC-030
+#[test]
+fn a_comment_in_old_letters_goes_with_its_name_into_utf_8() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("box.zip");
+    let script = "import sys, zipfile\n\
+                  class Old(zipfile.ZipInfo):\n\
+                  \x20   def _encodeFilenameFlags(self):\n\
+                  \x20       return self.filename.encode('cp437'), self.flag_bits & ~0x800\n\
+                  with zipfile.ZipFile(sys.argv[1], 'w') as archive:\n\
+                  \x20   for name in ('caf\\xe9.txt', 'plain.txt'):\n\
+                  \x20       member = Old(name)\n\
+                  \x20       member.comment = 'made-up \\xe9'.encode('cp437')\n\
+                  \x20       archive.writestr(member, b'text')\n";
+    let written = std::process::Command::new("python3")
+        .args(["-I", "-c", script])
+        .arg(&path)
+        .status()
+        .expect("Python 3 is required to write reference archives");
+    assert!(written.success());
+    edit(
+        &path,
+        &ArchiveEdit::CreateFolder {
+            folder: String::new(),
+            name: "New folder".to_owned(),
+        },
+    )
+    .unwrap();
+
+    let after = python_records(&path);
+    assert!(
+        after[0].starts_with("caf\u{e9}.txt b'made-up \\xc3\\xa9' ") && after[0].ends_with(" 2048"),
+        "{after:?}"
+    );
+    assert!(
+        after[1].starts_with("plain.txt b'made-up \\x82' ") && after[1].ends_with(" 0"),
+        "unchanged, and without the mark: {after:?}"
+    );
+}
+
+/// A changed 7z keeps the dates of its members to the last digit, the
+/// created and accessed ones too, and their attributes, such as Windows'
+/// Hidden; and what it does not record stays unrecorded.
+///
+/// parity: ARC-030
+#[test]
+fn a_changed_7z_keeps_the_dates_and_attributes_of_a_7z_from_windows() {
+    const TIME: u64 = 133_000_000_000_000_007;
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("box.7z");
+    let mut writer = sevenz_rust2::ArchiveWriter::create(&path).unwrap();
+    let items = [
+        ("Docs", true, 0x10),
+        ("Docs/a.txt", false, 0x23),
+        ("empty.txt", false, 0x20),
+        ("plain.txt", false, 0),
+    ];
+    for (name, is_folder, attributes) in items {
+        let mut entry = sevenz_rust2::ArchiveEntry::new();
+        name.clone_into(&mut entry.name);
+        entry.is_directory = is_folder;
+        entry.has_stream = name.ends_with("a.txt") || name == "plain.txt";
+        if attributes != 0 {
+            entry.has_windows_attributes = true;
+            entry.windows_attributes = attributes;
+            entry.has_last_modified_date = true;
+            entry.last_modified_date = sevenz_rust2::NtTime::from(TIME);
+            entry.has_creation_date = true;
+            entry.creation_date = sevenz_rust2::NtTime::from(TIME + 1);
+            entry.has_access_date = name != "empty.txt";
+            entry.access_date = sevenz_rust2::NtTime::from(TIME + 2);
+        }
+        let data = entry.has_stream.then_some(&b"text"[..]);
+        writer.push_archive_entry(entry, data).unwrap();
+    }
+    writer.finish().unwrap();
+    let recorded = || {
+        let mut file = fs::File::open(&path).unwrap();
+        let archive = sevenz_rust2::Archive::read(&mut file, &sevenz_rust2::Password::empty()).unwrap();
+        let entries = archive.files.into_iter().map(|entry| {
+            let times = [
+                entry.has_last_modified_date.then_some(entry.last_modified_date),
+                entry.has_creation_date.then_some(entry.creation_date),
+                entry.has_access_date.then_some(entry.access_date),
+            ];
+            let attributes = entry.has_windows_attributes.then_some(entry.windows_attributes);
+            (
+                entry.name,
+                times.map(|time| time.map(u64::from)),
+                attributes,
+                entry.size,
+            )
+        });
+        entries.collect::<Vec<_>>()
+    };
+    let before = recorded();
+    assert_eq!(before.len(), 4);
+
+    ArchiveEditor::new()
+        .edit(
+            &file_uri(&path),
+            &ArchiveEdit::CreateFolder {
+                folder: String::new(),
+                name: "New folder".to_owned(),
+            },
+            &Cancellation::new(),
+        )
+        .unwrap();
+
+    let after = recorded();
+    assert_eq!(after[..4], before[..]);
+    assert_eq!(after[4].0, "New folder");
+    assert!(after[4].1[0].is_some() && after[4].2.is_some());
+}

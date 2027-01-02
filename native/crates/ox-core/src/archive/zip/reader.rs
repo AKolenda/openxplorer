@@ -336,6 +336,26 @@ pub(super) fn raw_data<'a, S: Read + Seek>(
     Ok(source.take(member.compressed_size))
 }
 
+/// The extra fields of the local header at `header_position`.
+///
+/// # Errors
+///
+/// A damaged header, or the source's read error.
+pub(super) fn local_extra(
+    source: &mut (impl Read + Seek),
+    header_position: u64,
+) -> Result<Vec<u8>, ArchiveError> {
+    source.seek(SeekFrom::Start(header_position))?;
+    let header = read_local_header(source)?;
+    source.seek(SeekFrom::Current(i64::from(header.name_length)))?;
+    let mut extra = Vec::new();
+    source
+        .by_ref()
+        .take(u64::from(header.extra_length))
+        .read_to_end(&mut extra)?;
+    Ok(extra)
+}
+
 /// Refuses data that would run into the next member or the directory.
 fn check_no_overlap(member: &ZipMember, header: &LocalHeader) -> Result<(), ZipFormatError> {
     let header_length =
