@@ -81,7 +81,7 @@ pub(in crate::window) enum PreviewPage {
     RichText(PreviewFile),
     /// The picture at `uri`.
     Picture(PreviewFile),
-    /// The pages of the local PDF at `uri`.
+    /// The pages of the PDF at `uri`.
     Pdf(PreviewFile),
     /// The pages of the office document at `uri` (a Word, Excel or
     /// `PowerPoint` file, or an `OpenDocument`), as `LibreOffice` draws them in
@@ -91,6 +91,19 @@ pub(in crate::window) enum PreviewPage {
     /// The details pane's own preview: the player of an audio or video
     /// file, as the Preview pane showed it before.
     Media,
+}
+
+impl PreviewPage {
+    /// Documents have the same source and network rules in both panes.
+    /// Details shows just the first page above the item's properties.
+    pub(super) fn document(&self) -> Option<(&PreviewFile, crate::thumbnails::documents::Format)> {
+        use crate::thumbnails::documents::Format;
+        match self {
+            Self::Pdf(file) => Some((file, Format::Pdf)),
+            Self::Document(file, _) => Some((file, Format::Office)),
+            _ => None,
+        }
+    }
 }
 
 /// The file a page shows.
@@ -139,7 +152,7 @@ pub(in crate::window) fn preview_page(selection: &[FileItem], rules: PreviewRule
     let content_type = entry.content_type.as_deref().unwrap_or_default();
     let kind = content_type.split('/').next().unwrap_or_default();
     // SMB pictures stream through GIO, and one in an archive is unpacked
-    // into memory. Other SMB readers can resolve a mount path on a worker.
+    // into memory. SMB documents can use a private copy without a mount.
     // Skip unsupported files without a local path.
     let is_archived_picture = kind == "image" && is_archive_location(uri);
     if !is_smb_location(uri) && !is_archived_picture && gio::File::for_uri(uri).path().is_none() {
