@@ -25,6 +25,7 @@ use ox_core::location::parent_location;
 use ox_core::ops::{rename_item, OperationContext, RenamedItem};
 
 use super::name_dialog::{ask_for_name, stem_length, NameRequest, NameSelection};
+use super::running::OperationStart;
 use super::FileCommand;
 use crate::folder_view::cells::FileCell;
 use crate::folder_view::shown_name::shows_whole;
@@ -219,6 +220,7 @@ impl BrowserWindow {
                 return;
             }
         };
+        let start = self.operation_start();
         let Some(renamed) = self.ask_and_rename(&entry_from_info(&file, &info)).await else {
             return;
         };
@@ -231,7 +233,7 @@ impl BrowserWindow {
                 self.remember_rename(&renamed);
                 self.navigate_or_report(&moved);
             }
-            None => self.finish_rename(renamed),
+            None => self.finish_rename(renamed, &start),
         }
     }
 
@@ -241,8 +243,9 @@ impl BrowserWindow {
             self.rename_archive_member_with_dialog(entry).await;
             return;
         }
+        let start = self.operation_start();
         if let Some(renamed) = self.ask_and_rename(entry).await {
-            self.finish_rename(renamed);
+            self.finish_rename(renamed, &start);
         }
     }
 
@@ -251,6 +254,7 @@ impl BrowserWindow {
     async fn rename_archive_member_with_dialog(&self, entry: &Entry) {
         let selection = name_selection(entry);
         let folder = parent_location(&entry.uri).unwrap_or_default();
+        let start = self.operation_start();
         let request = NameRequest {
             title: ox_core::i18n::gettext_static("Rename"),
             initial_name: &entry.name,
@@ -267,7 +271,7 @@ impl BrowserWindow {
         })
         .await;
         if let Some(uri) = renamed {
-            self.reload_archive_selecting(vec![uri]);
+            self.list_again_selecting(vec![uri], &start);
         }
     }
 
@@ -339,11 +343,14 @@ impl BrowserWindow {
             return Ok(false);
         }
         let (context, _writing) = self.admit_write()?;
+        let start = self.operation_start();
         let _players = crate::media_player::hold_players_within(&[uri.to_owned()]).await;
+        #[cfg(test)]
+        crate::test_support::held::wait_while_held(&crate::test_support::held::lookup_key(uri)).await;
         let renamed = rename_item(uri, name, &context)
             .await
             .map_err(|error| error.to_string())?;
-        self.finish_rename(renamed);
+        self.finish_rename(renamed, &start);
         Ok(true)
     }
 
@@ -354,9 +361,9 @@ impl BrowserWindow {
 
     /// Remembers the rename for Undo and selects the item under its new
     /// name.
-    pub(super) fn finish_rename(&self, renamed: RenamedItem) {
+    pub(super) fn finish_rename(&self, renamed: RenamedItem, start: &OperationStart) {
         self.remember_rename(&renamed);
-        self.reload_selecting(vec![renamed.uri]);
+        self.show_result(vec![renamed.uri], start);
     }
 
     /// Like [`Self::finish_rename`], for a rename in place: the selection
@@ -367,23 +374,18 @@ impl BrowserWindow {
     /// click on another one, so the next command acts on it.
     pub(super) fn finish_rename_in_place(&self, renamed: &RenamedItem) {
         self.remember_rename(renamed);
-        let selected = self
-            .folder_pane()
-            .model()
-            .selected_uris()
-            .into_iter()
-            .map(|uri| {
-                if uri == renamed.original_uri {
-                    renamed.uri.clone()
-                } else {
-                    uri
-                }
-            })
-            .collect();
-        self.reload_selecting(selected);
-        if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
-            tab.yields_to_new_selection = true;
+        self.reload_selecting(self.selection_after_rename(&renamed.original_uri, &renamed.uri));
+    }
+
+    /// What is selected, with the item at `uri` where it is `renamed` to.
+    pub(super) fn selection_after_rename(&self, uri: &str, renamed: &str) -> Vec<String> {
+        let mut selected = self.folder_pane().model().selected_uris();
+        for item in &mut selected {
+            if item == uri {
+                renamed.clone_into(item);
+            }
         }
+        selected
     }
 
     /// Like [`Self::finish_rename`], but selects `next` and starts

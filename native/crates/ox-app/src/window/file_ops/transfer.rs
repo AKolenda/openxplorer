@@ -38,6 +38,7 @@ use ox_core::ops::{
 use ox_core::transfer::{Cancellation, JournalRun, ResumePoint, TransferMode};
 
 use super::running::FinishedOperation;
+use super::running::OperationStart;
 use super::unfinished::{mark_unfinished, start_journal};
 use super::ClipboardContent;
 use crate::dialog;
@@ -90,7 +91,6 @@ impl BrowserWindow {
     /// selected folder (Dolphin's "Paste into folder", CMD-019), or
     /// without one into the folder shown (`paste`).
     pub(crate) async fn paste(&self, into: Option<String>) {
-        let content = self.refresh_file_clipboard().await;
         if into.is_none() && self.is_searching() {
             self.show_message(ox_core::i18n::gettext_static(
                 "Open the destination folder before pasting.",
@@ -103,13 +103,18 @@ impl BrowserWindow {
             self.show_message(ox_core::i18n::gettext_static("This location is unavailable"));
             return;
         }
+        // The folder the user pasted in is settled before the clipboard is
+        // read: that may take a moment, and another folder may show by then.
         let Some(destination_folder) = into.or_else(|| self.current_uri()) else {
             return;
         };
+        let start = self.operation_start();
+        let content = self.refresh_file_clipboard().await;
         // Inside an archive the items are copied into it (ARC-030).
         if crate::window::archive_edit::is_editable_archive_folder(&destination_folder) {
             match content {
                 ClipboardContent::Files(files) => {
+                    self.await_items(files.uris(), start);
                     self.add_to_archive(files.uris().to_vec(), &destination_folder)
                         .await;
                 }
@@ -125,20 +130,26 @@ impl BrowserWindow {
             }
             return;
         }
-        self.paste_content(content, destination_folder).await;
+        self.paste_content(content, destination_folder, start).await;
     }
 
     /// Paste into the folder at `uri`, from the folder tree's menu
     /// (SIDE-028), as Dolphin's "Paste" on a folder pastes into it.
     pub(crate) async fn paste_into(&self, uri: &str) {
+        let start = self.operation_start();
         let content = self.refresh_file_clipboard().await;
-        self.paste_content(content, uri.to_owned()).await;
+        self.paste_content(content, uri.to_owned(), start).await;
     }
 
     /// Puts what the clipboard holds into `destination_folder`: a file
     /// list is copied or moved item by item, and a picture becomes one new
-    /// file (CLIP-015).
-    async fn paste_content(&self, content: ClipboardContent, destination_folder: String) {
+    /// file (CLIP-015). The paste was asked for at `start`.
+    async fn paste_content(
+        &self,
+        content: ClipboardContent,
+        destination_folder: String,
+        start: OperationStart,
+    ) {
         match content {
             // A clipboard without files or a picture has nothing to write;
             // a picture over the size the app accepts says so rather than
@@ -153,10 +164,14 @@ impl BrowserWindow {
             }
             ClipboardContent::Image(image) => {
                 if self.takes_pasted_items(&destination_folder) {
-                    self.paste_clipboard_image(image, destination_folder).await;
+                    self.paste_clipboard_image(image, destination_folder, &start)
+                        .await;
                 }
             }
-            ClipboardContent::Files(files) => self.paste_files(files, destination_folder).await,
+            ClipboardContent::Files(files) => {
+                self.await_items(files.uris(), start);
+                self.paste_files(files, destination_folder).await;
+            }
         }
     }
 
@@ -259,7 +274,7 @@ impl BrowserWindow {
             }
         };
         if items.is_empty() {
-            let origin = self.current_uri();
+            let start = self.operation_start();
             let removed = remove_if_empty(source).await.map_err(OpsError::from);
             let finished = removed.map(|()| FinishedOperation {
                 undo: Some(
@@ -275,7 +290,7 @@ impl BrowserWindow {
                 ),
                 select_after: vec![target.to_owned()],
             });
-            self.conclude_operation_in(finished, origin.as_deref()).await;
+            self.conclude_operation_in(finished, &start).await;
             return;
         }
         let incoming = IncomingItems {
@@ -312,7 +327,7 @@ impl BrowserWindow {
         resumed: Option<Resumed>,
     ) -> Option<TransferOutcome> {
         let incoming = incoming.without_items_already_there()?;
-        let origin = self.current_uri();
+        let start = self.start_of(&incoming.uris);
         let mode = incoming.mode;
         let destination = incoming.destination_folder.clone();
         let label = match extracted_from {
@@ -397,7 +412,7 @@ impl BrowserWindow {
             }
             finished
         });
-        self.conclude_operation_in(finished, origin.as_deref()).await;
+        self.conclude_operation_in(finished, &start).await;
         if let Some(message) = not_removed {
             self.show_message(&message);
         }

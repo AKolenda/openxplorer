@@ -164,6 +164,10 @@ and does not "improve" them away.
      to is as private as they are (the owner's decision, 2026-12-30, for
      safety). The only thing a setting could turn on is that others can read
      private files.
+   - A job that ends leaves alone what the user selected since it began, an
+     open menu and a name being typed (SEL-016), in Pure Windows mode as well,
+     with no setting: the next Delete would else take what the job left.
+     "Extract all" then opens its folder in a tab behind the one in front.
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).
