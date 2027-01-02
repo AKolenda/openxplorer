@@ -457,7 +457,8 @@ impl BrowserWindow {
             match self.rename_archive_member(&target.uri, name).await {
                 Ok(uri) => {
                     self.close_name_editor(cell);
-                    self.reload_archive_selecting(vec![uri]);
+                    // As on disk: what a click selected meanwhile stays.
+                    self.select_once_listed(self.selection_after_rename(&target.uri, &uri));
                 }
                 Err(message) => {
                     self.keep_editing(editor, target);
@@ -466,6 +467,7 @@ impl BrowserWindow {
             }
             return;
         }
+        let start = self.operation_start();
         let Some(mut renamed) = self.rename_or_offer_number(cell, editor, target, name).await else {
             return;
         };
@@ -495,7 +497,7 @@ impl BrowserWindow {
         if let Ok(renamed) = renamed {
             // Before the folder is listed again, which rebinds the cell.
             self.close_name_editor(cell);
-            match self.take_rename_next() {
+            match self.take_rename_next().filter(|_| !self.has_moved_on(&start)) {
                 Some(next) => self.finish_rename_and_continue(&renamed, next),
                 None => self.finish_rename_in_place(&renamed),
             }

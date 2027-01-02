@@ -201,7 +201,7 @@ pub(crate) fn summary_or_read(uri: &str, cell: &gtk::Widget) -> Option<FolderSum
     }
     // A share's folder has a local path too, through GVfs; it is not read.
     let file = gio::File::for_uri(uri);
-    if !file.has_uri_scheme("file") {
+    if !file.has_uri_scheme("file") || ox_core::entry::is_silent(uri) {
         return None;
     }
     let path = file.path()?;

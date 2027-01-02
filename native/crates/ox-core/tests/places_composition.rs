@@ -61,13 +61,14 @@ fn quick_access_hides_builtins_preserves_labels_and_keeps_unranked_order() {
         known_folder_row(KnownFolder::Documents, "file:///home/demo/Documents"),
     ];
     let settings = SettingsData {
-        hidden_quick: vec![known[0].uri.clone()],
+        hidden_quick: vec![known[0].uri.clone()].into(),
         pins: vec![
             bookmark(&known[1].uri, "Custom"),
             bookmark("smb://nas/work", "Work"),
             bookmark("file:///tmp/Other", "Other"),
-        ],
-        quick_order: vec!["smb://nas/work".into(), "file:///missing".into()],
+        ]
+        .into(),
+        quick_order: vec!["smb://nas/work".into(), "file:///missing".into()].into(),
         ..SettingsData::default()
     };
 

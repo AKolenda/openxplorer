@@ -132,7 +132,7 @@ fn name_and_capacity(entry: &SidebarEntry, with_capacity: bool) -> gtk::Widget {
         .hexpand(true)
         .build();
     texts.append(&name);
-    landing::show_capacity(&texts, uri, false);
+    landing::show_capacity(&texts, uri);
     texts.upcast()
 }
 

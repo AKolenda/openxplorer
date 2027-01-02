@@ -211,6 +211,9 @@ mod imp {
         pub(super) by_bytes: Cell<bool>,
         /// Whether the last byte report reads a copy back to check it.
         pub(super) verifying: Cell<bool>,
+        /// The share the action waits for, as the report says it; empty
+        /// while it waits for none.
+        pub(super) waiting_for: RefCell<String>,
         /// The copy speed limit the action keeps to, in MiB per second;
         /// 0 for none.
         pub(super) speed_limit_mib: Cell<u32>,
@@ -324,6 +327,7 @@ impl TransferPanel {
         imp.fraction.set(0.0);
         imp.by_bytes.set(false);
         imp.verifying.set(false);
+        imp.waiting_for.take();
         imp.speed_limit_mib.set(0);
         imp.note_label.set_visible(false);
         imp.graph.reset();
@@ -391,6 +395,9 @@ impl TransferPanel {
         // Only a file's bytes are read back; any other report ends that.
         imp.verifying
             .set(progress.bytes.is_some_and(|bytes| bytes.verifying));
+        let waits = progress.scope == ProgressScope::Waiting;
+        imp.waiting_for
+            .replace(if waits { label.to_owned() } else { String::new() });
         if let Some(bytes) = progress.bytes {
             imp.speed_limit_mib.set(bytes.speed_limit_mib);
             let reading = imp.rate.borrow_mut().report(bytes);
@@ -426,12 +433,16 @@ impl TransferPanel {
         self.show_note();
     }
 
-    /// The note under the percentage: "Verifying…" while a copy is read
-    /// back, and the speed limit copies keep to. Hidden without either,
+    /// The note under the percentage: the share the action waits for,
+    /// "Verifying…" while a copy is read back, and the speed limit copies keep to. Hidden without either,
     /// and while the action asks.
     pub(super) fn show_note(&self) {
         let imp = self.imp();
         let mut parts = Vec::new();
+        let waiting_for = imp.waiting_for.borrow().clone();
+        if !waiting_for.is_empty() {
+            parts.push(waiting_for);
+        }
         if imp.verifying.get() {
             parts.push(ox_core::i18n::gettext("Verifying…"));
         }
@@ -829,6 +840,35 @@ mod tests {
             items: Some(ItemCount { done, total }),
             name: Some(name.to_owned()),
         }
+    }
+
+    /// While a share is waited for, the note under the percentage names it,
+    /// the action stays as far as it was, and the next report takes the
+    /// note away.
+    ///
+    /// parity: OPS-021
+    #[gtk::test]
+    fn the_note_says_which_share_is_waited_for() {
+        let panel: TransferPanel = glib::Object::new();
+        panel.start(TransferKind::Files, "Preparing copy…", Cancellation::new());
+        let note = panel.imp().note_label.clone();
+        panel.show_progress(&bytes("photo.raw", 500, 1000, 0, 2));
+
+        panel.show_progress(&Progress {
+            label: "Waiting for “Harbour NAS” to answer…".to_owned(),
+            fraction: 0.0,
+            scope: ProgressScope::Waiting,
+            bytes: None,
+            items: None,
+            name: None,
+        });
+        assert!(note.is_visible());
+        assert_eq!(note.text(), "Waiting for “Harbour NAS” to answer…");
+        assert_eq!(panel.percent_text(), "50% complete");
+
+        panel.show_progress(&bytes("photo.raw", 600, 1000, 0, 2));
+        assert!(!note.is_visible());
+        panel.finish();
     }
 
     /// The note under the percentage ("Verifying…", the speed limit)

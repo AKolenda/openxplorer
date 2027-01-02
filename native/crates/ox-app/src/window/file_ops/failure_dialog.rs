@@ -13,6 +13,7 @@
 //! | It is gone | Item Not Found | Could not find this item · This is no longer located in <folder>. Verify the item's location and try again. | Try Again · Skip · Cancel |
 //! | A folder would go into a folder inside it | Interrupted Action | The destination folder is a subfolder of the source folder. | Skip · Cancel |
 //! | Another error of the system | Interrupted Action | An unexpected error is keeping you from copying the file. … · Error 0x8007048F: The device is not connected. | Try Again · Skip · Cancel |
+//! | A share or drive in the selection that does not answer | Interrupted Action | The folder could not be copied (compressed). · It may be asleep, switched off or out of reach. | Try Again · Skip · Cancel |
 //! | A failure the app itself explains | Interrupted Action | The file could not be copied. · what happened | Try Again · Skip · Cancel |
 //! | Something to sort out by hand, such as a kept backup | Interrupted Action | what happened and where | OK, shown after Cancel too |
 //!
@@ -187,7 +188,12 @@ fn wording(question: Question, item: &FailedItem, is_folder: bool, folder: &str)
             gettext("Remove the write-protection or use another disk."),
         ),
         Question::Unexpected => {
-            let (heading, message) = if shows_error_code(item) {
+            let (heading, message) = if item.cause == FailureCause::Compressing {
+                // A share or drive is mounted on a folder, and a link to one
+                // is stored as the folder it leads to.
+                let heading = gettext("The folder could not be compressed.");
+                (heading, error_code_line(&item.error))
+            } else if shows_error_code(item) {
                 let heading = if item.cause == FailureCause::Renaming {
                     unexpected_rename_heading(is_folder)
                 } else {
@@ -710,8 +716,15 @@ impl BrowserWindow {
             _ => {}
         }
         let (question, shown_uri) = self.question_about(item).await;
-        let entry = read_entry(&shown_uri).await;
-        let is_folder = entry.as_ref().is_some_and(|entry| entry.is_dir);
+        // Nothing is asked of a share that does not answer: it would hold
+        // the question too. It is mounted on a folder.
+        let is_absent = matches!(item.cause, FailureCause::NotAnswering | FailureCause::Compressing);
+        let entry = if is_absent {
+            None
+        } else {
+            read_entry(&shown_uri).await
+        };
+        let is_folder = is_absent || entry.as_ref().is_some_and(|entry| entry.is_dir);
         let folder = parent_location(&item.uri)
             .map(|folder| self.imp().locations.borrow().display_location(&folder))
             .unwrap_or_default();
@@ -726,12 +739,18 @@ impl BrowserWindow {
             .filter(|line| !line.is_empty())
             .collect::<Vec<_>>()
             .join("\n\n");
-        let dimensions = picture_dimensions(&shown_uri).await;
-        let lines = entry
-            .as_ref()
-            .map(|entry| facts_lines_of(entry, dimensions))
-            .unwrap_or_default();
-        let card = || item_card(&name, icon_of(entry.as_ref(), &name), &lines).upcast::<gtk::Widget>();
+        let lines = match &entry {
+            Some(entry) => facts_lines_of(entry, picture_dimensions(&shown_uri).await),
+            None => Vec::new(),
+        };
+        let icon = || {
+            if is_absent {
+                Icon::FileFolder
+            } else {
+                icon_of(entry.as_ref(), &name)
+            }
+        };
+        let card = || item_card(&name, icon(), &lines).upcast::<gtk::Widget>();
         let panel = self.panel_for_operation(cancel);
         // Windows asks about a write-protected drive without "Do this for
         // all current items", and with More details greyed.
@@ -942,6 +961,8 @@ impl BrowserWindow {
             FailureCause::NoSpace
             | FailureCause::Other
             | FailureCause::Renaming
+            | FailureCause::NotAnswering
+            | FailureCause::Compressing
             | FailureCause::NeedsAttention
             | FailureCause::LocationUnavailable => (Question::Unexpected, item.uri.clone()),
         }

@@ -113,7 +113,9 @@ impl StagedName {
             TransferError::Busy(message) => TransferError::Busy(self.reword(&message)),
             TransferError::Failed(message) => TransferError::Failed(self.reword(&message)),
             TransferError::InsideSource(message) => TransferError::InsideSource(self.reword(&message)),
-            TransferError::Cancelled | TransferError::RecoveryRequired(_) => error,
+            TransferError::Cancelled
+            | TransferError::RecoveryRequired(_)
+            | TransferError::NotAnswering(_) => error,
         }
     }
 }

@@ -1208,6 +1208,56 @@ fn connected_network_row_shows_capacity_bar_when_enabled_and_disconnected_does_n
     );
 }
 
+/// A drive whose share stopped answering keeps the bar it had, and however
+/// often it is drawn in the sidebar and on This PC, one thread waits.
+///
+/// parity: SIDE-018, HOME-004
+#[gtk::test]
+fn a_silent_drive_keeps_its_bar_and_takes_one_thread() {
+    use crate::volumes::{MountControls, VolumeKind, VolumeRow, VolumeState};
+
+    fn waiting_threads() -> usize {
+        let tasks = std::fs::read_dir("/proc/self/task").expect("Linux lists a process's threads");
+        let names = tasks
+            .flatten()
+            .map(|task| std::fs::read_to_string(task.path().join("comm")));
+        names
+            .filter(|name| name.as_ref().is_ok_and(|name| name.trim() == "ox-file-look"))
+            .count()
+    }
+    let fixture = Fixture::standard();
+    let test = TestWindow::open("ox:pc");
+    let draw = || {
+        let drive = VolumeRow {
+            label: "Harbour NAS".into(),
+            kind: VolumeKind::Drive,
+            state: VolumeState::Mounted {
+                uri: fixture.uri(),
+                controls: MountControls::UNMOUNTABLE,
+            },
+        };
+        test.window.imp().volumes.replace(vec![drive]);
+        // Drawn even where nothing else changed.
+        test.window.sidebar().set_entries(Vec::new());
+        test.window.render_places();
+        test.window.render_landing();
+        descendants::<gtk::ProgressBar>(&row_named(&test, "Harbour NAS")).len()
+    };
+    draw();
+    wait_until("the bar", || {
+        !descendants::<gtk::ProgressBar>(&row_named(&test, "Harbour NAS")).is_empty()
+    });
+    wait_until("no question open", || waiting_threads() == 0);
+
+    let _stalled = crate::bounded_io::stall::stall(fixture.root());
+    for _ in 0..10 {
+        assert_eq!(draw(), 1, "the bar it had, at once");
+        wait_for_frames(&test.window, 2);
+    }
+
+    assert_eq!(waiting_threads(), 1);
+}
+
 #[gtk::test]
 fn fstab_mount_appears_once_in_sidebar_and_under_network_locations_on_this_pc() {
     use ox_core::places::StableMount;
@@ -1291,4 +1341,34 @@ fn fstab_mount_appears_once_in_sidebar_and_under_network_locations_on_this_pc() 
     let labels = menu.row_labels();
     menu.popdown();
     assert!(labels.contains(&"Disconnect".to_owned()), "{labels:?}");
+}
+
+/// With the keyboard on a row of the navigation pane, the keys that
+/// delete, cut or rename leave the file selected in the list alone: they
+/// are about the row the user sees focused.
+///
+/// parity: SIDE-001
+#[gtk::test]
+fn keys_in_the_navigation_pane_never_reach_the_selected_file() {
+    use gtk::gdk::{Key, ModifierType};
+
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.select_named("Notes 2.txt");
+    let row = test.window.sidebar().list().row_at_index(1).expect("a row");
+    assert!(row.grab_focus());
+
+    for (key, modifiers) in [
+        (Key::Delete, ModifierType::empty()),
+        (Key::Delete, ModifierType::SHIFT_MASK),
+        (Key::F2, ModifierType::empty()),
+        (Key::x, ModifierType::CONTROL_MASK),
+    ] {
+        super::file_ops_support::press_shortcut_where_focused(&test, key, modifiers);
+        crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));
+
+        assert!(fixture.path("Notes 2.txt").exists(), "{key:?} {modifiers:?}");
+        assert!(super::file_ops_support::dialog_over(&test).is_none(), "{key:?}");
+        assert!(!super::file_ops_support::is_renaming_in_place(&test), "{key:?}");
+    }
 }

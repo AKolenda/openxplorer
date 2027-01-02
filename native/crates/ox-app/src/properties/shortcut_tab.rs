@@ -37,7 +37,7 @@ const DESKTOP_ENTRY: &str = "Desktop Entry";
 
 /// What a Shortcut tab describes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum ShortcutKind {
+pub(crate) enum ShortcutKind {
     /// A symbolic link.
     Link,
     /// A launcher that runs a command (`Type=Application`).
@@ -46,23 +46,40 @@ pub(super) enum ShortcutKind {
     Address,
 }
 
+/// What a look at the item itself tells before its window is built: which
+/// tabs it has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ItemLook {
+    /// It is on a share that stopped answering.
+    Silent,
+    /// The kind of shortcut it is, if it is one.
+    Seen(Option<ShortcutKind>),
+}
+
+impl ItemLook {
+    /// Looks at the item at `uri` on a worker thread, for at most
+    /// [`crate::bounded_io::MAIN_THREAD_WAIT`], while the main loop runs on.
+    pub(crate) async fn at(uri: &str) -> Self {
+        let owned = uri.to_owned();
+        let job = move || ShortcutKind::read(&owned);
+        crate::bounded_io::look_for(uri, crate::bounded_io::MAIN_THREAD_WAIT, job)
+            .await
+            .map_or(Self::Silent, Self::Seen)
+    }
+
+    /// The kind of shortcut the item is, if it is known to be one.
+    pub(super) fn shortcut(&self) -> Option<ShortcutKind> {
+        match self {
+            Self::Silent => None,
+            Self::Seen(shortcut) => shortcut.clone(),
+        }
+    }
+}
+
 impl ShortcutKind {
     /// The kind of the item at `uri`: a local symbolic link, or a local
     /// `.desktop` file of an application or a link; `None` for anything
-    /// else, which has no Shortcut tab.
-    ///
-    /// Looked at on a worker thread for at most
-    /// [`crate::bounded_io::MAIN_THREAD_WAIT`]: a launcher on a share that
-    /// stopped answering gets no Shortcut tab, and the window opens.
-    pub(super) fn of(uri: &str) -> Option<Self> {
-        let owned = uri.to_owned();
-        crate::bounded_io::wait_for(uri, crate::bounded_io::MAIN_THREAD_WAIT, move || {
-            Self::read(&owned)
-        })
-        .flatten()
-    }
-
-    /// [`Self::of`], on the calling thread. Blocks.
+    /// else, which has no Shortcut tab. Blocks.
     fn read(uri: &str) -> Option<Self> {
         let path = gio::File::for_uri(uri).path()?;
         if std::fs::symlink_metadata(&path).ok()?.file_type().is_symlink() {
@@ -305,7 +322,7 @@ struct Facts {
 
 /// The facts of the shortcut of `kind` at `path`, a link to `link_target`
 /// or a launcher, read on a worker thread as its kind was
-/// ([`ShortcutKind::of`]): `None` when a share stopped answering.
+/// ([`ItemLook::at`]): `None` when a share stopped answering.
 fn read_facts(path: &Path, kind: &ShortcutKind, link_target: Option<&str>) -> Option<Facts> {
     let (kind, link_target) = (kind.clone(), link_target.unwrap_or_default().to_owned());
     let (key, looked) = (path.to_string_lossy().into_owned(), path.to_path_buf());
@@ -625,6 +642,12 @@ fn failure(path: &Path) -> String {
 mod tests {
     use super::*;
 
+    /// The kind of shortcut a look at `uri` finds.
+    fn kind_of(uri: &str) -> Option<ShortcutKind> {
+        let look = ItemLook::at(uri);
+        glib::MainContext::new().block_on(look).shortcut()
+    }
+
     /// A save that a stalled share holds is given up on, with a message,
     /// and one that works says so. What a save returned is told once, also
     /// when it ends after the wait for it: then Undo learns of it.
@@ -679,28 +702,28 @@ mod tests {
             .expect("mkfifo runs");
         assert!(made.success());
         let started = std::time::Instant::now();
-        assert_eq!(ShortcutKind::of(&gio::File::for_path(&pipe).uri()), None);
+        assert_eq!(kind_of(&gio::File::for_path(&pipe).uri()), None);
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
         let huge = folder.path().join("Huge.desktop");
         let mut text = String::from("[Desktop Entry]\nType=Application\nExec=true\n");
         text.push_str(&"#".repeat(2 * 1024 * 1024));
         std::fs::write(&huge, text).expect("written");
-        assert_eq!(ShortcutKind::of(&gio::File::for_path(&huge).uri()), None);
+        assert_eq!(kind_of(&gio::File::for_path(&huge).uri()), None);
         // A launcher on a mount that stopped answering: no tab, at once.
         let launcher = folder.path().join("Launcher.desktop");
         std::fs::write(&launcher, "[Desktop Entry]\nType=Application\nExec=true\n").expect("written");
         assert_eq!(
-            ShortcutKind::of(&gio::File::for_path(&launcher).uri()),
+            kind_of(&gio::File::for_path(&launcher).uri()),
             Some(ShortcutKind::Application)
         );
         let stalled = crate::bounded_io::stall::stall(folder.path());
         let started = std::time::Instant::now();
-        assert_eq!(ShortcutKind::of(&gio::File::for_path(&launcher).uri()), None);
+        assert_eq!(kind_of(&gio::File::for_path(&launcher).uri()), None);
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
         drop(stalled);
         let garbage = folder.path().join("Garbage.desktop");
         std::fs::write(&garbage, [0xFF, 0xFE, 0, b'[', 0x80]).expect("written");
-        assert_eq!(ShortcutKind::of(&gio::File::for_path(&garbage).uri()), None);
+        assert_eq!(kind_of(&gio::File::for_path(&garbage).uri()), None);
     }
 
     /// A changed key is written; the others, the comments and

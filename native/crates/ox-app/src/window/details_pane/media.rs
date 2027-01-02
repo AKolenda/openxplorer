@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The content preview of the details pane (PROP-011), as Dolphin's
 //! Information panel and Explorer's Preview pane show it: a scaled picture
-//! of an image, the cached thumbnail of another document, and an inline
+//! of an image, the first page of a PDF or office document, the cached
+//! thumbnail of another document, and an inline
 //! player for audio and video, which never starts on its own. An image's
 //! dimensions and a recording's length join the Properties rows
 //! (PROP-013).
 //!
-//! Everything is read off the main thread, once the selection has rested
-//! for [`MEDIA_SETTLE`], so arrowing through a folder of photos decodes
-//! only the one it stops on; a new selection stops the wait and cancels
+//! Everything is read off the main thread: a photo chosen after a pause at
+//! once, anything else once the selection has rested for [`MEDIA_SETTLE`],
+//! so arrowing through a folder of photos decodes only the one it stops on; a new selection stops the wait and cancels
 //! the decoding for the one before, and a preview that still arrives
 //! after the selection changed is dropped. The last photos shown are kept
 //! ([`super::kept_pictures`]). Pictures are decoded through
@@ -30,16 +31,27 @@ use super::{DetailsPane, PaneMode};
 use crate::folder_view::cells::CUSTOM_ICON;
 use crate::icons::Art;
 use crate::picture_guard::{self, Limits, Refusal};
+use crate::thumbnails::documents::Format;
+use crate::window::selection_rest::Pace;
 
 /// How long the selection rests before its content preview is read: as
-/// long as the Preview pane's pages wait, short enough not to be seen.
+/// long as the Preview pane's pages wait, short enough not to be seen. A
+/// photo read at once keeps the item's icon away for as long instead.
 const MEDIA_SETTLE: std::time::Duration = std::time::Duration::from_millis(90);
 
-/// A selected picture, a folder picture, or a cached document thumbnail.
+/// A selected picture, a folder picture, or a document preview.
 enum PictureRequest {
     Image(super::preview_page::PreviewFile),
     Folder(PathBuf),
-    Thumbnail { uri: String, fallback: Option<PathBuf> },
+    FirstPage {
+        file: super::preview_page::PreviewFile,
+        format: Format,
+        fallback: Option<PathBuf>,
+    },
+    Thumbnail {
+        uri: String,
+        fallback: Option<PathBuf>,
+    },
 }
 
 impl PictureRequest {
@@ -55,10 +67,31 @@ impl PictureRequest {
         let (path, limits) = match self {
             Self::Image(file) => return kept_pictures::read(file, (width, height), kept, start, cancel),
             Self::Folder(path) => (path.clone(), Limits::DISPLAY),
-            Self::Thumbnail { uri, fallback } => match cached_thumbnail(uri, cancel) {
-                Some(path) => (path, Limits::THUMBNAIL_FILE),
-                None => (fallback.clone().ok_or(Refusal::Unreadable)?, Limits::DISPLAY),
-            },
+            Self::FirstPage {
+                file,
+                format,
+                fallback,
+            } => {
+                let (path, _download) =
+                    super::contents::preview_path(&file.uri, file.local_only, Some(*format), cancel)
+                        .ok_or(Refusal::Unreadable)?;
+                if !super::contents::allowed(&path, file.local_only) {
+                    return Err(Refusal::Unreadable);
+                }
+                if let Some(page) = format.cover(&path, width.max(height), cancel) {
+                    return Ok(kept_pictures::ReadPicture {
+                        texture: gdk::Texture::for_pixbuf(&page),
+                        size: (page.width(), page.height()),
+                        version: None,
+                        details: None,
+                    });
+                }
+                if !file.uri.starts_with("file:") || cancel.is_cancelled() {
+                    return Err(Refusal::Unreadable);
+                }
+                thumbnail_or_icon(&file.uri, fallback.as_ref(), cancel)?
+            }
+            Self::Thumbnail { uri, fallback } => thumbnail_or_icon(uri, fallback.as_ref(), cancel)?,
         };
         let file = gio::File::for_path(path);
         let decoded = picture_guard::decode_to_fit(&file, width, height, limits, Some(cancel))?;
@@ -68,6 +101,18 @@ impl PictureRequest {
             version: None,
             details: None,
         })
+    }
+}
+
+/// A document without a renderer keeps its cached thumbnail or custom icon.
+fn thumbnail_or_icon(
+    uri: &str,
+    fallback: Option<&PathBuf>,
+    cancel: &gio::Cancellable,
+) -> Result<(PathBuf, Limits), Refusal> {
+    match cached_thumbnail(uri, cancel) {
+        Some(path) => Ok((path, Limits::THUMBNAIL_FILE)),
+        None => Ok((fallback.cloned().ok_or(Refusal::Unreadable)?, Limits::DISPLAY)),
     }
 }
 
@@ -95,6 +140,7 @@ impl DetailsPane {
             return;
         }
         imp.shown_media.replace(media.cloned());
+        let pace = imp.media_rest.next();
         if !imp.media_rows.borrow().is_empty() {
             imp.media_rows.borrow_mut().clear();
             self.redraw_properties();
@@ -123,16 +169,30 @@ impl DetailsPane {
         };
         // Read only once the selection rests, as the Preview pane's pages
         // are: arrowing through a folder of large photos decodes only the
-        // one it stops on, not each one passed on the way.
+        // one it stops on, not each one passed on the way. Recordings
+        // always wait, as the double-click that opens one in its own program
+        // must not start a player here first.
+        let at_once = pace == Pace::Chosen && matches!(media, MediaPreview::Image { .. });
+        if at_once {
+            imp.preview.set_opacity(0.0);
+        }
+        let wait = if at_once {
+            std::time::Duration::ZERO
+        } else {
+            MEDIA_SETTLE
+        };
         let cancellation = gio::Cancellable::new();
         imp.media_cancellation.replace(Some(cancellation.clone()));
         let pane = self.downgrade();
-        let timer = glib::timeout_add_local_once(MEDIA_SETTLE, move || {
+        let timer = glib::timeout_add_local_once(wait, move || {
             let Some(pane) = pane.upgrade() else {
                 return;
             };
             pane.imp().media_timer.replace(None);
             if pane.imp().media_generation.get() == generation {
+                if at_once {
+                    pane.show_art_later();
+                }
                 pane.read_media(generation, &media, start, &cancellation);
             }
         });
@@ -162,6 +222,14 @@ impl DetailsPane {
                 };
                 self.load_picture(generation, request, start, cancellation.clone());
             }
+            MediaPreview::FirstPage { file, format, chosen } => {
+                let request = PictureRequest::FirstPage {
+                    file: file.clone(),
+                    format: *format,
+                    fallback: chosen.as_deref().and_then(local_picture_path),
+                };
+                self.load_picture(generation, request, None, cancellation.clone());
+            }
             MediaPreview::Document { uri, chosen } => {
                 let request = PictureRequest::Thumbnail {
                     uri: uri.clone(),
@@ -181,13 +249,34 @@ impl DetailsPane {
         }
     }
 
+    /// Shows the item's icon, kept away so far, if its picture takes longer
+    /// than [`MEDIA_SETTLE`]: for a picture that is there sooner, it would
+    /// only flash up.
+    fn show_art_later(&self) {
+        let pane = self.downgrade();
+        let timer = glib::timeout_add_local_once(MEDIA_SETTLE, move || {
+            if let Some(pane) = pane.upgrade() {
+                pane.imp().media_timer.replace(None);
+                pane.imp().preview.set_opacity(1.0);
+            }
+        });
+        self.imp().media_timer.replace(Some(timer));
+    }
+
+    /// Stops the wait before a read, or before the item's icon shows, and
+    /// shows the icon where nothing else is shown.
+    fn stop_media_timer(&self) {
+        if let Some(timer) = self.imp().media_timer.take() {
+            timer.remove();
+        }
+        self.imp().preview.set_opacity(1.0);
+    }
+
     /// Stops the wait for the selection to rest and the read of the
     /// content preview shown.
     pub(super) fn stop_media_reading(&self) {
         let imp = self.imp();
-        if let Some(timer) = imp.media_timer.take() {
-            timer.remove();
-        }
+        self.stop_media_timer();
         if let Some(cancellation) = imp.media_cancellation.take() {
             cancellation.cancel();
         }
@@ -225,6 +314,12 @@ impl DetailsPane {
     #[cfg(test)]
     pub(in crate::window) fn kept_pictures(&self) -> usize {
         self.imp().kept_pictures.borrow().count()
+    }
+
+    /// Whether the item's icon is kept away for now, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn keeps_icon_away(&self) -> bool {
+        self.imp().preview.opacity() < 1.0
     }
 
     /// How many content previews the pane has read, for tests.
@@ -356,12 +451,15 @@ impl DetailsPane {
                 }
             })
             .await;
-            let (Some(pane), Ok(Some(read))) = (pane.upgrade(), read) else {
+            let current = pane.upgrade();
+            let Some(pane) = current.filter(|pane| pane.imp().media_generation.get() == generation) else {
                 return;
             };
-            if pane.imp().media_generation.get() != generation {
+            // Read, or not to be read: nothing is waited for any more.
+            pane.stop_media_timer();
+            let Ok(Some(read)) = read else {
                 return;
-            }
+            };
             if let (Some(uri), Ok(picture), true) = (&image, &read, pane.keeps_pictures()) {
                 pane.imp().kept_pictures.borrow_mut().keep(uri, preview, picture);
             }
@@ -553,6 +651,9 @@ impl DetailsPane {
 /// After it, with "Keep custom folder icons in the folder" on, the icon
 /// the folder's `.directory` names, as the file list draws it.
 async fn folder_picture(uri: &str) -> Option<String> {
+    if ox_core::entry::is_silent(uri) {
+        return None;
+    }
     let own = gio::File::for_uri(uri)
         .query_info_future(CUSTOM_ICON, gio::FileQueryInfoFlags::NONE, glib::Priority::LOW)
         .await

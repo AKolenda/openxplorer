@@ -1305,6 +1305,11 @@ mod tests {
         if files == TrashedFiles::default() {
             return; // An overlay, as in a container, does not tell files apart.
         }
+        // A backend that first looks at an item while its description is away,
+        // as below, never learns where it came from.
+        let cancel = Cancellation::new();
+        let listed = || find_trashed_since(&paths, 0, &TrashedFiles::default(), &cancel).unwrap();
+        while listed().contains(&None) {}
         assert!(files.from(&paths[1]).is_some());
         assert_eq!(find_noted(&paths[1], &files), None);
         assert!(find_noted(&paths[0], &files).is_some());
@@ -1400,8 +1405,11 @@ mod tests {
 
         // Its description, with the same place and second, stays.
         let kept = glib::user_data_dir().join("Trash/files/Asked about.txt");
-        std::fs::remove_file(&kept).unwrap();
-        std::fs::write(&kept, b"another").unwrap();
+        // Put in its place at once: a backend asked while nothing is there
+        // lists nothing, and the listing is rightly repeated.
+        let another = glib::user_data_dir().join("another");
+        std::fs::write(&another, b"another").unwrap();
+        std::fs::rename(&another, &kept).unwrap();
 
         assert!(!items[0].is_there(None, &cancel));
         // Nor by Undo once the name is free again, which lists no more often

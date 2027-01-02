@@ -423,6 +423,10 @@ msgid "a name that is not valid text"
 msgstr ""
 
 #: crates/ox-app/src/archive_view/compress.rs
+msgid "a share or drive that is not available"
+msgstr ""
+
+#: crates/ox-app/src/archive_view/compress.rs
 msgid "a special file, which holds no data"
 msgstr ""
 
@@ -2386,6 +2390,10 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/properties/drive_tab.rs crates/ox-app/src/properties/window.rs
 msgid "{name}:"
+msgstr ""
+
+#: crates/ox-app/src/properties/folder_count.rs crates/ox-app/src/window/transfer_panel/rate.rs
+msgid "Calculating…"
 msgstr ""
 
 #: crates/ox-app/src/properties/folder_count.rs crates/ox-app/src/properties/folder_sizes.rs
@@ -8347,6 +8355,10 @@ msgid "The file could not be renamed."
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "The folder could not be compressed."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
 msgid "The folder could not be copied."
 msgstr ""
 
@@ -10945,10 +10957,6 @@ msgstr[1] ""
 msgid "About {time}"
 msgstr ""
 
-#: crates/ox-app/src/window/transfer_panel/rate.rs
-msgid "Calculating…"
-msgstr ""
-
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/transfer_panel/rate.rs
 msgid "Items remaining: {count}"
@@ -11276,7 +11284,7 @@ msgid "{path} is not a folder, so the item said to be inside it cannot be delete
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/admin_delete/walk.rs crates/ox-core/src/gio_node/local_delete.rs
+#: crates/ox-core/src/admin_delete/walk.rs crates/ox-core/src/transfer/mounts.rs
 msgid "{path} is where a drive or share is mounted, so it was not deleted. Unmount it first."
 msgstr ""
 
@@ -12170,11 +12178,6 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/gio_node/local_delete.rs
-msgid "A drive or share is mounted at {path}, inside the item being deleted. Nothing was deleted. Unmount it first."
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/gio_node/local_delete.rs
 msgid "A drive or share is mounted at {path}. Deleting never goes into another drive, so it stopped there. Unmount it first."
 msgstr ""
 
@@ -12817,6 +12820,15 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/location/virtual_place.rs
 msgid "Use {location} without a server name."
+msgstr ""
+
+#: crates/ox-core/src/mounted_shares.rs
+msgid "A share or drive is mounted there that does not answer. It may be asleep, switched off or out of reach."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/mounted_shares.rs
+msgid "Waiting for “{name}” to answer…"
 msgstr ""
 
 #: crates/ox-core/src/network/discovery.rs
@@ -14487,6 +14499,26 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/transfer/limits.rs
 msgid "{name} is too large for the destination file system, which only supports files up to 4 GiB."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/mounts.rs
+msgid "A drive or share is mounted at {path}, inside the item being deleted. Nothing was deleted. Unmount it first."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/mounts.rs
+msgid "A drive or share is mounted at {path}, inside the item being moved. Nothing was moved. Unmount it first."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/mounts.rs
+msgid "A drive or share was mounted at {path} during the move. Nothing on it was removed."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/mounts.rs
+msgid "{path} is where a drive or share is mounted, so it was not moved. Unmount it first."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

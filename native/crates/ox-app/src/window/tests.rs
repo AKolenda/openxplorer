@@ -132,6 +132,7 @@ mod search_history;
 mod search_layout;
 mod search_options;
 mod selection;
+mod selection_after_jobs;
 mod send_to;
 mod settings;
 mod seven_zip_folder;

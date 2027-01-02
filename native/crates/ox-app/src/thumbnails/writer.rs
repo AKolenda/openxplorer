@@ -57,13 +57,13 @@ impl Source {
     }
 }
 
-/// A thumbnail written to the cache, and its picture, which the view
-/// shows without reading the file back.
+/// A thumbnail made, and its picture, which the view shows without
+/// reading it back from the cache.
 #[derive(Debug, Clone)]
 pub(super) struct Made {
-    /// Where it was written.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the tests look where it went"))]
-    pub path: PathBuf,
+    /// Where it was written; `None` when the cache could not take it, as
+    /// with no room left on its disk or one that is read-only.
+    pub path: Option<PathBuf>,
     /// Its picture, no larger than it is shown ([`Source::shown`]).
     pub picture: gtk::gdk::Texture,
 }
@@ -91,10 +91,10 @@ pub(super) enum Failure {
     /// which a busy disk or a slow mount may cause: no other thumbnailer
     /// is asked now, and it may be tried again later.
     TimedOut,
-    /// The picture was read, but the cache would not take its thumbnail:
-    /// the item is a thumbnail of the cache itself, whose pictures of
-    /// pictures would grow it from within, or the folder could not be
-    /// written. Another thumbnailer fails the same way, so none is asked.
+    /// The picture was read, but the cache takes no thumbnail of it: the
+    /// item is a thumbnail of the cache itself, whose pictures of pictures
+    /// would grow it from within. Another thumbnailer fails the same way,
+    /// so none is asked.
     Unwritable,
     /// The request was dropped, or its reader cancelled, before the
     /// picture was read or the thumbnail written.
@@ -133,7 +133,8 @@ pub(super) fn write_thumbnail(
 
 /// Writes the picture `pixbuf` as the thumbnail of `source` in `flavor`
 /// under the cache folder `cache_dir`, as the Thumbnail Managing Standard
-/// asks. Blocks.
+/// asks. A cache that cannot be written only costs the next visit its
+/// thumbnail: the picture is handed back all the same. Blocks.
 ///
 /// [`write_thumbnail`] hands over the picture it decoded, and
 /// [`super::thumbnailers`] the one a desktop thumbnailer wrote: either way
@@ -167,10 +168,12 @@ pub(super) fn save_thumbnail(
     let png = pixbuf
         .save_to_bufferv("png", &options)
         .map_err(|_| Failure::Unwritable)?;
-    thumbnail_cache::write_entry(&target, &png).map_err(|_| Failure::Unwritable)?;
-    super::trace::event("written", &source.uri);
+    let path = thumbnail_cache::write_entry(&target, &png).ok().map(|()| target);
+    if path.is_some() {
+        super::trace::event("written", &source.uri);
+    }
     Ok(Made {
-        path: target,
+        path,
         picture: texture_to_fit(pixbuf, source.shown),
     })
 }
@@ -260,7 +263,7 @@ mod tests {
 
         let made = write_thumbnail(&cache, &source, ThumbnailFlavor::Normal, &gio::Cancellable::new())
             .expect("a thumbnail");
-        let written = made.path;
+        let written = made.path.expect("written to the cache");
         // The file is as large as its flavor; the picture handed back is
         // as large as it is shown.
         assert_eq!((made.picture.width(), made.picture.height()), (96, 48));

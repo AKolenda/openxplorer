@@ -92,6 +92,12 @@ pub(in crate::window) enum MediaPreview {
         is_video: bool,
         art: Art,
     },
+    /// The first page of a PDF or office document.
+    FirstPage {
+        file: super::preview_page::PreviewFile,
+        format: crate::thumbnails::documents::Format,
+        chosen: Option<String>,
+    },
     /// Another local document, shown by its cached thumbnail if it has
     /// one, else by the picture `chosen` for its kind in File icons
     /// (LOOK-029), if any.
@@ -106,7 +112,7 @@ impl MediaPreview {
     /// Whether this is the preview of the item at `uri`.
     pub(in crate::window) fn is_of(&self, uri: &str) -> bool {
         match self {
-            Self::Image { file, .. } => file.uri == uri,
+            Self::Image { file, .. } | Self::FirstPage { file, .. } => file.uri == uri,
             Self::Recording { uri: shown, .. }
             | Self::Document { uri: shown, .. }
             | Self::Folder { uri: shown, .. } => shown == uri,
@@ -147,6 +153,9 @@ impl MediaPreview {
                 },
                 size: entry.size.unwrap_or_default(),
             });
+        }
+        if rules.remote && !rules.remote_previews {
+            return None;
         }
         (entry.uri.starts_with("file:") && gio::File::for_uri(&entry.uri).path().is_some()).then(|| {
             Self::Document {
@@ -310,16 +319,17 @@ pub(in crate::window) struct PaneFacts<'a> {
 
 /// What the pane shows for the selection in a folder.
 pub(in crate::window) fn pane_content(facts: &PaneFacts<'_>) -> PaneContent {
+    let page = preview_page(facts.selection, facts.preview_rules);
     let mut content = match facts.selection {
         [] => folder_content(facts),
-        [item] => item_content(item, facts),
+        [item] => item_content(item, facts, &page),
         several => several_content(several, facts),
     };
-    content.page = preview_page(facts.selection, facts.preview_rules);
+    content.page = page;
     content
 }
 
-fn item_content(item: &FileItem, facts: &PaneFacts<'_>) -> PaneContent {
+fn item_content(item: &FileItem, facts: &PaneFacts<'_>, page: &PreviewPage) -> PaneContent {
     let entry = item.entry();
     let dates = |seconds: Option<i64>| date_text(seconds, facts.condensed_dates);
     // Windows' pane names no size for a folder, and nothing is counted
@@ -367,7 +377,14 @@ fn item_content(item: &FileItem, facts: &PaneFacts<'_>) -> PaneContent {
         properties_of: None,
         measures_drive: None,
         properties,
-        media: MediaPreview::of(item, facts.preview_rules),
+        media: match page.document() {
+            Some((file, format)) => Some(MediaPreview::FirstPage {
+                file: file.clone(),
+                format,
+                chosen: crate::icons::file_icons::picture_for(entry),
+            }),
+            None => MediaPreview::of(item, facts.preview_rules),
+        },
         metadata: MetadataRequest::of(item),
         page: PreviewPage::Message(NO_PREVIEW),
     }

@@ -58,6 +58,7 @@ use gtk::{gdk, gio, glib};
 use ox_core::archive::reads_members_directly;
 use ox_core::entry::{cached_thumbnail_for, CachedThumbnail, Entry, ThumbnailFlavor, THUMBNAIL_ATTRIBUTES};
 use ox_core::location::ArchiveLocation;
+use ox_core::mounted_shares::MountPoints;
 use ox_core::settings::{ViewOptions, PREVIEW_SIZE_LIMIT};
 use ox_core::thumbnail_cache::{self, Version};
 
@@ -72,6 +73,7 @@ use crate::archive_view::decode_archive_picture;
 use crate::picture_guard::{self, Limits, Refusal};
 use memory::Memory;
 use reader::Cached;
+use service::Answer;
 use thumbnailers::Catalogue;
 use writer::{Made, Source};
 
@@ -584,11 +586,12 @@ pub(crate) fn follow_moves(moved: Vec<(String, String)>) {
 fn follow_moves_of(cache_dir: &Path, moved: &[(PathBuf, PathBuf)]) -> Vec<(String, String)> {
     let mut seen = 0_usize;
     let mut files = Vec::new();
+    let mounts = MountPoints::read();
     for (old, new) in moved {
         if network_fs::is_on_network_filesystem(new) {
             continue;
         }
-        files.extend(files_moved(old, new, &mut seen));
+        files.extend(files_moved(old, new, &mounts, &mut seen));
     }
     let moved_entries = thumbnail_cache::follow_moves(cache_dir, &files);
     files
@@ -605,8 +608,10 @@ fn follow_moves_of(cache_dir: &Path, moved: &[(PathBuf, PathBuf)]) -> Vec<(Strin
 /// The files moved from `old` to `new`, the item itself or, for a folder,
 /// the files in it, each its old URI and its version now; at most
 /// [`MOST_FOLLOWED`] items are looked at, counted in `seen`. Links are not
-/// followed. Blocks.
-fn files_moved(old: &Path, new: &Path, seen: &mut usize) -> Vec<(String, Version)> {
+/// followed, and what one of `mounts` is mounted at in the folder is not
+/// looked at: a share that does not answer would hold the thread. Blocks.
+fn files_moved(old: &Path, new: &Path, mounts: &MountPoints, seen: &mut usize) -> Vec<(String, Version)> {
+    let mounted: HashSet<PathBuf> = mounts.within(new).into_iter().map(|place| place.path).collect();
     let mut files = Vec::new();
     let mut folders = vec![(old.to_path_buf(), new.to_path_buf())];
     while let Some((old, new)) = folders.pop() {
@@ -622,7 +627,9 @@ fn files_moved(old: &Path, new: &Path, seen: &mut usize) -> Vec<(String, Version
                 if *seen > MOST_FOLLOWED {
                     return files;
                 }
-                folders.push((old.join(child.file_name()), child.path()));
+                if !mounted.contains(&child.path()) {
+                    folders.push((old.join(child.file_name()), child.path()));
+                }
             }
             continue;
         }
@@ -1043,7 +1050,9 @@ async fn look_up_or_make(request: &PreviewRequest) -> Option<gdk::Texture> {
     }
     match make_thumbnail(request, &cache_dir, flavor, &version).await {
         Ok(Some(made)) => {
-            reader::note_written(&request.uri, flavor);
+            if made.path.is_some() {
+                reader::note_written(&request.uri, flavor);
+            }
             Some(made.picture)
         }
         // The thumbnailer service wrote it to the cache.
@@ -1166,24 +1175,24 @@ enum Missing {
 /// Makes the missing thumbnail of the item: by the thumbnailer service
 /// when it supports the type (`Ok(None)`: it wrote the thumbnail to the
 /// cache), else by gdk-pixbuf for a picture, else by the desktop's own
-/// thumbnailer for the type when it installs one.
+/// thumbnailer for the type when it installs one. Those make it too when
+/// the service ends, or says nothing for long, over the item.
 async fn make_thumbnail(
     request: &PreviewRequest,
     cache_dir: &Path,
     flavor: ThumbnailFlavor,
     version: &Version,
 ) -> Result<Option<Made>, Missing> {
+    let mut late = None;
     if let Some(service) = service::service().await {
         if service.supports(&request.uri, &request.content_type) && service.makes(flavor) {
-            let _slot = making(request).take_in_turn(&request.on_screen).await;
-            let made = service.make(&request.uri, &request.content_type, flavor).await;
-            if made {
-                return Ok(None);
-            }
-            // The service draws few documents (an OpenDocument's own
-            // thumbnail at best): one it could not draw is LibreOffice's.
-            if !is_document(request) {
-                return Err(Missing::Failed);
+            match service.ask(request, flavor).await {
+                Answer::Done(true) => return Ok(None),
+                // The service draws few documents (an OpenDocument's own
+                // thumbnail at best): one it could not draw is LibreOffice's.
+                Answer::Done(false) if !is_document(request) => return Err(Missing::Failed),
+                Answer::Done(false) | Answer::Lost => {}
+                Answer::Late(answer) => late = Some(answer),
             }
             if keeps_type_icon(request) {
                 return Err(Missing::Later);
@@ -1195,9 +1204,15 @@ async fn make_thumbnail(
     if !cache_dir.starts_with(std::env::temp_dir()) {
         return Err(Missing::Failed);
     }
-    make_thumbnail_with(request, cache_dir, None, flavor, version.modified)
-        .await
-        .map(Some)
+    let made = make_thumbnail_with(request, cache_dir, None, flavor, version.modified).await;
+    // Nothing else makes it: the service may still, for as long as the item
+    // is shown.
+    if let (Err(_), Some(answer)) = (&made, late) {
+        if answer.await == Some(true) {
+            return Ok(None);
+        }
+    }
+    made.map(Some)
 }
 
 /// The thumbnail `request` asks for: the app decodes a picture itself
@@ -1748,7 +1763,8 @@ mod tests {
                 1_700_000_000,
             ))
             .expect("a local thumbnail while the share hangs")
-            .path;
+            .path
+            .expect("written to the cache");
         assert_eq!(
             written,
             thumbnail_file(&cache, &local.uri, ThumbnailFlavor::Normal)
@@ -1772,7 +1788,8 @@ mod tests {
         let written = context
             .block_on(waiting)
             .expect("its thumbnail once a slot is free")
-            .path;
+            .path
+            .expect("written to the cache");
         assert_eq!(
             written,
             thumbnail_file(&cache, &on_share.uri, ThumbnailFlavor::Normal)
@@ -1822,7 +1839,8 @@ mod tests {
                 1_700_000_000,
             ))
             .expect("a thumbnail")
-            .path;
+            .path
+            .expect("written to the cache");
 
         assert!(started.exists(), "the desktop's thumbnailer made it");
         assert_eq!(
@@ -1859,7 +1877,8 @@ mod tests {
                 1_700_000_000,
             ))
             .expect("a thumbnail")
-            .path;
+            .path
+            .expect("written to the cache");
 
         assert!(started.exists(), "the desktop's thumbnailer made it");
         assert_eq!(
@@ -1892,7 +1911,8 @@ mod tests {
                 1_700_000_000,
             ))
             .expect("a thumbnail")
-            .path;
+            .path
+            .expect("written to the cache");
 
         assert!(!started.exists(), "the app decoded the picture itself");
         assert_eq!(
@@ -2213,6 +2233,48 @@ mod tests {
             context.block_on(preview(changed)).is_some(),
             "tried once it changed"
         );
+    }
+
+    /// With no room for the cache, or one that is read-only, a picture's
+    /// thumbnail is shown all the same: it is kept in memory, so the
+    /// picture is not decoded again for the next look, and nothing is
+    /// marked as failed, nor as cached.
+    ///
+    /// parity: VIEW-057
+    #[gtk::test]
+    fn a_thumbnail_the_cache_cannot_take_is_shown() {
+        let Some(cache) = private_cache() else {
+            return;
+        };
+        // A file where the folder of this size goes: nothing can be
+        // written there, whoever runs the test.
+        let blocked = cache.join("thumbnails").join(ThumbnailFlavor::XXLarge.as_str());
+        fs::create_dir_all(blocked.parent().expect("a folder")).expect("the cache folder");
+        let _ = fs::remove_dir_all(&blocked);
+        fs::write(&blocked, "").expect("written");
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let item = picture_at(folder.path(), "Beach.png", 0x3366_99ff);
+        let request = PreviewRequest {
+            pixels: ThumbnailFlavor::XXLarge.pixels(),
+            ..request_of(&item, "image/png")
+        };
+        let context = glib::MainContext::default();
+        assert!(!probably_cached(&request));
+
+        let shown = context.block_on(preview(request.clone()));
+        fs::write(&item, "no picture any more").expect("written");
+        let shown_again = context.block_on(preview(request.clone()));
+        MEMORY.with_borrow_mut(Memory::clear);
+        fs::remove_file(&blocked).expect("room again");
+        picture_at(folder.path(), "Beach.png", 0x3366_99ff);
+        let is_cached = probably_cached(&request);
+        let later = context.block_on(preview(request.clone()));
+
+        assert_eq!(first_pixel(&shown.expect("shown")), (0x33, 0x66, 0x99));
+        assert!(shown_again.is_some(), "from memory: the file is not read again");
+        assert!(!is_cached, "the cache does not hold it");
+        assert!(later.is_some(), "never marked as failed");
+        assert!(thumbnail_file(&cache, &request.uri, ThumbnailFlavor::XXLarge).exists());
     }
 
     /// A file renamed, or inside a folder renamed, keeps its thumbnail:
