@@ -77,6 +77,18 @@ impl SizeEntry {
             is_mount_point: false,
         }
     }
+
+    /// The item at `uri`, listed as `name`, that something is mounted on:
+    /// not looked at, as that would ask the drive or share mounted there.
+    /// A scan leaves it out.
+    pub fn mount_point(uri: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            uri: uri.into(),
+            kind: SizeEntryKind::Folder,
+            is_mount_point: true,
+            ..Self::unreadable(name)
+        }
+    }
 }
 
 /// Reads item metadata for a folder-size scan, never file contents, and

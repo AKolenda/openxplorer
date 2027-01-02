@@ -24,6 +24,7 @@ use std::collections::{BinaryHeap, HashSet};
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
+use super::run::{until_cancelled, Reports};
 use super::scan::SNAPSHOT_COLLECTION_NAMES;
 use super::{FileIdentity, PartialReason, ScanStatus, SizeEntry, SizeEntryKind, SizeError, SizeProvider};
 use super::{GioSizeProvider, LocalSizeProvider};
@@ -632,6 +633,7 @@ pub fn scan_disk_usage(
         // A link to a folder, opened as the folder, is analyzed at its
         // target; links below it are still never followed.
         let uri = resolve_folder_link(&uri).unwrap_or(uri);
+        let provider = provider.for_folder(&uri);
         DiskUsageScan::new(&provider).run(&uri, cancel, progress)
     } else {
         DiskUsageScan::new(&GioSizeProvider).run(&uri, cancel, progress)
@@ -651,11 +653,12 @@ fn resolve_folder_link(uri: &str) -> Option<String> {
 }
 
 /// [`scan_disk_usage`] on a GIO worker thread. `progress` runs on the
-/// worker thread.
+/// worker thread, and no longer once the scan returned.
 ///
 /// # Errors
 ///
-/// As [`scan_disk_usage`].
+/// As [`scan_disk_usage`], and [`EntryError::Cancelled`] when the user
+/// cancelled while the disk or share did not answer.
 ///
 /// # Panics
 ///
@@ -665,11 +668,17 @@ pub async fn scan_disk_usage_in_background(
     cancel: Cancellation,
     progress: impl FnMut(DiskUsageProgress) + Send + 'static,
 ) -> Result<DiskUsageTree, SizeError> {
-    let worker = gio::spawn_blocking(move || scan_disk_usage(&uri, &cancel, progress));
-    match worker.await {
-        Ok(outcome) => outcome,
-        Err(panic) => std::panic::resume_unwind(panic),
-    }
+    let reports = Reports::default();
+    let (reporting, cancelling) = (reports.clone(), cancel.clone());
+    let mut progress = progress;
+    let scan = move || {
+        scan_disk_usage(&uri, &cancelling, |so_far| {
+            reporting.unless_over(|| progress(so_far));
+        })
+    };
+    let outcome = until_cancelled(&cancel, scan).await;
+    reports.end();
+    outcome.unwrap_or(Err(SizeError::Read(EntryError::Cancelled)))
 }
 
 #[cfg(test)]
