@@ -2187,3 +2187,29 @@ fn the_new_switches_start_at_the_owners_defaults_and_save_their_keys() {
         settings.test.wait_for_saves();
     }
 }
+
+/// While the settings file cannot be read, the defaults shown in its place
+/// are not exported over an earlier export that has the user's settings.
+///
+/// parity: SET-005
+#[gtk::test]
+fn defaults_shown_for_a_damaged_file_are_not_exported() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("settings", None);
+    let page = settings_page_of(&test);
+    let file = test.settings_directory().join("settings.json");
+    std::fs::write(&file, "{\"preferences\": {").expect("a damaged file");
+    test.context.reload_settings();
+    wait_until("the damaged file to be noticed", || {
+        test.context.unreadable_settings().is_some()
+    });
+    let export = fixture.path("My settings.json");
+    std::fs::write(&export, "the good export").expect("an earlier export");
+
+    super::backup::export_to(&page, gtk::gio::File::for_path(&export));
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));
+
+    let kept = std::fs::read_to_string(&export).expect("the export");
+    assert_eq!(kept, "the good export");
+}

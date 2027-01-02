@@ -523,6 +523,12 @@ pub async fn format_drive(
             Err(error) if is_udisks_error(&error, "NotMounted") => {}
             Err(error) => return Err(FormatError::from_call(error)),
         }
+        // Unmounting may wait for a password or for data still to be
+        // written, and the drive may be another one afterwards.
+        let current = facts_of(connection, service, facts.object.clone()).await?;
+        if !current.is_same_drive(facts) {
+            return Err(FormatError::NotFound);
+        }
     }
     let arguments = (request.file_system.udisks_type(), format_options(request)).to_variant();
     let formatted = call(

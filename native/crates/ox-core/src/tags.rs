@@ -296,7 +296,15 @@ pub fn change_colour(path: &Path, colour: TagColour, on: bool) -> Result<bool, T
 /// anything was written.
 fn write_colour(path: &Path, colour: TagColour, on: bool) -> Result<(ColourTags, bool), TagError> {
     let mut has_written = false;
-    let before = read_tags(path)?;
+    // Tags this app cannot read whole would be written back without what it
+    // left out, or with other letters.
+    let value = xattr::get(path, TAGS_ATTRIBUTE)?.unwrap_or_default();
+    if value.len() > MAX_ATTRIBUTE || std::str::from_utf8(&value).is_err() {
+        return Err(TagError::Failed(crate::i18n::gettext(
+            "Another application tagged this file with tags that can't be read, so they were left as they are.",
+        )));
+    }
+    let before = parse_tags(&value);
     let after = with_colour(before.clone(), colour, on);
     if after != before {
         if after.is_empty() {
@@ -444,5 +452,23 @@ mod tests {
         assert_eq!(load(&uri), Some(ColourTags::NONE.with(TagColour::Green, true)));
         assert_eq!(load("smb://nas/share/plan.txt"), None, "only local items");
         set_enabled(before);
+    }
+
+    /// Tags whose bytes are not text are not written back in other letters.
+    #[test]
+    fn tags_that_cannot_be_read_are_left_as_they_are() {
+        let folder = crate::test_support::temporary_folder();
+        if !keeps_user_attributes(folder.path()) {
+            return;
+        }
+        let file = folder.path().join("photo.jpg");
+        std::fs::write(&file, b"").expect("a file");
+        let tags = b"caf\xe9,Work";
+        xattr::set(&file, TAGS_ATTRIBUTE, tags).expect("tagged");
+
+        assert!(set_colour(&file, TagColour::ALL[0], true).is_err());
+
+        let kept = xattr::get(&file, TAGS_ATTRIBUTE).expect("read").expect("tags");
+        assert_eq!(kept, tags);
     }
 }

@@ -12539,7 +12539,7 @@ msgid "An existing user override needs review before enabling OpenXplorer: {path
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/integration/reveal.rs
+#: crates/ox-core/src/integration/reveal.rs crates/ox-core/src/permissions/hidden_list.rs
 msgid "Refusing to replace a symlink: {path}"
 msgstr ""
 
@@ -13103,6 +13103,10 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/ops/bulk_rename.rs
 msgid "The template has an unknown token: {token}"
+msgstr ""
+
+#: crates/ox-core/src/ops/bulk_rename.rs
+msgid "This name has letters that can't be read and would be lost. Rename this item by itself."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -14265,6 +14269,10 @@ msgstr ""
 
 #: crates/ox-core/src/system_error.rs
 msgid "Unspecified error"
+msgstr ""
+
+#: crates/ox-core/src/tags.rs
+msgid "Another application tagged this file with tags that can't be read, so they were left as they are."
 msgstr ""
 
 #: crates/ox-core/src/tags.rs

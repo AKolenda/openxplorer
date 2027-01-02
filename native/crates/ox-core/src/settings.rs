@@ -90,6 +90,7 @@ pub use view_properties::{
 };
 
 use crate::location::same_location;
+pub(crate) use save::replace_keeping_old;
 use save::{replace_private_file, OldFile, SettingsLock};
 
 /// Settings shared by every window of both applications.
@@ -206,6 +207,12 @@ impl Settings {
             FileState::Sound | FileState::LateWindowsSettings => None,
             FileState::Unreadable(message) | FileState::BackedUp(message) => Some(message),
         }
+    }
+
+    /// Whether the file is there and could not be read, so these settings
+    /// are the defaults and not the user's.
+    pub fn is_unreadable(&self) -> bool {
+        matches!(self.file_state, FileState::Unreadable(_))
     }
 
     /// The settings directory.
