@@ -160,6 +160,11 @@ window.ox button.danger:active { background-color: alpha(@ox_critical_fill, .8);
    the operation reports, and Pause or Resume recolours the whole action
    at once, with no fade (ACC-010). ---- */
 window.progress-window { background-color: @ox_bg; color: @ox_text; }
+/* Keep the browser's caption buttons flush with either edge. Only the
+   title needs an inset on a bar without tabs. */
+.ox-titlebar.operation-titlebar { padding: 0; }
+.operation-titlebar > label { margin: 0 12px; }
+window.ox:backdrop .operation-titlebar { color: @ox_text_tertiary; }
 .progress-action { padding: 14px 20px 14px 20px; }
 .progress-action + .progress-action { border-top: 1px solid @ox_border; }
 .progress-header { font-size: 12px; }

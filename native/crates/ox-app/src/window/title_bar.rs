@@ -22,6 +22,7 @@ use gtk::subclass::prelude::*;
 use crate::application::AppAction;
 use crate::icons::{self, Icon};
 
+use super::caption_buttons::{CaptionButtons, CaptionSide};
 use super::menu_popover::{ItemCheck, MenuEntry, MenuItem, MenuPopover};
 use super::window_action::WindowAction;
 use super::BrowserWindow;
@@ -84,45 +85,7 @@ impl BrowserWindow {
             );
             return;
         }
-        if !self.is_realized() {
-            self.lay_out_window_decorations(wanted);
-            return;
-        }
-        let shown = self.is_visible();
-        // Remapping keeps which window is active and which are minimized:
-        // only the active one is presented, which may activate it.
-        let active = self.is_active();
-        let minimized = self
-            .surface()
-            .and_downcast::<gtk::gdk::Toplevel>()
-            .is_some_and(|toplevel| toplevel.state().contains(gtk::gdk::ToplevelState::MINIMIZED));
-        let maximized = self.is_maximized();
-        let fullscreen = self.is_fullscreen();
-        let (width, height) = (self.width(), self.height());
-        let focus = GtkWindowExt::focus(self);
-        self.set_visible(false);
-        WidgetExt::unrealize(self);
-        self.lay_out_window_decorations(wanted);
-        if width > 0 && height > 0 && !maximized && !fullscreen {
-            self.set_default_size(width, height);
-        }
-        if maximized {
-            self.maximize();
-        }
-        if fullscreen {
-            self.fullscreen();
-        }
-        if shown && active {
-            self.present();
-        } else if shown {
-            self.set_visible(true);
-        }
-        if shown && minimized {
-            self.minimize();
-        }
-        if let Some(focus) = focus.filter(|focus| focus.is_ancestor(self)) {
-            focus.grab_focus();
-        }
+        change_frame(self.upcast_ref(), || self.lay_out_window_decorations(wanted));
     }
 
     /// Puts the tab row where the frame wants it: with `system`, the first
@@ -169,6 +132,82 @@ impl BrowserWindow {
             self,
             move |_, _, _| window.duplicate_active_tab()
         )));
+    }
+}
+
+/// The progress window and its File Conflict window use the same caption
+/// buttons as the tab strip. Let the desktop supply the whole frame when
+/// requested, including GTK's fallback on desktops without a title bar.
+pub(super) fn operation_decorations(window: &impl IsA<gtk::Window>, system: bool) {
+    let window = window.upcast_ref::<gtk::Window>();
+    change_frame(window, || {
+        super::widget_tree::toggle_class(window, "system-window-decorations", system);
+        if system {
+            window.set_titlebar(None::<&gtk::Widget>);
+            return;
+        }
+        let bar = gtk::Box::builder()
+            .css_classes(["ox-titlebar", "operation-titlebar"])
+            .build();
+        let title = gtk::Label::builder()
+            .hexpand(true)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .max_width_chars(1)
+            .build();
+        window
+            .bind_property("title", &title, "label")
+            .sync_create()
+            .build();
+        bar.append(&CaptionButtons::new(CaptionSide::Start));
+        bar.append(&title);
+        bar.append(&CaptionButtons::new(CaptionSide::End));
+        window.set_titlebar(Some(&gtk::WindowHandle::builder().child(&bar).build()));
+    });
+}
+
+/// GTK chooses the frame as it creates the surface. Recreate a mapped
+/// window's surface around the same contents, leaving a fixed-size
+/// progress window free to grow and shrink with its actions.
+fn change_frame(window: &gtk::Window, configure: impl FnOnce()) {
+    if !window.is_realized() {
+        configure();
+        return;
+    }
+    let shown = window.is_visible();
+    // Remapping keeps which window is active and which are minimized:
+    // only the active one is presented, which may activate it.
+    let active = window.is_active();
+    let minimized = window
+        .surface()
+        .and_downcast::<gtk::gdk::Toplevel>()
+        .is_some_and(|toplevel| toplevel.state().contains(gtk::gdk::ToplevelState::MINIMIZED));
+    let maximized = window.is_maximized();
+    let fullscreen = window.is_fullscreen();
+    let (width, height) = (window.width(), window.height());
+    let focus = GtkWindowExt::focus(window);
+    window.set_visible(false);
+    WidgetExt::unrealize(window);
+    configure();
+    if window.is_resizable() && width > 0 && height > 0 && !maximized && !fullscreen {
+        window.set_default_size(width, height);
+    }
+    if maximized {
+        window.maximize();
+    }
+    if fullscreen {
+        window.fullscreen();
+    }
+    if shown && active {
+        window.present();
+    } else if shown {
+        window.set_visible(true);
+    }
+    if shown && minimized {
+        window.minimize();
+    }
+    if let Some(focus) = focus.filter(|focus| focus.is_ancestor(window)) {
+        focus.grab_focus();
     }
 }
 

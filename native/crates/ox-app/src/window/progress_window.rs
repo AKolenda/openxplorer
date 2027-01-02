@@ -49,6 +49,7 @@ use ox_core::settings::PreferencesUpdate;
 use crate::app_context::AppContext;
 use crate::icons::{self, Icon};
 use crate::window::conflict_window::FileConflictWindow;
+use crate::window::title_bar::operation_decorations;
 use crate::window::transfer_panel::TransferPanel;
 
 /// How long an action runs before the window shows. Windows shows no
@@ -186,10 +187,23 @@ impl ProgressWindow {
         }
         let window: Self = glib::Object::new();
         window.imp().context.set(Some(context));
-        let details = context.settings_data().preferences.progress_details;
-        window.set_details(details);
+        let preferences = context.settings_data().preferences;
+        operation_decorations(&window, preferences.system_window_decorations);
+        window.set_details(preferences.progress_details);
         context.set_progress_window(Some(&window));
         window
+    }
+
+    /// Keep a running operation and its comparison in the same frame as
+    /// the browsing windows when the user switches decorations.
+    pub(crate) fn follow_window_decorations(&self, system: bool) {
+        if self.has_css_class("system-window-decorations") == system {
+            return;
+        }
+        operation_decorations(self, system);
+        if let Some(comparison) = self.imp().conflict_window.upgrade() {
+            operation_decorations(&comparison, system);
+        }
     }
 
     /// Adds `action`, which has just started, under the others; the
