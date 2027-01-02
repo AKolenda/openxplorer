@@ -34,9 +34,9 @@ const LEVEL_STEP: i32 = 16;
 /// The class of the chevron of This PC and Network.
 const CHEVRON_CLASS: &str = "side-expander";
 
-/// The square of a Quick access row's pin: 14 pixels, so the app's own
-/// pin inks 10 pixels, as Windows 11's does (measured at 1x).
-const PIN_SIZE: i32 = 14;
+/// The square of a Quick access row's pin, which it inks from edge to
+/// edge, as Windows 11's does (measured at 1x).
+const PIN_SIZE: i32 = 11;
 
 /// The eject glyph of a removable drive's row.
 const EJECT_SIZE: i32 = 14;
@@ -166,7 +166,7 @@ fn row_content(entry: &SidebarEntry, look: RowLook, collapsed: bool) -> gtk::Box
     content.append(&icon);
     content.append(&name_and_capacity(entry, look.capacity_bars));
     if entry.pinned {
-        let pin = icons::sidebar_image(Icon::PinFilled, PIN_SIZE);
+        let pin = icons::sidebar_image(Icon::PinSmall, PIN_SIZE);
         pin.add_css_class("pin");
         content.append(&pin);
     }
@@ -197,8 +197,8 @@ fn eject_button(eject: &EjectButton) -> gtk::Button {
 
 /// The chevron of This PC or Network, `expanded` or collapsed: a button
 /// of its own that collapses and expands the section, as in Windows
-/// Explorer's navigation pane, with its own highlight; clicking the name
-/// still opens the place (SIDE-033). It takes no focus: Left and Right on
+/// Explorer's navigation pane, a little grayer under the pointer; clicking
+/// the name still opens the place (SIDE-033). It takes no focus: Left and Right on
 /// the row collapse and expand the section from the keyboard
 /// (`collapsing.rs`).
 fn section_chevron(section: Section, expanded: bool) -> Option<gtk::Button> {

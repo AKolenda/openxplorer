@@ -140,7 +140,7 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         Icon::Phone => glyph(0xE8EA, "CellPhone"),
         Icon::Play16 => glyph(0xE768, "Play"),
         Icon::Pin => glyph(0xE718, "Pin"),
-        Icon::PinFilled => glyph(0xE842, "PinnedFill"),
+        Icon::PinSmall | Icon::PinFilled => glyph(0xE842, "PinnedFill"),
         Icon::Filter => glyph(0xE71C, "Filter"),
         Icon::Rename => glyph(0xE8AC, "Rename"),
         Icon::Search => glyph(0xE721, "Search"),
@@ -297,8 +297,8 @@ pub(crate) const fn em_of(icon: Icon, size: i32) -> i32 {
         },
         // Caption buttons: the Chrome glyphs ink their em, 10.
         Icon::Subtract | Icon::Maximize | Icon::SquareMultiple | Icon::Dismiss if size <= 15 => CAPTION_EM,
-        // A Quick access row's pin inks its em, Windows' 10 by 10.
-        Icon::PinFilled if size == 14 => 10,
+        // A Quick access row's pin inks its em, Windows' 11 by 11.
+        Icon::PinSmall => size,
         // The search box's magnifier, 11 by 11.
         Icon::Search if size == 15 => 13,
         // Large icons' monitor, 12 by 12 as Windows' View button's.
