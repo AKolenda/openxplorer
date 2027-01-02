@@ -46,6 +46,12 @@ BuildRequires:  /usr/bin/appstreamcli
 
 # The linked libraries are found by RPM from the program itself.
 Requires:       hicolor-icon-theme
+# Document previews. Fedora and openSUSE package the PDF tools differently.
+Recommends:     /usr/bin/bwrap
+Recommends:     /usr/bin/pdftoppm
+Suggests:       libreoffice-writer
+Suggests:       libreoffice-calc
+Suggests:       libreoffice-impress
 # GVfs: SMB shares, phones, the Recycle Bin and the drive list.
 Recommends:     gvfs
 Recommends:     gvfs-fuse

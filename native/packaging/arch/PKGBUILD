@@ -32,6 +32,10 @@ depends=('glibc' 'libgcc' 'glib2' 'gtk4' 'pango' 'graphene' 'sqlite' 'libsoup3'
 makedepends=('cargo' 'python')
 checkdepends=('desktop-file-utils' 'appstream')
 optdepends=('polkit: deleting a whole folder as administrator under admin://'
+            'bubblewrap: isolating document previews'
+            'poppler: rendering PDF and Office pages'
+            'libreoffice-fresh: previewing documents, spreadsheets and presentations'
+            'libreoffice-still: alternative LibreOffice for document previews'
             'gst-plugins-base: reading videos and audio files for the Details tab'
             'gst-plugins-good: reading MP4, MP3 and other common media for the Details tab'
             'gvfs: the Recycle Bin and the drive and phone list'
